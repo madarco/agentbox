@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: plan, not started (2026-11-28).
+Status: Phase 0 done (2026-11-28); results below. Phase 1 next.
 
 ## Goal
 
@@ -69,6 +69,63 @@ cost:
 Output: a table in this doc, per provider, of signal x {readable, cost, quirks}. Drop any metric no
 provider exposes.
 
+#### Phase 0 results (2026-11-28)
+
+One probe script per box (`/proc/stat` over 5 s, cgroup v2 `cpu.stat`, PSI, `/proc/diskstats`, a
+64 MB `dd conv=fsync` write and an `iflag=direct` read, sha256 over 256 MB from `/dev/zero`). One
+run per provider, so the numbers show what is readable and the rough scale, not a ranking.
+
+| Target | virt | nproc | cgroup quota | steal | cgroup throttling | PSI | 64 MB write+fsync | 64 MB direct read | work score |
+|---|---|---|---|---|---|---|---|---|---|
+| docker on Mac (Docker Desktop) | linuxkit | 14 | none | 0 | 0 | host + cgroup | 59 ms | cache-hot (3 ms) | 1651 |
+| docker on Linux (cx23 VPS) | docker in kvm | 2 | none | 0 | 0 | host + cgroup | 110 ms | 67 ms | 927 |
+| hetzner cx23 (booting / idle) | kvm | 2 | none | 0 | none | yes | 54 / 68 ms | 81 / 73 ms | 775 / 1028 |
+| daytona | docker | 48 visible | 2 CPUs (`200000 100000`) | 0 | 3859 periods, 1057 s | host 18%, cgroup 42% | 87 ms | 98 ms | 261 |
+| e2b (busy at boot) | kvm (Firecracker) | 2 | none | 0 | none | **absent** | 679 ms | 428 ms | 66 |
+
+Work score = 256000 / ms for the sha256 run (single thread; about 1000 = one modern server core).
+
+What this decides:
+
+- **Every signal is readable everywhere except PSI on E2B.** `/proc/stat`, `cpu.stat` and
+  `/proc/diskstats` read on all five. The sampler treats PSI as optional.
+- **`nproc` lies in containers.** Daytona shows the host's 48 cores while the cgroup allows 2, and
+  it was throttled for 1057 s in total, with cgroup CPU pressure at 42%. Report the cgroup quota
+  (`cpu.max`) as the box's CPU count, and `nr_throttled`/`throttled_usec` deltas as the stall signal.
+  On a VM (hetzner, e2b) steal is the equivalent signal; it read 0 on every run.
+- **Instruction counters are out.** `perf_event_paranoid` is 4 on hetzner, the Linux VPS and
+  daytona, 2 on Docker Desktop and e2b, and no box ships `perf`. The work score is the compute unit:
+  run once at boot (and again when idle, since a booting box scores up to 25% lower: hetzner 775
+  vs 1028), then CPU-seconds used x score = comparable work.
+- **E2B is the outlier**: 66 work units and a 94 MB/s fsync write, sampled while the box was 68%
+  busy at boot. A clean idle rerun failed (exec hung, see the backlog), so treat the E2B row as
+  provisional.
+- **Disk direct I/O works everywhere** (Docker Desktop's read was cache-hot regardless). Dropping
+  the page cache needs root and works only on the VMs, so the read probe uses `iflag=direct`.
+- **Cost.** The 15 s sampler reads five small proc/sys files: well under 1 ms of CPU, no
+  allocation worth counting, so it can ride every `box-status` report. The disk and CPU probes cost
+  0.1 to 4 s and run once per boot, never on the 15 s cadence.
+- **Not measured**: vercel (the control box has no Vercel token, so the bake fails) and
+  digitalocean (create fails with "invalid image"). Both are in the backlog; measure them after.
+
+Boot time (create with no carry, seen during the probes): daytona 48 s, e2b 140 s, hetzner 204 s.
+
+Throughput, from the archived raw transcripts (not `history_usage`, whose `ts_ms` alone cannot give
+a duration):
+
+- **claude**: group records by `(message.id, requestRef)`; output tokens = the max `output_tokens`
+  in the group (the hub parser keeps the first record, which undercounts on older Claude versions,
+  fix in Phase 3); start = the linked `api-request` timestamp, falling back to the previous
+  `type:user` record; end = the last record's timestamp. Count turns with 200+ output tokens and a
+  real model (not `<synthetic>`). Opus 5.5: p50 96 tok/s on the host (p10 74, p90 120), 102 in
+  hetzner boxes, 97 in docker boxes. No sign of IP-based throttling at this sample size.
+- **claude errors**: `system` records with `subtype: api_error` (mostly connection errors), and
+  `assistant` records with `isApiErrorMessage` (`rate_limit` = a 429 `usage_limit_reached`, the plan
+  limit, not throttling; `server_error`). No 529/overloaded samples yet.
+- **codex**: tokens/s from the `token_usage_record` delta over the turn; `task_complete` carries
+  `duration_ms` and `time_to_first_token_ms` (p50 2.8 s); gpt-6-astra p50 22 tok/s. Errors are in
+  `task_complete.error.codex_error_info` (`server_overloaded` seen).
+
 ### Phase 1: lifecycle timing and errors (hub-local)
 
 - Call `CommandLog.step()` around each create step in every provider path and the hub worker, and
@@ -132,7 +189,7 @@ provider exposes.
 1. Default for `bench.share`: off with a one-time ask (proposed), or on by default with a notice?
 2. Should a submission include the model API error rate and tokens/s by egress location? It is
    the most interesting number, and also the most sensitive for providers and model vendors.
-3. Is the CPU work score acceptable as the "MIPS" figure, if Phase 0 confirms instruction counters
-   are unavailable in most sandboxes?
+3. Is the CPU work score acceptable as the "MIPS" figure? Phase 0 confirmed instruction counters
+   are unavailable in every sandbox tested.
 4. Should the local Performance page ship before the public page (proposed order above), or should
    both land together?
