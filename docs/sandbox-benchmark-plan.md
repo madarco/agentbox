@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: Phase 0 done (2026-11-28); results below. Phase 1 next.
+Status: Phase 0 and Phase 1 done (2026-11-28); results below. Phase 2 next.
 
 ## Goal
 
@@ -150,6 +150,137 @@ a duration):
   `quota`, `auth`, `network`, `timeout`, `image`, `provider-5xx`, `agent-login`, `unknown`),
   stored beside the existing message.
 - Covers create, start, resume, stop, checkpoint and push.
+
+#### Phase 1 implementation plan
+
+What is recorded, where, and the shared vocabulary. Nothing personal: step names, durations,
+provider, size, location and an error category. The free-text error stays where it already is (the
+job), never on the ledger.
+
+**Step vocabulary** (`LIFECYCLE_STEPS` in `@agentbox/core`, `lifecycle-metrics.ts`). One list for
+every provider so a chart can compare them step by step; a provider skips the steps it has no
+equivalent for, and a step that only one provider has gets its own name rather than a forced fit.
+
+| Step | docker | cloud (daytona, hetzner, vercel, e2b, digitalocean, remote-docker) | worker |
+|---|---|---|---|
+| `preflight` | workspace + `agentbox.yaml` check, docker daemon | workspace check | |
+| `image` | checkpoint resolve + `ensureImage` (pull or build) | `provisionImage` (resolve or bake the base) | |
+| `prepare-workspace` | host worktrees, snapshot clone, volumes (docker only) | | |
+| `provision` | `docker run` | relay up, checkpoint lookup, credential volumes, then `backend.provision` (incl. the expired-checkpoint fallback) | |
+| `seed-workspace` | in-container worktree seed / rebind | git bundle + stash + untracked tar (or in-box clone) | |
+| `install-agents` | | agent binaries + static agent config (cloud only) | |
+| `push-credentials` | agent config volumes + credentials + git identity | credentials, agent config, git identity | |
+| `carry` | env files + `carry:` entries | env files + `carry:` + direct-git credentials | |
+| `bootstrap` | dockerd, ctl, VNC, sshd, portless, final record | in-box bootstrap (dockerd + ctl + VNC), agent env file | |
+| `register` | | portless aliases, preview URLs, relay registration, record | |
+| `clone-repo` | | | control-box worker: account preflight, lease, clone, custody seed |
+| `agent-login` | | | queue worker: the claude login freshness check |
+| `agent-relogin` | | | queue worker: a browser re-login the check started (mostly a human's wait: leave it out of boot time) |
+| `restore` | | | queue worker: a service agent's identity restore (`--restore`) |
+| `finalize` | | | either worker: only as the failing step of a job that threw with no step open |
+| `agent-start` | | | the agent session / detached agent start |
+
+Lifecycle ops (`start`, `stop`, `pause`, `resume`, `checkpoint`, `push`) are timed as one step
+each at the hub boundary (`withBoxActivity`, which already wraps every hub route for every
+provider, and which the CLI, web UI and tray all reach through `/api/v1`); their in-provider sub-steps are not split in this phase.
+
+`{step, ms, ok}` per step, in order; a failed create ends with the failing step `ok: false` and
+no steps after it. Providers emit through a new optional `onStep` on `CreateBoxRequest` /
+docker's `CreateBoxOptions` (and `CommandLog.step()` collects too), so the BEGIN/END markers in the
+create log and the recorded steps come from the same clock.
+
+**Where it lands**
+
+- Local queue job (`QueueJob`, `~/.agentbox/queue/<id>.json`): `steps`, `errorCategory`.
+- Control-box create job (`CreateJobRow.result`, JSON column, no schema change): `steps`,
+  `errorCategory`.
+- Box record (`BoxRecord.readyAt`): when the create finished, agent included.
+- Activity ledger (`packages/relay/src/activity/`), new nullable columns added by `migrate()`:
+  `size`, `location` (requested), `landed_location`, `duration_ms`, `error_category`, `op`,
+  `steps` (JSON). `box.created/ready/failed` carry provider, size and location (docker: `local`,
+  no size); `box.ready/failed` carry `durationMs` (job start to finish) and the steps; lifecycle
+  rows carry `durationMs`. New types: `box.checkpointed`, and `box.op-failed` (with `op`,
+  `durationMs`, `errorCategory`) for a failed start/stop/pause/resume/checkpoint/push.
+- `/api/v1`: the job payload gains `startedAt`, `finishedAt`, `steps`, `errorCategory`; the Box
+  payload gains `readyAt`; `/api/v1/activity` returns the new row fields as they are. All
+  additive.
+
+**Error categories** (`LIFECYCLE_ERROR_CATEGORIES`): `capacity`, `config`, `quota`, `auth`,
+`network`, `timeout`, `image`, `provider-5xx`, `agent-login`, `oom`, `unknown`. `capacity` is a valid
+request with none available (or a real location that does not sell that size); `config` is the
+user's own configuration (a size or location that does not exist, an invalid `agentbox.yaml`, a bad
+option), which a provider failure-rate chart leaves out. One classifier
+(`classifyLifecycleError`) runs at the worker boundaries (the queue worker's catch, the control-box
+drain, the hub lifecycle wrapper). It reads the error's name, status code and code where the object
+is still at hand (`HetznerApiError`, `DigitalOceanApiError`, the Daytona/E2B SDK error classes,
+Vercel's `APIError`), walks `cause`, and falls back to the message text, because the providers wrap
+their errors in `UserFacingError` with the original text kept and the hub lifecycle path only has
+the string. The context's step decides `agent-login` vs `auth` (a 401 during `agent-start` is the
+agent's login, during `provision` the provider token) and `image` vs `auth` (a 403 during `image`
+is a registry, CDN or installer refusing the download).
+
+#### Phase 1 results (2026-11-28)
+
+Landed as planned above, with these adjustments:
+
+- The cloud create's `preflight` is only the workspace check; the relay, checkpoint lookup and
+  credential volumes time with `provision` (volumes attach in the same SDK call).
+- Providers only announce "step X began" (`CreateBoxRequest.onStep(step)`); the worker owns the
+  clock (`createStepClock`), so a provider throw marks the open step `ok: false` without a
+  try/catch per phase.
+- A refusal at the hub boundary (unknown box, a box mid account switch, an op the provider lacks,
+  a refused option) is not a `box.op-failed` row. The hub flags it where it returns it
+  (`refused: true` on the result); text is never matched, which would also swallow an ssh
+  "Connection refused" or docker's "is not running".
+- A missing or expired checkpoint classifies as `image` (it is the box's boot image).
+- `readyAt` on the box record is stamped when the job finishes. The record's `createdAt` is
+  minted after the image step, so `readyAt - createdAt` is the post-image boot; the full boot is the
+  ledger's `durationMs` (job start to finish), with `steps` for the split. Known race, left as is:
+  `recordBox` (a provider re-recording the box) can rewrite the record from a copy read before the
+  stamp and drop `readyAt`; the window is small and the ledger keeps the duration regardless.
+
+Live check (docker, in-box hub, `examples/express-ready` as its own repo, `agent: none`): steps
+`preflight 70 ms, image 133.7 s (a local base rebuild), prepare-workspace 281, push-credentials 15,
+provision 299, seed-workspace 848, carry 0, bootstrap 1418`; `box.ready` with `location: local`,
+`durationMs: 137824`; a create from a missing checkpoint failed at `image` (`ok: false`) with
+`errorCategory: image`; stop 774 ms and start 2467 ms on `box.stopped`/`box.started`.
+
+Still `unknown`, by design or for later: errors with no recognizable text (a git worktree failure,
+a disk-full `no space left on device`, a tmux session that never came up), and Vercel SDK errors
+that carry neither a status nor a known message.
+
+Moved to later phases:
+
+- Sub-steps inside start/resume/stop/checkpoint (cloud resume = provider resume + bootstrap kick):
+  timed as one step at the hub boundary for now. A checkpoint's duration includes making sure the
+  box is running first.
+
+Follow-up (PR #541 review and the cloud live check, 2026-11-28):
+
+- Cloud live check on the control box: a Daytona create recorded every step (clone-repo 6760,
+  image 0, provision 999, seed-workspace 20653, install-agents 0, push-credentials 2905, carry 9579,
+  bootstrap 3072, register 1460 ms). A Hetzner create with `--location xyz9` failed at `provision`
+  (`ok: false`) but classified `unknown`. That led to the `config` category. The Hetzner preflight now
+  says "location ... does not exist" for a place its live catalog never names (`config`) and keeps
+  "is not offered in" for a real location without that type (`capacity`). DigitalOcean's sizes
+  catalog lists only where a size is offered today, so a sold-out region and a typo look the same:
+  its message says so and classifies as `capacity`.
+- `agent-login` now covers only the freshness check; a re-login is `agent-relogin`. Before, the step
+  stayed open until the provider's first step, so engine resolution and a cloud missing-workspace
+  error were booked as login.
+- A failed job always ends on an `ok: false` step: a restore is its own step, the gap between the
+  login check and the provider's first step is `preflight` (the clock continues a step that is
+  begun again), and a throw with no step open records `finalize` (or `preflight` before any step).
+- Refusals thrown inside an op (a cloud backend without snapshots, a box with no project root) use
+  `RefusalError`, which the hub turns into `refused: true`. Docker's "container ... is not running"
+  is recorded as a failure, as the review asked; an idempotent stop/pause on a stopped box is a
+  candidate for a state probe later.
+- An agent step's failure is `agent-login` only on an auth or login signal, no longer as the
+  fallback for anything unexplained.
+- The ledger's `provider` is canonical: `docker:<alias>` and docker with a remote host are stored as
+  `remote-docker`, never the alias (the alias on `box.created` predates Phase 1).
+- The postgres migration reads `information_schema.columns` first, so a role that writes the table
+  without owning it can still open the ledger.
 
 ### Phase 2: in-box resource sampler (ctl)
 

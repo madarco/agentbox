@@ -27,5 +27,10 @@ export async function GET(
     ...(job.name ? { name: job.name } : {}),
     ...(job.agent ? { agent: job.agent } : {}),
     ...(job.createdAt ? { createdAt: job.createdAt } : {}),
+    // Timing and the failure category (benchmark Phase 1).
+    ...(job.startedAt ? { startedAt: job.startedAt } : {}),
+    ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
+    ...(job.steps ? { steps: job.steps } : {}),
+    ...(job.errorCategory ? { errorCategory: job.errorCategory } : {}),
   });
 }

@@ -18,7 +18,7 @@ import {
   sqliteEvents,
   sqlitePrompts,
 } from './schema.js';
-import type { CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
 
 /**
  * SQLite-backed {@link Store} — the control box's default (a single always-on
@@ -85,7 +85,8 @@ function loadNodeSqlite(): typeof import('node:sqlite') {
 
 function assertNodeSupportsSqlite(): void {
   const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
-  const ok = major > MIN_NODE_SQLITE[0] || (major === MIN_NODE_SQLITE[0] && minor >= MIN_NODE_SQLITE[1]);
+  const ok =
+    major > MIN_NODE_SQLITE[0] || (major === MIN_NODE_SQLITE[0] && minor >= MIN_NODE_SQLITE[1]);
   if (!ok) {
     throw new Error(
       `the SQLite store needs Node >= ${MIN_NODE_SQLITE[0]}.${MIN_NODE_SQLITE[1]} for node:sqlite (running ${process.versions.node}). ` +
@@ -392,9 +393,7 @@ export class SqliteStore implements Store {
     const filtered = opts?.status?.length
       ? base.where(inArray(sqliteCreateJobs.status, opts.status))
       : base;
-    const rows = await filtered
-      .orderBy(desc(sqliteCreateJobs.createdAt))
-      .limit(opts?.limit ?? 100);
+    const rows = await filtered.orderBy(desc(sqliteCreateJobs.createdAt)).limit(opts?.limit ?? 100);
     return rows.map(rowToJob);
   }
 
@@ -412,9 +411,7 @@ export class SqliteStore implements Store {
     const rows = await db
       .update(sqliteCreateJobs)
       .set({ status: 'running', claimedBy: workerId, startedAt: new Date().toISOString() })
-      .where(
-        and(inArray(sqliteCreateJobs.id, oldestQueued), eq(sqliteCreateJobs.status, 'queued')),
-      )
+      .where(and(inArray(sqliteCreateJobs.id, oldestQueued), eq(sqliteCreateJobs.status, 'queued')))
       .returning();
     return rows[0] ? rowToJob(rows[0]) : null;
   }
@@ -422,7 +419,7 @@ export class SqliteStore implements Store {
   async completeCreateJob(
     id: string,
     status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
+    result: CreateJobResult,
   ): Promise<void> {
     const db = await this.db();
     await db

@@ -118,6 +118,11 @@ export interface Box {
    * one asked for. Absent = the provider has no location, or not recorded.
    */
   location?: string;
+  /**
+   * Epoch ms the create finished, agent start included; `readyAt - createdAt`
+   * is the boot time (benchmark Phase 1). Absent on boxes created before it.
+   */
+  readyAt?: number;
   // null when the metric has no host-side source yet (rendered as "—").
   commits: number | null;
   filesTouched: number | null;

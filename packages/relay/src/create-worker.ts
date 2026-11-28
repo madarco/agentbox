@@ -1,4 +1,5 @@
-import type { CreateJobRequest, Store } from './store/store.js';
+import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
+import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
 /**
  * A resolved `carry:` entry, spelled structurally so the relay core stays free
@@ -30,6 +31,8 @@ export interface CarryEntryLike {
 export type CreateBoxFn = (
   request: CreateJobRequest,
   jobId: string,
+  /** A create step began (`CreateBoxRequest.onStep`); the drain owns the clock. */
+  onStep?: (step: LifecycleStep) => void,
 ) => Promise<{ boxId: string; agentStartError?: string }>;
 
 /**
@@ -95,6 +98,8 @@ export interface CreateBoxDeps {
     /** Box-shaping flags the CLI resolved (snapshot/image/withEnv/...); see CreateJobRequestOpts. */
     opts?: CreateJobRequest['opts'];
     onLog?: (line: string) => void;
+    /** Pass to `provider.create` as `onStep`, and mark the agent start with it. */
+    onStep?: (step: LifecycleStep) => void;
   }): Promise<{ id: string; agentStartError?: string }>;
   /** Make a per-job temp dir path. */
   tmpDir(jobId: string): string;
@@ -208,10 +213,13 @@ export async function cloneRepoWithLfs(
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
 export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
-  return async (request, jobId) => {
+  return async (request, jobId, onStep) => {
     const log = deps.logFor?.(jobId) ?? deps.log ?? (() => {});
+    const step = onStep ?? (() => {});
     const dir = deps.tmpDir(jobId);
     try {
+      // The account preflight is a few file reads; it times with the clone.
+      step('clone-repo');
       const preflight = deps.preflight ? await deps.preflight(request) : undefined;
       log(`leasing a push token for ${request.repoUrl}`);
       const authedUrl = await deps.leaseRemoteUrl(request.repoUrl);
@@ -281,6 +289,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         // with defaults where the user asked for a snapshot / image / env / etc.
         opts: request.opts,
         onLog: log,
+        onStep: step,
       });
       log(`created box ${box.id}`);
       return { boxId: box.id, agentStartError: box.agentStartError };
@@ -293,7 +302,8 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
 /**
  * Claim + run ONE queued create job. Returns the processed job id, or null when
  * the queue is empty (or the store has no create-job support). A throwing
- * `createBox` marks the job failed (never throws out of here).
+ * `createBox` marks the job failed; only a store that throws while completing
+ * the job propagates.
  */
 export async function drainOneCreateJob(
   store: Store,
@@ -303,20 +313,50 @@ export async function drainOneCreateJob(
   if (!store.claimNextCreateJob || !store.completeCreateJob) return null;
   const job = await store.claimNextCreateJob(workerId);
   if (!job) return null;
+  // Step timing (docs/sandbox-benchmark-plan.md, Phase 1): the create marks its
+  // phases, this drain closes the last one and records them on the job.
+  const clock = createStepClock();
+  // Decide the outcome first and complete the job once, outside the try: a
+  // store that throws while completing must not be retried as a create failure
+  // (which would drop the box id and add a second failed step).
+  let outcome: { status: 'done' | 'failed'; result: CreateJobResult };
   try {
-    const { boxId, agentStartError } = await createBox(job.request, job.id);
-    // The box was created; if starting the agent in-box failed, fail the job but
-    // keep the box id so it's adoptable/attachable (the user re-logins + retries).
+    const { boxId, agentStartError } = await createBox(job.request, job.id, (s) => clock.begin(s));
     if (agentStartError) {
-      await store.completeCreateJob(job.id, 'failed', { boxId, error: agentStartError });
+      // The box was created; starting the agent in-box failed. Fail the job but
+      // keep the box id so it's adoptable/attachable (the user re-logins + retries).
+      // A create that did not mark its agent start still failed there, not in
+      // its last provider step.
+      clock.begin('agent-start');
+      clock.end(false);
+      outcome = {
+        status: 'failed',
+        result: {
+          boxId,
+          error: agentStartError,
+          errorCategory: classifyLifecycleError(agentStartError, { step: 'agent-start' }),
+          steps: clock.steps(),
+        },
+      };
     } else {
-      await store.completeCreateJob(job.id, 'done', { boxId });
+      clock.end(true);
+      outcome = { status: 'done', result: { boxId, steps: clock.steps() } };
     }
   } catch (err) {
-    await store.completeCreateJob(job.id, 'failed', {
-      error: err instanceof Error ? err.message : String(err),
-    });
+    // A failed job always ends on an `ok: false` step, even with none open.
+    if (!clock.current()) clock.begin(clock.steps().length > 0 ? 'finalize' : 'preflight');
+    const failedStep = clock.current();
+    clock.end(false);
+    outcome = {
+      status: 'failed',
+      result: {
+        error: err instanceof Error ? err.message : String(err),
+        errorCategory: classifyLifecycleError(err, failedStep ? { step: failedStep } : {}),
+        steps: clock.steps(),
+      },
+    };
   }
+  await store.completeCreateJob(job.id, outcome.status, outcome.result);
   return job.id;
 }
 

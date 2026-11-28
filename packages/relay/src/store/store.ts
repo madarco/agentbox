@@ -1,4 +1,10 @@
-import type { GitIdentity, LlmProxyRecord, SkillSelection } from '@agentbox/core';
+import type {
+  GitIdentity,
+  LifecycleErrorCategory,
+  LlmProxyRecord,
+  SkillSelection,
+  StepTiming,
+} from '@agentbox/core';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, PromptAskEvent, RelayEvent } from '../types.js';
 
@@ -200,13 +206,26 @@ export interface CreateJobRequestOpts {
   gitIdentity?: GitIdentity;
 }
 
+/**
+ * A finished create job's outcome. Stored as one JSON value, so the Phase 1
+ * fields (docs/sandbox-benchmark-plan.md) need no column.
+ */
+export interface CreateJobResult {
+  boxId?: string;
+  error?: string;
+  /** `error`'s category. */
+  errorCategory?: LifecycleErrorCategory;
+  /** Per-step timings, in order. */
+  steps?: StepTiming[];
+}
+
 /** A durable box-creation job (the hosted plane's create queue). */
 export interface CreateJobRow {
   id: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   request: CreateJobRequest;
   /** Set when done/failed. */
-  result?: { boxId?: string; error?: string };
+  result?: CreateJobResult;
   /** Worker id that claimed it (running). */
   claimedBy?: string;
   createdAt: string;
@@ -300,11 +319,7 @@ export interface Store {
   }): Promise<CreateJobRow[]>;
   /** Atomically claim the oldest queued job (→ running), or null when none. */
   claimNextCreateJob?(workerId: string): Promise<CreateJobRow | null>;
-  completeCreateJob?(
-    id: string,
-    status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
-  ): Promise<void>;
+  completeCreateJob?(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void>;
 
   // --- retention (durable stores only; the laptop's memory is process-lifetime).
   // A resident control box runs forever, so answered prompts + finished jobs must

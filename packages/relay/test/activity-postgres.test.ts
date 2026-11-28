@@ -35,6 +35,56 @@ if (!url) {
   });
 
   describe('PostgresActivityStore', () => {
+    it('adds the Phase 1 columns to a table created before them, and round-trips them', async () => {
+      // A separate schema, so the shared table the other cases use stays as is.
+      const { Pool } = await import('pg');
+      const setup = new Pool({ connectionString: url });
+      await setup.query('DROP SCHEMA IF EXISTS phase0 CASCADE; CREATE SCHEMA phase0');
+      await setup.query(`CREATE TABLE phase0.activity_events (
+        id TEXT PRIMARY KEY, type TEXT NOT NULL, at BIGINT NOT NULL, actor TEXT,
+        box_id TEXT, box_name TEXT, provider TEXT, agent TEXT, account TEXT,
+        repo_url TEXT, project_key TEXT, workspace_id TEXT, manager_id TEXT, job_id TEXT,
+        branch TEXT, commits INTEGER, files_changed INTEGER, additions INTEGER, deletions INTEGER,
+        host_only INTEGER, pr_repo TEXT, pr_number INTEGER, pr_url TEXT, source TEXT NOT NULL)`);
+      await setup.end();
+      const scoped = new PostgresActivityStore({
+        connectionString: `${url}${url.includes('?') ? '&' : '?'}options=-c%20search_path%3Dphase0`,
+      });
+      try {
+        await scoped.migrate();
+        await scoped.append([
+          {
+            id: 'f',
+            type: 'box.failed',
+            at: '2026-11-28T10:00:00.000Z',
+            provider: 'hetzner',
+            size: 'cx23',
+            location: 'xyz9',
+            durationMs: 4000,
+            errorCategory: 'config',
+            steps: [{ step: 'provision', ms: 999, ok: false }],
+            source: 'live',
+          },
+        ]);
+        expect((await scoped.list())[0]).toMatchObject({
+          size: 'cx23',
+          location: 'xyz9',
+          durationMs: 4000,
+          errorCategory: 'config',
+          steps: [{ step: 'provision', ms: 999, ok: false }],
+        });
+        // A second migrate finds every column and alters nothing.
+        await scoped.close();
+        const again = new PostgresActivityStore({
+          connectionString: `${url}${url.includes('?') ? '&' : '?'}options=-c%20search_path%3Dphase0`,
+        });
+        await again.migrate();
+        await again.close();
+      } finally {
+        await scoped.close().catch(() => undefined);
+      }
+    });
+
     it('appends once per id, in chunks, and reads back the same shape', async () => {
       const base = Date.parse('2026-11-01T00:00:00.000Z');
       const rows = Array.from({ length: 1200 }, (_, i) => ({

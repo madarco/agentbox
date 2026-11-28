@@ -108,6 +108,7 @@ export {
   PORTABLE_CREATE_OPT_KEYS,
   type CreateJobRequest,
   type CreateJobRequestOpts,
+  type CreateJobResult,
   type CreateJobRow,
   type PortableCreateOptKey,
 } from './store/store.js';

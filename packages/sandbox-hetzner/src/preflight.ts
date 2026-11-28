@@ -49,6 +49,16 @@ export function offeredLocations(t: HetznerServerType): string[] {
   return [...seen];
 }
 
+/** Every location the catalog names for any type, deprecated or priced-only included. */
+export function knownLocations(catalog: HetznerServerType[]): Set<string> {
+  const out = new Set<string>();
+  for (const t of catalog) {
+    for (const l of t.locations ?? []) out.add(l.name);
+    for (const p of t.prices) if (p.location) out.add(p.location);
+  }
+  return out;
+}
+
 /**
  * Validate a server-type + location choice against the live catalog and the
  * base image, throwing a `UserFacingError` with a fix on the first problem.
@@ -100,6 +110,16 @@ export function validateServerChoice(
       `Hetzner server type "${serverType}" has a ${String(type.disk)} GB disk, but the base ` +
         `snapshot needs at least ${String(image.disk_size)} GB.\n` +
         'Choose a larger type (bigger plans have bigger disks).',
+    );
+  }
+
+  // A location no type in the catalog names at all does not exist: a typo is a
+  // configuration error, not a placement one (benchmark error categories).
+  const known = knownLocations(catalog);
+  if (known.size > 0 && !known.has(location)) {
+    throw new UserFacingError(
+      `Hetzner location "${location}" does not exist. Known locations: ${[...known].sort().join(', ')}.\n` +
+        'Pick one with `--location <name>` or `agentbox config set box.hetznerLocation <name>`.',
     );
   }
 

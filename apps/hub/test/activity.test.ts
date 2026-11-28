@@ -7,7 +7,12 @@ import {
   SqliteActivityStore,
   type ActivityStore,
 } from '@agentbox/relay';
-import { ACTIVITY_EVENT_TYPES } from '../app/(dashboard)/api/v1/lib/openapi';
+import { LIFECYCLE_ERROR_CATEGORIES, LIFECYCLE_STEPS } from '@agentbox/core';
+import {
+  ACTIVITY_EVENT_TYPES,
+  LIFECYCLE_ERROR_CATEGORY_NAMES,
+  LIFECYCLE_STEP_NAMES,
+} from '../app/(dashboard)/api/v1/lib/openapi';
 import { activityBoxContext, sweepActivityPrs, withBoxActivity } from '../lib/backend/activity';
 import { GET as getActivity } from '../app/(dashboard)/api/v1/activity/route';
 import { backgroundSettled } from '../lib/backend/background';
@@ -63,6 +68,13 @@ function fakeHub(
     },
     gitPush: async () => ({ ok: true as const, stdout: '', stderr: output.push ?? PUSHED }),
     gitPushHost: async () => ({ ok: true as const, stdout: '', stderr: output.land ?? '' }),
+    createCheckpoint: async () => ({
+      ok: true as const,
+      name: 'c1',
+      kind: 'layered',
+      ref: 'r',
+      provider: 'docker',
+    }),
   } as unknown as HubBackend;
 }
 
@@ -106,17 +118,109 @@ describe('the box routes, recorded for a box in no workspace', () => {
     expect(rows[1]?.actor).toBe('manager');
   });
 
-  it('records nothing for a failed op or a create still in flight', async () => {
+  it('records a failed op as box.op-failed, and nothing for a create still in flight', async () => {
     const d = deps();
     const failing = {
       ...fakeHub(),
       stop: async () => ({ ok: false as const, error: 'nope' }),
+      resume: async () => ({
+        ok: false as const,
+        error: 'ssh: connect to host 1.2.3.4 port 22: Connection timed out',
+      }),
+      createCheckpoint: async () => ({
+        ok: false as const,
+        error: 'hetzner 403 resource_limit_exceeded: image limit exceeded',
+      }),
     } as unknown as HubBackend;
     const hub = withBoxActivity(failing, d);
     await hub.stop('box1');
+    await hub.resume('box1');
+    await hub.createCheckpoint('box1', {});
     await hub.start('job:abc');
+    // The hub's own refusal is flagged and never recorded.
+    const refusing = withBoxActivity(
+      {
+        ...fakeHub(),
+        pause: async () => ({
+          ok: false as const,
+          error: 'box box1 not found',
+          refused: true as const,
+        }),
+      } as unknown as HubBackend,
+      d,
+    );
+    await refusing.pause('box1');
+    await hub.stop('job:abc');
     await backgroundSettled();
-    expect(await store.list()).toEqual([]);
+    const rows = await store.list();
+    // Rows of one millisecond tie on `at` and break by a random id.
+    expect(rows.map((r) => [r.type, r.op, r.errorCategory]).sort()).toEqual([
+      ['box.op-failed', 'checkpoint', 'quota'],
+      ['box.op-failed', 'resume', 'network'],
+      ['box.op-failed', 'stop', 'unknown'],
+    ]);
+    for (const r of rows) expect(r.durationMs).toEqual(expect.any(Number));
+    // The free text stays off the ledger.
+    expect(JSON.stringify(rows)).not.toContain('1.2.3.4');
+  });
+
+  it('records failures whose text only looks like a refusal', async () => {
+    const d = deps();
+    const failing = {
+      ...fakeHub(),
+      start: async () => ({
+        ok: false as const,
+        error: 'ssh: connect to host 203.0.113.7 port 22: Connection refused',
+      }),
+      stop: async () => ({
+        ok: false as const,
+        error: 'Error response from daemon: container agentbox-smoke is not running',
+      }),
+      gitPush: async () => ({
+        ok: false as const,
+        error:
+          '! [remote rejected] agentbox/smoke -> agentbox/smoke (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)',
+      }),
+    } as unknown as HubBackend;
+    const hub = withBoxActivity(failing, d);
+    await hub.start('box1');
+    await hub.stop('box1');
+    await hub.gitPush('box1');
+    await backgroundSettled();
+    const rows = await store.list();
+    expect(rows.map((r) => [r.type, r.op, r.errorCategory]).sort()).toEqual([
+      ['box.op-failed', 'push', 'auth'],
+      ['box.op-failed', 'start', 'network'],
+      ['box.op-failed', 'stop', 'unknown'],
+    ]);
+  });
+
+  it('a remote-docker create records remote-docker, never the alias, and no location', async () => {
+    const hub = withBoxActivity(fakeHub(), deps());
+    await hub.create({ projectId: 'p1', agent: 'none', provider: 'docker:buildbox' });
+    await hub.create({
+      projectId: 'p1',
+      agent: 'none',
+      provider: 'docker',
+      opts: { remoteHost: 'buildbox' },
+    });
+    await backgroundSettled();
+    const rows = await store.list();
+    expect(rows).toHaveLength(1); // both creates answered the same job id
+    expect(rows[0]).toMatchObject({ type: 'box.created', provider: 'remote-docker' });
+    expect(rows[0]?.location).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain('buildbox');
+  });
+
+  it('times a lifecycle op and records a checkpoint', async () => {
+    const d = deps();
+    const hub = withBoxActivity(fakeHub(), d);
+    await hub.start('box1');
+    await hub.createCheckpoint('box1', {});
+    await backgroundSettled();
+    const rows = await store.list();
+    expect(rows.map((r) => r.type).sort()).toEqual(['box.checkpointed', 'box.started']);
+    for (const r of rows) expect(r.durationMs).toEqual(expect.any(Number));
   });
 
   it('names a destroyed box from the record it read before the destroy', async () => {
@@ -227,6 +331,11 @@ describe('GET /api/v1/activity', () => {
 
   it('documents exactly the ledger types', () => {
     expect(ACTIVITY_EVENT_TYPES).toEqual([...ACTIVITY_TYPES]);
+  });
+
+  it("documents exactly core's step names and error categories", () => {
+    expect(LIFECYCLE_STEP_NAMES).toEqual([...LIFECYCLE_STEPS]);
+    expect(LIFECYCLE_ERROR_CATEGORY_NAMES).toEqual([...LIFECYCLE_ERROR_CATEGORIES]);
   });
 });
 

@@ -36,11 +36,18 @@ import {
   toAuthedHttpsUrl,
   toHttpsUrl,
   type CreateBoxFn,
+  type CreateJobResult,
   type Store,
 } from '@agentbox/relay/control-plane';
 // The full library entry: the timeline sink is host-side state, not part of the
 // lean control-plane surface the Next app imports.
-import { recordActivity, timelineSink } from '@agentbox/relay';
+import {
+  activityPlacement,
+  canonicalActivityProvider,
+  jobDurationMs,
+  recordActivity,
+  timelineSink,
+} from '@agentbox/relay';
 import {
   accountDefaults,
   agentSourceIds,
@@ -54,6 +61,8 @@ import {
   writeCredentialBackup,
   withAccountsLock,
   readAccounts,
+  readState,
+  recordBoxReady,
   STATE_DIR,
 } from '@agentbox/sandbox-core';
 import {
@@ -521,6 +530,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       startAgent,
       opts: createOpts,
       onLog,
+      onStep,
     }) => {
       // A `docker:<alias>` / `remote-docker:<alias>` request names an engine, not
       // a provider: the provider is remote-docker and the alias is threaded to it
@@ -663,6 +673,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
           return Object.keys(providerOptions).length > 0 ? { providerOptions } : {};
         })(),
         onLog,
+        ...(onStep ? { onStep } : {}),
       });
       await mirrorBoxSshToCustody(custody, providerName, created.record.cloud?.sandboxId, log);
 
@@ -681,6 +692,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       const boxAgent = createStartsSession(agentSpec) ? agentSpec?.id : undefined;
       const seedPrompt = prompt && prompt.length > 0 ? prompt : undefined;
       if (boxAgent && (seedPrompt || startAgent)) {
+        onStep?.('agent-start');
         const kind: QueueAgentKind = toQueueKind(boxAgent);
         const extraArgs = resolveAgentLauncher(kind, agentSpec).buildArgs(
           seedPrompt ?? '',
@@ -734,7 +746,7 @@ export async function recordCreateJobRowTimeline(
   store: Store,
   id: string,
   status: 'done' | 'failed',
-  result: { boxId?: string; error?: string },
+  result: CreateJobResult,
 ): Promise<void> {
   try {
     const job = await store.getCreateJob?.(id);
@@ -743,6 +755,24 @@ export async function recordCreateJobRowTimeline(
       .workspaceFor({ originUrl: job.request.repoUrl })
       .catch(() => null);
     const reg = result.boxId ? await store.getBox(result.boxId).catch(() => undefined) : undefined;
+    // The worker's own record of the box: `provider.create` ran on this machine.
+    const record = result.boxId
+      ? (await readState().catch(() => null))?.boxes.find((b) => b.id === result.boxId)
+      : undefined;
+    const durationMs = jobDurationMs({
+      ...job,
+      finishedAt: job.finishedAt ?? new Date().toISOString(),
+    });
+    // The provider the box landed on, else the request's, canonical either way
+    // (a `docker` request with a remote host is remote-docker, as hub.create
+    // records it).
+    const remoteHostOpt = job.request.opts?.providerOptions?.['remoteHost'];
+    const provider =
+      record?.provider ??
+      canonicalActivityProvider(
+        job.request.provider,
+        typeof remoteHostOpt === 'string' ? remoteHostOpt : undefined,
+      );
     const ready = status === 'done';
     const name = reg?.name ?? job.request.name;
     const branch = reg?.worktrees?.[0]?.branch;
@@ -756,9 +786,17 @@ export async function recordCreateJobRowTimeline(
       ...(name ? { boxName: name } : {}),
       ...(job.request.agent && job.request.agent !== 'none' ? { agent: job.request.agent } : {}),
       ...(branch ? { branch } : {}),
-      ...(job.request.provider ? { provider: job.request.provider } : {}),
+      provider,
       ...(job.request.repoUrl ? { repoUrl: job.request.repoUrl } : {}),
       ...(ws ? { workspaceId: ws.id } : {}),
+      ...activityPlacement(
+        provider,
+        { size: job.request.opts?.size, location: job.request.opts?.location },
+        record,
+      ),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(result.steps?.length ? { steps: result.steps } : {}),
+      ...(!ready && result.errorCategory ? { errorCategory: result.errorCategory } : {}),
     });
     if (!ws) return;
     await timelineSink().record(ws.id, {
@@ -794,9 +832,12 @@ function storeWithCreateTimeline(store: Store): Store {
       return async (
         id: string,
         status: 'done' | 'failed',
-        result: { boxId?: string; error?: string },
+        result: CreateJobResult,
       ): Promise<void> => {
         await complete.call(target, id, status, result);
+        if (status === 'done' && result.boxId) {
+          await recordBoxReady(result.boxId).catch(() => {});
+        }
         await recordCreateJobRowTimeline(target, id, status, result);
       };
     },

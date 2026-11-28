@@ -116,6 +116,103 @@ describe('box-create flow', () => {
     expect(job?.result?.error).toMatch(/credentials were rejected/);
   });
 
+  it('records the steps the create marked, and the failing step category', async () => {
+    const store = new MemoryStore();
+    for (const id of ['ok', 'bad']) {
+      await store.enqueueCreateJob({
+        id,
+        status: 'queued',
+        request: { repoUrl: 'x', provider: 'hetzner' },
+        createdAt: new Date().toISOString(),
+      });
+    }
+    await drainOneCreateJob(
+      store,
+      async (_req, _id, onStep) => {
+        onStep?.('clone-repo');
+        onStep?.('provision');
+        return { boxId: 'b1' };
+      },
+      'w1',
+    );
+    await drainOneCreateJob(
+      store,
+      async (_req, _id, onStep) => {
+        onStep?.('clone-repo');
+        onStep?.('provision');
+        throw new Error('hetzner 412 resource_unavailable: error during placement');
+      },
+      'w1',
+    );
+    const ok = await store.getCreateJob('ok');
+    expect(ok?.result?.steps?.map((s) => [s.step, s.ok])).toEqual([
+      ['clone-repo', true],
+      ['provision', true],
+    ]);
+    expect(ok?.result?.errorCategory).toBeUndefined();
+    const bad = await store.getCreateJob('bad');
+    expect(bad?.result?.steps?.map((s) => [s.step, s.ok])).toEqual([
+      ['clone-repo', true],
+      ['provision', false],
+    ]);
+    expect(bad?.result?.errorCategory).toBe('capacity');
+  });
+
+  it('an agent-start failure is categorized against the agent step', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j3',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b', agent: 'claude', prompt: 'p' },
+      createdAt: new Date().toISOString(),
+    });
+    await drainOneCreateJob(
+      store,
+      async (_req, _id, onStep) => {
+        onStep?.('agent-start');
+        return { boxId: 'b', agentStartError: 'claude: API Error: 401 · Please run /login' };
+      },
+      'w1',
+    );
+    const job = await store.getCreateJob('j3');
+    expect(job?.result?.errorCategory).toBe('agent-login');
+    expect(job?.result?.steps).toEqual([
+      { step: 'agent-start', ms: expect.any(Number), ok: false },
+    ]);
+  });
+
+  it('a throw before any step still ends on a failed step', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j4',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b' },
+      createdAt: new Date().toISOString(),
+    });
+    await drainOneCreateJob(store, () => Promise.reject(new Error('boom')), 'w1');
+    const job = await store.getCreateJob('j4');
+    expect(job?.result?.steps).toEqual([{ step: 'preflight', ms: expect.any(Number), ok: false }]);
+  });
+
+  it('a store that throws while completing is not retried as a create failure', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j5',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b' },
+      createdAt: new Date().toISOString(),
+    });
+    const calls: unknown[] = [];
+    store.completeCreateJob = async (...args: unknown[]) => {
+      calls.push(args);
+      throw new Error('db down');
+    };
+    await expect(
+      drainOneCreateJob(store, () => Promise.resolve({ boxId: 'b5' }), 'w1'),
+    ).rejects.toThrow('db down');
+    expect(calls).toHaveLength(1);
+  });
+
   it('drains nothing when the queue is empty', async () => {
     const store = new MemoryStore();
     expect(await drainOneCreateJob(store, () => Promise.resolve({ boxId: 'x' }), 'w1')).toBeNull();

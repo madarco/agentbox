@@ -35,7 +35,10 @@ import type {
 } from '@agentbox/relay';
 
 // Result of a lifecycle server action.
-export type ActionResult = { ok: true } | { ok: false; error: string };
+// `refused`: the hub said no before trying (an unknown box, a box mid account
+// switch, an op the provider lacks). Not a lifecycle failure, so the activity
+// ledger keeps it out of the failure rates (benchmark Phase 1).
+export type ActionResult = { ok: true } | { ok: false; error: string; refused?: true };
 
 // Result of registering or creating a project: the registry id (hash of the
 // canonical root) and that root, so a client can select the project without a
@@ -60,7 +63,7 @@ export interface CreateProjectInput {
 // the /api/v1 code→exit table can't otherwise express.
 export type BoxOpResult =
   | { ok: true; stdout?: string; stderr?: string }
-  | { ok: false; error: string; exitCode?: number };
+  | { ok: false; error: string; exitCode?: number; refused?: true };
 
 // Host apps a box can be opened in (`agentbox open --in <app>`). Mirrors the
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
@@ -412,7 +415,7 @@ export interface JobLoginView {
 // string to keep this module free of relay imports. `error` carries a failed
 // job's reason so the CLI create path can report a failure faithfully rather than
 // a silent "done"; `provider`/`name`/`agent`/`createdAt` render the queue listing.
-export interface JobView {
+export interface JobView extends JobTimingView {
   id: string;
   status: string;
   logPath: string;
@@ -425,10 +428,29 @@ export interface JobView {
   createdAt?: string;
 }
 
+// One create step's timing (docs/sandbox-benchmark-plan.md, Phase 1). `step` is
+// from core's LIFECYCLE_STEPS; plain types keep this module free of imports.
+export interface JobStepView {
+  step: string;
+  ms: number;
+  ok: boolean;
+}
+
+// A job's timing and failure category, shared by the job view and the listing.
+// All optional: a job written before Phase 1, or still queued, has none.
+export interface JobTimingView {
+  startedAt?: string;
+  finishedAt?: string;
+  // In order; a failed create ends with its failing step `ok: false`.
+  steps?: JobStepView[];
+  // `error`'s category, one of core's LIFECYCLE_ERROR_CATEGORIES.
+  errorCategory?: string;
+}
+
 // One row in the unified job listing (`GET /api/v1/jobs`). Same shape as JobView
 // minus the log path (a listing doesn't stream). Covers both the local file queue
 // and, on a control box, the control-plane create queue.
-export interface JobListItem {
+export interface JobListItem extends JobTimingView {
   id: string;
   status: string;
   boxId?: string;
@@ -454,7 +476,7 @@ export type CheckpointCreateResult =
       dir?: string;
       setDefaultKey?: string;
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; refused?: true };
 
 // One checkpoint row for the listing (docker or a cloud backend). `provider` is
 // 'docker' or the backend name; `isDefault` is resolved server-side against the
