@@ -14,7 +14,7 @@ import {
   statusLine,
 } from './scope';
 import type { HubApproval, HubBox, HubManager, Repo } from './scope';
-import { ICON_SVG, KIND_HEX, TICKER_HEIGHT, TICKER_WIDTH, tickerSvg } from './ticker';
+import { ICON_SVG, KIND_HEX, TICKER_HEIGHT, rollMs, tickerSvg, tickerWidth } from './ticker';
 
 const POLL_MS = 5000;
 const WORKSPACE_RETRY_MS = 60_000;
@@ -27,6 +27,9 @@ const ticker = atom({ plugin: 'agentbox-status', key: 'ticker' } as const, null)
 const seenEvents = atom({ plugin: 'agentbox-status', key: 'seenEvents' } as const, []);
 const minute = atom({ plugin: 'agentbox-status', key: 'minute' } as const, 0);
 const scope = atom({ plugin: 'agentbox-status', key: 'scope' } as const, 'auto');
+
+/** A neutral fill that reads on the light and the dark desktop theme. */
+const CHIP = 'rgba(127, 127, 127, 0.12)';
 
 const COLOR: Partial<Record<BoxStatus, Color>> = {
   approval: 'warning',
@@ -159,10 +162,19 @@ async function activity(
   if (nextTicker) {
     const t = nextTicker;
     await update($, ticker, () => t);
+    if (t.animate) $.clock.after(rollMs(t.lines.length) + 500, () => void settle($, t.key));
     const ids = lines.map((l) => l.id);
     const kept = [...before].filter((id) => !ids.includes(id));
     await update($, seenEvents, () => [...ids, ...kept].slice(0, SEEN_MAX));
   }
+}
+
+/** Once the roll ends the band draws the newest line as text, which a redraw cannot restart. */
+async function settle($: EngineInterface, key: string): Promise<void> {
+  const t = await read($, ticker);
+  if (!t || t.key !== key || !t.animate) return;
+  const last = t.lines[t.lines.length - 1];
+  if (last) await update($, ticker, () => ({ key, lines: [last], animate: false }));
 }
 
 async function announce($: EngineInterface, approvals: readonly HubApproval[], s: Snapshot) {
@@ -205,53 +217,83 @@ export const register: Register = (on, options) => {
 
     const els = $.ui.resolve(e);
     const { Box, Button, Text } = els;
+    const graphical = e.surface !== 'terminal';
     // The terminal draws no Svg; its table may still name one.
-    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined;
+    const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
     const now = (await read($, minute)) * 60_000;
     const latest = t?.lines[t.lines.length - 1];
     const current = effectiveScope(chosen, s);
     const shown = counts(boxesIn(current, s));
+    const chip = graphical ? { backgroundColor: CHIP, paddingX: 'sm' as const } : {};
+    const card = graphical
+      ? {
+          borderStyle: 'round',
+          borderColor: 'promptBorder' as const,
+          paddingX: 'sm' as const,
+          paddingY: 'xs' as const,
+        }
+      : {};
 
     return (
-      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
-        <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+      <Box
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
+        gap="sm"
+        {...card}
+      >
+        <Box flexDirection="row" alignItems="center" gap="sm" flexShrink={0}>
           {Svg ? (
-            <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
+            <Box backgroundColor={CHIP} padding="xs">
+              <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={16} height={16} />
+            </Box>
           ) : (
             <Text>{'\u25A3'}</Text>
           )}
-          <Text size="footnote" weight="semibold">
-            AgentBox
-          </Text>
-          <Button
-            key="scope"
-            label={SCOPE_GLYPH[current]}
-            plain
-            dimColor
-            onPress={() => update($, scope, () => nextScope(current))}
-          />
-          {shown.length === 0 ? (
-            <Text size="footnote" dimColor>
-              no boxes
-            </Text>
-          ) : (
-            shown.map(([status, n]) => (
-              <Text key={status} size="footnote">
-                <Text color={COLOR[status] ?? 'inactive'}>{'\u25CF'}</Text> {n} {status}
-              </Text>
-            ))
-          )}
+          <Text weight="bold">AgentBox</Text>
+          {graphical ? <Text dimColor>{'\u2502'}</Text> : null}
+          <Box {...chip}>
+            <Button key="scope" plain onPress={() => update($, scope, () => nextScope(current))}>
+              <Text dimColor>{SCOPE_GLYPH[current]}</Text>
+              {shown.length === 0 ? (
+                <Text dimColor> no boxes</Text>
+              ) : (
+                shown.flatMap(([status, n]) => [
+                  <Text key={`${status}-dot`} color={COLOR[status] ?? 'inactive'}>
+                    {'  \u25CF'}
+                  </Text>,
+                  <Text key={status}>{` ${n} ${status}`}</Text>,
+                ])
+              )}
+            </Button>
+          </Box>
         </Box>
         {t && latest ? (
-          <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1}>
-            {Svg ? (
+          <Box
+            flexDirection="row"
+            alignItems="center"
+            gap="sm"
+            flexShrink={1}
+            {...(graphical
+              ? { backgroundColor: `${KIND_HEX[latest.kind]}1f`, paddingX: 'sm' as const }
+              : {})}
+          >
+            {Svg && t.animate ? (
               <Svg
                 key={`ticker-${t.key}`}
-                source={tickerSvg(t.lines, t.animate)}
+                source={tickerSvg(t.lines, true)}
                 alt={latest.text}
-                width={TICKER_WIDTH}
+                width={tickerWidth(t.lines)}
                 height={TICKER_HEIGHT}
               />
+            ) : graphical ? (
+              <Text>
+                <Text color={KIND_HEX[latest.kind]}>{'\u25CF'}</Text>{' '}
+                <Text weight="semibold" color={KIND_HEX[latest.kind]}>
+                  {latest.title}
+                </Text>
+                {latest.detail ? <Text dimColor>{` \u00B7 ${latest.detail}`}</Text> : null}
+              </Text>
             ) : (
               <Text>
                 <Text color={KIND_HEX[latest.kind]}>{'\u25CF'}</Text>{' '}
@@ -259,9 +301,11 @@ export const register: Register = (on, options) => {
               </Text>
             )}
             {now > 0 ? (
-              <Text size="footnote" dimColor>
-                {age(latest.at, now)}
-              </Text>
+              <Box {...(graphical ? { backgroundColor: CHIP, paddingX: 'xs' as const } : {})}>
+                <Text size="footnote" dimColor>
+                  {age(latest.at, now)}
+                </Text>
+              </Box>
             ) : null}
           </Box>
         ) : null}

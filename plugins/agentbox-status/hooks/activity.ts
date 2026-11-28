@@ -78,17 +78,17 @@ export function relevant(
   );
 }
 
-const KINDS: Record<string, { kind: EventKind; verb: string }> = {
-  'git.push': { kind: 'push', verb: 'pushed' },
-  'pr.opened': { kind: 'pr', verb: 'opened' },
-  'pr.ready': { kind: 'pr', verb: 'ready' },
-  'pr.merged': { kind: 'merged', verb: 'merged' },
-  'pr.closed': { kind: 'closed', verb: 'closed' },
-  'box.created': { kind: 'box', verb: 'created' },
-  'box.ready': { kind: 'ready', verb: 'ready' },
-  'box.failed': { kind: 'failed', verb: 'failed' },
-  'box.paused': { kind: 'box', verb: 'paused' },
-  'box.destroyed': { kind: 'box', verb: 'destroyed' },
+const KINDS: Record<string, { kind: EventKind; title: string }> = {
+  'git.push': { kind: 'push', title: 'Pushed' },
+  'pr.opened': { kind: 'pr', title: 'opened' },
+  'pr.ready': { kind: 'pr', title: 'ready' },
+  'pr.merged': { kind: 'merged', title: 'merged' },
+  'pr.closed': { kind: 'closed', title: 'closed' },
+  'box.created': { kind: 'box', title: 'Box created' },
+  'box.ready': { kind: 'ready', title: 'Box ready' },
+  'box.failed': { kind: 'failed', title: 'Box failed' },
+  'box.paused': { kind: 'box', title: 'Box paused' },
+  'box.destroyed': { kind: 'box', title: 'Box destroyed' },
 };
 
 const MAX_TEXT = 56;
@@ -129,24 +129,25 @@ export function eventLine(item: TimelineItem, names?: BoxNames): EventLine | nul
   const k = item.type ? KINDS[item.type] : undefined;
   if (!k) return null;
   const box = names ? boxOf(item, names) : item.boxName;
-  const branch = item.branch ?? item.pr?.head;
-  const who = box || branch || item.boxId || 'box';
-  let text: string;
-  if (item.type === 'git.push') {
-    const delta =
-      item.additions !== undefined || item.deletions !== undefined
-        ? ` +${item.additions ?? 0} -${item.deletions ?? 0}`
-        : '';
-    text = `${who} pushed${delta}`;
+  // A PR opened from the host has no box: its branch is all there is to show.
+  const detail = box || item.branch || item.pr?.head || item.boxId;
+  let title = k.title;
+  if (item.type === 'git.push' && (item.additions !== undefined || item.deletions !== undefined)) {
+    title = `Pushed +${item.additions ?? 0} -${item.deletions ?? 0}`;
   } else if (item.type?.startsWith('pr.')) {
-    const pr = `PR #${item.pr?.number ?? '?'} ${k.verb}`;
-    // A PR opened from the host has no box: its branch is all there is to show.
-    text = box ? `${box} · ${pr}` : branch ? `${pr} · ${branch}` : pr;
-  } else {
-    text = `${who} ${k.verb}`;
+    title = `PR #${item.pr?.number ?? '?'} ${k.title}`;
   }
-  if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT - 1)}…`;
-  return { id: item.id, kind: k.kind, text, at: item.at };
+  const room = MAX_TEXT - title.length - 3;
+  const cut =
+    detail && detail.length > room ? `${detail.slice(0, Math.max(1, room - 1))}\u2026` : detail;
+  return {
+    id: item.id,
+    kind: k.kind,
+    title,
+    ...(cut ? { detail: cut } : {}),
+    text: cut ? `${title} \u00B7 ${cut}` : title,
+    at: item.at,
+  };
 }
 
 /** Newest first, as the hub orders the timeline; unknown types left out. */

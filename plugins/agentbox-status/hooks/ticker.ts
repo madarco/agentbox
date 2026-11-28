@@ -18,13 +18,18 @@ export const KIND_HEX: Record<EventKind, string> = {
   box: '#9ca3af',
 };
 
-export const TICKER_WIDTH = 340;
-export const TICKER_HEIGHT = 16;
+export const TICKER_HEIGHT = 18;
 const LINE = TICKER_HEIGHT;
 const SLIDE_S = 0.45;
 const HOLD_S = 2.6;
 const MOVE_S = 0.35;
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
+const MAX_WIDTH = 380;
+
+/** Total time of a roll of `n` lines, so the band can settle once it ends. */
+export function rollMs(n: number): number {
+  return Math.round((SLIDE_S + Math.max(0, n - 1) * HOLD_S) * 1000);
+}
 
 function esc(s: string): string {
   return s
@@ -34,13 +39,20 @@ function esc(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** An SVG has no layout: size it from the text, at the system font's average widths. */
+export function tickerWidth(lines: readonly EventLine[]): number {
+  const one = (l: EventLine) =>
+    14 + l.title.length * 7.6 + (l.detail ? 16 + l.detail.length * 6.9 : 0);
+  return Math.min(MAX_WIDTH, Math.ceil(Math.max(40, ...lines.map(one))));
+}
+
 /**
  * Keyframes that slide the first line in from the right, then roll up one line
  * per HOLD_S and stop on the last. Percentages of one run, so the whole roll is
  * one CSS animation with `forwards` fill and no script.
  */
 function keyframes(n: number): { css: string; seconds: number } {
-  const total = SLIDE_S + (n - 1) * HOLD_S;
+  const total = rollMs(n) / 1000;
   const pct = (t: number) => `${((t / total) * 100).toFixed(2)}%`;
   const frames = [
     `0% { transform: translate(28px, 0px); opacity: 0 }`,
@@ -57,27 +69,33 @@ function keyframes(n: number): { css: string; seconds: number } {
 }
 
 /**
- * The right-hand ticker: one line per event, right-aligned, a colored dot
- * before each. `lines` runs oldest to newest; the roll ends on the newest.
+ * The event roll: one line per event, as the still band draws it (a colored
+ * dot, the title bold in the kind's color, the box or branch grey). `lines`
+ * runs oldest to newest; the roll ends on the newest. The band draws the
+ * settled line as text, so this is only shown while it moves.
  */
 export function tickerSvg(lines: readonly EventLine[], animate: boolean): string {
   const shown = animate ? lines : lines.slice(-1);
+  const width = tickerWidth(shown);
   const rows = shown
     .map(
       (l, i) =>
-        `<text x="${TICKER_WIDTH - 2}" y="${i * LINE + 12}" text-anchor="end">` +
-        `<tspan fill="${KIND_HEX[l.kind]}">●</tspan><tspan dx="5">${esc(l.text)}</tspan></text>`,
+        `<text x="0" y="${i * LINE + 13}">` +
+        `<tspan fill="${KIND_HEX[l.kind]}">\u25CF</tspan>` +
+        `<tspan dx="6" class="t" fill="${KIND_HEX[l.kind]}">${esc(l.title)}</tspan>` +
+        (l.detail ? `<tspan dx="6"> \u00B7 ${esc(l.detail)}</tspan>` : '') +
+        `</text>`,
     )
     .join('');
   const anim = animate ? keyframes(shown.length) : null;
   const style =
-    `text { font: 12px ${FONT}; fill: #8b8f98 }` +
+    `text { font: 13px ${FONT}; fill: #8b8f98 } .t { font-weight: 600 }` +
     (anim
       ? ` ${anim.css} .roll { animation: roll ${anim.seconds.toFixed(2)}s ease-out forwards;` +
         ` transform: translate(0px, -${(shown.length - 1) * LINE}px) }`
       : '');
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${TICKER_WIDTH}" height="${LINE}" ` +
-    `viewBox="0 0 ${TICKER_WIDTH} ${LINE}"><style>${style}</style><g class="roll">${rows}</g></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${LINE}" ` +
+    `viewBox="0 0 ${width} ${LINE}"><style>${style}</style><g class="roll">${rows}</g></svg>`
   );
 }

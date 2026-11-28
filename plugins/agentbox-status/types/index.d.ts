@@ -31,6 +31,11 @@ export type EventKind = 'push' | 'pr' | 'merged' | 'closed' | 'ready' | 'failed'
 export type EventLine = {
   id: string;
   kind: EventKind;
+  /** What happened, drawn bold in the kind's color: `PR #8 merged`, `Pushed +12 -3`. */
+  title: string;
+  /** Who: the box, or the branch when no box is known. */
+  detail?: string;
+  /** `title · detail`, for the terminal and an alt text. */
   text: string;
   at: string;
 };

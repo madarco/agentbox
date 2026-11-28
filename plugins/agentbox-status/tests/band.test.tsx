@@ -3,7 +3,7 @@ import type { On } from 'claude-code';
 
 import { eventLines, findWorkspace, relevant } from '../hooks/activity';
 import { normalizeRemote, snapshot, statusLine } from '../hooks/scope';
-import { tickerSvg } from '../hooks/ticker';
+import { tickerSvg, tickerWidth } from '../hooks/ticker';
 
 const SESSION = 'sess-1';
 const ROOT = '/Users/me/proj';
@@ -161,7 +161,9 @@ test('the band counts session and project boxes, on terminal and desktop', async
   await term.unmount();
 
   const desk = await $.ui.mount({ ...BAND, surface: 'desktop' });
-  expect((await desk.findAll({ type: 'Svg' })).length).toBe(2);
+  // A first look draws the newest event still, as text: the icon is the one Svg.
+  expect((await desk.findAll({ type: 'Svg' })).length).toBe(1);
+  expect(await desk.find({ type: 'Text', text: /^PR #7 merged$/ })).toBeDefined();
   await desk.unmount();
 });
 
@@ -193,7 +195,7 @@ test('activity: the workspace by remote, this repo only, newest first', () => {
     repo: { root: ROOT, remote: 'https://github.com/me/proj' },
   };
   const lines = eventLines(relevant(items, ctx, new Set(['b1', 'b2', 'b3', 'b4'])));
-  expect(lines.map((l) => l.text)).toEqual(['one · PR #7 merged', 'one pushed +12 -3']);
+  expect(lines.map((l) => l.text)).toEqual(['PR #7 merged · one', 'Pushed +12 -3 · one']);
 });
 
 test('a PR event names its box by branch, else shows the branch', () => {
@@ -229,23 +231,26 @@ test('a PR event names its box by branch, else shows the branch', () => {
     },
   ];
   expect(eventLines(items, boxes).map((l) => l.text)).toEqual([
-    'bench1 · PR #8 opened',
-    'gone-box · PR #9 merged',
+    'PR #8 opened · bench1',
+    'PR #9 merged · gone-box',
     'PR #10 opened · feat/host',
-    'gone-box pushed',
+    'Pushed · gone-box',
   ]);
 });
 
 test('ticker: a roll animates, a still line does not', () => {
-  const l = (id: string, text: string) => ({
+  const l = (id: string, title: string) => ({
     id,
     kind: 'push' as const,
-    text,
+    title,
+    detail: 'box',
+    text: `${title} · box`,
     at: '2026-11-28T10:00:00Z',
   });
   const roll = tickerSvg([l('a', 'a <b>'), l('b', 'second')], true);
   expect(roll).toContain('@keyframes roll');
   expect(roll).toContain('a &lt;b&gt;');
+  expect(roll).toContain(`width="${tickerWidth([l('a', 'a <b>'), l('b', 'second')])}"`);
   const still = tickerSvg([l('a', 'first'), l('b', 'second')], false);
   expect(still).not.toContain('@keyframes');
   expect(still).not.toContain('first');
