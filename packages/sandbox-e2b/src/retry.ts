@@ -59,6 +59,12 @@ export function isRetriable(err: unknown, allowAmbiguous: boolean): boolean {
   const name = err instanceof Error ? err.name : undefined;
   if (name === 'RateLimitError') return true;
   if (name === 'SandboxNotFoundError') return false;
+  // The SDK's "Request handshake timed out" (a DOMException named
+  // TimeoutError): the request never got an answer, so whether it applied is
+  // unknown, the same as a connection reset.
+  if (name === 'TimeoutError' || (err as { name?: unknown } | null)?.name === 'TimeoutError') {
+    return allowAmbiguous;
+  }
 
   const status = statusCodeOf(err);
   if (status !== undefined) {

@@ -31,6 +31,13 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import {
+  CONNECT_TIMEOUT_MS,
+  PROBE_ATTEMPTS,
+  PROBE_TIMEOUT_MS,
+  runE2bExec,
+  type ExecSandbox,
+} from './exec.js';
 import type {
   CloudBackend,
   CloudExecOptions,
@@ -389,7 +396,7 @@ export const e2bBackend: CloudBackend = {
 
   async exec(h: CloudHandle, cmd: string, opts?: CloudExecOptions): Promise<CloudExecResult> {
     const apiKey = resolveApiKey();
-    // Default per-attempt cap is 5 min — covers the cloud scaffold's
+    // Command timeout, default 5 min — covers the cloud scaffold's
     // workspace-seed/carry extracts (tar of thousands of files, chown -R).
     // Callers can shorten with opts.attemptTimeoutMs for snappier probes.
     const timeoutMs = opts?.attemptTimeoutMs ?? 300_000;
@@ -397,40 +404,31 @@ export const e2bBackend: CloudBackend = {
       {
         method: 'exec',
         retryOnAmbiguous: opts?.noRetry ? false : true,
-        attemptTimeoutMs: timeoutMs,
+        // The command's own budget plus the bounded connect + readiness probe
+        // `runE2bExec` does first (each of which fails fast on its own).
+        attemptTimeoutMs:
+          timeoutMs + CONNECT_TIMEOUT_MS + PROBE_ATTEMPTS * (PROBE_TIMEOUT_MS + 5_000),
         backoffMs: opts?.noRetry ? [] : undefined,
       },
-      async () => {
-        // Connect for the live handle — auto-resumes a paused box, which is
-        // the correct semantics for exec (caller wants the command to run).
-        const sb = await Sandbox.connect(h.sandboxId, connectOpts(apiKey));
-        // E2B's `commands.run` accepts only 'root' | 'user' | 'vscode'…; any
-        // unix username we create in the fixup is valid. Pass through.
-        const user = (opts?.user ?? BOX_USER) as 'root' | 'user';
-        try {
-          const r = await sb.commands.run(cmd, {
+      () =>
+        runE2bExec(
+          {
+            // Connect auto-resumes a paused box, which is the correct
+            // semantics for exec (the caller wants the command to run).
+            connect: async (id) =>
+              (await Sandbox.connect(id, connectOpts(apiKey))) as unknown as ExecSandbox,
+          },
+          {
+            sandboxId: h.sandboxId,
+            cmd,
+            // E2B's `commands.run` takes any unix username we create in the
+            // fixup; pass it through.
+            user: opts?.user ?? BOX_USER,
             ...(opts?.cwd !== undefined ? { cwd: opts.cwd } : {}),
-            ...(opts?.env !== undefined ? { envs: opts.env } : {}),
-            user,
+            ...(opts?.env !== undefined ? { env: opts.env } : {}),
             timeoutMs,
-          });
-          return { exitCode: r.exitCode, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
-        } catch (err) {
-          // commands.run throws on non-zero exit; the CommandResult fields
-          // (exitCode/stdout/stderr) hang off the error. Map back into our
-          // CloudExecResult so callers see exit=1, not a thrown exception
-          // (vercel/daytona/hetzner exec contract returns the result).
-          if (err instanceof Error && err.name === 'CommandExitError') {
-            const ce = err as unknown as {
-              exitCode: number;
-              stdout: string;
-              stderr: string;
-            };
-            return { exitCode: ce.exitCode, stdout: ce.stdout ?? '', stderr: ce.stderr ?? '' };
-          }
-          throw err;
-        }
-      },
+          },
+        ),
     );
   },
 
