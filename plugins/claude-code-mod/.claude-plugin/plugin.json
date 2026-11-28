@@ -1,0 +1,25 @@
+{
+  "name": "agentbox",
+  "version": "0.1.0",
+  "description": "Live status of this session's and this project's AgentBox boxes: running, idle, approvals.",
+  "author": {
+    "name": "Marco D'Alia"
+  },
+  "license": "MIT",
+  "homepage": "https://agent-box.sh",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "hubUrl": {
+      "type": "string",
+      "title": "Hub URL",
+      "description": "The AgentBox hub the mod reads boxes from.",
+      "default": "http://127.0.0.1:8787"
+    },
+    "tokenPath": {
+      "type": "string",
+      "title": "Hub token file",
+      "description": "File holding the hub's Bearer token; ~ is your home folder.",
+      "default": "~/.agentbox/hub/token"
+    }
+  }
+}
