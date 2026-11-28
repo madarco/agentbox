@@ -68,27 +68,34 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
 - `userConfig.hubUrl` (default `http://127.0.0.1:8787`) and `userConfig.tokenPath`
   (default `~/.agentbox/hub/token`).
 
-### Phase 1b: the band and activity ticker (built, parked)
+### Phase 1b: the activity ticker (done, with lighter polling)
 
-Built and then taken out of the first version for its traffic; the code is in
-git history (`fb82f7ef`, `plugins/agentbox-status/hooks/{register.tsx,activity.ts,ticker.ts}`).
+On the right of the Phase 1 row, the project's latest workspace timeline event
+(`git.push` with line counts, `pr.opened|ready|merged|closed`, `box.*`), led by
+the box's name, found by id, by a live box's branch, or by another item on that
+branch; a PR opened from the host shows its branch. The workspace is the one
+whose root, a host's project root, or a project's `repoUrl` matches this repo;
+its items are kept when they name this session's manager, a scoped box, a
+scoped box's `projectId`, or this repo's PRs. On desktop new events roll in as
+an `Svg` with one CSS animation (at most 5 per roll); what was there at session
+start shows still; the terminal shows the newest as text; an age sits beside it.
 
-- On top of the Phase 1 row: the counts in a chip that
-  cycles the scope (`◉` session, `⌂` project, `∀` all), and the newest workspace
-  timeline event (`git.push` with line counts, `pr.opened|ready|merged|closed`,
-  `box.*`) as a pill tinted by its kind, the box named by id or by branch. New
-  events roll in as an `Svg` CSS animation and settle into text.
-- Why parked: a plugin cannot hold the hub's SSE stream (`$.http.fetch` returns
-  whole responses), so it polls, and the full timeline is the bulk of it.
-  Measured against a local hub: boxes 3.0 KB, managers 1.8 KB, approvals 0.02 KB,
-  timeline 25.9 KB (7.9 KB with `?limit=20`), about 31 KB per 5 s poll, about
-  22 MB an hour for each open Claude session, multiplied by the sessions the
-  desktop app has open.
-- To bring it back: a hub endpoint (`GET /api/v1/status?repo=&session=`) that
-  returns the band's summary already filtered (counts, approvals, the newest
-  events) with an ETag, so an unchanged poll is a `304` of a few hundred bytes;
-  the tray could use it too. Until then a plugin-only version reads the timeline
-  every 30 s with `?limit=20`, and `sync=false` on all but one read a minute.
+Polling: a plugin cannot hold the hub's SSE stream (`$.http.fetch` returns whole
+responses), and the full timeline was most of a poll. Measured against a local
+hub: boxes 3.0 KB, managers 1.8 KB, approvals 0.02 KB, timeline 25.9 KB
+(7.9 KB with `?limit=20`); reading it every 5 s cost about 22 MB an hour per open
+session. So the timeline is read every 30 s with `?limit=30`, and with
+`sync=false` on all but one read a minute (a read without it starts the hub's
+GitHub PR sync, which the hub runs at most once a minute anyway). New events
+show up within 30 s; GitHub merges within about a minute and a half.
+
+A tried variant (`fb82f7ef`): a card with a tinted event pill and the counts in
+a chip; dropped for the row's original look.
+
+Next, if traffic matters on a remote hub: a hub endpoint
+(`GET /api/v1/status?repo=&session=`) returning the band's summary already
+filtered (counts, approvals, the newest events) with an ETag, so an unchanged
+poll is a `304` of a few hundred bytes; the tray could use it too.
 
 ### Phase 1c: install (done, dormant)
 

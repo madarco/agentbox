@@ -6,12 +6,14 @@ export type HubBox = {
   name?: string | null;
   displayName?: string | null;
   task?: string | null;
+  branch?: string | null;
   state?: string | null;
   status?: string | null;
   agent?: string | null;
   lastAgent?: string | null;
   agentStatus?: Record<string, { state?: string } | undefined>;
   managerId?: string;
+  projectId?: string;
   projectRoot?: string;
   originUrl?: string;
 };

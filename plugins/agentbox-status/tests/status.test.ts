@@ -2,7 +2,9 @@ import { expect, test } from 'claude-code/testing';
 import type { On } from 'claude-code';
 import type { Engine } from 'claude-code/testing';
 
+import { eventLines, findWorkspace, relevant } from '../hooks/activity';
 import { normalizeRemote, snapshot } from '../hooks/scope';
+import { tickerSvg } from '../hooks/ticker';
 
 // The module's types have no timers; the test runner does.
 const timer = (globalThis as unknown as { setTimeout: (f: () => void, ms: number) => void })
@@ -46,6 +48,53 @@ const HUB: Record<string, unknown> = {
   approvals: {
     approvals: [{ id: 'a1', boxId: 'b2', message: 'push to origin?' }],
   },
+  workspaces: {
+    workspaces: [
+      {
+        id: 'w0',
+        root: '/elsewhere',
+        projects: [{ repoUrl: 'https://github.com/x/y' }],
+      },
+      {
+        id: 'w1',
+        root: '/Users/me',
+        projects: [{ repoUrl: 'https://github.com/me/proj.git' }],
+      },
+    ],
+  },
+  'workspaces/w1/timeline': {
+    items: [
+      {
+        id: 'e3',
+        type: 'pr.merged',
+        at: '2026-11-28T10:03:00Z',
+        boxName: 'one',
+        pr: { repo: 'me/proj', number: 7 },
+      },
+      {
+        id: 'e2',
+        type: 'git.push',
+        at: '2026-11-28T10:02:00Z',
+        boxId: 'b1',
+        boxName: 'one',
+        additions: 12,
+        deletions: 3,
+      },
+      {
+        id: 'e1',
+        type: 'git.push',
+        at: '2026-11-28T10:01:00Z',
+        boxId: 'b5',
+        boxName: 'elsewhere',
+      },
+      {
+        id: 'e0',
+        type: 'task.created',
+        at: '2026-11-28T10:00:00Z',
+        managerId: 'm1',
+      },
+    ],
+  },
 };
 
 type Out = {
@@ -53,6 +102,7 @@ type Out = {
   toasts: string[];
   opened?: string[];
   ran?: string[][];
+  urls?: string[];
 };
 
 const BAND = {
@@ -95,7 +145,8 @@ function engine(on: On, out: Out) {
   on('env.get', () => ({ value: '/Users/me' }));
   on('fs.read', () => ({ value: 'tok\n' }));
   on('http.fetch', (_, e) => {
-    const path = String(e.url).split('/api/v1/')[1] ?? '';
+    out.urls?.push(String(e.url));
+    const path = (String(e.url).split('/api/v1/')[1] ?? '').split('?')[0] ?? '';
     return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(HUB[path]) } };
   });
   on('session.id', () => ({ value: SESSION }));
@@ -111,6 +162,7 @@ function engine(on: On, out: Out) {
     return { value: undefined };
   });
   on('clock.every', () => ({ value: undefined }));
+  on('clock.now', () => ({ value: Date.parse('2026-11-28T10:05:00Z') }));
   on('command.register', (_, e) => ({ value: { command: e.name } }));
   on('process.run', (_, e) => {
     out.ran?.push([...(e.argv as string[])]);
@@ -132,14 +184,25 @@ function engine(on: On, out: Out) {
 }
 
 test('the band counts the session boxes on both surfaces; an approval toasts once', async ($, on) => {
-  const out: Out = { statuses: [], toasts: [] };
+  const out: Out = { statuses: [], toasts: [], urls: [] };
   await started($, on, out);
+  // The first timeline read is a page of 30 and starts the hub's GitHub sync.
+  expect(out.urls?.filter((u) => u.includes('/timeline'))).toEqual([
+    'http://127.0.0.1:8787/api/v1/workspaces/w1/timeline?limit=30',
+  ]);
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface });
     expect(await ui.find({ type: 'Text', text: /1 approval/ })).toBeDefined();
     expect(await ui.find({ type: 'Text', text: /1 paused/ })).toBeUndefined();
+    expect((await ui.find({ type: 'Text', text: /^2m$/ }))?.text).toBe('2m');
     await ui.unmount();
   }
+  const term = await $.ui.mount({ ...BAND, surface: 'terminal' });
+  expect((await term.find({ type: 'Text', text: /PR #7 merged/ }))?.text).toContain('one');
+  await term.unmount();
+  const desk = await $.ui.mount({ ...BAND, surface: 'desktop' });
+  expect((await desk.findAll({ type: 'Svg' })).length).toBe(2);
+  await desk.unmount();
   expect(out.toasts).toEqual(['Box two needs approval: push to origin?']);
   // Only the clearing of an earlier version's status entry.
   expect(out.statuses).toEqual([undefined]);
@@ -172,6 +235,75 @@ test('the menu lists the session and project boxes', async ($, on) => {
   await ui.press({ key: 'b4' });
   expect(out.ran).toEqual([['open', 'http://127.0.0.1:8787/boxes/b4']]);
   await ui.unmount();
+});
+
+test('activity: the workspace by remote, this repo only, newest first', () => {
+  const ws = (HUB.workspaces as { workspaces: never[] }).workspaces;
+  expect(findWorkspace(ws, { root: '/nope', remote: 'git@github.com:me/proj.git' })).toBe('w1');
+  const items = (HUB['workspaces/w1/timeline'] as { items: never[] }).items;
+  const ctx = {
+    boxes: (HUB.boxes as { boxes: never[] }).boxes,
+    managers: (HUB.managers as { managers: never[] }).managers,
+    sessionId: SESSION,
+    repo: { root: ROOT, remote: 'https://github.com/me/proj' },
+  };
+  const lines = eventLines(relevant(items, ctx, new Set(['b1', 'b2', 'b3', 'b4'])));
+  expect(lines.map((l) => l.text)).toEqual(['one · PR #7 merged', 'one pushed +12 -3']);
+});
+
+test('a PR event names its box by branch, else shows the branch', () => {
+  const boxes = [{ id: 'b9', name: 'bench1', branch: 'agentbox/bench1' }];
+  const items = [
+    {
+      id: 'p1',
+      type: 'pr.opened',
+      at: '2026-11-28T10:03:00Z',
+      branch: 'agentbox/bench1',
+      pr: { number: 8 },
+    },
+    {
+      id: 'p2',
+      type: 'pr.merged',
+      at: '2026-11-28T10:02:00Z',
+      branch: 'feat/pushed',
+      pr: { number: 9 },
+    },
+    {
+      id: 'p3',
+      type: 'pr.opened',
+      at: '2026-11-28T10:01:00Z',
+      branch: 'feat/host',
+      pr: { number: 10 },
+    },
+    {
+      id: 'g1',
+      type: 'git.push',
+      at: '2026-11-28T10:00:00Z',
+      branch: 'feat/pushed',
+      boxName: 'gone-box',
+    },
+  ];
+  expect(eventLines(items, boxes).map((l) => l.text)).toEqual([
+    'bench1 · PR #8 opened',
+    'gone-box · PR #9 merged',
+    'PR #10 opened · feat/host',
+    'gone-box pushed',
+  ]);
+});
+
+test('ticker: a roll animates, a still line does not', () => {
+  const l = (id: string, text: string) => ({
+    id,
+    kind: 'push' as const,
+    text,
+    at: '2026-11-28T10:00:00Z',
+  });
+  const roll = tickerSvg([l('a', 'a <b>'), l('b', 'second')], true);
+  expect(roll).toContain('@keyframes roll');
+  expect(roll).toContain('a &lt;b&gt;');
+  const still = tickerSvg([l('a', 'first'), l('b', 'second')], false);
+  expect(still).not.toContain('@keyframes');
+  expect(still).not.toContain('first');
 });
 
 test('scope: manager, project root and origin match', () => {
