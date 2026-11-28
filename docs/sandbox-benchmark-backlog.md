@@ -23,3 +23,10 @@ benchmark features; each needs its own fix.
 - **`hub update --ref <branch>` cannot switch an npm-installed control box** to a branch build.
   The workaround is `npm pack` + `npm install -g` inside the container, which the next
   `hub update --package` reverts.
+- **A DigitalOcean box created by the control box hub is unreachable from the PC** until
+  `agentbox recover <box>`: SSH to port 22 times out (seen 2026-11-28, `live-digitalocean`), so the
+  firewall likely admits only the hub's egress IP. `recover` re-syncs it. Hetzner boxes created the
+  same way were reachable. The PC should be admitted when it adopts the box, as `recover` does.
+- **A stale pin resolves, then fails on region**: with `box.digitaloceanRegion: ams3` the current
+  base (in `nyc3` only) fails with a clear "does not exist in region" error. Correct, but a create
+  could offer to copy the snapshot (or name the region that has it).
