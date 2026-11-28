@@ -338,13 +338,17 @@ export async function resolveImageRef(
   // "our base", so boot the current one and say how to clear the pin.
   if (looksLikeOwnBaseName(ref)) {
     const imageId = await preparedBaseFor();
-    const current = preparedDescriptionFor(deps.readPrepared(), imageId);
+    const prepared = deps.readPrepared();
+    const current = [prepared?.base, ...Object.values(prepared?.variants ?? {})].find(
+      (e) => e?.imageId === imageId,
+    )?.description;
     req.onLog?.(
       staleBasePinWarning({
         provider: 'digitalocean',
         configKey: 'box.imageDigitalocean',
         pinned: ref,
-        current,
+        current: current ?? String(imageId),
+        currentId: current ? imageId : undefined,
       }),
     );
     return imageId;

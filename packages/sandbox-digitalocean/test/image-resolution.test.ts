@@ -136,6 +136,7 @@ describe('resolveImageRef', () => {
     expect(c.getImageBySlug).not.toHaveBeenCalled();
     expect(logs.join('\n')).toMatch(/agentbox-base-mwuf2tvw/);
     expect(logs.join('\n')).toMatch(/config unset box\.imageDigitalocean/);
+    expect(logs.join('\n')).toMatch(/current base 'agentbox-base-abc' \(id 100\) instead/);
   });
 
   it('still picks the agent variant when the stale pin resolves to our base', async () => {

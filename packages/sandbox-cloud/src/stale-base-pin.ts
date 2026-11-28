@@ -18,10 +18,13 @@ export function staleBasePinWarning(opts: {
   configKey: string;
   pinned: string;
   current: string;
+  /** Shown after the name when the provider addresses snapshots by id. */
+  currentId?: string | number;
 }): string {
+  const id = opts.currentId === undefined ? '' : ` (id ${String(opts.currentId)})`;
   return providerWarning(
     `${opts.provider}: ${opts.configKey} pins '${opts.pinned}', a base snapshot that no longer ` +
-      `exists; booting the current base '${opts.current}' instead. Clear the stale pin with ` +
+      `exists; booting the current base '${opts.current}'${id} instead. Clear the stale pin with ` +
       `\`agentbox config unset ${opts.configKey} --global\` (or --project, wherever it is set).`,
   );
 }
