@@ -227,26 +227,32 @@ function writeManaged(record: Record<string, string>): void {
 /**
  * Non-interactive credential set (the headless path the hub drives). Token mode
  * only — the interactive browser (`sbx login`) flow can't run headless.
- * Validates `{ token }` against the Vercel API (`getUser`), scopes to the given
- * `teamId` (or the token's default team), optionally records `projectId`, then
- * persists to `~/.agentbox/secrets.env`. Writing `VERCEL_TOKEN` clears any prior
- * CLI-login marker (`VERCEL_AUTH_SOURCE`).
+ * A blank `teamId`/`projectId` keeps the saved value, as the form promises.
+ * With a team, the token is validated by listing that team's projects: a token
+ * scoped to one team gets a 404 from `/v2/user`, so `getUser` is only the
+ * fallback for discovering the default team. Persists to
+ * `~/.agentbox/secrets.env`; writing `VERCEL_TOKEN` clears any prior CLI-login
+ * marker (`VERCEL_AUTH_SOURCE`).
  */
 export async function setVercelCredentials(fields: Record<string, string>): Promise<CredSetResult> {
   ensureVercelEnvLoaded();
   const token = (fields.token ?? '').trim();
-  const projectId = (fields.projectId ?? '').trim() || undefined;
-  let teamId = (fields.teamId ?? '').trim() || undefined;
+  const projectId =
+    (fields.projectId ?? '').trim() || process.env.VERCEL_PROJECT_ID?.trim() || undefined;
+  let teamId = (fields.teamId ?? '').trim() || process.env.VERCEL_TEAM_ID?.trim() || undefined;
   if (!token) {
     return { ok: false, error: 'token is required', status: { configured: false } };
   }
   try {
-    const user = await getUser(token);
-    if (!teamId) teamId = user.defaultTeamId;
+    if (teamId) await listProjects(token, teamId, 1);
+    else teamId = (await getUser(token)).defaultTeamId;
   } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      error: `token rejected by Vercel: ${err instanceof Error ? err.message : String(err)}`,
+      error: teamId
+        ? `token rejected by Vercel for team ${teamId}: ${detail}`
+        : `token rejected by Vercel: ${detail}. A token scoped to one team needs that team's ID.`,
       status: { configured: false },
     };
   }

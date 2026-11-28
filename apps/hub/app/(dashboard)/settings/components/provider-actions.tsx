@@ -33,6 +33,8 @@ interface CredField {
   label: string;
   placeholder?: string;
   optional?: boolean;
+  /** False for an identifier (a team or project id) that needs no masking. */
+  secret?: boolean;
 }
 
 /**
@@ -52,10 +54,23 @@ const PLACEHOLDERS: Record<string, string> = {
   'daytona.apiKey': 'dtn_…',
   'hetzner.token': 'project read+write token',
   'vercel.token': 'vercel token',
-  'vercel.teamId': 'team_… (optional)',
-  'vercel.projectId': 'prj_… (optional)',
+  'vercel.teamId': 'team_… (blank keeps the saved one)',
+  'vercel.projectId': 'prj_… (blank keeps the saved one)',
   'digitalocean.token': 'personal access token (read+write)',
   'digitalocean.project': 'name or UUID — blank leaves it unchanged',
+};
+
+/** Where to get a provider's credentials, shown at the top of its dialog. Cosmetic, like PLACEHOLDERS. */
+const CRED_HELP: Record<string, { url: string; linkText: string; steps: string[] }> = {
+  vercel: {
+    url: 'https://vercel.com/account/settings/tokens',
+    linkText: 'vercel.com/account/settings/tokens',
+    steps: [
+      'Scope the token to the team that owns your project, or to Full Account.',
+      "A token scoped to one team also needs that team's ID, from the team's Settings, General.",
+      "The project ID is in the project's Settings, General.",
+    ],
+  },
 };
 
 function credFields(p: ProviderOption): CredField[] {
@@ -64,6 +79,7 @@ function credFields(p: ProviderOption): CredField[] {
     label: f.label,
     placeholder: PLACEHOLDERS[`${p.id}.${f.key}`] ?? f.hint,
     optional: f.optional,
+    secret: f.secret,
   }));
 }
 
@@ -337,6 +353,7 @@ function CredentialsDialog({
 }) {
   // Required fields re-mask when emptied; optional ones (e.g. vercel team/project) don't.
   const maskableKeys = new Set(fields.filter((f) => !f.optional).map((f) => f.key));
+  const help = CRED_HELP[p.id];
   const [values, setValues] = useState<Record<string, string>>({});
   // Start required fields masked when the provider already has credentials.
   const [masked, setMasked] = useState<Record<string, boolean>>(() =>
@@ -398,6 +415,24 @@ function CredentialsDialog({
         }}
       >
         <DialogBody className="flex flex-col gap-3">
+          {help ? (
+            <div className="flex flex-col gap-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-[12px] text-muted-foreground">
+              <div>
+                Create a token at{' '}
+                <a
+                  href={help.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-foreground underline underline-offset-2"
+                >
+                  {help.linkText} ↗
+                </a>
+              </div>
+              {help.steps.map((step) => (
+                <div key={step}>{step}</div>
+              ))}
+            </div>
+          ) : null}
           {fields.map((f, i) => (
             <div key={f.key} className="flex flex-col gap-1">
               <label
@@ -409,7 +444,7 @@ function CredentialsDialog({
               </label>
               <Input
                 id={`cred-${p.id}-${f.key}`}
-                type="password"
+                type={f.secret === false ? 'text' : 'password'}
                 autoComplete="off"
                 autoFocus={i === 0 && !masked[f.key]}
                 disabled={savingCreds}

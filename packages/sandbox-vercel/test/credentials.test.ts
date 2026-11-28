@@ -1,5 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { maskKey } from '../src/credentials.js';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { maskKey, setVercelCredentials } from '../src/credentials.js';
 import { resolveCredentials, hasUsableCredentials } from '../src/sdk.js';
 import { reloadVercelEnv } from '../src/env-loader.js';
 
@@ -102,5 +105,57 @@ describe('resolveCredentials / hasUsableCredentials', () => {
     process.env.VERCEL_TEAM_ID = 'team';
     // missing VERCEL_PROJECT_ID
     expect(hasUsableCredentials()).toBe(false);
+  });
+});
+
+describe('setVercelCredentials', () => {
+  const fetchMock = vi.fn();
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'vercel-creds-'));
+    process.env.HOME = home;
+    reloadVercelEnv();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  it('validates a team-scoped token against its team, never /v2/user', async () => {
+    fetchMock.mockResolvedValue(json(200, { projects: [] }));
+    const r = await setVercelCredentials({ token: 'tok', teamId: 'team_a' });
+    expect(r.ok).toBe(true);
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/v9/projects?teamId=team_a');
+    expect(process.env.VERCEL_TEAM_ID).toBe('team_a');
+  });
+
+  it('keeps the saved team and project when the fields are blank', async () => {
+    process.env.VERCEL_TEAM_ID = 'team_saved';
+    process.env.VERCEL_PROJECT_ID = 'prj_saved';
+    fetchMock.mockResolvedValue(json(200, { projects: [] }));
+    const r = await setVercelCredentials({ token: 'tok', teamId: '', projectId: '' });
+    expect(r.ok).toBe(true);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('teamId=team_saved');
+    expect(process.env.VERCEL_TEAM_ID).toBe('team_saved');
+    expect(process.env.VERCEL_PROJECT_ID).toBe('prj_saved');
+    expect(readFileSync(join(home, '.agentbox', 'secrets.env'), 'utf8')).toContain(
+      'VERCEL_PROJECT_ID=prj_saved',
+    );
+  });
+
+  it('falls back to the default team when none is known, and says a team token needs its ID', async () => {
+    fetchMock.mockResolvedValue(json(404, { error: { message: 'User not found' } }));
+    const r = await setVercelCredentials({ token: 'tok' });
+    expect(r.ok).toBe(false);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/v2/user');
+    expect(r.error).toContain("needs that team's ID");
   });
 });
