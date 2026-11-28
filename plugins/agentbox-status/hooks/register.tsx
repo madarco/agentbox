@@ -25,6 +25,9 @@ const COLOR: Partial<Record<BoxStatus, Color>> = {
   error: 'error',
 };
 
+/** `inactive` draws black on desktop; a quiet state's dot should read grey. */
+const IDLE_HEX = '#9ca3af';
+
 type Options = { hubUrl?: string; tokenPath?: string };
 type Hub = { url: string; tokenPath: string };
 
@@ -122,6 +125,8 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     const result = await next(e);
+    // An earlier version kept a status entry, and one outlives a reload.
+    $.ui.status(undefined);
     void poll($, hub);
     $.clock.every(isLocal(hub.url) ? LOCAL_POLL_MS : REMOTE_POLL_MS, () => void poll($, hub));
     // `/agentbox` is the host skill's; a refused name must not stop the polling.
@@ -148,11 +153,6 @@ export const register: Register = (on, options) => {
     const graphical = e.surface !== 'terminal';
     // The terminal draws no Svg; its table may still name one.
     const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
-    // Only the counts are framed: a border on the row itself makes the desktop
-    // paint the whole band as a card.
-    const pill = graphical
-      ? { borderStyle: 'round', borderColor: 'promptBorder' as const, paddingX: 'xs' as const }
-      : {};
     const size = graphical ? ('footnote' as const) : undefined;
 
     return (
@@ -165,16 +165,23 @@ export const register: Register = (on, options) => {
         <Text size={size} weight="semibold">
           AgentBox
         </Text>
-        <Box {...pill}>
-          <Button key="agentbox" plain onPress={() => openMenu($)}>
-            {shown.flatMap(([status, n], i) => [
-              <Text key={`${status}-dot`} size={size} color={COLOR[status] ?? 'inactive'}>
-                {i === 0 ? '\u25CF' : '  \u25CF'}
-              </Text>,
-              <Text key={status} size={size}>{` ${n} ${status}`}</Text>,
-            ])}
-          </Button>
-        </Box>
+        {/* Not plain on desktop: the app's own button is the pill around the counts. */}
+        <Button
+          key="agentbox"
+          {...(graphical ? {} : { plain: true as const })}
+          onPress={() => openMenu($)}
+        >
+          {shown.flatMap(([status, n], i) => [
+            <Text
+              key={`${status}-dot`}
+              size={size}
+              color={COLOR[status] ?? (graphical ? IDLE_HEX : 'inactive')}
+            >
+              {i === 0 ? '\u25CF' : '  \u25CF'}
+            </Text>,
+            <Text key={status} size={size}>{` ${n} ${status}`}</Text>,
+          ])}
+        </Button>
       </Box>
     );
   });

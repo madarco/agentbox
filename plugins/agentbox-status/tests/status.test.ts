@@ -141,7 +141,8 @@ test('the band counts the project boxes on both surfaces; an approval toasts onc
     await ui.unmount();
   }
   expect(out.toasts).toEqual(['Box two needs approval: push to origin?']);
-  expect(out.statuses).toEqual([]);
+  // Only the clearing of an earlier version's status entry.
+  expect(out.statuses).toEqual([undefined]);
 });
 
 test('a press on the counts opens the menu', async ($, on) => {
