@@ -30,6 +30,11 @@ agentbox prepare --provider vercel    # bake the agentless base snapshot
   CLI login self-refreshes, so it's fine for interactive use.
 </Callout>
 
+On a hub (including a control box), set the token in **Settings**, under the Vercel provider's
+credentials. Create it at [vercel.com/account/settings/tokens](https://vercel.com/account/settings/tokens),
+scoped to the team that owns your project or to Full Account. A token scoped to one team also needs
+that team's ID. A blank Team ID or Project ID keeps the saved one.
+
 See [environment](/docs/environment) for where the `VERCEL_*` vars and `~/.agentbox/secrets.env` live.
 
 ## Use it

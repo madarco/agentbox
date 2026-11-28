@@ -377,8 +377,8 @@ export const PROVIDERS = [
       envKeys: ['VERCEL_TOKEN', 'VERCEL_OIDC_TOKEN', 'VERCEL_AUTH_SOURCE'],
       fields: [
         { key: 'token', label: 'Access token' },
-        { key: 'teamId', label: 'Team ID', optional: true },
-        { key: 'projectId', label: 'Project ID', optional: true },
+        { key: 'teamId', label: 'Team ID', optional: true, secret: false },
+        { key: 'projectId', label: 'Project ID', optional: true, secret: false },
       ],
     },
     bake: {
