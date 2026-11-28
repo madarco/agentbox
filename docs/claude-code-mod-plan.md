@@ -73,6 +73,11 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
   on the newest), at most 5 per roll. What was already there shows still. The
   terminal shows the newest event as text. An age (`now`, `4m`, `2h`) sits beside it.
 
+A line leads with the box's name. GitHub's PR events carry only the branch,
+so the box is found by id, by a live box's branch, or by another timeline item
+on that branch that names one; a PR opened from the host has no box and shows
+its branch (`PR #541 opened · feat/bench-phase1`).
+
 The timeline has no push channel (the SSE stream carries empty refetch
 signals), so new events show up to one poll (5 s) late.
 

@@ -136,7 +136,8 @@ async function activity(
   ).catch(() => null);
   if (!tl) return;
 
-  const lines = eventLines(relevant(tl.items ?? [], ctx, scoped));
+  // Names come from the whole timeline, so a PR on a branch a box pushed earlier names it.
+  const lines = eventLines(relevant(tl.items ?? [], ctx, scoped), ctx.boxes, tl.items ?? []);
   const newest = lines[0];
   if (!newest) return;
 

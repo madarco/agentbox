@@ -193,7 +193,47 @@ test('activity: the workspace by remote, this repo only, newest first', () => {
     repo: { root: ROOT, remote: 'https://github.com/me/proj' },
   };
   const lines = eventLines(relevant(items, ctx, new Set(['b1', 'b2', 'b3', 'b4'])));
-  expect(lines.map((l) => l.text)).toEqual(['PR #7 merged · one', 'one pushed +12 -3']);
+  expect(lines.map((l) => l.text)).toEqual(['one · PR #7 merged', 'one pushed +12 -3']);
+});
+
+test('a PR event names its box by branch, else shows the branch', () => {
+  const boxes = [{ id: 'b9', name: 'bench1', branch: 'agentbox/bench1' }];
+  const items = [
+    {
+      id: 'p1',
+      type: 'pr.opened',
+      at: '2026-11-28T10:03:00Z',
+      branch: 'agentbox/bench1',
+      pr: { number: 8 },
+    },
+    {
+      id: 'p2',
+      type: 'pr.merged',
+      at: '2026-11-28T10:02:00Z',
+      branch: 'feat/pushed',
+      pr: { number: 9 },
+    },
+    {
+      id: 'p3',
+      type: 'pr.opened',
+      at: '2026-11-28T10:01:00Z',
+      branch: 'feat/host',
+      pr: { number: 10 },
+    },
+    {
+      id: 'g1',
+      type: 'git.push',
+      at: '2026-11-28T10:00:00Z',
+      branch: 'feat/pushed',
+      boxName: 'gone-box',
+    },
+  ];
+  expect(eventLines(items, boxes).map((l) => l.text)).toEqual([
+    'bench1 · PR #8 opened',
+    'gone-box · PR #9 merged',
+    'PR #10 opened · feat/host',
+    'gone-box pushed',
+  ]);
 });
 
 test('ticker: a roll animates, a still line does not', () => {

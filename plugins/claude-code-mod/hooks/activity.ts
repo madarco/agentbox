@@ -22,7 +22,8 @@ export type TimelineItem = {
   projectId?: string;
   additions?: number;
   deletions?: number;
-  pr?: { repo?: string; number?: number; title?: string };
+  pr?: { repo?: string; number?: number; title?: string; head?: string };
+  lane?: { id?: string };
 };
 
 export function findWorkspace(workspaces: readonly HubWorkspace[], repo: Repo): string | null {
@@ -92,10 +93,44 @@ const KINDS: Record<string, { kind: EventKind; verb: string }> = {
 
 const MAX_TEXT = 56;
 
-export function eventLine(item: TimelineItem): EventLine | null {
+type BoxNames = { byId: Map<string, string>; byBranch: Map<string, string> };
+
+/**
+ * Box names by id and by branch. A PR event GitHub reports names only its
+ * branch, so the box is found through the live boxes, or another timeline
+ * item on that branch that names one.
+ */
+export function boxNames(items: readonly TimelineItem[], boxes: readonly HubBox[]): BoxNames {
+  const byId = new Map<string, string>();
+  const byBranch = new Map<string, string>();
+  for (const i of items) {
+    if (!i.boxName) continue;
+    if (i.boxId) byId.set(i.boxId, i.boxName);
+    if (i.branch && !byBranch.has(i.branch)) byBranch.set(i.branch, i.boxName);
+  }
+  for (const b of boxes) {
+    const name = b.displayName || b.name || b.task;
+    if (!name) continue;
+    byId.set(b.id, name);
+    if (b.branch) byBranch.set(b.branch, name);
+  }
+  return { byId, byBranch };
+}
+
+function boxOf(item: TimelineItem, names: BoxNames): string | undefined {
+  if (item.boxName) return item.boxName;
+  const laneBox = item.lane?.id?.startsWith('box:') ? item.lane.id.slice(4) : undefined;
+  const id = item.boxId ?? laneBox;
+  const branch = item.branch ?? item.pr?.head;
+  return (id && names.byId.get(id)) || (branch && names.byBranch.get(branch)) || undefined;
+}
+
+export function eventLine(item: TimelineItem, names?: BoxNames): EventLine | null {
   const k = item.type ? KINDS[item.type] : undefined;
   if (!k) return null;
-  const who = item.boxName || item.branch || item.boxId || 'box';
+  const box = names ? boxOf(item, names) : item.boxName;
+  const branch = item.branch ?? item.pr?.head;
+  const who = box || branch || item.boxId || 'box';
   let text: string;
   if (item.type === 'git.push') {
     const delta =
@@ -104,7 +139,9 @@ export function eventLine(item: TimelineItem): EventLine | null {
         : '';
     text = `${who} pushed${delta}`;
   } else if (item.type?.startsWith('pr.')) {
-    text = `PR #${item.pr?.number ?? '?'} ${k.verb} · ${who}`;
+    const pr = `PR #${item.pr?.number ?? '?'} ${k.verb}`;
+    // A PR opened from the host has no box: its branch is all there is to show.
+    text = box ? `${box} · ${pr}` : branch ? `${pr} · ${branch}` : pr;
   } else {
     text = `${who} ${k.verb}`;
   }
@@ -113,10 +150,15 @@ export function eventLine(item: TimelineItem): EventLine | null {
 }
 
 /** Newest first, as the hub orders the timeline; unknown types left out. */
-export function eventLines(items: readonly TimelineItem[]): EventLine[] {
+export function eventLines(
+  items: readonly TimelineItem[],
+  boxes: readonly HubBox[] = [],
+  context: readonly TimelineItem[] = items,
+): EventLine[] {
+  const names = boxNames(context, boxes);
   return [...items]
     .sort((a, b) => b.at.localeCompare(a.at))
-    .map(eventLine)
+    .map((i) => eventLine(i, names))
     .filter((l): l is EventLine => l !== null);
 }
 
