@@ -2143,6 +2143,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           typeof body.publicHost === 'string' && body.publicHost.length > 0
             ? body.publicHost
             : undefined,
+        sandboxClass:
+          typeof body.sandboxClass === 'string' && body.sandboxClass.length > 0
+            ? body.sandboxClass
+            : existingReg?.sandboxClass,
         image: typeof body.image === 'string' && body.image.length > 0 ? body.image : undefined,
         webPort:
           typeof body.webPort === 'number' && Number.isFinite(body.webPort) && body.webPort > 0

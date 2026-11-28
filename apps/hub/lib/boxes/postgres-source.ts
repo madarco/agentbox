@@ -32,6 +32,7 @@ interface Registration {
   // Adoption / reconstruction fields (non-secret) carried on the registration.
   sandboxId?: string;
   publicHost?: string;
+  sandboxClass?: string;
   image?: string;
   webPort?: number;
   agent?: string;
@@ -152,6 +153,7 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
     sandboxId: r.sandboxId,
     originUrl: r.originUrl,
     publicHost: r.publicHost,
+    ...(r.sandboxClass ? { sandboxClass: r.sandboxClass } : {}),
     image: r.image,
     webPort: r.webPort,
     lastAgent:

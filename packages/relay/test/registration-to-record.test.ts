@@ -33,6 +33,32 @@ function reg(overrides: Partial<BoxRegistration> = {}): BoxRegistration {
   };
 }
 
+describe('registrationToBoxRecord keeps the daytona sandbox class', () => {
+  // Without it a PC adopting a hub-created daytona container read the class as
+  // absent, treated the box as a VM, and wrapped every exec in `sudo -u vscode`
+  // while already vscode ("user vscode is not allowed to execute ... as vscode").
+  it('carries sandboxClass onto the record', () => {
+    const rec = registrationToBoxRecord(reg({ backend: 'daytona', sandboxClass: 'container' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+    });
+    expect(rec.cloud?.sandboxClass).toBe('container');
+  });
+
+  it("keeps an existing record's class when the registration has none", () => {
+    const first = registrationToBoxRecord(reg({ backend: 'daytona', sandboxClass: 'linux-vm' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+    });
+    const again = registrationToBoxRecord(reg({ backend: 'daytona' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+      existing: first,
+    });
+    expect(again.cloud?.sandboxClass).toBe('linux-vm');
+  });
+});
+
 describe('registrationToBoxRecord', () => {
   it('rebuilds a drivable cloud record from an SDK-provider registration', () => {
     const rec = registrationToBoxRecord(reg(), {

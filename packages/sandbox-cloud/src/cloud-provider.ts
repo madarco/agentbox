@@ -1476,6 +1476,7 @@ export function createCloudProvider(
                 // Adoption material: everything a PC needs to rebuild this
                 // box's BoxRecord from the registration alone (`hub adopt`).
                 publicHost: handle.publicHost,
+                ...(handle.sandboxClass ? { sandboxClass: handle.sandboxClass } : {}),
                 image,
                 webPort: wp,
                 // The same agent the host-relay branch below registers: a

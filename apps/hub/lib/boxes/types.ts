@@ -212,6 +212,9 @@ export interface Box {
   originMachineLabel?: string;
   // Public IP/host of the box's VM (direct-SSH providers: hetzner/digitalocean).
   publicHost?: string;
+  // Daytona sandbox class (`container` | `linux-vm`). A PC adopting the box
+  // needs it: exec, pause and attach branch on it and no SDK call reads it back.
+  sandboxClass?: string;
   // Resolved base image / snapshot ref the sandbox booted from.
   image?: string;
   // In-box WebProxy port (cloud boxes bind a non-privileged port).

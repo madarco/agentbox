@@ -164,6 +164,7 @@ function synthesizeRow(hb: HubApiBox): DashboardBox {
       image: hb.image,
       webPort: hb.webPort,
       publicHost: hb.publicHost,
+      ...(hb.sandboxClass ? { sandboxClass: hb.sandboxClass } : {}),
       workspaceBranch: hb.branch,
       lastState,
       // A hub-only row is always a control-plane box (created elsewhere, driven
