@@ -84,7 +84,13 @@ export type {
   InboundMode,
   InboundPolicy,
 } from './cloud-backend.js';
-export { AmbiguousBoxError, BoxNotFoundError, UserFacingError } from './errors.js';
+export {
+  AmbiguousBoxError,
+  BoxNotFoundError,
+  isRefusalError,
+  RefusalError,
+  UserFacingError,
+} from './errors.js';
 export { BOX_ID_PREFIX, generateBoxId } from './identity.js';
 export {
   decodeMultiAnswer,

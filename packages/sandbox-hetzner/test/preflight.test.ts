@@ -135,6 +135,12 @@ describe('validateServerChoice', () => {
     }
   });
 
+  it('names a location the catalog has never heard of as nonexistent', () => {
+    expect(() =>
+      validateServerChoice({ serverType: 'cx23', location: 'xyz9' }, CATALOG, null),
+    ).toThrow(/Hetzner location "xyz9" does not exist/);
+  });
+
   it('accepts a type in its offered non-default location', () => {
     expect(() =>
       validateServerChoice(

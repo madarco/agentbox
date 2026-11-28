@@ -20,6 +20,7 @@ import {
   primaryAgent,
   registrationFromRecord,
   resolveSyncTopology,
+  RefusalError,
   UserFacingError,
 } from '@agentbox/core';
 import type {
@@ -830,6 +831,8 @@ export function createCloudProvider(
       const req: CreateBoxRequest = reqRaw.workspacePath
         ? { ...reqRaw, workspacePath: resolve(reqRaw.workspacePath) }
         : reqRaw;
+      const step = req.onStep ?? (() => {});
+      step('preflight');
       // Refuse a workspace that isn't there BEFORE provisioning. Every downstream
       // check treats a missing directory as "not a git repo" (detectGitRepos
       // swallows ENOENT), so the create would boot a real sandbox and only then
@@ -842,8 +845,6 @@ export function createCloudProvider(
       }
       const log = req.onLog ?? (() => {});
       const { id, name, branch } = mintBox(req);
-      // The workspace check above is instant, so the first timed step is the image.
-      const step = req.onStep ?? (() => {});
       step('image');
       const image = opts.provisionImage
         ? await opts.provisionImage(req)
@@ -2203,12 +2204,12 @@ function makeCloudCheckpoint(backend: CloudBackend): ProviderCheckpoint {
   return {
     async create(box: BoxRecord, name: string) {
       if (!backend.createSnapshot) {
-        throw new Error(
+        throw new RefusalError(
           `cloud backend '${backend.name}' doesn't support snapshots — \`agentbox checkpoint\` unavailable`,
         );
       }
       if (!box.projectRoot) {
-        throw new Error(
+        throw new RefusalError(
           `cloud checkpoint requires the box to have a project root (run \`agentbox checkpoint\` from inside the project)`,
         );
       }

@@ -1,5 +1,5 @@
 import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
-import type { CreateJobRequest, Store } from './store/store.js';
+import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
 /**
  * A resolved `carry:` entry, spelled structurally so the relay core stays free
@@ -302,7 +302,8 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
 /**
  * Claim + run ONE queued create job. Returns the processed job id, or null when
  * the queue is empty (or the store has no create-job support). A throwing
- * `createBox` marks the job failed (never throws out of here).
+ * `createBox` marks the job failed; only a store that throws while completing
+ * the job propagates.
  */
 export async function drainOneCreateJob(
   store: Store,
@@ -315,35 +316,47 @@ export async function drainOneCreateJob(
   // Step timing (docs/sandbox-benchmark-plan.md, Phase 1): the create marks its
   // phases, this drain closes the last one and records them on the job.
   const clock = createStepClock();
+  // Decide the outcome first and complete the job once, outside the try: a
+  // store that throws while completing must not be retried as a create failure
+  // (which would drop the box id and add a second failed step).
+  let outcome: { status: 'done' | 'failed'; result: CreateJobResult };
   try {
     const { boxId, agentStartError } = await createBox(job.request, job.id, (s) => clock.begin(s));
-    // The box was created; if starting the agent in-box failed, fail the job but
-    // keep the box id so it's adoptable/attachable (the user re-logins + retries).
     if (agentStartError) {
+      // The box was created; starting the agent in-box failed. Fail the job but
+      // keep the box id so it's adoptable/attachable (the user re-logins + retries).
       // A create that did not mark its agent start still failed there, not in
       // its last provider step.
-      if (clock.current() !== 'agent-start') clock.begin('agent-start');
-      const failedStep = 'agent-start';
+      clock.begin('agent-start');
       clock.end(false);
-      await store.completeCreateJob(job.id, 'failed', {
-        boxId,
-        error: agentStartError,
-        errorCategory: classifyLifecycleError(agentStartError, { step: failedStep }),
-        steps: clock.steps(),
-      });
+      outcome = {
+        status: 'failed',
+        result: {
+          boxId,
+          error: agentStartError,
+          errorCategory: classifyLifecycleError(agentStartError, { step: 'agent-start' }),
+          steps: clock.steps(),
+        },
+      };
     } else {
       clock.end(true);
-      await store.completeCreateJob(job.id, 'done', { boxId, steps: clock.steps() });
+      outcome = { status: 'done', result: { boxId, steps: clock.steps() } };
     }
   } catch (err) {
+    // A failed job always ends on an `ok: false` step, even with none open.
+    if (!clock.current()) clock.begin(clock.steps().length > 0 ? 'finalize' : 'preflight');
     const failedStep = clock.current();
     clock.end(false);
-    await store.completeCreateJob(job.id, 'failed', {
-      error: err instanceof Error ? err.message : String(err),
-      errorCategory: classifyLifecycleError(err, failedStep ? { step: failedStep } : {}),
-      steps: clock.steps(),
-    });
+    outcome = {
+      status: 'failed',
+      result: {
+        error: err instanceof Error ? err.message : String(err),
+        errorCategory: classifyLifecycleError(err, failedStep ? { step: failedStep } : {}),
+        steps: clock.steps(),
+      },
+    };
   }
+  await store.completeCreateJob(job.id, outcome.status, outcome.result);
   return job.id;
 }
 

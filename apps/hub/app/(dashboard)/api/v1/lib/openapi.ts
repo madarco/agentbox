@@ -24,7 +24,7 @@ export const ACTIVITY_EVENT_TYPES = [
 
 /** The token sums of `GET /usage` (totals and each group). */
 /** The step names a create or lifecycle op records (core's LIFECYCLE_STEPS). */
-const LIFECYCLE_STEP_NAMES = [
+export const LIFECYCLE_STEP_NAMES = [
   'preflight',
   'image',
   'prepare-workspace',
@@ -37,7 +37,10 @@ const LIFECYCLE_STEP_NAMES = [
   'register',
   'clone-repo',
   'agent-login',
+  'agent-relogin',
   'agent-start',
+  'restore',
+  'finalize',
   'start',
   'stop',
   'pause',
@@ -47,8 +50,9 @@ const LIFECYCLE_STEP_NAMES = [
 ];
 
 /** core's LIFECYCLE_ERROR_CATEGORIES. */
-const LIFECYCLE_ERROR_CATEGORY_NAMES = [
+export const LIFECYCLE_ERROR_CATEGORY_NAMES = [
   'capacity',
+  'config',
   'quota',
   'auth',
   'network',

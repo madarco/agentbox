@@ -21,8 +21,21 @@ export const LIFECYCLE_STEPS = [
   'register',
   // the workers around a create
   'clone-repo',
+  /** The login freshness check: fast unless it is the failure. */
   'agent-login',
+  /**
+   * A browser re-login the check started. Mostly a human's wait, so a boot-time
+   * chart leaves it out.
+   */
+  'agent-relogin',
   'agent-start',
+  /** A service agent's identity restore (`--restore`), after its box is up. */
+  'restore',
+  /**
+   * Job bookkeeping after the last step. Recorded only as the failing step of a
+   * job that threw with no step open, so a failed job always ends `ok: false`.
+   */
+  'finalize',
   // single-step lifecycle ops, timed at the hub boundary
   'start',
   'stop',
@@ -46,7 +59,14 @@ export interface StepTiming {
 }
 
 export const LIFECYCLE_ERROR_CATEGORIES = [
+  /** Valid request, none available right now (or not sold in that valid place). */
   'capacity',
+  /**
+   * The user's own configuration: a size or location that does not exist, an
+   * invalid `agentbox.yaml`, a bad flag. Not the provider's fault, so a failure
+   * rate chart can leave it out.
+   */
+  'config',
   'quota',
   'auth',
   'network',
@@ -65,7 +85,7 @@ export function isLifecycleErrorCategory(s: string): s is LifecycleErrorCategory
 }
 
 export interface StepClock {
-  /** End the running step (ok) and start `step`. */
+  /** End the running step (ok) and start `step`; a no-op when `step` is the one running. */
   begin(step: LifecycleStep): void;
   /** End the running step, if any. */
   end(ok?: boolean): void;
@@ -108,6 +128,9 @@ export function createStepClock(
   };
   return {
     begin(step) {
+      // Re-entering the open step continues it: a worker that opens `preflight`
+      // and a provider whose own first step is `preflight` record one entry.
+      if (open?.step === step) return;
       close(true);
       open = { step, t0: now() };
       sink.onLog?.(`--- BEGIN ${step} ---`);
@@ -164,6 +187,21 @@ function factsOf(err: unknown): ErrorFacts {
 }
 
 const has = (f: ErrorFacts, re: RegExp): boolean => re.test(f.text);
+
+/** An error from a provider's own API client, whose 401/403 means the provider token. */
+function providerApiError(f: ErrorFacts): boolean {
+  return (
+    f.names.some((n) =>
+      ['HetznerApiError', 'DigitalOceanApiError', 'VercelApiError', 'AuthenticationError'].includes(
+        n,
+      ),
+    ) ||
+    f.names.some((n) => n.startsWith('Daytona')) ||
+    /\b(hetzner|digitalocean) 40[13]\b|vercel api 40[13]|hcloud_token|run `agentbox [a-z-]+ login`/.test(
+      f.text,
+    )
+  );
+}
 const named = (f: ErrorFacts, ...names: string[]): boolean =>
   f.names.some((n) => names.includes(n));
 const coded = (f: ErrorFacts, ...codes: string[]): boolean =>
@@ -171,7 +209,7 @@ const coded = (f: ErrorFacts, ...codes: string[]): boolean =>
 const status = (f: ErrorFacts, pred: (s: number) => boolean): boolean => f.statuses.some(pred);
 
 /** Steps where an auth failure is the agent's login, not the provider's token. */
-const AGENT_STEPS: ReadonlySet<string> = new Set(['agent-login', 'agent-start']);
+const AGENT_STEPS: ReadonlySet<string> = new Set(['agent-login', 'agent-relogin', 'agent-start']);
 
 /**
  * The agent's own "log in again" answers: claude's transcript and TUI lines
@@ -186,10 +224,16 @@ const QUOTA_RE =
   /resource_limit_exceeded|rate_limit_exceeded|rate limit|too many requests|toomanyrequests|droplet limit|exceeds maximum allowed|quota|limit exceeded|limit reached|maximum number of (concurrent|sandboxes)|concurrent sandboxes|payment required|insufficient (funds|credits|balance)|credit balance is too low|usage limit/;
 
 const CAPACITY_RE =
-  /resource_unavailable|placement_error|error during placement|no capacity|out of capacity|insufficient capacity|sold out|is not available in (this|that) (region|location)|size is not available|not available in this region|no available runners|server type .* (is )?unavailable/;
+  /resource_unavailable|placement_error|error during placement|no capacity|out of capacity|insufficient capacity|sold out|is not available in (this|that) (region|location)|size is not available|not available in this region|no available runners|server type .* (is )?unavailable|is not offered in (location|region)|no size offered in region/;
+
+// Hetzner/DigitalOcean preflight say "does not exist" for a size or location
+// nobody sells (a typo), and "is not offered in" for a real place that lacks
+// the size: the first is config, the second capacity.
+const CONFIG_RE =
+  /(server type|size|location|region) "[^"]*" (does not exist|is deprecated)|arm types .* are not supported|agentbox\.yaml validation failed|yaml parse error|ignoring invalid size|unknown provider|unknown remote-docker host|workspace (\S+ )?does not exist/;
 
 const AUTH_RE =
-  /\bunauthorized\b|unauthenticated|unable to authenticate|authentication (failed|required|error)|\bforbidden\b|invalid (api )?(token|key)|token (is )?(invalid|expired|revoked)|no credentials for|credentials? (are )?(missing|invalid)|permission denied \(publickey|(?<!pull )access denied|not authorized|hcloud_token|run `agentbox [a-z-]+ login`/;
+  /\b(http|status|error)[: ]*40[13]\b|\bunauthorized\b|unauthenticated|unable to authenticate|authentication (failed|required|error)|\bforbidden\b|invalid (api )?(token|key)|token (is )?(invalid|expired|revoked)|no credentials for|credentials? (are )?(missing|invalid)|permission denied \(publickey|(?<!pull )access denied|not authorized|hcloud_token|run `agentbox [a-z-]+ login`|refusing to allow an? (oauth|github) app|without `?workflow`? scope/;
 
 const IMAGE_RE =
   /invalid image|manifest unknown|no such manifest|pull access denied|repository does not exist|no such image|image .*not found|(snapshot|checkpoint) .*(not found|no longer exists|does not exist|has expired)|checkpoint not found|base snapshot found|template .*not found|failed to solve|failed to build|run `agentbox prepare|build failed|buildkit/;
@@ -233,12 +277,20 @@ export function classifyLifecycleError(
   err: unknown,
   ctx: ClassifyContext = {},
 ): LifecycleErrorCategory {
-  const category = classifyFacts(factsOf(err));
-  // During the agent's own steps an auth failure is its login, and so is a
-  // failure nothing else explains; an outage or a throttle there stays itself.
-  if (ctx.step !== undefined && AGENT_STEPS.has(ctx.step)) {
-    if (category === 'auth' || category === 'unknown') return 'agent-login';
+  const facts = factsOf(err);
+  const category = classifyFacts(facts);
+  // During the agent's own steps an auth failure is its login. Anything else
+  // there (an outage, a session that never came up) stays itself: only a login
+  // signal in the text makes it `agent-login`.
+  if (ctx.step !== undefined && AGENT_STEPS.has(ctx.step) && category === 'auth') {
+    return 'agent-login';
   }
+  // During the image step a 403 is the registry, a CDN or an installer
+  // refusing the download (the Claude installer 403s datacenter IPs), not the
+  // provider token: the image is what failed.
+  // The cloud image step also asks the provider's own API (a snapshot or
+  // template lookup), and a 401 from that is still the provider token.
+  if (ctx.step === 'image' && category === 'auth' && !providerApiError(facts)) return 'image';
   return category;
 }
 
@@ -270,6 +322,8 @@ function classifyFacts(f: ErrorFacts): LifecycleErrorCategory {
   ) {
     return 'auth';
   }
+  // After auth: a config phrase inside an auth error is still the credential.
+  if (has(f, CONFIG_RE)) return 'config';
   if (named(f, 'TemplateError', 'BuildError') || has(f, IMAGE_RE)) return 'image';
   // Before the timeout check: an ssh or socket timeout is the network's, not a
   // step that ran out of its own budget.

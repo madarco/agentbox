@@ -41,7 +41,13 @@ import {
 } from '@agentbox/relay/control-plane';
 // The full library entry: the timeline sink is host-side state, not part of the
 // lean control-plane surface the Next app imports.
-import { activityPlacement, jobDurationMs, recordActivity, timelineSink } from '@agentbox/relay';
+import {
+  activityPlacement,
+  canonicalActivityProvider,
+  jobDurationMs,
+  recordActivity,
+  timelineSink,
+} from '@agentbox/relay';
 import {
   accountDefaults,
   agentSourceIds,
@@ -757,6 +763,16 @@ export async function recordCreateJobRowTimeline(
       ...job,
       finishedAt: job.finishedAt ?? new Date().toISOString(),
     });
+    // The provider the box landed on, else the request's, canonical either way
+    // (a `docker` request with a remote host is remote-docker, as hub.create
+    // records it).
+    const remoteHostOpt = job.request.opts?.providerOptions?.['remoteHost'];
+    const provider =
+      record?.provider ??
+      canonicalActivityProvider(
+        job.request.provider,
+        typeof remoteHostOpt === 'string' ? remoteHostOpt : undefined,
+      );
     const ready = status === 'done';
     const name = reg?.name ?? job.request.name;
     const branch = reg?.worktrees?.[0]?.branch;
@@ -770,11 +786,11 @@ export async function recordCreateJobRowTimeline(
       ...(name ? { boxName: name } : {}),
       ...(job.request.agent && job.request.agent !== 'none' ? { agent: job.request.agent } : {}),
       ...(branch ? { branch } : {}),
-      ...(job.request.provider ? { provider: job.request.provider } : {}),
+      provider,
       ...(job.request.repoUrl ? { repoUrl: job.request.repoUrl } : {}),
       ...(ws ? { workspaceId: ws.id } : {}),
       ...activityPlacement(
-        job.request.provider,
+        provider,
         { size: job.request.opts?.size, location: job.request.opts?.location },
         record,
       ),

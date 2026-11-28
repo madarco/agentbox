@@ -142,9 +142,12 @@ async function ensureClaudeLoginFresh(args: {
   log: ReturnType<typeof openCommandLog>;
   image: string;
   isCloud: boolean;
+  /** A browser re-login is starting (the step clock times it apart). */
+  onRelogin?: () => void;
 }): Promise<void> {
   const { id, log, image, isCloud } = args;
   if (!(await needsClaudeLogin(image, isCloud))) return;
+  args.onRelogin?.();
 
   log.write('claude login is expired or missing — starting browser re-login');
   await patchJobLogin(id, { required: true, phase: 'starting' });
@@ -290,6 +293,9 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       log.close();
       process.exit(0);
     } catch (err) {
+      // A throw with no step open (bookkeeping after the last one, or before the
+      // first) still ends the job's steps on a failure.
+      if (!clock.current()) clock.begin(clock.steps().length > 0 ? 'finalize' : 'preflight');
       const failedStep = clock.current();
       clock.end(false);
       const errorCategory = classifyLifecycleError(err, failedStep ? { step: failedStep } : {});
@@ -372,7 +378,11 @@ async function runDockerJob(
       log,
       image: cfg.effective.box.image,
       isCloud: false,
+      onRelogin: () => step('agent-relogin'),
     });
+    // What runs before the provider's first step is not the login: it is the
+    // create's preflight, which the provider's own `preflight` continues.
+    step('preflight');
   }
 
   // Background jobs (incl. hub / tray-app created boxes) can't negotiate
@@ -488,8 +498,7 @@ async function runDockerJob(
     // deliverable: it is up with a FRESH identity, and the bot's own is still
     // sitting in the bundle.
     if (opts.restore) {
-      // A restore is not a create step: close the provider's last one first.
-      clock.end(true);
+      step('restore');
       await applyQueuedRestore({
         box: result.record,
         spec: requireRestoreSpec(plan, opts.restore),
@@ -699,7 +708,14 @@ async function runCloudJob(
   // (host docker) uses the default box image.
   if (!job.noAgent && job.agent === 'claude-code') {
     step('agent-login');
-    await ensureClaudeLoginFresh({ id: job.id, log, image: DEFAULT_BOX_IMAGE, isCloud: true });
+    await ensureClaudeLoginFresh({
+      id: job.id,
+      log,
+      image: DEFAULT_BOX_IMAGE,
+      isCloud: true,
+      onRelogin: () => step('agent-relogin'),
+    });
+    step('preflight');
   }
 
   log.write(`creating cloud box (${providerName}) for agent=${plan.spec?.id ?? 'none'}`);
@@ -804,8 +820,7 @@ async function runCloudJob(
   if (!plan.spec || !plan.startsSession) {
     log.write(`${plan.spec?.id ?? 'agent'} runs as a box service; no session to start`);
     if (opts.restore) {
-      // A restore is not a create step: close the provider's last one first.
-      clock.end(true);
+      step('restore');
       await applyQueuedRestore({
         box: result.record,
         spec: requireRestoreSpec(plan, opts.restore),

@@ -8,6 +8,7 @@ import { classifyLifecycleError } from '@agentbox/core';
 import {
   activityLedger,
   activityPlacement,
+  canonicalActivityProvider,
   configureActivityBoxContext,
   GH_PR_JSON_FIELDS,
   ghRepoArg,
@@ -119,18 +120,6 @@ function actorOf(meta: TimelineMeta | undefined): ActivityActor {
  * timeline (`withBoxTimeline`), and like it, every row is written after the
  * route has answered, in the background.
  */
-/**
- * A route that answered no before trying: an unknown box, an op the provider
- * lacks, a box already in that state, a refused option. Not a lifecycle
- * failure, so it stays out of the failure rates (benchmark Phase 1).
- */
-const REFUSAL_RE =
-  /\bbox \S+ not found\b|no such box|doesn'?t support|does not support|not supported|already (running|stopped|paused)|is not (running|paused|stopped)|\brefus/i;
-
-export function isRefusal(error: string): boolean {
-  return REFUSAL_RE.test(error);
-}
-
 export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend {
   const record = (input: ActivityInput): void => {
     if (!activityLedger()) return;
@@ -145,9 +134,13 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     op: ActivityOp,
     meta: TimelineMeta | undefined,
     durationMs: number,
-    error: string,
+    res: { error: string; refused?: true },
   ): void => {
-    if (!real(id) || isRefusal(error)) return;
+    // The hub's own "no" (unknown box, mid account switch, unsupported op) is
+    // flagged where it is returned: never inferred from text, which would also
+    // swallow an ssh "Connection refused" or docker's "is not running".
+    if (!real(id) || res.refused) return;
+    const error = res.error;
     record({
       type: 'box.op-failed',
       boxId: id,
@@ -169,7 +162,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
       const res = await op(id, meta);
       const durationMs = Date.now() - t0;
       if (res.ok && real(id)) record({ type, boxId: id, actor: actorOf(meta), durationMs });
-      else if (!res.ok) recordOpFailed(id, opName, meta, durationMs, res.error);
+      else if (!res.ok) recordOpFailed(id, opName, meta, durationMs, res);
       return res;
     };
 
@@ -184,7 +177,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     const res = await op();
     const durationMs = Date.now() - t0;
     if (!res.ok) {
-      if (activityLedger()) recordOpFailed(id, 'push', meta, durationMs, res.error);
+      if (activityLedger()) recordOpFailed(id, 'push', meta, durationMs, res);
       return res;
     }
     if (!real(id) || !activityLedger()) return res;
@@ -227,18 +220,19 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     const res = await create(input, meta);
     if (!res.ok) return res;
     const name = input.name?.trim();
+    const provider = canonicalActivityProvider(input.provider, input.opts?.remoteHost);
     record({
       // The same key the workspace timeline gives it, so the backfill skips it.
       id: `job:${res.jobId}:created`,
       type: 'box.created',
       actor: input.managerId ? 'manager' : actorOf(meta),
       jobId: res.jobId,
-      provider: input.provider?.trim() || 'docker',
+      provider,
       ...(name ? { boxName: name } : {}),
       ...(input.agent !== 'none' ? { agent: input.agent } : {}),
       ...(input.repoUrl ? { repoUrl: input.repoUrl } : {}),
       ...(input.managerId ? { managerId: input.managerId } : {}),
-      ...activityPlacement(input.provider?.trim() || 'docker', {
+      ...activityPlacement(provider, {
         ...(input.opts?.size ? { size: input.opts.size } : {}),
         ...(input.opts?.location ? { location: input.opts.location } : {}),
       }),
@@ -254,7 +248,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     const res = await createCheckpoint(id, opts);
     const durationMs = Date.now() - t0;
     if (res.ok && real(id)) record({ type: 'box.checkpointed', boxId: id, durationMs });
-    else if (!res.ok) recordOpFailed(id, 'checkpoint', undefined, durationMs, res.error);
+    else if (!res.ok) recordOpFailed(id, 'checkpoint', undefined, durationMs, res);
     return res;
   };
   hub.destroy = async (id, o, meta) => {

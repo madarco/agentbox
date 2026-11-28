@@ -181,6 +181,38 @@ describe('box-create flow', () => {
     ]);
   });
 
+  it('a throw before any step still ends on a failed step', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j4',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b' },
+      createdAt: new Date().toISOString(),
+    });
+    await drainOneCreateJob(store, () => Promise.reject(new Error('boom')), 'w1');
+    const job = await store.getCreateJob('j4');
+    expect(job?.result?.steps).toEqual([{ step: 'preflight', ms: expect.any(Number), ok: false }]);
+  });
+
+  it('a store that throws while completing is not retried as a create failure', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j5',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b' },
+      createdAt: new Date().toISOString(),
+    });
+    const calls: unknown[] = [];
+    store.completeCreateJob = async (...args: unknown[]) => {
+      calls.push(args);
+      throw new Error('db down');
+    };
+    await expect(
+      drainOneCreateJob(store, () => Promise.resolve({ boxId: 'b5' }), 'w1'),
+    ).rejects.toThrow('db down');
+    expect(calls).toHaveLength(1);
+  });
+
   it('drains nothing when the queue is empty', async () => {
     const store = new MemoryStore();
     expect(await drainOneCreateJob(store, () => Promise.resolve({ boxId: 'x' }), 'w1')).toBeNull();

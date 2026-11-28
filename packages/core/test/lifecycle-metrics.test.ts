@@ -334,6 +334,95 @@ describe('classifyLifecycleError: agent login', () => {
   });
 });
 
+describe('classifyLifecycleError: config vs capacity', () => {
+  it('a type not offered in a real location is capacity (hetzner preflight.ts, live check)', () => {
+    expect(
+      classifyLifecycleError(
+        'Hetzner server type "cx23" is not offered in location "ash".\nIt is available in: fsn1, hel1, nbg1.',
+      ),
+    ).toBe('capacity');
+    expect(
+      classifyLifecycleError('DigitalOcean size "s-2vcpu-4gb" is not offered in region "sgp1".'),
+    ).toBe('capacity');
+    // DigitalOcean cannot tell a sold-out region from a typo: capacity.
+    expect(
+      classifyLifecycleError(
+        'DigitalOcean has no size offered in region "xyz9" right now (a region that does not exist looks the same).',
+      ),
+    ).toBe('capacity');
+  });
+  it('a location or size that does not exist is config', () => {
+    expect(
+      classifyLifecycleError(
+        'Hetzner location "xyz9" does not exist. Known locations: ash, fsn1, hel1, hil, nbg1, sin.',
+        { step: 'provision' },
+      ),
+    ).toBe('config');
+    expect(
+      classifyLifecycleError(
+        'Hetzner server type "cx99" does not exist. Valid types include: cx23.',
+      ),
+    ).toBe('config');
+    expect(classifyLifecycleError('DigitalOcean size "huge" does not exist.')).toBe('config');
+  });
+  it('a config word inside an auth error stays auth', () => {
+    expect(
+      classifyLifecycleError('Unauthorized: workspace token does not exist for this org', {
+        step: 'provision',
+      }),
+    ).toBe('auth');
+  });
+  it('an ARM type, an invalid agentbox.yaml and a missing workspace are config', () => {
+    expect(
+      classifyLifecycleError(
+        'Hetzner server type "cax11" is arm (ARM). AgentBox base snapshots are x86-only, so ARM types (e.g. `cax*`) are not supported.',
+      ),
+    ).toBe('config');
+    expect(
+      classifyLifecycleError('agentbox.yaml validation failed:\n  tasks.install: expected object'),
+    ).toBe('config');
+    expect(
+      classifyLifecycleError(
+        'workspace /tmp/gone does not exist — the project it belongs to points at a path that is gone.',
+      ),
+    ).toBe('config');
+    expect(classifyLifecycleError('workspace does not exist: /tmp/gone')).toBe('config');
+  });
+});
+
+describe('classifyLifecycleError: git push', () => {
+  it("GitHub's missing workflow scope is auth", () => {
+    expect(
+      classifyLifecycleError(
+        '! [remote rejected] main -> main (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)',
+        { step: 'push' },
+      ),
+    ).toBe('auth');
+  });
+});
+
+describe('classifyLifecycleError: the image step', () => {
+  it('a 403 or an unauthorized pull while fetching the image is image, not the provider token', () => {
+    expect(
+      classifyLifecycleError('curl: (22) The requested URL returned error: 403', { step: 'image' }),
+    ).toBe('image');
+    expect(
+      classifyLifecycleError(
+        'Error response from daemon: Head "https://ghcr.io/v2/x/manifests/y": unauthorized: authentication required',
+        { step: 'image' },
+      ),
+    ).toBe('image');
+    // A provider API 401 during the image step (a snapshot lookup) is the token.
+    expect(
+      classifyLifecycleError('hetzner 401 unauthorized: unable to authenticate', { step: 'image' }),
+    ).toBe('auth');
+    // Outside the image step the same text is the credential it names.
+    expect(
+      classifyLifecycleError('unauthorized: authentication required', { step: 'provision' }),
+    ).toBe('auth');
+  });
+});
+
 describe('classifyLifecycleError: checkpoints', () => {
   it('a missing checkpoint is image (docker create.ts, cloud-provider.ts)', () => {
     expect(classifyLifecycleError('checkpoint not found: no-such-checkpoint')).toBe('image');
@@ -350,7 +439,11 @@ describe('classifyLifecycleError: precedence', () => {
     expect(
       classifyLifecycleError('connect ECONNREFUSED /var/run/docker.sock', { step: 'agent-login' }),
     ).toBe('network');
-    expect(classifyLifecycleError('weird', { step: 'agent-login' })).toBe('agent-login');
+    // Nothing in the text says login: it stays unknown.
+    expect(classifyLifecycleError('weird', { step: 'agent-login' })).toBe('unknown');
+    expect(classifyLifecycleError("can't find session: claude", { step: 'agent-start' })).toBe(
+      'unknown',
+    );
   });
   it('a provider 401 during provision is auth even when it says API Error', () => {
     expect(classifyLifecycleError('API Error: 401 Unauthorized', { step: 'provision' })).toBe(
@@ -392,7 +485,7 @@ describe('classifyLifecycleError: generic', () => {
     expect(classifyLifecycleError(e)).toBe('capacity');
   });
   it('anything else is unknown', () => {
-    expect(classifyLifecycleError(new Error('workspace /x does not exist'))).toBe('unknown');
+    expect(classifyLifecycleError(new Error('git worktree add failed'))).toBe('unknown');
     expect(classifyLifecycleError(undefined)).toBe('unknown');
   });
   it('only answers with the enum', () => {
@@ -428,6 +521,24 @@ describe('createStepClock', () => {
       '--- FAIL provision (25ms) ---',
     ]);
   });
+  it('re-entering the open step continues it', () => {
+    let t = 0;
+    const clock = createStepClock({}, () => t);
+    clock.begin('agent-login');
+    t = 5;
+    clock.begin('preflight'); // the worker
+    t = 9;
+    clock.begin('preflight'); // the provider's own first step
+    t = 20;
+    clock.begin('image');
+    clock.end();
+    expect(clock.steps().map((s) => [s.step, s.ms])).toEqual([
+      ['agent-login', 5],
+      ['preflight', 15],
+      ['image', 0],
+    ]);
+  });
+
   it('a throwing recorder never breaks the clock', () => {
     const clock = createStepClock({
       onStep: () => {

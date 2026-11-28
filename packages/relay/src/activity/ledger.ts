@@ -132,6 +132,18 @@ export async function recordActivity(input: ActivityInput): Promise<ActivityEven
 }
 
 /**
+ * The provider a ledger row names: the canonical id, never a host-qualified
+ * spec. `docker:<alias>` (or a docker create with a remote host) is
+ * remote-docker; the alias is the user's own SSH host and stays off the ledger.
+ */
+export function canonicalActivityProvider(spec: string | undefined, remoteHost?: string): string {
+  const raw = spec?.trim() || 'docker';
+  const name = raw.split(':')[0] || 'docker';
+  if (raw.includes(':') || (name === 'docker' && remoteHost)) return 'remote-docker';
+  return name;
+}
+
+/**
  * Where a box runs, as a ledger row records it (benchmark Phase 1). A local
  * docker box is `local` with no size. A remote-docker box records nothing: its
  * only location is the user's own SSH host alias, which is not a placement and
@@ -142,9 +154,8 @@ export function activityPlacement(
   requested: { size?: string; location?: string },
   box?: { cloud?: { size?: string; location?: string; landedLocation?: string } },
 ): Pick<ActivityEvent, 'size' | 'location' | 'landedLocation'> {
-  const name = (provider ?? 'docker').split(':')[0];
-  // `docker:<alias>` is remote-docker spelled through the docker front door.
-  if (provider?.includes(':') || name === 'remote-docker') return {};
+  const name = canonicalActivityProvider(provider);
+  if (name === 'remote-docker') return {};
   if (name === 'docker') return { location: 'local', landedLocation: 'local' };
   const size = box?.cloud?.size ?? requested.size;
   const location = box?.cloud?.location ?? requested.location;

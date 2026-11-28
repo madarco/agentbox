@@ -9,6 +9,7 @@ import {
   activityFromTimeline,
   activityPlacement,
   backfillActivityFromTimelines,
+  canonicalActivityProvider,
   configureActivityBoxContext,
   configureActivityLedger,
   ensureActivityBackfill,
@@ -364,6 +365,36 @@ describe('a create job outside any workspace', () => {
     expect(ready).toMatchObject({ location: 'local', landedLocation: 'local' });
     expect(ready?.size).toBeUndefined();
     expect(ready?.errorCategory).toBeUndefined();
+  });
+});
+
+describe('canonicalActivityProvider', () => {
+  it('never stores an SSH alias', () => {
+    expect(canonicalActivityProvider('docker:buildbox')).toBe('remote-docker');
+    expect(canonicalActivityProvider('remote-docker:buildbox')).toBe('remote-docker');
+    expect(canonicalActivityProvider('docker', 'buildbox')).toBe('remote-docker');
+    expect(canonicalActivityProvider('docker')).toBe('docker');
+    expect(canonicalActivityProvider(undefined)).toBe('docker');
+    expect(canonicalActivityProvider('hetzner')).toBe('hetzner');
+  });
+
+  it('a failed remote-docker job records remote-docker and no placement', async () => {
+    configureTimelineSink(noWorkspaceSink().sink);
+    await recordCreateJobTimeline({
+      id: 'rd',
+      status: 'failed',
+      kind: 'create',
+      agent: 'claude-code',
+      providerName: 'docker:buildbox',
+      createOpts: { workspace: '/tmp/x' },
+      maxConcurrent: 1,
+      createdAt: new Date().toISOString(),
+      logPath: '/tmp/rd.log',
+    } as unknown as QueueJob);
+    const row = (await store.list())[0];
+    expect(row?.provider).toBe('remote-docker');
+    expect(row?.location).toBeUndefined();
+    expect(JSON.stringify(row)).not.toContain('buildbox');
   });
 });
 

@@ -21,6 +21,21 @@ export class UserFacingError extends Error {
   }
 }
 
+/**
+ * A capability the box's provider does not have, or a precondition the request
+ * did not meet: a refusal before any work, not a failure of it. Keeps the
+ * `UserFacingError` name (the CLI catch keys off it) and carries `refusal` so
+ * the hub keeps it out of the lifecycle failure rates (benchmark Phase 1).
+ */
+export class RefusalError extends UserFacingError {
+  readonly refusal = true;
+}
+
+/** True for a {@link RefusalError}, across bundling boundaries too. */
+export function isRefusalError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { refusal?: unknown }).refusal === true;
+}
+
 export class BoxNotFoundError extends Error {
   constructor(public readonly query: string) {
     super(`no agentbox matches "${query}"`);

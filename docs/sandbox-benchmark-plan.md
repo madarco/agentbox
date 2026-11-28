@@ -163,7 +163,7 @@ equivalent for, and a step that only one provider has gets its own name rather t
 
 | Step | docker | cloud (daytona, hetzner, vercel, e2b, digitalocean, remote-docker) | worker |
 |---|---|---|---|
-| `preflight` | workspace + `agentbox.yaml` check, docker daemon | (folded into `image` / `provision`) | |
+| `preflight` | workspace + `agentbox.yaml` check, docker daemon | workspace check | |
 | `image` | checkpoint resolve + `ensureImage` (pull or build) | `provisionImage` (resolve or bake the base) | |
 | `prepare-workspace` | host worktrees, snapshot clone, volumes (docker only) | | |
 | `provision` | `docker run` | relay up, checkpoint lookup, credential volumes, then `backend.provision` (incl. the expired-checkpoint fallback) | |
@@ -174,7 +174,10 @@ equivalent for, and a step that only one provider has gets its own name rather t
 | `bootstrap` | dockerd, ctl, VNC, sshd, portless, final record | in-box bootstrap (dockerd + ctl + VNC), agent env file | |
 | `register` | | portless aliases, preview URLs, relay registration, record | |
 | `clone-repo` | | | control-box worker: account preflight, lease, clone, custody seed |
-| `agent-login` | | | queue worker: interactive claude re-login, when it runs |
+| `agent-login` | | | queue worker: the claude login freshness check |
+| `agent-relogin` | | | queue worker: a browser re-login the check started (mostly a human's wait: leave it out of boot time) |
+| `restore` | | | queue worker: a service agent's identity restore (`--restore`) |
+| `finalize` | | | either worker: only as the failing step of a job that threw with no step open |
 | `agent-start` | | | the agent session / detached agent start |
 
 Lifecycle ops (`start`, `stop`, `pause`, `resume`, `checkpoint`, `push`) are timed as one step
@@ -202,32 +205,39 @@ create log and the recorded steps come from the same clock.
   payload gains `readyAt`; `/api/v1/activity` returns the new row fields as they are. All
   additive.
 
-**Error categories** (`LIFECYCLE_ERROR_CATEGORIES`): `capacity`, `quota`, `auth`, `network`,
-`timeout`, `image`, `provider-5xx`, `agent-login`, `oom`, `unknown`. One classifier
+**Error categories** (`LIFECYCLE_ERROR_CATEGORIES`): `capacity`, `config`, `quota`, `auth`,
+`network`, `timeout`, `image`, `provider-5xx`, `agent-login`, `oom`, `unknown`. `capacity` is a valid
+request with none available (or a real location that does not sell that size); `config` is the
+user's own configuration (a size or location that does not exist, an invalid `agentbox.yaml`, a bad
+option), which a provider failure-rate chart leaves out. One classifier
 (`classifyLifecycleError`) runs at the worker boundaries (the queue worker's catch, the control-box
 drain, the hub lifecycle wrapper). It reads the error's name, status code and code where the object
 is still at hand (`HetznerApiError`, `DigitalOceanApiError`, the Daytona/E2B SDK error classes,
 Vercel's `APIError`), walks `cause`, and falls back to the message text, because the providers wrap
 their errors in `UserFacingError` with the original text kept and the hub lifecycle path only has
 the string. The context's step decides `agent-login` vs `auth` (a 401 during `agent-start` is the
-agent's login, during `provision` the provider token).
+agent's login, during `provision` the provider token) and `image` vs `auth` (a 403 during `image`
+is a registry, CDN or installer refusing the download).
 
 #### Phase 1 results (2026-11-28)
 
 Landed as planned above, with these adjustments:
 
-- The cloud create has no `preflight` step: its workspace check is instant and the relay,
-  checkpoint lookup and credential volumes time with `provision` (volumes attach in the same SDK
-  call). Docker keeps `preflight`.
+- The cloud create's `preflight` is only the workspace check; the relay, checkpoint lookup and
+  credential volumes time with `provision` (volumes attach in the same SDK call).
 - Providers only announce "step X began" (`CreateBoxRequest.onStep(step)`); the worker owns the
   clock (`createStepClock`), so a provider throw marks the open step `ok: false` without a
   try/catch per phase.
-- A refusal at the hub boundary (unknown box, unsupported op, already in that state) is not a
-  `box.op-failed` row: it is not a lifecycle failure and would inflate failure rates.
+- A refusal at the hub boundary (unknown box, a box mid account switch, an op the provider lacks,
+  a refused option) is not a `box.op-failed` row. The hub flags it where it returns it
+  (`refused: true` on the result); text is never matched, which would also swallow an ssh
+  "Connection refused" or docker's "is not running".
 - A missing or expired checkpoint classifies as `image` (it is the box's boot image).
 - `readyAt` on the box record is stamped when the job finishes. The record's `createdAt` is
   minted after the image step, so `readyAt - createdAt` is the post-image boot; the full boot is the
-  ledger's `durationMs` (job start to finish), with `steps` for the split.
+  ledger's `durationMs` (job start to finish), with `steps` for the split. Known race, left as is:
+  `recordBox` (a provider re-recording the box) can rewrite the record from a copy read before the
+  stamp and drop `readyAt`; the window is small and the ledger keeps the duration regardless.
 
 Live check (docker, in-box hub, `examples/express-ready` as its own repo, `agent: none`): steps
 `preflight 70 ms, image 133.7 s (a local base rebuild), prepare-workspace 281, push-credentials 15,
@@ -235,17 +245,42 @@ provision 299, seed-workspace 848, carry 0, bootstrap 1418`; `box.ready` with `l
 `durationMs: 137824`; a create from a missing checkpoint failed at `image` (`ok: false`) with
 `errorCategory: image`; stop 774 ms and start 2467 ms on `box.stopped`/`box.started`.
 
-Still `unknown`, by design or for later: errors with no recognizable text (a workspace that
-vanished, an `agentbox.yaml` validation error, a git worktree failure, a disk-full `no space left
-on device`), and Vercel SDK errors that carry neither a status nor a known message.
+Still `unknown`, by design or for later: errors with no recognizable text (a git worktree failure,
+a disk-full `no space left on device`, a tmux session that never came up), and Vercel SDK errors
+that carry neither a status nor a known message.
 
 Moved to later phases:
 
 - Sub-steps inside start/resume/stop/checkpoint (cloud resume = provider resume + bootstrap kick):
   timed as one step at the hub boundary for now. A checkpoint's duration includes making sure the
   box is running first.
-- The live check covered docker only (no cloud credentials in the box); a cloud create is to be
-  checked on a host with credentials.
+
+Follow-up (PR #541 review and the cloud live check, 2026-11-28):
+
+- Cloud live check on the control box: a Daytona create recorded every step (clone-repo 6760,
+  image 0, provision 999, seed-workspace 20653, install-agents 0, push-credentials 2905, carry 9579,
+  bootstrap 3072, register 1460 ms). A Hetzner create with `--location xyz9` failed at `provision`
+  (`ok: false`) but classified `unknown`. That led to the `config` category. The Hetzner preflight now
+  says "location ... does not exist" for a place its live catalog never names (`config`) and keeps
+  "is not offered in" for a real location without that type (`capacity`). DigitalOcean's sizes
+  catalog lists only where a size is offered today, so a sold-out region and a typo look the same:
+  its message says so and classifies as `capacity`.
+- `agent-login` now covers only the freshness check; a re-login is `agent-relogin`. Before, the step
+  stayed open until the provider's first step, so engine resolution and a cloud missing-workspace
+  error were booked as login.
+- A failed job always ends on an `ok: false` step: a restore is its own step, the gap between the
+  login check and the provider's first step is `preflight` (the clock continues a step that is
+  begun again), and a throw with no step open records `finalize` (or `preflight` before any step).
+- Refusals thrown inside an op (a cloud backend without snapshots, a box with no project root) use
+  `RefusalError`, which the hub turns into `refused: true`. Docker's "container ... is not running"
+  is recorded as a failure, as the review asked; an idempotent stop/pause on a stopped box is a
+  candidate for a state probe later.
+- An agent step's failure is `agent-login` only on an auth or login signal, no longer as the
+  fallback for anything unexplained.
+- The ledger's `provider` is canonical: `docker:<alias>` and docker with a remote host are stored as
+  `remote-docker`, never the alias (the alias on `box.created` predates Phase 1).
+- The postgres migration reads `information_schema.columns` first, so a role that writes the table
+  without owning it can still open the ledger.
 
 ### Phase 2: in-box resource sampler (ctl)
 

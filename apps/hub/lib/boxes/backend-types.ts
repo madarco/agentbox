@@ -35,7 +35,10 @@ import type {
 } from '@agentbox/relay';
 
 // Result of a lifecycle server action.
-export type ActionResult = { ok: true } | { ok: false; error: string };
+// `refused`: the hub said no before trying (an unknown box, a box mid account
+// switch, an op the provider lacks). Not a lifecycle failure, so the activity
+// ledger keeps it out of the failure rates (benchmark Phase 1).
+export type ActionResult = { ok: true } | { ok: false; error: string; refused?: true };
 
 // Result of registering or creating a project: the registry id (hash of the
 // canonical root) and that root, so a client can select the project without a
@@ -60,7 +63,7 @@ export interface CreateProjectInput {
 // the /api/v1 code→exit table can't otherwise express.
 export type BoxOpResult =
   | { ok: true; stdout?: string; stderr?: string }
-  | { ok: false; error: string; exitCode?: number };
+  | { ok: false; error: string; exitCode?: number; refused?: true };
 
 // Host apps a box can be opened in (`agentbox open --in <app>`). Mirrors the
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
@@ -473,7 +476,7 @@ export type CheckpointCreateResult =
       dir?: string;
       setDefaultKey?: string;
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; refused?: true };
 
 // One checkpoint row for the listing (docker or a cloud backend). `provider` is
 // 'docker' or the backend name; `isDefault` is resolved server-side against the

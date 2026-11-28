@@ -33,6 +33,7 @@ import {
   LEGACY_AGENT_STATUS_KEYS,
   normalizeAgentStatus,
   normalizeLastAgent,
+  isRefusalError,
   persistentRefusal,
   resolveCreatePersistent,
   type BoxRecord,
@@ -1615,8 +1616,10 @@ async function runLifecycle(
 ): Promise<ActionResult> {
   try {
     const box = await findOrHydrateBox(id, hydrate);
-    if (!box) return { ok: false, error: `box ${id} not found` };
-    if (isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
+    if (!box) return { ok: false, error: `box ${id} not found`, refused: true };
+    if (isSwitchingAccount(box.id)) {
+      return { ok: false, error: SWITCHING_REFUSAL, refused: true };
+    }
     const provider = await providerForBox(box);
     await op(box, provider);
     return { ok: true };
@@ -1686,7 +1689,7 @@ async function gitOp(
 ): Promise<BoxOpResult> {
   try {
     const rp = await resolveBoxProvider(id, hydrate);
-    if (!rp) return { ok: false, error: `box ${id} not found` };
+    if (!rp) return { ok: false, error: `box ${id} not found`, refused: true };
     const r = await fn(rp.box, rp.provider);
     if (r.exitCode !== 0) {
       // Carry the box command's own exit code so a client can surface a faithful
@@ -3520,14 +3523,14 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     async createCheckpoint(id, opts): Promise<CheckpointCreateResult> {
       try {
         const rp = await resolveBoxProvider(id, hydrate);
-        if (!rp) return { ok: false, error: `box ${id} not found` };
+        if (!rp) return { ok: false, error: `box ${id} not found`, refused: true };
         const { box, provider } = rp;
         const providerName = box.provider ?? 'docker';
         // A box on a named LLM account carries that account's login in its
         // filesystem (cloud) — making it every new box's default would hand the
         // account to boxes that never chose it (llm-accounts Phase 3).
         const refusal = opts.setDefault ? setDefaultCheckpointRefusal(box) : null;
-        if (refusal) return { ok: false, error: refusal };
+        if (refusal) return { ok: false, error: refusal, refused: true };
         await ensureBoxRunning(provider, box);
         const projectRoot = box.projectRoot ?? (await findProjectRoot(box.workspacePath)).root;
 
@@ -3564,7 +3567,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             };
           }
           if (!provider.checkpoint) {
-            return { ok: false, error: `provider '${providerName}' doesn't support checkpoints` };
+            return {
+              ok: false,
+              error: `provider '${providerName}' doesn't support checkpoints`,
+              refused: true,
+            };
           }
           const name = opts.name ?? `${box.name}-${String(Date.now()).slice(-6)}`;
           // When this becomes the project default, save the box's agent login(s)
@@ -3591,7 +3598,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           if (noticeId) await clearRelayNotice(box.id, noticeId).catch(() => {});
         }
       } catch (err) {
-        return { ok: false, error: errMsg(err) };
+        // A provider that cannot checkpoint (or a box without a project root)
+        // refuses: not a lifecycle failure.
+        return isRefusalError(err)
+          ? { ok: false, error: errMsg(err), refused: true }
+          : { ok: false, error: errMsg(err) };
       }
     },
     async listCheckpoints(opts): Promise<CheckpointListing> {

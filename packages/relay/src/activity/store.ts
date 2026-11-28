@@ -438,7 +438,18 @@ export class PostgresActivityStore implements ActivityStore {
     this.migrated ??= (async () => {
       const pool = await this.pool();
       await pool.query(schemaSql('postgres'));
+      // Read first: ALTER needs table ownership even when the column exists, and
+      // a hub may run as a role that can write the table but does not own it.
+      const present = new Set(
+        (
+          await pool.query<{ column_name: string }>(
+            `SELECT column_name FROM information_schema.columns
+             WHERE table_name = 'activity_events' AND table_schema = current_schema()`,
+          )
+        ).rows.map((r) => r.column_name),
+      );
       for (const [col, type] of ADDED_COLUMNS) {
+        if (present.has(col)) continue;
         const pgType = type === 'INTEGER' ? 'BIGINT' : 'TEXT';
         await pool.query(`ALTER TABLE activity_events ADD COLUMN IF NOT EXISTS ${col} ${pgType}`);
       }
