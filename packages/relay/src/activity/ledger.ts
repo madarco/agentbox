@@ -130,3 +130,40 @@ export async function recordActivity(input: ActivityInput): Promise<ActivityEven
     return null;
   }
 }
+
+/**
+ * Where a box runs, as a ledger row records it (benchmark Phase 1). A local
+ * docker box is `local` with no size. A remote-docker box records nothing: its
+ * only location is the user's own SSH host alias, which is not a placement and
+ * is personal. A cloud box records what was asked for, and where it landed.
+ */
+export function activityPlacement(
+  provider: string | undefined,
+  requested: { size?: string; location?: string },
+  box?: { cloud?: { size?: string; location?: string; landedLocation?: string } },
+): Pick<ActivityEvent, 'size' | 'location' | 'landedLocation'> {
+  const name = (provider ?? 'docker').split(':')[0];
+  // `docker:<alias>` is remote-docker spelled through the docker front door.
+  if (provider?.includes(':') || name === 'remote-docker') return {};
+  if (name === 'docker') return { location: 'local', landedLocation: 'local' };
+  const size = box?.cloud?.size ?? requested.size;
+  const location = box?.cloud?.location ?? requested.location;
+  const landed = box?.cloud?.landedLocation;
+  return {
+    ...(size ? { size } : {}),
+    ...(location ? { location } : {}),
+    // A clone's carry writes 'n/a' so it never replays a placement.
+    ...(landed && landed !== 'n/a' ? { landedLocation: landed } : {}),
+  };
+}
+
+/** `finishedAt - startedAt` (else `createdAt`), in ms; undefined when either is missing. */
+export function jobDurationMs(job: {
+  createdAt?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}): number | undefined {
+  const start = Date.parse(job.startedAt ?? job.createdAt ?? '');
+  const end = Date.parse(job.finishedAt ?? '');
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
+}

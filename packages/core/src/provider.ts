@@ -15,6 +15,7 @@ import type { ResolvedGitIdentity } from './git-identity.js';
 import type { BoxResourceStats } from './types.js';
 import type { SyncTransport } from './sync/transport.js';
 import type { ProviderSync } from './sync/provider-sync.js';
+import type { LifecycleStep } from './lifecycle-metrics.js';
 import type { AgentId } from './sync/agent-kind.js';
 import type { AgentSettings } from './sync/agent-spec.js';
 
@@ -300,6 +301,13 @@ export interface CreateBoxRequest {
   /** Provider-specific knobs (docker: sharedCache/portless; daytona: resources/region). */
   providerOptions?: Record<string, unknown>;
   onLog?: (line: string) => void;
+  /**
+   * A create step began (docs/sandbox-benchmark-plan.md, Phase 1), named from
+   * `LIFECYCLE_STEPS`. The caller owns the clock (`createStepClock`): each call
+   * closes the previous step as ok, and the caller's catch closes the open one
+   * as failed, so a provider marks phases and never needs a try/catch for it.
+   */
+  onStep?: (step: LifecycleStep) => void;
 }
 
 export interface CreatedBox {

@@ -13,6 +13,8 @@ export const ACTIVITY_EVENT_TYPES = [
   'box.paused',
   'box.resumed',
   'box.destroyed',
+  'box.checkpointed',
+  'box.op-failed',
   'git.push',
   'pr.opened',
   'pr.ready',
@@ -21,6 +23,70 @@ export const ACTIVITY_EVENT_TYPES = [
 ];
 
 /** The token sums of `GET /usage` (totals and each group). */
+/** The step names a create or lifecycle op records (core's LIFECYCLE_STEPS). */
+const LIFECYCLE_STEP_NAMES = [
+  'preflight',
+  'image',
+  'prepare-workspace',
+  'provision',
+  'seed-workspace',
+  'install-agents',
+  'push-credentials',
+  'carry',
+  'bootstrap',
+  'register',
+  'clone-repo',
+  'agent-login',
+  'agent-start',
+  'start',
+  'stop',
+  'pause',
+  'resume',
+  'checkpoint',
+  'push',
+];
+
+/** core's LIFECYCLE_ERROR_CATEGORIES. */
+const LIFECYCLE_ERROR_CATEGORY_NAMES = [
+  'capacity',
+  'quota',
+  'auth',
+  'network',
+  'timeout',
+  'image',
+  'provider-5xx',
+  'agent-login',
+  'oom',
+  'unknown',
+];
+
+/** A create step's timing (benchmark Phase 1). */
+const STEP_TIMINGS = {
+  type: 'array',
+  description: "Per-step timings, in order; a failed create ends with its failing step's ok false.",
+  items: {
+    type: 'object',
+    properties: {
+      step: { type: 'string', enum: LIFECYCLE_STEP_NAMES },
+      ms: { type: 'integer' },
+      ok: { type: 'boolean' },
+    },
+    required: ['step', 'ms', 'ok'],
+  },
+};
+
+/** The timing fields both job shapes carry (benchmark Phase 1). */
+const JOB_TIMING_PROPERTIES = {
+  startedAt: { type: 'string' },
+  finishedAt: { type: 'string' },
+  steps: STEP_TIMINGS,
+  errorCategory: {
+    type: 'string',
+    enum: LIFECYCLE_ERROR_CATEGORY_NAMES,
+    description: "A failed job's error category, beside the free-text error.",
+  },
+};
+
 const USAGE_TOTALS = {
   inputTokens: { type: 'integer' },
   outputTokens: { type: 'integer' },
@@ -2368,6 +2434,22 @@ export function buildOpenApi(): Record<string, unknown> {
                             additions: { type: 'integer' },
                             deletions: { type: 'integer' },
                             hostOnly: { type: 'boolean' },
+                            size: { type: 'string' },
+                            location: {
+                              type: 'string',
+                              description: 'The location asked for; docker boxes record local.',
+                            },
+                            landedLocation: { type: 'string' },
+                            durationMs: { type: 'integer' },
+                            steps: STEP_TIMINGS,
+                            errorCategory: {
+                              type: 'string',
+                              enum: LIFECYCLE_ERROR_CATEGORY_NAMES,
+                            },
+                            op: {
+                              type: 'string',
+                              enum: ['start', 'stop', 'pause', 'resume', 'checkpoint', 'push'],
+                            },
                             pr: {
                               type: 'object',
                               properties: {
@@ -7281,6 +7363,11 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 'Where the box runs, as the provider names it (hetzner location, DigitalOcean region, daytona region). The landed location: hetzner can fail over from the one asked for. Absent when the provider has no location or it was not recorded.',
             },
+            readyAt: {
+              type: 'number',
+              description:
+                'Epoch ms the create finished, agent start included; readyAt - createdAt is the boot time. Absent on boxes created before it was recorded.',
+            },
             commits: { type: ['number', 'null'] },
             filesTouched: { type: ['number', 'null'] },
             error: { type: ['string', 'null'] },
@@ -8202,6 +8289,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 lastError: { type: 'string' },
               },
             },
+            ...JOB_TIMING_PROPERTIES,
           },
           required: ['id', 'status'],
         },
@@ -8217,6 +8305,7 @@ export function buildOpenApi(): Record<string, unknown> {
             name: { type: 'string' },
             agent: { type: 'string' },
             createdAt: { type: 'string' },
+            ...JOB_TIMING_PROPERTIES,
           },
           required: ['id', 'status'],
         },

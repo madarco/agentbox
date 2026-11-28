@@ -68,7 +68,13 @@ import { claudeRuntime } from '@agentbox/agent-claude/cli';
 import { codexRuntime } from '@agentbox/agent-codex/cli';
 import { providerForCreate } from '../provider/registry.js';
 import { parseProviderSpec, providerNameOf, resolveCreateProviderSpec } from '../provider/spec.js';
-import { autoWriteSshConfig, runModelAuthIngest } from '@agentbox/sandbox-core';
+import { autoWriteSshConfig, recordBoxReady, runModelAuthIngest } from '@agentbox/sandbox-core';
+import {
+  classifyLifecycleError,
+  createStepClock,
+  type LifecycleStep,
+  type StepClock,
+} from '@agentbox/core';
 import { cloudAgentStartDetached } from './_cloud-attach.js';
 import { spawnQueuedOpenTerminal } from '../terminal/queue-open.js';
 import { resolvePortlessNonInteractive } from '../portless-prompt.js';
@@ -231,6 +237,9 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       log.write(`activity ledger unavailable: ${e instanceof Error ? e.message : String(e)}`),
     );
     let job: QueueJob | null = null;
+    // Step timing for the job (docs/sandbox-benchmark-plan.md, Phase 1): the
+    // provider marks its phases through `onStep`, this worker its own.
+    const clock = createStepClock({ onLog: (line) => log.write(line) });
     try {
       job = await readJob(id);
       if (!job) {
@@ -256,10 +265,13 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       // the local `createBox` in runDockerJob.
       const providerSpec = resolveCreateProviderSpec(job.providerName, job.createOpts.remoteHost);
       if (providerNameOf(providerSpec) === 'docker') {
-        await runDockerJob(job, log, onBoxCreated);
+        await runDockerJob(job, log, onBoxCreated, clock);
       } else {
-        await runCloudJob(job, log, onBoxCreated);
+        await runCloudJob(job, log, onBoxCreated, clock);
       }
+      clock.end(true);
+      const readyAt = new Date().toISOString();
+      if (job.boxId) await recordBoxReady(job.boxId, readyAt).catch(() => {});
 
       // Re-read to preserve any `login` sub-state a re-login wrote (the in-memory
       // `job` predates it); a bare replace would drop the terminal login phase.
@@ -267,9 +279,10 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       const done: QueueJob = {
         ...job,
         status: 'done',
-        finishedAt: new Date().toISOString(),
+        finishedAt: readyAt,
         exitCode: 0,
         login: persisted?.login,
+        steps: clock.steps(),
       };
       await writeJob(done);
       await recordCreateJobTimeline(done);
@@ -277,7 +290,11 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       log.close();
       process.exit(0);
     } catch (err) {
+      const failedStep = clock.current();
+      clock.end(false);
+      const errorCategory = classifyLifecycleError(err, failedStep ? { step: failedStep } : {});
       log.write(`FAIL: ${failText(err)}`);
+      log.write(`error category: ${errorCategory}${failedStep ? ` (step ${failedStep})` : ''}`);
       if (job) {
         try {
           const persisted = await readJob(id);
@@ -286,8 +303,10 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
             status: 'failed',
             finishedAt: new Date().toISOString(),
             reason: err instanceof Error ? err.message : String(err),
+            errorCategory,
             exitCode: 1,
             login: persisted?.login,
+            steps: clock.steps(),
           };
           await writeJob(failed);
           await recordCreateJobTimeline(failed);
@@ -304,7 +323,9 @@ async function runDockerJob(
   job: QueueJob,
   log: ReturnType<typeof openCommandLog>,
   onBoxCreated: (boxId: string) => void,
+  clock: StepClock,
 ): Promise<void> {
+  const step = (s: LifecycleStep): void => clock.begin(s);
   const opts = job.createOpts;
   // Resolved ONCE, off the registry (see `planJobAgent`): what the box is built
   // for, and whether there is a session to start afterwards.
@@ -345,6 +366,7 @@ async function runDockerJob(
   // Re-login in a browser if the box's Claude credentials are dead (surfaced on
   // the job so the hub UI can drive it), before we create the box on them.
   if (!job.noAgent && job.agent === 'claude-code') {
+    step('agent-login');
     await ensureClaudeLoginFresh({
       id: job.id,
       log,
@@ -425,6 +447,7 @@ async function runDockerJob(
     carry: opts.carry,
     projectRoot,
     onLog: (line) => log.write(line),
+    onStep: step,
   });
   log.write(`box created: ${result.record.container}`);
 
@@ -465,6 +488,8 @@ async function runDockerJob(
     // deliverable: it is up with a FRESH identity, and the bot's own is still
     // sitting in the bundle.
     if (opts.restore) {
+      // A restore is not a create step: close the provider's last one first.
+      clock.end(true);
       await applyQueuedRestore({
         box: result.record,
         spec: requireRestoreSpec(plan, opts.restore),
@@ -475,6 +500,7 @@ async function runDockerJob(
     return;
   }
 
+  step('agent-start');
   // Prepend the resync warning to the queued prompt so the background agent
   // opens on it.
   const seeded = await applySetupWizardPrompt(job, opts.workspace, job.prompt);
@@ -632,7 +658,9 @@ async function runCloudJob(
   job: QueueJob,
   log: ReturnType<typeof openCommandLog>,
   onBoxCreated: (boxId: string) => void,
+  clock: StepClock,
 ): Promise<void> {
+  const step = (s: LifecycleStep): void => clock.begin(s);
   const opts = job.createOpts;
   // Same registry resolution the docker runner does, once (see `planJobAgent`).
   const plan = planJobAgent(job);
@@ -670,6 +698,7 @@ async function runCloudJob(
   // Cloud's box.image may be a non-docker snapshot id, so the login container
   // (host docker) uses the default box image.
   if (!job.noAgent && job.agent === 'claude-code') {
+    step('agent-login');
     await ensureClaudeLoginFresh({ id: job.id, log, image: DEFAULT_BOX_IMAGE, isCloud: true });
   }
 
@@ -720,6 +749,7 @@ async function runCloudJob(
     carry: opts.carry,
     projectRoot,
     onLog: (line) => log.write(line),
+    onStep: step,
     // Size / location / inbound: prefer the values the foreground `create`
     // resolved (createOpts) over config, so a `create --size/--location/--inbound`
     // routed through the queue isn't silently re-sized from config.
@@ -774,6 +804,8 @@ async function runCloudJob(
   if (!plan.spec || !plan.startsSession) {
     log.write(`${plan.spec?.id ?? 'agent'} runs as a box service; no session to start`);
     if (opts.restore) {
+      // A restore is not a create step: close the provider's last one first.
+      clock.end(true);
       await applyQueuedRestore({
         box: result.record,
         spec: requireRestoreSpec(plan, opts.restore),
@@ -784,6 +816,7 @@ async function runCloudJob(
     return;
   }
 
+  step('agent-start');
   const seeded = prependResyncWarning(
     resyncWarning,
     await applySetupWizardPrompt(job, opts.workspace, job.prompt),

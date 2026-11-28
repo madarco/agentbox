@@ -100,6 +100,7 @@ export const CLONE_RECORD_POLICY = {
   credentialFiles: 'n/a',
   llmProxy: 'carry',
   createdAt: 'n/a',
+  readyAt: 'n/a',
 } as const satisfies Record<keyof BoxRecord, ClonePolicy>;
 
 export const CLONE_CLOUD_POLICY = {

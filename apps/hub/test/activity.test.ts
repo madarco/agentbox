@@ -63,6 +63,13 @@ function fakeHub(
     },
     gitPush: async () => ({ ok: true as const, stdout: '', stderr: output.push ?? PUSHED }),
     gitPushHost: async () => ({ ok: true as const, stdout: '', stderr: output.land ?? '' }),
+    createCheckpoint: async () => ({
+      ok: true as const,
+      name: 'c1',
+      kind: 'layered',
+      ref: 'r',
+      provider: 'docker',
+    }),
   } as unknown as HubBackend;
 }
 
@@ -106,17 +113,57 @@ describe('the box routes, recorded for a box in no workspace', () => {
     expect(rows[1]?.actor).toBe('manager');
   });
 
-  it('records nothing for a failed op or a create still in flight', async () => {
+  it('records a failed op as box.op-failed, and nothing for a create still in flight', async () => {
     const d = deps();
     const failing = {
       ...fakeHub(),
       stop: async () => ({ ok: false as const, error: 'nope' }),
+      resume: async () => ({
+        ok: false as const,
+        error: 'ssh: connect to host 1.2.3.4 port 22: Connection timed out',
+      }),
+      createCheckpoint: async () => ({
+        ok: false as const,
+        error: 'hetzner 403 resource_limit_exceeded: image limit exceeded',
+      }),
     } as unknown as HubBackend;
     const hub = withBoxActivity(failing, d);
     await hub.stop('box1');
+    await hub.resume('box1');
+    await hub.createCheckpoint('box1', {});
     await hub.start('job:abc');
+    // A refusal is not a failure.
+    const refusing = withBoxActivity(
+      {
+        ...fakeHub(),
+        pause: async () => ({ ok: false as const, error: 'box box1 not found' }),
+      } as unknown as HubBackend,
+      d,
+    );
+    await refusing.pause('box1');
+    await hub.stop('job:abc');
     await backgroundSettled();
-    expect(await store.list()).toEqual([]);
+    const rows = await store.list();
+    // Rows of one millisecond tie on `at` and break by a random id.
+    expect(rows.map((r) => [r.type, r.op, r.errorCategory]).sort()).toEqual([
+      ['box.op-failed', 'checkpoint', 'quota'],
+      ['box.op-failed', 'resume', 'network'],
+      ['box.op-failed', 'stop', 'unknown'],
+    ]);
+    for (const r of rows) expect(r.durationMs).toEqual(expect.any(Number));
+    // The free text stays off the ledger.
+    expect(JSON.stringify(rows)).not.toContain('1.2.3.4');
+  });
+
+  it('times a lifecycle op and records a checkpoint', async () => {
+    const d = deps();
+    const hub = withBoxActivity(fakeHub(), d);
+    await hub.start('box1');
+    await hub.createCheckpoint('box1', {});
+    await backgroundSettled();
+    const rows = await store.list();
+    expect(rows.map((r) => r.type).sort()).toEqual(['box.checkpointed', 'box.started']);
+    for (const r of rows) expect(r.durationMs).toEqual(expect.any(Number));
   });
 
   it('names a destroyed box from the record it read before the destroy', async () => {

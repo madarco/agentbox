@@ -842,12 +842,18 @@ export function createCloudProvider(
       }
       const log = req.onLog ?? (() => {});
       const { id, name, branch } = mintBox(req);
+      // The workspace check above is instant, so the first timed step is the image.
+      const step = req.onStep ?? (() => {});
+      step('image');
       const image = opts.provisionImage
         ? await opts.provisionImage(req)
         : (req.image ?? FALLBACK_IMAGE);
       // Per-create overrides threaded through providerOptions (see the CLI's
       // `cloudSizingProviderOptions`). Fall back to the provider's static
       // defaults.
+      // Relay, checkpoint lookup and credential volumes are the provision's own
+      // setup (volumes attach in the same SDK call), so they time with it.
+      step('provision');
       const resources = opts.defaultResources ?? { cpu: 2, memory: 4, disk: 8 };
       const timeoutOverride = req.providerOptions?.['timeoutMs'];
       // `>= 0`, not `> 0`: daytona treats 0 as "disable auto-stop entirely", and
@@ -1072,6 +1078,7 @@ export function createCloudProvider(
         if (parts.length > 0) log(`provisioned ${parts.join(' / ')}`);
       }
 
+      step('seed-workspace');
       // Optional in-box clone: when the caller passes a leased, token-bearing
       // URL (the plane / cloud-IDE path), the box clones /workspace itself at
       // bootstrap instead of the host seeding it. The laptop path omits this and
@@ -1150,6 +1157,7 @@ export function createCloudProvider(
         // agent sets with a baked derived snapshot arrive with their binary. A
         // missing binary is otherwise silent — tmux launches it, the session
         // dies, and attach reports "no server running".
+        step('install-agents');
         await ensureAgentsInstalledForCloud(backend, handle, {
           agents: agentVolumes.agents,
           onLog: log,
@@ -1166,6 +1174,7 @@ export function createCloudProvider(
           onLog: log,
         });
 
+        step('push-credentials');
         const sync = makeCloudSync(backend, handle, {
           agents: agentVolumes.agents,
           ...(req.accounts ? { accounts: req.accounts } : {}),
@@ -1179,6 +1188,7 @@ export function createCloudProvider(
         await sync.seedAgentConfig(syncCtx);
         await sync.seedGitIdentity(syncCtx);
 
+        step('carry');
         // Copy the env/config files the setup wizard collected (`.env`,
         // `secrets.toml`, `agentbox.yaml`, …) into `/workspace`.
         if (req.envFilesToImport && req.envFilesToImport.length > 0) {
@@ -1236,6 +1246,7 @@ export function createCloudProvider(
           });
         }
 
+        step('bootstrap');
         // Per-box VNC password (default-on, matching Docker). Threaded into the
         // bootstrap below; reused later for the record + preview URLs.
         const vncEnabled = req.vnc?.enabled !== false;
@@ -1311,6 +1322,7 @@ export function createCloudProvider(
           await removeCloudAgentEnvFile(backend, handle);
         }
 
+        step('register');
         // Portless host alias + in-VPS mirror. Default-on for backends whose
         // `previewUrl()` returns a loopback URL (Hetzner); naturally skipped
         // for public-URL backends (Daytona) because the URL doesn't parse as

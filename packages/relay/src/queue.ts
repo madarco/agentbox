@@ -1,4 +1,10 @@
-import type { LlmProxyRecord, ResolvedGitIdentity, SkillSelection } from '@agentbox/core';
+import type {
+  LifecycleErrorCategory,
+  LlmProxyRecord,
+  ResolvedGitIdentity,
+  SkillSelection,
+  StepTiming,
+} from '@agentbox/core';
 import { recordCreateJobTimeline } from './timeline-hooks.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -149,6 +155,10 @@ export interface QueueJob {
   pid?: number;
   /** Free-form context attached on terminal status flips. */
   reason?: string;
+  /** `reason`'s category (docs/sandbox-benchmark-plan.md, Phase 1); set on `failed`. */
+  errorCategory?: LifecycleErrorCategory;
+  /** Per-step timings, in order, written on done/failed (Phase 1). */
+  steps?: StepTiming[];
   /** Exit code of the worker process (only set on done/failed). */
   exitCode?: number;
   /**

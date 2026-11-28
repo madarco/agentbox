@@ -4,8 +4,10 @@
 // go to the store itself (`ActivityStore.list`), as `GET /api/v1/activity` does. The store and the relay-side writers (box
 // pushes, the `gh` shim, create jobs, autopause) live in `@agentbox/relay`.
 import { repoKey } from '@agentbox/config';
+import { classifyLifecycleError } from '@agentbox/core';
 import {
   activityLedger,
+  activityPlacement,
   configureActivityBoxContext,
   GH_PR_JSON_FIELDS,
   ghRepoArg,
@@ -17,6 +19,7 @@ import {
   type ActivityActor,
   type ActivityBoxContext,
   type ActivityInput,
+  type ActivityOp,
   type ActivityStore,
   type ActivityType,
   type GhPrJson,
@@ -116,6 +119,18 @@ function actorOf(meta: TimelineMeta | undefined): ActivityActor {
  * timeline (`withBoxTimeline`), and like it, every row is written after the
  * route has answered, in the background.
  */
+/**
+ * A route that answered no before trying: an unknown box, an op the provider
+ * lacks, a box already in that state, a refused option. Not a lifecycle
+ * failure, so it stays out of the failure rates (benchmark Phase 1).
+ */
+const REFUSAL_RE =
+  /\bbox \S+ not found\b|no such box|doesn'?t support|does not support|not supported|already (running|stopped|paused)|is not (running|paused|stopped)|\brefus/i;
+
+export function isRefusal(error: string): boolean {
+  return REFUSAL_RE.test(error);
+}
+
 export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend {
   const record = (input: ActivityInput): void => {
     if (!activityLedger()) return;
@@ -124,11 +139,37 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
   /** A synthetic `job:` row is a create still in flight: nothing to log against. */
   const real = (id: string): boolean => !id.startsWith('job:');
 
+  /** A failed op's row: which op, how long it ran, and the category of what went wrong. */
+  const recordOpFailed = (
+    id: string,
+    op: ActivityOp,
+    meta: TimelineMeta | undefined,
+    durationMs: number,
+    error: string,
+  ): void => {
+    if (!real(id) || isRefusal(error)) return;
+    record({
+      type: 'box.op-failed',
+      boxId: id,
+      actor: actorOf(meta),
+      op,
+      durationMs,
+      errorCategory: classifyLifecycleError(error, { step: op }),
+    });
+  };
+
   const lifecycle =
-    (type: ActivityType, op: (id: string, meta?: TimelineMeta) => Promise<ActionResult>) =>
+    (
+      type: ActivityType,
+      opName: ActivityOp,
+      op: (id: string, meta?: TimelineMeta) => Promise<ActionResult>,
+    ) =>
     async (id: string, meta?: TimelineMeta): Promise<ActionResult> => {
+      const t0 = Date.now();
       const res = await op(id, meta);
-      if (res.ok && real(id)) record({ type, boxId: id, actor: actorOf(meta) });
+      const durationMs = Date.now() - t0;
+      if (res.ok && real(id)) record({ type, boxId: id, actor: actorOf(meta), durationMs });
+      else if (!res.ok) recordOpFailed(id, opName, meta, durationMs, res.error);
       return res;
     };
 
@@ -139,8 +180,14 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     op: () => Promise<R>,
   ): Promise<R> {
     // Nothing is read before the push: git's own output says what it moved.
+    const t0 = Date.now();
     const res = await op();
-    if (!res.ok || !real(id) || !activityLedger()) return res;
+    const durationMs = Date.now() - t0;
+    if (!res.ok) {
+      if (activityLedger()) recordOpFailed(id, 'push', meta, durationMs, res.error);
+      return res;
+    }
+    if (!real(id) || !activityLedger()) return res;
     inBackground(async () => {
       const fact = await deps.boxFact?.(id).catch(() => undefined);
       if (!fact) return;
@@ -164,6 +211,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
         ...(branch ? { branch } : {}),
         ...(push.hostOnly ? { hostOnly: true } : {}),
         ...(m.diff ?? {}),
+        durationMs,
       });
     });
     return res;
@@ -173,6 +221,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
   const destroy = hub.destroy.bind(hub);
   const gitPush = hub.gitPush.bind(hub);
   const gitPushHost = hub.gitPushHost.bind(hub);
+  const createCheckpoint = hub.createCheckpoint.bind(hub);
 
   hub.create = async (input, meta) => {
     const res = await create(input, meta);
@@ -189,13 +238,25 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
       ...(input.agent !== 'none' ? { agent: input.agent } : {}),
       ...(input.repoUrl ? { repoUrl: input.repoUrl } : {}),
       ...(input.managerId ? { managerId: input.managerId } : {}),
+      ...activityPlacement(input.provider?.trim() || 'docker', {
+        ...(input.opts?.size ? { size: input.opts.size } : {}),
+        ...(input.opts?.location ? { location: input.opts.location } : {}),
+      }),
     });
     return res;
   };
-  hub.start = lifecycle('box.started', hub.start.bind(hub));
-  hub.stop = lifecycle('box.stopped', hub.stop.bind(hub));
-  hub.pause = lifecycle('box.paused', hub.pause.bind(hub));
-  hub.resume = lifecycle('box.resumed', hub.resume.bind(hub));
+  hub.start = lifecycle('box.started', 'start', hub.start.bind(hub));
+  hub.stop = lifecycle('box.stopped', 'stop', hub.stop.bind(hub));
+  hub.pause = lifecycle('box.paused', 'pause', hub.pause.bind(hub));
+  hub.resume = lifecycle('box.resumed', 'resume', hub.resume.bind(hub));
+  hub.createCheckpoint = async (id, opts) => {
+    const t0 = Date.now();
+    const res = await createCheckpoint(id, opts);
+    const durationMs = Date.now() - t0;
+    if (res.ok && real(id)) record({ type: 'box.checkpointed', boxId: id, durationMs });
+    else if (!res.ok) recordOpFailed(id, 'checkpoint', undefined, durationMs, res.error);
+    return res;
+  };
   hub.destroy = async (id, o, meta) => {
     // Read first: a destroyed box has no record left to name it by.
     const fact =

@@ -8,9 +8,12 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
 import type { Pool } from 'pg';
+import { isLifecycleErrorCategory, isLifecycleStep, type StepTiming } from '@agentbox/core';
 import {
+  ACTIVITY_OPS,
   ACTIVITY_QUERY_MAX,
   isActivityType,
+  type ActivityOp,
   type ActivityEvent,
   type ActivityQuery,
   type ActivityStore,
@@ -44,7 +47,28 @@ const COLUMNS = [
   'pr_number',
   'pr_url',
   'source',
+  'size',
+  'location',
+  'landed_location',
+  'duration_ms',
+  'error_category',
+  'op',
+  'steps',
 ] as const;
+
+/**
+ * Columns added after the first release of the table (benchmark Phase 1), with
+ * their type. `migrate()` adds whichever an existing database lacks.
+ */
+const ADDED_COLUMNS: ReadonlyArray<readonly [string, 'TEXT' | 'INTEGER']> = [
+  ['size', 'TEXT'],
+  ['location', 'TEXT'],
+  ['landed_location', 'TEXT'],
+  ['duration_ms', 'INTEGER'],
+  ['error_category', 'TEXT'],
+  ['op', 'TEXT'],
+  ['steps', 'TEXT'],
+];
 
 function schemaSql(dialect: 'sqlite' | 'postgres'): string {
   const ms = dialect === 'postgres' ? 'BIGINT' : 'INTEGER';
@@ -60,7 +84,9 @@ CREATE TABLE IF NOT EXISTS activity_events (
   commits INTEGER, files_changed INTEGER, additions INTEGER, deletions INTEGER,
   host_only INTEGER,
   pr_repo TEXT, pr_number INTEGER, pr_url TEXT,
-  source TEXT NOT NULL
+  source TEXT NOT NULL,
+  size TEXT, location TEXT, landed_location TEXT,
+  duration_ms ${ms}, error_category TEXT, op TEXT, steps TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_events_at ON activity_events(at);
 CREATE INDEX IF NOT EXISTS activity_events_box ON activity_events(box_id, at);
@@ -101,7 +127,35 @@ function toRow(ev: ActivityEvent): Cell[] {
     v(ev.pr?.number),
     v(ev.pr?.url),
     ev.source,
+    v(ev.size),
+    v(ev.location),
+    v(ev.landedLocation),
+    v(ev.durationMs),
+    v(ev.errorCategory),
+    v(ev.op),
+    ev.steps && ev.steps.length > 0 ? JSON.stringify(ev.steps) : null,
   ];
+}
+
+/** A stored `steps` cell, keeping only well-formed entries of the known vocabulary. */
+function stepsOf(cell: unknown): StepTiming[] | undefined {
+  if (typeof cell !== 'string' || cell === '') return undefined;
+  try {
+    const parsed = JSON.parse(cell) as unknown;
+    if (!Array.isArray(parsed)) return undefined;
+    const out = parsed.filter(
+      (s): s is StepTiming =>
+        typeof s === 'object' &&
+        s !== null &&
+        typeof (s as StepTiming).step === 'string' &&
+        isLifecycleStep((s as StepTiming).step) &&
+        typeof (s as StepTiming).ms === 'number' &&
+        typeof (s as StepTiming).ok === 'boolean',
+    );
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function fromRow(r: Record<string, unknown>): ActivityEvent | null {
@@ -139,6 +193,15 @@ function fromRow(r: Record<string, unknown>): ActivityEvent | null {
   set('deletions', num('deletions'));
   const hostOnly = num('host_only');
   if (hostOnly !== undefined) out.hostOnly = hostOnly === 1;
+  set('size', str('size'));
+  set('location', str('location'));
+  set('landedLocation', str('landed_location'));
+  set('durationMs', num('duration_ms'));
+  const category = str('error_category');
+  if (category && isLifecycleErrorCategory(category)) out.errorCategory = category;
+  const op = str('op');
+  if (op && (ACTIVITY_OPS as readonly string[]).includes(op)) out.op = op as ActivityOp;
+  set('steps', stepsOf(r.steps));
   const prRepo = str('pr_repo');
   const prNumber = num('pr_number');
   if (prRepo && prNumber !== undefined) {
@@ -253,6 +316,21 @@ export class SqliteActivityStore implements ActivityStore {
     // The hub and a queue worker process both write this file.
     db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     db.exec(schemaSql('sqlite'));
+    const present = new Set(
+      (db.prepare('PRAGMA table_info(activity_events)').all() as { name: string }[]).map(
+        (c) => c.name,
+      ),
+    );
+    for (const [col, type] of ADDED_COLUMNS) {
+      if (present.has(col)) continue;
+      try {
+        db.exec(`ALTER TABLE activity_events ADD COLUMN ${col} ${type}`);
+      } catch (err) {
+        // The hub and a queue worker can open the file at once; the loser of
+        // that race finds the column already added.
+        if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      }
+    }
     db.prepare('INSERT OR IGNORE INTO activity_meta (key, value) VALUES (?, ?)').run(
       CREATED_AT,
       String(Date.now()),
@@ -338,7 +416,7 @@ export class SqliteActivityStore implements ActivityStore {
 
 // ── postgres ──
 
-/** Rows per INSERT: 24 columns, well under pg's 65 535-parameter cap. */
+/** Rows per INSERT: 31 columns, well under pg's 65 535-parameter cap. */
 const PG_INSERT_CHUNK = 500;
 
 export class PostgresActivityStore implements ActivityStore {
@@ -360,6 +438,10 @@ export class PostgresActivityStore implements ActivityStore {
     this.migrated ??= (async () => {
       const pool = await this.pool();
       await pool.query(schemaSql('postgres'));
+      for (const [col, type] of ADDED_COLUMNS) {
+        const pgType = type === 'INTEGER' ? 'BIGINT' : 'TEXT';
+        await pool.query(`ALTER TABLE activity_events ADD COLUMN IF NOT EXISTS ${col} ${pgType}`);
+      }
       await pool.query(
         'INSERT INTO activity_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
         [CREATED_AT, String(Date.now())],

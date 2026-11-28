@@ -584,6 +584,12 @@ export interface BoxRecord {
    */
   llmProxy?: LlmProxyRecord;
   createdAt: string; // ISO-8601
+  /**
+   * When the create finished, agent start included (ISO-8601). `readyAt -
+   * createdAt` is the box's boot time (docs/sandbox-benchmark-plan.md, Phase 1).
+   * Absent on boxes created before it and on a create that failed.
+   */
+  readyAt?: string;
 }
 
 /**

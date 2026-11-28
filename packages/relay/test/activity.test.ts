@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   activityFromTimeline,
+  activityPlacement,
   backfillActivityFromTimelines,
   configureActivityBoxContext,
   configureActivityLedger,
@@ -308,6 +310,145 @@ describe('a create job outside any workspace', () => {
       provider: 'docker',
       jobId: 'j1',
     });
+  });
+
+  it('records placement, duration, steps and the error category (benchmark Phase 1)', async () => {
+    configureTimelineSink(noWorkspaceSink().sink);
+    const base = {
+      kind: 'create',
+      agent: 'claude-code',
+      maxConcurrent: 1,
+      createdAt: '2026-11-28T10:00:00.000Z',
+      startedAt: '2026-11-28T10:00:01.000Z',
+      finishedAt: '2026-11-28T10:01:01.500Z',
+      logPath: '/tmp/j.log',
+    };
+    const failed = {
+      ...base,
+      id: 'j2',
+      status: 'failed',
+      providerName: 'hetzner',
+      createOpts: { workspace: '/tmp/x', size: 'cx33', location: 'nbg1' },
+      errorCategory: 'capacity',
+      steps: [
+        { step: 'image', ms: 120, ok: true },
+        { step: 'provision', ms: 3400, ok: false },
+      ],
+    } as unknown as QueueJob;
+    const docker = {
+      ...base,
+      id: 'j3',
+      status: 'done',
+      providerName: 'docker',
+      createOpts: { workspace: '/tmp/x' },
+      steps: [{ step: 'provision', ms: 900, ok: true }],
+      // A done job's stale category is never recorded.
+      errorCategory: 'unknown',
+    } as unknown as QueueJob;
+    await recordCreateJobTimeline(failed);
+    await recordCreateJobTimeline(docker);
+    const rows = await store.list();
+    expect(rows.find((r) => r.id === 'job:j2:failed')).toMatchObject({
+      type: 'box.failed',
+      provider: 'hetzner',
+      size: 'cx33',
+      location: 'nbg1',
+      durationMs: 60_500,
+      errorCategory: 'capacity',
+      steps: [
+        { step: 'image', ms: 120, ok: true },
+        { step: 'provision', ms: 3400, ok: false },
+      ],
+    });
+    const ready = rows.find((r) => r.id === 'job:j3:ready');
+    expect(ready).toMatchObject({ location: 'local', landedLocation: 'local' });
+    expect(ready?.size).toBeUndefined();
+    expect(ready?.errorCategory).toBeUndefined();
+  });
+});
+
+describe('activityPlacement', () => {
+  it('docker is local, remote-docker records nothing, cloud prefers the record', () => {
+    expect(activityPlacement('docker', { size: 'x' })).toEqual({
+      location: 'local',
+      landedLocation: 'local',
+    });
+    expect(activityPlacement('docker:buildbox', { location: 'here' })).toEqual({});
+    expect(activityPlacement('remote-docker', {})).toEqual({});
+    expect(
+      activityPlacement(
+        'hetzner',
+        { size: 'cx23', location: 'nbg1' },
+        { cloud: { size: 'cx23', location: 'nbg1', landedLocation: 'fsn1' } },
+      ),
+    ).toEqual({ size: 'cx23', location: 'nbg1', landedLocation: 'fsn1' });
+    expect(activityPlacement('e2b', {}, { cloud: { landedLocation: 'n/a' } })).toEqual({});
+  });
+});
+
+describe('the Phase 1 ledger columns', () => {
+  it('round-trip, and an unknown category or step is dropped on read', async () => {
+    await store.append([
+      {
+        id: 'a',
+        type: 'box.op-failed',
+        at: '2026-11-28T10:00:00.000Z',
+        boxId: 'b',
+        op: 'resume',
+        durationMs: 1234,
+        errorCategory: 'network',
+        source: 'live',
+      },
+      {
+        id: 'b',
+        type: 'box.checkpointed',
+        at: '2026-11-28T10:00:01.000Z',
+        boxId: 'b',
+        durationMs: 99,
+        source: 'live',
+      },
+    ]);
+    const rows = await store.list();
+    expect(rows[0]).toMatchObject({ op: 'resume', durationMs: 1234, errorCategory: 'network' });
+    expect(rows[1]).toMatchObject({ type: 'box.checkpointed', durationMs: 99 });
+  });
+
+  it('migrate adds the columns to a database created before them', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'activity-migrate-'));
+    const path = join(dir, 'activity.db');
+    // createRequire, as the store does: vite strips `node:` off a prefix-only builtin.
+    const { DatabaseSync } = createRequire(import.meta.url)(
+      'node:sqlite',
+    ) as typeof import('node:sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE activity_events (
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT,
+      box_id TEXT, box_name TEXT, provider TEXT, agent TEXT, account TEXT,
+      repo_url TEXT, project_key TEXT, workspace_id TEXT, manager_id TEXT, job_id TEXT,
+      branch TEXT, commits INTEGER, files_changed INTEGER, additions INTEGER, deletions INTEGER,
+      host_only INTEGER, pr_repo TEXT, pr_number INTEGER, pr_url TEXT, source TEXT NOT NULL);
+      INSERT INTO activity_events (id, type, at, source) VALUES ('old', 'box.ready', 1, 'live');`);
+    old.close();
+    const migrated = new SqliteActivityStore(path);
+    await migrated.migrate();
+    await migrated.append([
+      {
+        id: 'new',
+        type: 'box.ready',
+        at: '2026-11-28T10:00:00.000Z',
+        provider: 'e2b',
+        landedLocation: 'us-east',
+        steps: [{ step: 'provision', ms: 5, ok: true }],
+        source: 'live',
+      },
+    ]);
+    const rows = await migrated.list();
+    expect(rows.map((r) => r.id)).toEqual(['old', 'new']);
+    expect(rows[1]).toMatchObject({
+      landedLocation: 'us-east',
+      steps: [{ step: 'provision', ms: 5, ok: true }],
+    });
+    await migrated.close();
   });
 });
 

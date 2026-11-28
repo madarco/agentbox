@@ -15,7 +15,7 @@ import {
   rowToJob,
   rowToPrompt,
 } from './schema.js';
-import type { CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
 
 /**
  * Postgres-backed {@link Store} for the hosted control plane (Vercel-managed
@@ -112,7 +112,10 @@ export class PostgresStore implements Store {
 
   async getBox(boxId: string): Promise<BoxRegistration | undefined> {
     const db = await this.db();
-    const rows = await db.select({ data: pgBoxes.data }).from(pgBoxes).where(eq(pgBoxes.boxId, boxId));
+    const rows = await db
+      .select({ data: pgBoxes.data })
+      .from(pgBoxes)
+      .where(eq(pgBoxes.boxId, boxId));
     return rows[0]?.data;
   }
 
@@ -129,7 +132,10 @@ export class PostgresStore implements Store {
 
   async listBoxes(): Promise<BoxRegistration[]> {
     const db = await this.db();
-    const rows = await db.select({ data: pgBoxes.data }).from(pgBoxes).orderBy(asc(pgBoxes.registeredAt));
+    const rows = await db
+      .select({ data: pgBoxes.data })
+      .from(pgBoxes)
+      .orderBy(asc(pgBoxes.registeredAt));
     return rows.map((r) => r.data);
   }
 
@@ -346,7 +352,7 @@ export class PostgresStore implements Store {
   async completeCreateJob(
     id: string,
     status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
+    result: CreateJobResult,
   ): Promise<void> {
     const db = await this.db();
     await db

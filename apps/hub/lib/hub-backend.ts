@@ -48,6 +48,7 @@ import {
 import type { BoxStatus as CtlBoxStatus, StatusReply } from '@agentbox/ctl';
 import { createBoxFactSeams } from './backend/box-facts';
 import { createBoxPrLookup } from './backend/box-prs';
+import { createJobTiming, queueJobTiming } from './backend/job-timing';
 import { createLiveStatus } from './backend/live-status';
 import { createGithubPrSync } from './backend/github-prs';
 import { createManagerBackend } from './backend/managers';
@@ -493,6 +494,7 @@ function mapBox(
     ...((b.cloud?.landedLocation ?? b.cloud?.location)
       ? { location: b.cloud?.landedLocation ?? b.cloud?.location }
       : {}),
+    ...(b.readyAt && Date.parse(b.readyAt) ? { readyAt: Date.parse(b.readyAt) } : {}),
     commits: null,
     filesTouched: null,
     error: status === 'error' ? (firstSessionTitle(b) ?? 'Agent reported an error') : null,
@@ -3278,6 +3280,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: cp.request.name,
           agent: cp.request.agent,
           createdAt: cp.createdAt,
+          ...createJobTiming(cp),
         };
       }
       // Surface the worker-written login sub-state (the inbound code rides a
@@ -3303,6 +3306,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         name: job.boxName || undefined,
         agent: job.noAgent ? 'none' : job.agent,
         createdAt: job.createdAt,
+        ...queueJobTiming(job),
       };
     },
     async listJobs() {
@@ -3325,6 +3329,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: j.boxName || undefined,
           agent: j.noAgent ? 'none' : j.agent,
           createdAt: j.createdAt,
+          ...queueJobTiming(j),
         });
       }
       for (const j of cp) {
@@ -3337,6 +3342,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: j.request.name,
           agent: j.request.agent,
           createdAt: j.createdAt,
+          ...createJobTiming(j),
         });
       }
       items.sort((a, b) => ((a.createdAt ?? '') < (b.createdAt ?? '') ? 1 : -1));

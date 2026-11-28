@@ -197,3 +197,18 @@ export {
   parseGitIdentity,
   resolveCreateGitIdentity,
 } from './git-identity.js';
+export type {
+  ClassifyContext,
+  LifecycleErrorCategory,
+  LifecycleStep,
+  StepClock,
+  StepTiming,
+} from './lifecycle-metrics.js';
+export {
+  classifyLifecycleError,
+  createStepClock,
+  isLifecycleErrorCategory,
+  isLifecycleStep,
+  LIFECYCLE_ERROR_CATEGORIES,
+  LIFECYCLE_STEPS,
+} from './lifecycle-metrics.js';
