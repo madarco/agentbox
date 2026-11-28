@@ -41,20 +41,21 @@ everything goes through the hub's `/api/v1`.
 The macOS tray stays the central UI for boxes: this mod is a quick overview
 only, so it has no pane, no launch commands and no box-as-a-session work.
 
-### Phase 1: status entry (done, the first version)
+### Phase 1: the count band and its menu (done, the first version)
 
 `agentbox-status` plugin under `plugins/agentbox-status/`:
-- a status entry under the prompt input, the session's and the project's boxes
-  by state: `▣ 1 approval, 2 working, 3 idle` (the entry is text, so the
-  AgentBox logo is the `▣` glyph; the desktop app prefixes it with the plugin's
-  name). No entry when the project has no boxes or the hub is unreachable;
+- one row above the prompt input, the session's and the project's boxes by
+  state: the AgentBox icon (`▣` on the terminal), `AgentBox`, then
+  `● 1 approval  ● 2 working  ● 3 idle`, in a bordered card on desktop. No row
+  when the project has no boxes or the hub is unreachable;
 - a menu, an inline pane opened with `focus` and `closeOnEscape`: the boxes under
   "This session" and "This project", each a Button that opens its hub page
-  (`/boxes/<id>`), then "Open hub", the pending approvals and "Close". The status
-  entry takes no click, so the desktop app gets the same count as a Button at the
-  end of the prompt's hint line (`PromptHint`, wrapped around `await next(e)`);
-  the terminal keeps its line as is. `/boxes` opens it everywhere (`/agentbox`
-  is the host skill's, and a refused registration must not stop the polling).
+  (`/boxes/<id>`), then "Open hub", the pending approvals and "Close". The counts
+  are one Button that opens it, and `/boxes` opens it everywhere (`/agentbox` is
+  the host skill's, and a refused registration must not stop the polling).
+- Tried and dropped: a `$.ui.status` entry under the input (text only, takes no
+  click) with a clickable copy of the count in the prompt's hint line
+  (`PromptHint`); it worked, but drew the count twice on desktop.
   Desktop draws only `https:` links as links and the hub is `http:`, so a row
   opens its page with the host's `open` (`xdg-open` on Linux);
 - a toast when a new approval arrives for a box in the session or the project;
@@ -68,7 +69,7 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
 Built and then taken out of the first version for its traffic; the code is in
 git history (`fb82f7ef`, `plugins/agentbox-status/hooks/{register.tsx,activity.ts,ticker.ts}`).
 
-- A card above the prompt: the icon, `AgentBox`, the counts in a chip that
+- On top of the Phase 1 row: the counts in a chip that
   cycles the scope (`◉` session, `⌂` project, `∀` all), and the newest workspace
   timeline event (`git.push` with line counts, `pr.opened|ready|merged|closed`,
   `box.*`) as a pill tinted by its kind, the box named by id or by branch. New

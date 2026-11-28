@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing';
 import type { On } from 'claude-code';
 import type { Engine } from 'claude-code/testing';
 
-import { normalizeRemote, snapshot, statusLine } from '../hooks/scope';
+import { normalizeRemote, snapshot } from '../hooks/scope';
 
 // The module's types have no timers; the test runner does.
 const timer = (globalThis as unknown as { setTimeout: (f: () => void, ms: number) => void })
@@ -55,11 +55,19 @@ type Out = {
   ran?: string[][];
 };
 
-const HINT = {
+const BAND = {
   plugin: 'agentbox-status',
-  component: 'PromptHint',
-  requestId: 'hint',
-  props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
+  component: 'AbovePrompt',
+  requestId: 'band',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 4,
+    bodyColumns: 100,
+    scroll: { offset: 0, bodyRows: 4 },
+    view: {},
+  },
 } as const;
 
 const MENU = {
@@ -123,29 +131,26 @@ function engine(on: On, out: Out) {
   on('session.start', (_, e) => ({ cwd: e.cwd }));
 }
 
-test('the status entry counts the project boxes and toasts an approval once', async ($, on) => {
-  const out = { statuses: [] as Array<string | undefined>, toasts: [] as string[] };
-  engine(on, out);
-  await $.session.start({ cwd: ROOT, surface: 'desktop', isInteractive: true });
-  // The first poll runs off session.start without being awaited.
-  await new Promise<void>((r) => timer(r, 20));
-
-  expect(out.statuses.at(-1)).toBe('▣ 1 approval, 1 working, 1 idle, 1 paused');
+test('the band counts the project boxes on both surfaces; an approval toasts once', async ($, on) => {
+  const out: Out = { statuses: [], toasts: [] };
+  await started($, on, out);
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface });
+    expect(await ui.find({ type: 'Text', text: ' 1 approval' })).toBeDefined();
+    expect(await ui.find({ type: 'Text', text: ' 1 paused' })).toBeDefined();
+    await ui.unmount();
+  }
   expect(out.toasts).toEqual(['Box two needs approval: push to origin?']);
+  expect(out.statuses).toEqual([]);
 });
 
-test('the footer count opens the menu on desktop, and stays text on the terminal', async ($, on) => {
+test('a press on the counts opens the menu', async ($, on) => {
   const out: Out = { statuses: [], toasts: [], opened: [] };
   await started($, on, out);
-
-  const desk = await $.ui.mount({ ...HINT, surface: 'desktop' });
-  await desk.press({ key: 'agentbox' });
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' });
+  await ui.press({ key: 'agentbox' });
   expect(out.opened).toEqual(['agentbox-boxes']);
-  await desk.unmount();
-
-  const term = await $.ui.mount({ ...HINT, surface: 'terminal' });
-  expect(await term.find({ key: 'agentbox' })).toBeUndefined();
-  await term.unmount();
+  await ui.unmount();
 });
 
 test('the menu lists the session and project boxes', async ($, on) => {
@@ -176,6 +181,11 @@ test('scope: manager, project root and origin match', () => {
   expect(normalizeRemote('ssh://git@github.com/Me/Proj.git')).toBe('github.com/me/proj');
 });
 
-test('no boxes in the project: no status entry', () => {
-  expect(statusLine({ session: [], project: [] })).toBeUndefined();
+test('no boxes in the project: no band', async ($, on) => {
+  on('state.get', (_, e, next) =>
+    e.key === 'snapshot' ? { value: { value: { session: [], project: [] }, version: 1 } } : next(e),
+  );
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' });
+  expect(await ui.find({ key: 'agentbox' })).toBeUndefined();
+  await ui.unmount();
 });

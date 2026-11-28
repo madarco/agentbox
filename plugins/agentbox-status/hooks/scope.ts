@@ -107,16 +107,6 @@ export function counts(boxes: readonly BoxSummary[]): Array<[BoxStatus, number]>
   return ORDER.filter((s) => by.has(s)).map((s) => [s, by.get(s)!]);
 }
 
-/** The AgentBox mark: the status entry is text, so the logo is a glyph. */
-const MARK = '\u25A3';
-
-/** `▣ 1 approval, 2 working, 3 idle`; nothing when the project has no boxes. */
-export function statusLine(snap: Snapshot): string | undefined {
-  const shown = counts([...snap.session, ...snap.project]);
-  if (shown.length === 0) return undefined;
-  return `${MARK} ${shown.map(([status, n]) => `${n} ${status}`).join(', ')}`;
-}
-
 export function expandHome(path: string, home: string | undefined): string {
   return home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path;
 }

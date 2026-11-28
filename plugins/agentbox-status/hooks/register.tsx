@@ -2,7 +2,8 @@ import { atom, read, update } from 'claude-code';
 import type { Color, EngineInterface, Register } from 'claude-code';
 
 import type { BoxStatus, BoxSummary, Snapshot } from '../types';
-import { expandHome, snapshot, statusLine } from './scope';
+import { ICON_SVG } from './icon';
+import { counts, expandHome, snapshot } from './scope';
 import type { HubApproval, HubBox, HubManager, Repo } from './scope';
 
 /** A hub on this machine is cheap to ask; a remote one is asked less often. */
@@ -61,12 +62,10 @@ async function poll($: EngineInterface, hub: Hub): Promise<void> {
     // Write only on change: every write redraws whatever reads it.
     if (JSON.stringify(await read($, snap)) !== JSON.stringify(s)) await update($, snap, () => s);
     if ((await read($, pending)) !== n) await update($, pending, () => n);
-    $.ui.status(statusLine(s));
     await announce($, approvals, s);
   } catch {
     // Hub down or no token: say nothing rather than a stale count.
     if ((await read($, snap)) !== null) await update($, snap, () => null);
-    $.ui.status(undefined);
   } finally {
     polling = false;
   }
@@ -137,18 +136,38 @@ export const register: Register = (on, options) => {
     return { text: 'AgentBox boxes opened.' };
   });
 
-  // The status entry takes no click, so the graphical surfaces get the same
-  // count as a Button at the end of the prompt's hint line.
-  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    if (e.surface === 'terminal') return next(e);
+  // One row above the prompt: the session's and the project's boxes by state,
+  // a press on the counts opens the menu. Nothing when there are none.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const s = await read($, snap);
-    const line = s ? statusLine(s) : undefined;
-    if (!line) return next(e);
-    const { Box, Button } = $.ui.resolve(e);
+    const shown = s ? counts([...s.session, ...s.project]) : [];
+    if (e.props.hasSurvey || shown.length === 0) return next(e);
+
+    const els = $.ui.resolve(e);
+    const { Box, Button, Text } = els;
+    const graphical = e.surface !== 'terminal';
+    // The terminal draws no Svg; its table may still name one.
+    const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
+    const card = graphical
+      ? { borderStyle: 'round', borderColor: 'promptBorder' as const, paddingX: 'sm' as const }
+      : {};
+
     return (
-      <Box flexDirection="row" alignItems="center" gap="sm">
-        {await next(e)}
-        <Button key="agentbox" label={line} plain onPress={() => openMenu($)} />
+      <Box flexDirection="row" alignItems="center" gap="sm" {...card}>
+        {Svg ? (
+          <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={14} height={14} />
+        ) : (
+          <Text>{'\u25A3'}</Text>
+        )}
+        <Text weight="bold">AgentBox</Text>
+        <Button key="agentbox" plain onPress={() => openMenu($)}>
+          {shown.flatMap(([status, n], i) => [
+            <Text key={`${status}-dot`} color={COLOR[status] ?? 'inactive'}>
+              {i === 0 ? '\u25CF' : '  \u25CF'}
+            </Text>,
+            <Text key={status}>{` ${n} ${status}`}</Text>,
+          ])}
+        </Button>
       </Box>
     );
   });

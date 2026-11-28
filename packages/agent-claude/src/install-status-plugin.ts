@@ -1,6 +1,6 @@
 /**
- * The **agentbox-status** Claude Code plugin installer: the status entry under
- * the prompt that counts a session's and a project's boxes (`plugins/agentbox-status`).
+ * The **agentbox-status** Claude Code plugin installer: the row above the
+ * prompt that counts a session's and a project's boxes (`plugins/agentbox-status`).
  *
  * It drives the `claude plugin` CLI against the repo's Claude marketplace
  * (`.claude-plugin/marketplace.json`). Inside a source checkout the marketplace
