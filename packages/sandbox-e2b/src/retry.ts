@@ -51,6 +51,14 @@ function statusCodeOf(err: unknown): number | undefined {
   return undefined;
 }
 
+function isHandshakeTimeout(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const { name, message } = err as { name?: unknown; message?: unknown };
+  return (
+    name === 'TimeoutError' && typeof message === 'string' && /handshake timed out/i.test(message)
+  );
+}
+
 export function isRetriable(err: unknown, allowAmbiguous: boolean): boolean {
   if (err instanceof AttemptTimeoutError) return allowAmbiguous;
 
@@ -61,10 +69,10 @@ export function isRetriable(err: unknown, allowAmbiguous: boolean): boolean {
   if (name === 'SandboxNotFoundError') return false;
   // The SDK's "Request handshake timed out" (a DOMException named
   // TimeoutError): the request never got an answer, so whether it applied is
-  // unknown, the same as a connection reset.
-  if (name === 'TimeoutError' || (err as { name?: unknown } | null)?.name === 'TimeoutError') {
-    return allowAmbiguous;
-  }
+  // unknown, the same as a connection reset. Matched on the message too: the
+  // SDK's own TimeoutError also means "the command ran past its timeoutMs",
+  // and re-running a long command that legitimately timed out is wrong.
+  if (isHandshakeTimeout(err)) return allowAmbiguous;
 
   const status = statusCodeOf(err);
   if (status !== undefined) {

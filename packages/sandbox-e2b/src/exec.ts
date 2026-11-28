@@ -60,6 +60,17 @@ const COMMAND_HANDSHAKE_MS = 30_000;
 /** A box this process ran a command on within this window is not re-probed. */
 const RECENT_OK_MS = 30_000;
 
+/**
+ * Upper bound on everything `runE2bExec` does besides the command itself: every
+ * connect, probe and backoff, plus the command handshake. The caller's outer
+ * per-attempt race must exceed this, or it could fire mid-attempt and start a
+ * second attempt while the first one still goes on to run the command.
+ */
+export const EXEC_OVERHEAD_MS =
+  PROBE_ATTEMPTS * (CONNECT_TIMEOUT_MS + PROBE_TIMEOUT_MS + 2_000 + PROBE_BACKOFF_MS) +
+  COMMAND_HANDSHAKE_MS +
+  10_000;
+
 const lastOkAt = new Map<string, number>();
 
 /** Test hook. */

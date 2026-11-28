@@ -31,13 +31,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import {
-  CONNECT_TIMEOUT_MS,
-  PROBE_ATTEMPTS,
-  PROBE_TIMEOUT_MS,
-  runE2bExec,
-  type ExecSandbox,
-} from './exec.js';
+import { EXEC_OVERHEAD_MS, runE2bExec, type ExecSandbox } from './exec.js';
 import type {
   CloudBackend,
   CloudExecOptions,
@@ -406,8 +400,7 @@ export const e2bBackend: CloudBackend = {
         retryOnAmbiguous: opts?.noRetry ? false : true,
         // The command's own budget plus the bounded connect + readiness probe
         // `runE2bExec` does first (each of which fails fast on its own).
-        attemptTimeoutMs:
-          timeoutMs + CONNECT_TIMEOUT_MS + PROBE_ATTEMPTS * (PROBE_TIMEOUT_MS + 5_000),
+        attemptTimeoutMs: timeoutMs + EXEC_OVERHEAD_MS,
         backoffMs: opts?.noRetry ? [] : undefined,
       },
       () =>
