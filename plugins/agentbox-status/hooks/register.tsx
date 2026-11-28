@@ -155,9 +155,10 @@ export const register: Register = (on, options) => {
     const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
     const size = graphical ? ('footnote' as const) : undefined;
 
+    // The icon's key changes with its drawing: desktop keeps a keyed Svg it already painted.
     return (
       <Box flexDirection="row" alignItems="center" gap="xs">
-        {Svg ? <Svg key="icon" alt="AgentBox" {...BAND_ICON} /> : <Text>{'\u25A3'}</Text>}
+        {Svg ? <Svg key="icon-centred" alt="AgentBox" {...BAND_ICON} /> : <Text>{'\u25A3'}</Text>}
         <Text size={size} weight="semibold">
           AgentBox
         </Text>

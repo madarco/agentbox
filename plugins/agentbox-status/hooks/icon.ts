@@ -15,7 +15,7 @@ export const ICON_SVG =
 export const BAND_ICON = {
   source: ICON_SVG.replace(
     'width="385" height="382" viewBox="0 0 385 382"',
-    'viewBox="0 -128 385 510"',
+    'width="12" height="16" viewBox="0 -128 385 510"',
   ),
   width: 12,
   height: 16,
