@@ -116,7 +116,8 @@ async function uploadOneToCloudBox(
         `$SUDO chown "$(id -un):$(id -gn)" "$p" || true; p=$(dirname "$p"); done;; ` +
         `esac`,
       `rm -f ${quoteShellArg(REMOTE_UP_TAR)}`,
-      `test -e "$final"`,
+      // As $SUDO: the copy may have landed in a dir the exec user cannot traverse.
+      `$SUDO test -e "$final"`,
       `printf '%s\\n' "__AGENTBOX_CP_FINAL__=$final"`,
     ].join('\n');
     const r = await backend.exec(handle, bashScript(script));
