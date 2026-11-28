@@ -23,6 +23,7 @@ import { resolveDockerfileContext } from './dockerfile-context.js';
 import { ensureDaytonaEnvLoaded } from './env-loader.js';
 import { preparedEntryFor, readPreparedDaytonaState } from './prepared-state.js';
 import { agentSetArg, normalizeAgentSet, type PlacementCheck } from '@agentbox/sandbox-core';
+import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { waitForSnapshotActive } from './snapshot-wait.js';
 import { daytonaPlacementVerdict } from './placement-check.js';
 import { withDaytonaRetry } from './retry.js';
@@ -308,6 +309,37 @@ export function sizeOverQuotaMessage(
   );
 }
 
+/**
+ * True when `req.image` names one of our own base snapshots (`agentbox-base-*`)
+ * that is not the current prepared base AND no longer exists in Daytona. A
+ * bake on another machine (the control box hub) replaces the base without
+ * re-pinning this machine's `box.imageDaytona`. An older base that still
+ * exists is left alone: booting it is a real choice.
+ */
+export async function isStaleBasePin(
+  req: Pick<CloudProvisionRequest, 'snapshot' | 'image'>,
+  prepared: { base?: { imageRef: string } } | null | undefined,
+  snapshotExists: (name: string) => Promise<boolean>,
+): Promise<boolean> {
+  if (req.snapshot !== undefined) return false;
+  const current = prepared?.base?.imageRef;
+  if (!current || !req.image || req.image === current) return false;
+  if (!looksLikeOwnBaseName(req.image)) return false;
+  return !(await snapshotExists(req.image));
+}
+
+async function daytonaSnapshotExists(name: string): Promise<boolean> {
+  try {
+    await getClient().snapshot.get(name);
+    return true;
+  } catch (err) {
+    // Only a definite "not found" counts as gone; any other failure keeps the
+    // pin as the user's choice so a blip can't silently swap their image.
+    if (err instanceof DaytonaNotFoundError) return false;
+    return true;
+  }
+}
+
 export const daytonaBackend: CloudBackend = {
   name: 'daytona',
 
@@ -341,7 +373,21 @@ export const daytonaBackend: CloudBackend = {
         }
         const resources = sizeResources ?? req.resources;
         const prepared = readPreparedDaytonaState();
-        const baseRef = req.snapshot ?? req.image;
+        // A pinned base name that no longer exists (a bake on another machine
+        // replaced it) would otherwise fall through to being pulled as a Docker
+        // image. Treat it as "our base", like the current base's own name.
+        const stalePin = await isStaleBasePin(req, prepared, daytonaSnapshotExists);
+        if (stalePin && prepared?.base) {
+          req.onLog?.(
+            staleBasePinWarning({
+              provider: 'daytona',
+              configKey: 'box.imageDaytona',
+              pinned: req.image ?? '',
+              current: prepared.base.imageRef,
+            }),
+          );
+        }
+        const baseRef = stalePin ? prepared?.base?.imageRef : (req.snapshot ?? req.image);
         // Resolve WHICH prepared snapshot this box boots before anything reads
         // its properties. `box.imageDaytona` is pinned to the base's own NAME by
         // every bake and adopt, so by the time we get here `req.image` normally
@@ -350,7 +396,8 @@ export const daytonaBackend: CloudBackend = {
         // selection. A ref naming anything else is a real choice and wins.
         const refIsOurBase =
           req.snapshot === undefined &&
-          (!req.image ||
+          (stalePin ||
+            !req.image ||
             req.image === DEFAULT_BOX_IMAGE_REF ||
             req.image === prepared?.base?.imageRef);
         // Falling back to the agentless base is not a failure:
