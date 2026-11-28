@@ -3,9 +3,10 @@
 Shows your AgentBox boxes inside Claude Code, in the terminal CLI and in the Claude
 desktop app's Code tab:
 
-- a row above the prompt with the boxes **this session** launched and the rest of
-  **this project's**, counted by state: `AgentBox ● 1 approval ● 2 working ● 3 idle`;
-- a menu of those boxes: click the counts, or type `/boxes`.
+- a row above the prompt with the boxes **this session** launched, **this
+  project's**, or **all**, counted by state: `AgentBox ◉ ● 1 approval ● 2 working`;
+  the glyph switches the scope;
+- a menu of the session's and the project's boxes: type `/boxes`.
   A box opens its page in the hub; the menu also opens the hub and its approvals;
 - a toast when one of those boxes asks for an approval.
 

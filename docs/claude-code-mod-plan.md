@@ -44,21 +44,23 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
 ### Phase 1: the count band and its menu (done, the first version)
 
 `agentbox-status` plugin under `plugins/agentbox-status/`:
-- one row above the prompt input, the session's and the project's boxes by
-  state: the AgentBox icon (`▣` on the terminal), `AgentBox`, then
-  `● 1 approval  ● 2 working  ● 3 idle`, on desktop in footnote type, the counts
-  drawn as the app's own (non-plain) Button. The grey behind the row is the
-  desktop band's own frame, not the row's. No row
-  when the project has no boxes or the hub is unreachable;
+- one row above the prompt input in footnote type: the AgentBox icon (`▣` on
+  the terminal), `AgentBox`, a scope switch, then the boxes in that scope by
+  state (`● 1 approval ● 2 working ● 3 idle`). The switch is a plain one-glyph
+  Button, `◉` session, `⌂` project, `∀` all; a press moves to the next. It
+  starts on `session` when this session launched boxes, else `project`. No row
+  when the project has no boxes (unless `all` is chosen) or the hub is
+  unreachable. The grey behind the row is the desktop band's own frame;
 - a menu, an inline pane opened with `focus` and `closeOnEscape`: the boxes under
   "This session" and "This project", each a Button that opens its hub page
-  (`/boxes/<id>`), then "Open hub", the pending approvals and "Close". The counts
-  are one Button that opens it, and `/boxes` opens it everywhere (`/agentbox` is
+  (`/boxes/<id>`), then "Open hub", the pending approvals and "Close". `/boxes`
+  opens it everywhere (`/agentbox` is
   the host skill's, and a refused registration must not stop the polling).
 - Tried and dropped: a `$.ui.status` entry under the input (text only, takes no
   click) with a clickable copy of the count in the prompt's hint line
-  (`PromptHint`); it worked, but drew the count twice on desktop.
-  Desktop draws only `https:` links as links and the hub is `http:`, so a row
+  (`PromptHint`); it worked, but drew the count twice on desktop. Also tried:
+  the counts as the app's own button, a pill; the row's icon then sat high and
+  would not centre. A menu row's link: desktop draws only `https:` links as links and the hub is `http:`, so a row
   opens its page with the host's `open` (`xdg-open` on Linux);
 - a toast when a new approval arrives for a box in the session or the project;
 - reads `/api/v1/boxes`, `/managers` and `/approvals` (about 5 KB) every 5 s

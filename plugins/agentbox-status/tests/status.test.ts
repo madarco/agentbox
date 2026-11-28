@@ -131,13 +131,13 @@ function engine(on: On, out: Out) {
   on('session.start', (_, e) => ({ cwd: e.cwd }));
 }
 
-test('the band counts the project boxes on both surfaces; an approval toasts once', async ($, on) => {
+test('the band counts the session boxes on both surfaces; an approval toasts once', async ($, on) => {
   const out: Out = { statuses: [], toasts: [] };
   await started($, on, out);
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface });
-    expect(await ui.find({ type: 'Text', text: ' 1 approval' })).toBeDefined();
-    expect(await ui.find({ type: 'Text', text: ' 1 paused' })).toBeDefined();
+    expect(await ui.find({ type: 'Text', text: /1 approval/ })).toBeDefined();
+    expect(await ui.find({ type: 'Text', text: /1 paused/ })).toBeUndefined();
     await ui.unmount();
   }
   expect(out.toasts).toEqual(['Box two needs approval: push to origin?']);
@@ -145,12 +145,19 @@ test('the band counts the project boxes on both surfaces; an approval toasts onc
   expect(out.statuses).toEqual([undefined]);
 });
 
-test('a press on the counts opens the menu', async ($, on) => {
-  const out: Out = { statuses: [], toasts: [], opened: [] };
-  await started($, on, out);
+test('the scope switch cycles session, project, all', async ($, on) => {
+  await started($, on, { statuses: [], toasts: [] });
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' });
-  await ui.press({ key: 'agentbox' });
-  expect(out.opened).toEqual(['agentbox-boxes']);
+  const idle = async () => (await ui.find({ type: 'Text', text: /idle/ }))?.text;
+
+  expect(await idle()).toBeUndefined();
+  await ui.press({ key: 'scope' });
+  expect(await ui.find({ type: 'Text', text: /1 paused/ })).toBeDefined();
+  expect(await idle()).toContain('1 idle');
+  await ui.press({ key: 'scope' });
+  expect(await idle()).toContain('2 idle');
+  await ui.press({ key: 'scope' });
+  expect(await ui.find({ type: 'Text', text: /1 paused/ })).toBeUndefined();
   await ui.unmount();
 });
 
@@ -184,9 +191,11 @@ test('scope: manager, project root and origin match', () => {
 
 test('no boxes in the project: no band', async ($, on) => {
   on('state.get', (_, e, next) =>
-    e.key === 'snapshot' ? { value: { value: { session: [], project: [] }, version: 1 } } : next(e),
+    e.key === 'snapshot'
+      ? { value: { value: { session: [], project: [], other: [] }, version: 1 } }
+      : next(e),
   );
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' });
-  expect(await ui.find({ key: 'agentbox' })).toBeUndefined();
+  expect(await ui.find({ key: 'scope' })).toBeUndefined();
   await ui.unmount();
 });

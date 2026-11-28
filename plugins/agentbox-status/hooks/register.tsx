@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code';
 import type { Color, EngineInterface, Register } from 'claude-code';
 
-import type { BoxStatus, BoxSummary, Snapshot } from '../types';
+import type { BoxStatus, BoxSummary, Scope, Snapshot } from '../types';
 import { ICON_SVG } from './icon';
-import { counts, expandHome, snapshot } from './scope';
+import { boxesIn, counts, effectiveScope, expandHome, nextScope, snapshot } from './scope';
 import type { HubApproval, HubBox, HubManager, Repo } from './scope';
 
 /** A hub on this machine is cheap to ask; a remote one is asked less often. */
@@ -13,8 +13,9 @@ const MENU = 'agentbox-boxes';
 
 // The tag declines a snapshot an earlier version stored in another shape.
 const snap = atom({ plugin: 'agentbox-status', key: 'snapshot' } as const, null, {
-  shape: 'snapshot-2',
+  shape: 'snapshot-3',
 });
+const scope = atom({ plugin: 'agentbox-status', key: 'scope' } as const, 'auto');
 const pending = atom({ plugin: 'agentbox-status', key: 'approvals' } as const, 0);
 const seen = atom({ plugin: 'agentbox-status', key: 'seenApprovals' } as const, []);
 
@@ -25,8 +26,12 @@ const COLOR: Partial<Record<BoxStatus, Color>> = {
   error: 'error',
 };
 
-/** `inactive` draws black on desktop; a quiet state's dot should read grey. */
-const IDLE_HEX = '#9ca3af';
+/** One glyph per scope: a Button with a one-glyph label is a control by itself. */
+const SCOPE_GLYPH: Record<Exclude<Scope, 'auto'>, string> = {
+  session: '\u25C9',
+  project: '\u2302',
+  all: '\u2200',
+};
 
 type Options = { hubUrl?: string; tokenPath?: string };
 type Hub = { url: string; tokenPath: string };
@@ -141,50 +146,52 @@ export const register: Register = (on, options) => {
     return { text: 'AgentBox boxes opened.' };
   });
 
-  // One row above the prompt: the session's and the project's boxes by state,
-  // a press on the counts opens the menu. Nothing when there are none.
+  // One row above the prompt: the AgentBox mark, a scope switch, the boxes in
+  // that scope by state. Quiet in a repo with no boxes, unless the person asked
+  // for every box.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const s = await read($, snap);
-    const shown = s ? counts([...s.session, ...s.project]) : [];
-    if (e.props.hasSurvey || shown.length === 0) return next(e);
+    const chosen = await read($, scope);
+    const inRepo = s ? s.session.length + s.project.length : 0;
+    const anywhere = s ? inRepo + s.other.length : 0;
+    const visible = inRepo > 0 || (chosen === 'all' && anywhere > 0);
+    if (e.props.hasSurvey || !s || !visible) return next(e);
 
     const els = $.ui.resolve(e);
     const { Box, Button, Text } = els;
-    const graphical = e.surface !== 'terminal';
     // The terminal draws no Svg; its table may still name one.
-    const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
-    const size = graphical ? ('footnote' as const) : undefined;
+    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined;
+    const current = effectiveScope(chosen, s);
+    const shown = counts(boxesIn(current, s));
 
     return (
-      <Box flexDirection="row" alignItems="center" gap="xs">
-        {/* In a Box of its own: an Svg alone sits on the text baseline, high in the row. */}
+      <Box flexDirection="row" alignItems="center" gap={1}>
         {Svg ? (
-          <Box alignItems="center" justifyContent="center">
-            <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
-          </Box>
+          <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
         ) : (
           <Text>{'\u25A3'}</Text>
         )}
-        <Text size={size} weight="semibold">
+        <Text size="footnote" weight="semibold">
           AgentBox
         </Text>
-        {/* Not plain on desktop: the app's own button is the pill around the counts. */}
         <Button
-          key="agentbox"
-          {...(graphical ? {} : { plain: true as const })}
-          onPress={() => openMenu($)}
-        >
-          {shown.flatMap(([status, n], i) => [
-            <Text
-              key={`${status}-dot`}
-              size={size}
-              color={COLOR[status] ?? (graphical ? IDLE_HEX : 'inactive')}
-            >
-              {i === 0 ? '\u25CF' : '  \u25CF'}
-            </Text>,
-            <Text key={status} size={size}>{` ${n} ${status}`}</Text>,
-          ])}
-        </Button>
+          key="scope"
+          label={SCOPE_GLYPH[current]}
+          plain
+          dimColor
+          onPress={() => update($, scope, () => nextScope(current))}
+        />
+        {shown.length === 0 ? (
+          <Text size="footnote" dimColor>
+            no boxes
+          </Text>
+        ) : (
+          shown.map(([status, n]) => (
+            <Text key={status} size="footnote">
+              <Text color={COLOR[status] ?? 'inactive'}>{'\u25CF'}</Text> {n} {status}
+            </Text>
+          ))
+        )}
       </Box>
     );
   });

@@ -16,7 +16,12 @@ export type Snapshot = {
   session: readonly BoxSummary[];
   /** The project's other boxes. */
   project: readonly BoxSummary[];
+  /** Every other box on the hub. */
+  other: readonly BoxSummary[];
 };
+
+/** Which boxes the band counts; `auto` is session when it has boxes, else project. */
+export type Scope = 'auto' | 'session' | 'project' | 'all';
 
 declare module 'claude-code' {
   interface PluginState {
@@ -25,6 +30,7 @@ declare module 'claude-code' {
       snapshot: Shaped<Snapshot | null>;
       /** Pending approvals on those boxes. */
       approvals: number;
+      scope: Scope;
       /** Approval ids already announced, so each toasts once. */
       seenApprovals: readonly string[];
     };

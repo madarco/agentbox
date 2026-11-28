@@ -1,4 +1,4 @@
-import type { BoxStatus, BoxSummary, Snapshot } from '../types';
+import type { BoxStatus, BoxSummary, Scope, Snapshot } from '../types';
 
 /** The slice of the hub's `GET /api/v1/boxes` row this mod reads. */
 export type HubBox = {
@@ -81,10 +81,13 @@ export function snapshot(
 
   const session = input.boxes.filter(isSession);
   const project = input.boxes.filter((b) => !isSession(b) && inProject(b, repo));
+  const scoped = new Set([...session, ...project].map((b) => b.id));
+  const other = input.boxes.filter((b) => !scoped.has(b.id));
 
   return {
     session: session.map((b) => summary(b, approvalIds)),
     project: project.map((b) => summary(b, approvalIds)),
+    other: other.map((b) => summary(b, approvalIds)),
   };
 }
 
@@ -109,4 +112,22 @@ export function counts(boxes: readonly BoxSummary[]): Array<[BoxStatus, number]>
 
 export function expandHome(path: string, home: string | undefined): string {
   return home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path;
+}
+
+const CYCLE: readonly Exclude<Scope, 'auto'>[] = ['session', 'project', 'all'];
+
+export function effectiveScope(scope: Scope, snap: Snapshot): Exclude<Scope, 'auto'> {
+  if (scope !== 'auto') return scope;
+  return snap.session.length > 0 ? 'session' : 'project';
+}
+
+export function nextScope(current: Exclude<Scope, 'auto'>): Exclude<Scope, 'auto'> {
+  return CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length]!;
+}
+
+/** The session's boxes are the project's too, so each wider scope adds to the last. */
+export function boxesIn(scope: Exclude<Scope, 'auto'>, snap: Snapshot): readonly BoxSummary[] {
+  if (scope === 'session') return snap.session;
+  if (scope === 'project') return [...snap.session, ...snap.project];
+  return [...snap.session, ...snap.project, ...snap.other];
 }
