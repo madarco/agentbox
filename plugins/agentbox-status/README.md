@@ -1,4 +1,4 @@
-# AgentBox mod for Claude Code
+# AgentBox status for Claude Code
 
 Shows your AgentBox boxes inside Claude Code, in the terminal CLI and in the Claude
 desktop app's Code tab:
@@ -14,6 +14,14 @@ A box belongs to this session when the hub's manager record for the box carries
 this Claude session's id; it belongs to the project when its project root, or its
 `origin` URL, matches this repository's.
 
+## Install
+
+`agentbox install` installs it when the `claude` CLI is on your machine; `agentbox install claude` installs it on its own. From Claude Code:
+
+```
+/plugin install agentbox-status --marketplace madarco/agentbox
+```
+
 ## Options
 
 - `hubUrl` (default `http://127.0.0.1:8787`): the hub to read.
@@ -22,9 +30,9 @@ this Claude session's id; it belongs to the project when its project root, or it
 ## Develop
 
 ```bash
-claude plugin validate plugins/claude-code-mod
-claude plugin test plugins/claude-code-mod
-claude --plugin-dir plugins/claude-code-mod
+claude plugin validate plugins/agentbox-status
+claude plugin test plugins/agentbox-status
+claude --plugin-dir plugins/agentbox-status
 ```
 
 The plan for the next phases (a tray-like pane, launching boxes, a box as a

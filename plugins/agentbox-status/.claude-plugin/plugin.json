@@ -1,5 +1,5 @@
 {
-  "name": "agentbox",
+  "name": "agentbox-status",
   "version": "0.1.0",
   "description": "Live status of this session's and this project's AgentBox boxes: running, idle, approvals.",
   "author": {

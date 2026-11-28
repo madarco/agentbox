@@ -1,0 +1,16 @@
+{
+  "name": "agentbox",
+  "owner": {
+    "name": "Marco D'Alia"
+  },
+  "metadata": {
+    "description": "AgentBox plugins for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "agentbox-status",
+      "source": "./plugins/agentbox-status",
+      "description": "Live AgentBox status in Claude Code: your boxes by state, approvals, and the project's pushes, PRs and box events."
+    }
+  ]
+}

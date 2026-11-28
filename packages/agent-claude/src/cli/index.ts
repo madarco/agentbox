@@ -61,3 +61,12 @@ export {
   BOX_WORKSPACE_ENCODED,
   BOX_CLAUDE_PLANS_DIR,
 } from './projects-dir.js';
+export {
+  installStatusPlugin,
+  statusMarketplaceSource,
+  marketplaceMatches,
+  STATUS_PLUGIN_ID,
+  type InstallStatusPluginOptions,
+  type InstallStatusPluginResult,
+  type StatusPluginOutcome,
+} from '../install-status-plugin.js';

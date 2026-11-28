@@ -79,6 +79,8 @@ import { installHerdrCommand } from './install-herdr.js';
 import { installPortlessCommand } from './install-portless.js';
 import { runPortlessInstallStep, shouldReaskAfterPick } from '../install-portless-step.js';
 import { installCodexCommand } from './install-codex.js';
+import { installClaudeCommand } from './install-claude.js';
+import { installStatusPlugin } from '@agentbox/agent-claude/cli';
 import { installCodexPlugin } from '@agentbox/agent-codex/cli';
 import { resolveDevRepoRoot } from '../lib/source-checkout.js';
 import {
@@ -814,6 +816,25 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
     log.warn(`Codex plugin setup skipped: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  // 5c) The agentbox-status Claude Code plugin (box status above the prompt).
+  // Best-effort and gated on the `claude` CLI; a disabled plugin is left off.
+  try {
+    const claudeRes = await installStatusPlugin({
+      force: opts.force,
+      dryRun: opts.dryRun,
+      resolveDevRepoRoot,
+    });
+    if (claudeRes.ran && claudeRes.outcome === 'installed') {
+      log.info('Claude Code plugin: agentbox-status installed');
+    } else if (claudeRes.ran && claudeRes.outcome === 'failed') {
+      log.warn(`Claude Code plugin setup skipped: ${claudeRes.detail ?? 'the claude CLI refused'}`);
+    }
+  } catch (err) {
+    log.warn(
+      `Claude Code plugin setup skipped: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
   // 6) First-run marker (so the auto-trigger doesn't fire again) + version
   // baseline (so a fresh install never sees the "agentbox was updated" prompt).
   // Baseline only — a mismatched stamp is left alone so the post-update
@@ -970,4 +991,5 @@ installCommand.addCommand(installCmuxCommand);
 installCommand.addCommand(installHerdrCommand);
 installCommand.addCommand(installPortlessCommand);
 installCommand.addCommand(installCodexCommand);
+installCommand.addCommand(installClaudeCommand);
 installCommand.addCommand(installAppCommand);

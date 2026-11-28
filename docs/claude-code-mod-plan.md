@@ -43,7 +43,7 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
 
 ### Phase 1: status (done)
 
-`agentbox` mod under `plugins/claude-code-mod/`:
+`agentbox-status` plugin under `plugins/agentbox-status/`:
 - band row above the prompt: this session's boxes by status, then the rest of
   the project's, e.g. `AgentBox  session ● 2 working ● 1 approval  project ● 5 idle`;
 - status line: a short count (`boxes 3 · 1 approval`);
@@ -81,6 +81,21 @@ its branch (`PR #541 opened · feat/bench-phase1`).
 The timeline has no push channel (the SSE stream carries empty refetch
 signals), so new events show up to one poll (5 s) late.
 
+### Phase 1c: install (done)
+
+- The plugin is named `agentbox-status`: the repo root is already a Claude
+  plugin named `agentbox` (the host skill), and two plugins of one name clash.
+- `.claude-plugin/marketplace.json` makes the repo a Claude marketplace named
+  `agentbox` listing it, so `/plugin install agentbox-status --marketplace
+  madarco/agentbox` works once the file is on `main`.
+- `agentbox install` installs it when the `claude` CLI is present, and
+  `agentbox install claude` on its own (`installStatusPlugin` in
+  `@agentbox/agent-claude`). Inside a source checkout the marketplace is the
+  checkout folder: Claude Code then reads the plugin in place, so an edit reaches
+  a session with `/reload-plugins`. Removing a marketplace uninstalls its plugins
+  and forgets a disabled state, so a disabled plugin is never touched without
+  `--force`, not even to switch its source.
+
 ## Open questions
 
 - Remote hub: `hubUrl` + token work as-is against `hub expose`; a remote control
@@ -88,6 +103,3 @@ signals), so new events show up to one poll (5 s) late.
 - A redraw of the band with the same ticker `Svg` must not restart its roll: the
   mod writes state only on change and keys the `Svg` by the newest event id, but
   this is not yet seen on the real desktop app.
-- Distribution: a marketplace entry (`.claude-plugin/marketplace.json`) in this
-  repo, installed with `/plugin install agentbox --marketplace madarco/agentbox`,
-  or `agentbox install claude-mod`.

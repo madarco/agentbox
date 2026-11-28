@@ -46,7 +46,7 @@ export type Ticker = {
 
 declare module 'claude-code' {
   interface PluginState {
-    agentbox: {
+    'agentbox-status': {
       snapshot: Snapshot | null;
       seenApprovals: readonly string[];
       ticker: Ticker | null;

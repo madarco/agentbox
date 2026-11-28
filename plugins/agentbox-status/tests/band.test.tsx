@@ -93,7 +93,7 @@ const HUB: Record<string, unknown> = {
 };
 
 const BAND = {
-  plugin: 'agentbox',
+  plugin: 'agentbox-status',
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,

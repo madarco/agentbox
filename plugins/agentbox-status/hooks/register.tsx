@@ -21,12 +21,12 @@ const WORKSPACE_RETRY_MS = 60_000;
 const ROLL_MAX = 5;
 const SEEN_MAX = 300;
 
-const snap = atom({ plugin: 'agentbox', key: 'snapshot' } as const, null);
-const seen = atom({ plugin: 'agentbox', key: 'seenApprovals' } as const, []);
-const ticker = atom({ plugin: 'agentbox', key: 'ticker' } as const, null);
-const seenEvents = atom({ plugin: 'agentbox', key: 'seenEvents' } as const, []);
-const minute = atom({ plugin: 'agentbox', key: 'minute' } as const, 0);
-const scope = atom({ plugin: 'agentbox', key: 'scope' } as const, 'auto');
+const snap = atom({ plugin: 'agentbox-status', key: 'snapshot' } as const, null);
+const seen = atom({ plugin: 'agentbox-status', key: 'seenApprovals' } as const, []);
+const ticker = atom({ plugin: 'agentbox-status', key: 'ticker' } as const, null);
+const seenEvents = atom({ plugin: 'agentbox-status', key: 'seenEvents' } as const, []);
+const minute = atom({ plugin: 'agentbox-status', key: 'minute' } as const, 0);
+const scope = atom({ plugin: 'agentbox-status', key: 'scope' } as const, 'auto');
 
 const COLOR: Partial<Record<BoxStatus, Color>> = {
   approval: 'warning',
