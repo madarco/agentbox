@@ -229,3 +229,4 @@ export {
 // `AgentCloudModule` registry, which only exists here.
 export { stageAllAgentStatic } from './sync/agent-static-all.js';
 export type { AgentStaticStage } from '@agentbox/sandbox-core';
+export { looksLikeOwnBaseName, staleBasePinWarning } from './stale-base-pin.js';

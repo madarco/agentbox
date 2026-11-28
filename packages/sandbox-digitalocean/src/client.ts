@@ -218,6 +218,12 @@ export interface DigitalOceanClient {
   getSnapshot(id: string): Promise<DigitalOceanSnapshot | null>;
   /** DELETE /snapshots/{id}. Idempotent on 404. */
   deleteSnapshot(id: string): Promise<void>;
+  /**
+   * GET /images/{slug}. A public (stock / marketplace) image by slug, or null
+   * on 404. Lets create tell "a slug DigitalOcean knows" from a typo before the
+   * droplet create answers an opaque 422.
+   */
+  getImageBySlug(slug: string): Promise<{ id: number; slug: string | null } | null>;
   /** GET /sizes — the Droplet-plan catalog (paginated). Used by the create preflight. */
   listSizes(): Promise<DigitalOceanSize[]>;
   /** GET /projects — the account's projects (paginated). Used by the create preflight + login picker. */
@@ -423,6 +429,13 @@ export function makeDigitalOceanClient(opts: MakeClientOptions = {}): DigitalOce
     },
     async deleteSnapshot(id) {
       await req<unknown>('DELETE', `/snapshots/${encodeURIComponent(id)}`);
+    },
+    async getImageBySlug(slug) {
+      const r = await req<{ image: { id: number; slug: string | null } }>(
+        'GET',
+        `/images/${encodeURIComponent(slug)}`,
+      );
+      return r?.image ?? null;
     },
     async listSizes() {
       return paginate<DigitalOceanSize>(withPerPage('/sizes'), 'sizes');
