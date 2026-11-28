@@ -5,3 +5,18 @@ export const ICON_SVG =
   '<path d="M255 191H129V317H255V191Z" stroke="#161A20" stroke-width="10"/>' +
   '<path d="M236 210H148V298H236V210Z" fill="#161A20"/>' +
   '</svg>';
+
+/**
+ * The icon for the band, drawn 2 units lower: the desktop centres the Svg's box
+ * on the row, and the mark sat high beside the text. The canvas grows by 4
+ * units at the top (128 of 385 at 12 wide), so the box stays centred and the
+ * mark moves down by half of that.
+ */
+export const BAND_ICON = {
+  source: ICON_SVG.replace(
+    'width="385" height="382" viewBox="0 0 385 382"',
+    'viewBox="0 -128 385 510"',
+  ),
+  width: 12,
+  height: 16,
+};

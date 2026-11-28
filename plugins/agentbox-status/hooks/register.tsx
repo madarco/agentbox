@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code';
 import type { Color, EngineInterface, Register } from 'claude-code';
 
 import type { BoxStatus, BoxSummary, Snapshot } from '../types';
-import { ICON_SVG } from './icon';
+import { BAND_ICON } from './icon';
 import { counts, expandHome, snapshot } from './scope';
 import type { HubApproval, HubBox, HubManager, Repo } from './scope';
 
@@ -157,11 +157,7 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="row" alignItems="center" gap="xs">
-        {Svg ? (
-          <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
-        ) : (
-          <Text>{'\u25A3'}</Text>
-        )}
+        {Svg ? <Svg key="icon" alt="AgentBox" {...BAND_ICON} /> : <Text>{'\u25A3'}</Text>}
         <Text size={size} weight="semibold">
           AgentBox
         </Text>
