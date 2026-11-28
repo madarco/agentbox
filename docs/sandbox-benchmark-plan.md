@@ -82,8 +82,18 @@ run per provider, so the numbers show what is readable and the rough scale, not 
 | hetzner cx23 (booting / idle) | kvm | 2 | none | 0 | none | yes | 54 / 68 ms | 81 / 73 ms | 775 / 1028 |
 | daytona | docker | 48 visible | 2 CPUs (`200000 100000`) | 0 | 3859 periods, 1057 s | host 18%, cgroup 42% | 87 ms | 98 ms | 261 |
 | e2b (busy at boot) | kvm (Firecracker) | 2 | none | 0 | none | **absent** | 679 ms | 428 ms | 66 |
+| vercel (busy at boot / idle) | Firecracker (`container-other`) | 2 | none (`max`) | 0 | 0 | yes | 67 / 28 ms | 49 / 33 ms | 175 / 220 |
+| digitalocean s-2vcpu-4gb (busy / idle) | kvm (`DO-Regular`) | 2 | none | 0 / 2% | none | yes | 140 / 265 ms | 122 / 186 ms | 196 / 75 |
 
 Work score = 256000 / ms for the sha256 run (single thread; about 1000 = one modern server core).
+
+**Caveat: none of these boxes was idle at boot.** They were created from this repo, whose
+`agentbox.yaml` runs `install` and `pnpm build` (a full turbo build) on boot. That build is the
+"busy at boot" load, and on E2B (4 GB, no swap) it ran the box out of memory about 32 minutes in;
+the OOM killer took `agentbox-ctl`, which is what looked like an exec hang after idle. Phase 2's
+numbers must come from a project with no boot tasks (`examples/`), and the sampler must record the
+supervisor's task state beside each sample, so a benchmark never compares a building box with an
+idle one.
 
 What this decides:
 
@@ -97,18 +107,23 @@ What this decides:
   daytona, 2 on Docker Desktop and e2b, and no box ships `perf`. The work score is the compute unit:
   run once at boot (and again when idle, since a booting box scores up to 25% lower: hetzner 775
   vs 1028), then CPU-seconds used x score = comparable work.
-- **E2B is the outlier**: 66 work units and a 94 MB/s fsync write, sampled while the box was 68%
-  busy at boot. A clean idle rerun failed (exec hung, see the backlog), so treat the E2B row as
-  provisional.
+- **E2B is the outlier**: 66 work units and a 94 MB/s fsync write, sampled during the boot build.
+  The idle rerun found the box out of memory (see the caveat), so the E2B row is provisional.
+- **DigitalOcean got slower when idle** (work score 196 during the build, 75 idle, 2% steal): the
+  shared `DO-Regular` vCPU looks limited after its boot burst. One sample each; Phase 2 will show
+  whether this holds over time.
+- **Vercel has the fastest disk** of the clouds (28 ms for 64 MB with fsync idle) and exposes PSI
+  and cgroup stats.
 - **Disk direct I/O works everywhere** (Docker Desktop's read was cache-hot regardless). Dropping
   the page cache needs root and works only on the VMs, so the read probe uses `iflag=direct`.
 - **Cost.** The 15 s sampler reads five small proc/sys files: well under 1 ms of CPU, no
   allocation worth counting, so it can ride every `box-status` report. The disk and CPU probes cost
   0.1 to 4 s and run once per boot, never on the 15 s cadence.
-- **Not measured**: vercel (the control box has no Vercel token, so the bake fails) and
-  digitalocean (create fails with "invalid image"). Both are in the backlog; measure them after.
+- Vercel and DigitalOcean were measured after PR #540 (team-scoped Vercel tokens) and PR #539
+  (stale image pins) fixed their blockers.
 
-Boot time (create with no carry, seen during the probes): daytona 48 s, e2b 140 s, hetzner 204 s.
+Boot time (create with no carry, seen during the probes): daytona 48 to 62 s, vercel 64 s, e2b 140 to
+145 s, hetzner 204 s. DigitalOcean's create failed before #539 and was not timed cleanly after it.
 
 Throughput, from the archived raw transcripts (not `history_usage`, whose `ts_ms` alone cannot give
 a duration):
