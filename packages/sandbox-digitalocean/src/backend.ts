@@ -262,6 +262,16 @@ export function preparedImageIdFor(
   return variant?.imageId ?? prepared?.base?.imageId;
 }
 
+/** The name of the prepared snapshot (base or variant) with this id, for messages. */
+function preparedDescriptionFor(
+  prepared: PreparedDigitalOceanState | null,
+  imageId: number,
+): string {
+  const entries = [prepared?.base, ...Object.values(prepared?.variants ?? {})];
+  const hit = entries.find((e) => e?.imageId === imageId);
+  return hit ? `'${hit.description}' (id ${String(imageId)})` : `id ${String(imageId)}`;
+}
+
 export interface ResolveImageRefDeps {
   readPrepared: () => PreparedDigitalOceanState | null;
   ensureBase: () => Promise<unknown>;
@@ -273,17 +283,28 @@ const defaultResolveDeps: ResolveImageRefDeps = {
 };
 
 export async function resolveImageRef(
-  c: Pick<DigitalOceanClient, 'listSnapshots' | 'getImageBySlug'>,
+  c: Pick<DigitalOceanClient, 'listSnapshots' | 'getImageBySlug' | 'getSnapshot'>,
   req: CloudProvisionRequest,
   deps: ResolveImageRefDeps = defaultResolveDeps,
 ): Promise<number | string> {
   const ref = req.snapshot ?? req.image;
   const preparedBaseFor = async (): Promise<number> => {
     await deps.ensureBase();
-    const imageId = preparedImageIdFor(deps.readPrepared(), req);
+    const prepared = deps.readPrepared();
+    const imageId = preparedImageIdFor(prepared, req);
     if (imageId === undefined) {
       throw new Error(
         'no DigitalOcean base snapshot found — run `agentbox prepare --provider digitalocean` to bake one.',
+      );
+    }
+    // The prepared record can be as stale as a pin: a bake elsewhere replaced
+    // and deleted the snapshot it names. Say so, rather than let the droplet
+    // create answer "422 invalid image".
+    if (!(await c.getSnapshot(String(imageId)))) {
+      throw new Error(
+        `digitalocean: the prepared snapshot ${preparedDescriptionFor(prepared, imageId)} ` +
+          'no longer exists in this account (a bake on another machine likely replaced it). ' +
+          'Run `agentbox prepare --provider digitalocean` to refresh it.',
       );
     }
     return imageId;
@@ -317,7 +338,7 @@ export async function resolveImageRef(
   // "our base", so boot the current one and say how to clear the pin.
   if (looksLikeOwnBaseName(ref)) {
     const imageId = await preparedBaseFor();
-    const current = deps.readPrepared()?.base?.description ?? String(imageId);
+    const current = preparedDescriptionFor(deps.readPrepared(), imageId);
     req.onLog?.(
       staleBasePinWarning({
         provider: 'digitalocean',

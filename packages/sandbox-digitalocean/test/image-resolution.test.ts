@@ -114,8 +114,9 @@ describe('resolvedVariantForImage', () => {
 
 describe('resolveImageRef', () => {
   const snapshots = [{ id: '555', name: 'agentbox-ckpt-abc_proj-one' }];
-  const fakeClient = (slugs: string[] = []) => ({
+  const fakeClient = (slugs: string[] = [], liveIds: string[] = ['100', '101']) => ({
     listSnapshots: vi.fn(async () => snapshots as never),
+    getSnapshot: vi.fn(async (id: string) => (liveIds.includes(id) ? ({ id } as never) : null)),
     getImageBySlug: vi.fn(async (slug: string) => (slugs.includes(slug) ? { id: 1, slug } : null)),
   });
   const deps = { readPrepared: () => withVariants, ensureBase: async () => undefined };
@@ -128,7 +129,7 @@ describe('resolveImageRef', () => {
     const logs: string[] = [];
     const out = await resolveImageRef(
       c,
-      { name: 'b', image: 'agentbox-base-mwuf2tvw', onLog: (l) => logs.push(l) } as never,
+      { name: 'b', image: 'agentbox-base-mwuf2tvw', onLog: (l: string) => logs.push(l) } as never,
       deps,
     );
     expect(out).toBe(100);
@@ -174,5 +175,28 @@ describe('resolveImageRef', () => {
     await expect(
       resolveImageRef(fakeClient(), { name: 'b', image: 'my-typo' } as never, deps),
     ).rejects.toThrow(/image 'my-typo' not found/);
+  });
+
+  it('fails naming the prepared snapshot when it was deleted too, not with a 422', async () => {
+    // The prepared record can be as stale as the pin (a hub bake replaced and
+    // deleted the base this machine last recorded).
+    await expect(
+      resolveImageRef(fakeClient([], []), { name: 'b', image: 'agentbox-base' } as never, deps),
+    ).rejects.toThrow(/prepared snapshot 'agentbox-base-abc' \(id 100\) no longer exists/);
+  });
+
+  it('names the variant it actually boots in the stale-pin warning', async () => {
+    const logs: string[] = [];
+    await resolveImageRef(
+      fakeClient(),
+      {
+        name: 'b',
+        image: 'agentbox-base-old',
+        agents: ['claude'],
+        onLog: (l: string) => logs.push(l),
+      } as never,
+      deps,
+    );
+    expect(logs.join('\n')).toMatch(/agentbox-claude-def/);
   });
 });

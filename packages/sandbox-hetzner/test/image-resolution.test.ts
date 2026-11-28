@@ -20,8 +20,10 @@ const prepared = {
 
 const deps = { readPrepared: () => prepared, ensureBase: async () => undefined };
 
-function fakeClient(opts: { systemImages?: string[] } = {}) {
+function fakeClient(opts: { systemImages?: string[]; liveIds?: number[] } = {}) {
+  const live = opts.liveIds ?? [100, 101];
   return {
+    getImage: vi.fn(async (id: number) => (live.includes(id) ? ({ id } as never) : null)),
     listImages: vi.fn(async (q?: { type?: string; name?: string }) => {
       if (q?.type === 'snapshot') {
         return [{ id: 555, description: 'agentbox-ckpt-abc_proj-one' }] as never;
@@ -80,5 +82,17 @@ describe('hetzner resolveImageId', () => {
     await expect(resolveImageId(c, { image: 'ubuntu-typo' } as never, deps)).rejects.toThrow(
       /image 'ubuntu-typo' not found/,
     );
+  });
+
+  it('fails naming the prepared snapshot when it was deleted too', async () => {
+    await expect(
+      resolveImageId(fakeClient({ liveIds: [] }), { image: 'agentbox-base' } as never, deps),
+    ).rejects.toThrow(/prepared snapshot 'agentbox-base-abc' \(id 100\) no\s+longer exists/);
+  });
+
+  it('asks for deprecated stock images too (still bootable)', async () => {
+    const c = fakeClient({ systemImages: ['ubuntu-20.04'] });
+    await resolveImageId(c, { image: 'ubuntu-20.04' } as never, deps);
+    expect(c.listImages).toHaveBeenCalledWith({ name: 'ubuntu-20.04', include_deprecated: true });
   });
 });

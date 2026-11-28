@@ -186,7 +186,7 @@ async function getServerStrict(id: number): Promise<HetznerServer> {
 
 /** Lookup an image by description ("snapshot name" in user-facing terms). */
 async function findImageByDescription(
-  c: HetznerClient,
+  c: Pick<HetznerClient, 'listImages'>,
   description: string,
 ): Promise<HetznerImage | null> {
   const all = await c.listImages({ type: 'snapshot' });
@@ -226,7 +226,7 @@ const defaultResolveDeps: ResolveImageIdDeps = {
 };
 
 export async function resolveImageId(
-  c: Pick<HetznerClient, 'listImages'>,
+  c: Pick<HetznerClient, 'listImages' | 'getImage'>,
   req: CloudProvisionRequest,
   deps: ResolveImageIdDeps = defaultResolveDeps,
 ): Promise<number | string> {
@@ -238,14 +238,22 @@ export async function resolveImageId(
     // carries the agent, so the box skips the per-box install. Falling back to
     // the agentless base is not a failure: `ensureAgentInstalled` puts the agent
     // in at first use, which is also what an un-re-prepared older base does.
-    const variant = preparedEntryFor(state, agentSetArg(normalizeAgentSet(req.agents)));
-    if (variant) return variant.imageId;
-    if (!state.base) {
+    const entry = preparedEntryFor(state, agentSetArg(normalizeAgentSet(req.agents))) ?? state.base;
+    if (!entry) {
       throw new Error(
         'no Hetzner base snapshot found — run `agentbox prepare --provider hetzner` to bake one.',
       );
     }
-    return state.base.imageId;
+    // The prepared record can be as stale as a pin: a bake elsewhere replaced
+    // and deleted the snapshot it names. Say so instead of an opaque create error.
+    if (!(await c.getImage(entry.imageId))) {
+      throw new Error(
+        `hetzner: the prepared snapshot '${entry.description}' (id ${String(entry.imageId)}) no ` +
+          'longer exists in this project (a bake on another machine likely replaced it). ' +
+          'Run `agentbox prepare --provider hetzner` to refresh it.',
+      );
+    }
+    return entry.imageId;
   };
   // `box.imageHetzner` is pinned to the base's own description by every bake, so
   // by the time we get here `ref` usually NAMES OUR OWN BASE rather than being
@@ -272,7 +280,7 @@ export async function resolveImageId(
     return Number.parseInt(ref, 10);
   }
   // Snapshot-by-description first (checkpoints use that).
-  const snap = (await c.listImages({ type: 'snapshot' })).find((i) => i.description === ref);
+  const snap = await findImageByDescription(c, ref);
   if (snap) return snap.id;
   if (req.snapshot) {
     throw new Error(
@@ -285,7 +293,10 @@ export async function resolveImageId(
   // config. The user meant "our base", so boot the current one.
   if (looksLikeOwnBaseName(ref)) {
     const imageId = await preparedBaseFor();
-    const current = deps.readPrepared().base?.description ?? String(imageId);
+    const state = deps.readPrepared();
+    const current =
+      [state.base, ...Object.values(state.variants ?? {})].find((e) => e?.imageId === imageId)
+        ?.description ?? String(imageId);
     req.onLog?.(
       staleBasePinWarning({
         provider: 'hetzner',
@@ -298,7 +309,8 @@ export async function resolveImageId(
   }
   // Last, a Hetzner stock image by name (e.g. `ubuntu-24.04`). Check it exists
   // so a typo fails here, naming the ref, instead of as an opaque create error.
-  if ((await c.listImages({ name: ref })).length > 0) return ref;
+  // Deprecated images are still bootable, but the listing hides them by default.
+  if ((await c.listImages({ name: ref, include_deprecated: true })).length > 0) return ref;
   throw new Error(
     `hetzner: image '${ref}' not found — it is neither a snapshot in this project nor a Hetzner ` +
       'image name. Check `box.imageHetzner` / `--image`, or unset it to boot the prepared base.',
