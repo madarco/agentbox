@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code';
 import type { Color, EngineInterface, Register } from 'claude-code';
 
 import type { BoxStatus, BoxSummary, Snapshot } from '../types';
-import { BAND_ICON } from './icon';
+import { ICON_SVG } from './icon';
 import { counts, expandHome, snapshot } from './scope';
 import type { HubApproval, HubBox, HubManager, Repo } from './scope';
 
@@ -155,10 +155,16 @@ export const register: Register = (on, options) => {
     const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
     const size = graphical ? ('footnote' as const) : undefined;
 
-    // The icon's key changes with its drawing: desktop keeps a keyed Svg it already painted.
     return (
       <Box flexDirection="row" alignItems="center" gap="xs">
-        {Svg ? <Svg key="icon-centred" alt="AgentBox" {...BAND_ICON} /> : <Text>{'\u25A3'}</Text>}
+        {/* In a Box of its own: an Svg alone sits on the text baseline, high in the row. */}
+        {Svg ? (
+          <Box alignItems="center" justifyContent="center">
+            <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
+          </Box>
+        ) : (
+          <Text>{'\u25A3'}</Text>
+        )}
         <Text size={size} weight="semibold">
           AgentBox
         </Text>
