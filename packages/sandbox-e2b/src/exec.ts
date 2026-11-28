@@ -30,6 +30,14 @@ export interface ExecSandbox {
       },
     ): Promise<{ exitCode: number; stdout?: string; stderr?: string }>;
   };
+  /**
+   * The files API. It goes to envd without spawning a process, so it still
+   * answers on a box too short of memory to start one: used to tell an
+   * out-of-memory box from one that is still resuming.
+   */
+  files?: {
+    read(path: string, opts?: { user?: string; requestTimeoutMs?: number }): Promise<string>;
+  };
 }
 
 export interface E2bExecDeps {
@@ -126,6 +134,63 @@ async function connectBounded(deps: E2bExecDeps, sandboxId: string): Promise<Exe
   }
 }
 
+/** The `/proc/meminfo` fields that tell an out-of-memory box apart, in MiB. */
+export interface MemInfo {
+  totalMib: number;
+  availableMib: number;
+  swapTotalMib: number;
+}
+
+export function parseMemInfo(text: string): MemInfo | undefined {
+  const kb = (key: string): number | undefined => {
+    const m = new RegExp(`^${key}:\\s+(\\d+) kB`, 'm').exec(text);
+    return m ? Number(m[1]) : undefined;
+  };
+  const total = kb('MemTotal');
+  const available = kb('MemAvailable');
+  if (total === undefined || available === undefined) return undefined;
+  return {
+    totalMib: Math.round(total / 1024),
+    availableMib: Math.round(available / 1024),
+    swapTotalMib: Math.round((kb('SwapTotal') ?? 0) / 1024),
+  };
+}
+
+/** Under this much available memory (or 5% of RAM), a box cannot start a process. */
+const LOW_MEMORY_MIB = 128;
+
+/**
+ * Why a box that does not start commands is stuck, from a read of
+ * `/proc/meminfo` over the files API (no process spawn). The live finding that
+ * shaped this: a box "hung after idle" was not paused at all, it was out of
+ * memory (12 MB available of 4 GB, no swap) after its own boot build ran.
+ */
+export async function diagnoseUnresponsive(sb: ExecSandbox, timeoutMs: number): Promise<string> {
+  if (!sb.files) return 'It may still be resuming, or be out of memory.';
+  let mem: MemInfo | undefined;
+  try {
+    const text = await bounded(
+      sb.files.read('/proc/meminfo', { user: 'root', requestTimeoutMs: timeoutMs }),
+      timeoutMs + 2_000,
+      'meminfo',
+    );
+    mem = parseMemInfo(text);
+  } catch {
+    return 'Its memory could not be read either: it may still be resuming, or be out of memory.';
+  }
+  if (!mem) return 'It may still be resuming, or be out of memory.';
+  const figures =
+    `${String(mem.availableMib)} MiB available of ${String(mem.totalMib)} MiB, ` +
+    (mem.swapTotalMib > 0 ? `${String(mem.swapTotalMib)} MiB swap` : 'no swap');
+  if (mem.availableMib < Math.max(LOW_MEMORY_MIB, mem.totalMib * 0.05)) {
+    return (
+      `The box is out of memory (${figures}): something in it, often its own ` +
+      '`agentbox.yaml` boot tasks, used it all. A larger template or `box.swap` gives it room.'
+    );
+  }
+  return `Memory looks fine (${figures}), so it may still be resuming.`;
+}
+
 /**
  * Run `req.cmd`, resuming and re-checking the box first. Returns the command's
  * result (a non-zero exit is a result, not an error). Throws a clear error when
@@ -173,11 +238,12 @@ export async function runE2bExec(
     }
     if (lastErr !== undefined) {
       lastOkAt.delete(req.sandboxId);
+      const why = await diagnoseUnresponsive(sb, probeMs);
       throw new Error(
         `e2b: sandbox ${req.sandboxId} is not answering commands ` +
           `(${String(PROBE_ATTEMPTS)} tries, ${String(probeMs / 1000)}s each, reconnecting ` +
-          `between them; last error: ${msgOf(lastErr)}). It may still be resuming: retry in a ` +
-          `minute, or stop and start the box.`,
+          `between them; last error: ${msgOf(lastErr)}). ${why} ` +
+          'Check `agentbox status <box>`; stopping and starting the box clears either case.',
       );
     }
   }

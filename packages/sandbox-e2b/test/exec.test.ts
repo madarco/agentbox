@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PROBE_ATTEMPTS,
+  parseMemInfo,
   resetE2bExecHealth,
   runE2bExec,
   type E2bExecDeps,
@@ -118,5 +119,64 @@ describe('runE2bExec', () => {
       stdout: 'o',
       stderr: 'e',
     });
+  });
+});
+
+const OOM_MEMINFO = `MemTotal:        4015532 kB
+MemFree:           20480 kB
+MemAvailable:      12288 kB
+SwapTotal:             0 kB
+`;
+const OK_MEMINFO = `MemTotal:        4015532 kB
+MemAvailable:    2621440 kB
+SwapTotal:       2097148 kB
+`;
+
+describe('runE2bExec: why a box does not answer', () => {
+  // The live finding: a box "hung after idle" was running, not paused, and out
+  // of memory (12 MB of 4 GB, no swap) after its own boot build. The files API
+  // still reads /proc/meminfo when no process can start.
+  function deadWithFiles(read: () => Promise<string>): ExecSandbox {
+    return {
+      commands: { run: () => handshakeTimeout() },
+      files: { read: vi.fn(read) },
+    };
+  }
+
+  it('says the box is out of memory, with the figures', async () => {
+    const sb = deadWithFiles(async () => OOM_MEMINFO);
+    await expect(runE2bExec({ connect: async () => sb, ...fast }, req)).rejects.toThrow(
+      /out of memory \(12 MiB available of 3921 MiB, no swap\).*agentbox status/s,
+    );
+  });
+
+  it('says it may still be resuming when memory looks fine', async () => {
+    const sb = deadWithFiles(async () => OK_MEMINFO);
+    const err = await runE2bExec({ connect: async () => sb, ...fast }, req).catch((e: Error) => e);
+    expect(String(err)).toMatch(/Memory looks fine \(2560 MiB available .*2048 MiB swap\)/);
+    expect(String(err)).not.toMatch(/out of memory \(/);
+  });
+
+  it('names both causes when memory cannot be read either', async () => {
+    const sb = deadWithFiles(() => Promise.reject(new Error('unreachable')));
+    await expect(runE2bExec({ connect: async () => sb, ...fast }, req)).rejects.toThrow(
+      /could not be read either: it may still be resuming, or be out of memory/,
+    );
+  });
+});
+
+describe('parseMemInfo', () => {
+  it('reads the fields in MiB and tolerates a missing SwapTotal', () => {
+    expect(parseMemInfo(OOM_MEMINFO)).toEqual({
+      totalMib: 3921,
+      availableMib: 12,
+      swapTotalMib: 0,
+    });
+    expect(parseMemInfo('MemTotal: 1024 kB\nMemAvailable: 512 kB\n')).toEqual({
+      totalMib: 1,
+      availableMib: 1,
+      swapTotalMib: 0,
+    });
+    expect(parseMemInfo('garbage')).toBeUndefined();
   });
 });
