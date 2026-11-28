@@ -186,9 +186,9 @@ function engine(on: On, out: Out) {
 test('the band counts the session boxes on both surfaces; an approval toasts once', async ($, on) => {
   const out: Out = { statuses: [], toasts: [], urls: [] };
   await started($, on, out);
-  // The first timeline read is a page of 30 and starts the hub's GitHub sync.
+  // A page of 30, and never the hub's GitHub sync.
   expect(out.urls?.filter((u) => u.includes('/timeline'))).toEqual([
-    'http://127.0.0.1:8787/api/v1/workspaces/w1/timeline?limit=30',
+    'http://127.0.0.1:8787/api/v1/workspaces/w1/timeline?limit=30&sync=false',
   ]);
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface });

@@ -15,11 +15,11 @@ const REMOTE_POLL_MS = 15_000;
 const MENU = 'agentbox-boxes';
 /**
  * The timeline is most of what a poll costs, so it is read less often and
- * only its newest items. Reading it also starts the hub's GitHub PR sync,
- * which the hub runs at most once a minute: the other reads pass `sync=false`.
+ * only its newest items, always with `sync=false`: the plugin never starts the
+ * hub's GitHub PR sync. PRs a box makes arrive through the in-box `gh` shim;
+ * the rest arrive when another client (tray, web UI) starts the sync.
  */
 const TIMELINE_MS = 30_000;
-const GITHUB_SYNC_MS = 60_000;
 const TIMELINE_LIMIT = 30;
 const WORKSPACE_RETRY_MS = 60_000;
 const ROLL_MAX = 5;
@@ -58,7 +58,6 @@ let polling = false;
 let workspaceId: string | null = null;
 let workspaceCheckedAt = 0;
 let timelineAt = 0;
-let syncAt = 0;
 
 async function hubGet<T>($: EngineInterface, hub: Hub, path: string, token: string): Promise<T> {
   const res = await $.http.fetch(`${hub.url}/api/v1/${path}`, {
@@ -123,13 +122,10 @@ async function activity(
   }
   if (!workspaceId) return;
 
-  const sync = now - syncAt >= GITHUB_SYNC_MS;
-  if (sync) syncAt = now;
   const tl = await hubGet<{ items: TimelineItem[] }>(
     $,
     hub,
-    `workspaces/${encodeURIComponent(workspaceId)}/timeline?limit=${TIMELINE_LIMIT}` +
-      (sync ? '' : '&sync=false'),
+    `workspaces/${encodeURIComponent(workspaceId)}/timeline?limit=${TIMELINE_LIMIT}&sync=false`,
     token,
   ).catch(() => null);
   if (!tl) return;

@@ -14,7 +14,8 @@ desktop app's Code tab:
 
 It reads the AgentBox hub's REST API (`/api/v1/boxes`, `/managers`, `/approvals`)
 every 5 seconds (every 15 against a hub on another machine), and the project's
-workspace timeline every 30, and stays silent while the hub is down or the project
+workspace timeline every 30 (with `sync=false`, so it never starts the hub's GitHub
+sync), and stays silent while the hub is down or the project
 has no boxes.
 A box belongs to this session when the hub's manager record for the box carries
 this Claude session's id; it belongs to the project when its project root, or its

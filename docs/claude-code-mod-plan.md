@@ -84,10 +84,11 @@ Polling: a plugin cannot hold the hub's SSE stream (`$.http.fetch` returns whole
 responses), and the full timeline was most of a poll. Measured against a local
 hub: boxes 3.0 KB, managers 1.8 KB, approvals 0.02 KB, timeline 25.9 KB
 (7.9 KB with `?limit=20`); reading it every 5 s cost about 22 MB an hour per open
-session. So the timeline is read every 30 s with `?limit=30`, and with
-`sync=false` on all but one read a minute (a read without it starts the hub's
-GitHub PR sync, which the hub runs at most once a minute anyway). New events
-show up within 30 s; GitHub merges within about a minute and a half.
+session. So the timeline is read every 30 s with `?limit=30&sync=false`: the
+plugin never starts the hub's GitHub PR sync (`gh pr list`). A PR a box opens
+arrives through the in-box `gh` shim; merges and PRs made outside a box arrive
+when another client (the tray, the web UI) starts the sync. New events show up
+within 30 s of reaching the hub.
 
 A tried variant (`fb82f7ef`): a card with a tinted event pill and the counts in
 a chip; dropped for the row's original look.
