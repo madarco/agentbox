@@ -1,14 +1,32 @@
 import { atom, read, update } from 'claude-code';
 import type { Color, EngineInterface, Register } from 'claude-code';
 
-import type { BoxStatus, BoxSummary, Snapshot } from '../types';
-import { counts, expandHome, snapshot, statusLine } from './scope';
+import type { BoxStatus, Scope, Snapshot, Ticker } from '../types';
+import { age, eventLines, findWorkspace, relevant } from './activity';
+import type { HubWorkspace, TimelineItem } from './activity';
+import {
+  boxesIn,
+  counts,
+  effectiveScope,
+  expandHome,
+  nextScope,
+  snapshot,
+  statusLine,
+} from './scope';
 import type { HubApproval, HubBox, HubManager, Repo } from './scope';
+import { ICON_SVG, KIND_HEX, TICKER_HEIGHT, TICKER_WIDTH, tickerSvg } from './ticker';
 
 const POLL_MS = 5000;
+const WORKSPACE_RETRY_MS = 60_000;
+const ROLL_MAX = 5;
+const SEEN_MAX = 300;
 
 const snap = atom({ plugin: 'agentbox', key: 'snapshot' } as const, null);
 const seen = atom({ plugin: 'agentbox', key: 'seenApprovals' } as const, []);
+const ticker = atom({ plugin: 'agentbox', key: 'ticker' } as const, null);
+const seenEvents = atom({ plugin: 'agentbox', key: 'seenEvents' } as const, []);
+const minute = atom({ plugin: 'agentbox', key: 'minute' } as const, 0);
+const scope = atom({ plugin: 'agentbox', key: 'scope' } as const, 'auto');
 
 const COLOR: Partial<Record<BoxStatus, Color>> = {
   approval: 'warning',
@@ -17,10 +35,36 @@ const COLOR: Partial<Record<BoxStatus, Color>> = {
   error: 'error',
 };
 
+/** One glyph per scope: a Button with a one-glyph label is a control by itself. */
+const SCOPE_GLYPH: Record<Exclude<Scope, 'auto'>, string> = {
+  session: '\u25C9',
+  project: '\u2302',
+  all: '\u2200',
+};
+
+/** A snapshot an older version stored lacks fields added since; `$.state` survives a reload. */
+function withDefaults(s: Snapshot | null): Snapshot | null {
+  if (!s) return null;
+  return {
+    session: s.session ?? [],
+    project: s.project ?? [],
+    other: s.other ?? [],
+    approvals: s.approvals ?? 0,
+  };
+}
+
 type Options = { hubUrl?: string; tokenPath?: string };
 type Hub = { url: string; tokenPath: string };
+type Ctx = {
+  boxes: HubBox[];
+  managers: HubManager[];
+  sessionId: string;
+  repo: Repo;
+};
 
 let polling = false;
+let workspaceId: string | null = null;
+let workspaceCheckedAt = 0;
 
 async function hubGet<T>($: EngineInterface, hub: Hub, path: string, token: string): Promise<T> {
   const res = await $.http.fetch(`${hub.url}/api/v1/${path}`, {
@@ -43,14 +87,23 @@ async function poll($: EngineInterface, hub: Hub): Promise<void> {
     ]);
     const sessionId = await $.session.id();
     const repo: Repo = await $.session.repo().catch(() => null);
-    const next = snapshot(
-      { boxes: b.boxes ?? [], managers: m.managers ?? [], approvals: a.approvals ?? [] },
-      sessionId,
-      repo,
-    );
-    await update($, snap, () => next);
+    const boxes = b.boxes ?? [];
+    const managers = m.managers ?? [];
+    const next = snapshot({ boxes, managers, approvals: a.approvals ?? [] }, sessionId, repo);
+
+    // Write only on change: every write redraws the band, and a redraw may
+    // restart the ticker's animation.
+    const prev = await read($, snap);
+    if (JSON.stringify(prev) !== JSON.stringify(next)) await update($, snap, () => next);
     $.ui.status(statusLine(next));
     await announce($, a.approvals ?? [], next);
+
+    // The ticker is extra: a timeline that fails must not blank the counts.
+    const scoped = new Set([...next.session, ...next.project].map((x) => x.id));
+    await activity($, hub, token, { boxes, managers, sessionId, repo }, scoped).catch(() => {});
+
+    const min = Math.floor((await $.clock.now()) / 60_000);
+    if ((await read($, minute)) !== min) await update($, minute, () => min);
   } catch {
     // Hub down or no token: say nothing rather than a stale count.
     await update($, snap, () => null);
@@ -60,13 +113,66 @@ async function poll($: EngineInterface, hub: Hub): Promise<void> {
   }
 }
 
+async function activity(
+  $: EngineInterface,
+  hub: Hub,
+  token: string,
+  ctx: Ctx,
+  scoped: ReadonlySet<string>,
+): Promise<void> {
+  const now = await $.clock.now();
+  if (!workspaceId && now - workspaceCheckedAt > WORKSPACE_RETRY_MS) {
+    workspaceCheckedAt = now;
+    const w = await hubGet<{ workspaces: HubWorkspace[] }>($, hub, 'workspaces', token);
+    workspaceId = findWorkspace(w.workspaces ?? [], ctx.repo);
+  }
+  if (!workspaceId) return;
+
+  const tl = await hubGet<{ items: TimelineItem[] }>(
+    $,
+    hub,
+    `workspaces/${encodeURIComponent(workspaceId)}/timeline`,
+    token,
+  ).catch(() => null);
+  if (!tl) return;
+
+  const lines = eventLines(relevant(tl.items ?? [], ctx, scoped));
+  const newest = lines[0];
+  if (!newest) return;
+
+  const before = new Set(await read($, seenEvents));
+  let nextTicker: Ticker | null = null;
+  if (before.size === 0) {
+    // First look this session: what is already there shows still, without a roll.
+    nextTicker = { key: newest.id, lines: [newest], animate: false };
+  } else {
+    const fresh = lines.filter((l) => !before.has(l.id));
+    if (fresh.length > 0) {
+      nextTicker = {
+        key: newest.id,
+        lines: fresh.slice(0, ROLL_MAX).reverse(),
+        animate: true,
+      };
+    }
+  }
+  if (nextTicker) {
+    const t = nextTicker;
+    await update($, ticker, () => t);
+    const ids = lines.map((l) => l.id);
+    const kept = [...before].filter((id) => !ids.includes(id));
+    await update($, seenEvents, () => [...ids, ...kept].slice(0, SEEN_MAX));
+  }
+}
+
 async function announce($: EngineInterface, approvals: readonly HubApproval[], s: Snapshot) {
   const names = new Map([...s.session, ...s.project].map((b) => [b.id, b.name]));
   const before = new Set(await read($, seen));
   for (const a of approvals) {
     if (!names.has(a.boxId) || before.has(a.id)) continue;
     const msg = a.message ? `: ${a.message.slice(0, 160)}` : '';
-    $.ui.toast(`Box ${names.get(a.boxId)} needs approval${msg}`, { timeoutMs: 10000 });
+    $.ui.toast(`Box ${names.get(a.boxId)} needs approval${msg}`, {
+      timeoutMs: 10000,
+    });
   }
   // Keep only ids still pending so the list does not grow for the session's life.
   await update($, seen, () => approvals.map((a) => a.id));
@@ -87,30 +193,77 @@ export const register: Register = (on, options) => {
   });
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const s = await read($, snap);
-    if (e.props.hasSurvey || !s || s.session.length + s.project.length === 0) return next(e);
+    const s = withDefaults(await read($, snap));
+    const t = await read($, ticker);
+    const chosen = await read($, scope);
+    const inRepo = s ? s.session.length + s.project.length : 0;
+    const anywhere = s ? inRepo + s.other.length : 0;
+    // Quiet in a repo with no boxes, unless the person asked for every box.
+    const visible = inRepo > 0 || t !== null || (chosen === 'all' && anywhere > 0);
+    if (e.props.hasSurvey || !s || !visible) return next(e);
 
-    const { Box, Text } = $.ui.resolve(e);
-    const group = (label: string, boxes: readonly BoxSummary[], key: string) => (
-      <Text key={key}>
-        <Text dimColor>{label} </Text>
-        {counts(boxes).map(([status, n], i) => (
-          <Text key={status} color={COLOR[status]}>
-            {i > 0 ? ', ' : ''}
-            {n} {status}
-          </Text>
-        ))}
-      </Text>
-    );
+    const els = $.ui.resolve(e);
+    const { Box, Button, Text } = els;
+    // The terminal draws no Svg; its table may still name one.
+    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined;
+    const now = (await read($, minute)) * 60_000;
+    const latest = t?.lines[t.lines.length - 1];
+    const current = effectiveScope(chosen, s);
+    const shown = counts(boxesIn(current, s));
 
     return (
-      <Box flexDirection="row">
-        <Text weight="bold">boxes </Text>
-        {s.session.length > 0 ? group('this session:', s.session, 'session') : null}
-        {s.session.length > 0 && s.project.length > 0 ? <Text dimColor> · </Text> : null}
-        {s.project.length > 0
-          ? group(s.session.length > 0 ? 'project:' : 'this project:', s.project, 'project')
-          : null}
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+        <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+          {Svg ? (
+            <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
+          ) : (
+            <Text>{'\u25A3'}</Text>
+          )}
+          <Text size="footnote" weight="semibold">
+            AgentBox
+          </Text>
+          <Button
+            key="scope"
+            label={SCOPE_GLYPH[current]}
+            plain
+            dimColor
+            onPress={() => update($, scope, () => nextScope(current))}
+          />
+          {shown.length === 0 ? (
+            <Text size="footnote" dimColor>
+              no boxes
+            </Text>
+          ) : (
+            shown.map(([status, n]) => (
+              <Text key={status} size="footnote">
+                <Text color={COLOR[status] ?? 'inactive'}>{'\u25CF'}</Text> {n} {status}
+              </Text>
+            ))
+          )}
+        </Box>
+        {t && latest ? (
+          <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1}>
+            {Svg ? (
+              <Svg
+                key={`ticker-${t.key}`}
+                source={tickerSvg(t.lines, t.animate)}
+                alt={latest.text}
+                width={TICKER_WIDTH}
+                height={TICKER_HEIGHT}
+              />
+            ) : (
+              <Text>
+                <Text color={KIND_HEX[latest.kind]}>{'\u25CF'}</Text>{' '}
+                <Text dimColor>{latest.text}</Text>
+              </Text>
+            )}
+            {now > 0 ? (
+              <Text size="footnote" dimColor>
+                {age(latest.at, now)}
+              </Text>
+            ) : null}
+          </Box>
+        ) : null}
       </Box>
     );
   });

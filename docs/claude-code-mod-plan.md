@@ -38,52 +38,51 @@ everything goes through the hub's `/api/v1`.
 
 ## Phases
 
-### Phase 1: status (done in this change)
+The macOS tray stays the central UI for boxes: this mod is a quick overview
+only, so it has no pane, no launch commands and no box-as-a-session work.
+
+### Phase 1: status (done)
 
 `agentbox` mod under `plugins/claude-code-mod/`:
 - band row above the prompt: this session's boxes by status, then the rest of
-  the project's, e.g. `boxes  this session: 2 working, 1 approval  ·  project: 5`;
+  the project's, e.g. `AgentBox  session ● 2 working ● 1 approval  project ● 5 idle`;
 - status line: a short count (`boxes 3 · 1 approval`);
-- a toast plus a native notification when a new approval arrives for a box in
-  the project;
+- a toast when a new approval arrives for a box in the project;
 - polls every 5 s while the session lives; quiet (no band, no status) when the
   hub is unreachable or the project has no boxes;
 - `userConfig.hubUrl` (default `http://127.0.0.1:8787`) and `userConfig.tokenPath`
   (default `~/.agentbox/hub/token`).
 
-### Phase 2: the tray as a pane
+### Phase 1b: desktop look and activity ticker (done)
 
-`/boxes` opens a docked pane: the box list scoped by session, then project (a
-toggle for all), each row with status, branch, PR, and actions (start/stop,
-open web/VNC, push, open in terminal), and pending approvals answered in place
-(`POST /api/v1/approvals/{id}/answer`). The widget placement on desktop draws the
-Phase 1 counts. Same `/api/v1` routes as the tray; keep the two in step.
+- one compact row in footnote-size type: icon, `AgentBox`, a scope switch, the
+  counts. The switch is a plain one-glyph Button: `◉` session, `⌂` project, `∀` all;
+  a press moves to the next. It starts on `session` when this session
+  launched boxes, else `project`, and is kept for the session in `$.state`.
+  `project` includes the session's boxes, `all` every box on the hub;
+- the AgentBox icon (an `Svg`) and colored status dots on desktop; the terminal,
+  which draws no `Svg`, gets a `▣` glyph and the same dots as text;
+- on the band's right, the project's latest activity from the workspace timeline
+  (`GET /api/v1/workspaces/{id}/timeline`): `git.push` with line counts,
+  `pr.opened|ready|merged|closed`, `box.created|ready|failed|paused|destroyed`.
+  The workspace is the one whose root, a host's project root, or a project's
+  `repoUrl` matches this repo; its items are kept when they name this session's
+  manager, a scoped box, a scoped box's `projectId`, or this repo's PRs;
+- on desktop, events that arrive after the session started roll in: an `Svg` with
+  one CSS animation (slide in from the right, then one line up every 2.6 s, ending
+  on the newest), at most 5 per roll. What was already there shows still. The
+  terminal shows the newest event as text. An age (`now`, `4m`, `2h`) sits beside it.
 
-### Phase 3: launch
-
-`/box new [name] [--provider …] [-- prompt]` and a desktop right-click row
-("Run this in a box") create a box through the hub (`POST /api/v1/…`, the same
-path as `agentbox claude`), stamped with this session's manager id so it lands
-in session scope. A `ToolUse` card under the Bash row that ran `agentbox claude`
-shows that box's live state.
-
-### Phase 4: a box as a session (PoC first)
-
-Goal: a box's agent shows in Claude Desktop as a session under the same project.
-A mod cannot create sessions, so this needs a live PoC of:
-1. Remote Control started inside the box: does the desktop app list it, and under
-   which project (the box's cwd is `/workspace`, so likely a project of its own,
-   as an SSH environment is)?
-2. A pane hosting the box's terminal through the desktop's `Client` element over
-   the hub.
-
-Memory is not at stake either way: claude in a box writes memory to the
-hub-owned per-repo directory (`autoMemoryDirectory`), not the desktop project's.
+The timeline has no push channel (the SSE stream carries empty refetch
+signals), so new events show up to one poll (5 s) late.
 
 ## Open questions
 
 - Remote hub: `hubUrl` + token work as-is against `hub expose`; a remote control
   box's password profile needs the Bearer key, same as the tray.
+- A redraw of the band with the same ticker `Svg` must not restart its roll: the
+  mod writes state only on change and keys the `Svg` by the newest event id, but
+  this is not yet seen on the real desktop app.
 - Distribution: a marketplace entry (`.claude-plugin/marketplace.json`) in this
   repo, installed with `/plugin install agentbox --marketplace madarco/agentbox`,
   or `agentbox install claude-mod`.
