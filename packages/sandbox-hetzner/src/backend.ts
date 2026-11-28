@@ -35,7 +35,7 @@ import type {
   CloudSandboxSummary,
   CloudState,
 } from '@agentbox/core';
-import { parseSwapSpec } from '@agentbox/sandbox-cloud';
+import { looksLikeOwnBaseName, parseSwapSpec, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { generateBoxCloudInit } from './cloud-init.js';
 import {
   HetznerApiError,
@@ -66,7 +66,11 @@ import { pollUntil } from './poll.js';
 import { mapHetznerProvisionError, validateServerChoice } from './preflight.js';
 import { defaultServerTypeFor } from './placement-rules.js';
 import { createWithLocationFailover, fetchLocations, planLocations } from './failover.js';
-import { preparedEntryFor, readPreparedState } from './prepared-state.js';
+import {
+  preparedEntryFor,
+  readPreparedState,
+  type PreparedHetznerState,
+} from './prepared-state.js';
 import { ensureHetznerBaseSnapshot } from './prepare.js';
 import { mintSshKey } from './ssh-key.js';
 import {
@@ -211,32 +215,25 @@ export function serverChoiceFor(req: { size?: string; location?: string }): {
   return { serverType: req.size?.trim() || defaultServerTypeFor(location), location };
 }
 
-async function resolveImageId(
-  c: HetznerClient,
+export interface ResolveImageIdDeps {
+  readPrepared: () => PreparedHetznerState;
+  ensureBase: () => Promise<unknown>;
+}
+
+const defaultResolveDeps: ResolveImageIdDeps = {
+  readPrepared: readPreparedState,
+  ensureBase: ensureHetznerBaseSnapshot,
+};
+
+export async function resolveImageId(
+  c: Pick<HetznerClient, 'listImages'>,
   req: CloudProvisionRequest,
+  deps: ResolveImageIdDeps = defaultResolveDeps,
 ): Promise<number | string> {
   const ref = req.snapshot ?? req.image;
-  // `box.imageHetzner` is pinned to the base's own description by every bake, so
-  // by the time we get here `ref` usually NAMES OUR OWN BASE rather than being
-  // the sentinel. Treat that as "no explicit choice": otherwise the pin silently
-  // defeats variant selection and every box boots the agentless base. A ref
-  // naming anything else (a checkpoint, a stock slug, an explicit --image) is a
-  // real choice and wins.
-  // Read before `ensureHetznerBaseSnapshot()` (which may bake and rewrite the
-  // file) purely to answer "does ref name our base?"; the branch below re-reads.
-  const pinned = preparedEntryFor(readPreparedState(), '');
-  const refIsOurBase =
-    !req.snapshot &&
-    pinned !== undefined &&
-    (ref === pinned.description || ref === String(pinned.imageId));
-  if (
-    !ref ||
-    ref === HETZNER_DEFAULT_BOX_IMAGE_REF ||
-    ref === SCAFFOLDING_FALLBACK_IMAGE ||
-    refIsOurBase
-  ) {
-    await ensureHetznerBaseSnapshot();
-    const state = readPreparedState();
+  const preparedBaseFor = async (): Promise<number> => {
+    await deps.ensureBase();
+    const state = deps.readPrepared();
     // Prefer the derived snapshot baked for exactly this agent set — it already
     // carries the agent, so the box skips the per-box install. Falling back to
     // the agentless base is not a failure: `ensureAgentInstalled` puts the agent
@@ -249,15 +246,63 @@ async function resolveImageId(
       );
     }
     return state.base.imageId;
+  };
+  // `box.imageHetzner` is pinned to the base's own description by every bake, so
+  // by the time we get here `ref` usually NAMES OUR OWN BASE rather than being
+  // the sentinel. Treat that as "no explicit choice": otherwise the pin silently
+  // defeats variant selection and every box boots the agentless base. A ref
+  // naming anything else (a checkpoint, a stock slug, an explicit --image) is a
+  // real choice and wins.
+  // Read before `ensureBase()` (which may bake and rewrite the file) purely to
+  // answer "does ref name our base?"; `preparedBaseFor` re-reads.
+  const pinned = preparedEntryFor(deps.readPrepared(), '');
+  const refIsOurBase =
+    !req.snapshot &&
+    pinned !== undefined &&
+    (ref === pinned.description || ref === String(pinned.imageId));
+  if (
+    !ref ||
+    ref === HETZNER_DEFAULT_BOX_IMAGE_REF ||
+    ref === SCAFFOLDING_FALLBACK_IMAGE ||
+    refIsOurBase
+  ) {
+    return preparedBaseFor();
   }
   if (/^\d+$/.test(ref)) {
     return Number.parseInt(ref, 10);
   }
-  // Try snapshot-by-description first (checkpoints use that), then fall through
-  // to Hetzner stock images (the user passed e.g. `ubuntu-24.04`).
-  const snap = await findImageByDescription(c, ref);
+  // Snapshot-by-description first (checkpoints use that).
+  const snap = (await c.listImages({ type: 'snapshot' })).find((i) => i.description === ref);
   if (snap) return snap.id;
-  return ref;
+  if (req.snapshot) {
+    throw new Error(
+      `hetzner: snapshot '${ref}' not found in this project — it may have been deleted. ` +
+        'Run `agentbox checkpoint list` to see the ones that still exist.',
+    );
+  }
+  // A pinned base name that no longer exists: a bake on another machine (the
+  // control box hub) replaced the base without re-pinning this machine's
+  // config. The user meant "our base", so boot the current one.
+  if (looksLikeOwnBaseName(ref)) {
+    const imageId = await preparedBaseFor();
+    const current = deps.readPrepared().base?.description ?? String(imageId);
+    req.onLog?.(
+      staleBasePinWarning({
+        provider: 'hetzner',
+        configKey: 'box.imageHetzner',
+        pinned: ref,
+        current,
+      }),
+    );
+    return imageId;
+  }
+  // Last, a Hetzner stock image by name (e.g. `ubuntu-24.04`). Check it exists
+  // so a typo fails here, naming the ref, instead of as an opaque create error.
+  if ((await c.listImages({ name: ref })).length > 0) return ref;
+  throw new Error(
+    `hetzner: image '${ref}' not found — it is neither a snapshot in this project nor a Hetzner ` +
+      'image name. Check `box.imageHetzner` / `--image`, or unset it to boot the prepared base.',
+  );
 }
 
 /**
