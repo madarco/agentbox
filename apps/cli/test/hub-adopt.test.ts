@@ -412,9 +412,9 @@ describe('hubBoxToRegistration keeps the daytona sandbox class', () => {
     sandboxId: 's1',
   } as unknown as Parameters<typeof hubBoxToRegistration>[0];
   it('carries sandboxClass, so exec on the adopted record does not sudo to itself', () => {
-    expect(hubBoxToRegistration({ ...box, sandboxClass: 'container' }, () => 't').sandboxClass).toBe(
-      'container',
-    );
+    expect(
+      hubBoxToRegistration({ ...box, sandboxClass: 'container' }, () => 't').sandboxClass,
+    ).toBe('container');
     expect('sandboxClass' in hubBoxToRegistration(box, () => 't')).toBe(false);
   });
 });
