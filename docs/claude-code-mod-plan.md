@@ -90,15 +90,21 @@ git history (`fb82f7ef`, `plugins/agentbox-status/hooks/{register.tsx,activity.t
   the tray could use it too. Until then a plugin-only version reads the timeline
   every 30 s with `?limit=20`, and `sync=false` on all but one read a minute.
 
-### Phase 1c: install (done)
+### Phase 1c: install (done, dormant)
+
+Dormant while it is test-driven (2026-11-28): `agentbox install` does not
+install it, `agentbox install claude` still does but is hidden from
+`install --help`, and the public docs page (`integrations-claude-code.mdx`, in
+git history at `02b3ffa3`) and its `cli.mdx` mentions are out. To ship it,
+restore the page and its `meta.json` entry, the `cli.mdx` lines, the `install`
+step calling `installStatusPlugin`, and un-hide the command.
 
 - The plugin is named `agentbox-status`: the repo root is already a Claude
   plugin named `agentbox` (the host skill), and two plugins of one name clash.
 - `.claude-plugin/marketplace.json` makes the repo a Claude marketplace named
   `agentbox` listing it, so `/plugin install agentbox-status --marketplace
   madarco/agentbox` works once the file is on `main`.
-- `agentbox install` installs it when the `claude` CLI is present, and
-  `agentbox install claude` on its own (`installStatusPlugin` in
+- `agentbox install claude` installs it (`installStatusPlugin` in
   `@agentbox/agent-claude`). Inside a source checkout the marketplace is the
   checkout folder: Claude Code then reads the plugin in place, so an edit reaches
   a session with `/reload-plugins`. Removing a marketplace uninstalls its plugins

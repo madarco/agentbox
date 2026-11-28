@@ -19,7 +19,7 @@ this Claude session's id; it belongs to the project when its project root, or it
 
 ## Install
 
-`agentbox install` installs it when the `claude` CLI is on your machine; `agentbox install claude` installs it on its own. From Claude Code:
+`agentbox install claude` installs it (it is not part of `agentbox install` yet). From Claude Code:
 
 ```
 /plugin install agentbox-status --marketplace madarco/agentbox

@@ -24,7 +24,6 @@
     "integrations-tmux",
     "integrations-cmux",
     "integrations-herdr",
-    "integrations-claude-code",
     "---Providers---",
     "local-docker",
     "remote-docker",
