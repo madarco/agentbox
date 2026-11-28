@@ -41,45 +41,40 @@ everything goes through the hub's `/api/v1`.
 The macOS tray stays the central UI for boxes: this mod is a quick overview
 only, so it has no pane, no launch commands and no box-as-a-session work.
 
-### Phase 1: status (done)
+### Phase 1: status entry (done, the first version)
 
 `agentbox-status` plugin under `plugins/agentbox-status/`:
-- band row above the prompt: this session's boxes by status, then the rest of
-  the project's, e.g. `AgentBox  session ● 2 working ● 1 approval  project ● 5 idle`;
-- status line: a short count (`boxes 3 · 1 approval`);
-- a toast when a new approval arrives for a box in the project;
-- polls every 5 s while the session lives; quiet (no band, no status) when the
-  hub is unreachable or the project has no boxes;
+- a status entry under the prompt input, the session's and the project's boxes
+  by state: `▣ 1 approval, 2 working, 3 idle` (the entry is text, so the
+  AgentBox logo is the `▣` glyph; the desktop app prefixes it with the plugin's
+  name). No entry when the project has no boxes or the hub is unreachable;
+- a toast when a new approval arrives for a box in the session or the project;
+- reads `/api/v1/boxes`, `/managers` and `/approvals` (about 5 KB) every 5 s
+  against a hub on this machine, every 15 s against any other `hubUrl`;
 - `userConfig.hubUrl` (default `http://127.0.0.1:8787`) and `userConfig.tokenPath`
   (default `~/.agentbox/hub/token`).
 
-### Phase 1b: desktop look and activity ticker (done)
+### Phase 1b: the band and activity ticker (built, parked)
 
-- one compact row in footnote-size type: icon, `AgentBox`, a scope switch, the
-  counts. The switch is a plain one-glyph Button: `◉` session, `⌂` project, `∀` all;
-  a press moves to the next. It starts on `session` when this session
-  launched boxes, else `project`, and is kept for the session in `$.state`.
-  `project` includes the session's boxes, `all` every box on the hub;
-- the AgentBox icon (an `Svg`) and colored status dots on desktop; the terminal,
-  which draws no `Svg`, gets a `▣` glyph and the same dots as text;
-- on the band's right, the project's latest activity from the workspace timeline
-  (`GET /api/v1/workspaces/{id}/timeline`): `git.push` with line counts,
-  `pr.opened|ready|merged|closed`, `box.created|ready|failed|paused|destroyed`.
-  The workspace is the one whose root, a host's project root, or a project's
-  `repoUrl` matches this repo; its items are kept when they name this session's
-  manager, a scoped box, a scoped box's `projectId`, or this repo's PRs;
-- on desktop, events that arrive after the session started roll in: an `Svg` with
-  one CSS animation (slide in from the right, then one line up every 2.6 s, ending
-  on the newest), at most 5 per roll. What was already there shows still. The
-  terminal shows the newest event as text. An age (`now`, `4m`, `2h`) sits beside it.
+Built and then taken out of the first version for its traffic; the code is in
+git history (`fb82f7ef`, `plugins/agentbox-status/hooks/{register.tsx,activity.ts,ticker.ts}`).
 
-A line leads with the box's name. GitHub's PR events carry only the branch,
-so the box is found by id, by a live box's branch, or by another timeline item
-on that branch that names one; a PR opened from the host has no box and shows
-its branch (`PR #541 opened · feat/bench-phase1`).
-
-The timeline has no push channel (the SSE stream carries empty refetch
-signals), so new events show up to one poll (5 s) late.
+- A card above the prompt: the icon, `AgentBox`, the counts in a chip that
+  cycles the scope (`◉` session, `⌂` project, `∀` all), and the newest workspace
+  timeline event (`git.push` with line counts, `pr.opened|ready|merged|closed`,
+  `box.*`) as a pill tinted by its kind, the box named by id or by branch. New
+  events roll in as an `Svg` CSS animation and settle into text.
+- Why parked: a plugin cannot hold the hub's SSE stream (`$.http.fetch` returns
+  whole responses), so it polls, and the full timeline is the bulk of it.
+  Measured against a local hub: boxes 3.0 KB, managers 1.8 KB, approvals 0.02 KB,
+  timeline 25.9 KB (7.9 KB with `?limit=20`), about 31 KB per 5 s poll, about
+  22 MB an hour for each open Claude session, multiplied by the sessions the
+  desktop app has open.
+- To bring it back: a hub endpoint (`GET /api/v1/status?repo=&session=`) that
+  returns the band's summary already filtered (counts, approvals, the newest
+  events) with an ETag, so an unchanged poll is a `304` of a few hundred bytes;
+  the tray could use it too. Until then a plugin-only version reads the timeline
+  every 30 s with `?limit=20`, and `sync=false` on all but one read a minute.
 
 ### Phase 1c: install (done)
 
@@ -100,6 +95,3 @@ signals), so new events show up to one poll (5 s) late.
 
 - Remote hub: `hubUrl` + token work as-is against `hub expose`; a remote control
   box's password profile needs the Bearer key, same as the tray.
-- A redraw of the band with the same ticker `Svg` must not restart its roll: the
-  mod writes state only on change and keys the `Svg` by the newest event id, but
-  this is not yet seen on the real desktop app.

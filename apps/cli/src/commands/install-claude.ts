@@ -10,7 +10,7 @@ import { resolveDevRepoRoot } from '../lib/source-checkout.js';
 
 export const installClaudeCommand = new Command('claude')
   .description(
-    'Install the agentbox-status Claude Code plugin: box status, approvals and activity above the prompt in Claude Code and Claude Desktop.',
+    'Install the agentbox-status Claude Code plugin: box status and approvals under the prompt in Claude Code and Claude Desktop.',
   )
   .option('--dry-run', 'say which marketplace would be used without changing anything')
   .option('--force', 're-install even if the plugin is installed or disabled')

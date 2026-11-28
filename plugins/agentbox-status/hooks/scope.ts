@@ -1,4 +1,4 @@
-import type { BoxStatus, BoxSummary, Scope, Snapshot } from '../types';
+import type { BoxStatus, BoxSummary, Snapshot } from '../types';
 
 /** The slice of the hub's `GET /api/v1/boxes` row this mod reads. */
 export type HubBox = {
@@ -6,14 +6,12 @@ export type HubBox = {
   name?: string | null;
   displayName?: string | null;
   task?: string | null;
-  branch?: string | null;
   state?: string | null;
   status?: string | null;
   agent?: string | null;
   lastAgent?: string | null;
   agentStatus?: Record<string, { state?: string } | undefined>;
   managerId?: string;
-  projectId?: string;
   projectRoot?: string;
   originUrl?: string;
 };
@@ -83,14 +81,10 @@ export function snapshot(
 
   const session = input.boxes.filter(isSession);
   const project = input.boxes.filter((b) => !isSession(b) && inProject(b, repo));
-  const scoped = new Set([...session, ...project].map((b) => b.id));
-  const other = input.boxes.filter((b) => !scoped.has(b.id));
 
   return {
     session: session.map((b) => summary(b, approvalIds)),
     project: project.map((b) => summary(b, approvalIds)),
-    other: other.map((b) => summary(b, approvalIds)),
-    approvals: input.approvals.filter((a) => scoped.has(a.boxId)).length,
   };
 }
 
@@ -113,34 +107,16 @@ export function counts(boxes: readonly BoxSummary[]): Array<[BoxStatus, number]>
   return ORDER.filter((s) => by.has(s)).map((s) => [s, by.get(s)!]);
 }
 
+/** The AgentBox mark: the status entry is text, so the logo is a glyph. */
+const MARK = '\u25A3';
+
+/** `▣ 1 approval, 2 working, 3 idle`; nothing when the project has no boxes. */
 export function statusLine(snap: Snapshot): string | undefined {
-  const total = snap.session.length + snap.project.length;
-  if (total === 0) return undefined;
-  const working = [...snap.session, ...snap.project].filter((b) => b.status === 'working').length;
-  const parts = [`boxes ${total}`];
-  if (working) parts.push(`${working} working`);
-  if (snap.approvals) parts.push(`${snap.approvals} approval${snap.approvals > 1 ? 's' : ''}`);
-  return parts.join(' · ');
+  const shown = counts([...snap.session, ...snap.project]);
+  if (shown.length === 0) return undefined;
+  return `${MARK} ${shown.map(([status, n]) => `${n} ${status}`).join(', ')}`;
 }
 
 export function expandHome(path: string, home: string | undefined): string {
   return home && (path === '~' || path.startsWith('~/')) ? home + path.slice(1) : path;
-}
-
-const CYCLE: readonly Exclude<Scope, 'auto'>[] = ['session', 'project', 'all'];
-
-export function effectiveScope(scope: Scope, snap: Snapshot): Exclude<Scope, 'auto'> {
-  if (scope !== 'auto') return scope;
-  return snap.session.length > 0 ? 'session' : 'project';
-}
-
-export function nextScope(current: Exclude<Scope, 'auto'>): Exclude<Scope, 'auto'> {
-  return CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length]!;
-}
-
-/** The session's boxes are the project's too, so each wider scope adds to the last. */
-export function boxesIn(scope: Exclude<Scope, 'auto'>, snap: Snapshot): readonly BoxSummary[] {
-  if (scope === 'session') return snap.session;
-  if (scope === 'project') return [...snap.session, ...snap.project];
-  return [...snap.session, ...snap.project, ...snap.other];
 }

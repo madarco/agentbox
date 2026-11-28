@@ -10,7 +10,7 @@
     {
       "name": "agentbox-status",
       "source": "./plugins/agentbox-status",
-      "description": "Live AgentBox status in Claude Code: your boxes by state, approvals, and the project's pushes, PRs and box events."
+      "description": "Live AgentBox status in Claude Code: this session's and this project's boxes by state, and a toast for each approval."
     }
   ]
 }
