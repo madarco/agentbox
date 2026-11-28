@@ -218,8 +218,8 @@ describe('digitalocean project', () => {
 });
 
 describe('box.swap', () => {
-  it('passes a non-default value to hetzner and digitalocean', () => {
-    for (const p of ['hetzner', 'digitalocean']) {
+  it('passes a non-default value to the providers that make swap', () => {
+    for (const p of ['hetzner', 'digitalocean', 'e2b', 'vercel']) {
       expect(cloudSizingProviderOptions(p, makeCfg({ swap: 'off' })).swap).toBe('off');
       expect(cloudSizingProviderOptions(p, makeCfg({ swap: '4G' })).swap).toBe('4G');
     }
@@ -231,8 +231,9 @@ describe('box.swap', () => {
     expect(cloudSizingProviderOptions('hetzner', makeCfg({ swap: '' })).swap).toBeUndefined();
   });
 
-  it('is ignored by every non-VPS provider', () => {
-    for (const p of ['daytona', 'vercel', 'e2b', 'docker', 'remote-docker']) {
+  // Daytona is a container: swapon cannot work there.
+  it('is ignored by the providers with no swap', () => {
+    for (const p of ['daytona', 'docker', 'remote-docker']) {
       expect(
         cloudSizingProviderOptions(p, makeCfg({ swap: 'off', remoteDockerHost: 'me@host' })).swap,
       ).toBeUndefined();

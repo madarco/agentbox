@@ -99,6 +99,8 @@ export interface HubApiBox {
   // projectRoot names no local directory (it's a remote hub's own path).
   originUrl?: string | null;
   publicHost?: string;
+  /** Daytona sandbox class; exec/pause/attach branch on it (see `CloudBoxFields.sandboxClass`). */
+  sandboxClass?: string;
   image?: string;
   webPort?: number;
   previewUrls?: Record<number, string>;

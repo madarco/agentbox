@@ -1,6 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 import type { CloudBackend } from '@agentbox/core';
 import { describe, expect, it } from 'vitest';
 import { createCloudProvider } from '../src/index.js';
+import { wrapAttachAsUser } from '../src/cloud-provider.js';
 
 /**
  * Backends whose transport withholds a TTY from an *exec* session must not be
@@ -96,6 +101,35 @@ describe('buildAttach on a backend whose exec sessions get no TTY', () => {
  * inner command to the box user — tmux server included, so the session, its
  * panes and the in-box ctl client share one identity.
  */
+describe('wrapAttachAsUser never sudos to the user the session already is', () => {
+  // `shell --no-tmux` on a Daytona container adopted from the hub: the record
+  // had no class, so the session (already vscode) ran `sudo -u vscode` and
+  // sudoers refused. Run the real wrap through a shell as the current user.
+  const me = userInfo().username;
+  const stubDir = mkdtempSync(join(tmpdir(), 'attach-sudo-stub-'));
+  writeFileSync(join(stubDir, 'sudo'), '#!/bin/sh\necho "STUB-SUDO $*"\n');
+  chmodSync(join(stubDir, 'sudo'), 0o755);
+  const run = (cmd: string): string =>
+    execFileSync('sh', ['-c', cmd], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${stubDir}:${process.env.PATH ?? ''}` },
+    });
+
+  it('runs the command directly when already the target user', () => {
+    expect(run(wrapAttachAsUser(`echo "it's $(id -un)"`, me))).toBe(`it's ${me}\n`);
+  });
+
+  it('sudos for a different user, passing the command intact', () => {
+    expect(run(wrapAttachAsUser("echo 'a b'", 'someone-else'))).toBe(
+      "STUB-SUDO -n -u someone-else -H bash -lc echo 'a b'\n",
+    );
+  });
+
+  it('is a no-op without a user', () => {
+    expect(wrapAttachAsUser('echo hi', undefined)).toBe('echo hi');
+  });
+});
+
 describe('buildAttach drops to the box user when the backend asks', () => {
   it('wraps the staged script in sudo -u for the declared user', async () => {
     const execs: string[] = [];
@@ -114,7 +148,9 @@ describe('buildAttach drops to the box user when the backend asks', () => {
     const staged = Buffer.from(/printf %s '([^']+)'/.exec(execs[0]!)![1]!, 'base64').toString(
       'utf8',
     );
-    expect(staged).toMatch(/^exec sudo -n -u vscode -H bash -lc /);
+    expect(staged).toMatch(/^exec sh -c /);
+    expect(staged).toContain('exec sudo -n -u');
+    expect(staged).toContain('vscode');
     // The tmux commands must be INSIDE the wrap, not beside it — a root tmux
     // server owning a vscode agent cannot reach the 0660 ctl socket.
     expect(staged).toContain('tmux attach');

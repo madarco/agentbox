@@ -31,6 +31,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { EXEC_OVERHEAD_MS, runE2bExec, type ExecSandbox } from './exec.js';
 import type {
   CloudBackend,
   CloudExecOptions,
@@ -53,6 +54,12 @@ import {
   type PreparedE2bState,
 } from './prepared-state.js';
 import { agentSetArg, normalizeAgentSet } from '@agentbox/sandbox-core';
+import {
+  parseSwapSpec,
+  runSwapOverExec,
+  swapReactivateCommand,
+  swapSetupCommand,
+} from '@agentbox/sandbox-cloud';
 
 /**
  * Sentinel image ref the cloud-provider hands us when no --image was passed.
@@ -60,6 +67,9 @@ import { agentSetArg, normalizeAgentSet } from '@agentbox/sandbox-core';
  * prepared-state file by `provision`.
  */
 export const DEFAULT_BOX_IMAGE_REF = 'agentbox/box:dev';
+
+/** Exec options for the swap step: root, bounded, one try (it is best-effort). */
+export const E2B_SWAP_EXEC = { user: 'root', attemptTimeoutMs: 120_000, noRetry: true } as const;
 
 /** Box user agentbox standardizes on (matches docker/vercel — created by build-template.sh). */
 const BOX_USER = 'vscode';
@@ -197,6 +207,8 @@ export const e2bBackend: CloudBackend = {
     // error when no template is recorded yet (mirrors the hetzner/vercel
     // pattern: `prepare` itself sidesteps the gate by calling `prepareE2b`
     // directly, never `provision`).
+    // Validate `box.swap` before anything billable exists.
+    const swap = parseSwapSpec(req.swap);
     if (req.snapshot === undefined) {
       ensureE2bBaseTemplate();
     }
@@ -262,7 +274,19 @@ export const e2bBackend: CloudBackend = {
         }),
     );
     log(`e2b: created sandbox ${sb.sandboxId} (template ${template})`);
-    return { sandboxId: sb.sandboxId };
+    const handle = { sandboxId: sb.sandboxId };
+    // E2B boxes have 4 GB and no swap, and the box's own boot tasks (an
+    // `agentbox.yaml` install + build) OOM-killed the ctl daemon on a measured
+    // box. No cloud-init here, so run the shared swap script over exec, before
+    // `createCloudProvider` kicks the bootstrap that starts those tasks. A box
+    // restored from a checkpoint already holds /swapfile; this re-activates it.
+    await runSwapOverExec(
+      (cmd) => e2bBackend.exec(handle, cmd, E2B_SWAP_EXEC),
+      swapSetupCommand(swap),
+      log,
+      'e2b',
+    );
+    return handle;
   },
 
   async get(sandboxId: string): Promise<CloudHandle | null> {
@@ -315,6 +339,15 @@ export const e2bBackend: CloudBackend = {
       async () => {
         await Sandbox.connect(h.sandboxId, connectOpts(apiKey));
       },
+    );
+    // A resume from pause keeps memory (swap stays on); re-applying is
+    // idempotent and covers a box whose swap was lost. Runs before the resume
+    // bootstrap kick relaunches ctl's tasks.
+    await runSwapOverExec(
+      (cmd) => e2bBackend.exec(h, cmd, E2B_SWAP_EXEC),
+      swapReactivateCommand(),
+      () => {},
+      'e2b',
     );
   },
 
@@ -389,7 +422,7 @@ export const e2bBackend: CloudBackend = {
 
   async exec(h: CloudHandle, cmd: string, opts?: CloudExecOptions): Promise<CloudExecResult> {
     const apiKey = resolveApiKey();
-    // Default per-attempt cap is 5 min — covers the cloud scaffold's
+    // Command timeout, default 5 min — covers the cloud scaffold's
     // workspace-seed/carry extracts (tar of thousands of files, chown -R).
     // Callers can shorten with opts.attemptTimeoutMs for snappier probes.
     const timeoutMs = opts?.attemptTimeoutMs ?? 300_000;
@@ -397,40 +430,30 @@ export const e2bBackend: CloudBackend = {
       {
         method: 'exec',
         retryOnAmbiguous: opts?.noRetry ? false : true,
-        attemptTimeoutMs: timeoutMs,
+        // The command's own budget plus the bounded connect + readiness probe
+        // `runE2bExec` does first (each of which fails fast on its own).
+        attemptTimeoutMs: timeoutMs + EXEC_OVERHEAD_MS,
         backoffMs: opts?.noRetry ? [] : undefined,
       },
-      async () => {
-        // Connect for the live handle — auto-resumes a paused box, which is
-        // the correct semantics for exec (caller wants the command to run).
-        const sb = await Sandbox.connect(h.sandboxId, connectOpts(apiKey));
-        // E2B's `commands.run` accepts only 'root' | 'user' | 'vscode'…; any
-        // unix username we create in the fixup is valid. Pass through.
-        const user = (opts?.user ?? BOX_USER) as 'root' | 'user';
-        try {
-          const r = await sb.commands.run(cmd, {
+      () =>
+        runE2bExec(
+          {
+            // Connect auto-resumes a paused box, which is the correct
+            // semantics for exec (the caller wants the command to run).
+            connect: async (id) =>
+              (await Sandbox.connect(id, connectOpts(apiKey))) as unknown as ExecSandbox,
+          },
+          {
+            sandboxId: h.sandboxId,
+            cmd,
+            // E2B's `commands.run` takes any unix username we create in the
+            // fixup; pass it through.
+            user: opts?.user ?? BOX_USER,
             ...(opts?.cwd !== undefined ? { cwd: opts.cwd } : {}),
-            ...(opts?.env !== undefined ? { envs: opts.env } : {}),
-            user,
+            ...(opts?.env !== undefined ? { env: opts.env } : {}),
             timeoutMs,
-          });
-          return { exitCode: r.exitCode, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
-        } catch (err) {
-          // commands.run throws on non-zero exit; the CommandResult fields
-          // (exitCode/stdout/stderr) hang off the error. Map back into our
-          // CloudExecResult so callers see exit=1, not a thrown exception
-          // (vercel/daytona/hetzner exec contract returns the result).
-          if (err instanceof Error && err.name === 'CommandExitError') {
-            const ce = err as unknown as {
-              exitCode: number;
-              stdout: string;
-              stderr: string;
-            };
-            return { exitCode: ce.exitCode, stdout: ce.stdout ?? '', stderr: ce.stderr ?? '' };
-          }
-          throw err;
-        }
-      },
+          },
+        ),
     );
   },
 

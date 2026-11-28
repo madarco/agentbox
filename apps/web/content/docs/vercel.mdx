@@ -129,6 +129,17 @@ agentbox config set box.vercelNetworkPolicy "github.com,*.npmjs.org" --project
   reaches only the domains you list.
 </Callout>
 
+## Memory and swap
+
+A Vercel box has 2 GB per vCPU and no swap, and a project's boot tasks (an `agentbox.yaml` install + build) can use most of it. So every box gets a `/swapfile` right after create, before those tasks start; a stop shuts the VM down, so `start` re-activates it. `auto` (the default) is min(RAM, 8 GiB), at least 2 GiB, at most a quarter of the free disk.
+
+```bash
+agentbox config set box.swap 4G    # a fixed size (or e.g. 2048M)
+agentbox config set box.swap off   # no swap
+```
+
+It applies to boxes created after the change.
+
 ## Pause / resume
 
 Vercel sandboxes are created persistent, keeping the last snapshot. `pause` / `stop` calls `sb.stop()` (auto-snapshot, then shut down); `resume` / `start` calls `Sandbox.get({ resume: true })` and brings back the same `/workspace` on the same branch. So `pause == stop` and `resume == start` — free pause/resume, with no per-hour billing.

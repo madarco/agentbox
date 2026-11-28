@@ -145,6 +145,7 @@ export function hubBoxToRegistration(box: HubApiBox, freshToken: () => string): 
       : undefined,
     originUrl: box.originUrl ?? undefined,
     publicHost: box.publicHost,
+    ...(box.sandboxClass ? { sandboxClass: box.sandboxClass } : {}),
     image: box.image,
     webPort: box.webPort,
     // `agents` first: the hub's `lastAgent` keeps only TUI agents (openclaw is normalised away), and a

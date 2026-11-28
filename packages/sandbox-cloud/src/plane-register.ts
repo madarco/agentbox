@@ -56,6 +56,8 @@ export interface RegisterBoxWithPlaneArgs {
    * cloud credentials. Omitted by SDK-reached backends.
    */
   publicHost?: string;
+  /** Daytona sandbox class, so a PC adopting the box branches exec/pause right. */
+  sandboxClass?: string;
   /** Resolved image/snapshot ref the box booted from. */
   image?: string;
   /** In-box WebProxy port. */
@@ -128,6 +130,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
       autoApproveSafeHostActions: args.autoApproveSafeHostActions,
       ...(args.skills ? { skills: args.skills } : {}),
       publicHost: args.publicHost,
+      ...(args.sandboxClass ? { sandboxClass: args.sandboxClass } : {}),
       image: args.image,
       webPort: args.webPort,
       agent: args.agent,

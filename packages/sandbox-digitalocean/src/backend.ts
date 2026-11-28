@@ -29,7 +29,7 @@ import type {
   CloudSandboxSummary,
   CloudState,
 } from '@agentbox/core';
-import { parseSwapSpec } from '@agentbox/sandbox-cloud';
+import { looksLikeOwnBaseName, parseSwapSpec, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { generateBoxCloudInit } from './cloud-init.js';
 import {
   DigitalOceanApiError,
@@ -262,38 +262,105 @@ export function preparedImageIdFor(
   return variant?.imageId ?? prepared?.base?.imageId;
 }
 
-async function resolveImageRef(
-  c: DigitalOceanClient,
+/** The name of the prepared snapshot (base or variant) with this id, for messages. */
+function preparedDescriptionFor(
+  prepared: PreparedDigitalOceanState | null,
+  imageId: number,
+): string {
+  const entries = [prepared?.base, ...Object.values(prepared?.variants ?? {})];
+  const hit = entries.find((e) => e?.imageId === imageId);
+  return hit ? `'${hit.description}' (id ${String(imageId)})` : `id ${String(imageId)}`;
+}
+
+export interface ResolveImageRefDeps {
+  readPrepared: () => PreparedDigitalOceanState | null;
+  ensureBase: () => Promise<unknown>;
+}
+
+const defaultResolveDeps: ResolveImageRefDeps = {
+  readPrepared: readPreparedState,
+  ensureBase: ensureDigitalOceanBaseSnapshot,
+};
+
+export async function resolveImageRef(
+  c: Pick<DigitalOceanClient, 'listSnapshots' | 'getImageBySlug' | 'getSnapshot'>,
   req: CloudProvisionRequest,
+  deps: ResolveImageRefDeps = defaultResolveDeps,
 ): Promise<number | string> {
   const ref = req.snapshot ?? req.image;
-  // Read before `ensureDigitalOceanBaseSnapshot()` (which may bake and rewrite
-  // the file) purely to answer "does ref name our base?"; the branch below
-  // re-reads.
-  const refIsOurBase = refNamesPreparedBase(readPreparedState(), req);
+  const preparedBaseFor = async (): Promise<number> => {
+    await deps.ensureBase();
+    const prepared = deps.readPrepared();
+    const imageId = preparedImageIdFor(prepared, req);
+    if (imageId === undefined) {
+      throw new Error(
+        'no DigitalOcean base snapshot found — run `agentbox prepare --provider digitalocean` to bake one.',
+      );
+    }
+    // The prepared record can be as stale as a pin: a bake elsewhere replaced
+    // and deleted the snapshot it names. Say so, rather than let the droplet
+    // create answer "422 invalid image".
+    if (!(await c.getSnapshot(String(imageId)))) {
+      throw new Error(
+        `digitalocean: the prepared snapshot ${preparedDescriptionFor(prepared, imageId)} ` +
+          'no longer exists in this account (a bake on another machine likely replaced it). ' +
+          'Run `agentbox prepare --provider digitalocean` to refresh it.',
+      );
+    }
+    return imageId;
+  };
+  // Read before `ensureBase()` (which may bake and rewrite the file) purely to
+  // answer "does ref name our base?"; `preparedBaseFor` re-reads.
+  const refIsOurBase = refNamesPreparedBase(deps.readPrepared(), req);
   if (
     !ref ||
     ref === DIGITALOCEAN_DEFAULT_BOX_IMAGE_REF ||
     ref === SCAFFOLDING_FALLBACK_IMAGE ||
     refIsOurBase
   ) {
-    await ensureDigitalOceanBaseSnapshot();
-    const imageId = preparedImageIdFor(readPreparedState(), req);
-    if (imageId === undefined) {
-      throw new Error(
-        'no DigitalOcean base snapshot found — run `agentbox prepare --provider digitalocean` to bake one.',
-      );
-    }
-    return imageId;
+    return preparedBaseFor();
   }
   if (/^\d+$/.test(ref)) {
     return Number.parseInt(ref, 10);
   }
-  // Try snapshot-by-name first (checkpoints use that), then fall through to a
-  // DigitalOcean stock image slug (the user passed e.g. `ubuntu-24-04-x64`).
+  // Snapshot-by-name first (checkpoints use that).
   const snap = (await c.listSnapshots()).find((s) => s.name === ref);
   if (snap) return Number.parseInt(snap.id, 10);
-  return ref;
+  if (req.snapshot) {
+    throw new Error(
+      `digitalocean: snapshot '${ref}' not found in this account — it may have been deleted. ` +
+        'Run `agentbox checkpoint list` to see the ones that still exist.',
+    );
+  }
+  // A pinned base name that no longer exists: a bake on another machine (the
+  // control box hub) replaced the base without re-pinning this machine's
+  // config. Sending it on as a slug gets "422 invalid image"; the user meant
+  // "our base", so boot the current one and say how to clear the pin.
+  if (looksLikeOwnBaseName(ref)) {
+    const imageId = await preparedBaseFor();
+    const prepared = deps.readPrepared();
+    const current = [prepared?.base, ...Object.values(prepared?.variants ?? {})].find(
+      (e) => e?.imageId === imageId,
+    )?.description;
+    req.onLog?.(
+      staleBasePinWarning({
+        provider: 'digitalocean',
+        configKey: 'box.imageDigitalocean',
+        pinned: ref,
+        current: current ?? String(imageId),
+        currentId: current ? imageId : undefined,
+      }),
+    );
+    return imageId;
+  }
+  // Last, a DigitalOcean stock image slug (e.g. `ubuntu-24-04-x64`). Check it
+  // exists so a typo fails here, naming the ref, instead of as a bare 422.
+  if (await c.getImageBySlug(ref)) return ref;
+  throw new Error(
+    `digitalocean: image '${ref}' not found — it is neither a snapshot in this account nor a ` +
+      'DigitalOcean image slug. Check `box.imageDigitalocean` / `--image`, or unset it to boot ' +
+      'the prepared base.',
+  );
 }
 
 /**

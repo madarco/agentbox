@@ -1,5 +1,7 @@
 /**
- * Swap for VPS boxes (hetzner, digitalocean) and their control-box deploys.
+ * Swap for VPS boxes (hetzner, digitalocean) and their control-box deploys,
+ * and, over exec rather than cloud-init, for the e2b and vercel microVMs (see
+ * `swapSetupCommand`). Daytona boxes are containers and cannot `swapon`.
  *
  * The stock Ubuntu images these providers boot carry no swap, and the default
  * `cx23` (3.8 GB) OOM-kills Claude within minutes once it runs subagents. The
@@ -179,4 +181,63 @@ export function swapCloudInit(spec: SwapSpec): { writeFile: string[]; runcmd: st
     // `|| true`: swap is an optimization; a failure must not mark the boot failed.
     runcmd: [`  - [ sh, -c, "${SWAP_SCRIPT_PATH} ${swapSpecArg(spec)} || true" ]`],
   };
+}
+
+/** Where an exec-driven box records its `box.swap` mode, for re-runs on resume. */
+export const SWAP_MODE_PATH = '/etc/agentbox/swap-mode';
+
+/**
+ * The same swap setup for a backend with no cloud-init (e2b), run over exec as
+ * root right after create and before the bootstrap kick starts ctl's tasks.
+ * Installs the script, records the mode (so a resume can re-apply it with no
+ * host state) and runs it. Ends in `|| true`: swap is an optimization, a
+ * failure must not fail the create. The script travels base64-encoded so its
+ * own quoting survives the shell untouched.
+ */
+export function swapSetupCommand(spec: SwapSpec): string {
+  const b64 = Buffer.from(swapScript(), 'utf8').toString('base64');
+  const arg = swapSpecArg(spec);
+  return [
+    `mkdir -p "$(dirname ${SWAP_SCRIPT_PATH})" "$(dirname ${SWAP_MODE_PATH})"`,
+    `echo '${b64}' | base64 -d > ${SWAP_SCRIPT_PATH}`,
+    `chmod 755 ${SWAP_SCRIPT_PATH}`,
+    `echo '${arg}' > ${SWAP_MODE_PATH}`,
+    `${SWAP_SCRIPT_PATH} '${arg}' || true`,
+  ].join(' && ');
+}
+
+/**
+ * Re-apply the recorded swap after a start/resume or on a box restored from a
+ * checkpoint: re-activates an existing `/swapfile`, honouring the mode recorded
+ * at create. A box made before swap existed has no script and is left alone.
+ */
+export function swapReactivateCommand(): string {
+  return (
+    `if [ -x ${SWAP_SCRIPT_PATH} ]; then ` +
+    `${SWAP_SCRIPT_PATH} "$(cat ${SWAP_MODE_PATH} 2>/dev/null || echo auto)" || true; fi`
+  );
+}
+
+/**
+ * Run a swap command (`swapSetupCommand` / `swapReactivateCommand`) through a
+ * backend's root exec and log the script's own report. Never throws: swap is an
+ * optimization, and a box that cannot get it must still come up.
+ */
+export async function runSwapOverExec(
+  execAsRoot: (cmd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>,
+  cmd: string,
+  log: (line: string) => void,
+  provider: string,
+): Promise<void> {
+  try {
+    const r = await execAsRoot(cmd);
+    const report = `${r.stdout}\n${r.stderr}`
+      .split('\n')
+      .filter((l) => l.startsWith('agentbox-swap:'))
+      .pop();
+    if (report) log(`${provider}: ${report}`);
+    else if (r.exitCode !== 0) log(`${provider}: swap setup failed (exit ${String(r.exitCode)})`);
+  } catch (err) {
+    log(`${provider}: swap setup skipped: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }

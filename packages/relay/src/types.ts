@@ -126,6 +126,12 @@ export interface BoxRegistration {
    * Absent for SDK-reached providers (e2b/vercel/daytona) and legacy rows.
    */
   publicHost?: string;
+  /**
+   * Daytona sandbox class (`container` | `linux-vm`), mirrors
+   * `CloudBoxFields.sandboxClass`. A PC adopting the box needs it: exec,
+   * pause and attach branch on it, and no SDK call can read it back.
+   */
+  sandboxClass?: string;
   /** Resolved image/snapshot ref the box booted from (mirrors `CloudBoxFields.image`). */
   image?: string;
   /** In-box WebProxy port (mirrors `CloudBoxFields.webPort`), for `url` reconstruction. */
@@ -265,6 +271,8 @@ export interface RegisterBoxBody {
   originUrl?: string;
   /** Public VM IP/host for direct-SSH providers (PC adoption). */
   publicHost?: string;
+  /** Daytona sandbox class (PC adoption; see `BoxRegistration.sandboxClass`). */
+  sandboxClass?: string;
   /** Resolved image/snapshot ref the box booted from. */
   image?: string;
   /** In-box WebProxy port. */

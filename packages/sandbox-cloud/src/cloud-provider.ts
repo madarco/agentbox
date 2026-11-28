@@ -896,7 +896,8 @@ export function createCloudProvider(
       const projectOpt = req.providerOptions?.['project'];
       const project =
         typeof projectOpt === 'string' && projectOpt.trim() !== '' ? projectOpt.trim() : undefined;
-      // Swap for VPS boxes (`box.swap`); the backend parses and validates it.
+      // Swap (`box.swap`; hetzner, digitalocean, e2b, vercel); the backend parses
+      // and validates it.
       const swapOpt = req.providerOptions?.['swap'];
       const swap =
         typeof swapOpt === 'string' && swapOpt.trim() !== '' ? swapOpt.trim() : undefined;
@@ -1476,6 +1477,7 @@ export function createCloudProvider(
                 // Adoption material: everything a PC needs to rebuild this
                 // box's BoxRecord from the registration alone (`hub adopt`).
                 publicHost: handle.publicHost,
+                ...(handle.sandboxClass ? { sandboxClass: handle.sandboxClass } : {}),
                 image,
                 webPort: wp,
                 // The same agent the host-relay branch below registers: a
@@ -2302,7 +2304,15 @@ export function attachScriptPath(sessionName: string): string {
  */
 export function wrapAttachAsUser(inner: string, user: string | undefined): string {
   if (!user) return inner;
-  return `exec sudo -n -u ${user} -H bash -lc ${shellSingle(inner)}`;
+  // Guarded: a session that already IS the user must not sudo to itself. A
+  // record that lost its class (a box adopted from the hub) reads as one that
+  // lands as root, and a container's sudoers refuses "vscode as vscode". The
+  // inner command rides as `$0` so it is quoted exactly once.
+  const u = shellSingle(user);
+  const guard =
+    `if [ "$(id -un)" = ${u} ]; then exec bash -lc "$0"; ` +
+    `else exec sudo -n -u ${u} -H bash -lc "$0"; fi`;
+  return `exec sh -c ${shellSingle(guard)} ${shellSingle(inner)}`;
 }
 
 export function renderInnerCommand(kind: AttachKind, opts?: BuildAttachOptions): string {

@@ -4,7 +4,15 @@ import { totalmem, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { SWAP_SCRIPT_PATH, parseSwapSpec, swapCloudInit, swapScript } from '../src/swap.js';
+import {
+  SWAP_SCRIPT_PATH,
+  parseSwapSpec,
+  runSwapOverExec,
+  swapCloudInit,
+  swapReactivateCommand,
+  swapScript,
+  swapSetupCommand,
+} from '../src/swap.js';
 
 describe('parseSwapSpec', () => {
   it.each([
@@ -219,3 +227,59 @@ describe.runIf(process.platform === 'linux')('swap script (shimmed)', () => {
     expect(run('off').status).toBe(0);
   });
 });
+
+describe('swapSetupCommand (exec-driven boxes: e2b, vercel)', () => {
+  it('installs the exact script, records the mode and runs it, all in one shell string', () => {
+    const cmd = swapSetupCommand({ mib: 3072 });
+    const b64 = /echo '([A-Za-z0-9+/=]+)' \| base64 -d/.exec(cmd)![1]!;
+    expect(Buffer.from(b64, 'base64').toString('utf8')).toBe(swapScript());
+    expect(cmd).toContain("echo '3072' > /etc/agentbox/swap-mode");
+    expect(cmd).toContain(`${SWAP_SCRIPT_PATH} '3072' || true`);
+    // Parses as shell.
+    expect(spawnSync('sh', ['-n', '-c', cmd]).status).toBe(0);
+  });
+
+  it('reactivation re-reads the recorded mode and skips a box with no script', () => {
+    const cmd = swapReactivateCommand();
+    expect(spawnSync('sh', ['-n', '-c', cmd]).status).toBe(0);
+    // No script at the path on this machine: a no-op that exits 0.
+    if (!statSyncSafe(SWAP_SCRIPT_PATH)) {
+      expect(spawnSync('sh', ['-c', cmd]).status).toBe(0);
+    }
+  });
+
+  it('runSwapOverExec logs the script report and never throws', async () => {
+    const logs: string[] = [];
+    await runSwapOverExec(
+      async () => ({
+        exitCode: 0,
+        stdout: 'noise\nagentbox-swap: 2048 MiB on /swapfile\n',
+        stderr: '',
+      }),
+      'x',
+      (l) => logs.push(l),
+      'vercel',
+    );
+    await runSwapOverExec(
+      async () => {
+        throw new Error('exec down');
+      },
+      'x',
+      (l) => logs.push(l),
+      'vercel',
+    );
+    expect(logs).toEqual([
+      'vercel: agentbox-swap: 2048 MiB on /swapfile',
+      'vercel: swap setup skipped: exec down',
+    ]);
+  });
+});
+
+function statSyncSafe(p: string): boolean {
+  try {
+    statSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}

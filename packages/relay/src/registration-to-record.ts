@@ -194,6 +194,7 @@ export function registrationToBoxRecord(
       image: reg.image ?? existing?.cloud?.image,
       webPort: reg.webPort ?? existing?.cloud?.webPort,
       publicHost: reg.publicHost ?? existing?.cloud?.publicHost,
+      sandboxClass: reg.sandboxClass ?? existing?.cloud?.sandboxClass,
       bridgeToken: reg.bridgeToken ?? existing?.cloud?.bridgeToken ?? freshToken(),
       relayPreviewUrl: reg.previewUrl ?? existing?.cloud?.relayPreviewUrl,
       relayPreviewToken: reg.previewToken ?? existing?.cloud?.relayPreviewToken,

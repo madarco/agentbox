@@ -19,7 +19,9 @@ async function uploadAndGetCmd(boxDst: string): Promise<string> {
   await writeFile(src, '{}');
   const backend = makeMockCloudBackend();
   const handle = await backend.provision({ name: 'b', image: 'i' });
-  await uploadToCloudBox(backend, handle, [src], boxDst);
+  // The mock's exec prints nothing, so the upload rightly reports "did not
+  // land"; this helper only inspects the generated script.
+  await uploadToCloudBox(backend, handle, [src], boxDst).catch(() => undefined);
   const execCall = backend.calls.find((c) => c.method === 'exec');
   return String(execCall!.args[1]);
 }
@@ -54,6 +56,20 @@ function localBackend() {
     },
   } as unknown as CloudBackend;
 }
+
+describe('uploadToCloudBox fails loudly when the copy did not land', () => {
+  it('rejects an exec that exits 0 without the landed marker', async () => {
+    // The Daytona benchmark bug: `cp` said OK while nothing was written. An
+    // exec that never ran the box-side script must not read as success.
+    const src = join(workspace, 'f.txt');
+    await writeFile(src, 'x');
+    const backend = makeMockCloudBackend();
+    const handle = await backend.provision({ name: 'b', image: 'i' });
+    await expect(uploadToCloudBox(backend, handle, [src], '/tmp/x')).rejects.toThrow(
+      /did not land/,
+    );
+  });
+});
 
 describe('cloud cp never touches a file beside the destination (Hetzner sign-off of #426)', () => {
   it('`cp fromHost ./README.md .` from a subfolder lands in the subfolder and keeps the box README', async () => {
@@ -113,6 +129,11 @@ describe('cloud cp multi-source', () => {
     await writeFile(a, 'a');
     await writeFile(b, 'b');
     const backend = makeMockCloudBackend();
+    const mockExec = backend.exec.bind(backend);
+    backend.exec = async (...args) => {
+      await mockExec(...args);
+      return { exitCode: 0, stdout: '__AGENTBOX_CP_FINAL__=/workspace/dest/x', stderr: '' };
+    };
     const handle = await backend.provision({ name: 'b', image: 'i' });
     const r = await uploadToCloudBox(backend, handle, [a, b], '/workspace/dest/');
     expect(r.finalPath).toBe('/workspace/dest/');

@@ -219,6 +219,8 @@ export interface HetznerClient {
     type?: 'system' | 'snapshot' | 'backup' | 'app';
     label_selector?: string;
     name?: string;
+    /** Deprecated images are omitted from the listing unless this is set. */
+    include_deprecated?: boolean;
   }): Promise<HetznerImage[]>;
   /** DELETE /images/{id}. Idempotent on 404. */
   deleteImage(id: number): Promise<void>;
@@ -410,6 +412,7 @@ export function makeHetznerClient(opts: MakeClientOptions = {}): HetznerClient {
       if (opts?.type) params.set('type', opts.type);
       if (opts?.label_selector) params.set('label_selector', opts.label_selector);
       if (opts?.name) params.set('name', opts.name);
+      if (opts?.include_deprecated) params.set('include_deprecated', 'true');
       params.set('per_page', '50');
       const all: HetznerImage[] = [];
       let pageNum = 1;

@@ -1276,7 +1276,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     key: 'box.swap',
     type: 'string',
     description:
-      'Swap for VPS boxes (hetzner, digitalocean). `auto` (default) = a `/swapfile` of min(RAM, 8 GiB), at least 2 GiB, at most a quarter of the free disk, made at boot by cloud-init; `off` = none (removes one a checkpoint carried); or a size like `4G` / `2048M`. Applies to boxes created after the change. Control boxes made by `hub deploy` always get `auto`. Ignored by other providers (managed microVMs, your own remote-docker machine, Docker Desktop).',
+      'Swap for hetzner, digitalocean, e2b and vercel boxes. `auto` (default) = a `/swapfile` of min(RAM, 8 GiB), at least 2 GiB, at most a quarter of the free disk, made at boot (cloud-init on the VPSes, a root exec right after create on e2b/vercel, re-activated on start); `off` = none (removes one a checkpoint carried); or a size like `4G` / `2048M`. Applies to boxes created after the change. Control boxes made by `hub deploy` always get `auto`. Ignored by daytona (a container cannot swapon), remote-docker and Docker Desktop.',
   },
   {
     key: 'box.vercelNetworkPolicy',

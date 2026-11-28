@@ -198,6 +198,75 @@ describe('vercelBackend.provision', () => {
   });
 });
 
+describe('vercelBackend swap wiring', () => {
+  // A Vercel microVM has ~4 GB and no swap; `swapon` works there (measured).
+  // No cloud-init, so swap is set up over a root exec after create and
+  // re-activated on start, before the bootstrap kick starts the box's tasks.
+  type RunArg = { cmd: string; args: string[]; sudo: boolean };
+  function sandboxRecordingRuns(): { sb: Record<string, unknown>; runs: RunArg[] } {
+    const runs: RunArg[] = [];
+    const sb = fakeSandbox({
+      runCommand: vi.fn(async (a: RunArg) => {
+        runs.push(a);
+        return {
+          exitCode: 0,
+          stdout: async () => 'agentbox-swap: 2048 MiB on /swapfile\n',
+          stderr: async () => '',
+        };
+      }),
+    });
+    return { sb, runs };
+  }
+
+  it('sets up swap as root right after create, honouring box.swap', async () => {
+    const { sb, runs } = sandboxRecordingRuns();
+    mocks.create.mockResolvedValue(fakeSandbox());
+    mocks.get.mockResolvedValue(sb);
+    const logs: string[] = [];
+    await vercelBackend.provision({
+      name: 'box-1',
+      image: 'agentbox/box:dev',
+      snapshot: 'snap_base',
+      swap: '3G',
+      onLog: (l: string) => logs.push(l),
+    } as never);
+    expect(runs).toHaveLength(1);
+    // Root: no privilege drop to vscode.
+    expect(runs[0]!.sudo).toBe(true);
+    expect(runs[0]!.args[1]).not.toContain('sudo -u vscode');
+    expect(runs[0]!.args[1]).toContain("/usr/local/sbin/agentbox-swap '3072' || true");
+    expect(logs).toContain('vercel: agentbox-swap: 2048 MiB on /swapfile');
+  });
+
+  it('box.swap=off still runs the script, which removes a carried swapfile', async () => {
+    const { sb, runs } = sandboxRecordingRuns();
+    mocks.create.mockResolvedValue(fakeSandbox());
+    mocks.get.mockResolvedValue(sb);
+    await vercelBackend.provision({
+      name: 'box-1',
+      image: 'i',
+      snapshot: 'snap_base',
+      swap: 'off',
+    } as never);
+    expect(runs[0]!.args[1]).toContain("/usr/local/sbin/agentbox-swap 'off'");
+  });
+
+  it('rejects a bad box.swap before creating anything billable', async () => {
+    await expect(
+      vercelBackend.provision({ name: 'b', image: 'i', snapshot: 's', swap: '9X' } as never),
+    ).rejects.toThrow(/invalid box\.swap/);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('re-activates swap on start (a stop shut the VM down)', async () => {
+    const { sb, runs } = sandboxRecordingRuns();
+    mocks.get.mockResolvedValue(sb);
+    await vercelBackend.start({ sandboxId: 'box-1' });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.args[1]).toContain('cat /etc/agentbox/swap-mode');
+  });
+});
+
 describe('vercelBackend.snapshotExists', () => {
   it('is true only for a created snapshot', async () => {
     mocks.snapshotGet.mockResolvedValue({ status: 'created' });

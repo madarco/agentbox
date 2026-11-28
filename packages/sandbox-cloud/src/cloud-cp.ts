@@ -116,16 +116,27 @@ async function uploadOneToCloudBox(
         `$SUDO chown "$(id -un):$(id -gn)" "$p" || true; p=$(dirname "$p"); done;; ` +
         `esac`,
       `rm -f ${quoteShellArg(REMOTE_UP_TAR)}`,
+      // As $SUDO: the copy may have landed in a dir the exec user cannot traverse.
+      `$SUDO test -e "$final"`,
       `printf '%s\\n' "__AGENTBOX_CP_FINAL__=$final"`,
     ].join('\n');
     const r = await backend.exec(handle, bashScript(script));
     if (r.exitCode !== 0) {
       throw new Error(`cloud upload extract failed: ${r.stderr || r.stdout}`);
     }
+    // The marker is printed only after the copy landed (`set -e` + `test -e`).
+    // Trust it, not the exit code alone: a wrapper that never ran the script
+    // (a sudo refusal on a box whose exec user was wrong) has been seen to
+    // come back as success with nothing written.
     const landed = /__AGENTBOX_CP_FINAL__=(.*)$/m.exec(r.stdout ?? '')?.[1]?.trim();
-    return {
-      finalPath: landed || (trailing ? posix.join(dstNoSlash, srcBasename) : dstNoSlash),
-    };
+    if (!landed) {
+      const out = (r.stderr || r.stdout || '').trim();
+      throw new Error(
+        `cloud upload to ${boxDst} did not land: the box-side copy never reported the file ` +
+          `in place${out ? ` (output: ${out.split('\n').slice(-3).join(' | ')})` : ''}`,
+      );
+    }
+    return { finalPath: landed };
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
