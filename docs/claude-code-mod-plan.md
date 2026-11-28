@@ -48,6 +48,15 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
   by state: `▣ 1 approval, 2 working, 3 idle` (the entry is text, so the
   AgentBox logo is the `▣` glyph; the desktop app prefixes it with the plugin's
   name). No entry when the project has no boxes or the hub is unreachable;
+- a menu, an inline pane opened with `focus` and `closeOnEscape`: the boxes under
+  "This session" and "This project", each a Button that opens its hub page
+  (`/boxes/<id>`), then "Open hub", the pending approvals and "Close". The status
+  entry takes no click, so the desktop app gets the same count as a Button at the
+  end of the prompt's hint line (`PromptHint`, wrapped around `await next(e)`);
+  the terminal keeps its line as is. `/boxes` opens it everywhere (`/agentbox`
+  is the host skill's, and a refused registration must not stop the polling).
+  Desktop draws only `https:` links as links and the hub is `http:`, so a row
+  opens its page with the host's `open` (`xdg-open` on Linux);
 - a toast when a new approval arrives for a box in the session or the project;
 - reads `/api/v1/boxes`, `/managers` and `/approvals` (about 5 KB) every 5 s
   against a hub on this machine, every 15 s against any other `hubUrl`;

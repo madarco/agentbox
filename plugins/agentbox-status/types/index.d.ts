@@ -21,6 +21,10 @@ export type Snapshot = {
 declare module 'claude-code' {
   interface PluginState {
     'agentbox-status': {
+      /** The last poll's boxes, for the menu; null while the hub is unreachable. */
+      snapshot: Shaped<Snapshot | null>;
+      /** Pending approvals on those boxes. */
+      approvals: number;
       /** Approval ids already announced, so each toasts once. */
       seenApprovals: readonly string[];
     };

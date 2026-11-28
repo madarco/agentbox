@@ -8,6 +8,7 @@ The **agentbox-status** plugin shows your boxes under the prompt in Claude Code,
 ## What it shows
 
 - **A status entry** under the prompt with the boxes of this session and this project by state, such as `▣ 1 approval, 2 working, 3 idle`.
+- **A menu** of those boxes: type `/boxes`, or in the desktop app click the count at the end of the line under the prompt. Pick a box to open its page in the hub; the menu also opens the hub and its pending approvals. Esc closes it.
 - **A toast** when one of those boxes asks for an [approval](/docs/host-tools).
 
 A box belongs to **this session** when the session launched it (the hub records the Claude session as the box's manager), and to **this project** when its project folder or its `origin` remote matches the repository you opened. The entry is hidden in a repository with no boxes, and whenever the hub is not reachable.

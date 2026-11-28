@@ -5,6 +5,8 @@ desktop app's Code tab:
 
 - a status entry under the prompt with the boxes **this session** launched and the
   rest of **this project's**, counted by state: `▣ 1 approval, 2 working, 3 idle`;
+- a menu of those boxes: `/boxes`, or a click on the count in the desktop app.
+  A box opens its page in the hub; the menu also opens the hub and its approvals;
 - a toast when one of those boxes asks for an approval.
 
 It reads the AgentBox hub's REST API (`/api/v1/boxes`, `/managers`, `/approvals`)
