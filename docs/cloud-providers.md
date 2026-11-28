@@ -1042,7 +1042,7 @@ script the docker provider ships), and the in-box bootstrap
 `docker run --rm hello-world` works inside the box without any
 hetzner-specific code (verified live in Phase-7 smoke).
 
-### 3.5.1 Swap (hetzner + digitalocean)
+### 3.5.1 Swap (hetzner + digitalocean, and e2b + vercel over exec)
 
 The stock Ubuntu images both VPS providers boot carry **no swap**, and the
 default `cx23` (3.8 GB) OOM-killed Claude 5-17 minutes into a run (once 5 minutes
@@ -1081,13 +1081,30 @@ control box now gets a `/swapfile` **at boot**, from cloud-init:
   existing box keeps what it booted with (run `sudo agentbox-swap <spec>` in it,
   or, on a box older than this change, the manual `fallocate` recipe).
 
+**e2b + vercel (exec, not cloud-init):** neither has cloud-init, so the same
+script is installed and run over a **root exec** by the backend itself:
+`swapSetupCommand(spec)` right after `Sandbox.create` (before
+`createCloudProvider` kicks the bootstrap that starts the box's
+`agentbox.yaml` tasks), and `swapReactivateCommand()` at the end of
+`start`/`resume` (before the resume kick). The mode is recorded in
+`/etc/agentbox/swap-mode`, so a resume re-applies it with no host state; a box
+restored from a checkpoint already holds `/swapfile` and the setup re-activates
+it. Best-effort (`runSwapOverExec` never throws). Measured 2026-11-28:
+
+- **e2b:** a fresh 4 GB box (no swap) running this repo's boot `install` +
+  `build` OOM-killed `agentbox-ctl daemon` at ~32 min (MemAvailable 12 MB,
+  Committed_AS 6.2 GB, load 70); envd's `/health` still answered and
+  `getInfo` said `running`, so it looked like an idle hang. `CONFIG_SWAP=y`
+  (kernel 6.1), and `fallocate` + `mkswap` + `swapon` as root worked.
+- **vercel:** kernel 6.18, 4.2 GB, no swap by default; `swapon` via `sudo -n`
+  returned 0 and `/proc/swaps` listed the file. A stop snapshots the filesystem
+  and shuts the VM down, so the file survives but `start` must re-activate it.
+
 **Other providers (checked, no change):**
 
 | Provider | Swap | Why |
 | --- | --- | --- |
 | daytona | none | A `container`-class sandbox is a container: `swapon` would act on the shared runner kernel (if the runtime allows it at all), and the memory limit is a cgroup the sandbox can't extend. `linux-vm` has a 10 GB disk cap (fixed at bake). Size the box instead (`box.sizeDaytona`). |
-| vercel | none | Managed Firecracker microVM, RAM coupled to vCPUs (2 GB/vCPU). Not attempted: fighting the platform for a few GB of disk-backed RAM; use `box.sizeVercel`. |
-| e2b | none | Managed Firecracker microVM, size fixed at bake (`cpu-memory`). Same reasoning; size the template. |
 | remote-docker | untouched | The user's own machine. Its swap is the user's business; AgentBox never changes it. |
 | docker | untouched | Docker Desktop / OrbStack's VM (or the Linux host): not ours. |
 

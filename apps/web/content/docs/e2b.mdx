@@ -109,6 +109,17 @@ agentbox e2b claude
   on `destroy`.
 </Callout>
 
+## Memory and swap
+
+An E2B box has the memory its template was baked with (4 GB by default) and no swap of its own, and a project's boot tasks alone can use all of it: a box running this repo's `install` + `build` tasks ran out of memory and lost its `agentbox-ctl` daemon. So every box gets a `/swapfile` right after create, before those tasks start, and it is re-activated on `start`. `auto` (the default) is min(RAM, 8 GiB), at least 2 GiB, at most a quarter of the free disk.
+
+```bash
+agentbox config set box.swap 4G    # a fixed size (or e.g. 2048M)
+agentbox config set box.swap off   # no swap
+```
+
+It applies to boxes created after the change. A box restored from a checkpoint re-activates the swapfile the checkpoint carries.
+
 ## Pause / resume
 
 E2B sandboxes pause via `Sandbox.pause(id)` and auto-resume on the next `Sandbox.connect(id)` op. The provider's `state`/`get` use the non-resuming `Sandbox.getInfo()` so existence checks don't wake (and bill) a paused sandbox. `agentbox list` and `agentbox url` are both resume-free — `previewUrl` constructs the public hostname locally rather than going through `Sandbox.connect`.
@@ -118,7 +129,7 @@ agentbox pause <box>
 agentbox start <box>
 ```
 
-A box that idled into a pause is resumed by the next exec (`agentbox shell`, `cp`, a git op). Unless this process ran a command on the box in the last 30 seconds, exec first checks the box answers with a short probe, reconnecting between up to three tries. A box that never answers fails in about a minute with a message naming it, rather than waiting out the 5-minute command timeout.
+A box that idled into a pause is resumed by the next exec (`agentbox shell`, `cp`, a git op). Unless this process ran a command on the box in the last 30 seconds, exec first checks the box answers with a short probe, reconnecting between up to three tries. A box that never answers fails in about a minute instead of waiting out the 5-minute command timeout, and the message says whether the box is out of memory (it reads `/proc/meminfo`, which works even when no command can start).
 
 The public `*.e2b.app` URL stays stable across a stop/start. `destroy` calls `Sandbox.kill()` and tears the sandbox down.
 

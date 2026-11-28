@@ -239,6 +239,7 @@ Two differences from Docker: there is no `--merged` (Daytona snapshots are flatt
 
 - **Size is fixed at bake time** — snapshot-based creates inherit the snapshot's baked resources; use `agentbox prepare --provider daytona --size 4-8-20` to change them (a `create --size` that differs just prints a warning).
 - **No base image auto-build** — `prepare --provider daytona` is required, unlike Docker.
+- **No swap** — a `container` box cannot turn swap on (its memory limit is the runner's cgroup), so `box.swap` does not apply; bake a bigger size for a memory-hungry project (`agentbox prepare --provider daytona --size 4-8-20`).
 - **No live stats** — `agentbox top` and `dashboard` render `—` for cloud CPU/mem and no live attach pane.
 - **Destroy lag in the dashboard** — the resource is gone immediately, but the Daytona web UI lags ~30s (cosmetic).
 - **`download.env|config|claude` not implemented for cloud** — `download.workspace` works.

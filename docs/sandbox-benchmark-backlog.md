@@ -12,9 +12,12 @@ benchmark features; each needs its own fix.
 - **Vercel bake fails on the control box: "No credentials for vercel".** The control box has
   `VERCEL_PROJECT_ID`/`VERCEL_TEAM_ID` but no token. Owner step (`agentbox vercel login` against the
   control box), or the deploy should carry the token. Blocks the Vercel row.
-- ~~**E2B exec hangs after the box idles.**~~ Fixed: exec connects (resumes) under its own bound,
-  probes with a short `true` and reconnects between tries before running the command, and fails in
-  about a minute with a clear message instead of a 300 s attempt. Not yet confirmed on a live box.
+- ~~**E2B exec hangs after the box idles.**~~ Fixed. The cause was not idling: the box ran out of
+  memory (4 GB, no swap) on its own `agentbox.yaml` boot tasks (`install` + `pnpm build`) and the
+  OOM killer took `agentbox-ctl daemon`; `getInfo` still said `running`. E2B and Vercel boxes now
+  get the same `box.swap` swapfile as Hetzner/DigitalOcean (root exec after create, re-activated on
+  start), and exec fails in about a minute with a message that reads `/proc/meminfo` and says
+  whether the box is out of memory.
 - ~~**Daytona one-shot shell runs sudo against itself**~~ Fixed: the hub payload and adopted
   records now carry `sandboxClass`, exec/attach only sudo when the user differs, and `cp` fails
   unless the box confirms the file landed.
