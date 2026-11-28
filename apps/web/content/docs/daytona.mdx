@@ -94,6 +94,8 @@ agentbox prepare --provider daytona
 
 The default `container` base is built from the Dockerfile, so it needs nothing published and works on any account.
 
+If `box.imageDaytona` names an `agentbox-base-*` snapshot that no longer exists (a bake on another machine, such as a control box's hub, replaced it), `create` boots the current prepared base and warns that the pin is stale; clear it with `agentbox config unset box.imageDaytona --global` (or `--project`).
+
 A `linux-vm` base is instead baked from the prebuilt box image AgentBox publishes, which is why it's fast — Daytona can only build a VM snapshot from a published image, never from a Dockerfile. One case has no published image to boot, and falls back to a `container` snapshot with a warning rather than failing:
 
 - **A locally modified `Dockerfile.box`** — i.e. you're developing on the AgentBox repo itself. Point `box.daytonaVmBaseImage` at an image you've published to bake a VM anyway. It's also the knob for a private registry mirror.

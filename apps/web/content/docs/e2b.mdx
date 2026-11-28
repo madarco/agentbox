@@ -118,6 +118,8 @@ agentbox pause <box>
 agentbox start <box>
 ```
 
+A box that idled into a pause is resumed by the next exec (`agentbox shell`, `cp`, a git op). Unless this process ran a command on the box in the last 30 seconds, exec first checks the box answers with a short probe, reconnecting between up to three tries. A box that never answers fails in about a minute with a message naming it, rather than waiting out the 5-minute command timeout.
+
 The public `*.e2b.app` URL stays stable across a stop/start. `destroy` calls `Sandbox.kill()` and tears the sandbox down.
 
 ## Checkpoints

@@ -5,20 +5,19 @@ benchmark features; each needs its own fix.
 
 ## Found in Phase 0 (2026-11-28)
 
-- **DigitalOcean create fails: "422 invalid image for Droplet creation"**, even pinned to `nyc3`,
-  where the base snapshot `agentbox-base-mx0rmn2r` (id 256844554) exists. The control box's config
-  has `box.imageDigitalocean: agentbox-base-mx0rmn2r`, the snapshot's name; the Droplet API takes a
-  numeric image id or a public slug. Likely the bake pins the name instead of the id. Blocks the
-  DigitalOcean benchmark row.
+- ~~**DigitalOcean create fails: "422 invalid image for Droplet creation"**~~ Fixed: the cause was
+  a stale `box.imageDigitalocean` pin (an old base a hub bake replaced); a missing `agentbox-base-*`
+  pin now boots the current base with a warning, and an unknown ref or deleted prepared base fails
+  naming it (same fix for hetzner and daytona; vercel/e2b never read the pin).
 - **Vercel bake fails on the control box: "No credentials for vercel".** The control box has
   `VERCEL_PROJECT_ID`/`VERCEL_TEAM_ID` but no token. Owner step (`agentbox vercel login` against the
   control box), or the deploy should carry the token. Blocks the Vercel row.
-- **E2B exec hangs after the box idles.** The first `agentbox shell --no-tmux` on a fresh box worked;
-  later ones timed out after 300 s per attempt, then failed with "Request handshake timed out after
-  60000ms". The box was healthy enough to destroy.
-- **Daytona one-shot shell runs sudo against itself**: `agentbox shell --no-tmux <box> -- <cmd>`
-  fails with "user vscode is not allowed to execute ... as vscode" (`--user root` works). In the
-  same box, `agentbox cp <file> <box>:/tmp/x` reported success but the file was not there.
+- ~~**E2B exec hangs after the box idles.**~~ Fixed: exec connects (resumes) under its own bound,
+  probes with a short `true` and reconnects between tries before running the command, and fails in
+  about a minute with a clear message instead of a 300 s attempt. Not yet confirmed on a live box.
+- ~~**Daytona one-shot shell runs sudo against itself**~~ Fixed: the hub payload and adopted
+  records now carry `sandboxClass`, exec/attach only sudo when the user differs, and `cp` fails
+  unless the box confirms the file landed.
 - **`agentbox status` shows "(provider default)" for the size of hub-created boxes.** Already in
   `docs/box-location-backlog.md`.
 - **`hub update --ref <branch>` cannot switch an npm-installed control box** to a branch build.

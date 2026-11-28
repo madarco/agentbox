@@ -66,6 +66,8 @@ Skipping this is fine: a box whose agent isn't baked installs it on first use (~
 
 When you upgrade AgentBox, `create --provider hetzner` notices if the new install would bake a different snapshot (the comparison is checksum-based on the baked files — CLI version strings on their own don't count) and offers to rebake inline; with `-y` or non-TTY it instead warns loudly and boots on the existing snapshot. `agentbox hetzner login` also nudges you toward `agentbox prepare --provider hetzner` on the first successful login.
 
+Every bake pins `box.imageHetzner` to the new base's name. A bake on another machine (a control box's hub) replaces the base without re-pinning this machine's config, so the pin can name a snapshot that is gone. `create` then boots the current prepared base and warns that the pin is stale; clear it with `agentbox config unset box.imageHetzner --global` (or `--project`). If the prepared base itself was deleted, `create` names it and asks you to run `agentbox prepare --provider hetzner`. An image ref that is neither one of your snapshots nor a Hetzner image fails naming the ref.
+
 <Callout title="If the bake fails installing Claude Code">
 The bake installs Claude Code with Anthropic's native installer, whose CDN
 occasionally returns a Cloudflare 403 to cloud-datacenter egress IPs (Hetzner
