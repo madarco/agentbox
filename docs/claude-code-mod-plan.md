@@ -46,7 +46,9 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
 `agentbox-status` plugin under `plugins/agentbox-status/`:
 - one row above the prompt input, the session's and the project's boxes by
   state: the AgentBox icon (`▣` on the terminal), `AgentBox`, then
-  `● 1 approval  ● 2 working  ● 3 idle`, in a bordered card on desktop. No row
+  `● 1 approval  ● 2 working  ● 3 idle`, on desktop in footnote type with the counts
+  in their own bordered pill (a border on the row makes desktop paint the whole
+  band as a card). No row
   when the project has no boxes or the hub is unreachable;
 - a menu, an inline pane opened with `focus` and `closeOnEscape`: the boxes under
   "This session" and "This project", each a Button that opens its hub page

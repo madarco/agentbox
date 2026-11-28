@@ -148,26 +148,33 @@ export const register: Register = (on, options) => {
     const graphical = e.surface !== 'terminal';
     // The terminal draws no Svg; its table may still name one.
     const Svg = graphical && 'Svg' in els ? els.Svg : undefined;
-    const card = graphical
-      ? { borderStyle: 'round', borderColor: 'promptBorder' as const, paddingX: 'sm' as const }
+    // Only the counts are framed: a border on the row itself makes the desktop
+    // paint the whole band as a card.
+    const pill = graphical
+      ? { borderStyle: 'round', borderColor: 'promptBorder' as const, paddingX: 'xs' as const }
       : {};
+    const size = graphical ? ('footnote' as const) : undefined;
 
     return (
-      <Box flexDirection="row" alignItems="center" gap="sm" {...card}>
+      <Box flexDirection="row" alignItems="center" gap="xs">
         {Svg ? (
-          <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={14} height={14} />
+          <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
         ) : (
           <Text>{'\u25A3'}</Text>
         )}
-        <Text weight="bold">AgentBox</Text>
-        <Button key="agentbox" plain onPress={() => openMenu($)}>
-          {shown.flatMap(([status, n], i) => [
-            <Text key={`${status}-dot`} color={COLOR[status] ?? 'inactive'}>
-              {i === 0 ? '\u25CF' : '  \u25CF'}
-            </Text>,
-            <Text key={status}>{` ${n} ${status}`}</Text>,
-          ])}
-        </Button>
+        <Text size={size} weight="semibold">
+          AgentBox
+        </Text>
+        <Box {...pill}>
+          <Button key="agentbox" plain onPress={() => openMenu($)}>
+            {shown.flatMap(([status, n], i) => [
+              <Text key={`${status}-dot`} size={size} color={COLOR[status] ?? 'inactive'}>
+                {i === 0 ? '\u25CF' : '  \u25CF'}
+              </Text>,
+              <Text key={status} size={size}>{` ${n} ${status}`}</Text>,
+            ])}
+          </Button>
+        </Box>
       </Box>
     );
   });
