@@ -2302,7 +2302,15 @@ export function attachScriptPath(sessionName: string): string {
  */
 export function wrapAttachAsUser(inner: string, user: string | undefined): string {
   if (!user) return inner;
-  return `exec sudo -n -u ${user} -H bash -lc ${shellSingle(inner)}`;
+  // Guarded: a session that already IS the user must not sudo to itself. A
+  // record that lost its class (a box adopted from the hub) reads as one that
+  // lands as root, and a container's sudoers refuses "vscode as vscode". The
+  // inner command rides as `$0` so it is quoted exactly once.
+  const u = shellSingle(user);
+  const guard =
+    `if [ "$(id -un)" = ${u} ]; then exec bash -lc "$0"; ` +
+    `else exec sudo -n -u ${u} -H bash -lc "$0"; fi`;
+  return `exec sh -c ${shellSingle(guard)} ${shellSingle(inner)}`;
 }
 
 export function renderInnerCommand(kind: AttachKind, opts?: BuildAttachOptions): string {

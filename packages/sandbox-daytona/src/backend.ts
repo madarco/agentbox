@@ -149,9 +149,26 @@ export function buildDaytonaExec(
     prelude.push(`export ${k}=${shq(v)}`);
   }
   const inner = [...prelude, cmd].join('\n');
+  return { cmd: dropToUserCommand(user, inner) };
+}
+
+/**
+ * Run `inner` under `bash -lc` as `user`, via `sudo` only when the shell is not
+ * already that user. A handle with no recorded class is treated as a VM (see
+ * above), and a container that already execs as `vscode` is not in its sudoers
+ * as "vscode may run as vscode": an unconditional `sudo -u vscode` there fails
+ * with "user vscode is not allowed to execute ... as vscode". The guard makes a
+ * missing class harmless. `inner` rides as `$0` so it is quoted exactly once;
+ * the outer `sh -c` keeps this one argv whether or not the toolbox runs the
+ * command through a shell.
+ */
+export function dropToUserCommand(user: string, inner: string): string {
   // `-n` so a sudoers misconfiguration fails loudly instead of hanging on a
   // password prompt; `-H` so HOME is the target user's.
-  return { cmd: `sudo -n -u ${user} -H bash -lc ${shq(inner)}` };
+  const guard =
+    `if [ "$(id -un)" = ${shq(user)} ]; then exec bash -lc "$0"; ` +
+    `else exec sudo -n -u ${shq(user)} -H bash -lc "$0"; fi`;
+  return `sh -c ${shq(guard)} ${shq(inner)}`;
 }
 
 export function getClient(target = ''): Daytona {
