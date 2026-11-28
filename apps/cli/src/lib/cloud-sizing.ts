@@ -84,8 +84,9 @@ export interface CloudSizingFlags {
  * - **digitalocean**: `project` — the DO Project the box is placed in (name or
  *   UUID), from `box.digitaloceanProject`. Config-only, no flag. Absent = the
  *   account's default project.
- * - **hetzner, digitalocean**: `swap` — `box.swap` (`auto` | `off` | a size),
- *   config-only, emitted only when not `auto`.
+ * - **hetzner, digitalocean, e2b, vercel**: `swap` — `box.swap` (`auto` | `off` |
+ *   a size), config-only, emitted only when not `auto`. Not daytona: a
+ *   container cannot `swapon`.
  * - **any provider declaring `capabilities.inbound`** (hetzner + digitalocean
  *   today): `inbound` — per-box firewall access policy (`locked`/`open`/CIDR
  *   list), `--inbound` flag first, else `box.inbound`.
@@ -131,9 +132,15 @@ export function cloudSizingProviderOptions(
     const project = (cfg.box.digitaloceanProject || '').trim();
     if (project.length > 0) out.project = project;
   }
-  // Swap (`box.swap`), for the VPS providers that make it at boot. Only emitted
-  // when not the default; the backend treats absent as `auto`.
-  if (providerName === 'hetzner' || providerName === 'digitalocean') {
+  // Swap (`box.swap`), for the providers that make it at boot (cloud-init on
+  // the VPSes, a root exec after create on the microVMs). Only emitted when not
+  // the default; the backend treats absent as `auto`.
+  if (
+    providerName === 'hetzner' ||
+    providerName === 'digitalocean' ||
+    providerName === 'e2b' ||
+    providerName === 'vercel'
+  ) {
     const swap = (cfg.box.swap || '').trim();
     if (swap.length > 0 && swap.toLowerCase() !== 'auto') out.swap = swap;
   }

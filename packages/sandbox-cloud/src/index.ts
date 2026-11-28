@@ -127,10 +127,14 @@ export {
 } from './sync/git-identity.js';
 export { bashScript, quoteShellArg, quoteShellArgv } from './shell.js';
 export {
+  SWAP_MODE_PATH,
   SWAP_SCRIPT_PATH,
   parseSwapSpec,
   swapCloudInit,
+  runSwapOverExec,
+  swapReactivateCommand,
   swapScript,
+  swapSetupCommand,
   swapSpecArg,
   type SwapSpec,
 } from './swap.js';

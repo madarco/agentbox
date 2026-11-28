@@ -896,7 +896,8 @@ export function createCloudProvider(
       const projectOpt = req.providerOptions?.['project'];
       const project =
         typeof projectOpt === 'string' && projectOpt.trim() !== '' ? projectOpt.trim() : undefined;
-      // Swap for VPS boxes (`box.swap`); the backend parses and validates it.
+      // Swap (`box.swap`; hetzner, digitalocean, e2b, vercel); the backend parses
+      // and validates it.
       const swapOpt = req.providerOptions?.['swap'];
       const swap =
         typeof swapOpt === 'string' && swapOpt.trim() !== '' ? swapOpt.trim() : undefined;
