@@ -769,3 +769,83 @@ describe('lab schedule', () => {
     expect(failing.repo.listRuns(10)).toHaveLength(0);
   });
 });
+
+describe('the owner-only lab switch', () => {
+  it('off: no run and no scheduled run start, but cleanup still runs', async () => {
+    const h = harness({});
+    let on = true;
+    const { svc, repo } = await h.service({
+      enabled: () => on,
+      schedule: async () => ({ schedule: 'daily', at: 3 }),
+    });
+    on = false;
+    expect(svc.enabled()).toBe(false);
+    await expect(svc.run({ matrix: 'docker' })).rejects.toMatchObject({ name: 'LabDisabledError' });
+    await expect(svc.plan({ matrix: 'docker' })).rejects.toMatchObject({
+      name: 'LabDisabledError',
+    });
+    await svc.scheduleTick();
+    expect(repo.getMeta('schedule.key')).toBeNull();
+    // A box an earlier run left behind is still destroyed.
+    repo.putRun({
+      id: 'leftover0000',
+      trigger: 'manual',
+      matrix: 'docker',
+      skipped: [],
+      state: 'running',
+      createdAt: 1,
+    });
+    h.boxes.set('box-l', { id: 'box-l', name: 'bl-leftover-01', provider: 'docker', createdAt: 1 });
+    repo.putCell({
+      runId: 'leftover0000',
+      n: 1,
+      provider: 'docker',
+      boxName: 'bl-leftover-01',
+      state: 'measuring',
+      boxId: 'box-l',
+    });
+    await svc.recover();
+    expect(h.boxes.size).toBe(0);
+    expect(svc.labRefs().boxIds.has('box-l')).toBe(true);
+    expect(h.creates).toHaveLength(0);
+  });
+
+  it('turning the switch off mid-run stops it like a cancel, boxes destroyed', async () => {
+    let on = true;
+    const h = harness({ concurrency: 1, perProvider: 1 });
+    const { svc } = await h.service({ enabled: () => on });
+    const { id } = await svc.run({ matrix: 'docker,vercel:2,vercel:4' });
+    on = false;
+    await svc.idle();
+    const run = svc.get(id)!;
+    expect(run.state).toBe('cancelled');
+    expect(h.creates.length).toBeLessThan(3);
+    expect(h.boxes.size).toBe(0);
+  });
+
+  it('slots that pass while the switch is off never run on turning it back on', async () => {
+    let on = true;
+    const h = harness({});
+    let now = Date.parse('2026-11-29T15:00:00Z');
+    const { svc, repo } = await h.service({
+      enabled: () => on,
+      now: () => now,
+      schedule: async () => ({ schedule: 'daily', at: 3 }),
+      config: async () => ({
+        matrix: 'docker',
+        concurrency: 1,
+        perProvider: 1,
+        retentionDays: 400,
+      }),
+    });
+    await svc.scheduleTick();
+    on = false;
+    now = Date.parse('2026-12-05T14:00:00Z');
+    await svc.scheduleTick();
+    on = true;
+    await svc.scheduleTick();
+    await svc.idle();
+    expect(repo.listRuns(10)).toHaveLength(0);
+    expect((await svc.scheduleView()).nextRunAt).toBe('2026-12-06T03:00:00.000Z');
+  });
+});

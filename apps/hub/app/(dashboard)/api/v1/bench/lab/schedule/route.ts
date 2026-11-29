@@ -11,7 +11,7 @@ import { homedir } from 'node:os';
 import { setConfigValues } from '@agentbox/config';
 import { fail, ok } from '../../../lib/envelope';
 import { readJson } from '../../../lib/validate';
-import { lab, unavailable } from '../_lab';
+import { lab } from '../_lab';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,14 +19,16 @@ export const dynamic = 'force-dynamic';
 const SCHEDULES = new Set(['off', 'daily', 'monthly']);
 
 export async function GET(): Promise<Response> {
-  const s = lab();
-  if (!s) return unavailable();
+  const l = lab();
+  if (!l.ok) return l.res;
+  const s = l.s;
   return ok(await s.scheduleView());
 }
 
 export async function PUT(req: Request): Promise<Response> {
-  const s = lab();
-  if (!s) return unavailable();
+  const l = lab();
+  if (!l.ok) return l.res;
+  const s = l.s;
   const body = await readJson(req);
   if (!body.ok) return fail('invalid_request', body.message);
   const v = body.value as { schedule?: unknown; at?: unknown } | null;

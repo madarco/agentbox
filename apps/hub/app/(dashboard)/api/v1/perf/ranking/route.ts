@@ -5,8 +5,8 @@
 // rows, CPU from each box's median work score, I/O from its latest disk probe,
 // cost from the list price of the provider's busiest size.
 //   since/until: ISO-8601 or a duration back from now; default the last 7 days
-//   source: `all` (default), `boxes` (this hub's own boxes, lab runs left out)
-//           or `lab` (only the lab benchmark's boxes, docs/bench-lab-plan.md)
+//   source (only while AGENTBOX_BENCH_LAB is on, docs/bench-lab-plan.md): `all`
+//           (default), `boxes` (lab runs left out) or `lab` (only lab boxes)
 // Each bar is the provider's size and location with the most samples for that
 // metric; its p10-p90 whisker needs `minSpread` (5) samples. No box name.
 import type { ActivityType } from '@agentbox/relay';
@@ -31,15 +31,13 @@ export async function GET(req: Request): Promise<Response> {
   const w = perfWindow(params, 7 * 86_400_000);
   if (w instanceof Response) return w;
   const source = params.get('source') ?? 'all';
-  if (source !== 'all' && source !== 'boxes' && source !== 'lab') {
-    return fail('invalid_request', 'source must be "all", "boxes" or "lab"');
-  }
   const lab = globalThis.__AGENTBOX_HUB_BENCH_LAB;
-  // Fail closed: without the lab store, lab boxes can't be told from the user's.
-  if (source !== 'all' && !lab) {
+  // The split exists only while the owner-only lab switch is on.
+  const splits = !!lab && globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED?.() === true;
+  if (source !== 'all' && (!splits || (source !== 'boxes' && source !== 'lab'))) {
     return fail(
-      'backend_unavailable',
-      'lab runs are not available on this hub, so its lab boxes cannot be told apart',
+      'invalid_request',
+      splits ? 'source must be "all", "boxes" or "lab"' : 'source must be "all"',
     );
   }
   const refs = source === 'all' ? null : lab!.labRefs();
@@ -68,7 +66,7 @@ export async function GET(req: Request): Promise<Response> {
     }
     const machines = (perf ? await perf.machines(w.sinceMs, w.untilMs) : []).filter(keep);
     return ok({
-      source,
+      ...(splits ? { source } : {}),
       since: new Date(w.sinceMs).toISOString(),
       until: new Date(w.untilMs).toISOString(),
       minSpread: RANK_MIN_SPREAD,

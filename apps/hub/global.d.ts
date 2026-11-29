@@ -50,6 +50,10 @@ declare global {
   // Lab benchmark runs (docs/bench-lab-plan.md); `/api/v1/bench/lab/*` reach it here.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_BENCH_LAB: LabService | undefined;
+  // The owner-only lab switch (AGENTBOX_BENCH_LAB), set by the server whether or
+  // not the lab store opened, so the routes 404 on a user's hub either way.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB_ENABLED: (() => boolean) | undefined;
 
   // The usage shares this hub made (share.json). One per process: the share routes
   // may be bundled with separate copies of the store module.

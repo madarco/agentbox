@@ -6,14 +6,15 @@
 //      estimate. `409 conflict` while a run is going (`details.runId`).
 import { fail, ok } from '../../../lib/envelope';
 import { readJson } from '../../../lib/validate';
-import { failLab, lab, parseLabRequest, unavailable } from '../_lab';
+import { failLab, lab, parseLabRequest } from '../_lab';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export function GET(req: Request): Response {
-  const s = lab();
-  if (!s) return unavailable();
+  const l = lab();
+  if (!l.ok) return l.res;
+  const s = l.s;
   const raw = new URL(req.url).searchParams.get('limit');
   const limit = raw === null ? 20 : Number(raw);
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
@@ -23,8 +24,9 @@ export function GET(req: Request): Response {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const s = lab();
-  if (!s) return unavailable();
+  const l = lab();
+  if (!l.ok) return l.res;
+  const s = l.s;
   const body = await readJson(req);
   if (!body.ok) return fail('invalid_request', body.message);
   const value = body.value;

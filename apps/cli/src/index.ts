@@ -43,7 +43,7 @@ import { agentCommand } from './commands/agent.js';
 import { appCommand } from './commands/app.js';
 import { attachCommand } from './commands/attach.js';
 import { agentCommands, hiddenAgentCommandIds } from './agents/commands.js';
-import { agentIds } from '@agentbox/sandbox-core';
+import { agentIds, benchLabEnabled } from '@agentbox/sandbox-core';
 import { checkpointCommand } from './commands/checkpoint.js';
 import { credentialsCommand } from './commands/credentials.js';
 import { codeCommand } from './commands/code.js';
@@ -295,7 +295,8 @@ program.addCommand(doctorCommand);
 program.addCommand(toolsCommand);
 program.addCommand(skillsCommand);
 program.addCommand(perfCommand);
-program.addCommand(benchCommand);
+// Owner-only (docs/bench-lab-plan.md): hidden unless AGENTBOX_BENCH_LAB=1.
+program.addCommand(benchCommand, { hidden: !benchLabEnabled() });
 program.addCommand(sessionsCommand);
 program.addCommand(usageCommand);
 program.addCommand(memoryCommand);

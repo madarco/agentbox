@@ -36,6 +36,7 @@ import {
   llmProxyListenerEnabled,
   readState,
   registryRefForSha,
+  benchLabEnabled,
 } from '@agentbox/sandbox-core';
 import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
 import type { HubBackend } from './lib/boxes/backend-types';
@@ -400,6 +401,7 @@ async function openBenchLab(
     },
     config: benchLabSettings,
     schedule: benchLabSettings,
+    enabled: benchLabEnabled,
     sizesOf: (provider) => {
       const d = resolveProviderDescriptor(provider);
       if (!d?.sizes) return null;
@@ -783,6 +785,7 @@ async function main(): Promise<void> {
   const managerRecords = await configureManagerStoreFromConfig({ warn });
   globalThis.__AGENTBOX_HUB_BACKEND = createHubBackend(daemon.handle);
   // Lab benchmark runs: after the backend, which creates and destroys their boxes.
+  globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED = benchLabEnabled;
   await openBenchLab(HISTORY_DB_PATH, globalThis.__AGENTBOX_HUB_BACKEND, perf, perfTurns)
     .then((lab) => {
       globalThis.__AGENTBOX_HUB_BENCH_LAB = lab;

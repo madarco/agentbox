@@ -1,11 +1,21 @@
+import type { LabService } from '@/lib/backend/bench-lab';
 import { fail } from '../../lib/envelope';
 
-export function lab() {
-  return globalThis.__AGENTBOX_HUB_BENCH_LAB;
+/**
+ * The lab service, or the response to send instead: 404 while the owner-only
+ * switch (`AGENTBOX_BENCH_LAB`) is off, so the routes do not exist for anyone
+ * else; 503 when the store did not open.
+ */
+export function lab(): { ok: true; s: LabService } | { ok: false; res: Response } {
+  // The switch first: on a hub without it the routes do not exist, whatever
+  // state the lab store is in.
+  if (globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED?.() !== true) {
+    return { ok: false, res: fail('not_found', 'not found') };
+  }
+  const s = globalThis.__AGENTBOX_HUB_BENCH_LAB;
+  if (!s) return { ok: false, res: fail('backend_unavailable', 'the lab store is not open') };
+  return { ok: true, s };
 }
-
-export const unavailable = (): Response =>
-  fail('backend_unavailable', 'lab benchmark runs are not available on this hub');
 
 /** Matched by name, not `instanceof`: the service is built by the custom server, the route has its own bundle. */
 export function failLab(e: unknown): Response {
@@ -14,6 +24,7 @@ export function failLab(e: unknown): Response {
     return fail('conflict', String(err.message), { runId: err.runId });
   }
   if (err?.name === 'LabMatrixError') return fail('invalid_request', String(err.message));
+  if (err?.name === 'LabDisabledError') return fail('not_found', 'not found');
   return fail('internal', `lab run failed: ${e instanceof Error ? e.message : String(e)}`);
 }
 

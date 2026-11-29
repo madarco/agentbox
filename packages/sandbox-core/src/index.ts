@@ -177,7 +177,15 @@ export {
   type PlacementCheck,
   type ProviderModule,
 } from './doctor.js';
-export { maskSecret, secretsEnvPath, writeManagedSecrets } from './secrets.js';
+export {
+  benchLabEnabled,
+  maskSecret,
+  parseEnvFile,
+  readSecretsEnvValue,
+  resetBenchLabFlagCache,
+  secretsEnvPath,
+  writeManagedSecrets,
+} from './secrets.js';
 export {
   publishManagedCredentials,
   setCredentialPublisher,

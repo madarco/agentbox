@@ -2986,14 +2986,8 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['History'],
           summary: 'Benchmark ranking from this hub',
           description:
-            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. `source` picks the boxes: `all` (default), `boxes` (lab benchmark boxes left out) or `lab` (only those); the answer echoes it. No box name or id.",
+            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. No box name or id.",
           parameters: [
-            {
-              name: 'source',
-              in: 'query',
-              required: false,
-              schema: { type: 'string', enum: ['all', 'boxes', 'lab'] },
-            },
             {
               name: 'since',
               in: 'query',
@@ -3104,142 +3098,6 @@ export function buildOpenApi(): Record<string, unknown> {
               content: { 'application/json': { schema: { type: 'object' } } },
             },
             '401': errorResponse,
-            '503': errorResponse,
-          },
-        },
-      },
-      '/bench/lab/runs': {
-        get: {
-          tags: ['History'],
-          summary: 'List lab benchmark runs',
-          description:
-            "The lab benchmark runs this hub made (docs/bench-lab-plan.md), newest first: `{runs: [{id, trigger, matrix, skipped, state, createdAt, finishedAt?, error?, counts}]}`, `counts` the run's boxes by state plus `total`. `trigger` is `manual` or `schedule`. `state` is `running`, `done`, `cancelled` or `interrupted` (the hub stopped mid-run; its boxes are destroyed at the next start). Query: `limit` (1-200, default 20).",
-          responses: {
-            '200': {
-              description: 'The runs',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '400': errorResponse,
-            '401': errorResponse,
-            '503': errorResponse,
-          },
-        },
-        post: {
-          tags: ['History'],
-          summary: 'Start a lab benchmark run',
-          description:
-            "Creates one box per matrix cell on this hub's providers, runs one short claude turn in each, waits for its work score and disk probe, records the create steps, the turn's tokens/s, API errors and the list price, and destroys the box (always, also when a step fails). `matrix`: a preset (`smoke`, `standard`, `full`) or comma-separated `provider[:size][@location]` cells; default `bench.lab.matrix`. `providers`: only these. Cells for a provider this hub has not configured are skipped with a reason. `dryRun: true` returns `{plan: {matrix, cells, skipped, estimateUsd, unpriced}}` and creates nothing. Otherwise `202 {run}` with its cells; one run at a time (`409`, `details.runId`).",
-          requestBody: {
-            required: false,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    matrix: { type: 'string' },
-                    providers: { type: 'array', items: { type: 'string' } },
-                    dryRun: { type: 'boolean' },
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            '200': {
-              description: 'The dry-run plan',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '202': {
-              description: 'The run, started',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '400': errorResponse,
-            '401': errorResponse,
-            '409': errorResponse,
-            '503': errorResponse,
-          },
-        },
-      },
-      '/bench/lab/schedule': {
-        get: {
-          tags: ['History'],
-          summary: 'The lab benchmark schedule',
-          description:
-            '`{schedule, at, since, nextRunAt, lastRunAt, lastRunId, lastError}`: `schedule` is `bench.lab.schedule` (`off`, `daily`, `monthly` on the 1st), `at` the UTC hour (`bench.lab.at`), `since` when the hub first saw this schedule on (no slot before it runs), `nextRunAt` the next slot, `lastRunAt`/`lastRunId` the last slot a scheduled run started for, `lastError` why it did not start.',
-          responses: {
-            '200': {
-              description: 'The schedule',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '401': errorResponse,
-            '503': errorResponse,
-          },
-        },
-        put: {
-          tags: ['History'],
-          summary: 'Set the lab benchmark schedule',
-          description:
-            "Writes `bench.lab.schedule` (and `bench.lab.at` when given) to the hub machine's global config. The hub reads it every few minutes; the first scheduled run is the first slot after the change, never at once, and a slot missed while the hub was down runs once when it is back. Each run creates real boxes at list prices. Returns the schedule view.",
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['schedule'],
-                  properties: {
-                    schedule: { type: 'string', enum: ['off', 'daily', 'monthly'] },
-                    at: { type: 'integer', minimum: 0, maximum: 23 },
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            '200': {
-              description: 'The schedule now in force',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '400': errorResponse,
-            '401': errorResponse,
-            '500': errorResponse,
-            '503': errorResponse,
-          },
-        },
-      },
-      '/bench/lab/runs/{id}': {
-        get: {
-          tags: ['History'],
-          summary: 'One lab benchmark run',
-          description:
-            "`{run}` with `cells`: each box's `provider`, `size`, `location`, `boxName`, `state` (`pending`, `creating`, `measuring`, `destroying`, `done`, `failed`, `leaked`, `cancelled`), and `result`: `create` (`ok`, `durationMs`, `steps`, `errorCategory`), where it landed, `workScore`, `io` (MB/s), `turn` (`model`, `outputTokens`, `durationMs`, `tps`), `apiErrors` by category, `minutes` by state, `price` and `lifetimeMs`. A `leaked` cell's box could not be destroyed (`destroyError`); the hub retries it hourly.",
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-          responses: {
-            '200': {
-              description: 'The run',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '401': errorResponse,
-            '404': errorResponse,
-            '503': errorResponse,
-          },
-        },
-      },
-      '/bench/lab/runs/{id}/cancel': {
-        post: {
-          tags: ['History'],
-          summary: 'Cancel a lab benchmark run',
-          description:
-            'Starts no more cells; running cells end early and are destroyed as usual. `{cancelled: true}`; `409` when the run is not the one running.',
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-          responses: {
-            '200': {
-              description: 'Cancelled',
-              content: { 'application/json': { schema: { type: 'object' } } },
-            },
-            '401': errorResponse,
-            '404': errorResponse,
-            '409': errorResponse,
             '503': errorResponse,
           },
         },

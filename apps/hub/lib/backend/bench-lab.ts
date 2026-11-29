@@ -259,6 +259,13 @@ export interface LabDeps {
   hub: LabHub;
   measure: LabMeasure;
   config: () => Promise<LabConfig>;
+  /**
+   * The owner-only switch (`AGENTBOX_BENCH_LAB=1`, env or secrets.env), read on
+   * every call. Off: no run starts, manual or scheduled. Cleanup of boxes an
+   * earlier run left still runs, and `labRefs` still keeps lab boxes out of
+   * `bench.share`. Absent: on (tests).
+   */
+  enabled?: () => boolean;
   /** `bench.lab.schedule` / `bench.lab.at`; absent: never scheduled. */
   schedule?: () => Promise<LabScheduleConfig>;
   sizesOf?: (provider: string) => ProviderSizes | null;
@@ -289,6 +296,14 @@ const DESTROY_ATTEMPTS = 3;
 const SCHEDULE_TICK_MS = 5 * 60_000;
 const MAX_ERROR_CHARS = 300;
 
+export class LabDisabledError extends Error {
+  readonly code = 'disabled';
+  constructor() {
+    super('lab benchmark runs are not enabled on this hub');
+    this.name = 'LabDisabledError';
+  }
+}
+
 export class LabBusyError extends Error {
   readonly code = 'busy';
   constructor(readonly runId: string) {
@@ -316,6 +331,8 @@ export interface LabRunListItem extends LabRunRow {
 }
 
 export interface LabService {
+  /** The owner-only switch, as the routes and the page check it. */
+  enabled(): boolean;
   plan(opts?: { matrix?: string; providers?: string[] }): Promise<LabPlan>;
   /** Start a run in the background; refused (LabBusyError) while one runs. */
   run(opts?: { matrix?: string; providers?: string[]; trigger?: LabTrigger }): Promise<LabRunView>;
@@ -354,7 +371,10 @@ export function createLabService(deps: LabDeps): LabService {
   let timer: NodeJS.Timeout | null = null;
   let scheduleTimer: NodeJS.Timeout | null = null;
 
+  const enabled = (): boolean => deps.enabled?.() ?? true;
+
   async function plan(opts: { matrix?: string; providers?: string[] } = {}): Promise<LabPlan> {
+    if (!enabled()) throw new LabDisabledError();
     const cfg = await deps.config();
     const matrix = (opts.matrix ?? cfg.matrix).trim() || 'standard';
     const cells = parseMatrix(matrix, deps.sizesOf);
@@ -699,6 +719,12 @@ export function createLabService(deps: LabDeps): LabService {
     const perKind = new Map<string, number>();
     try {
       while (pending.length > 0 || running.size > 0) {
+        // The owner switch turned off mid-run stops it like a cancel: running
+        // cells end early and are destroyed, no new cell starts.
+        if (!ctl.cancelled && !enabled()) {
+          ctl.cancelled = true;
+          log(`bench lab: run ${run.id} stopped: lab runs were turned off`);
+        }
         const closed = ctl.cancelled || now() >= deadline;
         if (closed) {
           if (!ctl.cancelled && pending.length > 0) {
@@ -842,6 +868,13 @@ export function createLabService(deps: LabDeps): LabService {
 
   async function scheduleTick(): Promise<void> {
     const cfg = await scheduleConfig();
+    // Off: nothing runs, and every slot passing meanwhile counts as tried, so
+    // turning the lab back on does not start a catch-up run at once.
+    if (!enabled()) {
+      const slot = lastSlot(now(), cfg);
+      if (slot !== null) repo.setMeta('schedule.slot', String(slot));
+      return;
+    }
     if (cfg.schedule === 'off') {
       if (repo.getMeta('schedule.key') !== null) {
         repo.setMeta('schedule.key', null);
@@ -915,6 +948,7 @@ export function createLabService(deps: LabDeps): LabService {
   }
 
   return {
+    enabled,
     plan,
     run,
     list: (limit = 20) => {

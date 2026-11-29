@@ -1,12 +1,16 @@
 /**
- * `agentbox bench` — lab benchmark runs (docs/bench-lab-plan.md, Phase 1): the
- * hub creates boxes across a matrix of providers, sizes and locations, measures
- * each one (create steps, one claude turn, work score, disk probe, list price) and
- * destroys it. A client of `/api/v1/bench/lab/*`: the hub's worker does the work.
+ * `agentbox bench`: lab benchmark runs (docs/bench-lab-plan.md). The hub creates
+ * boxes across a matrix of providers, sizes and locations, measures each one
+ * (create steps, one claude turn, work score, disk probe, list price) and
+ * destroys it; a client of `/api/v1/bench/lab/*`, the hub's worker does the
+ * work. Owner-only: hidden from help and refused unless `AGENTBOX_BENCH_LAB=1`
+ * (env or ~/.agentbox/secrets.env).
  */
 import { log } from '@agentbox/cli-kit';
 import { Command } from 'commander';
+import { benchLabEnabled } from '@agentbox/sandbox-core';
 import { withHubClient, type WithHubOptions } from '../control-plane/with-hub.js';
+import { HubApiError, type HubApiClient } from '../control-plane/hub-api-client.js';
 import { renderTable } from '../lib/text-table.js';
 
 interface LabCellSpec {
@@ -66,6 +70,23 @@ interface CommonOpts {
 }
 
 const hubOf = (o: CommonOpts): WithHubOptions => (o.local ? { preferLocal: true } : {});
+
+/**
+ * Run against the hub; a hub without the lab switch answers every lab route
+ * with a bare 404 `not found`, which says nothing on its own.
+ */
+async function withLab(o: CommonOpts, fn: (client: HubApiClient) => Promise<void>): Promise<void> {
+  await withHubClient(hubOf(o), async (client) => {
+    try {
+      await fn(client);
+    } catch (e) {
+      if (e instanceof HubApiError && e.status === 404 && e.message === 'not found') {
+        throw new Error('lab runs are not enabled on that hub');
+      }
+      throw e;
+    }
+  });
+}
 const out = (v: unknown): void => void process.stdout.write(`${JSON.stringify(v, null, 2)}\n`);
 const label = (c: LabCellSpec): string =>
   `${c.provider}${c.size ? `:${c.size}` : ''}${c.location ? `@${c.location}` : ''}`;
@@ -161,7 +182,7 @@ const runCommand = new Command('run')
     async (
       opts: CommonOpts & { matrix?: string; providers?: string; dryRun?: boolean; wait?: boolean },
     ) => {
-      await withHubClient(hubOf(opts), async (client) => {
+      await withLab(opts, async (client) => {
         const body: Record<string, unknown> = {
           ...(opts.matrix ? { matrix: opts.matrix } : {}),
           ...(opts.providers
@@ -218,7 +239,7 @@ const lsCommand = new Command('ls')
   .option('--local', "use this machine's hub instead of the configured one")
   .option('--json', 'print the JSON the hub answered')
   .action(async (opts: CommonOpts & { limit?: string }) => {
-    await withHubClient(hubOf(opts), async (client) => {
+    await withLab(opts, async (client) => {
       const r = await client.benchLab<{ runs: LabRun[] }>(
         'GET',
         opts.limit ? `?limit=${encodeURIComponent(opts.limit)}` : '',
@@ -248,7 +269,7 @@ const showCommand = new Command('show')
   .option('--local', "use this machine's hub instead of the configured one")
   .option('--json', 'print the JSON the hub answered')
   .action(async (id: string, opts: CommonOpts) => {
-    await withHubClient(hubOf(opts), async (client) => {
+    await withLab(opts, async (client) => {
       const r = await client.benchLab<{ run: LabRunView }>('GET', `/${encodeURIComponent(id)}`);
       if (opts.json) return out(r);
       printRun(r.run);
@@ -260,7 +281,7 @@ const cancelCommand = new Command('cancel')
   .argument('<run>', 'run id')
   .option('--local', "use this machine's hub instead of the configured one")
   .action(async (id: string, opts: CommonOpts) => {
-    await withHubClient(hubOf(opts), async (client) => {
+    await withLab(opts, async (client) => {
       await client.benchLab('POST', `/${encodeURIComponent(id)}/cancel`);
       log.info(`Run ${id} cancelled; its running boxes finish and are destroyed.`);
     });
@@ -313,7 +334,7 @@ const scheduleCommand = new Command('schedule')
     if (when === undefined && at !== undefined) {
       throw new Error('--at needs a schedule: agentbox bench schedule daily --at 4');
     }
-    await withHubClient(hubOf(opts), async (client) => {
+    await withLab(opts, async (client) => {
       const v = await client.benchLabSchedule<LabScheduleView>(
         when ? { schedule: when, ...(at !== undefined ? { at } : {}) } : undefined,
       );
@@ -335,4 +356,10 @@ export const benchCommand = new Command('bench')
   .addCommand(lsCommand)
   .addCommand(showCommand)
   .addCommand(cancelCommand)
-  .addCommand(scheduleCommand);
+  .addCommand(scheduleCommand)
+  .hook('preAction', () => {
+    if (!benchLabEnabled()) {
+      process.stderr.write('agentbox bench is not available.\n');
+      process.exit(1);
+    }
+  });

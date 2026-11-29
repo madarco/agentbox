@@ -16,6 +16,9 @@ const V1_DIR = join(HERE, '..', 'app', '(dashboard)', 'api', 'v1');
 // These two routes SERVE the API description itself — the spec JSON and the
 // Scalar docs page — rather than being documented API endpoints.
 const SELF_DESCRIBING = new Set(['/openapi.json', '/docs']);
+// Owner-only (docs/bench-lab-plan.md): the lab routes answer 404 unless
+// AGENTBOX_BENCH_LAB=1, and are kept out of the published API on purpose.
+const OWNER_ONLY = (p: string): boolean => p.startsWith('/bench/lab/');
 
 // dir segment -> OpenAPI path segment. `[id]`/`[action]` -> `{id}`/`{action}`;
 // a catch-all `[...path]` -> `{path}`.
@@ -46,7 +49,9 @@ describe('OpenAPI route coverage', () => {
   it('documents every /api/v1 route (except the self-describing spec/docs pages)', () => {
     const spec = buildOpenApi();
     const documented = new Set(Object.keys(spec.paths as Record<string, unknown>));
-    const routes = collectRoutePaths(V1_DIR).filter((p) => !SELF_DESCRIBING.has(p));
+    const routes = collectRoutePaths(V1_DIR).filter(
+      (p) => !SELF_DESCRIBING.has(p) && !OWNER_ONLY(p),
+    );
 
     const missing = routes.filter((p) => !documented.has(p)).sort();
     expect(missing, `undocumented routes in openapi.ts:\n${missing.join('\n')}`).toEqual([]);

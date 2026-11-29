@@ -932,6 +932,11 @@ export interface KeyDescriptor {
   /** `int` only: the smallest and largest value accepted. */
   min?: number;
   max?: number;
+  /**
+   * Never listed (`config list`, even `--all`) nor in the published JSON schema:
+   * an internal switch that `config get/set` still reach by name.
+   */
+  hidden?: boolean;
 }
 
 /** Join blurbs into "a, b, c, or d" for the enum description. */
@@ -1751,6 +1756,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.matrix',
+    hidden: true,
     type: 'string',
     advanced: true,
     description:
@@ -1758,6 +1764,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.concurrency',
+    hidden: true,
     type: 'int',
     min: 1,
     advanced: true,
@@ -1766,6 +1773,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.perProvider',
+    hidden: true,
     type: 'int',
     min: 1,
     advanced: true,
@@ -1774,6 +1782,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.retentionDays',
+    hidden: true,
     type: 'int',
     min: 1,
     advanced: true,
@@ -1782,6 +1791,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.schedule',
+    hidden: true,
     type: 'enum',
     enumValues: ['off', 'daily', 'monthly'] as const,
     advanced: true,
@@ -1790,6 +1800,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.at',
+    hidden: true,
     type: 'int',
     min: 0,
     max: 23,
