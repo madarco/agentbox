@@ -195,7 +195,7 @@ clean URL is what the box's desktop sees (the redirect also sends
 **password-profile** hub — a deployed control box — page routes require a real
 login instead, so the first such click of a session lands on `/signin`.
 
-The sidebar holds **Boxes**, **Approvals** and **Usage**, then **Settings**,
+The sidebar holds **Boxes**, **Approvals**, **Usage** and **Performance**, then **Settings**,
 which opens to its sub-pages: **General** (providers, remote docker hosts, git access and the commit identity for new boxes),
 **Subscriptions**, **Skills**, **Files**, **Devices** and **System**. Under them
 are your projects, with **+** to add one. **⌘B** (Ctrl+B) collapses the sidebar
@@ -273,6 +273,28 @@ token view; the choice is in the URL too, so a reload or a link keeps it.
 model, subscription, project, box, PC and session. Clicking a row filters the
 page to it. It reads the same numbers as
 [`agentbox usage tokens`](/docs/cli#usage-tokens).
+
+### Performance
+
+The **Performance** page (`/performance`) shows how your boxes perform, measured on this hub
+only, with every figure's sample count beside it (percentiles need 5 samples):
+
+- **Boot time and failures**: boot time per provider, size and location (the bar is the median,
+  the tick the 90th percentile), the create failure rate per provider with its causes, and start, stop, pause,
+  resume and checkpoint times. **Show as table** lists every create step's timings.
+- **Agent throughput and model API errors**: tokens per second and API errors per agent, model and
+  placement, then, for one model, tokens/s and errors per 100 turns per hour, one line per provider
+  and location. If one placement is slower or errors more at the same hour, the model vendor may be
+  throttling its egress IP. Plan usage limits are counted apart.
+- **Box resources**: one box's last hour, 6 hours or day, minute by minute: the CPU it used, steal
+  and I/O wait, cgroup throttling, pressure stalls, memory and disk. A band above the charts shows
+  what the box was doing (running its boot tasks, a failed task, the agent working, idle), so a
+  building box never reads as a slow one, and minutes with CPU steal, throttling, an I/O stall or
+  memory pressure are shaded. The work score (a fixed sha256 kernel, higher is faster) compares
+  CPUs across machines. `/performance?box=<id>` opens a given box.
+
+The page reads the same numbers as [`agentbox perf`](/docs/cli#performance) and the
+[`/api/v1/perf`](/docs/api#history) routes.
 
 ### Sharing your usage on agent-box.sh
 

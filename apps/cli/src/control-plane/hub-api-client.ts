@@ -1944,6 +1944,25 @@ export class HubApiClient {
     return this.request<HubApiUsageReport>('GET', `/usage${s ? `?${s}` : ''}`);
   }
 
+  // ── performance (docs/sandbox-benchmark-plan.md, Phase 4) ──
+
+  /**
+   * One of the read-only perf routes: `boot`, `turns`, `throughput`, `boxes`
+   * (under `/perf/`), or a box's timeline with `box`. Shapes are documented in
+   * the hub's OpenAPI; the caller types what it reads.
+   */
+  perf<T>(
+    route: 'boot' | 'turns' | 'throughput' | 'boxes' | { box: string },
+    q: Record<string, string | undefined> = {},
+  ): Promise<T> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') qs.set(k, v);
+    const s = qs.toString();
+    const path =
+      typeof route === 'string' ? `/perf/${route}` : `/boxes/${encodeURIComponent(route.box)}/perf`;
+    return this.request<T>('GET', `${path}${s ? `?${s}` : ''}`);
+  }
+
   // ── session history ──
 
   async listHistorySessions(f: HubApiHistoryFilter = {}): Promise<HubApiHistorySession[]> {

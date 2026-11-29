@@ -359,6 +359,12 @@ export function AppSidebar() {
             icon={Icons.activity}
             label="Usage"
           />
+          <SideItem
+            active={onRoute(pathname, '/performance')}
+            to="/performance"
+            icon={Icons.gauge}
+            label="Performance"
+          />
         </SideGroup>
 
         {/* Multi-user slot: the Team group (Members, Triggers, Team settings) and

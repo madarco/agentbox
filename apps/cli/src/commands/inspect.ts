@@ -298,7 +298,7 @@ export function cloudPlacementLines(box: Pick<BoxRecord, 'provider' | 'cloud'>):
   const provider = box.provider ?? 'docker';
   const descriptor = resolveProviderDescriptor(provider);
   const lines: string[] = [];
-  const size = box.cloud?.size;
+  const size = box.cloud?.size ?? box.cloud?.landedSize;
   if (size || descriptor?.sizes?.length) {
     // A bake-time size (daytona snapshots, e2b templates) is the baked one, not a default.
     const unset = descriptor?.sizeAppliesAt === 'bake' ? '(set at bake)' : '(provider default)';

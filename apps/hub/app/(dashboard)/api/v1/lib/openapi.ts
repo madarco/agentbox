@@ -2798,6 +2798,135 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/perf/boot': {
+        get: {
+          tags: ['History'],
+          summary: 'Boot time and create failure rates',
+          description:
+            "Boot time per provider, size and location, create failure rates per provider, and lifecycle op timings per provider (benchmark Phase 4), from the activity ledger's `box.ready`, `box.failed` and lifecycle rows. `groups` covers the creates that came up: `totalMs` is job start to ready minus any browser re-login (a human's wait), `steps` the per-step timings. `failures` is per provider, not per placement, since a failed create often never got a size or location: `steps` there counts the step each failed create ended on. `failureRate` leaves out `config` failures (a size or location that does not exist, an invalid `agentbox.yaml`: the user's own configuration, counted in `configFailed`). `size` is the one asked for, else the provider default it resolved to (recorded from Phase 4 on). `location` is where the box landed (docker `local`), null for rows written before Phase 1. Every percentile is null below `minSamples` (5) samples; every aggregate carries its count `n`. The `provider` filter applies to the window's newest 50 000 rows (`truncated`). No box, project or error text is returned.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 7 days ago.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'provider',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Only this provider (`docker`, `hetzner`, ...).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Boot groups and op timings',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfBoot' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/throughput': {
+        get: {
+          tags: ['History'],
+          summary: 'Throughput and API error rate by placement, per hour',
+          description:
+            "One model's agent throughput and API error rate per clock hour, one series per provider and location (benchmark Phase 4): the same model at the same hour side by side, which is the evidence for a model vendor throttling an egress IP. `tpsP50` is null in an hour with fewer than `minSamples` measured turns; `errorRate` is errors per 100 turns without `plan-limit` (the subscription's own usage limit, counted in `planLimit`); an error from a session that never named a model belongs to no series. With no `model`, the window's most used model is picked; `models` lists the window's models by turns. From the same per-turn rows as `GET /perf/turns`, kept for `perf.retentionDays`.",
+          parameters: [
+            {
+              name: 'model',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: "Default the window's most used model.",
+            },
+            { name: 'agent', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 24 hours ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Hourly series per placement',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfThroughput' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/boxes': {
+        get: {
+          tags: ['History'],
+          summary: 'Boxes with resource samples, latest minute and stalls',
+          description:
+            'Every box that reported resource samples in the window (at most 24 hours before `until`; the box timeline route reads longer ones), most recent first (benchmark Phase 4): its latest minute (`cpus`, own CPU `use` as % of one CPU, `steal`, `throttled` as % of cgroup periods, PSI `some`, memory used %), what it was doing then (`activity`: `boot` while supervisor tasks run, `failed`, `agent` working, `idle`), the stalls flagged that minute (`flags`: `steal` >= 10%, `throttled` >= 20%, `io-stall` PSI io >= 20, `mem-pressure` PSI memory >= 10), `minutes`, `stalledMinutes` (minutes with any flag) and `flagged` (minutes per flag) over the window, and the latest work score. `name`, `provider` and `state` are null for a box the hub no longer lists.',
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default an hour ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Box summaries',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfBoxes' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/perf/turns': {
         get: {
           tags: ['History'],
@@ -8569,6 +8698,219 @@ export function buildOpenApi(): Record<string, unknown> {
                   at: { type: 'string', format: 'date-time' },
                   score: { type: 'number', description: '256000 / ms' },
                   ms: { type: 'number' },
+                },
+              },
+            },
+          },
+        },
+        PerfSpread: {
+          type: 'object',
+          required: ['n', 'p50', 'p90'],
+          properties: {
+            n: { type: 'integer' },
+            p50: { type: 'number', nullable: true, description: 'Null below `minSamples`.' },
+            p90: { type: 'number', nullable: true },
+          },
+        },
+        PerfBoot: {
+          type: 'object',
+          required: ['since', 'until', 'minSamples', 'groups', 'failures', 'ops', 'truncated'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            minSamples: { type: 'integer' },
+            truncated: {
+              type: 'boolean',
+              description: 'The window held more than 50 000 rows; the newest were used.',
+            },
+            groups: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  size: { type: 'string', nullable: true },
+                  location: { type: 'string', nullable: true },
+                  ready: { type: 'integer' },
+                  totalMs: { $ref: '#/components/schemas/PerfSpread' },
+                  steps: {
+                    type: 'array',
+                    items: {
+                      allOf: [
+                        { $ref: '#/components/schemas/PerfSpread' },
+                        { type: 'object', properties: { step: { type: 'string' } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            failures: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  ready: { type: 'integer' },
+                  failed: { type: 'integer', description: 'Every category but `config`.' },
+                  configFailed: { type: 'integer' },
+                  failureRate: { type: 'number', nullable: true },
+                  errors: { type: 'object', additionalProperties: { type: 'integer' } },
+                  steps: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'The step each failed create ended on.',
+                  },
+                },
+              },
+            },
+            ops: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  op: {
+                    type: 'string',
+                    enum: ['start', 'stop', 'pause', 'resume', 'checkpoint', 'push'],
+                  },
+                  ok: { type: 'integer' },
+                  failed: { type: 'integer' },
+                  errors: { type: 'object', additionalProperties: { type: 'integer' } },
+                  ms: { $ref: '#/components/schemas/PerfSpread' },
+                },
+              },
+            },
+          },
+        },
+        PerfThroughput: {
+          type: 'object',
+          required: [
+            'since',
+            'until',
+            'model',
+            'models',
+            'bucketMs',
+            'minTokens',
+            'minSamples',
+            'series',
+          ],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            model: { type: 'string', nullable: true },
+            models: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { model: { type: 'string' }, turns: { type: 'integer' } },
+              },
+            },
+            bucketMs: { type: 'integer' },
+            minTokens: { type: 'integer' },
+            minSamples: { type: 'integer' },
+            series: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string', nullable: true },
+                  location: { type: 'string', nullable: true },
+                  turns: { type: 'integer' },
+                  measured: { type: 'integer' },
+                  tps: { $ref: '#/components/schemas/PerfSpread' },
+                  errors: { type: 'integer' },
+                  points: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        t: { type: 'string', format: 'date-time' },
+                        turns: { type: 'integer' },
+                        measured: { type: 'integer' },
+                        tpsP50: { type: 'number', nullable: true },
+                        errors: { type: 'integer' },
+                        planLimit: { type: 'integer' },
+                        errorRate: { type: 'number', nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        PerfBoxes: {
+          type: 'object',
+          required: ['since', 'until', 'retentionDays', 'clamped', 'boxes'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            clamped: {
+              type: 'boolean',
+              description:
+                'The window asked for was longer than 24 hours; `since` is where it was cut.',
+            },
+            boxes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  name: { type: 'string', nullable: true },
+                  provider: { type: 'string', nullable: true },
+                  state: { type: 'string', nullable: true },
+                  minute: { type: 'string', format: 'date-time' },
+                  n: { type: 'integer' },
+                  cpus: { type: 'number' },
+                  use: {
+                    type: 'number',
+                    description:
+                      "The box's own cgroup CPU, % of one CPU; absent without cgroup v2.",
+                  },
+                  busy: {
+                    type: 'number',
+                    description:
+                      '`/proc/stat` busy, % of every visible CPU (a container sees the host).',
+                  },
+                  steal: { type: 'number' },
+                  throttled: { type: 'number' },
+                  psi: {
+                    type: 'object',
+                    properties: {
+                      cpu: { type: 'number' },
+                      io: { type: 'number' },
+                      mem: { type: 'number' },
+                    },
+                  },
+                  memUsed: { type: 'number' },
+                  activity: { type: 'string', enum: ['boot', 'failed', 'agent', 'idle'] },
+                  flags: {
+                    type: 'array',
+                    items: {
+                      type: 'string',
+                      enum: ['steal', 'throttled', 'io-stall', 'mem-pressure'],
+                    },
+                  },
+                  minutes: { type: 'integer', description: 'Minutes with samples in the window.' },
+                  stalledMinutes: {
+                    type: 'integer',
+                    description: 'Minutes in the window with any flag.',
+                  },
+                  flagged: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'Minutes in the window per flag.',
+                  },
+                  score: {
+                    type: 'object',
+                    properties: {
+                      score: { type: 'number' },
+                      at: { type: 'string', format: 'date-time' },
+                    },
+                  },
                 },
               },
             },

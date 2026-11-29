@@ -198,6 +198,12 @@ export interface CloudBoxFields {
    */
   landedLocation?: string;
   /**
+   * The size the provider gave the box, the default included (benchmark Phase
+   * 4). Like `landedLocation`, for display and the perf ledger; a clone replays
+   * `size`, never this.
+   */
+  landedSize?: string;
+  /**
    * True when this box's `/workspace` was seeded from the host checkout (the
    * laptop `create` path), i.e. it has a real fork base shared with the host.
    * Left unset for `inBoxClone` / plane boxes (they clone in-box from a leased

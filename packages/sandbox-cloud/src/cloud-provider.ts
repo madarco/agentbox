@@ -1698,6 +1698,7 @@ export function createCloudProvider(
             ...(size ? { size } : {}),
             ...((handle.location ?? location) ? { location: handle.location ?? location } : {}),
             ...(handle.landedLocation ? { landedLocation: handle.landedLocation } : {}),
+            ...(handle.landedSize ? { landedSize: handle.landedSize } : {}),
             // Only host-seeded boxes share a fork base with the host, so only
             // they can be resynced back to the host tip on session start (7.5).
             // inBoxClone / plane boxes clone from a leased URL — left unset.

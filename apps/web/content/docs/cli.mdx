@@ -204,6 +204,24 @@ The `agent` group is a scripting surface for the agent's live state: `agent stat
 
 See [Services & tasks](/docs/services-and-tasks) and [Background & parallel](/docs/background-and-parallel).
 
+## Performance
+
+```bash
+# Boot time and failures by placement, agent tokens/s, and each box's latest minute
+agentbox perf
+agentbox perf --since 30d
+
+# One box: its work score and its latest resource minutes
+agentbox perf --box auth-work
+agentbox perf --box auth-work --since 1h --rows 30 --json
+```
+
+`perf` prints what the hub measured, in boot time (p50, p90) per provider, size and location, and the create failure rate per provider with failures by category and the step they ended on (your own configuration errors, such as a location that does not exist, counted apart); agent throughput per agent, model and placement (tokens/s p10/p50/p90 and API errors by category); and every box that reported resource samples, with what it was doing in its latest minute (`boot`, `failed`, `agent`, `idle`), its CPU (the box's own; `h` marks the host's view on a box without cgroup v2), steal, throttling and memory, its work score, and any stall flagged (`steal`, `throttled`, `io-stall`, `mem-pressure`). Percentiles need 5 samples; below that the table shows the count (`n=3`). `--since` sets every table's window (default 7 days for boot, 24 hours for throughput, 1 hour for boxes; the boxes table reads at most the last day). `--box <ref>` prints that box's latest minutes (`--rows`, default 10, over `--since`, default 15 minutes) and its work score; a destroyed box is reached by its id until [`perf.retentionDays`](/docs/configuration#perf--box-resource-history) drops its samples. `--json` prints the hub's answers as they are (with `--box`, every minute of `--since`; `--rows` shapes only the table). The command exits 1 when the hub answers none of the routes (an older hub, or its perf stores off). It reads the [`/api/v1/perf`](/docs/api#history) routes, like the hub's [Performance page](/docs/hub#performance); `--local` reads this machine's hub.
+
+| Command | Useful flags                                                       |
+| ------- | ------------------------------------------------------------------ |
+| `perf`  | `--box <ref>`, `--since <when>`, `--rows <n>`, `--local`, `--json` |
+
 ## Session history
 
 ```bash

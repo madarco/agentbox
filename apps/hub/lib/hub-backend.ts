@@ -491,7 +491,9 @@ function mapBox(
     lastActivity: createdAt,
     host: hostLabel(b),
     provider: b.provider ?? 'docker',
-    ...(b.cloud?.size ? { size: b.cloud.size } : {}),
+    ...((b.cloud?.size ?? b.cloud?.landedSize)
+      ? { size: b.cloud?.size ?? b.cloud?.landedSize }
+      : {}),
     ...((b.cloud?.landedLocation ?? b.cloud?.location)
       ? { location: b.cloud?.landedLocation ?? b.cloud?.location }
       : {}),

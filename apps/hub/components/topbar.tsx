@@ -50,7 +50,8 @@ function useCrumbs(): Crumb[] {
       { label: seg[1] ? (SETTINGS_LABEL[seg[1]] ?? seg[1]) : 'general' },
     ];
   }
-  if (seg[0] === 'approvals' || seg[0] === 'usage') return [{ label: seg[0] }];
+  if (seg[0] === 'approvals' || seg[0] === 'usage' || seg[0] === 'performance')
+    return [{ label: seg[0] }];
   return [{ label: 'boxes' }];
 }
 

@@ -741,6 +741,7 @@ export const hetznerBackend: CloudBackend = {
         inbound: inboundPolicy,
         publicHost: vpsIp,
         location: landed,
+        landedSize: provisioned.name,
         resources: {
           cpu: provisioned.cores,
           memory: provisioned.memory,

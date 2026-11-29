@@ -12,7 +12,7 @@ import type { BoxPlacement } from './history';
 /** A box record's placement, as the activity ledger records it (docker: `local`). */
 export function placementOfBox(box: {
   provider?: string;
-  cloud?: { size?: string; location?: string; landedLocation?: string };
+  cloud?: { size?: string; location?: string; landedLocation?: string; landedSize?: string };
 }): BoxPlacement {
   const provider = canonicalActivityProvider(box.provider);
   const p = activityPlacement(provider, {}, box);

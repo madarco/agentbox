@@ -205,6 +205,37 @@ describe('perf turns store', () => {
     });
   });
 
+  it('counts turns per model in SQL and reads only one model’s rows', async () => {
+    const { turns, ship } = await setup(hetzner);
+    const ts = new Date(t0).toISOString();
+    await ship([
+      turn(400, 4_000),
+      turn(300, 3_000, { turnId: 'b', model: 'gpt-6-astra' }),
+      turn(300, 3_000, { turnId: 'c', model: 'gpt-6-astra' }),
+      {
+        kind: 'api-error',
+        category: 'overloaded',
+        fatal: false,
+        ts,
+        model: 'claude-opus-5-5',
+      },
+    ]);
+    const f = { sinceMs: NOW - 86_400_000, untilMs: NOW };
+    expect(turns.models(f)).toEqual([
+      { model: 'gpt-6-astra', turns: 2 },
+      { model: 'claude-opus-5-5', turns: 1 },
+    ]);
+    // A model with only an API error in the window is listed with 0 turns.
+    await ship([
+      { kind: 'api-error', category: 'overloaded', fatal: true, ts, model: 'claude-haiku-5-5' },
+    ]);
+    expect(turns.models(f).at(-1)).toEqual({ model: 'claude-haiku-5-5', turns: 0 });
+    const one = turns.rows({ ...f, model: 'gpt-6-astra' });
+    expect(one.turns.map((t) => t.model)).toEqual(['gpt-6-astra', 'gpt-6-astra']);
+    expect(one.errors).toHaveLength(0);
+    expect(turns.rows({ ...f, model: 'claude-opus-5-5' }).errors).toHaveLength(1);
+  });
+
   it('adds the box turns and the agent split to the box route data', async () => {
     const { turns, ship } = await setup(hetzner);
     await ship([turn(600, 30_000, { startMs: t0 + 15_000, endMs: t0 + 45_000 })]);
