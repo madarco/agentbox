@@ -10,6 +10,7 @@ import {
   readAgentSessionId,
 } from './session-pointer.js';
 import type { Supervisor } from './supervisor.js';
+import type { ResourceSampler, SampleContext } from './resource-sampler.js';
 import { probeAgentSession } from './tmux.js';
 import {
   BOX_STATUS_EVENT,
@@ -96,6 +97,8 @@ export interface StatusReporterOptions {
   periodicMs?: number;
   /** Override the per-agent session resolvers (tests). */
   sessionResolvers?: Readonly<Record<string, SessionResolver>>;
+  /** The resource sampler whose sample rides each snapshot; absent = no `resources`. */
+  sampler?: ResourceSampler;
 }
 
 /**
@@ -117,6 +120,7 @@ export class StatusReporter {
   private readonly periodicMs: number;
   private sessions: readonly WatchedAgentSession[];
   private readonly sessionResolvers: Readonly<Record<string, SessionResolver>>;
+  private readonly sampler: ResourceSampler | undefined;
   private readonly agents = new Map<AgentId, AgentRuntimeState>();
   /** Last-seen tmux liveness per agent, for the running->stopped edge. */
   private readonly lastRunning = new Map<AgentId, boolean>();
@@ -132,9 +136,11 @@ export class StatusReporter {
     this.debounceMs = opts.debounceMs ?? 300;
     this.periodicMs = opts.periodicMs ?? 15_000;
     this.sessionResolvers = opts.sessionResolvers ?? SESSION_RESOLVERS;
+    this.sampler = opts.sampler;
   }
 
   start(): void {
+    this.sampler?.prime();
     this.supervisor.on('change', this.onChange);
     this.periodicTimer = setInterval(() => void this.push(), this.periodicMs);
     this.periodicTimer.unref();
@@ -326,6 +332,7 @@ export class StatusReporter {
 
     const ports = await collectPorts(this.supervisor);
     const agents = await this.agentStatusMap();
+    const resources = this.sampleResources(services, tasks, agents);
 
     return {
       schema: BOX_STATUS_SCHEMA,
@@ -339,7 +346,22 @@ export class StatusReporter {
       // The legacy mirror, DERIVED — see BoxStatus.claude for why it is still
       // written. Never assemble these by hand.
       ...legacyAgentStatusFields(agents),
+      ...(resources ? { resources } : {}),
     };
+  }
+
+  /** Best-effort: a sampler failure costs the snapshot its `resources`, never the push. */
+  private sampleResources(
+    services: ReadonlyArray<{ state: string }>,
+    tasks: ReadonlyArray<{ state: string }>,
+    agents: AgentStatusMap,
+  ): BoxStatus['resources'] {
+    if (!this.sampler) return undefined;
+    try {
+      return this.sampler.sample(resourceContext(services, tasks, agents)) ?? undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -407,6 +429,33 @@ export class StatusReporter {
       return base;
     }
   }
+}
+
+/**
+ * What the box is doing beside a resource sample. `boot`: a supervisor task is
+ * still pending or running, or a service is still starting (an install or a
+ * build would skew the numbers). `failed`: a task failed, or a service is
+ * crashing or unhealthy (a crash loop rebuilds on every restart, so it is not
+ * idle either). `agent` is `none` when no agent session is running.
+ */
+export function resourceContext(
+  services: ReadonlyArray<{ state: string }>,
+  tasks: ReadonlyArray<{ state: string }>,
+  agents: AgentStatusMap,
+): SampleContext {
+  const booting =
+    tasks.some((t) => t.state === 'pending' || t.state === 'waiting' || t.state === 'running') ||
+    services.some((s) => s.state === 'pending' || s.state === 'waiting' || s.state === 'starting');
+  const failed =
+    tasks.some((t) => t.state === 'failed') ||
+    services.some((s) => s.state === 'crashed' || s.state === 'backoff' || s.state === 'unhealthy');
+  const entries = Object.values(agents);
+  const working = entries.some((a) => a?.state === 'working' || a?.state === 'compacting');
+  const running = entries.some((a) => a?.sessionRunning);
+  return {
+    tasks: booting ? 'boot' : failed ? 'failed' : 'idle',
+    agent: working ? 'working' : running ? 'idle' : 'none',
+  };
 }
 
 /**

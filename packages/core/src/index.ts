@@ -218,3 +218,16 @@ export {
   LIFECYCLE_ERROR_CATEGORIES,
   LIFECYCLE_STEPS,
 } from './lifecycle-metrics.js';
+export type {
+  BoxResources,
+  PsiPair,
+  ResourceAgentState,
+  ResourceTaskState,
+  WorkScore,
+} from './box-resources.js';
+export {
+  BOX_RESOURCES_VERSION,
+  parseBoxResources,
+  RESOURCE_AGENT_STATES,
+  RESOURCE_TASK_STATES,
+} from './box-resources.js';
