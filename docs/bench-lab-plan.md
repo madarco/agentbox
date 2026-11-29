@@ -246,9 +246,10 @@ bench page) and `app/robots.ts` pointing at it.
 
 Billed time per box, estimated from Phase 0 boot times plus the cell's waits: create 1 to 4 min,
 turn under 1 min, work score and disk probe 1 to 3 min after the agent idles, destroy under 1 min:
-**about 10 minutes**. Hetzner bills each started hour; DigitalOcean's minimum billing unit is to
-be checked (decision 2), so the table counts a full hour for both. Daytona and E2B bill per
-second; Vercel bills active CPU, so its line is an upper bound (a fully busy box).
+**about 10 minutes**. Hetzner bills each started hour, so the table counts a full hour there.
+DigitalOcean bills Droplets per second with a 60-second minimum (its Droplet pricing docs,
+checked 2026-11-29; decision 2), as Daytona and E2B do. Vercel bills active CPU, so its line is
+an upper bound (a fully busy box).
 
 `standard` preset (list prices from `bench-prices.ts`, checked 2026-11-29, EUR at 1.0957):
 
@@ -256,13 +257,13 @@ second; Vercel bills active CPU, so its line is an upper bound (a fully busy box
 |---|---|---|---|---|
 | docker | default @ local (the control box itself) | - | own machine | $0 |
 | hetzner | cx23 @ nbg1, fsn1, hel1; cx33 @ nbg1; ccx13 @ nbg1; cpx22 @ hel1, sin; cpx21 @ ash | 1 h each | EUR 0.2093/h for the seven priced cells, cpx21 unpriced (add it) | about $0.26 |
-| digitalocean | s-2vcpu-4gb, s-4vcpu-8gb, c-2 @ nyc3 | 1 h each (assumed) | $0.0357 + 0.0714 + 0.0625/h | $0.17 |
+| digitalocean | s-2vcpu-4gb, s-4vcpu-8gb, c-2 @ nyc3 | 10 min each | $0.0357 + 0.0714 + 0.0625/h | $0.03 |
 | daytona | 2-4-8 @ us, eu | 10 min | $0.166/h | $0.06 |
 | e2b | 2-4 | 10 min | $0.166/h | $0.03 |
 | vercel | 2, 4 @ iad1 | 10 min, busy | $0.341 + 0.682/h | at most $0.17 |
-| **Total** | 17 boxes (16 cloud) | | | **about $0.70** |
+| **Total** | 17 boxes (16 cloud) | | | **about $0.55** |
 
-So daily is about $21 a month, monthly under $1. The claude turns (16 a run, about 600 output
+So daily is about $17 a month, monthly under $1. Hetzner's started-hour billing is about half of it. The claude turns (16 a run, about 600 output
 tokens each) count against the lab account's plan, not dollars. Once Phase 1 records each box's
 real lifetime, the dry run's estimate uses measured minutes instead of the 10-minute guess.
 
@@ -323,8 +324,8 @@ The owner approved the plan and answered its open questions:
 
 1. **Lab hub:** the Hetzner control box. Lab tokens/s and API errors for the docker cell are from
    its one Hetzner IP in Germany; every cloud cell is from that provider's own egress.
-2. **DigitalOcean billing unit:** checked in Phase 1 against DigitalOcean's current pricing docs,
-   and the cost table fixed then.
+2. **DigitalOcean billing unit:** checked in Phase 1: per second with a 60-second minimum
+   (docs.digitalocean.com/products/droplets/details/pricing). The cost table above uses it.
 3. **Lab project:** a hub-owned local folder through the file queue, as planned. A tiny public repo
    through the clone worker only if the file queue does not drain on a control box.
 4. **Daytona and E2B:** one size each for now (no second baked base).
