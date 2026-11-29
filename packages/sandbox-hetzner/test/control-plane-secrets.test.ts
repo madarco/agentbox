@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 const TEST_HOME = mkdtempSync(join(tmpdir(), 'agentbox-cp-secrets-home-'));
 process.env.HOME = TEST_HOME;
 
-const { installControlPlaneSecrets, mergeControlPlaneSecrets } =
+const { filterProviderSecrets, installControlPlaneSecrets, mergeControlPlaneSecrets } =
   await import('../src/control-plane-secrets.js');
 type Io = Parameters<typeof installControlPlaneSecrets>[0];
 
@@ -80,6 +80,34 @@ describe('mergeControlPlaneSecrets', () => {
   });
 });
 
+describe('filterProviderSecrets: scope keys need their credential', () => {
+  it("ships nothing for a provider whose login isn't in the file", () => {
+    // A Vercel CLI login: team/project ids, no token. An endpoint alone likewise.
+    const body = 'VERCEL_AUTH_SOURCE=cli\nVERCEL_TEAM_ID=t\nVERCEL_PROJECT_ID=p\nE2B_DOMAIN=d\n';
+    expect(filterProviderSecrets(body)).toBe('');
+  });
+
+  it("ships a provider's scope keys along with its credential", () => {
+    expect(filterProviderSecrets('VERCEL_TEAM_ID=t\nexport VERCEL_TOKEN=v\n')).toBe(
+      'VERCEL_TEAM_ID=t\nVERCEL_TOKEN=v\n',
+    );
+  });
+
+  it("so a scope-only upload keeps the box's token for that provider", () => {
+    const upload = filterProviderSecrets('VERCEL_TEAM_ID=pc-team\nHCLOUD_TOKEN=hc\n');
+    expect(mergeControlPlaneSecrets('VERCEL_TOKEN=box\nVERCEL_TEAM_ID=box-team\n', upload)).toBe(
+      'VERCEL_TOKEN=box\nVERCEL_TEAM_ID=box-team\nHCLOUD_TOKEN=hc\n',
+    );
+  });
+
+  it('keeps values byte for byte, trailing whitespace included', () => {
+    const upload = filterProviderSecrets('DAYTONA_API_KEY=k\nDAYTONA_API_URL=https://x/ \n');
+    expect(mergeControlPlaneSecrets('', upload)).toBe(
+      'DAYTONA_API_KEY=k\nDAYTONA_API_URL=https://x/ \n',
+    );
+  });
+});
+
 /** A fake ssh layer: "remote" commands run in a local sh, uploads are copies. */
 function localIo(): Io & { calls: string[] } {
   const calls: string[] = [];
@@ -128,6 +156,26 @@ describe('installControlPlaneSecrets', () => {
     const io = localIo();
     expect(await installControlPlaneSecrets(io, path, 'E2B_API_KEY=k\n')).toBe(false);
     expect(io.calls.some((c) => c.startsWith('upload'))).toBe(false);
+  });
+
+  it('re-merges when the hub rewrites the file between the read and the swap', async () => {
+    writeFileSync(path, 'HCLOUD_TOKEN=old\n');
+    const io = localIo();
+    let raced = false;
+    const racing: Io = {
+      exec: io.exec,
+      upload: async (local, remote) => {
+        // The hub saves a key right after our first read.
+        if (!raced) {
+          raced = true;
+          writeFileSync(path, 'HCLOUD_TOKEN=old\nAGENTBOX_BENCH_LAB_TOKEN=lab\n');
+        }
+        await io.upload(local, remote);
+      },
+    };
+    expect(await installControlPlaneSecrets(racing, path, 'HCLOUD_TOKEN=new\n')).toBe(true);
+    expect(readFileSync(path, 'utf8')).toBe('HCLOUD_TOKEN=new\nAGENTBOX_BENCH_LAB_TOKEN=lab\n');
+    expect(io.calls.filter((c) => c.startsWith('upload'))).toHaveLength(2);
   });
 
   it('refuses to write when the read fails, instead of writing the upload alone', async () => {

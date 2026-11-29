@@ -46,6 +46,21 @@ export const PROVIDER_SECRET_KEYS = [
   'DIGITALOCEAN_API_URL',
 ] as const;
 
+/**
+ * The keys that ARE a provider's login, as opposed to its scope or endpoint
+ * (`VERCEL_TEAM_ID`, `DAYTONA_API_URL`, …). An upload replaces a provider on the
+ * box only when it carries one of these.
+ */
+const PROVIDER_CREDENTIAL_KEYS: ReadonlySet<string> = new Set([
+  'HCLOUD_TOKEN',
+  'E2B_API_KEY',
+  'DAYTONA_API_KEY',
+  'DAYTONA_JWT_TOKEN',
+  'VERCEL_TOKEN',
+  'VERCEL_OIDC_TOKEN',
+  'DIGITALOCEAN_TOKEN',
+]);
+
 /** The hub's own GitHub token, shipped next to the provider credentials. */
 export const HUB_GIT_TOKEN_KEY = 'GH_TOKEN';
 
@@ -56,17 +71,36 @@ function lineKey(line: string): string | null {
   return ENV_KEY_RE.exec(line)?.[1] ?? null;
 }
 
-/** Filter a `secrets.env` body down to just the allowlisted provider-cred lines. Pure — unit-testable. */
+/** A `KEY=value` line without its `export ` prefix; the value is kept byte for byte. */
+function normalizeLine(line: string): string {
+  return line.replace(/^\s*(?:export\s+)?/, '');
+}
+
+/** The provider a key belongs to, by prefix (`DAYTONA_`, `VERCEL_`, …). */
+function providerPrefix(key: string): string {
+  return key.slice(0, key.indexOf('_') + 1);
+}
+
+/**
+ * Filter a `secrets.env` body down to the allowlisted provider-cred lines.
+ *
+ * A provider whose credential is not in the body (a Vercel CLI login leaves only
+ * `VERCEL_AUTH_SOURCE` + team/project ids; an endpoint override set on its own)
+ * ships nothing: its scope keys alone cannot create a box, and on the control box
+ * they would land next to a token set there through the hub's Settings page that
+ * they may not belong to. Pure — unit-testable.
+ */
 export function filterProviderSecrets(body: string): string {
   const allow = new Set<string>(PROVIDER_SECRET_KEYS);
-  const out: string[] = [];
+  const picked: Array<{ key: string; line: string }> = [];
+  const withCredential = new Set<string>();
   for (const line of body.split(/\r?\n/)) {
-    const stripped = line.startsWith('export ') ? line.slice('export '.length) : line;
-    const eq = stripped.indexOf('=');
-    if (eq <= 0) continue;
-    const key = stripped.slice(0, eq).trim();
-    if (allow.has(key)) out.push(`${key}=${stripped.slice(eq + 1)}`);
+    const key = lineKey(line);
+    if (key === null || !allow.has(key)) continue;
+    picked.push({ key, line: normalizeLine(line) });
+    if (PROVIDER_CREDENTIAL_KEYS.has(key)) withCredential.add(providerPrefix(key));
   }
+  const out = picked.filter((p) => withCredential.has(providerPrefix(p.key))).map((p) => p.line);
   return out.length > 0 ? out.join('\n') + '\n' : '';
 }
 
@@ -79,7 +113,7 @@ export function filterProviderSecrets(body: string): string {
  */
 function replacedGroup(key: string): readonly string[] {
   if (!(PROVIDER_SECRET_KEYS as readonly string[]).includes(key)) return [key];
-  const prefix = key.slice(0, key.indexOf('_') + 1);
+  const prefix = providerPrefix(key);
   return PROVIDER_SECRET_KEYS.filter((k) => k.startsWith(prefix));
 }
 
@@ -102,7 +136,7 @@ export function mergeControlPlaneSecrets(existing: string, upload: string): stri
   const incoming = new Map<string, string>();
   for (const line of upload.split(/\r?\n/)) {
     const key = lineKey(line);
-    if (key) incoming.set(key, line.trim().replace(/^export\s+/, ''));
+    if (key) incoming.set(key, normalizeLine(line));
   }
   const replaced = new Set<string>();
   for (const key of incoming.keys()) for (const k of replacedGroup(key)) replaced.add(k);
@@ -136,19 +170,24 @@ export interface ControlPlaneSecretsIo {
 }
 
 /** Single-quote a value for a remote `sh -c` command line. */
-function shQuote(value: string): string {
+export function shQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
+
+/** Read attempts before giving up on a file the hub keeps rewriting. */
+const INSTALL_ATTEMPTS = 3;
 
 /**
  * Merge `upload` into the remote `secrets.env` at `remotePath`.
  *
- * Reads the box's copy right before writing, so a key the running hub wrote a
- * moment ago is kept; a read that fails (as opposed to a file that is not there
- * yet) aborts instead of writing, since writing the upload alone would drop
- * every key on the box. The write is a temp file + `mv`, mode 0600, so the hub
- * never reads a half-written file. Leaves the file untouched when the merge
- * changes nothing. Returns whether it wrote. Never logs a value.
+ * The running hub writes this file too, so the write is a compare-and-swap: the
+ * merged copy goes up to a temp file, and the `mv` over the real one happens only
+ * if the file still hashes to what was read; otherwise it reads and merges
+ * again. A read that fails (as opposed to a file that is not there yet) aborts
+ * instead of writing, since writing the upload alone would drop every key on the
+ * box. The result is mode 0600, and the hub never sees a half-written file.
+ * Leaves the file untouched when the merge changes nothing. Returns whether it
+ * wrote. Never logs a value.
  */
 export async function installControlPlaneSecrets(
   io: ControlPlaneSecretsIo,
@@ -156,31 +195,55 @@ export async function installControlPlaneSecrets(
   upload: string,
 ): Promise<boolean> {
   const q = shQuote(remotePath);
-  const read = await io.exec(`if [ -e ${q} ]; then cat ${q}; fi`);
-  if (read.exitCode !== 0) {
-    throw new Error(
-      `could not read ${remotePath} on the control box (exit ${String(read.exitCode)}): ${read.stderr.trim()} — left it as it was`,
-    );
-  }
-  const merged = mergeControlPlaneSecrets(read.stdout, upload);
-  // sshExec trims the final newline off stdout, so compare without it.
-  if (merged.replace(/\n$/, '') === read.stdout.replace(/\n$/, '')) return false;
-
+  const next = `${remotePath}.agentbox-new`;
+  const qn = shQuote(next);
+  // The hash is taken remotely, from the bytes on disk: ssh stdout loses the
+  // final newline, so hashing what came back would never match.
+  const currentHash = `if [ -e ${q} ]; then sha256sum ${q} | cut -c1-64; else echo none; fi`;
   const staging = await mkdtemp(join(tmpdir(), 'agentbox-cp-secrets-'));
   try {
-    const local = join(staging, 'secrets.env');
-    await writeFile(local, merged, { mode: 0o600 });
-    const next = `${remotePath}.agentbox-new`;
-    await io.upload(local, next);
-    const mv = await io.exec(`chmod 600 ${shQuote(next)} && mv -f ${shQuote(next)} ${q}`);
-    if (mv.exitCode !== 0) {
-      await io.exec(`rm -f ${shQuote(next)}`);
-      throw new Error(
-        `could not replace ${remotePath} on the control box (exit ${String(mv.exitCode)}): ${mv.stderr.trim()}`,
+    for (let attempt = 1; attempt <= INSTALL_ATTEMPTS; attempt++) {
+      const read = await io.exec(`${currentHash}; if [ -e ${q} ]; then cat ${q}; fi`);
+      if (read.exitCode !== 0) {
+        throw new Error(
+          `could not read ${remotePath} on the control box (exit ${String(read.exitCode)}): ${read.stderr.trim()} — left it as it was`,
+        );
+      }
+      const nl = read.stdout.indexOf('\n');
+      const hash = (nl < 0 ? read.stdout : read.stdout.slice(0, nl)).trim();
+      const existing = hash === 'none' ? undefined : nl < 0 ? '' : read.stdout.slice(nl + 1);
+      const merged = mergeControlPlaneSecrets(existing ?? '', upload);
+      // stdout lost the final newline, so compare without it.
+      if (existing !== undefined && merged.replace(/\n$/, '') === existing.replace(/\n$/, '')) {
+        return false;
+      }
+      if (existing === undefined && merged === '') return false;
+      // A hash we can't use would make every swap fail, so stop early instead.
+      if (!/^(none|[0-9a-f]{64})$/.test(hash)) {
+        throw new Error(
+          `unexpected output reading ${remotePath} on the control box — left it as it was`,
+        );
+      }
+
+      const local = join(staging, 'secrets.env');
+      await writeFile(local, merged, { mode: 0o600 });
+      await io.upload(local, next);
+      const swap = await io.exec(
+        `[ "$(${currentHash})" = ${shQuote(hash)} ] || { rm -f ${qn}; exit 3; }; chmod 600 ${qn} && mv -f ${qn} ${q}`,
       );
+      if (swap.exitCode === 0) return true;
+      if (swap.exitCode !== 3) {
+        await io.exec(`rm -f ${qn}`);
+        throw new Error(
+          `could not replace ${remotePath} on the control box (exit ${String(swap.exitCode)}): ${swap.stderr.trim()}`,
+        );
+      }
+      // The hub rewrote the file since the read: merge into its new copy.
     }
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
-  return true;
+  throw new Error(
+    `${remotePath} on the control box kept changing while merging into it — left it as the hub last wrote it; rerun the update`,
+  );
 }

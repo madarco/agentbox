@@ -37,6 +37,7 @@ import {
   filterProviderSecrets,
   HUB_GIT_TOKEN_KEY,
   installControlPlaneSecrets,
+  shQuote,
 } from './control-plane-secrets.js';
 
 // Re-exported for this module's existing importers (and its tests).
@@ -86,11 +87,6 @@ const REMOTE_REPO_DIR = '/opt/agentbox';
 // custody/, boxes/<id>/ssh, secrets.env (provider creds), logs. Persists the hub
 // across `compose up` / VPS reboots.
 const REMOTE_DATA_DIR = '/opt/agentbox/hub-data';
-
-/** Single-quote a value for a remote `sh -c` command line. */
-function shQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
 
 /**
  * Split the hub's GitHub token out of the compose `.env`.
@@ -557,7 +553,7 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
   });
   if (build.exitCode !== 0) {
     throw new Error(
-      `docker compose build failed (exit ${String(build.exitCode)}), the control box was left as it was: ${build.stderr || build.stdout}`,
+      `docker compose build failed (exit ${String(build.exitCode)}); the running hub and its secrets.env were not touched (the new compose files, .env and config are already on the VPS — rerun the update once the build is fixed): ${build.stderr || build.stdout}`,
     );
   }
 
@@ -581,7 +577,8 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
 
   log('starting the control plane (docker compose up)…');
   const up = await sshExec(target, `cd ${REMOTE_APP_DIR} && docker compose ${files} up -d`, {
-    timeoutMs: 10 * 60_000,
+    // Still 25 min: a first deploy pulls caddy and creates volumes here.
+    timeoutMs: 25 * 60_000,
     onLine: log,
   });
   if (up.exitCode !== 0) {
@@ -658,7 +655,7 @@ async function assertAppStable(
 /**
  * Merge the `hub` entry into the control box's own host registry, preserving any
  * hosts a PC has shared with it. Runs on the VPS as a one-liner argument, so it
- * must stay free of single quotes (see `quoteForRemote`).
+ * must stay free of single quotes (see `shQuote`).
  */
 const MERGE_SELF_HOST_PY = [
   'import json,os,datetime',
@@ -679,11 +676,6 @@ const MERGE_SELF_HOST_PY = [
   'os.close(f)',
 ].join('\n');
 
-/** Single-quote a string for a remote `sh -c` argument. */
-function quoteForRemote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 async function ensureSelfDockerHost(
   target: SshTargetArgs,
   log: (line: string) => void,
@@ -702,7 +694,7 @@ async function ensureSelfDockerHost(
     // Merge, never clobber: the hub writes this file too (hosts shared from a PC).
     // python3 (stock on Ubuntu) rather than node — the VPS host runs docker, not
     // a node runtime, and the hub container is not up yet at this point.
-    `AGENTBOX_SELF_KEY=${containerKey} AGENTBOX_REG=${registry} python3 -c ${quoteForRemote(MERGE_SELF_HOST_PY)}`,
+    `AGENTBOX_SELF_KEY=${containerKey} AGENTBOX_REG=${registry} python3 -c ${shQuote(MERGE_SELF_HOST_PY)}`,
   ].join(' && ');
   const res = await sshExec(target, script, { timeoutMs: 60_000 });
   if (res.exitCode !== 0) {
