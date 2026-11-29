@@ -20,7 +20,16 @@ export function GET(req: Request): Response {
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
     return fail('invalid_request', 'limit must be an integer from 1 to 200');
   }
-  return ok({ runs: s.list(limit) });
+  const send = globalThis.__AGENTBOX_HUB_BENCH_LAB_SEND;
+  const runs = s.list(limit);
+  return ok({
+    runs: send
+      ? (() => {
+          const states = send.states(runs.map((r) => r.id));
+          return runs.map((r) => ({ ...r, submission: states.get(r.id) }));
+        })()
+      : runs,
+  });
 }
 
 export async function POST(req: Request): Promise<Response> {

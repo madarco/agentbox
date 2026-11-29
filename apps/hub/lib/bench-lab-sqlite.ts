@@ -4,6 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { LabCellRow, LabRepo, LabRunRow } from './backend/bench-lab';
+import type { LabSendRepo, LabSendRow } from './backend/bench-lab-send';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS bench_lab_runs (
@@ -25,6 +26,11 @@ CREATE TABLE IF NOT EXISTS bench_lab_cells (
   PRIMARY KEY (run_id, n)
 );
 CREATE INDEX IF NOT EXISTS bench_lab_cells_live ON bench_lab_cells(destroyed_at);
+CREATE TABLE IF NOT EXISTS bench_lab_sends (
+  run_id TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bench_lab_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -50,7 +56,7 @@ function parse<T>(raw: unknown): T | null {
   }
 }
 
-export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
+export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSendRepo> {
   const { DatabaseSync } = await import('node:sqlite');
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path) as unknown as Db;
@@ -86,6 +92,15 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
   const boxesBetween = db.prepare(
     "SELECT DISTINCT box_id FROM bench_lab_cells WHERE box_id IS NOT NULL AND json_extract(data, '$.startedAt') >= ? AND json_extract(data, '$.startedAt') < ?",
   );
+  const getSend = db.prepare('SELECT data FROM bench_lab_sends WHERE run_id = ?');
+  const putSend = db.prepare(
+    'INSERT OR REPLACE INTO bench_lab_sends (run_id, state, data) VALUES (?, ?, ?)',
+  );
+  const pendingSends = db.prepare("SELECT data FROM bench_lab_sends WHERE state = 'pending'");
+  const sendStates = db.prepare(
+    'SELECT run_id, state FROM bench_lab_sends WHERE run_id IN (SELECT value FROM json_each(?))',
+  );
+  const delSend = db.prepare('DELETE FROM bench_lab_sends WHERE run_id = ?');
   const getMeta = db.prepare('SELECT value FROM bench_lab_meta WHERE key = ?');
   const putMeta = db.prepare('INSERT OR REPLACE INTO bench_lab_meta (key, value) VALUES (?, ?)');
   const delMeta = db.prepare('DELETE FROM bench_lab_meta WHERE key = ?');
@@ -152,6 +167,24 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
     boxesBetween(sinceMs, untilMs) {
       return (boxesBetween.all(sinceMs, untilMs) as Row[]).map((r) => String(r.box_id));
     },
+    getSend(runId) {
+      const r = getSend.get(runId) as Row | undefined;
+      return r ? parse<LabSendRow>(r.data) : null;
+    },
+    putSend(row) {
+      putSend.run(row.runId, row.state, JSON.stringify(row));
+    },
+    pendingSends() {
+      return rows<LabSendRow>(pendingSends);
+    },
+    sendStates(runIds) {
+      const out = new Map<string, LabSendRow['state']>();
+      if (runIds.length === 0) return out;
+      for (const r of sendStates.all(JSON.stringify(runIds)) as Row[]) {
+        out.set(String(r.run_id), String(r.state) as LabSendRow['state']);
+      }
+      return out;
+    },
     getMeta(key) {
       const r = getMeta.get(key) as Row | undefined;
       return r ? String(r.value) : null;
@@ -170,6 +203,7 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
         const left = (leftCells.get(id) as Row | undefined)?.n;
         if (Number(left ?? 0) > 0) continue;
         delRun.run(id);
+        delSend.run(id);
         n++;
       }
       return n;

@@ -1973,6 +1973,10 @@ export class HubApiClient {
     return this.request<T>(method, `/bench/lab/runs${path}`, body);
   }
 
+  benchLabToken<T>(method: 'GET' | 'PUT' | 'DELETE', token?: string): Promise<T> {
+    return this.request<T>(method, '/bench/lab/token', token === undefined ? undefined : { token });
+  }
+
   benchLabSchedule<T>(body?: { schedule: string; at?: number }): Promise<T> {
     return body
       ? this.request<T>('PUT', '/bench/lab/schedule', body)

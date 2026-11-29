@@ -42,7 +42,29 @@ interface LabRun {
   finishedAt?: number;
   error?: string;
   counts?: Partial<Record<CellState, number>> & { total: number };
+  /** Where the run's data went (Phase 3): a state in the list, the full view on one run. */
+  submission?: string | LabSendView;
 }
+
+interface LabSendView {
+  state: string;
+  attempts: number;
+  bytes?: number;
+  sentAt?: string;
+  nextAttemptAt?: string;
+  lastError?: string;
+  site?: string;
+}
+
+const SEND_LABEL: Record<string, string> = {
+  sent: 'sent',
+  pending: 'not sent yet',
+  'not-built': '-',
+  empty: 'nothing to send',
+  refused: 'refused',
+  invalid: 'invalid',
+  expired: 'expired',
+};
 
 interface LabCell {
   n: number;
@@ -317,7 +339,8 @@ function RunsTable({
             <th className="px-2 py-2 font-normal">Matrix</th>
             <th className="px-2 py-2 text-right font-normal">Boxes</th>
             <th className="px-2 py-2 text-right font-normal">Measured</th>
-            <th className="px-5 py-2 text-right font-normal">Failed</th>
+            <th className="px-2 py-2 text-right font-normal">Failed</th>
+            <th className="px-5 py-2 font-normal">Site</th>
           </tr>
         </thead>
         <tbody>
@@ -347,7 +370,12 @@ function RunsTable({
                 <td className="px-2 py-1.5 font-mono text-[11.5px]">{r.matrix}</td>
                 <td className="px-2 py-1.5 text-right">{r.counts?.total ?? '-'}</td>
                 <td className="px-2 py-1.5 text-right">{r.counts?.done ?? 0}</td>
-                <td className="px-5 py-1.5 text-right">{r.counts?.failed ?? 0}</td>
+                <td className="px-2 py-1.5 text-right">{r.counts?.failed ?? 0}</td>
+                <td className="px-5 py-1.5 text-muted-foreground">
+                  {typeof r.submission === 'string'
+                    ? (SEND_LABEL[r.submission] ?? r.submission)
+                    : '-'}
+                </td>
               </tr>
             );
           })}
@@ -395,6 +423,9 @@ function RunDetail({ id, live }: { id: string; live: boolean }) {
           </span>
         ) : null}
         {run.error ? <span className="w-full text-[var(--amber)]">{run.error}</span> : null}
+        {typeof run.submission === 'object' ? (
+          <SendLine runId={run.id} view={run.submission} />
+        ) : null}
       </div>
       <table className="w-full text-[12.5px] tabular-nums">
         <thead className={head}>
@@ -565,5 +596,48 @@ function RunNowDialog({
         </Button>
       </DialogFooter>
     </Dialog>
+  );
+}
+
+/** Where the run's data went, and Send now (posts it again; the site replaces a run by id). */
+function SendLine({ runId, view }: { runId: string; view: LabSendView }) {
+  const [v, setV] = useState(view);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setV(view), [view]);
+  const canSend = v.state === 'pending' || v.state === 'sent' || v.state === 'refused';
+  async function send(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await call<{ submission: LabSendView }>(
+        'POST',
+        `/api/v1/bench/lab/runs/${encodeURIComponent(runId)}/send`,
+      );
+      setV(r.submission);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const text =
+    v.state === 'sent'
+      ? `Sent to ${v.site ?? 'agent-box.sh'} ${v.sentAt ? when(v.sentAt) : ''}`
+      : v.state === 'pending'
+        ? `Not sent yet${v.lastError ? `: ${v.lastError}` : ''}${v.nextAttemptAt ? `. Next try ${when(v.nextAttemptAt)}` : ''}`
+        : v.state === 'not-built'
+          ? 'Sent to the benchmark site a few minutes after the run ends.'
+          : `${SEND_LABEL[v.state] ?? v.state}${v.lastError ? `: ${v.lastError}` : ''}`;
+  return (
+    <span className="flex w-full flex-wrap items-center gap-2 text-muted-foreground">
+      <span>{text}</span>
+      {canSend ? (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void send()}>
+          {busy ? 'Sending…' : v.state === 'sent' ? 'Send again' : 'Send now'}
+        </Button>
+      ) : null}
+      {error ? <span className="text-destructive">{error}</span> : null}
+    </span>
   );
 }

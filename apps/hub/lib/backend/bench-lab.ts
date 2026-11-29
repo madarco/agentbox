@@ -266,6 +266,8 @@ export interface LabDeps {
    * `bench.share`. Absent: on (tests).
    */
   enabled?: () => boolean;
+  /** Called when a run ends (done, cancelled, interrupted), for the sender. */
+  onRunFinished?: (run: LabRunRow, cells: LabCellRow[]) => void;
   /** `bench.lab.schedule` / `bench.lab.at`; absent: never scheduled. */
   schedule?: () => Promise<LabScheduleConfig>;
   sizesOf?: (provider: string) => ProviderSizes | null;
@@ -770,6 +772,7 @@ export function createLabService(deps: LabDeps): LabService {
       run.finishedAt = now();
       repo.putRun(run);
       const final = repo.listCells(run.id);
+      deps.onRunFinished?.(run, final);
       const leaked = final.filter((c) => c.state === 'leaked').length;
       log(
         `bench lab: run ${run.id} ${run.state}: ${String(final.filter((c) => c.state === 'done').length)} measured, ${String(final.filter((c) => c.state === 'failed').length)} failed${leaked ? `, ${String(leaked)} LEAKED` : ''}`,
@@ -824,12 +827,14 @@ export function createLabService(deps: LabDeps): LabService {
   }
 
   async function recover(): Promise<void> {
+    const interrupted: LabRunRow[] = [];
     for (const r of repo.runningRuns()) {
       if (active?.id === r.id) continue;
       r.state = 'interrupted';
       r.finishedAt = now();
       r.error = 'the hub stopped during the run';
       repo.putRun(r);
+      interrupted.push(r);
       log(`bench lab: run ${r.id} was interrupted; cleaning up its boxes`);
     }
     const pass = newPass();
@@ -852,6 +857,8 @@ export function createLabService(deps: LabDeps): LabService {
         repo.putCell(c);
       }
     }
+    // What the interrupted runs measured before the stop still goes out.
+    for (const r of interrupted) deps.onRunFinished?.(r, repo.listCells(r.id));
   }
 
   // ── schedule ──
