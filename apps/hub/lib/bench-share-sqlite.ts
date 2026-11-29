@@ -95,5 +95,19 @@ export async function openSqliteBenchSource(path: string): Promise<BenchSource> 
       }
       return out;
     },
+    io() {
+      const out = new Map<string, Array<{ at: number; w: number; r?: number }>>();
+      for (const r of all('SELECT box_id, at, w, r FROM perf_io ORDER BY box_id, at')) {
+        const id = String(r.box_id);
+        const list = out.get(id) ?? [];
+        list.push({
+          at: Number(r.at),
+          w: Number(r.w),
+          ...(r.r === null ? {} : { r: Number(r.r) }),
+        });
+        out.set(id, list);
+      }
+      return out;
+    },
   };
 }

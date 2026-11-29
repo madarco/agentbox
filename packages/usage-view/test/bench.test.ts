@@ -9,6 +9,10 @@ import {
   histAdd,
   histCount,
   histQuantile,
+  BENCH_WEIGHT,
+  addRows,
+  canonicalModel,
+  capRow,
   mergeBenchDays,
   parseBenchBody,
   workBucket,
@@ -63,6 +67,17 @@ const day = (d: string, over: Partial<BenchDay> = {}): BenchDay => ({
       minutes: 3,
       steal: hist('pct', 0, 0, 0),
       iow: hist('pct', 0, 0.2, 0),
+    },
+  ],
+  machines: [
+    {
+      provider: 'docker',
+      size: null,
+      location: 'local',
+      boxes: 2,
+      score: hist('score', 230, 260),
+      ioW: hist('mbps', 400),
+      ioR: hist('mbps', 900),
     },
   ],
   ...over,
@@ -139,7 +154,7 @@ describe('BenchSubmission', () => {
   });
 
   it('a realistic busy day stays far under the byte cap', () => {
-    // A realistic busy day: 40 placements x 3 sections.
+    // A realistic busy day: 40 placements.
     const many = (n: number) =>
       Array.from({ length: n }, (_, i) => boot({ size: `s${String(i)}` }));
     const d = day('2026-11-28', { boot: many(40) });
@@ -165,5 +180,81 @@ describe('mergeBenchDays', () => {
     expect(t.turns).toBe(20);
     expect(t.errors.overloaded).toBe(2);
     expect([...m.resources.values()][0]!.minutes).toBe(6);
+    const mc = [...m.machines.values()][0]!;
+    expect(mc.boxes).toBe(4);
+    expect(histCount(mc.score!)).toBe(4);
+  });
+
+  it('takes a row back out with sign -1, leaving the schema shape', () => {
+    const a = day('2026-11-27').boot[0]!;
+    const b = boot({ failedBy: { auth: 1 }, failedAt: { image: 1 } });
+    const both = addRows(a, b);
+    expect(both.failedBy).toEqual({ capacity: 1, auth: 1 });
+    const back = addRows(both, b, -1);
+    expect(back).toEqual(a);
+  });
+});
+
+describe('capRow', () => {
+  it('scales one hub down to the section cap and leaves small rows alone', () => {
+    const big = boot({
+      ok: 1000,
+      failed: 1000,
+      failedBy: { capacity: 1000 },
+      failedAt: { provision: 1000 },
+      total: hist('ms', ...Array<number>(1000).fill(60_000)),
+      steps: {},
+    });
+    const c = capRow('boot', big);
+    expect(c.ok + c.failed).toBe(BENCH_WEIGHT.boot.cap);
+    expect(c.failedBy.capacity).toBe(25);
+    expect(histCount(c.total!)).toBe(25);
+    const small = boot();
+    expect(capRow('boot', small)).toBe(small);
+  });
+
+  it('keeps the row consistent when it scales (no bin sum above its count)', () => {
+    const odd = boot({
+      ok: 3,
+      failed: 97,
+      failedBy: { capacity: 97 },
+      failedAt: { provision: 97 },
+      total: hist('ms', 1, 300, 6000),
+      steps: { provision: hist('ms', 1, 300, 6000) },
+    });
+    const c = capRow('boot', odd);
+    expect(histCount(c.total ?? emptyHist('ms'))).toBeLessThanOrEqual(c.ok);
+    expect(Object.values(c.failedBy).reduce((n, v) => n + (v ?? 0), 0)).toBeLessThanOrEqual(
+      c.failed,
+    );
+  });
+});
+
+describe('plausibility', () => {
+  it('refuses counts no hub has and histograms larger than their count', () => {
+    const p = (b: BenchBootRow) =>
+      BenchSubmission.safeParse(submission([day('2026-11-28', { boot: [b] })])).success;
+    expect(p(boot({ ok: 5_000_000 }))).toBe(false);
+    expect(p(boot({ ok: 1, total: hist('ms', 1, 2, 3) }))).toBe(false);
+    expect(p(boot({ failed: 0 }))).toBe(false); // failedBy says 1
+    expect(p(boot({ provider: 'other' }))).toBe(false); // other carries no size/location
+    expect(p(boot({ provider: 'other', size: null, location: null }))).toBe(true);
+  });
+});
+
+describe('canonicalModel', () => {
+  it('keeps public ids and cuts anything after the version to family and tiers', () => {
+    expect(canonicalModel('claude-opus-5-5')).toBe('claude-opus-5-5');
+    expect(canonicalModel('anthropic/claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
+    expect(canonicalModel('claude-opus-4-1-20250805')).toBe('claude-opus-4-1');
+    expect(canonicalModel('claude-3-5-sonnet-20241022')).toBe('claude-3-5-sonnet');
+    expect(canonicalModel('openrouter/openai/gpt-6-astra')).toBe('gpt-6-astra');
+    expect(canonicalModel('gpt-4o-acme-prod')).toBe('gpt-4o');
+    expect(canonicalModel('llama-3-acme-ft')).toBe('llama-3');
+    expect(canonicalModel('o4-mini')).toBe('o4-mini');
+    expect(canonicalModel('ft:gpt-4o:acme-corp:internal')).toBe('other');
+    expect(canonicalModel('acme-secret-model')).toBe('other');
+    expect(canonicalModel('gpt-acme')).toBe('other'); // no version: nothing public to keep
+    expect(canonicalModel(undefined)).toBe('unknown');
   });
 });

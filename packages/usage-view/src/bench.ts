@@ -14,7 +14,7 @@ export const BENCH_VERSION = 1 as const;
 /** Largest body the receiver reads; a realistic busy day is a small fraction of it (tested). */
 export const BENCH_MAX_BYTES = 256 * 1024;
 /** Rows per section per day, and days per submission. */
-export const BENCH_LIMITS = { rows: 300, days: 8 } as const;
+export const BENCH_LIMITS = { rows: 100, days: 8 } as const;
 /** The site's public page hides a row seen from fewer distinct submitters than this. */
 export const BENCH_MIN_SUBMITTERS = 3;
 
@@ -111,6 +111,10 @@ export const BENCH_EDGES = {
   ttft: [250, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10_000, 20_000, 60_000],
   /** A percentage (steal, throttling, PSI, iowait). */
   pct: [0.1, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80],
+  /** The CPU work score (sha256 kernel, about 1000 = one modern server core). */
+  score: [50, 100, 150, 200, 250, 300, 350, 400, 500, 600, 800, 1000, 1300, 1600, 2000],
+  /** Disk throughput, MB/s. */
+  mbps: [10, 25, 50, 75, 100, 150, 200, 300, 400, 600, 800, 1000, 1500, 2000, 3000, 5000],
 } as const;
 
 export type HistKind = keyof typeof BENCH_EDGES;
@@ -191,44 +195,165 @@ const placement = {
   work: z.enum(WORK_BUCKETS),
 };
 
-export const BenchBootRow = z.strictObject({
-  ...placement,
-  ok: count,
-  failed: count,
-  failedBy: counts(BENCH_LIFECYCLE_ERRORS),
-  failedAt: counts(BENCH_STEPS),
-  /** Successful creates' boot time (steps summed, minus `agent-relogin`). */
-  total: hist('ms').optional(),
-  steps: z.partialRecord(z.enum(BENCH_STEPS), hist('ms')),
-});
+/**
+ * Plausibility caps for one hub's row of one day. Generous for a real hub, and
+ * what keeps a single post from carrying millions of fake samples.
+ */
+export const BENCH_ROW_CAPS = {
+  creates: 2000,
+  turns: 200_000,
+  /** 1440 minutes a day for each of up to 200 boxes. */
+  minutes: 1440 * 200,
+  boxes: 500,
+} as const;
 
-export const BenchTurnRow = z.strictObject({
-  ...placement,
-  model: z.string().regex(BENCH_MODEL_RE),
-  turns: count,
-  /** Turns with 200+ output tokens: what `tps` is over. */
-  measured: count,
-  tps: hist('tps').optional(),
-  ttft: hist('ttft').optional(),
-  errors: counts(BENCH_API_ERRORS),
-  fatal: count,
-});
+/** A row's size and location only mean something for a known provider. */
+const otherHasNoPlace = (r: { provider: string; size: string | null; location: string | null }) =>
+  r.provider !== 'other' || (r.size === null && r.location === null);
 
-export const BenchResourceRow = z.strictObject({
-  ...placement,
-  state: z.enum(BENCH_STATES),
-  minutes: count.min(1),
-  steal: hist('pct'),
-  iow: hist('pct'),
-  throttle: hist('pct').optional(),
-  psiCpu: hist('pct').optional(),
-  psiIo: hist('pct').optional(),
-  psiMem: hist('pct').optional(),
-});
+/** No histogram may hold more samples than the count it describes. */
+const within = (h: readonly number[] | undefined, n: number): boolean =>
+  h === undefined || histCount(h) <= n;
+
+export const BenchBootRow = z
+  .strictObject({
+    ...placement,
+    ok: count.max(BENCH_ROW_CAPS.creates),
+    failed: count.max(BENCH_ROW_CAPS.creates),
+    failedBy: counts(BENCH_LIFECYCLE_ERRORS),
+    failedAt: counts(BENCH_STEPS),
+    /** Successful creates' boot time (steps summed, minus `agent-relogin`). */
+    total: hist('ms').optional(),
+    steps: z.partialRecord(z.enum(BENCH_STEPS), hist('ms')),
+  })
+  .refine(otherHasNoPlace, 'provider other carries no size or location')
+  .refine(
+    (r) =>
+      within(r.total, r.ok) &&
+      Object.values(r.steps).every((h) => within(h, r.ok)) &&
+      Object.values(r.failedBy).reduce<number>((n, v) => n + (v ?? 0), 0) <= r.failed &&
+      Object.values(r.failedAt).reduce<number>((n, v) => n + (v ?? 0), 0) <= r.failed,
+    'counts are not consistent',
+  );
+
+export const BenchTurnRow = z
+  .strictObject({
+    ...placement,
+    model: z.string().regex(BENCH_MODEL_RE),
+    turns: count.max(BENCH_ROW_CAPS.turns),
+    /** Turns with 200+ output tokens: what `tps` is over. */
+    measured: count.max(BENCH_ROW_CAPS.turns),
+    tps: hist('tps').optional(),
+    ttft: hist('ttft').optional(),
+    errors: counts(BENCH_API_ERRORS),
+    fatal: count.max(BENCH_ROW_CAPS.turns),
+  })
+  .refine(otherHasNoPlace, 'provider other carries no size or location')
+  .refine(
+    (r) => r.measured <= r.turns && within(r.tps, r.measured) && within(r.ttft, r.turns),
+    'counts are not consistent',
+  );
+
+export const BenchResourceRow = z
+  .strictObject({
+    ...placement,
+    state: z.enum(BENCH_STATES),
+    minutes: count.min(1).max(BENCH_ROW_CAPS.minutes),
+    steal: hist('pct'),
+    iow: hist('pct'),
+    throttle: hist('pct').optional(),
+    psiCpu: hist('pct').optional(),
+    psiIo: hist('pct').optional(),
+    psiMem: hist('pct').optional(),
+  })
+  .refine(otherHasNoPlace, 'provider other carries no size or location')
+  .refine(
+    (r) =>
+      (['steal', 'iow', 'throttle', 'psiCpu', 'psiIo', 'psiMem'] as const).every((k) =>
+        within(r[k], r.minutes),
+      ),
+    'counts are not consistent',
+  );
+
+/**
+ * One sample per box per day: the box's median work score and its latest disk
+ * probe (write+fsync and O_DIRECT read MB/s). What the CPU and I/O rankings read.
+ */
+export const BenchMachineRow = z
+  .strictObject({
+    provider: z.enum(PROVIDER_IDS),
+    size: z.string().regex(BENCH_SIZE_RE).nullable(),
+    location: z.string().regex(BENCH_LOCATION_RE).nullable(),
+    boxes: count.min(1).max(BENCH_ROW_CAPS.boxes),
+    score: hist('score').optional(),
+    ioW: hist('mbps').optional(),
+    ioR: hist('mbps').optional(),
+  })
+  .refine(otherHasNoPlace, 'provider other carries no size or location')
+  .refine(
+    (r) => within(r.score, r.boxes) && within(r.ioW, r.boxes) && within(r.ioR, r.boxes),
+    'counts are not consistent',
+  );
+
+/**
+ * A rollup cell: the sum of many hubs' capped rows, so none of the per-hub caps
+ * or consistency checks apply (capping rounds, and a busy cell passes any one
+ * hub's maximum). Only shape and non-negative integers are checked: what the
+ * page reads back from the site's own table.
+ */
+const nn = z.number().int().min(0);
+const lhist = (kind: HistKind) => z.array(nn).length(BENCH_EDGES[kind].length + 1);
+const lcounts = <T extends readonly [string, ...string[]]>(keys: T) =>
+  z.partialRecord(z.enum(keys), nn);
+const rollupPlace = {
+  provider: z.enum(PROVIDER_IDS),
+  size: z.string().regex(BENCH_SIZE_RE).nullable(),
+  location: z.string().regex(BENCH_LOCATION_RE).nullable(),
+};
+export const BENCH_ROLLUP_ROWS = {
+  boot: z.strictObject({
+    ...placement,
+    ok: nn,
+    failed: nn,
+    failedBy: lcounts(BENCH_LIFECYCLE_ERRORS),
+    failedAt: lcounts(BENCH_STEPS),
+    total: lhist('ms').optional(),
+    steps: z.partialRecord(z.enum(BENCH_STEPS), lhist('ms')),
+  }),
+  turns: z.strictObject({
+    ...placement,
+    model: z.string().regex(BENCH_MODEL_RE),
+    turns: nn,
+    measured: nn,
+    tps: lhist('tps').optional(),
+    ttft: lhist('ttft').optional(),
+    errors: lcounts(BENCH_API_ERRORS),
+    fatal: nn,
+  }),
+  resources: z.strictObject({
+    ...placement,
+    state: z.enum(BENCH_STATES),
+    minutes: nn,
+    steal: lhist('pct'),
+    iow: lhist('pct'),
+    throttle: lhist('pct').optional(),
+    psiCpu: lhist('pct').optional(),
+    psiIo: lhist('pct').optional(),
+    psiMem: lhist('pct').optional(),
+  }),
+  machines: z.strictObject({
+    ...rollupPlace,
+    boxes: nn,
+    score: lhist('score').optional(),
+    ioW: lhist('mbps').optional(),
+    ioR: lhist('mbps').optional(),
+  }),
+} as const;
 
 export type BenchBootRow = z.infer<typeof BenchBootRow>;
 export type BenchTurnRow = z.infer<typeof BenchTurnRow>;
 export type BenchResourceRow = z.infer<typeof BenchResourceRow>;
+export type BenchMachineRow = z.infer<typeof BenchMachineRow>;
 
 type Keyed = { provider: string; size: string | null; location: string | null; agent: string };
 
@@ -238,6 +363,8 @@ export const turnKey = (r: Keyed & { work: string; model: string }): string =>
   JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, r.model]);
 export const resourceKey = (r: Keyed & { work: string; state: string }): string =>
   JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, r.state]);
+export const machineKey = (r: Omit<Keyed, 'agent'>): string =>
+  JSON.stringify([r.provider, r.size, r.location]);
 
 function unique<T extends z.ZodType>(row: T, key: (r: z.infer<T>) => string, what: string) {
   return z
@@ -261,6 +388,7 @@ export const BenchDay = z.strictObject({
   boot: unique(BenchBootRow, bootKey, 'boot'),
   turns: unique(BenchTurnRow, turnKey, 'turn'),
   resources: unique(BenchResourceRow, resourceKey, 'resource'),
+  machines: unique(BenchMachineRow, machineKey, 'machine'),
 });
 export type BenchDay = z.infer<typeof BenchDay>;
 
@@ -297,71 +425,209 @@ export function parseBenchBody(rawText: string): BenchSubmission {
   return BenchSubmission.parse(json);
 }
 
+// ── model ids ──
+
+/** Families whose public model ids the benchmark keeps. */
+const MODEL_FAMILIES = new Set([
+  'claude',
+  'gpt',
+  'codex',
+  'chatgpt',
+  'gemini',
+  'gemma',
+  'grok',
+  'deepseek',
+  'qwen',
+  'qwq',
+  'llama',
+  'mistral',
+  'mixtral',
+  'codestral',
+  'devstral',
+  'magistral',
+  'kimi',
+  'glm',
+  'minimax',
+  'command',
+  'sonar',
+  'nova',
+  'phi',
+]);
+/** Words a public id carries after its family: tiers and editions, never an org. */
+const MODEL_WORDS = new Set([
+  'opus',
+  'sonnet',
+  'haiku',
+  'mini',
+  'nano',
+  'pro',
+  'flash',
+  'lite',
+  'turbo',
+  'codex',
+  'max',
+  'instant',
+  'coder',
+  'thinking',
+  'chat',
+  'reasoner',
+  'astra',
+  'k2',
+  'air',
+  'large',
+  'medium',
+  'small',
+  'plus',
+  'high',
+  'low',
+  'fast',
+  'oss',
+  'r1',
+  'v3',
+]);
+/** A version part: `5`, `4o`, `3.5`, `1.5b` style; never a date (more than 3 digits). */
+const VERSION_RE = /^\d{1,3}(\.\d{1,3})?[a-z]?$/;
+
+/**
+ * A model id cut to its public family, tiers and version, or `other`. The
+ * routing prefix (`anthropic/`, `openrouter/openai/`) is dropped, a fine-tune
+ * (any `:`) refused, and the id stops at the first part that is neither a
+ * version nor a known tier word, so `gpt-4o-acme-prod` is `gpt-4o`,
+ * `claude-opus-4-1-20250805` is `claude-opus-4-1`, and `acme-model` is `other`.
+ * Shared by the hub (what it sends) and the site (what it shows).
+ */
+export function canonicalModel(raw: string | null | undefined): string {
+  if (!raw) return 'unknown';
+  const id = raw.trim().toLowerCase();
+  if (id.includes(':')) return 'other';
+  const parts = id.slice(id.lastIndexOf('/') + 1).split('-');
+  const head = parts[0] ?? '';
+  // `o3`, `o4-mini`: OpenAI's reasoning series is family and version in one.
+  const oSeries = /^o[1-9]$/.test(head);
+  if (!MODEL_FAMILIES.has(head) && !oSeries) return 'other';
+  const out = [head];
+  let versioned = oSeries;
+  for (const p of parts.slice(1)) {
+    if (VERSION_RE.test(p)) versioned = true;
+    else if (!MODEL_WORDS.has(p)) break;
+    out.push(p);
+  }
+  const canon = out.join('-');
+  return versioned && BENCH_MODEL_RE.test(canon) ? canon : 'other';
+}
+
 // ── merging (the site's rollup, and the page across days) ──
 
-const addCounts = <K extends string>(
-  a: Partial<Record<K, number>>,
-  b: Partial<Record<K, number>>,
-): Partial<Record<K, number>> => {
-  const out: Partial<Record<K, number>> = { ...a };
-  for (const k of Object.keys(b) as K[]) out[k] = (out[k] ?? 0) + (b[k] ?? 0);
-  return out;
-};
-const addHist = (a: number[] | undefined, b: number[] | undefined): number[] | undefined =>
-  a && b ? histMerge(a, b) : (a ?? b)?.slice();
+export type BenchSection = 'boot' | 'turns' | 'resources' | 'machines';
+export const BENCH_SECTION_NAMES: readonly BenchSection[] = [
+  'boot',
+  'turns',
+  'resources',
+  'machines',
+];
 
-export function mergeBoot(a: BenchBootRow, b: BenchBootRow): BenchBootRow {
-  const steps: BenchBootRow['steps'] = { ...a.steps };
-  for (const k of Object.keys(b.steps) as BenchStep[]) steps[k] = addHist(steps[k], b.steps[k]);
-  const total = addHist(a.total, b.total);
-  return {
-    ...a,
-    ok: a.ok + b.ok,
-    failed: a.failed + b.failed,
-    failedBy: addCounts(a.failedBy, b.failedBy),
-    failedAt: addCounts(a.failedAt, b.failedAt),
-    ...(total ? { total } : {}),
-    steps,
+type AnyRow = Record<string, unknown>;
+
+/**
+ * `a + sign * b`, number by number: counts add, histograms add bin by bin,
+ * count maps add key by key; strings (the row's key fields) are `a`'s. The
+ * rollup adds a hub's row with sign 1 and takes its previous one out with -1.
+ */
+export function addRows<R>(a: R, b: R, sign: 1 | -1 = 1): R {
+  const add = (x: unknown, y: unknown): unknown => {
+    if (typeof x === 'number' || typeof y === 'number') {
+      return (typeof x === 'number' ? x : 0) + sign * (typeof y === 'number' ? y : 0);
+    }
+    if (Array.isArray(x) || Array.isArray(y)) {
+      const xs = (x as number[] | undefined) ?? [];
+      const ys = (y as number[] | undefined) ?? [];
+      const n = Math.max(xs.length, ys.length);
+      return Array.from({ length: n }, (_, i) => (xs[i] ?? 0) + sign * (ys[i] ?? 0));
+    }
+    if ((x && typeof x === 'object') || (y && typeof y === 'object')) {
+      const xo = (x ?? {}) as AnyRow;
+      const yo = (y ?? {}) as AnyRow;
+      const out: AnyRow = {};
+      for (const k of new Set([...Object.keys(xo), ...Object.keys(yo)])) out[k] = add(xo[k], yo[k]);
+      return out;
+    }
+    return x ?? y;
   };
+  return normalizeRow(add(a, b) as R);
 }
 
-export function mergeTurn(a: BenchTurnRow, b: BenchTurnRow): BenchTurnRow {
-  const tps = addHist(a.tps, b.tps);
-  const ttft = addHist(a.ttft, b.ttft);
-  return {
-    ...a,
-    turns: a.turns + b.turns,
-    measured: a.measured + b.measured,
-    ...(tps ? { tps } : {}),
-    ...(ttft ? { ttft } : {}),
-    errors: addCounts(a.errors, b.errors),
-    fatal: a.fatal + b.fatal,
-  };
+/** Drop zero counts from count maps and all-zero histograms, as the schema writes them. */
+export function normalizeRow<R>(row: R): R {
+  const out: AnyRow = {};
+  for (const [k, v] of Object.entries(row as AnyRow)) {
+    if (Array.isArray(v)) {
+      if (v.some((x) => x !== 0) || k === 'steal' || k === 'iow') out[k] = v;
+    } else if (v && typeof v === 'object') {
+      out[k] = normalizeRow(v);
+      // Nested histograms (`steps`): drop the empty ones.
+      for (const [kk, vv] of Object.entries(out[k] as AnyRow)) {
+        if ((Array.isArray(vv) && !vv.some((x) => x !== 0)) || vv === 0) {
+          delete (out[k] as AnyRow)[kk];
+        }
+      }
+    } else {
+      out[k] = v;
+    }
+  }
+  return out as R;
 }
 
-export function mergeResource(a: BenchResourceRow, b: BenchResourceRow): BenchResourceRow {
-  const opt = (k: 'throttle' | 'psiCpu' | 'psiIo' | 'psiMem') => {
-    const v = addHist(a[k], b[k]);
-    return v ? { [k]: v } : {};
+const WEIGHT_FIELDS = new Set(['ok', 'failed', 'turns', 'minutes', 'boxes']);
+
+/** A row's weight: what one hub may put into a rollup cell per day. */
+export const BENCH_WEIGHT = {
+  boot: { cap: 50, of: (r: AnyRow) => Number(r.ok) + Number(r.failed) },
+  turns: { cap: 2000, of: (r: AnyRow) => Number(r.turns) },
+  /** One box's day. */
+  resources: { cap: 1440, of: (r: AnyRow) => Number(r.minutes) },
+  machines: { cap: 20, of: (r: AnyRow) => Number(r.boxes) },
+} as const;
+
+/**
+ * One hub's row scaled down to the section's weight cap, so no single hub can
+ * outweigh the others in a cell (a flood of fake creates cannot push a
+ * provider's failure rate to 100% on its own). Rows under the cap pass as they are.
+ */
+export function capRow<R>(section: BenchSection, row: R): R {
+  const { cap, of } = BENCH_WEIGHT[section];
+  const w = of(row as AnyRow);
+  if (!(w > cap)) return row;
+  const f = cap / w;
+  // The weight counts round; everything they bound (histogram bins, category
+  // counts, `measured`, `fatal`) floors, so the scaled row keeps the schema's
+  // invariants: a sum of floors never exceeds the rounded total.
+  const floor = (v: unknown): unknown => {
+    if (typeof v === 'number') return Math.floor(v * f);
+    if (Array.isArray(v)) return v.map((x: number) => Math.floor(x * f));
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v as AnyRow).map(([k, x]) => [k, floor(x)]));
+    }
+    return v;
   };
-  return {
-    ...a,
-    minutes: a.minutes + b.minutes,
-    steal: histMerge(a.steal, b.steal),
-    iow: histMerge(a.iow, b.iow),
-    ...opt('throttle'),
-    ...opt('psiCpu'),
-    ...opt('psiIo'),
-    ...opt('psiMem'),
-  };
+  const out: AnyRow = {};
+  for (const [k, v] of Object.entries(row as AnyRow)) {
+    out[k] = WEIGHT_FIELDS.has(k) && typeof v === 'number' ? Math.round(v * f) : floor(v);
+  }
+  return normalizeRow(out as R);
 }
 
-export type BenchSection = 'boot' | 'turns' | 'resources';
+export const mergeBoot = (a: BenchBootRow, b: BenchBootRow): BenchBootRow => addRows(a, b);
+export const mergeTurn = (a: BenchTurnRow, b: BenchTurnRow): BenchTurnRow => addRows(a, b);
+export const mergeResource = (a: BenchResourceRow, b: BenchResourceRow): BenchResourceRow =>
+  addRows(a, b);
+export const mergeMachine = (a: BenchMachineRow, b: BenchMachineRow): BenchMachineRow =>
+  addRows(a, b);
 
 export const BENCH_SECTIONS = {
-  boot: { key: bootKey, merge: mergeBoot },
-  turns: { key: turnKey, merge: mergeTurn },
-  resources: { key: resourceKey, merge: mergeResource },
+  boot: { key: bootKey, merge: mergeBoot, schema: BenchBootRow },
+  turns: { key: turnKey, merge: mergeTurn, schema: BenchTurnRow },
+  resources: { key: resourceKey, merge: mergeResource, schema: BenchResourceRow },
+  machines: { key: machineKey, merge: mergeMachine, schema: BenchMachineRow },
 } as const;
 
 /** Merge days' rows section by section: one row per key. Pure. */
@@ -369,26 +635,26 @@ export function mergeBenchDays(days: readonly Pick<BenchDay, BenchSection>[]): {
   boot: Map<string, BenchBootRow>;
   turns: Map<string, BenchTurnRow>;
   resources: Map<string, BenchResourceRow>;
+  machines: Map<string, BenchMachineRow>;
 } {
-  const boot = new Map<string, BenchBootRow>();
-  const turns = new Map<string, BenchTurnRow>();
-  const resources = new Map<string, BenchResourceRow>();
-  const into = <R>(
-    m: Map<string, R>,
-    rows: readonly R[],
-    key: (r: R) => string,
-    merge: (a: R, b: R) => R,
-  ) => {
+  const into = <R>(m: Map<string, R>, rows: readonly R[], key: (r: R) => string) => {
     for (const r of rows) {
       const k = key(r);
       const cur = m.get(k);
-      m.set(k, cur ? merge(cur, r) : structuredClone(r));
+      m.set(k, cur ? addRows(cur, r) : structuredClone(r));
     }
   };
+  const out = {
+    boot: new Map<string, BenchBootRow>(),
+    turns: new Map<string, BenchTurnRow>(),
+    resources: new Map<string, BenchResourceRow>(),
+    machines: new Map<string, BenchMachineRow>(),
+  };
   for (const d of days) {
-    into(boot, d.boot, bootKey, mergeBoot);
-    into(turns, d.turns, turnKey, mergeTurn);
-    into(resources, d.resources, resourceKey, mergeResource);
+    into(out.boot, d.boot, bootKey);
+    into(out.turns, d.turns, turnKey);
+    into(out.resources, d.resources, resourceKey);
+    into(out.machines, d.machines, machineKey);
   }
-  return { boot, turns, resources };
+  return out;
 }

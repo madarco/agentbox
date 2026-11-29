@@ -20,23 +20,28 @@ CREATE INDEX IF NOT EXISTS shares_ip_created ON shares (ip_hash, created_at);
 `;
 
 // The anonymous sandbox benchmark (agent-box.sh/bench, docs/sandbox-benchmark-plan.md
-// Phases 5 and 6). `bench_submitters` holds each submitter id's delete-secret hash
-// (a tombstone once deleted); `bench_submissions` the parsed day a submitter sent
-// (one row per submitter and day, replaced by a retry); `bench_posts` the rate-limit
-// log by HMAC'd IP; `bench_rollup` each day's merged rows with the submitter ids
-// that fed them, recomputed from `bench_submissions` whenever that day changes.
+// Phases 5, 6 and 6b). Dates are days, never times, so rows cannot be lined up
+// by arrival. `bench_submitters` holds each id's delete-secret hash (a tombstone
+// once deleted); `bench_submissions` the parsed day a submitter sent, with the
+// sender's IP hash under that day's key (`ip_hash`, it rotates with the data
+// day, so two days of one hub cannot be joined by it); `bench_posts` the
+// rate-limit log (hashed under a key that rotates daily, purged after an hour);
+// `bench_rollup` each day's merged cells, updated by delta, with each
+// contributor's id and IP hash (the page counts both against its threshold).
 export const BENCH_DDL = `
 CREATE TABLE IF NOT EXISTS bench_submitters (
   id text PRIMARY KEY,
   secret_hash text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  deleted_at timestamptz
+  created_on date NOT NULL DEFAULT current_date,
+  deleted_on date
 );
 CREATE TABLE IF NOT EXISTS bench_submissions (
   submitter text NOT NULL REFERENCES bench_submitters (id),
   day date NOT NULL,
   data jsonb NOT NULL,
-  received_at timestamptz NOT NULL DEFAULT now(),
+  contrib jsonb NOT NULL,
+  ip_hash text NOT NULL,
+  received_on date NOT NULL DEFAULT current_date,
   PRIMARY KEY (submitter, day)
 );
 CREATE INDEX IF NOT EXISTS bench_submissions_day ON bench_submissions (day);
@@ -49,11 +54,31 @@ CREATE TABLE IF NOT EXISTS bench_rollup (
   day date NOT NULL,
   section text NOT NULL,
   key text NOT NULL,
-  submitters text[] NOT NULL,
+  contributors jsonb NOT NULL,
   data jsonb NOT NULL,
   PRIMARY KEY (day, section, key)
 );
 `;
+
+// The first bench tables (PR #545 before its review) kept timestamps and a
+// submitter list instead of day-only dates and contributors. They were never in
+// production; the migration drops them when empty and refuses when not.
+export const BENCH_MIGRATION = `
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'bench_submitters'
+      AND column_name = 'created_at'
+  ) THEN
+    LOCK TABLE bench_submitters, bench_submissions, bench_rollup IN ACCESS EXCLUSIVE MODE;
+    IF EXISTS (SELECT 1 FROM bench_submissions) THEN
+      RAISE EXCEPTION 'bench_submissions still has rows of the first bench schema: migrate them by hand';
+    END IF;
+    DROP TABLE bench_rollup, bench_submissions, bench_posts, bench_submitters;
+  END IF;
+END $$;
+${BENCH_DDL}`;
 
 export const SHARE_MIGRATION = `
 DO $$
@@ -71,4 +96,4 @@ BEGIN
   DROP TABLE IF EXISTS handles;
 END $$;
 ${SHARE_DDL}
-${BENCH_DDL}`;
+${BENCH_MIGRATION}`;

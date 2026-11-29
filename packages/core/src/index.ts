@@ -220,6 +220,7 @@ export {
 } from './lifecycle-metrics.js';
 export type {
   BoxResources,
+  DiskProbe,
   PsiPair,
   ResourceAgentState,
   ResourceTaskState,

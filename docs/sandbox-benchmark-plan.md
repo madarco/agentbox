@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: Phases 0 to 3, 5 and 6 done (2026-11-29); results below. Phase 4 (in progress in parallel) next.
+Status: Phases 0 to 3, 5, 6 and 6b done (2026-11-29); results below. Phase 4 (in progress in parallel) next.
 
 ## Goal
 
@@ -795,6 +795,131 @@ Hetzner, Daytona and Vercel rows) beside the hub's real one. Every cell showed "
 hubs") and the hub's host-turn row, seen from one hub only, was hidden ("1 more row hidden until 3
 hubs contribute"). Screenshots in light and dark, from headless chromium in the box.
 
+
+### Phase 6b: ranking hero, disk probe and list prices (2026-11-29)
+
+The owner: "an overall bar chart ranking for sandboxes, on horizontal the various sandboxes
+providers, left the top, with a filter to switch to boot time, i/o/cpu speed, cost", then "add it to
+the top like the main hero".
+
+**The hero** (`apps/web/components/bench-ranking.tsx`): under the title and a one-line subtitle, one
+bar per provider (every size and location merged), the best on the left, and a segmented control
+above it for Boot time, CPU speed, I/O speed and Cost. The winner is named above the chart and its
+bar is the full accent; the others are lighter. Each bar has its value on top, a p10-p90 whisker
+(not for Cost), the provider under it and, in small text, the size and location most of its samples
+came from. Hover or focus fills a readout line above the bars (median, p10-p90, samples, hubs, the
+read rate or the idle price): a fixed line rather than a floating tooltip, which the chart's
+sideways scroll at phone width would clip. A "show as table" switch gives the same numbers as a
+table. Under 3 hubs a provider is left out of that metric with an "N more hidden" note.
+
+| Metric | Bar | Best |
+|---|---|---|
+| Boot time | median successful create, whisker p10-p90 | lowest |
+| CPU speed | median box work score | highest |
+| I/O speed | median write+fsync MB/s; O_DIRECT read in the readout | highest |
+| Cost | list price per hour, fully busy, at the provider's most-used size; per 1000 work score in the readout | lowest |
+
+Host sessions and provider `other` are never ranked. Docker and remote Docker have no price.
+
+**CPU and I/O in the payload.** The work-score bucket on every row could not give a median, so a new
+`machines` section carries, per provider, size and location, the number of boxes and one sample per
+box per day: histograms of its median work score (`score` edges 50 to 2000) and of its latest disk
+probe (`mbps` edges 10 to 5000, write and read).
+
+**The disk probe** (ctl, beside the work score, under its gate: boot tasks done, no agent working,
+under a quarter of a CPU, lowest priority, at most hourly, never while the score runs, the first
+after the first score). A niced child `node` writes 64 MiB of random bytes in 1 MiB blocks to a
+file and fsyncs it (random, so a compressing store cannot shortcut it), then `dd iflag=direct`
+reads it back, and the file is deleted. Phase 0's probe used `dd conv=fsync` from `/dev/zero`; the
+write moved into node with random data, the read stayed on `dd` (node cannot allocate an aligned
+buffer for `O_DIRECT`). Where `O_DIRECT` is refused (tmpfs) the read is left out, never measured
+through the cache. The file goes to the first of `/var/tmp`, the temp dir and home that shares the
+workspace's device, so nothing appears in the repo. `box-status` `resources` gains `io: {w, r?, at}`
+(MB/s), carried on every sample like `work`; the hub stores it in `perf_io` (pruned with the box's
+last bucket) and the box perf route returns it as `io`.
+
+**Prices** (`apps/web/lib/bench/prices.ts`, checked 2026-11-29, with source URLs): Hetzner from the
+Cloud API's net hourly prices (EUR at the ECB rate of 2026-11-27, 1.0957), DigitalOcean Basic
+Droplets, Daytona and E2B per vCPU and GiB, Vercel Pro active CPU plus provisioned memory in iad1
+(the ranked price is a busy box; the idle price is in the readout). A size the data does not name
+is priced at the size AgentBox creates by default.
+
+#### Phase 6b results (2026-11-29)
+
+Live check (in-box hub on this branch, `apps/web` on `next dev` against postgres 16, a docker box
+from a copy of `examples/express-ready` with this branch's ctl):
+
+- The box's `box-status` `resources`, once idle:
+  `{"v":1,"dt":15004,"cpus":2,"cpuSrc":"nproc","busy":10.3,"steal":0,"iow":0.1,"use":1.6,...,"st":{"tasks":"idle","agent":"none"},"work":{"s":1430,"ms":179,...},"io":{"w":827.5,"r":1134,"at":...},"costUs":378,...}`:
+  the probe ran about 15 s after the work score (its first quiet window after it), 827.5 MB/s
+  write+fsync and 1134 MB/s `O_DIRECT` read; the hub stored it in `perf_io` and the box route
+  returns it.
+- The preview (after copying the box's rows into the previous day, test data) carried the new
+  `machines` row: `{provider: docker, location: local, boxes: 2, score: [...2 in 1300-1600],
+  ioW: [...1 in 800-1000], ioR: [...1 in 1000-1500]}` (the earlier box predates the probe); the send
+  landed one raw row with `received_on` a date and its IP hash.
+- Synthetic hubs (test data): three ids from three addresses posting six providers for seven days,
+  and a sybil batch, three fresh ids from one address for `remote-docker`. Its rollup cell held 3
+  contributors with 1 distinct IP hash and stayed off the page ("1 more provider hidden"); every
+  other provider ranked with 3 hubs. The rollup days were then moved back a week so they fall in
+  the closed window the page reads.
+- Screenshots of the hero for the four metrics in light and dark, and at 390 px (the bars scroll
+  inside the chart; the page's `scrollWidth` equals the viewport).
+- Found and fixed while checking: a `#boot` link scrolled to the boot table (now `#rank-boot`),
+  the axis labels sat 39 px off their grid lines, and the metric buttons were caught mid colour
+  transition in a capture (the transition is gone).
+
+#### Phase 5 and 6 follow-up: receiver hardening (PR #545 review, 2026-11-29)
+
+The review found nothing leaking from an honest hub; the receiver was the problem, since a fake
+submitter costs nothing.
+
+- **Sybil and defacement.** The threshold counts, per day, distinct submitter ids AND distinct IP
+  hashes, so ids minted from one address do not unlock a cell. Each hub's row is capped per cell
+  and day before it counts (`BENCH_WEIGHT`: 50 creates, 2000 turns, 1440 resource minutes, 20
+  boxes), and the schema refuses implausible rows (per-row maxima, histograms larger than the count
+  they describe). What the page shows is allowlisted (`lib/bench/catalog.ts`: providers' public
+  sizes and locations; models through `canonicalModel`); anything else is "other".
+- **Differencing.** The site takes days at most 8 days old; the page reads only the 30 newest
+  closed days, rebuilt once a day (`revalidate = 86400`, no revalidation on a post). The threshold
+  applies per cell per day, so a day without 3 hubs never mixes into one with them, and month
+  mixing is gone (no merged-window count).
+- **Linking across months.** `BENCH_IP_SALT` (bench only, required). The rate limit hashes the
+  address under a key for the current day and its rows are purged after the hour; contributions
+  hash it under a key for the data day, so two days of one hub do not share a hash. Stored dates
+  are days only (`created_on`, `received_on`, `deleted_on`). The hub posts one month per scheduled
+  run (`pending` sends the next month on the next hourly tick).
+- **Rollup cost.** The rollup moves by delta (the old capped rows out, the new in, only the cells
+  they key, under the day's lock); rows per section per day are capped at 100; `loadRollup` reads
+  at most 50000 rows.
+- **Leaks.** `canonicalModel` (shared) cuts a model id to family, tiers and version, so
+  `gpt-4o-acme-prod` is `gpt-4o`; provider `other` carries no size or location (sender and schema).
+- **Minor.** `sameHash` from the share store; DELETE is rate limited and answers 403 for an unknown
+  id and a wrong secret alike (the hub forgets an id no post landed under); a 410 (deleted on the
+  site) re-mints the month's id and resends all its days, a 403 blocks the month (a new id would
+  count its days twice); a 400/413 stamps `lastRunAt`, so it is retried the next day, not hourly.
+- What is left: an attacker with 2 addresses and 2 fake hubs beside one real hub can still read
+  that hub's day; enough fake hubs from enough addresses can move a row within the caps. Said on
+  the page and in the backlog.
+
+Review of the follow-up (`/code-review medium`), all fixed:
+
+- The page read rollup cells (sums over hubs) with one hub's row schema, whose maxima a busy cell
+  passes: it now reads them with `BENCH_ROLLUP_ROWS` (shape and non-negative integers only).
+- `capRow` rounded every bin on its own, so a capped row could break its own invariants
+  (`histCount(total) > ok`): weight counts round, everything they bound floors.
+- Each submission stores its capped contribution (`bench_submissions.contrib`), and the delta
+  takes out exactly that, so changing the caps or the edges later cannot make the rollup drift.
+- The first bench tables (84c51e6f, never in production) are replaced by `pnpm db:migrate`
+  (`BENCH_MIGRATION`, refused when they hold rows); the lazy DDL stays create-only.
+- A scheduled run takes a month not tried in the last day (`monthTried`), so a month that keeps
+  failing neither starves the other nor turns the daily run hourly.
+- Deletes have their own rate budget; the hub stops on a 429 and reports when to retry.
+- The disk probe: the windows it overlaps are flagged `st.score` like the work score's; the
+  parent removes the file if the child was killed; every 4 KiB page of the data differs, so
+  dedup and compression cannot shortcut the write.
+- Cost: the bar prices the most-used size that has a list price (Hetzner per location, every
+  catalog size); only when none has one is the default size priced, and the readout says so.
 
 ## Open questions for the owner
 

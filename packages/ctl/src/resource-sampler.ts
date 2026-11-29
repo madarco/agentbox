@@ -4,12 +4,14 @@
 // and tiny, so they are read synchronously; the work score is the one expensive
 // probe and runs in a niced child process, never on the 15 s cadence.
 import { spawn } from 'node:child_process';
-import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
-import { availableParallelism, setPriority } from 'node:os';
+import { closeSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
+import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   BOX_RESOURCES_VERSION,
   MAX_SAMPLE_WINDOW_MS,
   type BoxResources,
+  type DiskProbe,
   type PsiPair,
   type ResourceAgentState,
   type ResourceTaskState,
@@ -284,6 +286,12 @@ export interface ResourceSamplerOptions {
   workScoreDelayMs?: number;
   /** Minimum gap between two score runs. Default 1 h. */
   workScoreEveryMs?: number;
+  /**
+   * Runs the disk probe; default a niced child writing and reading 64 MiB on
+   * the workspace's filesystem. Null disables it (tests). Same gate as the
+   * work score, never while the score runs.
+   */
+  runDiskProbe?: (() => Promise<{ w: number; r?: number }>) | null;
 }
 
 export class ResourceSampler {
@@ -318,6 +326,10 @@ export class ResourceSampler {
   private scoreRunning = false;
   private scoreInWindow = false;
   private lastScoreRun = 0;
+  private readonly runDiskProbe: (() => Promise<{ w: number; r?: number }>) | null;
+  private io: DiskProbe | undefined;
+  private ioRunning = false;
+  private lastIoRun = 0;
 
   constructor(opts: ResourceSamplerOptions = {}) {
     this.readOnce = opts.read ?? readText;
@@ -336,6 +348,10 @@ export class ResourceSampler {
     this.runWorkScore = opts.runWorkScore === undefined ? runWorkScoreChild : opts.runWorkScore;
     this.workScoreDelayMs = opts.workScoreDelayMs ?? 60_000;
     this.workScoreEveryMs = opts.workScoreEveryMs ?? 3_600_000;
+    this.runDiskProbe =
+      opts.runDiskProbe === undefined
+        ? () => runDiskProbeChild(probeDir(this.workspace))
+        : opts.runDiskProbe;
     this.startedAt = this.now();
   }
 
@@ -354,6 +370,11 @@ export class ResourceSampler {
   /** The latest work score, once one ran. */
   workScore(): WorkScore | undefined {
     return this.work;
+  }
+
+  /** The latest disk probe, once one ran. */
+  diskProbe(): DiskProbe | undefined {
+    return this.io;
   }
 
   /**
@@ -388,6 +409,7 @@ export class ResourceSampler {
     if (sample) {
       this.latest = sample;
       this.maybeScore(sample, ctx);
+      this.maybeProbeDisk(sample, ctx);
     }
     return sample ?? this.latest;
   }
@@ -531,7 +553,9 @@ export class ResourceSampler {
     const thr = delta(cur.nrThrottled, prev.nrThrottled);
     const thrUs = delta(cur.throttledUs, prev.throttledUs);
     const score = this.scoreInWindow;
-    this.scoreInWindow = this.scoreRunning;
+    // A probe that outlasts the window marks the next one too: its own CPU and
+    // I/O must not read as the box's.
+    this.scoreInWindow = this.scoreRunning || this.ioRunning;
     const out: BoxResources = {
       v: BOX_RESOURCES_VERSION,
       t: cur.at,
@@ -551,6 +575,7 @@ export class ResourceSampler {
       ...(g.mem ? { mem: g.mem, ...(g.memSrc ? { memSrc: g.memSrc } : {}) } : {}),
       st: { tasks: ctx.tasks, agent: ctx.agent, ...(score ? { score: true as const } : {}) },
       ...(this.work ? { work: this.work } : {}),
+      ...(this.io ? { io: this.io } : {}),
       costUs,
     };
     if (prev.disk && cur.disk) {
@@ -572,18 +597,55 @@ export class ResourceSampler {
    * waits `workScoreDelayMs` from start; reruns are at most hourly and replace
    * the reported score only when it moved by more than 20%.
    */
-  private maybeScore(s: BoxResources, ctx: SampleContext): void {
-    if (!this.runWorkScore || this.scoreRunning) return;
+  /** The box is quiet enough for a probe (see `maybeScore`), and no probe is running. */
+  private idleForProbe(s: BoxResources, ctx: SampleContext, last: number): boolean {
+    if (this.scoreRunning || this.ioRunning) return false;
     const now = this.now();
-    if (now - this.startedAt < this.workScoreDelayMs) return;
-    if (this.lastScoreRun && now - this.lastScoreRun < this.workScoreEveryMs) return;
+    if (now - this.startedAt < this.workScoreDelayMs) return false;
+    if (last && now - last < this.workScoreEveryMs) return false;
     // A failed task leaves the box quiet; a crash loop does not (a backoff sleep
     // can look idle for one window, then the restart rebuilds mid-score).
-    if (ctx.tasks === 'boot' || ctx.serviceTrouble || ctx.agent === 'working') return;
+    if (ctx.tasks === 'boot' || ctx.serviceTrouble || ctx.agent === 'working') return false;
     // Without cgroup usage, `busy` is a share of every CPU /proc/stat counts
     // (the host's, in a container): scaled to one CPU, that errs toward busy.
     const ownCpu = s.use ?? s.busy * this.visibleCpus();
-    if (ownCpu >= 25) return;
+    return ownCpu < 25;
+  }
+
+  /**
+   * The disk probe, under the work score's gate and never beside it: the first
+   * runs in the first quiet window after the first score, reruns at most
+   * hourly, and a rerun replaces the reported numbers only when the write rate
+   * moved by more than 20%.
+   */
+  private maybeProbeDisk(s: BoxResources, ctx: SampleContext): void {
+    if (!this.runDiskProbe || (this.runWorkScore && !this.lastScoreRun)) return;
+    if (!this.idleForProbe(s, ctx, this.lastIoRun)) return;
+    this.ioRunning = true;
+    this.scoreInWindow = true;
+    this.lastIoRun = this.now();
+    void this.runDiskProbe()
+      .then((r) => {
+        if (!(r.w > 0)) return;
+        const next: DiskProbe = {
+          w: round1(r.w),
+          ...(r.r && r.r > 0 ? { r: round1(r.r) } : {}),
+          at: this.now(),
+        };
+        if (!this.io || Math.abs(next.w - this.io.w) / this.io.w > 0.2) this.io = next;
+      })
+      .catch(() => {
+        // A failed run leaves the last numbers; the next idle hour tries again.
+      })
+      .finally(() => {
+        this.ioRunning = false;
+      });
+  }
+
+  private maybeScore(s: BoxResources, ctx: SampleContext): void {
+    if (!this.runWorkScore) return;
+    if (!this.idleForProbe(s, ctx, this.lastScoreRun)) return;
+    const now = this.now();
     this.scoreRunning = true;
     this.scoreInWindow = true;
     this.lastScoreRun = now;
@@ -639,6 +701,113 @@ export function runWorkScoreChild(timeoutMs = 120_000): Promise<number> {
       const ms = Number(out);
       if (code === 0 && ms > 0) resolve(ms);
       else reject(new Error(`work score exited ${String(code)}`));
+    });
+  });
+}
+
+const PROBE_MIB = 64;
+
+/**
+ * Where the probe writes: a scratch directory on the same filesystem as the
+ * workspace (`/var/tmp`, the temp dir, home), so the numbers are the
+ * workspace disk's without a 64 MiB file appearing in the repo. When none
+ * shares its device, the workspace itself (a dot-file, removed after).
+ */
+export function probeDir(workspace: string): string {
+  let dev: number;
+  try {
+    dev = statSync(workspace).dev;
+  } catch {
+    return tmpdir();
+  }
+  for (const dir of ['/var/tmp', tmpdir(), homedir()]) {
+    try {
+      if (statSync(dir).dev === dev) return dir;
+    } catch {
+      // not there
+    }
+  }
+  return workspace;
+}
+
+/**
+ * The disk probe, in the child: 64 MiB of random bytes written in 1 MiB blocks
+ * and fsynced (random, so a compressing or deduplicating store cannot shortcut
+ * it), then read back by `dd iflag=direct` so the page cache does not answer.
+ * When the filesystem refuses `O_DIRECT` the read is left out, never measured
+ * through the cache. Prints `{"wMs":..,"rMs":..|null}`.
+ */
+const DISK_PROBE_SCRIPT = `
+const fs = require('node:fs');
+const { randomBytes } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const file = process.argv[1];
+const mib = Number(process.argv[2]);
+const block = randomBytes(1 << 20);
+// Every 4 KiB page of every block differs, so neither compression nor
+// block-level dedup can shortcut the write.
+const stamp = (i) => { for (let off = 0; off < block.length; off += 4096) block.writeUInt32LE(i, off); };
+let rMs = null;
+let wMs;
+try {
+  const fd = fs.openSync(file, 'w', 0o600);
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < mib; i++) { stamp(i); fs.writeSync(fd, block); }
+  fs.fsyncSync(fd);
+  wMs = Number(process.hrtime.bigint() - t0) / 1e6;
+  fs.closeSync(fd);
+  const t1 = process.hrtime.bigint();
+  const r = spawnSync('dd', ['if=' + file, 'of=/dev/null', 'bs=1M', 'iflag=direct', 'status=none'], { stdio: 'ignore' });
+  if (r.status === 0) rMs = Number(process.hrtime.bigint() - t1) / 1e6;
+} finally {
+  try { fs.unlinkSync(file); } catch {}
+}
+process.stdout.write(JSON.stringify({ wMs, rMs }));
+`;
+
+/** Runs the disk probe in a child `node` at the lowest priority; resolves MB/s. */
+export function runDiskProbeChild(
+  dir: string,
+  timeoutMs = 120_000,
+): Promise<{ w: number; r?: number }> {
+  const file = join(dir, `.agentbox-disk-probe-${String(process.pid)}`);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', DISK_PROBE_SCRIPT, file, String(PROBE_MIB)], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    if (child.pid) {
+      try {
+        setPriority(child.pid, 19);
+      } catch {
+        // Unprivileged lowering always works; anything else runs at normal priority.
+      }
+    }
+    let out = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    timer.unref();
+    child.stdout.on('data', (b: Buffer) => (out += b.toString('utf8')));
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      // The child removes it, unless it was killed (a stalled disk past the timeout).
+      try {
+        unlinkSync(file);
+      } catch {
+        // already gone
+      }
+      try {
+        const j = JSON.parse(out) as { wMs?: unknown; rMs?: unknown };
+        const mb = (PROBE_MIB * 1_048_576) / 1e6;
+        const wMs = Number(j.wMs);
+        const rMs = j.rMs === null ? null : Number(j.rMs);
+        if (code !== 0 || !(wMs > 0)) throw new Error('no write time');
+        resolve({ w: mb / (wMs / 1000), ...(rMs && rMs > 0 ? { r: mb / (rMs / 1000) } : {}) });
+      } catch {
+        reject(new Error(`disk probe exited ${String(code)}`));
+      }
     });
   });
 }

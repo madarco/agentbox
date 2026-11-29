@@ -24,11 +24,13 @@ import {
   BENCH_LIMITS,
   BENCH_LOCATION_RE,
   BENCH_MAX_BYTES,
-  BENCH_MODEL_RE,
   BENCH_SIZE_RE,
   BENCH_STEPS,
   BENCH_VERSION,
   BenchSubmission,
+  canonicalModel,
+  machineKey,
+  type BenchMachineRow,
   PROVIDER_IDS,
   bootKey,
   emptyHist,
@@ -104,6 +106,8 @@ export interface BenchSource {
   buckets(sinceMs: number, untilMs: number): BenchBucketInput[];
   /** Every stored work score per box. */
   scores(): Map<string, number[]>;
+  /** Every stored disk probe per box, oldest first (MB/s). */
+  io(): Map<string, Array<{ at: number; w: number; r?: number }>>;
 }
 
 export interface BoxPlace {
@@ -119,6 +123,8 @@ export interface BenchInputs {
   errors: BenchErrorInput[];
   buckets: BenchBucketInput[];
   scores: Map<string, number[]>;
+  /** Disk probes per box, oldest first; absent before Phase 6b. */
+  io?: Map<string, Array<{ at: number; w: number; r?: number }>>;
   /** Placement and agent of the boxes the buckets name. */
   places: Map<string, BoxPlace | null>;
 }
@@ -142,25 +148,22 @@ const catalogId = (v: string | null | undefined, re: RegExp): string | null => {
 };
 export const benchSize = (v: string | null | undefined) => catalogId(v, BENCH_SIZE_RE);
 export const benchLocation = (v: string | null | undefined) => catalogId(v, BENCH_LOCATION_RE);
-/**
- * Public model families. A model id outside them (a fine-tune, a self-hosted or
- * renamed model, which can carry an org or project name) is sent as `other`.
- */
-const PUBLIC_MODEL_RE =
-  /^(claude|gpt|o[1-9]|codex|chatgpt|gemini|gemma|grok|deepseek|qwen|qwq|llama|mistral|mixtral|codestral|devstral|magistral|kimi|glm|minimax|command|sonar|nova|phi)([.-]|$)/;
 
+/** Provider, size and location as sent: a provider the schema does not know carries no place. */
+export function benchPlace(
+  provider: string | null | undefined,
+  size: string | null | undefined,
+  location: string | null | undefined,
+): { provider: ProviderId; size: string | null; location: string | null } {
+  const p = benchProvider(provider);
+  if (p === 'other') return { provider: p, size: null, location: null };
+  return { provider: p, size: benchSize(size), location: benchLocation(location) };
+}
 /**
- * A model id as the submission carries it: the provider routing prefix
- * (`anthropic/`, `openrouter/openai/`) dropped, a fine-tune (`ft:...`, any `:`)
- * refused, and only public families kept.
+ * A model id as the submission carries it: its public family, tiers and version
+ * (`canonicalModel`), else `other`. A custom name can carry an org's or a project's.
  */
-export const benchModel = (v: string | null | undefined): string => {
-  if (!v) return 'unknown';
-  const raw = v.trim().toLowerCase();
-  if (raw.includes(':')) return 'other';
-  const id = catalogId(raw.slice(raw.lastIndexOf('/') + 1), BENCH_MODEL_RE);
-  return id && PUBLIC_MODEL_RE.test(id) ? id : 'other';
-};
+export const benchModel = (v: string | null | undefined): string => canonicalModel(v);
 
 function median(xs: readonly number[]): number | null {
   if (xs.length === 0) return null;
@@ -184,13 +187,12 @@ export function minuteState(d: Pick<PerfBucketData, 'tasks' | 'agent'>): BenchSt
 const addHist = (cur: number[] | undefined, kind: HistKind, v: number): number[] =>
   histAdd(cur ?? emptyHist(kind), kind, v);
 
-const rowWeight = (r: BenchBootRow | BenchTurnRow | BenchResourceRow): number =>
-  'ok' in r ? r.ok + r.failed : 'turns' in r ? r.turns : r.minutes;
+type AnyBenchRow = BenchBootRow | BenchTurnRow | BenchResourceRow | BenchMachineRow;
+const rowWeight = (r: AnyBenchRow): number =>
+  'ok' in r ? r.ok + r.failed : 'turns' in r ? r.turns : 'boxes' in r ? r.boxes : r.minutes;
 
 /** The heaviest rows up to the schema's cap, then in key order (stable JSON, stable hash). */
-function sortedRows<R extends BenchBootRow | BenchTurnRow | BenchResourceRow>(
-  m: Map<string, R>,
-): R[] {
+function sortedRows<R extends AnyBenchRow>(m: Map<string, R>): R[] {
   let entries = [...m.entries()];
   if (entries.length > BENCH_LIMITS.rows) {
     entries = entries
@@ -214,9 +216,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
   for (const e of inp.ledger) {
     if (e.source !== 'live' || (e.type !== 'box.ready' && e.type !== 'box.failed')) continue;
     const base = {
-      provider: benchProvider(e.provider),
-      size: benchSize(e.size),
-      location: benchLocation(e.landedLocation ?? e.location),
+      ...benchPlace(e.provider, e.size, e.landedLocation ?? e.location),
       agent: benchAgent(e.agent),
       work: workOf(e.boxId),
     };
@@ -268,9 +268,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     location: string | null;
   }): BenchTurnRow => {
     const base = {
-      provider: benchProvider(r.provider),
-      size: benchSize(r.size),
-      location: benchLocation(r.location),
+      ...benchPlace(r.provider, r.size, r.location),
       agent: benchAgent(r.agent),
       work: workOf(r.boxId),
       model: benchModel(r.model),
@@ -309,9 +307,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     const d = b.data;
     const n = Math.max(1, d.n);
     const base = {
-      provider: benchProvider(place.provider),
-      size: benchSize(place.size),
-      location: benchLocation(place.location),
+      ...benchPlace(place.provider, place.size, place.location),
       agent: benchAgent(place.agent),
       work: workOf(b.boxId),
       state: minuteState(d),
@@ -337,16 +333,41 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     resources.set(k, row);
   }
 
+  // Machines: one sample per box that reported that day, its median work score
+  // and its latest disk probe.
+  const machines = new Map<string, BenchMachineRow>();
+  const seen = new Set<string>();
+  for (const b of inp.buckets) {
+    if (seen.has(b.boxId)) continue;
+    seen.add(b.boxId);
+    const place = inp.places.get(b.boxId);
+    if (!place) continue;
+    const base = benchPlace(place.provider, place.size, place.location);
+    const k = machineKey(base);
+    const row: BenchMachineRow = machines.get(k) ?? { ...base, boxes: 0 };
+    row.boxes++;
+    const score = median(inp.scores.get(b.boxId) ?? []);
+    if (score !== null && score > 0) row.score = addHist(row.score, 'score', score);
+    const io = inp.io?.get(b.boxId)?.at(-1);
+    if (io && io.w > 0) row.ioW = addHist(row.ioW, 'mbps', io.w);
+    if (io?.r && io.r > 0) row.ioR = addHist(row.ioR, 'mbps', io.r);
+    machines.set(k, row);
+  }
+
   return {
     day,
     boot: sortedRows(boot),
     turns: sortedRows(turns),
     resources: sortedRows(resources),
+    machines: sortedRows(machines),
   };
 }
 
 export const isEmptyDay = (d: BenchDay): boolean =>
-  d.boot.length === 0 && d.turns.length === 0 && d.resources.length === 0;
+  d.boot.length === 0 &&
+  d.turns.length === 0 &&
+  d.resources.length === 0 &&
+  d.machines.length === 0;
 
 export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const dayStartMs = (day: string): number => Date.parse(`${day}T00:00:00.000Z`);
@@ -379,6 +400,13 @@ export interface BenchSubmitter {
   submitter: string;
   secret: string;
   createdAt: string;
+  /** The site accepted a post under this id, so it may hold days. */
+  used?: boolean;
+  /**
+   * Why this month is no longer sent: the site refused the id's secret (403)
+   * and a new id would count the month's days twice.
+   */
+  blocked?: string;
 }
 
 export interface BenchShareState {
@@ -390,6 +418,14 @@ export interface BenchShareState {
   lastError?: string;
   /** Days before this one are never sent again (set by a delete). */
   notBefore?: string;
+  /** A scheduled run posts one month; the next tick sends the rest without waiting a day. */
+  pending?: boolean;
+  /**
+   * When each month was last posted (or tried): a scheduled run takes a month
+   * not tried in the last day, so one month that keeps failing cannot starve
+   * the other, nor turn the daily run into an hourly one.
+   */
+  monthTried?: Record<string, string>;
 }
 
 export interface BenchShareStore {
@@ -421,6 +457,8 @@ export function fileBenchShareStore(path: string): BenchShareStore {
         ...(typeof j.lastRunAt === 'string' ? { lastRunAt: j.lastRunAt } : {}),
         ...(typeof j.lastError === 'string' ? { lastError: j.lastError } : {}),
         ...(typeof j.notBefore === 'string' ? { notBefore: j.notBefore } : {}),
+        ...(j.pending === true ? { pending: true } : {}),
+        ...(j.monthTried && typeof j.monthTried === 'object' ? { monthTried: j.monthTried } : {}),
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return emptyState();
@@ -551,6 +589,8 @@ export interface BenchShareService {
   send(opts?: { force?: boolean }): Promise<BenchRunResult>;
   /** Delete every submission this hub made; stop resending older days. */
   deleteAll(): Promise<{ deleted: string[]; failed: string[] }>;
+  /** One scheduler tick (the hourly timer's); exposed for tests. */
+  tick(): Promise<void>;
   start(): void;
   stop(): void;
 }
@@ -579,6 +619,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     const source = await deps.source();
     const ledger = deps.ledger();
     const scores = source?.scores() ?? new Map<string, number[]>();
+    const io = source?.io() ?? new Map<string, Array<{ at: number; w: number; r?: number }>>();
     // One lookup per box per run, shared by every day.
     const places = new Map<string, BoxPlace | null>();
     const out: BenchDay[] = [];
@@ -603,6 +644,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
         errors: source?.errors(since, until) ?? [],
         buckets,
         scores,
+        io,
         places,
       });
       if (!isEmptyDay(built)) out.push(fitDay(built));
@@ -636,6 +678,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     const t = now();
     const bodies = [...byMonth.entries()].sort().flatMap(([month, ds]) => {
       const rec = submitterFor(s, endpoint, month, t);
+      if (rec.blocked) return [];
       return chunk(ds).map((part) => ({
         rec,
         body: BenchSubmission.parse({ v: BENCH_VERSION, submitter: rec.submitter, days: part }),
@@ -687,11 +730,14 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     }
     if (res.status === 403 || res.status === 410) {
       throw new RejectedSubmitter(
-        `${site} refused the ${rec.month} submitter (${res.status === 410 ? 'deleted there' : 'wrong secret'}); a new id is minted for the next run`,
+        res.status,
+        res.status === 410
+          ? `${site} deleted the ${rec.month} submitter; its days go out again under a new id`
+          : `${site} refused the ${rec.month} submitter's secret; that month is no longer sent (a new id would count its days twice)`,
       );
     }
     if (res.status === 400 || res.status === 413) {
-      throw new BenchShareError(
+      throw new PersistentRefusal(
         'upstream_error',
         `${site} refused the submission (${String(res.status)}): its benchmark schema may differ from this hub's (update agentbox)`,
       );
@@ -702,7 +748,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     throw new BenchShareError('upstream_error', `${site} answered ${String(res.status)}`);
   }
 
-  async function sendNow(force: boolean): Promise<BenchRunResult> {
+  /** `maxMonths`: a scheduled run posts one month, so two months' ids never arrive together. */
+  async function sendNow(force: boolean, maxMonths = Infinity): Promise<BenchRunResult> {
     const cfg = await deps.config();
     if (cfg.share !== 'on') {
       throw new BenchShareError('conflict', 'bench.share is off: nothing is sent');
@@ -710,25 +757,62 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     const endpoint = parseBenchEndpoint(cfg.endpoint).href;
     const days = await buildDays();
     // Ids are minted and saved before anything is posted, so a delete knows every id used.
-    const { bodies, skipped } = await deps.store.update((s) => planInto(s, days, endpoint, force));
+    const { bodies, skipped } = await deps.store.update((s) => {
+      const planned = planInto(s, days, endpoint, force);
+      const t = now();
+      const fresh = (m: string): boolean => {
+        const at = s.monthTried?.[m];
+        return !at || t - Date.parse(at) >= RUN_EVERY_MS;
+      };
+      // A scheduled run takes months not tried in the last day, oldest first.
+      const months = [...new Set(planned.bodies.map((b) => b.rec.month))].filter(
+        (m) => maxMonths === Infinity || fresh(m),
+      );
+      const sendNowMonths = months.slice(0, maxMonths);
+      if (months.length > sendNowMonths.length) s.pending = true;
+      else delete s.pending;
+      s.monthTried ??= {};
+      for (const m of sendNowMonths) s.monthTried[m] = new Date(t).toISOString();
+      for (const m of Object.keys(s.monthTried)) {
+        if (t - Date.parse(s.monthTried[m]!) > 40 * DAY_MS) delete s.monthTried[m];
+      }
+      return {
+        bodies: planned.bodies.filter((b) => sendNowMonths.includes(b.rec.month)),
+        skipped: planned.skipped,
+      };
+    });
     const posted: BenchRunResult['posted'] = [];
     const errors: string[] = [];
     let stop: BenchShareError | null = null;
+    let persistent = false;
     for (const { rec, body, hashes } of bodies) {
       try {
         const r = await post(endpoint, rec, body);
         // Stored or unchanged alike: the site holds this content.
         await deps.store.update((s) => {
           for (const [day, h] of hashes) s.sent[sentKey(endpoint, day)] = h;
+          const held = s.submitters.find((x) => x.submitter === rec.submitter);
+          if (held) held.used = true;
         });
         posted.push({ month: rec.month, days: body.days.map((d) => d.day), ...r });
       } catch (e) {
         errors.push(e instanceof Error ? e.message : String(e));
         if (e instanceof RejectedSubmitter) {
-          // Dead on the site: forget it, so the next run mints a fresh id. Days
-          // before a delete stay out (`notBefore`).
           await deps.store.update((s) => {
-            s.submitters = s.submitters.filter((x) => x.submitter !== rec.submitter);
+            if (e.status === 410) {
+              // Deleted on the site, so nothing of this month counts there any
+              // more: a fresh id and every day of the month again. Days before
+              // a delete from this hub stay out (`notBefore`).
+              s.submitters = s.submitters.filter((x) => x.submitter !== rec.submitter);
+              for (const k of Object.keys(s.sent)) {
+                if (k.startsWith(`${endpoint} ${rec.month}-`)) delete s.sent[k];
+              }
+            } else {
+              // The site still holds this id's days and refuses its secret: a
+              // new id would count them twice, so the month stops.
+              const held = s.submitters.find((x) => x.submitter === rec.submitter);
+              if (held) held.blocked = e.message;
+            }
           });
           continue;
         }
@@ -736,6 +820,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
           stop = e;
           break;
         }
+        if (e instanceof PersistentRefusal) persistent = true;
         // Another month may still go through.
       }
     }
@@ -745,6 +830,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
         delete s.lastError;
       } else {
         s.lastError = errors.join('; ');
+        // A schema refusal will not pass on the next hourly tick: wait a day.
+        if (persistent) s.lastRunAt = new Date(now()).toISOString();
       }
       pruneSent(s, now());
     });
@@ -773,9 +860,20 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
           redirect: 'error',
           signal: AbortSignal.timeout(POST_TIMEOUT_MS),
         });
-        const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-        // Only the bench API's own 404 means the site holds nothing under that id.
-        if (res.status === 200 || (res.status === 404 && body?.error === 'no such submitter')) {
+        await res.body?.cancel().catch(() => undefined);
+        if (res.status === 429) {
+          const n = Number(res.headers.get('retry-after'));
+          const wait =
+            Number.isFinite(n) && n > 0 ? ` in ${String(Math.ceil(n / 60))} min` : ' later';
+          // Every later delete from this address would be refused too.
+          for (const r of s.submitters.slice(s.submitters.indexOf(rec))) {
+            failed.push(`${r.month} (${new URL(r.endpoint).host}): rate limited, try again${wait}`);
+          }
+          break;
+        }
+        // The site answers 403 alike for an id it never saw and a wrong secret.
+        // An id no post ever landed under holds nothing there: forget it.
+        if (res.status === 200 || (res.status === 403 && !rec.used)) {
           deleted.push(label);
           await deps.store.update((st) => {
             st.submitters = st.submitters.filter((x) => x.submitter !== rec.submitter);
@@ -809,8 +907,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
       await exclusive(async () => {
         const s = await deps.store.read();
         const last = s.lastRunAt ? Date.parse(s.lastRunAt) : 0;
-        if (now() - last < RUN_EVERY_MS) return;
-        const r = await sendNow(false);
+        if (now() - last < RUN_EVERY_MS && !s.pending) return;
+        const r = await sendNow(false, 1);
         const days = r.posted.flatMap((p) => p.stored);
         deps.log?.(
           `bench share: sent ${String(days.length)} changed day(s)${days.length ? ` (${days.join(', ')})` : ''}`,
@@ -855,6 +953,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     },
     send: (opts = {}) => exclusive(() => sendNow(opts.force === true)),
     deleteAll: () => exclusive(deleteNow),
+    tick,
     start() {
       first = setTimeout(() => void tick(), FIRST_RUN_DELAY_MS);
       first.unref();
@@ -870,8 +969,18 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
   };
 }
 
-/** The site refused a submitter id (403/410): it is dropped and a new one minted. */
-class RejectedSubmitter extends Error {}
+/** The site refused a submitter id: 410 (deleted there) or 403 (wrong secret). */
+class RejectedSubmitter extends Error {
+  constructor(
+    readonly status: 403 | 410,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** A refusal retrying will not fix today (400, 413: a schema mismatch). */
+class PersistentRefusal extends BenchShareError {}
 
 /**
  * A day under the site's byte cap: an extreme day (hundreds of placements) loses
@@ -884,17 +993,19 @@ export function fitDay(d: BenchDay, max = BENCH_MAX_BYTES - 1024): BenchDay {
     boot: [...d.boot],
     turns: [...d.turns],
     resources: [...d.resources],
+    machines: [...d.machines],
   };
   while (Buffer.byteLength(JSON.stringify(out)) > max) {
-    let pick: { sec: 'boot' | 'turns' | 'resources'; i: number; w: number } | null = null;
-    for (const sec of ['boot', 'turns', 'resources'] as const) {
+    let pick: { sec: 'boot' | 'turns' | 'resources' | 'machines'; i: number; w: number } | null =
+      null;
+    for (const sec of ['boot', 'turns', 'resources', 'machines'] as const) {
       out[sec].forEach((r, i) => {
         const w = rowWeight(r);
         if (!pick || w < pick.w) pick = { sec, i, w };
       });
     }
     if (!pick) break;
-    const { sec, i } = pick as { sec: 'boot' | 'turns' | 'resources'; i: number };
+    const { sec, i } = pick as { sec: 'boot' | 'turns' | 'resources' | 'machines'; i: number };
     out[sec].splice(i, 1);
   }
   return out;

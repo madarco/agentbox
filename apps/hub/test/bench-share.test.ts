@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -135,6 +135,15 @@ const inputs = (over: Partial<BenchInputs> = {}): BenchInputs => ({
   ],
   buckets: [bucket('box-secret-id-1'), bucket('box-gone')],
   scores: new Map([['box-secret-id-1', [250, 260, 900]]]),
+  io: new Map([
+    [
+      'box-secret-id-1',
+      [
+        { at: 1, w: 50, r: 80 },
+        { at: 2, w: 420, r: 910 },
+      ],
+    ],
+  ]),
   places: new Map([
     ['box-secret-id-1', { provider: 'hetzner', size: 'CX23', location: 'nbg1', agent: 'claude' }],
     ['box-gone', null],
@@ -203,6 +212,16 @@ describe('buildBenchDay', () => {
     expect(r.psiIo).toBeUndefined();
   });
 
+  it('adds one machine sample per box: median score and latest disk probe', () => {
+    expect(d.machines).toHaveLength(1);
+    const m = d.machines[0]!;
+    expect(m).toMatchObject({ provider: 'hetzner', size: 'cx23', location: 'nbg1', boxes: 1 });
+    // median of 250, 260, 900 = 260 is in [250, 300); the latest probe is 420 / 910.
+    expect(m.score!.findIndex((c) => c > 0)).toBe(5);
+    expect(m.ioW!.findIndex((c) => c > 0)).toBe(9);
+    expect(m.ioR!.findIndex((c) => c > 0)).toBe(11);
+  });
+
   it('maps unknown vocabulary to other, and drops sizes that are not catalog ids', () => {
     const odd = buildBenchDay(
       DAY,
@@ -221,6 +240,17 @@ describe('buildBenchDay', () => {
       size: null,
       location: null,
     });
+    // An unknown provider carries no place, even a valid-looking one.
+    const other = buildBenchDay(
+      DAY,
+      inputs({
+        ledger: [ledgerRow({ provider: 'aws', size: 't3.small', location: 'us-east-1' })],
+        turns: [],
+        errors: [],
+        buckets: [],
+      }),
+    );
+    expect(other.boot[0]).toMatchObject({ provider: 'other', size: null, location: null });
   });
 });
 
@@ -241,6 +271,8 @@ describe('benchModel', () => {
     expect(benchModel('anthropic/claude-sonnet-5-5')).toBe('claude-sonnet-5-5');
     expect(benchModel('openrouter/openai/gpt-6-astra')).toBe('gpt-6-astra');
     expect(benchModel('ft:gpt-4o:acme-corp:internal-coder')).toBe('other');
+    expect(benchModel('gpt-4o-acme-prod')).toBe('gpt-4o');
+    expect(benchModel('llama-3-acme-ft')).toBe('llama-3');
     expect(benchModel('acme-secret-model')).toBe('other');
     expect(benchModel(null)).toBe('unknown');
   });
@@ -330,6 +362,7 @@ function harness(
     errors: (s, u) => (s <= T0 && T0 < u ? data.errors : []),
     buckets: (s, u) => data.buckets.filter((b) => b.minute >= s && b.minute < u),
     scores: () => data.scores,
+    io: () => data.io ?? new Map(),
   };
   let now = NOW;
   const service = createBenchShareService({
@@ -416,7 +449,95 @@ describe('the bench share service', () => {
     expect(r.posted[0]!.stored).toEqual([DAY]);
   });
 
-  it('drops a submitter the site refuses and mints a new one next run', async () => {
+  it('blocks a month whose secret the site refuses, rather than counting it twice', async () => {
+    const h = harness();
+    await h.service.send();
+    h.fail(403);
+    await expect(h.service.send({ force: true })).rejects.toMatchObject({ code: 'upstream_error' });
+    const r = await h.service.send({ force: true });
+    expect(r.posted).toEqual([]);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it('waits a day after a schema refusal instead of retrying every hour', async () => {
+    const h = harness();
+    h.fail(400);
+    await expect(h.service.send()).rejects.toMatchObject({ code: 'upstream_error' });
+    const st = JSON.parse(readFileSync(h.file, 'utf8')) as {
+      lastRunAt?: string;
+      lastError?: string;
+    };
+    expect(st.lastRunAt).toBeTruthy();
+    expect(st.lastError).toMatch(/refused the submission/);
+  });
+
+  it('a scheduled run posts one month, the next tick the other', async () => {
+    const h = harness();
+    // Nov 30 and Dec 1 data, run on Dec 2.
+    h.setNow(Date.parse('2026-12-02T12:00:00Z'));
+    const d = inputs();
+    const at = (t: number) => ({ ...d.turns[0]!, startMs: t, endMs: t + 10_000 });
+    h.setData({
+      ...d,
+      ledger: [],
+      buckets: [],
+      errors: [],
+      turns: [at(Date.parse('2026-11-30T10:00:00Z')), at(Date.parse('2026-12-01T10:00:00Z'))],
+    });
+    await h.service.tick();
+    expect(h.calls).toHaveLength(1);
+    await h.service.tick();
+    expect(h.calls).toHaveLength(2);
+    const subs = h.calls.map((c) => (c.body as { submitter: string }).submitter);
+    expect(new Set(subs).size).toBe(2);
+    await h.service.tick();
+    expect(h.calls).toHaveLength(2); // nothing pending, and the day's run is done
+  });
+
+  it('a month that keeps failing does not starve the other month', async () => {
+    const h = harness();
+    h.setNow(Date.parse('2026-12-02T12:00:00Z'));
+    const d = inputs();
+    const at = (t: number) => ({ ...d.turns[0]!, startMs: t, endMs: t + 10_000 });
+    h.setData({
+      ...d,
+      ledger: [],
+      buckets: [],
+      errors: [],
+      turns: [at(Date.parse('2026-11-30T10:00:00Z')), at(Date.parse('2026-12-01T10:00:00Z'))],
+    });
+    h.fail(400); // November is refused
+    await h.service.tick();
+    await h.service.tick(); // December goes out on the next tick
+    const months = h.calls.map((c) =>
+      (c.body as { days: Array<{ day: string }> }).days[0]!.day.slice(0, 7),
+    );
+    expect(months).toEqual(['2026-11', '2026-12']);
+    await h.service.tick();
+    expect(h.calls).toHaveLength(2); // neither month again within the day
+  });
+
+  it('stops deleting on a rate limit and reports when to retry', async () => {
+    const h = harness();
+    h.setNow(Date.parse('2026-12-02T12:00:00Z'));
+    const d = inputs();
+    const at = (t: number) => ({ ...d.turns[0]!, startMs: t, endMs: t + 10_000 });
+    h.setData({
+      ...d,
+      ledger: [],
+      buckets: [],
+      errors: [],
+      turns: [at(Date.parse('2026-11-30T10:00:00Z')), at(Date.parse('2026-12-01T10:00:00Z'))],
+    });
+    await h.service.send();
+    h.fail(429);
+    const r = await h.service.deleteAll();
+    expect(r.deleted).toEqual([]);
+    expect(r.failed).toHaveLength(2);
+    expect(r.failed[0]).toMatch(/rate limited, try again in 10 min/);
+  });
+
+  it('drops a submitter the site deleted and resends its month under a new one', async () => {
     const h = harness();
     await h.service.send();
     const first = (h.calls[0]!.body as { submitter: string }).submitter;

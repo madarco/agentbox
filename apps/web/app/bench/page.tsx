@@ -5,10 +5,13 @@ import { BENCH_MIN_SUBMITTERS } from '@agentbox/usage-view';
 import { loadBench } from '@/lib/bench/load';
 import type { BootCell, ResourceCell, Spread, TurnCell } from '@/lib/bench/view';
 import { BENCH_WINDOW_DAYS } from '@/lib/bench/view';
+import { PRICE_SOURCES, PRICES_CHECKED, EUR_USD } from '@/lib/bench/prices';
+import { BenchRanking } from '@/components/bench-ranking';
 
-// Rebuilt when a submission is stored or deleted (POST/DELETE /api/bench revalidate
-// the path), and hourly so the 30-day window moves on days with no new data.
-export const revalidate = 3600;
+// Rebuilt at most once a day, from closed days only (the site no longer takes
+// posts for them), and never on a post: two versions of the page never differ
+// by one hub's submission.
+export const revalidate = 86_400;
 
 const TITLE = 'Sandbox benchmark';
 const DESCRIPTION =
@@ -400,6 +403,39 @@ function Methodology() {
           not as throttling.
         </li>
         <li>
+          <b>CPU speed</b>: once a box is idle, it times a fixed single-thread kernel (sha256 over
+          256 MiB) at the lowest priority: the work score, about 1000 for one modern server core.
+          The ranking shows the median box&apos;s score.
+        </li>
+        <li>
+          <b>I/O speed</b>: next to the work score, under the same rules (once the boot tasks are
+          done and the box is idle, lowest priority, at most hourly, never on the 15-second
+          cadence), the box writes 64 MiB of random bytes to a file on the workspace&apos;s
+          filesystem and fsyncs it, then reads it back with <code>O_DIRECT</code> so the page cache
+          cannot answer, and deletes it. The bar is the write: with fsync it is what a build or a{' '}
+          <code>git</code> checkout waits on, and every filesystem reports it. The read is in the
+          readout above the chart; where the filesystem refuses <code>O_DIRECT</code> it is left out
+          rather than measured through the cache.
+        </li>
+        <li>
+          <b>Cost</b>: the list price of one box at the size most hubs ran on that provider, per
+          hour, fully busy, from the providers&apos; public pricing pages (checked {PRICES_CHECKED};
+          Hetzner&apos;s EUR prices at {EUR_USD} USD). List price, not what anyone paid: no credits,
+          free tiers, discounts or taxes. Docker and remote Docker run on your own machine and have
+          no price. Vercel bills CPU only while it works, so an idle Vercel box costs less (in the
+          readout). The readout also gives the price per hour per 1000 work score.
+          <ul className="mt-1 list-[circle] space-y-0.5 pl-5 text-fd-muted-foreground">
+            {PRICE_SOURCES.map((p) => (
+              <li key={p.provider}>
+                <a href={p.url} className="underline underline-offset-2" rel="noreferrer">
+                  {p.provider}
+                </a>
+                : {p.note}
+              </li>
+            ))}
+          </ul>
+        </li>
+        <li>
           <b>Resource pressure</b>: an in-box sampler reads <code>/proc/stat</code> (steal), cgroup{' '}
           <code>cpu.stat</code> (throttled periods) and PSI every 15 seconds; the table shows the
           spread of per-minute averages, split by what the box was doing (booting, agent working,
@@ -420,17 +456,31 @@ function Methodology() {
       <h3 className="mt-5 font-semibold">What a submission contains</h3>
       <p className="mt-2">
         Per UTC day: counts and histograms over fixed buckets, keyed by provider, size, location,
-        agent, model and a CPU work-score bucket. A random submitter id that changes every month,
-        used only to replace a day that is sent again. No box, project, repo, branch, session, host
-        or user names, no ids, no paths and no time finer than the day.
+        agent, model and a CPU work-score bucket, plus one work score and one disk probe per box. A
+        random submitter id that changes every month, used only to replace a day that is sent again.
+        No box, project, repo, branch, session, host or user names, no ids, no paths and no time
+        finer than the day. Model ids are cut to their public family and version.
       </p>
       <h3 className="mt-5 font-semibold">How it is shown</h3>
       <p className="mt-2">
-        The last {BENCH_WINDOW_DAYS} days, merged. Percentiles are read from the bucketed
-        histograms, so they are approximate. A row is shown only when at least{' '}
-        {BENCH_MIN_SUBMITTERS} distinct hubs contributed to it, so no single setup can be singled
-        out. Numbers come from real use, not a fixed workload: compare like with like (same model,
-        same state) and mind the sample counts.
+        {BENCH_WINDOW_DAYS} closed days, merged: days the site no longer takes submissions for
+        (older than a week), so the page, rebuilt once a day, never changes by one hub&apos;s post.
+        Percentiles are read from the bucketed histograms, so they are approximate. A day counts
+        toward a row only when at least {BENCH_MIN_SUBMITTERS} distinct hubs, from{' '}
+        {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it that day; each hub
+        weighs at most a fixed amount per row and day (50 creates, 2000 turns, one box-day of
+        minutes, 20 boxes), so one large or fake hub cannot carry a row. Sizes, locations and models
+        outside the providers&apos; public lists show as &quot;other&quot;. Numbers come from real
+        use, not a fixed workload: compare like with like (same model, same state) and mind the
+        sample counts.
+      </p>
+      <h3 className="mt-5 font-semibold">What is left</h3>
+      <p className="mt-2">
+        The opt-in is anonymous, so the site cannot tell a real hub from a made-up one. Someone who
+        controls {BENCH_MIN_SUBMITTERS - 1} network addresses can still send{' '}
+        {BENCH_MIN_SUBMITTERS - 1} fake hubs beside one real one and learn that hub&apos;s day from
+        the result, and enough fake hubs from enough addresses can move a row within the per-hub
+        caps. The thresholds and caps make both expensive; they do not make them impossible.
       </p>
     </section>
   );
@@ -439,7 +489,11 @@ function Methodology() {
 export default async function BenchPage() {
   const view = await loadBench();
   const empty =
-    !view || (view.boot.length === 0 && view.turns.length === 0 && view.resources.length === 0);
+    !view ||
+    (view.boot.length === 0 &&
+      view.turns.length === 0 &&
+      view.resources.length === 0 &&
+      Object.values(view.rankings).every((r) => r.bars.length === 0));
   return (
     <div className="mx-auto w-full max-w-[1240px] px-4 pb-20 pt-6 sm:px-6">
       <div className="flex items-center justify-between gap-4 font-mono text-[13px] text-fd-muted-foreground">
@@ -451,11 +505,13 @@ export default async function BenchPage() {
           methodology
         </Link>
       </div>
-      <h1 className="mt-8 text-3xl font-semibold tracking-tight text-fd-foreground">{TITLE}</h1>
-      <p className="mt-2 max-w-[760px] text-fd-muted-foreground">
-        How dev sandboxes perform while people use them: anonymous, opt-in numbers from AgentBox
-        hubs over the last {BENCH_WINDOW_DAYS} days.
+      <h1 className="mt-10 text-4xl font-semibold tracking-tight text-fd-foreground sm:text-5xl">
+        {TITLE}
+      </h1>
+      <p className="mt-3 max-w-[760px] text-lg text-fd-muted-foreground">
+        Dev sandboxes ranked on real use: anonymous, opt-in numbers from AgentBox hubs.
       </p>
+      {view ? <BenchRanking rankings={view.rankings} minSubmitters={view.minSubmitters} /> : null}
 
       {empty ? (
         <div className="mt-10">
@@ -472,6 +528,9 @@ export default async function BenchPage() {
         </div>
       ) : (
         <>
+          <p className="mt-10 font-mono text-[12px] text-fd-muted-foreground">
+            {view.sinceDay} to {view.untilDay} (UTC), the detail behind the ranking
+          </p>
           <Section
             id="boot"
             title="Boot time"

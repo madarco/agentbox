@@ -105,6 +105,17 @@ describe('perf service on sqlite', () => {
     expect(later.scores).toHaveLength(1);
   });
 
+  it('records a disk probe once, and reads it back on the box route', async () => {
+    const now = { t: T0 + 60_000 };
+    const perf = await service(now);
+    const io = { w: 412.3, r: 905.1, at: T0 };
+    perf.ingest('box1', { resources: sample({ io }) });
+    perf.ingest('box1', { resources: sample({ t: T0 + 20_000, io }) });
+    expect(perf.read('box1', T0, T0 + 60_000).io).toEqual([
+      { at: new Date(T0).toISOString(), w: 412.3, r: 905.1 },
+    ]);
+  });
+
   it('drops a resent sample after a hub restart, from the stored bucket', async () => {
     const now = { t: T0 + 30_000 };
     const repo = await openSqlitePerfRepo(':memory:');

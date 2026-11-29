@@ -66,6 +66,14 @@ export interface PerfScoreRow {
   ms: number;
 }
 
+/** One disk probe a box reported (benchmark Phase 6b): MB/s. */
+export interface PerfIoRow {
+  boxId: string;
+  at: number;
+  w: number;
+  r?: number;
+}
+
 export interface PerfRepo {
   getBucket(boxId: string, minute: number): PerfBucketRow | null;
   putBucket(row: PerfBucketRow): void;
@@ -74,6 +82,10 @@ export interface PerfRepo {
   putScore(row: PerfScoreRow): void;
   /** Every score the box reported, oldest first. */
   listScores(boxId: string): PerfScoreRow[];
+  /** Insert unless a probe with the same box and `at` exists. */
+  putIo(row: PerfIoRow): void;
+  /** Every disk probe the box reported, oldest first. */
+  listIo(boxId: string): PerfIoRow[];
   /**
    * Delete buckets older than `beforeMs`, and the scores of boxes with no bucket
    * left; the count of buckets removed.
@@ -262,6 +274,8 @@ export interface PerfReport {
   buckets: PerfBucketView[];
   /** Every work score the box reported, whatever the window. */
   scores: Array<{ at: string; score: number; ms: number }>;
+  /** Every disk probe the box reported (write+fsync and O_DIRECT read MB/s). */
+  io: Array<{ at: string; w: number; r?: number }>;
 }
 
 export interface PerfService {
@@ -284,6 +298,8 @@ interface OpenMinute {
   dirty: boolean;
   /** The work score already stored. */
   workAt?: number;
+  /** The disk probe already stored. */
+  ioAt?: number;
 }
 
 /** A sample claiming a time this far ahead of the hub's clock is dropped, not filed in the future. */
@@ -372,6 +388,7 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
         data: foldSample(base, s),
         dirty: true,
         ...(cur?.workAt !== undefined ? { workAt: cur.workAt } : {}),
+        ...(cur?.ioAt !== undefined ? { ioAt: cur.ioAt } : {}),
       };
       // Held before the write: a write that loses the lock is carried by the
       // next sample's, which rewrites the whole minute.
@@ -383,6 +400,16 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
       if (w && w.at !== entry.workAt) {
         if (attempt(boxId, () => repo.putScore({ boxId, at: w.at, score: w.s, ms: w.ms }))) {
           entry.workAt = w.at;
+        }
+      }
+      const io = s.io;
+      if (io && io.at !== entry.ioAt) {
+        if (
+          attempt(boxId, () =>
+            repo.putIo({ boxId, at: io.at, w: io.w, ...(io.r !== undefined ? { r: io.r } : {}) }),
+          )
+        ) {
+          entry.ioAt = io.at;
         }
       }
     },
@@ -400,6 +427,11 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
         scores: repo
           .listScores(boxId)
           .map((r) => ({ at: new Date(r.at).toISOString(), score: r.score, ms: r.ms })),
+        io: repo.listIo(boxId).map((r) => ({
+          at: new Date(r.at).toISOString(),
+          w: r.w,
+          ...(r.r !== undefined ? { r: r.r } : {}),
+        })),
       };
     },
     sweep,

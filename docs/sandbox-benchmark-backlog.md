@@ -89,13 +89,25 @@ benchmark features; each needs its own fix.
   on purpose (a custom name can carry an organization's name).
 - **Host sessions are in the submission as provider `host`**, with no location (see Phase 3's
   entry). They are a useful baseline but cannot be compared by region.
-- **The site keeps raw submissions forever**, and `bench_posts` rows of an address that never posts
-  again are pruned only by that address's next post. Both tables are small; a periodic cleanup
-  (raw days older than the page window plus slack) is cheap to add.
+- **The site keeps raw submissions forever.** `bench_posts` is now purged past the hour on every
+  post; raw days are not. A cleanup of raw days older than the page window is cheap to add.
 - **The day build reads the stored tables directly**, not Phase 4's aggregate module (which was
   being written in parallel). Switching is a follow-up once it lands.
 - **Lifecycle ops (start, resume, stop, checkpoint) are not in the submission.** Their durations and
   failures are on the ledger; resume time is the most interesting of them.
 - **The page has no history.** It merges the last 30 days; a per-week trend per provider would need
   the rollup read by week.
+- **An anonymous opt-in cannot stop a determined n-1.** With 2 network addresses and 2 fake hubs
+  beside one real hub, an attacker reads that hub's day for a cell; with enough addresses, fake
+  hubs can move a cell within the per-hub caps. The per-day thresholds, the caps, closed days and
+  the daily rebuild make it expensive. A real fix needs some proof of a real hub (an attestation
+  from the hub install), which the opt-in deliberately does not have.
+- **The display allowlist and the price table are hand-kept.** A new provider size or region shows
+  as "other" until `apps/web/lib/bench/catalog.ts` lists it; prices change without notice, so
+  `prices.ts` carries its check date. A periodic check against the providers' APIs would keep both.
+- **The I/O probe measures one 64 MiB sequential write and read.** No random I/O, no small-file
+  metadata load (what `pnpm install` does); and on docker boxes the probe writes to the container's
+  overlay, so it measures the host's disk through overlayfs.
+- **Vercel's cost is a fully busy box.** Its active-CPU billing makes a mostly idle agent box much
+  cheaper than the bar; the idle price is in the readout, a usage-weighted price is not.
 

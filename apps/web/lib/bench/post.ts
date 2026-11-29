@@ -5,18 +5,20 @@ import {
   type BenchSubmission,
 } from '@agentbox/usage-view';
 import { bearer, clientIp, ipBucket, readCapped } from '@/lib/share/post';
-import { hashIp } from '@/lib/share/store';
 import type { Sql } from '@/lib/share/store';
 import { deleteBench, submitBench } from './store';
 
-/** Oldest day accepted, in days before today (a hub keeps at most a week; slack for a late retry). */
-export const BENCH_MAX_AGE_DAYS = 35;
+/**
+ * Oldest day accepted, in days before today: a hub sends at most the last 7, plus
+ * a day of slack. Older days are closed: the page shows only closed days, so
+ * nothing it shows can change from one rebuild to the next by one hub's post.
+ */
+export const BENCH_MAX_AGE_DAYS = 8;
 
 export interface BenchPostDeps {
   sql: Sql | null;
+  /** BENCH_IP_SALT: keys the daily-rotating IP hashes; used for nothing else. */
   ipSalt: string | undefined;
-  /** Called after the stored data changed (the route revalidates /bench). */
-  onChanged?: () => void;
   now?: () => number;
 }
 
@@ -66,7 +68,8 @@ export async function handleBenchPost(req: Request, deps: BenchPostDeps): Promis
   const result = await submitBench(deps.sql, {
     submission,
     secret,
-    ipHash: hashIp(ipBucket(clientIp(req)), deps.ipSalt),
+    ip: ipBucket(clientIp(req)),
+    salt: deps.ipSalt,
   });
   if (!result.ok) {
     if (result.status === 429) {
@@ -77,23 +80,36 @@ export async function handleBenchPost(req: Request, deps: BenchPostDeps): Promis
     if (result.status === 410) return json({ error: 'this submitter was deleted' }, 410);
     return json({ error: 'wrong secret for this submitter' }, 403);
   }
-  if (result.stored.length > 0) deps.onChanged?.();
+  // No revalidation: the page is rebuilt once a day from closed days only, so
+  // two snapshots never differ by one post.
   return json({ stored: result.stored, unchanged: result.unchanged }, 200);
 }
 
-/** DELETE /api/bench/<submitter> with `Authorization: Bearer <submitter secret>`. */
+/**
+ * DELETE /api/bench/<submitter> with `Authorization: Bearer <submitter secret>`.
+ * Rate limited like a post; an unknown id and a wrong secret are the same 403.
+ */
 export async function handleBenchDelete(
   req: Request,
   submitter: string,
-  deps: Pick<BenchPostDeps, 'sql' | 'onChanged'>,
+  deps: Pick<BenchPostDeps, 'sql' | 'ipSalt'>,
 ): Promise<Response> {
-  if (!deps.sql) return json({ error: 'the benchmark is not configured' }, 503);
+  if (!deps.sql || !deps.ipSalt) return json({ error: 'the benchmark is not configured' }, 503);
   const secret = bearer(req);
   if (!secret) return json({ error: "send the submitter's secret as a Bearer token" }, 401);
-  if (!BENCH_SUBMITTER_RE.test(submitter)) return json({ error: 'no such submitter' }, 404);
-  const r = await deleteBench(deps.sql, submitter, secret);
-  if (r.result === 'not_found') return json({ error: 'no such submitter' }, 404);
-  if (r.result !== 'deleted') return json({ error: 'wrong secret for this submitter' }, 403);
-  if (r.days.length > 0) deps.onChanged?.();
+  const forbidden = json({ error: 'unknown submitter or wrong secret' }, 403);
+  if (!BENCH_SUBMITTER_RE.test(submitter)) return forbidden;
+  const r = await deleteBench(deps.sql, {
+    id: submitter,
+    secret,
+    ip: ipBucket(clientIp(req)),
+    salt: deps.ipSalt,
+  });
+  if (r.result === 'rate_limited') {
+    return json({ error: 'too many requests, try later' }, 429, {
+      'Retry-After': String(r.retryAfter),
+    });
+  }
+  if (r.result !== 'deleted') return forbidden;
   return json({ deleted: r.days }, 200);
 }
