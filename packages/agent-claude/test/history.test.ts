@@ -433,4 +433,24 @@ describe('claude throughput and API errors (benchmark Phase 3)', () => {
     ]);
     expect(JSON.stringify(out)).not.toMatch(/limit ·|Connection error/);
   });
+
+  it('reads error: rate_limit as plan-limit only with the limit text, else rate-limit', () => {
+    const refusal = (text: string) => ({
+      type: 'assistant',
+      sessionId: S,
+      timestamp: '2026-11-28T10:02:00.000Z',
+      isApiErrorMessage: true,
+      error: 'rate_limit',
+      message: { id: 'e', model: '<synthetic>', content: [{ type: 'text', text }] },
+    });
+    const cat = (text: string) =>
+      pick([refusal(text)]).find((r) => r.kind === 'api-error') as { category: string } | undefined;
+    expect(cat("You've hit your limit · resets 3pm")?.category).toBe('plan-limit');
+    expect(cat('Claude AI usage limit reached|1764000000')?.category).toBe('plan-limit');
+    expect(
+      cat(
+        'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}',
+      )?.category,
+    ).toBe('rate-limit');
+  });
 });

@@ -45,7 +45,8 @@ export function GET(req: Request): Response {
     return ok(
       turns.report(
         {
-          sinceMs: Math.max(since, floor),
+          // A window wholly past retention reads as empty, not as since > until.
+          sinceMs: Math.min(Math.max(since, floor), until),
           untilMs: until,
           ...filter('agent'),
           ...filter('model'),

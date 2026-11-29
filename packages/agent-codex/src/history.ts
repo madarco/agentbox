@@ -423,6 +423,9 @@ export const codexHistoryModule: AgentHistoryModule = {
   // 3: `token_count.rate_limits` as a `limits` record.
   // 4: `throughput` and `api-error` records (benchmark Phase 3).
   parserVersion: 4,
+  // 4 only adds the perf records, kept for `perf.retentionDays`: a session
+  // already at 3 is re-parsed only if it was active in that window.
+  recentReparseFrom: 3,
 
   identify(head, path) {
     const index = INDEX_FILE.exec(path);

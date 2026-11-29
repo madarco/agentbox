@@ -197,6 +197,9 @@ export const piHistoryModule: AgentHistoryModule = {
   // working-on line.
   // 3: `throughput` and `api-error` records (benchmark Phase 3).
   parserVersion: 3,
+  // 3 only adds the perf records, kept for `perf.retentionDays`: a session
+  // already at 2 is re-parsed only if it was active in that window.
+  recentReparseFrom: 2,
 
   identify(head, path) {
     const header = headJsonLines(head, 1)[0];

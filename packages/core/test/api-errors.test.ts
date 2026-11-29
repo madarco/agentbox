@@ -6,6 +6,14 @@ describe('classifyApiError', () => {
     expect(classifyApiError({ status: 429, text: 'usage_limit_reached' })).toBe('plan-limit');
     expect(classifyApiError({ status: 429, text: 'Too many requests' })).toBe('rate-limit');
     expect(classifyApiError({ type: 'rate_limit_error' })).toBe('rate-limit');
+    for (const text of [
+      '5-hour limit reached ∙ resets 3pm',
+      'Weekly limit reached ∙ resets Mon 9am',
+      'Opus weekly limit reached',
+      'Session limit reached',
+    ]) {
+      expect(classifyApiError({ text })).toBe('plan-limit');
+    }
     expect(
       classifyApiError({ status: 429, text: 'Rate limit reached for gpt-x in organization' }),
     ).toBe('rate-limit');

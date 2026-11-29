@@ -68,8 +68,11 @@ benchmark features; each needs its own fix.
   during the live check.
 - **Host sessions carry no location.** A PC's own sessions are provider `host` with a null location;
   the egress comparison needs the PC's region (or at least country) to compare with a cloud box's.
-- **Back-fill cost on a large hub.** The back-fill is the existing re-parse job (all four parser
-  versions went up), so a hub with months of transcripts re-derives every stored session once, turns
-  and search index included, though only the last `perf.retentionDays` of turns are kept. It runs one
-  session at a time in the background and resumes after a restart, but it is a lot of work for 7 days
-  of data; a separate perf-only pass over recent files would be cheaper if it turns out slow.
+- **Sessions older than `perf.retentionDays` keep the old claude usage count.** The scoped back-fill
+  (PR #544 review) stamps them current without a re-parse, so their `history_usage` still has the
+  first line's output tokens. Only transcripts from Claude before 2.1.326 undercount (later versions
+  write the final count on every line); purged sessions were never fixable. A one-off usage-only
+  pass over those sessions could fix it if the undercount matters for the usage dashboard.
+- **Recent sessions still re-parse in full.** A session inside the window rebuilds its turns and
+  search rows too, though only usage and perf rows changed. A perf-only re-derive would be cheaper;
+  with a 7-day window it has not looked necessary.

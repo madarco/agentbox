@@ -269,6 +269,9 @@ export const opencodeHistoryModule: AgentHistoryModule = {
   // 2: todos and tool parts as the working-on line, session totals, context.
   // 3: `throughput` and `api-error` records (benchmark Phase 3).
   parserVersion: 3,
+  // 3 only adds the perf records, kept for `perf.retentionDays`: a session
+  // already at 2 is re-parsed only if it was active in that window.
+  recentReparseFrom: 2,
 
   identify(head, path) {
     const base = path.slice(path.lastIndexOf('/') + 1);

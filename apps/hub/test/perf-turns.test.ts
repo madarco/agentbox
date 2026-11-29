@@ -191,6 +191,20 @@ describe('perf turns store', () => {
     expect(g[0]).toMatchObject({ turns: 1, outputTokens: 100 });
   });
 
+  it('gives an error logged before any model line the turn model once it is known', async () => {
+    const { turns, ship } = await setup(hetzner);
+    const ts = new Date(t0).toISOString();
+    await ship([{ kind: 'api-error', category: 'connection', fatal: false, ts }]);
+    await ship([turn(400, 4_000)]);
+    await ship([{ kind: 'api-error', category: 'timeout', fatal: false, ts }]);
+    const g = turns.report({ sinceMs: NOW - 86_400_000, untilMs: NOW }, 0).groups;
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({
+      model: 'claude-opus-5-5',
+      errors: { connection: 1, timeout: 1 },
+    });
+  });
+
   it('adds the box turns and the agent split to the box route data', async () => {
     const { turns, ship } = await setup(hetzner);
     await ship([turn(600, 30_000, { startMs: t0 + 15_000, endMs: t0 + 45_000 })]);

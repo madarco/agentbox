@@ -506,7 +506,10 @@ parser version goes to 7, codex to 4, opencode to 3, pi to 3.
 a time inside the ingest queue, 50 keys per batch, in the background at hub start, stamping each
 session's `parser_version` as it finishes. That stamp is the watermark: a session done is never
 redone, and a hub stopped halfway resumes where it was. Records older than `perf.retentionDays`
-are not written.
+are not written. Scoped (PR #544 review): each module declares `recentReparseFrom`, the version
+from which its bumps only add those recent-window records. A stale session already at that
+version is re-parsed only if it was active within `perf.retentionDays`; an older one is stamped
+current without a re-parse. A session projected before that version is still re-parsed in full.
 
 **Store.** Two tables in the hub's history sqlite, written by the history repo in the same
 transaction as the rest of a frame's projection (so a file reset, a re-parse and a purge clear
@@ -580,6 +583,37 @@ Moved to later phases (see the backlog): a location for host sessions, time to f
 claude/opencode/pi (not recorded), real error samples for every agent, and a check of opencode and pi
 timings on real transcripts. The throttling-by-egress comparison (same model, same hour of day) is a
 query over these rows: Phase 4's page.
+
+Follow-up (PR #544 review, 2026-11-29):
+
+- **The back-fill is scoped to the perf window.** Re-parsing every session kept by
+  `history.retentionDays` (90 days) re-read every archive chunk and rebuilt turns and the search
+  index to keep about 7 days of perf rows. Now only sessions active within `perf.retentionDays`
+  are re-parsed (`recentReparseFrom`: claude 6, codex 3, opencode 2, pi 2); older ones are stamped
+  current. Their `history_usage` keeps the old first-line output count, as purged sessions do;
+  Claude 2.1.326 and later write the final count on every line, so only sessions from older Claude
+  versions undercount.
+- **Usage survives a crash mid re-parse.** The rows a re-parse clears are copied to
+  `history_usage_backup` on disk first (a backup left by a failed run is kept, not overwritten); a
+  repo opened with a backup left over puts them back, and the session stays stale for the next run.
+  The backup is dropped before the session is stamped current. It was held in memory before.
+- **Claude `error: rate_limit` is `plan-limit` only with the plan's limit text** ("hit your limit",
+  "usage limit reached", "5-hour / weekly / session limit reached"); otherwise it is `rate-limit`
+  (a 429 whose retries ran out, as on an API-key login, which has no plan limit). The claude parser
+  goes to 8 for it (still `recentReparseFrom: 6`).
+- **A placement lookup that finds nothing marks the session unplaceable** (`perf_placed = 2`), so
+  the hourly backfill stops re-walking boxes that predate the ledger; purged sessions are skipped. A
+  lookup that fails (a box list that cannot be read, no activity ledger) marks nothing and is asked
+  again at the next pass.
+- **An error with no model of its own takes a turn's**: the session's turn nearest in time when it is
+  written, and a later turn fills the errors before it still without one (the request being
+  retried). A session that never names a model (an error-only session) stays `model: null`.
+- `since` is clamped to `until` on both routes, so a window wholly past retention reads empty.
+
+Re-check (the in-box hub on the live check's `history.db`, three claude sessions set back by hand):
+the recent session at 6 was re-parsed, a 30-day-old one at 6 was stamped 8 without a re-parse, and a
+30-day-old one at 5 was still re-parsed in full (`history: stamped 1 older session(s) current
+without a re-parse`, `history: re-parsed 2 session(s)`); `history_usage_backup` was empty after.
 
 The tray needs nothing: no Box payload, SSE or CLI change.
 

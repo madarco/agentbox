@@ -659,6 +659,11 @@ export async function openSqliteHistoryRepo(
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec(SCHEMA);
   migrateUsage(db, options);
+  // A re-parse keeps a session's usage rows here until it finishes: usage
+  // outlives the transcript, so a crash mid-way must not lose them.
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS history_usage_backup (session_key TEXT PRIMARY KEY, rows_json TEXT NOT NULL)',
+  );
   // Full-text over turn text, for Phase 2's search. Optional: a node built
   // without FTS5 still ingests.
   let fts = true;
@@ -719,6 +724,37 @@ export async function openSqliteHistoryRepo(
       throw e;
     }
   };
+
+  const usageRowsOf = (key: string): Row[] =>
+    db.prepare('SELECT * FROM history_usage WHERE session_key = ?').all(key) as Row[];
+  /** Put a session's backed-up usage rows back and drop the backup. Inside a transaction. */
+  const restoreUsageFromBackup = (key: string): void => {
+    const b = db
+      .prepare('SELECT rows_json FROM history_usage_backup WHERE session_key = ?')
+      .get(key) as Row | undefined;
+    if (!b) return;
+    const rows = JSON.parse(String(b.rows_json)) as Row[];
+    db.prepare('DELETE FROM history_usage WHERE session_key = ?').run(key);
+    // Only the columns the table still has: a later migration may have changed them.
+    const have = columns(db, 'history_usage');
+    const cols = rows[0] ? Object.keys(rows[0]).filter((c) => have.has(c)) : [];
+    const ins = cols.length
+      ? db.prepare(
+          `INSERT INTO history_usage (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+        )
+      : null;
+    for (const r of rows) ins?.run(...cols.map((c) => r[c]));
+    db.prepare('DELETE FROM history_usage_backup WHERE session_key = ?').run(key);
+  };
+  // A hub that stopped mid re-parse: its sessions get their usage back, and
+  // stay stale (unstamped), so the next run redoes them.
+  for (const r of db.prepare('SELECT session_key FROM history_usage_backup').all() as Row[]) {
+    try {
+      tx(() => restoreUsageFromBackup(String(r.session_key)));
+    } catch {
+      // Never fail the repo's open over one session: its backup stays for next time.
+    }
+  }
 
   const insertChunk = db.prepare(
     `INSERT INTO history_chunks (file_id, generation, start_offset, end_offset, archive_key, codec, sealed, deduped, ends_nl, stored_bytes)
@@ -840,6 +876,16 @@ export async function openSqliteHistoryRepo(
        ttft_ms = COALESCE(excluded.ttft_ms, perf_turns.ttft_ms),
        model = COALESCE(excluded.model, perf_turns.model)`,
   );
+  // An error logged before any model line (a claude retry, an opencode retry
+  // part) names no model: it takes the model of the session's turn nearest in
+  // time, and a later turn fills the errors before it still without one.
+  const nearestModel = db.prepare(
+    'SELECT model FROM perf_turns WHERE session_key = ? AND model IS NOT NULL ORDER BY ABS(start_ms - ?) LIMIT 1',
+  );
+  // The turn after a model-less error is the request it was retrying.
+  const fillErrorModel = db.prepare(
+    'UPDATE perf_api_errors SET model = ? WHERE session_key = ? AND model IS NULL AND ts_ms <= ?',
+  );
   const errorInsert = db.prepare(
     `INSERT OR REPLACE INTO perf_api_errors (file_id, at, session_key, box_id, agent, model, provider, size, location,
        category, fatal, status, ts_ms, minute)
@@ -866,6 +912,7 @@ export async function openSqliteHistoryRepo(
       ];
       if (r.kind === 'throughput') {
         if (r.startMs < cutoff || !(r.endMs > r.startMs)) return;
+        if (r.model) fillErrorModel.run(r.model, sessionKey, Math.round(r.endMs));
         turnUpsert.run(
           sessionKey,
           r.turnId,
@@ -881,11 +928,16 @@ export async function openSqliteHistoryRepo(
       }
       const t = epochMs(r.ts);
       if (t === null || t < cutoff) return;
+      const model =
+        r.model ?? s((nearestModel.get(sessionKey, t) as Row | undefined)?.model) ?? null;
       errorInsert.run(
         fileId,
         r.at,
         sessionKey,
-        ...common,
+        common[0],
+        common[1],
+        model,
+        ...common.slice(3),
         r.category,
         r.fatal ? 1 : 0,
         r.status ?? null,
@@ -1175,19 +1227,17 @@ export async function openSqliteHistoryRepo(
           .all(afterKey, limit) as Row[]
       ).map((r) => ({ key: String(r.key), boxId: String(r.box_id), agent: String(r.agent) }));
     },
-    async usageRowsOf(key) {
-      return db.prepare('SELECT * FROM history_usage WHERE session_key = ?').all(key) as Row[];
+    async backupUsage(key) {
+      db.prepare(
+        // A backup left by a failed run is the only copy of the rows from before it: keep it.
+        'INSERT OR IGNORE INTO history_usage_backup (session_key, rows_json) VALUES (?, ?)',
+      ).run(key, JSON.stringify(usageRowsOf(key)));
     },
-    async replaceUsage(key, rows) {
-      tx(() => {
-        db.prepare('DELETE FROM history_usage WHERE session_key = ?').run(key);
-        for (const r of rows) {
-          const cols = Object.keys(r);
-          db.prepare(
-            `INSERT INTO history_usage (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
-          ).run(...cols.map((c) => r[c]));
-        }
-      });
+    async restoreUsageBackup(key) {
+      tx(() => restoreUsageFromBackup(key));
+    },
+    async dropUsageBackup(key) {
+      db.prepare('DELETE FROM history_usage_backup WHERE session_key = ?').run(key);
     },
     async setSessionAccount(key, account) {
       db.prepare('UPDATE history_sessions SET account = ? WHERE key = ? AND account IS NULL').run(
@@ -1199,7 +1249,7 @@ export async function openSqliteHistoryRepo(
       return (
         db
           .prepare(
-            'SELECT key, box_id FROM history_sessions WHERE perf_placed = 0 AND box_id IS NOT NULL AND key > ? ORDER BY key LIMIT ?',
+            'SELECT key, box_id FROM history_sessions WHERE perf_placed = 0 AND box_id IS NOT NULL AND purged_at IS NULL AND key > ? ORDER BY key LIMIT ?',
           )
           .all(afterKey, limit) as Row[]
       ).map((r) => ({ key: String(r.key), boxId: String(r.box_id) }));
@@ -1217,6 +1267,12 @@ export async function openSqliteHistoryRepo(
           ).run(p.provider, p.size ?? null, p.location ?? null, key);
         }
       });
+    },
+    async markUnplaceable(key) {
+      // 2: looked up and not found, so the backfill stops asking.
+      db.prepare(
+        'UPDATE history_sessions SET perf_placed = 2 WHERE key = ? AND perf_placed = 0',
+      ).run(key);
     },
     async perfRowsOf(key) {
       return {
@@ -1372,10 +1428,14 @@ export async function openSqliteHistoryRepo(
       return (
         db
           .prepare(
-            'SELECT key FROM history_sessions WHERE agent = ? AND parser_version < ? AND purged_at IS NULL ORDER BY updated_at DESC LIMIT ?',
+            'SELECT key, parser_version, updated_at FROM history_sessions WHERE agent = ? AND parser_version < ? AND purged_at IS NULL ORDER BY updated_at DESC LIMIT ?',
           )
           .all(agent, version, limit) as Row[]
-      ).map((r) => String(r.key));
+      ).map((r) => ({
+        key: String(r.key),
+        parserVersion: n(r.parser_version),
+        updatedAt: n(r.updated_at),
+      }));
     },
     async clearSessionTitle(key) {
       db.prepare('UPDATE history_sessions SET title = NULL WHERE key = ?').run(key);

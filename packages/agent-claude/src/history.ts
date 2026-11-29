@@ -9,6 +9,7 @@
  */
 import {
   activityLine,
+  apiErrorCategoryOfText,
   classifyApiError,
   leadingHttpStatus,
   isInjectedPrompt,
@@ -140,8 +141,8 @@ function systemApiError(line: Json): { category: ApiErrorCategory; status?: numb
 
 /**
  * An `assistant` line with `isApiErrorMessage` (the error claude showed, the
- * turn ended). Measured: `error: rate_limit` is a 429 `usage_limit_reached`,
- * the plan limit, not throttling.
+ * turn ended). Measured: `error: rate_limit` with the plan's limit text is a
+ * 429 `usage_limit_reached`, not throttling.
  */
 function assistantApiError(
   line: Json,
@@ -152,7 +153,16 @@ function assistantApiError(
   const text = textBlocks(content);
   const status = leadingHttpStatus(text.replace(/^API Error:\s*/, ''));
   const st = status ? { status } : {};
-  if (error === 'rate_limit' || error === 'billing_error') return { category: 'plan-limit', ...st };
+  // `rate_limit` is the subscription's usage limit when the text says so (the
+  // measured case); on an API-key login, which has no plan limit, it is a 429
+  // whose retries ran out.
+  if (error === 'rate_limit') {
+    return {
+      category: apiErrorCategoryOfText(text) === 'plan-limit' ? 'plan-limit' : 'rate-limit',
+      ...st,
+    };
+  }
+  if (error === 'billing_error') return { category: 'plan-limit', ...st };
   if (error === 'authentication_failed') return { category: 'auth', ...st };
   const fromText = classifyApiError({ ...st, text });
   return {
@@ -349,7 +359,13 @@ export const claudeHistoryModule: AgentHistoryModule = {
   // results, no row for a compact summary or an interrupt marker.
   // 7: `throughput` and `api-error` records (benchmark Phase 3); the hub keeps
   // the max token counts of a message's lines.
-  parserVersion: 7,
+  // 8: `error: rate_limit` is `plan-limit` only with the plan's limit text.
+  parserVersion: 8,
+  // 7 and 8 change only records kept for `perf.retentionDays`, plus 7's usage
+  // max: a session already at 6 is re-parsed only if it was active in that
+  // window. Older ones keep the first line's usage count (decided in the PR
+  // #544 review: Claude 2.1.326+ writes the final count on every line).
+  recentReparseFrom: 6,
 
   identify(head, path) {
     const sub = SUBAGENT_PATH.exec(path);

@@ -156,11 +156,14 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
   const retentionDays = await loadEffectiveConfig(homedir())
     .then((c) => c.effective.history.retentionDays)
     .catch(() => 90);
+  // One read: the repo's write cutoff and the re-parse window must agree.
+  const perfDays = await perfRetentionDays();
   return createHistoryService({
     repo: await openSqliteHistoryRepo(dbPath, {
       borrowingAgents: borrowingAgentIds(),
-      perfRetentionDays: await perfRetentionDays(),
+      perfRetentionDays: perfDays,
     }),
+    recentReparseDays: perfDays,
     archive: fsHistoryArchive(archiveDir),
     retentionDays: Math.max(1, retentionDays),
     // The subscription (`agent/account`) a session's agent ran on, from this
@@ -179,7 +182,9 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
       const box = (await cachedBoxes()).find((b) => b.id === boxId);
       if (box) return placementOfBox(box);
       const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
-      return ledger ? placementFromLedger(ledger, boxId) : null;
+      // Without the ledger a destroyed box cannot be told from an unknown one.
+      if (!ledger) throw new Error('the activity ledger is not open');
+      return placementFromLedger(ledger, boxId);
     },
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });

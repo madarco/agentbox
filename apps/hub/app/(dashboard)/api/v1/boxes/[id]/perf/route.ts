@@ -44,7 +44,7 @@ export async function GET(
   }
   const floor = now - perf.retentionDays * 86_400_000;
   try {
-    const from = Math.max(since, floor);
+    const from = Math.min(Math.max(since, floor), until);
     const report = perf.read(id, from, until);
     const turns = globalThis.__AGENTBOX_HUB_PERF_TURNS;
     const agent = turns ? turns.boxThroughput(id, from, until, minTokens) : null;

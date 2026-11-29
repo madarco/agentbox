@@ -28,7 +28,7 @@ export function isApiErrorCategory(s: unknown): s is ApiErrorCategory {
 }
 
 const PLAN_LIMIT =
-  /usage[ _-]?limit|hit your (?:usage )?limit|out of (?:extra )?usage|plan limit|insufficient[ _-]quota|exceeded your (?:current )?quota|credit balance/;
+  /usage[ _-]?limit|(?:hour|weekly|daily|monthly|session) limit reached|hit your (?:usage )?limit|out of (?:extra )?usage|plan limit|insufficient[ _-]quota|exceeded your (?:current )?quota|credit balance/;
 
 /** A category from an HTTP status alone; null when the status says nothing. */
 export function apiErrorCategoryOfStatus(status: number | undefined): ApiErrorCategory | null {

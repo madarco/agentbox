@@ -385,6 +385,14 @@ export interface AgentHistoryModule {
   readonly planLimits?: AgentPlanLimits;
   /** Bumped when the projection changes, so Phase 3's re-parse knows what to redo. */
   readonly parserVersion: number;
+  /**
+   * A session already projected at this version or later needs a re-parse only
+   * if it was active within the hub's recent window (`perf.retentionDays`):
+   * the bumps since only add records kept for that window (benchmark Phase 3).
+   * Older sessions are stamped current without one. Unset: every stale
+   * session is re-parsed.
+   */
+  readonly recentReparseFrom?: number;
   parse(chunk: RawChunk, state: ParseState): { records: HistoryRecord[]; state: ParseState };
   identify(head: Uint8Array, path: string): HistoryIdentity | null;
 }
