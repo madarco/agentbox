@@ -48,6 +48,11 @@ export const BENCH_CATALOG: Record<string, Allow> = {
       'cx43',
       'cx53',
       'cpx12',
+      // The US locations (ash, hil) sell the older CPX line; unpriced until
+      // bench-prices.ts gets their per-location prices from the Cloud API.
+      'cpx21',
+      'cpx31',
+      'cpx41',
       'cpx22',
       'cpx32',
       'cpx42',

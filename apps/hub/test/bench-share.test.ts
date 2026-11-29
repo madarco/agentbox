@@ -16,6 +16,7 @@ import {
   benchModel,
   buildBenchDay,
   createBenchShareService,
+  type LabRefs,
   fileBenchShareStore,
   fitDay,
   minuteState,
@@ -320,6 +321,7 @@ afterEach(() => {
 
 function harness(
   cfg: BenchShareConfig = { share: 'on', endpoint: 'http://localhost:3000/api/bench' },
+  exclude?: () => Promise<LabRefs | null>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'bench-share-'));
   dirs.push(dir);
@@ -389,6 +391,7 @@ function harness(
     retentionDays: async () => 7,
     fetch: fakeFetch,
     now: () => now,
+    ...(exclude ? { exclude } : {}),
   });
   return {
     file,
@@ -403,6 +406,22 @@ function harness(
 }
 
 describe('the bench share service', () => {
+  it('leaves lab boxes out, and sends nothing when the lab refs cannot be read', async () => {
+    const all = await harness().service.preview();
+    const lab = harness(undefined, async () => ({
+      boxIds: new Set(['box-secret-id-1', 'box-2', 'box-3', 'box-4']),
+      jobIds: new Set<string>(),
+      names: new Set<string>(),
+    }));
+    const kept = await lab.service.preview();
+    expect(JSON.stringify(kept.submissions)).not.toEqual(JSON.stringify(all.submissions));
+    const broken = harness(undefined, async () => {
+      throw new Error('lab db locked');
+    });
+    await expect(broken.service.send()).rejects.toThrow(/lab db locked/);
+    expect(broken.calls).toHaveLength(0);
+  });
+
   it('previews exactly what it then sends, and skips unchanged days', async () => {
     const h = harness();
     const p = await h.service.preview();

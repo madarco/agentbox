@@ -507,18 +507,18 @@ Known secret values (the hub token, your provider keys in `secrets.env`, agent l
 
 Every box's in-box daemon samples its own resources about every 15 seconds: CPU busy, steal and iowait, the box's own CPU use, cgroup throttling, CPU/IO/memory pressure, workspace disk reads and writes, load and memory. With each sample it records whether the box was still running its boot tasks or was idle, and whether the agent was working. The hub folds the samples into one bucket per box per minute and serves them at [`GET /api/v1/boxes/{id}/perf`](/docs/api#boxes). Once the box is idle, the daemon also times a fixed single-thread kernel at low priority (sha256 over 256 MiB), which gives the box a work score comparable across machines. Samples carry numbers only.
 
-| Key                  | Type | Default | Meaning                                                                                                                                                      |
-| -------------------- | ---- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Key                  | Type | Default | Meaning                                                                                                                                                                                                                                        |
+| -------------------- | ---- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `perf.retentionDays` | int  | `7`     | days the hub keeps each box's per-minute buckets, and the per-turn agent throughput and API errors behind `GET /api/v1/perf/turns`. Read by the hub on its own machine (on a control box, set it there); an hourly sweep deletes older minutes |
 
 ## bench — anonymous sandbox benchmark
 
 Opt-in: the hub sends nothing until you turn it on. When on, once a day it posts the previous complete UTC days to the public [sandbox benchmark](https://agent-box.sh/bench). See [Benchmark](/docs/benchmark) for exactly what a submission contains.
 
-| Key              | Type   | Default                          | Meaning |
-| ---------------- | ------ | -------------------------------- | ------- |
+| Key              | Type   | Default                          | Meaning                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `bench.share`    | enum   | `off`                            | `on` sends this hub's daily aggregates (boot time per step, create failures by category, agent tokens/s, time to first token, model API errors, resource pressure), keyed by provider, size, location, agent, model and a CPU work-score bucket. No box, project, repo, branch, session, host or user names, ids or paths. Read from the hub machine's global config on every hourly tick, so no restart is needed |
-| `bench.endpoint` | string | `https://agent-box.sh/api/bench` | where the hub posts. For testing only: point it at a local or preview site's `/api/bench`. https only (http for `localhost`). Read from the hub machine's global config |
+| `bench.endpoint` | string | `https://agent-box.sh/api/bench` | where the hub posts. For testing only: point it at a local or preview site's `/api/bench`. https only (http for `localhost`). Read from the hub machine's global config                                                                                                                                                                                                                                            |
 
 ```console
 $ agentbox config set --global bench.share on
@@ -526,6 +526,15 @@ $ curl -s -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" http://127.0.0
 ```
 
 The preview returns the exact JSON the next run would post; [`DELETE /api/v1/perf/share`](/docs/api#history) deletes everything this hub sent.
+
+The `bench.lab.*` keys shape [lab benchmark runs](/docs/benchmark#lab-runs), which the hub runs on its own providers (`agentbox bench run`). Read from the hub machine's global config when a run starts.
+
+| Key                       | Type   | Default    | Meaning                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bench.lab.matrix`        | string | `standard` | what a run measures: a preset (`smoke` = one docker box, `standard` = a spread of providers, sizes and locations, `full` = `standard` plus every listed size at each provider's default location) or comma-separated `provider[:size][@location]` cells, e.g. `hetzner:cx23@hel1,vercel:4` |
+| `bench.lab.concurrency`   | int    | `4`        | boxes a run measures at once                                                                                                                                                                                                                                                               |
+| `bench.lab.perProvider`   | int    | `2`        | boxes of one provider a run measures at once (your provider account's server quota is shared with your own boxes)                                                                                                                                                                          |
+| `bench.lab.retentionDays` | int    | `400`      | days the hub keeps lab runs and their per-box results                                                                                                                                                                                                                                      |
 
 ## Where the files live
 
