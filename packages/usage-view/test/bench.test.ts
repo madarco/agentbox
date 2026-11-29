@@ -4,7 +4,11 @@ import {
   BENCH_LIMITS,
   BENCH_MAX_BYTES,
   BENCH_STEPS,
+  BENCH_LAB_LIMITS,
+  BENCH_LAB_ROW_CAPS,
+  BenchLabSubmission,
   BenchSubmission,
+  parseBenchLabBody,
   emptyHist,
   histAdd,
   histCount,
@@ -256,5 +260,67 @@ describe('canonicalModel', () => {
     expect(canonicalModel('acme-secret-model')).toBe('other');
     expect(canonicalModel('gpt-acme')).toBe('other'); // no version: nothing public to keep
     expect(canonicalModel(undefined)).toBe('unknown');
+  });
+});
+
+describe('BenchLabSubmission', () => {
+  const lab = (over: Record<string, unknown> = {}) => {
+    const { day: d, ...rest } = day('2026-11-27');
+    void d;
+    return { v: 1, run: { id: 'run_8f3a9c2e1b', day: '2026-11-28' }, day: rest, ...over };
+  };
+
+  it('takes BenchDay rows under a run id and day', () => {
+    expect(BenchLabSubmission.parse(lab()).run.id).toBe('run_8f3a9c2e1b');
+    expect(parseBenchLabBody(JSON.stringify(lab())).day.boot).toHaveLength(1);
+  });
+
+  it('carries no submitter and refuses unknown keys', () => {
+    expect(() => BenchLabSubmission.parse(lab({ submitter: 'x'.repeat(22) }))).toThrow();
+    const withDay = lab();
+    (withDay.day as Record<string, unknown>).day = '2026-11-27';
+    expect(() => BenchLabSubmission.parse(withDay)).toThrow();
+  });
+
+  it('refuses a run id that is not URL-safe or too short, and a bad day', () => {
+    for (const id of ['short', 'has space here', '../../etc', 'x'.repeat(65)]) {
+      expect(() => BenchLabSubmission.parse(lab({ run: { id, day: '2026-11-28' } }))).toThrow();
+    }
+    expect(() =>
+      BenchLabSubmission.parse(lab({ run: { id: 'run_8f3a9c2e1b', day: '2026-02-30' } })),
+    ).toThrow();
+  });
+
+  it('applies the same enums and consistency checks as user data', () => {
+    const bad = lab();
+    (bad.day.boot[0] as Record<string, unknown>).provider = 'acme';
+    expect(() => BenchLabSubmission.parse(bad)).toThrow();
+    const inconsistent = lab();
+    inconsistent.day.boot[0] = boot({ ok: 1, total: hist('ms', 1000, 2000) });
+    expect(() => BenchLabSubmission.parse(inconsistent)).toThrow();
+  });
+
+  it('has its own, lab-sized caps', () => {
+    const over = lab();
+    over.day.boot[0] = boot({ ok: BENCH_LAB_ROW_CAPS.creates + 1, failed: 1 });
+    expect(() => BenchLabSubmission.parse(over)).toThrow();
+    const tooMany = lab();
+    tooMany.day.boot = Array.from({ length: BENCH_LAB_LIMITS.rows + 1 }, (_, i) =>
+      boot({ size: `s${i}` }),
+    );
+    expect(() => BenchLabSubmission.parse(tooMany)).toThrow();
+    // A lab section may hold more rows than a user-data day (cells x agents x states).
+    const many = lab();
+    many.day.boot = Array.from({ length: BENCH_LIMITS.rows + 1 }, (_, i) =>
+      boot({ size: `s${i}` }),
+    );
+    expect(() => BenchLabSubmission.parse(many)).not.toThrow();
+  });
+
+  it('refuses an oversize body and prototype keys', () => {
+    expect(() => parseBenchLabBody(' '.repeat(BENCH_MAX_BYTES + 1))).toThrow(/over/);
+    expect(() =>
+      parseBenchLabBody(JSON.stringify(lab()).replace('"v":1', '"__proto__":{},"v":1')),
+    ).toThrow(/forbidden/);
   });
 });

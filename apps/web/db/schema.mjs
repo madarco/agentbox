@@ -28,6 +28,10 @@ CREATE INDEX IF NOT EXISTS shares_ip_created ON shares (ip_hash, created_at);
 // rate-limit log (hashed under a key that rotates daily, purged after an hour);
 // `bench_rollup` each day's merged cells, updated by delta, with each
 // contributor's id and IP hash (the page counts both against its threshold).
+// `bench_lab_runs` holds the lab runs our own hub posts to /api/bench/lab
+// (docs/bench-lab-plan.md Phase 3), one row per run, replaced on a re-post: no
+// submitter, no IP hash, never in the rollup. `bench_lab_posts` is its rate-limit
+// log per token slot (`current` / `next`, never the token or its hash).
 export const BENCH_DDL = `
 CREATE TABLE IF NOT EXISTS bench_submitters (
   id text PRIMARY KEY,
@@ -66,6 +70,18 @@ CREATE TABLE IF NOT EXISTS bench_ip_cells (
   cell text NOT NULL,
   PRIMARY KEY (day, ip_hash, submitter, cell)
 );
+CREATE TABLE IF NOT EXISTS bench_lab_runs (
+  run_id text PRIMARY KEY,
+  day date NOT NULL,
+  data jsonb NOT NULL,
+  received_on date NOT NULL DEFAULT current_date
+);
+CREATE INDEX IF NOT EXISTS bench_lab_runs_day ON bench_lab_runs (day);
+CREATE TABLE IF NOT EXISTS bench_lab_posts (
+  token text NOT NULL,
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS bench_lab_posts_token_at ON bench_lab_posts (token, at);
 `;
 
 // Earlier bench table shapes (PR #545 before its reviews: timestamps and a
