@@ -209,6 +209,24 @@ describe('the lab submission', () => {
     for (const s of ['box-a', 'job-a', 'bl-0e9c7e3a', 'user-box']) expect(text).not.toContain(s);
   });
 
+  it("docker rows carry the hub's machine label as their size, no other provider's do", async () => {
+    const sub = (await buildLabSubmission(
+      run,
+      cells,
+      deps({ repo: null as never, dockerSize: async () => 'apple-m3-8c-8g' }),
+    ))!;
+    const docker = [
+      ...sub.day.boot,
+      ...sub.day.turns,
+      ...sub.day.machines,
+      ...sub.day.resources,
+    ].filter((r) => r.provider === 'docker');
+    expect(docker.length).toBeGreaterThan(0);
+    expect(new Set(docker.map((r) => r.size))).toEqual(new Set(['apple-m3-8c-8g']));
+    expect(sub.day.boot.find((r) => r.provider === 'hetzner')!.size).toBe('cx23');
+    expect(parseBenchLabBody(JSON.stringify(sub))).toEqual(sub);
+  });
+
   it('runRefs names every box, job and box name of the run', () => {
     expect(runRefs(cells)).toEqual({
       boxIds: new Set(['box-a']),

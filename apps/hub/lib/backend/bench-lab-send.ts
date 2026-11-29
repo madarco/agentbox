@@ -96,6 +96,8 @@ export interface LabSendDeps {
   source: () => Promise<BenchSource | null>;
   ledger: () => Pick<ActivityStore, 'list'> | null;
   placeOf: (boxId: string) => Promise<BoxPlace | null>;
+  /** The docker engine's machine label, the size of docker rows. */
+  dockerSize?: () => Promise<string | null>;
   /** The owner-only switch: nothing is built or posted while it is off. */
   enabled: () => boolean;
   /** `bench.lab.endpoint` from the hub machine's global config, or unset. */
@@ -179,7 +181,7 @@ export function runRefs(cells: readonly LabCellRow[]): LabRefs {
 export async function buildLabSubmission(
   run: LabRunRow,
   cells: readonly LabCellRow[],
-  deps: Pick<LabSendDeps, 'source' | 'ledger' | 'placeOf'>,
+  deps: Pick<LabSendDeps, 'source' | 'ledger' | 'placeOf' | 'dockerSize'>,
 ): Promise<BenchLabSubmission | null> {
   const refs = runRefs(cells);
   const since = run.createdAt - 60_000;
@@ -217,6 +219,7 @@ export async function buildLabSubmission(
     scores: pick(source?.scores()),
     io: pick(source?.io()),
     places,
+    dockerSize: (await deps.dockerSize?.().catch(() => null)) ?? null,
   });
   if (
     day.boot.length === 0 &&

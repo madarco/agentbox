@@ -127,6 +127,11 @@ export interface BenchInputs {
   io?: Map<string, Array<{ at: number; w: number; r?: number }>>;
   /** Placement and agent of the boxes the buckets name. */
   places: Map<string, BoxPlace | null>;
+  /**
+   * The docker engine's machine label (`apple-m3-8c-8g`, docker-machine.ts): the
+   * size of every docker row, which otherwise has none. Absent: no size.
+   */
+  dockerSize?: string | null;
 }
 
 // ── normalizing to the schema's vocabulary ──
@@ -208,6 +213,17 @@ function sortedRows<R extends AnyBenchRow>(m: Map<string, R>): R[] {
  * schema requires.
  */
 export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
+  // A docker box has no size of its own: it runs on this machine's engine.
+  const placed = (
+    provider: string | null | undefined,
+    size: string | null | undefined,
+    location: string | null | undefined,
+  ): ReturnType<typeof benchPlace> => {
+    const r = benchPlace(provider, size, location);
+    return r.provider === 'docker' && !r.size && inp.dockerSize
+      ? { ...r, size: inp.dockerSize }
+      : r;
+  };
   const workOf = (boxId: string | null | undefined): WorkBucket =>
     boxId ? workBucket(median(inp.scores.get(boxId) ?? [])) : 'unknown';
 
@@ -216,7 +232,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
   for (const e of inp.ledger) {
     if (e.source !== 'live' || (e.type !== 'box.ready' && e.type !== 'box.failed')) continue;
     const base = {
-      ...benchPlace(e.provider, e.size, e.landedLocation ?? e.location),
+      ...placed(e.provider, e.size, e.landedLocation ?? e.location),
       agent: benchAgent(e.agent),
       work: workOf(e.boxId),
     };
@@ -268,7 +284,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     location: string | null;
   }): BenchTurnRow => {
     const base = {
-      ...benchPlace(r.provider, r.size, r.location),
+      ...placed(r.provider, r.size, r.location),
       agent: benchAgent(r.agent),
       work: workOf(r.boxId),
       model: benchModel(r.model),
@@ -307,7 +323,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     const d = b.data;
     const n = Math.max(1, d.n);
     const base = {
-      ...benchPlace(place.provider, place.size, place.location),
+      ...placed(place.provider, place.size, place.location),
       agent: benchAgent(place.agent),
       work: workOf(b.boxId),
       state: minuteState(d),
@@ -342,7 +358,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     seen.add(b.boxId);
     const place = inp.places.get(b.boxId);
     if (!place) continue;
-    const base = benchPlace(place.provider, place.size, place.location);
+    const base = placed(place.provider, place.size, place.location);
     const k = machineKey(base);
     const row: BenchMachineRow = machines.get(k) ?? { ...base, boxes: 0 };
     row.boxes++;
@@ -426,6 +442,12 @@ export interface BenchShareState {
    * the other, nor turn the daily run into an hourly one.
    */
   monthTried?: Record<string, string>;
+  /**
+   * The docker engine's machine label seen on each UTC day (recorded hourly), so
+   * a day is sent with the machine it was measured on, not the one the docker VM
+   * was resized to since. Pruned to the days a run can still send.
+   */
+  dockerLabels?: Record<string, string>;
 }
 
 export interface BenchShareStore {
@@ -459,6 +481,15 @@ export function fileBenchShareStore(path: string): BenchShareStore {
         ...(typeof j.notBefore === 'string' ? { notBefore: j.notBefore } : {}),
         ...(j.pending === true ? { pending: true } : {}),
         ...(j.monthTried && typeof j.monthTried === 'object' ? { monthTried: j.monthTried } : {}),
+        ...(j.dockerLabels && typeof j.dockerLabels === 'object'
+          ? {
+              dockerLabels: Object.fromEntries(
+                Object.entries(j.dockerLabels as Record<string, unknown>).filter(
+                  (e): e is [string, string] => typeof e[1] === 'string',
+                ),
+              ),
+            }
+          : {}),
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return emptyState();
@@ -562,6 +593,8 @@ export interface BenchShareDeps {
    * (docs/bench-lab-plan.md): our own synthetic boxes, never sent as user data.
    */
   exclude?: () => Promise<LabRefs | null>;
+  /** The docker engine's machine label, the size of docker rows (docker-machine.ts). */
+  dockerSize?: () => Promise<string | null>;
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
@@ -673,6 +706,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     // One lookup per box per run, shared by every day.
     const places = new Map<string, BoxPlace | null>();
     const lab = deps.exclude ? await deps.exclude() : null;
+    const dockerNow = (await deps.dockerSize?.().catch(() => null)) ?? null;
+    const labels = (await deps.store.read()).dockerLabels ?? {};
     const out: BenchDay[] = [];
     for (const day of days) {
       const since = dayStartMs(day);
@@ -700,6 +735,9 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
             scores,
             io,
             places,
+            // The label recorded that day; a day from before labels were
+            // recorded takes today's.
+            dockerSize: labels[day] ?? dockerNow,
           },
           lab,
         ),
@@ -966,10 +1004,23 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     return { deleted, failed };
   }
 
+  /** Note today's docker machine label (local state only, whether or not sharing is on). */
+  async function recordDockerLabel(): Promise<void> {
+    const label = await deps.dockerSize?.().catch(() => null);
+    if (!label) return;
+    const today = dayOf(now());
+    const oldest = dayOf(now() - (MAX_DAYS_BACK + 2) * DAY_MS);
+    await deps.store.update((st) => {
+      const kept = Object.entries(st.dockerLabels ?? {}).filter(([d]) => d >= oldest);
+      st.dockerLabels = { ...Object.fromEntries(kept), [today]: label };
+    });
+  }
+
   async function tick(): Promise<void> {
     if (ticking) return;
     ticking = true;
     try {
+      await exclusive(recordDockerLabel).catch(() => undefined);
       let cfg: BenchShareConfig;
       try {
         cfg = await deps.config();

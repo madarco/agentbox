@@ -22,6 +22,7 @@ import {
   planCells,
   providerKind,
   type LabCellSpec,
+  type MatrixContext,
   type ProviderSizes,
 } from './bench-lab-matrix';
 
@@ -182,8 +183,12 @@ export interface LabMeasure {
   placeOf(boxId: string): Promise<{ size?: string; location?: string } | null>;
 }
 
+export type LabRoleSetting = 'auto' | 'server' | 'local';
+
 export interface LabConfig {
   matrix: string;
+  /** `bench.lab.role`; absent: `auto`. */
+  role?: LabRoleSetting;
   concurrency: number;
   perProvider: number;
   retentionDays: number;
@@ -271,6 +276,14 @@ export interface LabDeps {
   /** `bench.lab.schedule` / `bench.lab.at`; absent: never scheduled. */
   schedule?: () => Promise<LabScheduleConfig>;
   sizesOf?: (provider: string) => ProviderSizes | null;
+  /**
+   * The matrix context: this hub's role (server: the cloud cells; local: docker
+   * and plugin providers) and its plugin providers' default cells. Absent: a
+   * server with no plugins.
+   */
+  matrixContext?: (role: LabRoleSetting) => Promise<MatrixContext>;
+  /** The docker engine's machine label (`apple-m3-8c-8g`): a docker cell's size. */
+  dockerSize?: () => Promise<string | null>;
   /** The list price (`listPrice` from @agentbox/usage-view). */
   price?: (
     provider: string,
@@ -316,6 +329,8 @@ export class LabBusyError extends Error {
 
 export interface LabPlan {
   matrix: string;
+  /** This hub's lab role, when it picked the preset's cells (`standard`, `full`). */
+  role?: 'server' | 'local';
   cells: LabCellSpec[];
   skipped: Array<{ cell: string; reason: string }>;
   /** List-price estimate in USD (docker and unpriced cells count 0). */
@@ -379,7 +394,13 @@ export function createLabService(deps: LabDeps): LabService {
     if (!enabled()) throw new LabDisabledError();
     const cfg = await deps.config();
     const matrix = (opts.matrix ?? cfg.matrix).trim() || 'standard';
-    const cells = parseMatrix(matrix, deps.sizesOf);
+    const ctx = (await deps.matrixContext?.(cfg.role ?? 'auto')) ?? {
+      role: 'server' as const,
+      plugins: [],
+    };
+    // The role picked the cells only for a preset that depends on it.
+    const roleApplied = matrix === 'standard' || matrix === 'full';
+    const cells = parseMatrix(matrix, deps.sizesOf, ctx);
     const planned = planCells(cells, await hub.configuredProviders(), opts.providers);
     let estimateUsd = 0;
     const unpriced: string[] = [];
@@ -396,6 +417,7 @@ export function createLabService(deps: LabDeps): LabService {
     }
     return {
       matrix,
+      ...(roleApplied ? { role: ctx.role } : {}),
       cells: planned.cells,
       skipped: planned.skipped.map((s) => ({ cell: cellLabel(s.cell), reason: s.reason })),
       estimateUsd: Math.round(estimateUsd * 1000) / 1000,
@@ -664,7 +686,13 @@ export function createLabService(deps: LabDeps): LabService {
       cell.state = 'measuring';
       repo.putCell(cell);
       const place = await measure.placeOf(cell.boxId).catch(() => null);
-      const size = place?.size ?? cell.size;
+      // A docker box's size is the machine it runs on.
+      const size =
+        place?.size ??
+        cell.size ??
+        (kind === 'docker'
+          ? ((await deps.dockerSize?.().catch(() => null)) ?? undefined)
+          : undefined);
       const location = place?.location ?? cell.location;
       if (size) result.size = size;
       if (location) result.location = location;

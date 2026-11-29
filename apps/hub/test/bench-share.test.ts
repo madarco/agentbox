@@ -322,6 +322,7 @@ afterEach(() => {
 function harness(
   cfg: BenchShareConfig = { share: 'on', endpoint: 'http://localhost:3000/api/bench' },
   exclude?: () => Promise<LabRefs | null>,
+  dockerSize?: () => Promise<string | null>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'bench-share-'));
   dirs.push(dir);
@@ -392,6 +393,7 @@ function harness(
     fetch: fakeFetch,
     now: () => now,
     ...(exclude ? { exclude } : {}),
+    ...(dockerSize ? { dockerSize } : {}),
   });
   return {
     file,
@@ -406,6 +408,30 @@ function harness(
 }
 
 describe('the bench share service', () => {
+  it('sends a docker day with the machine label recorded that day, not a later one', async () => {
+    let label = 'apple-m3-8c-8g';
+    const h = harness(undefined, undefined, async () => label);
+    const data = inputs();
+    data.ledger.push(
+      ledgerRow({ boxId: 'docker-box', provider: 'docker', size: undefined, location: 'local' }),
+    );
+    h.setData(data);
+    // A tick on the measured day records its label; the VM is resized afterwards.
+    h.setNow(T0);
+    await h.service.tick();
+    label = 'apple-m3-8c-16g';
+    h.setNow(NOW);
+    const p = await h.service.preview();
+    const day = p.submissions[0]!.days.find((d) => d.day === DAY)!;
+    const docker = [...day.boot, ...day.turns, ...day.resources, ...day.machines].filter(
+      (r) => r.provider === 'docker',
+    );
+    expect(docker.length).toBeGreaterThan(0);
+    expect(new Set(docker.map((r) => r.size))).toEqual(new Set(['apple-m3-8c-8g']));
+    // Non-docker rows keep their own sizes.
+    expect(day.boot.some((r) => r.provider === 'hetzner' && r.size === 'cx23')).toBe(true);
+  });
+
   it('leaves lab boxes out, and sends nothing when the lab refs cannot be read', async () => {
     const all = await harness().service.preview();
     const lab = harness(undefined, async () => ({
