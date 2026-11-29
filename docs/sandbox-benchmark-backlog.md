@@ -76,3 +76,25 @@ benchmark features; each needs its own fix.
 - **Recent sessions still re-parse in full.** A session inside the window rebuilds its turns and
   search rows too, though only usage and perf rows changed. A perf-only re-derive would be cheaper;
   with a 7-day window it has not looked necessary.
+
+## Found in Phase 4 (2026-11-29)
+
+- **Tray slow-box hint not built.** The tray needs nothing from Phase 4. A hint would read the
+  `flags` of `GET /api/v1/perf/boxes` (steal, throttled, I/O stall, memory pressure on the latest
+  minute) and show a badge on the box row. Wait until the flags have fired on real slow cloud boxes
+  and stayed quiet on healthy ones; the thresholds (`PERF_FLAG_THRESHOLDS` in
+  `apps/hub/lib/perf-flags.ts`) come from Phase 0/2 single runs.
+- **Boot rows written before #541 have no size or location; boxes made without `--size` before this
+  PR have no size.** They group as `unknown location` / no size on the page and in `perf/boot`, and
+  their sessions' turns as location `null` (on the owner's control box most hetzner turns in the
+  7-day window: boxes destroyed before #541, whose placement comes from the ledger). Nothing to
+  back-fill them from: the box records are gone. New boxes record `landedSize` (hetzner, DigitalOcean,
+  vercel) and the ledger uses it when no size was asked for.
+- **Daytona and E2B record no default size.** Both size at bake time (snapshot / template), so a
+  box made without `--size` still has none; the prepared state knows the baked size, but a box booted
+  from a checkpoint may not match it.
+- **No hour-of-day aggregate.** `perf/throughput` gives hourly series in the window; a comparison
+  over many days at the same hour of day (UTC 0-23, all days folded) is not a route yet.
+- **The boot chart's `image` step includes a local base build.** A first create on a fresh hub (or
+  `--build`) times the image build into boot time; such boots are outliers, kept in the counts. A
+  later phase could mark a create that built its image and leave it out of the comparison.

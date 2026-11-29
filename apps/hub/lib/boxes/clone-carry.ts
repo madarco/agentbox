@@ -125,6 +125,7 @@ export const CLONE_CLOUD_POLICY = {
   size: 'carry',
   location: 'carry',
   landedLocation: 'n/a', // display only: replaying a default placement would pin the clone
+  landedSize: 'n/a', // display only, like landedLocation: a clone replays the asked-for size
   hostSeeded: 'n/a',
   workspaceBranch: 'n/a',
   sanctionedBranch: 'n/a',

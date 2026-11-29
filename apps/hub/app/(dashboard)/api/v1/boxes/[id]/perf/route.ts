@@ -12,7 +12,7 @@
 // A destroyed box's buckets stay readable until retention drops them.
 import { readState } from '../../../lib/backend';
 import { fail, ok } from '../../../lib/envelope';
-import { timeParam } from '../../../lib/time-param';
+import { minTokensParam, perfWindow, storeError } from '../../../perf/_window';
 import { DEFAULT_MIN_TOKENS } from '@/lib/backend/perf-turns';
 
 export const runtime = 'nodejs';
@@ -26,25 +26,12 @@ export async function GET(
   const perf = globalThis.__AGENTBOX_HUB_PERF;
   if (!perf) return fail('backend_unavailable', 'the perf store is not enabled on this hub');
   const p = new URL(req.url).searchParams;
-  const now = Date.now();
-  const bound = (k: 'since' | 'until', fallback: number): number | null => {
-    const raw = p.get(k)?.trim();
-    return raw ? timeParam(raw, now) : fallback;
-  };
-  const until = bound('until', now);
-  const since = bound('since', now - 3_600_000);
-  if (since === null || until === null) {
-    return fail('invalid_request', 'since and until must be ISO-8601 times or durations like 7d');
-  }
-  if (since >= until) return fail('invalid_request', 'since must be before until');
-  const rawMin = p.get('minTokens')?.trim();
-  const minTokens = rawMin ? Number(rawMin) : DEFAULT_MIN_TOKENS;
-  if (!Number.isInteger(minTokens) || minTokens < 0) {
-    return fail('invalid_request', 'minTokens must be a non-negative integer');
-  }
-  const floor = now - perf.retentionDays * 86_400_000;
+  const w = perfWindow(p, 3_600_000, perf.retentionDays);
+  if (w instanceof Response) return w;
+  const minTokens = minTokensParam(p, DEFAULT_MIN_TOKENS);
+  if (minTokens instanceof Response) return minTokens;
+  const { sinceMs: from, untilMs: until } = w;
   try {
-    const from = Math.min(Math.max(since, floor), until);
     const report = perf.read(id, from, until);
     const turns = globalThis.__AGENTBOX_HUB_PERF_TURNS;
     const agent = turns ? turns.boxThroughput(id, from, until, minTokens) : null;
@@ -58,9 +45,6 @@ export async function GET(
         : report,
     );
   } catch (e) {
-    return fail(
-      'backend_unavailable',
-      `the perf store could not be read: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    return storeError(e, 'the perf store');
   }
 }

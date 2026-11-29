@@ -182,6 +182,16 @@
   --c4: #a597f0;
   --c5: #ec8b7d;
   --grid: #23262d;
+  /* the categorical series stepped for the dark card (dataviz validator: all
+     checks pass against #191c1f); same hues and order as light */
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
   color-scheme: dark;
 }
 

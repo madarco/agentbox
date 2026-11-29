@@ -358,7 +358,7 @@ export const vercelBackend: CloudBackend = {
           ...(networkPolicy ? { networkPolicy } : {}),
           ...creds(),
         });
-        return { sandboxId: sb.name };
+        return { sandboxId: sb.name, landedSize: String(vcpus ?? VERCEL_DEFAULT_VCPUS) };
       },
     );
     // A Vercel microVM has ~4 GB and no swap, and the box's own boot tasks (an
