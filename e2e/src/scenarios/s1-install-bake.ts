@@ -76,7 +76,24 @@ async function wizard(ctx: Ctx): Promise<void> {
     ctx.evidence(p);
   };
   try {
-    await pty.waitFor('Which provider', 30_000);
+    // The wizard asks about Portless before the provider (#520) when it can run there.
+    // Decline: the test must not install a system proxy on the user's machine.
+    const first = await poll(
+      'the wizard to ask about Portless or the provider',
+      async () => {
+        const s = await pty.screen().catch(() => '');
+        if (/Which provider/.test(s)) return 'provider';
+        if (/Set up Portless\?/.test(s)) return 'portless';
+        return undefined;
+      },
+      { timeoutMs: 30_000, intervalMs: 500 },
+    );
+    if (first === 'portless') {
+      await shot('0-portless');
+      await pty.send('<Right>');
+      await pty.send('<Enter>');
+      await pty.waitFor('Which provider', 30_000);
+    }
     await shot('1-provider');
     await pty.send('<Enter>');
     await pty.waitFor('Build the box image', 30_000);

@@ -10,8 +10,9 @@ export function browserAvailable(): boolean {
 }
 
 /**
- * Screenshot a page with headless Chrome. The hub web UI renders client-side, so a
- * virtual-time budget lets its fetches settle before the capture. A throwaway
+ * Screenshot a page with headless Chrome. A wall-clock `--timeout`, not
+ * `--virtual-time-budget`: the signed-in hub UI keeps an SSE stream open, so virtual
+ * time never advances and Chrome never writes the file. A throwaway
  * profile keeps the user's own Chrome profile out of it.
  */
 export async function screenshot(url: string, out: string, log: string): Promise<void> {
@@ -25,7 +26,7 @@ export async function screenshot(url: string, out: string, log: string): Promise
         '--hide-scrollbars',
         `--user-data-dir=${profile}`,
         '--window-size=1400,1000',
-        '--virtual-time-budget=15000',
+        '--timeout=15000',
         `--screenshot=${out}`,
         url,
       ],
