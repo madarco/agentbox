@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { BoxResources } from '@agentbox/core';
 import type { ActivityEvent } from '@agentbox/relay';
 import type { PerfBucketView } from '../lib/backend/perf';
 import {
@@ -6,7 +7,6 @@ import {
   aggregateFailures,
   aggregateOps,
   bootMs,
-  modelsByTurns,
   spread,
   summarizeBox,
   throughputSeries,
@@ -188,20 +188,6 @@ describe('throughputSeries', () => {
     expect(h.tps.p50).toBe(100);
     expect(series[1]!.tps).toEqual({ n: 1, p50: null, p90: null });
   });
-
-  it('lists models by turns', () => {
-    expect(
-      modelsByTurns([
-        turn(0, 1, 1),
-        turn(0, 1, 1, { model: 'x' }),
-        turn(0, 1, 1),
-        turn(0, 1, 1, { model: null }),
-      ]),
-    ).toEqual([
-      { model: 'claude-opus-5-5', turns: 2 },
-      { model: 'x', turns: 1 },
-    ]);
-  });
 });
 
 function bucket(over: Partial<PerfBucketView> = {}): PerfBucketView {
@@ -252,23 +238,22 @@ describe('perf flags', () => {
 });
 
 describe('summarizeBox', () => {
-  it('takes the latest minute and counts flagged minutes over the window', () => {
+  it('summarizes the newest minute with the window counts', () => {
     const m = (avg: number) => ({ min: avg, avg, max: avg });
     const s = summarizeBox(
-      [
-        bucket({ steal: m(20) }),
-        bucket({
-          minute: new Date(T0 + 60_000).toISOString(),
-          memAvailMiB: m(512),
-          memTotalMiB: 2048,
-          tasks: { boot: 4 },
-        }),
-      ],
-      [{ at: new Date(T0).toISOString(), score: 231 }],
+      bucket({
+        minute: new Date(T0 + 60_000).toISOString(),
+        memAvailMiB: m(512),
+        memTotalMiB: 2048,
+        tasks: { boot: 4 },
+      }),
+      { minutes: 2, stalled: 1, byBit: [1, 0, 0, 0] },
+      { at: new Date(T0).toISOString(), score: 231 },
     );
     expect(s).toMatchObject({
       minute: new Date(T0 + 60_000).toISOString(),
       use: 20,
+      busy: 10,
       memUsed: 75,
       activity: 'boot',
       flags: [],
@@ -277,18 +262,110 @@ describe('summarizeBox', () => {
       flagged: { steal: 1 },
       score: { score: 231 },
     });
-    expect(summarizeBox([], [])).toBeNull();
   });
 });
 
-describe('PerfService.boxIds', () => {
-  it('lists boxes with a bucket in the window, most recent first', async () => {
+describe('PerfService.boxSummaries on sqlite', () => {
+  const sample = (t: number, over: Partial<BoxResources> = {}): BoxResources => ({
+    v: 1,
+    t,
+    dt: 15_000,
+    cpus: 2,
+    cpuSrc: 'quota',
+    busy: 10,
+    steal: 0,
+    iow: 0,
+    use: 20,
+    cpuMs: 3000,
+    periods: 100,
+    thr: 0,
+    thrMs: 0,
+    psi: { cpu: [1, 0], io: [0, 0], mem: [0, 0] },
+    load: [0.1, 0.1, 0.1],
+    st: { tasks: 'idle', agent: 'none' },
+    costUs: 100,
+    ...over,
+  });
+
+  it('counts flagged minutes from the stored bits and reads only the newest bucket', async () => {
     const repo = await openSqlitePerfRepo(':memory:');
-    const svc = createPerfService({ repo, retentionDays: 7, now: () => T0 + 10 * 60_000 });
-    const data = { n: 1, dtMs: 1, cpus: 1, cpuSrc: 'nproc' as const } as never;
-    repo.putBucket({ boxId: 'old', minute: T0 - 3_600_000, data });
-    repo.putBucket({ boxId: 'a', minute: T0, data });
-    repo.putBucket({ boxId: 'b', minute: T0 + 60_000, data });
-    expect(svc.boxIds(T0 - 30_000, T0 + 10 * 60_000)).toEqual(['b', 'a']);
+    const now = T0 + 10 * 60_000;
+    const svc = createPerfService({ repo, retentionDays: 7, now: () => now });
+    const snap = (s: BoxResources) => ({ resources: s });
+    // Minute 0: steal. Minute 1: throttled and an I/O stall. Minute 2: clean.
+    svc.ingest('a', snap(sample(T0 + 5_000, { steal: 15 })));
+    svc.ingest('a', snap(sample(T0 + 65_000, { thr: 40, psi: { io: [30, 5] } })));
+    svc.ingest('a', snap(sample(T0 + 125_000)));
+    svc.ingest('a', snap(sample(T0 + 125_001, { work: { s: 300, ms: 850, at: T0 } })));
+    svc.ingest('b', snap(sample(T0 + 5_000)));
+    const rows = svc.boxSummaries(T0, now);
+    expect(rows.map((r) => r.boxId)).toEqual(['a', 'b']);
+    const a = rows[0]!;
+    expect(a.minutes).toBe(3);
+    expect(a.stalled).toBe(2);
+    expect(a.byBit).toEqual([1, 1, 1, 0]);
+    expect(a.latest.minute).toBe(new Date(T0 + 120_000).toISOString());
+    expect(a.latest.n).toBe(2);
+    expect(a.score).toMatchObject({ score: 300 });
+    expect(summarizeBox(a.latest, a, a.score).flagged).toEqual({
+      steal: 1,
+      throttled: 1,
+      'io-stall': 1,
+    });
+    // A window starting after minute 0 leaves its steal out.
+    expect(svc.boxSummaries(T0 + 60_000, now)[0]!.byBit).toEqual([0, 1, 1, 0]);
+  });
+});
+
+describe('perf flag bits', () => {
+  it('recomputes bits after a threshold change, and a malformed row counts as unflagged', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { DatabaseSync } = await import('node:sqlite');
+    const dir = mkdtempSync(join(tmpdir(), 'perf-bits-'));
+    try {
+      const file = join(dir, 'history.db');
+      const now = T0 + 10 * 60_000;
+      const svc = createPerfService({
+        repo: await openSqlitePerfRepo(file),
+        retentionDays: 7,
+        now: () => now,
+      });
+      svc.ingest('a', {
+        resources: {
+          v: 1,
+          t: T0 + 5_000,
+          dt: 15_000,
+          cpus: 2,
+          cpuSrc: 'quota',
+          busy: 10,
+          steal: 15,
+          iow: 0,
+          cpuMs: 1,
+          load: [0, 0, 0],
+          st: { tasks: 'idle', agent: 'none' },
+          costUs: 1,
+        },
+      });
+      // Simulate bits written under other thresholds, and a corrupt row by an older writer.
+      const raw = new DatabaseSync(file);
+      raw.exec("UPDATE perf_buckets SET flags = 0; UPDATE perf_meta SET value = 'old'");
+      raw.exec(
+        `INSERT INTO perf_buckets (box_id, minute, data) VALUES ('a', ${String(T0 + 60_000)}, '{not json')`,
+      );
+      raw.close();
+      // Reopening recomputes every bit (the version changed) and skips the bad row.
+      await openSqlitePerfRepo(file);
+      const db = new DatabaseSync(file);
+      const flags = db.prepare('SELECT minute, flags FROM perf_buckets ORDER BY minute').all();
+      db.close();
+      expect(flags).toEqual([
+        { minute: T0, flags: 1 },
+        { minute: T0 + 60_000, flags: 0 },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

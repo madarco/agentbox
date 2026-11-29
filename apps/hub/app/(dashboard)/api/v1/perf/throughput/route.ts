@@ -9,7 +9,7 @@
 //   minTokens:   turns shorter than this are counted but left out of tokens/s (200)
 import { fail, ok } from '../../lib/envelope';
 import { DEFAULT_MIN_TOKENS } from '@/lib/backend/perf-turns';
-import { MIN_SAMPLES, modelsByTurns, throughputSeries } from '@/lib/backend/perf-report';
+import { MIN_SAMPLES, throughputSeries } from '@/lib/backend/perf-report';
 import { minTokensParam, perfWindow, storeError } from '../_window';
 
 export const runtime = 'nodejs';
@@ -27,19 +27,20 @@ export function GET(req: Request): Response {
   if (minTokens instanceof Response) return minTokens;
   const agent = p.get('agent')?.trim() || undefined;
   try {
-    const all = store.rows({ ...w, ...(agent ? { agent } : {}) });
-    const models = modelsByTurns(all.turns);
+    const base = { ...w, ...(agent ? { agent } : {}) };
+    const models = store.models(base);
     const model = p.get('model')?.trim() || models[0]?.model || null;
     // Bucket from the hour holding `since`, so points line up on clock hours.
     const since = w.sinceMs - (w.sinceMs % BUCKET_MS);
-    const series = model
-      ? throughputSeries(
-          all.turns.filter((t) => t.model === model),
-          // An error with no model is from a session that never named one (Phase 3
-          // gives every other error its turn's): it belongs to no model's series.
-          all.errors.filter((e) => e.model === model),
-          { sinceMs: since, bucketMs: BUCKET_MS, minTokens },
-        )
+    // Only this model's rows are read. An error from a session that never named
+    // a model (Phase 3 gives every other error its turn's) belongs to no series.
+    const rows = model ? store.rows({ ...base, model }) : null;
+    const series = rows
+      ? throughputSeries(rows.turns, rows.errors, {
+          sinceMs: since,
+          bucketMs: BUCKET_MS,
+          minTokens,
+        })
       : [];
     return ok({
       since: new Date(w.sinceMs).toISOString(),

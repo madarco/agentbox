@@ -29,6 +29,13 @@ export const PERF_FLAG_THRESHOLDS = {
   memPressure: 10,
 } as const;
 
+/** One bit per flag, in `PERF_FLAGS` order: how the hub stores a minute's flags. */
+export function flagBits(flags: readonly PerfFlag[]): number {
+  let bits = 0;
+  for (const f of flags) bits |= 1 << PERF_FLAGS.indexOf(f);
+  return bits;
+}
+
 export const PERF_FLAG_LABELS: Record<PerfFlag, string> = {
   steal: 'CPU steal',
   throttled: 'CPU throttled',

@@ -4,7 +4,18 @@
 // dynamically.
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { PerfBucketData, PerfRepo } from './backend/perf';
+import { bucketView, type PerfBucketData, type PerfBucketRow, type PerfRepo } from './backend/perf';
+import { bucketFlags, flagBits, PERF_FLAG_THRESHOLDS, PERF_FLAGS } from './perf-flags';
+
+/** What the stored bits were computed with: a change recomputes them. */
+function flagsVersion(): string {
+  return JSON.stringify([PERF_FLAGS, PERF_FLAG_THRESHOLDS]);
+}
+
+/** The minute's stall flags as bits, stored beside the bucket so a summary never re-reads it. */
+function bitsOf(row: PerfBucketRow): number {
+  return flagBits(bucketFlags(bucketView(row)));
+}
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS perf_buckets (
@@ -14,6 +25,10 @@ CREATE TABLE IF NOT EXISTS perf_buckets (
   PRIMARY KEY (box_id, minute)
 );
 CREATE INDEX IF NOT EXISTS perf_buckets_minute ON perf_buckets(minute);
+CREATE TABLE IF NOT EXISTS perf_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS perf_scores (
   box_id TEXT NOT NULL,
   at INTEGER NOT NULL,
@@ -43,18 +58,82 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
   // the lock throws, and the next sample rewrites the whole open minute anyway.
   db.exec('PRAGMA busy_timeout = 250');
   db.exec(SCHEMA);
+  const cols = (db.prepare('PRAGMA table_info(perf_buckets)').all() as Row[]).map((r) =>
+    String(r.name),
+  );
+  if (!cols.includes('flags')) db.exec('ALTER TABLE perf_buckets ADD COLUMN flags INTEGER');
+  // The bits bake in `PERF_FLAG_THRESHOLDS`: a hub with other thresholds (or
+  // flags) than the ones the bits were written with recomputes them all.
+  const version = flagsVersion();
+  const stored = db.prepare("SELECT value FROM perf_meta WHERE key = 'flags'").get() as
+    | Row
+    | undefined;
+  if (stored?.value !== version) {
+    db.exec('UPDATE perf_buckets SET flags = NULL');
+    db.prepare("INSERT OR REPLACE INTO perf_meta (key, value) VALUES ('flags', ?)").run(version);
+  }
+  const unflaggedBatch = db.prepare(
+    `SELECT box_id, minute, data FROM perf_buckets
+     WHERE flags IS NULL AND minute >= ? AND minute < ? LIMIT 2000`,
+  );
+  const setFlags = db.prepare('UPDATE perf_buckets SET flags = ? WHERE box_id = ? AND minute = ?');
+  /**
+   * Fill the bits of the window's buckets that have none: rows from before the
+   * column, after a threshold change, or written by an older hub binary on the
+   * same file. In batches, one transaction each; a row that does not parse
+   * counts as unflagged rather than failing the store.
+   */
+  const backfill = (sinceMs: number, untilMs: number): void => {
+    for (;;) {
+      const rows = unflaggedBatch.all(sinceMs, untilMs) as Row[];
+      if (rows.length === 0) return;
+      db.exec('BEGIN');
+      try {
+        for (const r of rows) {
+          let bits = 0;
+          try {
+            bits = bitsOf({
+              boxId: String(r.box_id),
+              minute: Number(r.minute),
+              data: JSON.parse(String(r.data)) as PerfBucketData,
+            });
+          } catch {
+            // A malformed row: no flags.
+          }
+          setFlags.run(bits, r.box_id, r.minute);
+        }
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    }
+  };
+  backfill(0, Number.MAX_SAFE_INTEGER);
   const getBucket = db.prepare('SELECT data FROM perf_buckets WHERE box_id = ? AND minute = ?');
   const putBucket = db.prepare(
-    `INSERT INTO perf_buckets (box_id, minute, data) VALUES (?, ?, ?)
-     ON CONFLICT (box_id, minute) DO UPDATE SET data = excluded.data`,
+    `INSERT INTO perf_buckets (box_id, minute, data, flags) VALUES (?, ?, ?, ?)
+     ON CONFLICT (box_id, minute) DO UPDATE SET data = excluded.data, flags = excluded.flags`,
   );
   const listBuckets = db.prepare(
     `SELECT minute, data FROM perf_buckets
      WHERE box_id = ? AND minute >= ? AND minute < ? ORDER BY minute`,
   );
-  const boxIds = db.prepare(
-    `SELECT box_id, MAX(minute) AS last FROM perf_buckets
-     WHERE minute >= ? AND minute < ? GROUP BY box_id ORDER BY last DESC`,
+  // One statement: per box, the window's minute count and minutes per flag
+  // bit (from the stored bits), joined to its newest bucket and newest score.
+  const summaries = db.prepare(
+    `WITH agg AS (
+       SELECT box_id, COUNT(*) AS n, MAX(minute) AS last,
+         SUM(COALESCE(flags, 0) != 0) AS stalled,
+         ${PERF_FLAGS.map((_, i) => `SUM((COALESCE(flags, 0) & ${String(1 << i)}) != 0) AS b${String(i)}`).join(',\n         ')}
+       FROM perf_buckets WHERE minute >= ? AND minute < ? GROUP BY box_id)
+     SELECT agg.*, b.data,
+       sc.at AS score_at, sc.score AS score, sc.ms AS score_ms
+     FROM agg
+     JOIN perf_buckets b ON b.box_id = agg.box_id AND b.minute = agg.last
+     LEFT JOIN perf_scores sc ON sc.box_id = agg.box_id
+       AND sc.at = (SELECT MAX(at) FROM perf_scores WHERE box_id = agg.box_id)
+     ORDER BY agg.last DESC`,
   );
   const putScore = db.prepare(
     'INSERT OR IGNORE INTO perf_scores (box_id, at, score, ms) VALUES (?, ?, ?, ?)',
@@ -76,7 +155,7 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
       return row ? { boxId, minute, data: JSON.parse(String(row.data)) as PerfBucketData } : null;
     },
     putBucket(row) {
-      putBucket.run(row.boxId, row.minute, JSON.stringify(row.data));
+      putBucket.run(row.boxId, row.minute, JSON.stringify(row.data), bitsOf(row));
     },
     listBuckets(boxId, sinceMs, untilMs) {
       return (listBuckets.all(boxId, sinceMs, untilMs) as Row[]).map((r) => ({
@@ -85,8 +164,31 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
         data: JSON.parse(String(r.data)) as PerfBucketData,
       }));
     },
-    boxIds(sinceMs, untilMs) {
-      return (boxIds.all(sinceMs, untilMs) as Row[]).map((r) => String(r.box_id));
+    boxSummaries(sinceMs, untilMs) {
+      backfill(sinceMs, untilMs);
+      return (summaries.all(sinceMs, untilMs) as Row[]).map((r) => {
+        const boxId = String(r.box_id);
+        return {
+          latest: {
+            boxId,
+            minute: Number(r.last),
+            data: JSON.parse(String(r.data)) as PerfBucketData,
+          },
+          minutes: Number(r.n),
+          stalled: Number(r.stalled),
+          byBit: PERF_FLAGS.map((_, i) => Number(r[`b${String(i)}`])),
+          ...(r.score_at !== null && r.score_at !== undefined
+            ? {
+                score: {
+                  boxId,
+                  at: Number(r.score_at),
+                  score: Number(r.score),
+                  ms: Number(r.score_ms),
+                },
+              }
+            : {}),
+        };
+      });
     },
     putScore(row) {
       putScore.run(row.boxId, row.at, row.score, row.ms);

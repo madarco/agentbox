@@ -54,6 +54,8 @@ export interface PerfTurnsRepo {
   countErrors(f: PerfTurnFilter): PerfErrorCount[];
   /** Error rows in `[sinceMs, untilMs)` with their time, oldest first. */
   listErrors(f: PerfTurnFilter): PerfErrorRow[];
+  /** Turns per model in the window, most first; a model with only API errors has 0. */
+  modelCounts(f: PerfTurnFilter): Array<{ model: string; turns: number }>;
   /** Delete rows older than `beforeMs`; how many. */
   prune(beforeMs: number): number;
 }
@@ -261,8 +263,10 @@ export function withAgentShare(
 export interface PerfTurnsService {
   readonly retentionDays: number;
   report(f: PerfTurnFilter, minTokens: number): PerfTurnsReport;
-  /** Raw rows for the Phase 4 aggregates (`perf-report.ts`). */
+  /** Raw rows for the Phase 4 aggregates (`perf-report.ts`); pass `model` to keep it bounded. */
   rows(f: PerfTurnFilter): { turns: PerfTurnRow[]; errors: PerfErrorRow[] };
+  /** Turns per model in the window, most first. */
+  models(f: PerfTurnFilter): Array<{ model: string; turns: number }>;
   /** The box route's additions: its throughput groups and its latest turns. */
   boxThroughput(
     boxId: string,
@@ -307,6 +311,9 @@ export function createPerfTurnsService(opts: {
     },
     rows(f) {
       return { turns: repo.listTurns(f), errors: repo.listErrors(f) };
+    },
+    models(f) {
+      return repo.modelCounts(f);
     },
     boxThroughput(boxId, sinceMs, untilMs, minTokens) {
       const f = { sinceMs, untilMs, boxId };

@@ -313,6 +313,28 @@ describe('a create job outside any workspace', () => {
     });
   });
 
+  it('names the default provider of a failed create with an empty spec and no box', async () => {
+    configureTimelineSink(noWorkspaceSink().sink);
+    const dir = await mkdtemp(join(tmpdir(), 'agentbox-activity-default-'));
+    // The project's own defaults outrank this machine's global config.
+    await writeFile(join(dir, 'agentbox.yaml'), 'defaults:\n  box:\n    provider: hetzner\n');
+    const job = {
+      id: 'j-empty',
+      status: 'failed',
+      kind: 'create',
+      agent: 'claude-code',
+      providerName: '',
+      createOpts: { workspace: dir },
+      maxConcurrent: 1,
+      createdAt: new Date().toISOString(),
+      logPath: '/tmp/j.log',
+      errorCategory: 'capacity',
+    } as unknown as QueueJob;
+    await recordCreateJobTimeline(job);
+    const [row] = await store.list();
+    expect(row).toMatchObject({ type: 'box.failed', provider: 'hetzner' });
+  });
+
   it('records placement, duration, steps and the error category (benchmark Phase 1)', async () => {
     configureTimelineSink(noWorkspaceSink().sink);
     const base = {

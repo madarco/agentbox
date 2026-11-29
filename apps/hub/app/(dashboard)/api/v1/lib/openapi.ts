@@ -2896,7 +2896,7 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['History'],
           summary: 'Boxes with resource samples, latest minute and stalls',
           description:
-            'Every box that reported resource samples in the window, most recent first (benchmark Phase 4): its latest minute (`cpus`, own CPU `use` as % of one CPU, `steal`, `throttled` as % of cgroup periods, PSI `some`, memory used %), what it was doing then (`activity`: `boot` while supervisor tasks run, `failed`, `agent` working, `idle`), the stalls flagged that minute (`flags`: `steal` >= 10%, `throttled` >= 20%, `io-stall` PSI io >= 20, `mem-pressure` PSI memory >= 10), how many minutes of the window carried each flag, and the latest work score. `name`, `provider` and `state` are null for a box the hub no longer lists.',
+            'Every box that reported resource samples in the window (at most 24 hours before `until`; the box timeline route reads longer ones), most recent first (benchmark Phase 4): its latest minute (`cpus`, own CPU `use` as % of one CPU, `steal`, `throttled` as % of cgroup periods, PSI `some`, memory used %), what it was doing then (`activity`: `boot` while supervisor tasks run, `failed`, `agent` working, `idle`), the stalls flagged that minute (`flags`: `steal` >= 10%, `throttled` >= 20%, `io-stall` PSI io >= 20, `mem-pressure` PSI memory >= 10), `minutes`, `stalledMinutes` (minutes with any flag) and `flagged` (minutes per flag) over the window, and the latest work score. `name`, `provider` and `state` are null for a box the hub no longer lists.',
           parameters: [
             {
               name: 'since',
@@ -8783,11 +8783,16 @@ export function buildOpenApi(): Record<string, unknown> {
         },
         PerfBoxes: {
           type: 'object',
-          required: ['since', 'until', 'retentionDays', 'boxes'],
+          required: ['since', 'until', 'retentionDays', 'clamped', 'boxes'],
           properties: {
             since: { type: 'string', format: 'date-time' },
             until: { type: 'string', format: 'date-time' },
             retentionDays: { type: 'integer' },
+            clamped: {
+              type: 'boolean',
+              description:
+                'The window asked for was longer than 24 hours; `since` is where it was cut.',
+            },
             boxes: {
               type: 'array',
               items: {
@@ -8800,7 +8805,16 @@ export function buildOpenApi(): Record<string, unknown> {
                   minute: { type: 'string', format: 'date-time' },
                   n: { type: 'integer' },
                   cpus: { type: 'number' },
-                  use: { type: 'number' },
+                  use: {
+                    type: 'number',
+                    description:
+                      "The box's own cgroup CPU, % of one CPU; absent without cgroup v2.",
+                  },
+                  busy: {
+                    type: 'number',
+                    description:
+                      '`/proc/stat` busy, % of every visible CPU (a container sees the host).',
+                  },
                   steal: { type: 'number' },
                   throttled: { type: 'number' },
                   psi: {
@@ -8820,8 +8834,16 @@ export function buildOpenApi(): Record<string, unknown> {
                       enum: ['steal', 'throttled', 'io-stall', 'mem-pressure'],
                     },
                   },
-                  minutes: { type: 'integer' },
-                  flagged: { type: 'object', additionalProperties: { type: 'integer' } },
+                  minutes: { type: 'integer', description: 'Minutes with samples in the window.' },
+                  stalledMinutes: {
+                    type: 'integer',
+                    description: 'Minutes in the window with any flag.',
+                  },
+                  flagged: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'Minutes in the window per flag.',
+                  },
                   score: {
                     type: 'object',
                     properties: {

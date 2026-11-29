@@ -59,9 +59,9 @@ export const perfCommand = new Command('perf')
     '--since <when>',
     'window start: ISO-8601 or a duration back from now (default: 7d boot, 24h throughput, 1h boxes; 15m with --box)',
   )
-  .option('--rows <n>', 'with --box: how many of the latest minutes to print (default 10)')
+  .option('--rows <n>', 'with --box: how many of the latest minutes the table shows (default 10)')
   .option('--local', "read this machine's hub instead of the configured one")
-  .option('--json', 'print the routes’ JSON')
+  .option('--json', "print the routes' JSON as they answered (with --box, every minute of --since)")
   .action(async (opts: PerfOpts) => {
     const hub: WithHubOptions = opts.local ? { preferLocal: true } : {};
     await withHubClient(hub, async (client) => {
@@ -71,15 +71,13 @@ export const perfCommand = new Command('perf')
           buckets: PerfBucket[];
           scores: Array<{ at: string; score: number; ms: number }>;
         }>({ box: id }, { since: opts.since ?? '15m' });
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+          return;
+        }
         const rows = Math.max(1, Number(opts.rows ?? 10) || 10);
         const latest = r.buckets.slice(-rows);
         const score = r.scores[r.scores.length - 1];
-        if (opts.json) {
-          process.stdout.write(
-            `${JSON.stringify({ boxId: id, buckets: latest, score: score ?? null }, null, 2)}\n`,
-          );
-          return;
-        }
         process.stdout.write(
           `work score  ${score ? `${String(Math.round(score.score))} (${String(Math.round(score.ms))} ms, ${score.at})` : 'not measured yet (runs once the box is idle)'}\n`,
         );
@@ -96,8 +94,12 @@ export const perfCommand = new Command('perf')
         client
           .perf<{ groups: PerfTurnGroup[] }>('turns', { since: opts.since ?? '24h' })
           .catch(errOf),
-        client.perf<{ boxes: PerfBoxRow[] }>('boxes', { since: opts.since ?? '1h' }).catch(errOf),
+        client
+          .perf<{ since: string; boxes: PerfBoxRow[] }>('boxes', { since: opts.since ?? '1h' })
+          .catch(errOf),
       ]);
+      // An older hub, or one with its perf stores off, answers none of them.
+      if ('error' in boot && 'error' in turns && 'error' in boxes) process.exitCode = 1;
       if (opts.json) {
         process.stdout.write(`${JSON.stringify({ boot, turns, boxes }, null, 2)}\n`);
         return;
@@ -123,7 +125,10 @@ export const perfCommand = new Command('perf')
           TURN_HEADERS,
           turns.groups.map((g) => turnRow(g, min)),
         );
-      section(`Boxes (latest minute, since ${opts.since ?? '1h'})`);
+      // The route clamps its window to a day: name the one it used.
+      section(
+        `Boxes (latest minute, since ${'since' in boxes ? shortSince(boxes.since) : (opts.since ?? '1h')})`,
+      );
       if ('error' in boxes) log.warn(boxes.error);
       else if (boxes.boxes.length === 0)
         log.info('No box reported resource samples in this window.');
@@ -135,6 +140,12 @@ export const perfCommand = new Command('perf')
       }
     });
   });
+
+function shortSince(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
 /** One route failing (a store that is off) should not hide the other two. */
 function errOf(e: unknown): { error: string } {

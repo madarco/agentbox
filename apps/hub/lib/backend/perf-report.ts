@@ -8,6 +8,7 @@ import type { ActivityEvent } from '@agentbox/relay';
 import {
   bucketFlags,
   bucketState,
+  PERF_FLAGS,
   throttledShare,
   type PerfFlag,
   type PerfState,
@@ -352,17 +353,6 @@ export function throughputSeries(
     .sort((a, b) => b.turns - a.turns);
 }
 
-/** The window's models by turn count, most first; null models are left out. */
-export function modelsByTurns(
-  turns: readonly PerfTurnRow[],
-): Array<{ model: string; turns: number }> {
-  const n = new Map<string, number>();
-  for (const t of turns) if (t.model) n.set(t.model, (n.get(t.model) ?? 0) + 1);
-  return [...n.entries()]
-    .map(([model, count]) => ({ model, turns: count }))
-    .sort((a, b) => b.turns - a.turns || a.model.localeCompare(b.model));
-}
-
 // ── box summaries ──
 
 export interface BoxPerfSummary {
@@ -394,22 +384,23 @@ export interface BoxPerfSummary {
 
 const r1b = (n: number): number => Math.round(n * 10) / 10;
 
-/** A box's buckets (oldest first) and scores → its latest minute and the window's flag counts. Pure. */
+/**
+ * A box's newest minute plus the window's counts (minutes, minutes with any
+ * flag, minutes per flag bit in `PERF_FLAGS` order) → its summary. Pure; the
+ * counts come from the store, so no other bucket is read.
+ */
 export function summarizeBox(
-  buckets: readonly PerfBucketView[],
-  scores: ReadonlyArray<{ at: string; score: number }>,
-): BoxPerfSummary | null {
-  const b = buckets[buckets.length - 1];
-  if (!b) return null;
+  b: PerfBucketView,
+  counts: { minutes: number; stalled: number; byBit: readonly number[] },
+  score?: { at: string; score: number },
+): BoxPerfSummary {
   const flagged: Partial<Record<PerfFlag, number>> = {};
-  let stalledMinutes = 0;
-  for (const x of buckets) {
-    const fs = bucketFlags(x);
-    if (fs.length) stalledMinutes++;
-    for (const f of fs) flagged[f] = (flagged[f] ?? 0) + 1;
-  }
+  PERF_FLAGS.forEach((f, i) => {
+    const n = counts.byBit[i] ?? 0;
+    if (n > 0) flagged[f] = n;
+  });
+  const stalledMinutes = counts.stalled;
   const thr = throttledShare(b);
-  const score = scores[scores.length - 1];
   const psi = b.psi
     ? {
         ...(b.psi.cpu ? { cpu: b.psi.cpu.some.avg } : {}),
@@ -431,7 +422,7 @@ export function summarizeBox(
       : {}),
     activity: bucketState(b),
     flags: bucketFlags(b),
-    minutes: buckets.length,
+    minutes: counts.minutes,
     stalledMinutes,
     flagged,
     ...(score ? { score: { score: score.score, at: score.at } } : {}),

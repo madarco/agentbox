@@ -151,12 +151,20 @@ async function getJson<T>(path: string): Promise<T> {
   return body;
 }
 
-/** Load `path` now and every 30 s; refetch when it changes. */
-function usePoll<T>(path: string | null): { data: T | null; error: string | null } {
-  const [data, setData] = useState<T | null>(null);
+/**
+ * Load `path` now and every 30 s; refetch when it changes. `keep` holds the
+ * previous answer while a new path loads (a dropdown fed by it does not empty);
+ * `fresh` says whether `data` answers the current path.
+ */
+function usePoll<T>(
+  path: string | null,
+  opts: { keep?: boolean } = {},
+): { data: T | null; error: string | null; fresh: boolean } {
+  const [state, setState] = useState<{ path: string; data: T } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const keep = opts.keep ?? false;
   useEffect(() => {
-    setData(null);
+    if (!keep) setState(null);
     setError(null);
     if (!path) return;
     // A response for a path the page has moved off is dropped, so a slow fetch
@@ -166,7 +174,7 @@ function usePoll<T>(path: string | null): { data: T | null; error: string | null
       try {
         const body = await getJson<T>(path);
         if (live) {
-          setData(body);
+          setState({ path, data: body });
           setError(null);
         }
       } catch (e) {
@@ -179,8 +187,8 @@ function usePoll<T>(path: string | null): { data: T | null; error: string | null
       live = false;
       clearInterval(t);
     };
-  }, [path]);
-  return { data, error };
+  }, [path, keep]);
+  return { data: state?.data ?? null, error, fresh: state !== null && state.path === path };
 }
 
 const RANGES = [
@@ -514,7 +522,15 @@ function ThroughputSection({ range }: { range: string }) {
   const [model, setModel] = useState('');
   const series = usePoll<ThroughputReport>(
     `/api/v1/perf/throughput?since=${range}${model ? `&model=${encodeURIComponent(model)}` : ''}`,
+    { keep: true },
   );
+  // A model picked in another window may have no turn in this one: fall back to
+  // the window's top model rather than show a name the list does not hold.
+  useEffect(() => {
+    if (model && series.fresh && !series.data?.models.some((m) => m.model === model)) {
+      setModel('');
+    }
+  }, [model, series.fresh, series.data]);
   const groups = turns.data?.groups ?? [];
   return (
     <>
@@ -629,9 +645,12 @@ function PlacementCharts({
       folded: data.series.length - shown.length,
     };
   }, [data]);
+  // Buckets start on UTC hours: label each with its real local start, so a
+  // :30 or :45 time zone reads 14:30, not "14h".
   const dayHour = (ms: number): string => {
     const d = new Date(ms);
-    return `${String(d.getMonth() + 1)}/${String(d.getDate())} ${String(d.getHours()).padStart(2, '0')}h`;
+    const p = (n: number): string => String(n).padStart(2, '0');
+    return `${String(d.getMonth() + 1)}/${String(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   };
   return (
     <Card className="mt-3 p-4 px-5">
@@ -640,7 +659,7 @@ function PlacementCharts({
         <Select
           size="sm"
           aria-label="Model"
-          value={model || data?.model || ''}
+          value={model && data?.models.some((m) => m.model === model) ? model : (data?.model ?? '')}
           onChange={(e) => onModel(e.target.value)}
         >
           {(data?.models ?? []).map((m) => (

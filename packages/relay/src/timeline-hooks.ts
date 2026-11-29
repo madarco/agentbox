@@ -2,7 +2,7 @@
 // box sends the relay (`git.push`, the `gh` shim) and create jobs a queue worker
 // finishes. Each runs after the real work has answered, so every one swallows
 // its own failures — a log miss must never change an RPC result or a job status.
-import { thisMachine } from '@agentbox/config';
+import { loadEffectiveConfig, thisMachine } from '@agentbox/config';
 import { readState } from '@agentbox/sandbox-core';
 import {
   activityLedger,
@@ -352,11 +352,20 @@ export async function recordCreateJobTimeline(job: QueueJob): Promise<void> {
     const name = box?.name ?? (job.boxName || job.createOpts.name);
     const branch = box?.gitWorktrees?.[0]?.branch ?? box?.cloud?.workspaceBranch;
     const durationMs = jobDurationMs(job);
+    // An empty spec is the project's default: resolve it the way the queue
+    // worker does (same machine, same `workspace` path, same config), so an
+    // early failure (no box record yet) names the provider the worker used
+    // instead of landing in `unknown`.
+    const spec =
+      job.providerName ||
+      (box?.provider
+        ? undefined
+        : await loadEffectiveConfig(job.createOpts.workspace)
+            .then((c) => c.effective.box.provider || 'docker')
+            .catch(() => undefined));
     const provider =
       box?.provider ??
-      (job.providerName
-        ? canonicalActivityProvider(job.providerName, job.createOpts.remoteHost)
-        : undefined);
+      (spec ? canonicalActivityProvider(spec, job.createOpts.remoteHost) : undefined);
     await recordActivity({
       id: `job:${job.id}:${ready ? 'ready' : 'failed'}`,
       type: ready ? 'box.ready' : 'box.failed',
@@ -366,8 +375,7 @@ export async function recordCreateJobTimeline(job: QueueJob): Promise<void> {
       ...(name ? { boxName: name } : {}),
       ...(agent ? { agent } : {}),
       ...(branch ? { branch } : {}),
-      // An empty spec means "the project's default", which this process cannot
-      // resolve without the project's config: leave the provider unrecorded.
+      // Unrecorded only when the project's config could not be read.
       ...(provider ? { provider } : {}),
       ...(job.createOpts.repoUrl ? { repoUrl: job.createOpts.repoUrl } : {}),
       ...(ws ? { workspaceId: ws.id } : {}),

@@ -119,6 +119,23 @@ export async function openSqlitePerfTurnsRepo(path: string): Promise<PerfTurnsRe
         }),
       );
     },
+    modelCounts(f) {
+      const w = where(f, 'start_ms');
+      const we = where(f, 'ts_ms');
+      return (
+        db
+          .prepare(
+            // A model with only API errors in the window (every turn failed) is
+            // listed too, with 0 turns: that is when its error rate matters most.
+            `SELECT model, SUM(t) AS n FROM (
+               SELECT model, 1 AS t FROM perf_turns WHERE ${w.sql} AND model IS NOT NULL
+               UNION ALL
+               SELECT model, 0 AS t FROM perf_api_errors WHERE ${we.sql} AND model IS NOT NULL)
+             GROUP BY model ORDER BY n DESC, model`,
+          )
+          .all(...w.params, ...we.params) as Row[]
+      ).map((r) => ({ model: String(r.model), turns: Number(r.n) }));
+    },
     listErrors(f) {
       const w = where(f, 'ts_ms');
       return (

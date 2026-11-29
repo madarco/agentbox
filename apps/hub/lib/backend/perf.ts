@@ -66,12 +66,26 @@ export interface PerfScoreRow {
   ms: number;
 }
 
+export interface PerfBoxSummaryRow {
+  latest: PerfBucketRow;
+  minutes: number;
+  /** Minutes with any flag. */
+  stalled: number;
+  /** Minutes per flag bit (`flagBits` order). */
+  byBit: number[];
+  score?: PerfScoreRow;
+}
+
 export interface PerfRepo {
   getBucket(boxId: string, minute: number): PerfBucketRow | null;
   putBucket(row: PerfBucketRow): void;
   listBuckets(boxId: string, sinceMs: number, untilMs: number): PerfBucketRow[];
-  /** Boxes with a bucket in `[sinceMs, untilMs)`, newest bucket first. */
-  boxIds(sinceMs: number, untilMs: number): string[];
+  /**
+   * Each box with a bucket in the window, newest first: its newest bucket, the
+   * window's minute count and the minutes per stored flag bit, and its latest
+   * score. Bounded: no bucket but the newest is read back.
+   */
+  boxSummaries(sinceMs: number, untilMs: number): PerfBoxSummaryRow[];
   /** Insert unless a score with the same box and `at` exists. */
   putScore(row: PerfScoreRow): void;
   /** Every score the box reported, oldest first. */
@@ -271,8 +285,17 @@ export interface PerfService {
   /** Fold a `box-status` snapshot's `resources`; ignores a snapshot without one. */
   ingest(boxId: string, snapshot: Record<string, unknown>): void;
   read(boxId: string, sinceMs: number, untilMs: number): PerfReport;
-  /** Boxes that reported a sample in the window, most recent first. */
-  boxIds(sinceMs: number, untilMs: number): string[];
+  /** `PerfRepo.boxSummaries` with the newest bucket as a view. */
+  boxSummaries(
+    sinceMs: number,
+    untilMs: number,
+  ): Array<
+    Omit<PerfBoxSummaryRow, 'latest' | 'score'> & {
+      boxId: string;
+      latest: PerfBucketView;
+      score?: { at: string; score: number; ms: number };
+    }
+  >;
   /** Delete what is past retention. */
   sweep(): number;
   /** Retry the writes that failed (every minute while started). */
@@ -406,8 +429,16 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
           .map((r) => ({ at: new Date(r.at).toISOString(), score: r.score, ms: r.ms })),
       };
     },
-    boxIds(sinceMs, untilMs) {
-      return repo.boxIds(minuteOf(sinceMs), untilMs);
+    boxSummaries(sinceMs, untilMs) {
+      const t = now();
+      return repo.boxSummaries(minuteOf(sinceMs), untilMs).map(({ latest, score, ...r }) => ({
+        ...r,
+        boxId: latest.boxId,
+        latest: bucketView(latest, latest.minute + 60_000 > t),
+        ...(score
+          ? { score: { at: new Date(score.at).toISOString(), score: score.score, ms: score.ms } }
+          : {}),
+      }));
     },
     sweep,
     flushDirty,

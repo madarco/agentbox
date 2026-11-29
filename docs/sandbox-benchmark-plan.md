@@ -748,6 +748,30 @@ Moved later (see the backlog): the tray's slow-box hint, an hour-of-day aggregat
 `/perf/boxes` for wide windows, marking creates that built their image, and default sizes for
 daytona and e2b.
 
+Follow-up (PR #546 review, 2026-11-29):
+
+- **`/perf/boxes` is one bounded read.** Each bucket now stores its minute's flags as bits
+  (`perf_buckets.flags`, written with the bucket; buckets from before the column get theirs once
+  when the hub opens the store). The route reads per box only the newest bucket and the newest
+  score, with the minute counts (`minutes`, `stalledMinutes`, per flag) from one `GROUP BY` over
+  the bits, all in one statement, and clamps its window to 24 hours (`clamped: true` says so). It
+  used to parse every bucket of every box in the window plus every score, on the event loop, every
+  30 s per open page. The bits are versioned with `PERF_FLAG_THRESHOLDS` (`perf_meta`): a hub with
+  other thresholds recomputes them at open, in batches, and a row with no bits in the window being
+  read (an older hub binary writing the same file) gets them on that read; a row that does not
+  parse counts as unflagged rather than failing the store.
+- **`/perf/throughput` reads one model.** The model goes into the SQL; the model list is a
+  `GROUP BY`, and lists a model that only has API errors in the window (0 turns).
+- The page keeps the model list while a new model loads and falls back to the window's top model
+  when the picked one has no turn in a new window; hour labels show each bucket's local start
+  (`14:30` in a half-hour time zone, not `14h`).
+- `agentbox perf` exits 1 when the hub answers none of the routes (`--json` too); `--box --json`
+  prints the route's answer as it is.
+- **A failed create with an empty provider spec** (the project's default) and no box record
+  wrote no `provider` on the relay path, so early failures landed in `unknown`. The relay now
+  resolves the default from the project's config as the queue worker does (same machine, same
+  `workspace` path), so the row names the provider the worker actually used.
+
 ### Phase 5: opt-in anonymous submission
 
 - Config key `bench.share` (`off` by default, with `--bench-share` and a hub Settings toggle),

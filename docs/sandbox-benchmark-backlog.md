@@ -95,9 +95,6 @@ benchmark features; each needs its own fix.
   from a checkpoint may not match it.
 - **No hour-of-day aggregate.** `perf/throughput` gives hourly series in the window; a comparison
   over many days at the same hour of day (UTC 0-23, all days folded) is not a route yet.
-- **`perf/boxes` reads every bucket of every box in the window.** Fine at the default hour; a 7-day
-  window on a hub with many boxes reads ~10k rows per box. A per-box flag counter kept at fold time
-  would make it cheap if that gets slow.
 - **The boot chart's `image` step includes a local base build.** A first create on a fresh hub (or
   `--build`) times the image build into boot time; such boots are outliers, kept in the counts. A
   later phase could mark a create that built its image and leave it out of the comparison.
