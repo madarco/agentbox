@@ -3,7 +3,7 @@
 // Tailwind utilities over `bench-*` colors that each app maps onto its own theme
 // in an `@theme inline` block, and each app `@source`s this file.
 import { useEffect, useState } from 'react';
-import type { RankBar, RankMetric, Ranking } from '../bench-rank.js';
+import { sourcesLabel, type RankBar, type RankMetric, type Ranking } from '../bench-rank.js';
 
 const METRICS: Array<{
   id: RankMetric;
@@ -107,6 +107,24 @@ const placeOf = (b: RankBar): string =>
     .filter(Boolean)
     .join(' · ');
 
+const n = (v: number): string => v.toLocaleString('en-US');
+
+/**
+ * The bar's sample count, with its sources when it has them: `lab + user data ·
+ * 12 creates (lab 8, user data 4 · 3 hubs)`; one hub's own data shows just the count.
+ */
+function samplesText(metric: RankMetric, b: RankBar): string {
+  const unit = metric === 'boot' ? 'creates' : 'boxes';
+  const s = b.sources;
+  if (!s)
+    return `${n(b.samples)} ${unit}${b.submitters !== undefined ? ` · ${b.submitters} hubs` : ''}`;
+  const head = `${sourcesLabel(s)} · ${n(b.samples)} ${unit}`;
+  if (s.lab && s.users) {
+    return `${head} (lab ${n(s.lab.samples)}, user data ${n(s.users.samples)} · ${s.users.hubs} hubs)`;
+  }
+  return s.users ? `${head} · ${s.users.hubs} hubs` : head;
+}
+
 /** The hovered (or focused) bar's numbers, in a fixed line above the chart: never clipped by its scroll. */
 function Readout({ metric, bar }: { metric: RankMetric; bar: RankBar }) {
   return (
@@ -134,10 +152,7 @@ function Readout({ metric, bar }: { metric: RankMetric; bar: RankBar }) {
           <span className="text-bench-fg">{fmt('cost', bar.extra.idleUsdPerHour)}</span> idle
         </span>
       )}
-      <span>
-        {bar.samples.toLocaleString('en-US')} {metric === 'boot' ? 'creates' : 'boxes'}
-        {bar.submitters !== undefined ? ` · ${bar.submitters} hubs` : ''}
-      </span>
+      <span>{samplesText(metric, bar)}</span>
     </div>
   );
 }
@@ -236,6 +251,11 @@ function Bars({
                 <div className="truncate font-mono text-[11px] text-bench-muted" title={placeOf(b)}>
                   {placeOf(b)}
                 </div>
+                {b.sources && (
+                  <div className="truncate font-mono text-[10px] uppercase tracking-wide text-bench-muted/80">
+                    {sourcesLabel(b.sources)}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -259,7 +279,9 @@ function RankTable({ ranking }: { ranking: Ranking }) {
             <th className="px-3 py-2 font-medium">
               {m === 'io' ? 'Read' : m === 'cost' ? 'Idle' : 'p10 - p90'}
             </th>
-            <th className="px-3 py-2 font-medium">Samples</th>
+            <th className="px-3 py-2 font-medium">
+              {ranking.bars.some((b) => b.sources) ? 'Source · samples' : 'Samples'}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -283,8 +305,7 @@ function RankTable({ ranking }: { ranking: Ranking }) {
                       : '-'}
               </td>
               <td className="px-3 py-2 font-mono text-[12px] text-bench-muted">
-                {b.samples.toLocaleString('en-US')}
-                {b.submitters !== undefined ? ` · ${b.submitters} hubs` : ''}
+                {samplesText(m, b)}
               </td>
             </tr>
           ))}
@@ -307,6 +328,14 @@ export interface BenchRankingProps {
   captions?: Partial<Record<RankMetric, string>>;
   /** The section's own classes (default `mt-8`). */
   className?: string;
+  /**
+   * Serializable forms of `emptyMessage` / `hiddenMessage`, for a server page
+   * rendering this client component: the note per metric, used when set.
+   */
+  emptyNote?: string;
+  hiddenNotes?: Partial<Record<RankMetric, string>>;
+  /** Which cell each bar is, after the caption (default: the busiest size and location). */
+  barRule?: string;
 }
 
 /** The page's hero: one bar per provider, the best on the left, for the metric picked above it. */
@@ -317,7 +346,10 @@ export function BenchRanking({
   emptyMessage,
   hiddenMessage,
   captions,
+  emptyNote,
+  hiddenNotes,
   className = 'mt-8',
+  barRule = "Each bar is one size: the provider's busiest size and location in the data.",
 }: BenchRankingProps) {
   const [metric, setMetric] = useState<RankMetric>(initial);
   const [table, setTable] = useState(false);
@@ -385,9 +417,11 @@ export function BenchRanking({
       <div className="mt-2">
         {ranking.bars.length === 0 ? (
           <div className="flex h-[200px] items-center justify-center rounded-lg border border-dashed border-bench-border px-4 text-center text-sm text-bench-muted">
-            {emptyMessage
-              ? emptyMessage(metric)
-              : `No provider has numbers from ${minSubmitters} hubs for this metric yet.`}
+            {emptyNote !== undefined
+              ? emptyNote
+              : emptyMessage
+                ? emptyMessage(metric)
+                : `No provider has numbers from ${minSubmitters} hubs for this metric yet.`}
           </div>
         ) : table ? (
           <RankTable ranking={ranking} />
@@ -401,13 +435,14 @@ export function BenchRanking({
       </div>
 
       <p className="mt-4 max-w-[860px] text-[13px] text-bench-muted">
-        {captions?.[metric] ?? info.caption} Each bar is one size: the provider's busiest size and
-        location in the data. Axis: {info.unit}.
+        {captions?.[metric] ?? info.caption} {barRule} Axis: {info.unit}.
         {ranking.hidden > 0
           ? ` ${
-              hiddenMessage
-                ? hiddenMessage(ranking.hidden, metric)
-                : `${ranking.hidden} more provider${ranking.hidden === 1 ? '' : 's'} hidden until ${minSubmitters} hubs contribute.`
+              hiddenNotes?.[metric] !== undefined
+                ? hiddenNotes[metric]
+                : hiddenMessage
+                  ? hiddenMessage(ranking.hidden, metric)
+                  : `${ranking.hidden} more provider${ranking.hidden === 1 ? '' : 's'} hidden until ${minSubmitters} hubs contribute.`
             }`
           : ''}
       </p>

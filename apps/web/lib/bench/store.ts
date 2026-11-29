@@ -344,3 +344,28 @@ export async function loadRollup(
     throw err;
   }
 }
+
+/** One stored lab run: its day and its rows (`BenchLabDay`). */
+export interface LabRun {
+  day: string;
+  data: unknown;
+}
+
+/** Lab runs a page read takes at most, newest first: a daily schedule makes 30. */
+export const LAB_READ_LIMIT = 200;
+
+/**
+ * Lab runs whose day is in `[sinceDay, untilDay]` (docs/bench-lab-plan.md
+ * Phase 4). No DDL on a page view: before the first lab post it reads as none.
+ */
+export async function loadLabRuns(sql: Sql, sinceDay: string, untilDay: string): Promise<LabRun[]> {
+  try {
+    return await sql<LabRun[]>`
+      SELECT day::text AS day, data FROM bench_lab_runs
+      WHERE day >= ${sinceDay} AND day <= ${untilDay}
+      ORDER BY day DESC LIMIT ${LAB_READ_LIMIT}`;
+  } catch (err) {
+    if ((err as { code?: string }).code === '42P01') return [];
+    throw err;
+  }
+}

@@ -56,7 +56,7 @@ documentation. Deployed on Vercel as a single Next.js app.
   state). Rollup cells are keyed by display values (`displayRow` in
   `lib/bench/catalog.ts`) and hold every hub's part, so one address counts as
   one capped hub per cell (`cellData` in `lib/bench/store.ts`). The page is
-  rebuilt once a day from closed days only (no on-demand revalidation, on
+  rebuilt once a day from closed days only (no on-demand revalidation by a user post, on
   purpose); cells under 3 distinct hubs and addresses per day never leave the
   server (`lib/bench/view.ts`). What it may display is allowlisted in
   `lib/bench/catalog.ts`; the Cost ranking's list prices are in
@@ -67,7 +67,10 @@ documentation. Deployed on Vercel as a single Next.js app.
   scheduled runs (`BenchLabSubmission`), authorized by `BENCH_LAB_TOKEN` (set it
   on Vercel Production only; `BENCH_LAB_TOKEN_NEXT` is also accepted during a
   rotation; unset means 503). Stored in `bench_lab_runs`, one row per run,
-  replaced on a re-post: no submitter, no IP hash, never in `bench_rollup`. Tests in
+  replaced on a re-post: no submitter, no IP hash, never in `bench_rollup`.
+  Pages `/bench` (all), `/bench/users`, `/bench/lab` share `app/bench/bench-page.tsx`;
+  `benchView` thresholds user cells before adding lab cells (Phase 4), and a lab
+  post revalidates `/bench` and `/bench/lab` only. Tests in
   `test/bench.test.ts` and `test/bench-lab.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
   Phases 5, 6 and 6b.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).

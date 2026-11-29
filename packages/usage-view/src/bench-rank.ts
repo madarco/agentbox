@@ -3,7 +3,7 @@
 // Shared by agent-box.sh/bench, which builds its bars from the thresholded
 // rollup of many hubs, and the hub's Benchmarks page, which builds them from
 // that hub's own samples (`localRankings`). Pure.
-import { listPrice } from './bench-prices.js';
+import { isDefaultSize, listPrice } from './bench-prices.js';
 
 export type RankMetric = 'boot' | 'cpu' | 'io' | 'cost';
 
@@ -16,6 +16,21 @@ export const RANK_ASCENDING: Record<RankMetric, boolean> = {
   io: false,
   cost: true,
 };
+
+/**
+ * Where a public bar's or row's numbers come from (docs/bench-lab-plan.md
+ * Phase 4): AgentBox's own lab runs, opted-in hubs' user data, or both, each
+ * with its sample count (and, for user data, its distinct hubs).
+ */
+export interface BenchSources {
+  lab?: { samples: number };
+  users?: { samples: number; hubs: number };
+}
+
+/** The source line a bar or row carries: `lab`, `user data` or `lab + user data`. */
+export function sourcesLabel(s: BenchSources): string {
+  return s.lab && s.users ? 'lab + user data' : s.lab ? 'lab' : 'user data';
+}
 
 /** One bar of the ranking chart. */
 export interface RankBar {
@@ -32,6 +47,8 @@ export interface RankBar {
   /** Distinct hubs behind the bar (the public page); absent for one hub's own data. */
   submitters?: number;
   samples: number;
+  /** The public page: which sources the bar's numbers come from, and how many samples each. */
+  sources?: BenchSources;
   /** `io`: the O_DIRECT read median, MB/s. `cost`: the idle price where CPU bills only when busy. */
   extra?: { readMBs?: number; idleUsdPerHour?: number };
 }
@@ -69,16 +86,23 @@ export interface CostCandidate {
   /** How busy the cell is: the busiest priced one wins. */
   weight: number;
   submitters?: number;
+  sources?: BenchSources;
 }
 
 /**
- * Cost: per ranked, priced provider, the busiest candidate whose size has a
+ * Cost: per ranked, priced provider, the busiest candidate (with
+ * `preferDefault`, the busiest of the provider's default size first) whose size has a
  * list price at its exact location (a size off the allowlist, `other`, or a
  * location without its own price is never priced).
  */
-export function costBars(candidates: readonly CostCandidate[]): Map<string, RankBar> {
+export function costBars(
+  candidates: readonly CostCandidate[],
+  opts: { preferDefault?: boolean } = {},
+): Map<string, RankBar> {
   const top = new Map<string, RankBar>();
-  for (const c of [...candidates].sort((a, b) => b.weight - a.weight)) {
+  const dflt = (c: CostCandidate): number =>
+    opts.preferDefault && isDefaultSize(c.provider, c.size) ? 1 : 0;
+  for (const c of [...candidates].sort((a, b) => dflt(b) - dflt(a) || b.weight - a.weight)) {
     const { provider, size, location } = c;
     if (!rankedProvider(provider) || !pricedProvider(provider) || top.has(provider)) continue;
     const price = listPrice(provider, size, location);
@@ -90,6 +114,7 @@ export function costBars(candidates: readonly CostCandidate[]): Map<string, Rank
       value: price.usdPerHour,
       ...(c.submitters !== undefined ? { submitters: c.submitters } : {}),
       samples: c.weight,
+      ...(c.sources ? { sources: c.sources } : {}),
       ...(price.idleUsdPerHour !== undefined
         ? { extra: { idleUsdPerHour: price.idleUsdPerHour } }
         : {}),
