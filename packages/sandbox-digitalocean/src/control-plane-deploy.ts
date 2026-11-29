@@ -11,8 +11,9 @@
  *      the moment it boots — there is never an unprotected window.
  *   2. cloud-init — stock Ubuntu boots, installs Docker + git (+ clones the repo
  *      in source mode).
- *   3. over ssh (as root): scp the secret `.env` + compose stack, then
- *      `docker compose up -d --build`.
+ *   3. over ssh (as root): scp the secret `.env` + compose stack,
+ *      `docker compose build`, merge the provider secrets into the data
+ *      volume's `secrets.env`, then `docker compose up -d`.
  *   4. poll `https://<domain>/healthz` until the cert + app are live.
  *
  * Everything after the ssh hop is the provider-agnostic `applyControlPlaneConfig`

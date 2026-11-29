@@ -193,6 +193,8 @@ The default matching _your CLI's_ version is deliberate: that parity is what mak
 
 An update re-runs the whole configuration a deploy does — it re-ships the compose stack, regenerates `.env` and the Caddy config, and re-pushes provider secrets — because a newer hub can need new env keys or a different internal port. The hub migrates its own auth + store on boot, so there is no separate migration step.
 
+Provider secrets are **merged** into the control box's own `secrets.env`, never written over it: the update replaces only the provider keys it uploads (all of one provider's keys at once, so switching Daytona from a JWT to an API key on your laptop does not leave the old JWT behind) and keeps every other line, including keys the hub wrote itself and lines you added by hand. A provider your laptop has no credentials for keeps whatever the control box already has. The merge runs only after the new image has built, so an update that fails at the build leaves the file untouched.
+
 <Callout type="info" title="It also repairs a stale firewall">
   Only `:22` is locked to the IP that deployed the box (`:80`/`:443` stay open so boxes anywhere can
   reach the hub). Move to a different network and you can no longer SSH in. `hub update` re-locks
@@ -271,7 +273,7 @@ Like the VPS path, it refuses while the hub still has boxes registered unless yo
 
 The control box's resident worker provisions boxes with **your provider credentials**, so it needs them — and these are separate from agent logins (see [credentials and secrets](#credentials-and-secrets)). Two ways to get them there:
 
-**1. At deploy time (automatic).** Configure the provider on your laptop the normal way first (e.g. `agentbox daytona login`, which writes to `~/.agentbox/secrets.env`), then deploy — the deploy copies a **filtered** set of provider keys into the VPS (never the whole file):
+**1. At deploy time (automatic).** Configure the provider on your laptop the normal way first (e.g. `agentbox daytona login`, which writes to `~/.agentbox/secrets.env`), then deploy — the deploy copies a **filtered** set of provider keys into the VPS (never the whole file), merging them into the VPS's `secrets.env` so keys already there are kept:
 
 `HCLOUD_TOKEN` · `E2B_API_KEY` · `DAYTONA_API_KEY` / `DAYTONA_JWT_TOKEN` / `DAYTONA_ORGANIZATION_ID` · `VERCEL_TOKEN` / `VERCEL_TEAM_ID` / `VERCEL_PROJECT_ID` · `DIGITALOCEAN_TOKEN` (plus any endpoint/region overrides you set — `HCLOUD_ENDPOINT`, `E2B_DOMAIN`, `DAYTONA_API_URL` / `DAYTONA_TARGET`, `DIGITALOCEAN_API_URL`)
 
