@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: Phase 0 and Phase 1 done (2026-11-28); results below. Phase 2 next.
+Status: Phases 0, 1 and 2 done (2026-11-28); results below. Phase 3 next.
 
 ## Goal
 
@@ -291,6 +291,168 @@ Follow-up (PR #541 review and the cloud live check, 2026-11-28):
   (`apps/hub/lib/backend/perf.ts`, not `hub-backend.ts`), with a retention cap.
 - Every provider gets it for free because ctl runs in every box. Docker's host-side `docker stats`
   stays as a cross-check.
+
+#### Phase 2 design (2026-11-28)
+
+**Wire format** (`@agentbox/core` `box-resources.ts`, shared by ctl and the hub). `box-status`
+gains an optional `resources` object, schema stays 1, numbers and short keys only:
+
+| Key | Meaning |
+|---|---|
+| `v` | format version, `1` |
+| `t`, `dt` | sample time (epoch ms) and the window the deltas cover (ms) |
+| `cpus`, `cpuSrc` | effective CPU count and where it came from: `quota` (cgroup `cpu.max`) or `nproc` |
+| `busy`, `steal`, `iow` | `/proc/stat` deltas, % of all visible CPUs (on a container this is the host's view) |
+| `use` | the box's own CPU from cgroup `cpu.stat` `usage_usec`, % of one CPU (the `docker stats` scale: 200 = two full cores); absent without cgroup v2 |
+| `cpuMs` | CPU time the box used in the window (cgroup usage, else `/proc/stat` busy jiffies): times the work score, the comparable "work done" |
+| `periods`, `thr`, `thrMs` | cgroup `nr_periods`, `nr_throttled` and `throttled_usec` deltas; absent without the fields. Compare `thr / periods`: `thrMs` sums the throttled time of every CPU run queue, so it can exceed `dt` (follow-up below) |
+| `psi` | `{cpu, io, mem}`, each `[some, full]` avg10; absent where PSI is (E2B) |
+| `disk` | `{dev, rB, wB, rOps, wOps}` deltas; `dev` is the workspace device name (`sda1`, `vdb`, ...), or `null` when `/workspace` sits on a device with no `/proc/diskstats` row (overlay, virtiofs) and the numbers are whole-disk totals |
+| `load` | `/proc/loadavg` 1/5/15 |
+| `mem`, `memSrc` | `{total, avail, swapT, swapU}` in MiB; `memSrc: cgroup` under a cgroup memory limit, else `meminfo` (follow-up below) |
+| `st` | task state beside the sample: `tasks` = `boot` (a supervisor task pending or running, or a service still starting), `idle`, or `failed`; `agent` = `working` (any agent working or compacting), `idle`, or `none`; `score: true` when the work score ran in this window |
+| `work` | the latest work score `{s, ms, at}`, carried on every sample once known so a hub restart or a lost post does not lose it |
+| `costUs` | what reading the files cost this sample, in microseconds |
+
+**Sampler** (`packages/ctl/src/resource-sampler.ts`). Reads the files synchronously (they are
+kernel-generated, a few hundred bytes each) through an injectable reader, so the unit tests run on
+fixtures. The status reporter asks it for a sample on every snapshot; it reads the files only when
+the last sample is at least 10 s old and otherwise returns the cached one, so the 15 s heartbeat
+gets fresh numbers and a debounced push in between resends the same sample (the hub drops a
+sample whose `t` it has already folded). The first window starts when the daemon starts.
+
+- CPU count: the cgroup quota (`cpu.max` quota / period, rounded to 0.01) when set, else
+  `os.availableParallelism()` (which follows the CPU affinity mask). The cgroup is read at
+  `/sys/fs/cgroup` (the container's own in a cgroup namespace; the root on a VM, where it has no
+  quota and no throttling, which is the truth there).
+- Workspace device: the longest `/proc/self/mountinfo` mount point covering `/workspace` gives
+  `major:minor`, matched against `/proc/diskstats` (this also maps `/dev/root`). A device with no
+  row (major 0: overlay, tmpfs, virtiofs) falls back to the sum of whole disks (`sd*`, `vd*`, `xvd*`,
+  `nvme*n*`, `mmcblk*`, no partitions, loops or device-mapper) with `dev: null`.
+- Work score: the Phase 0 kernel (sha256 over 256 MiB, score = 256000 / ms) in a child `node`
+  process with `os.setPriority(child, 19)`, never in the daemon's own thread. It runs once the boot
+  tasks have settled, no agent is working, and the last window's own CPU (`use`) was under 25% of
+  one core, then again at most hourly under the same conditions; a rerun replaces the reported
+  score only when it differs by more than 20%. Node's sha256 is OpenSSL's, which uses SHA-NI where
+  the CPU has it, so the absolute numbers differ from the Phase 0 `sha256sum` pipeline: compare
+  scores from this sampler with each other, not with the Phase 0 table.
+
+**Hub** (`apps/hub/lib/backend/perf.ts`, plus `apps/hub/lib/perf-sqlite.ts`). The relay gets one
+new optional hook, `onBoxStatus(boxId, snapshot)`, called where it stores a snapshot (a direct
+`POST /events` and the cloud poller's `onStatus`); the hub wires it to the perf service. The service
+validates `resources`, drops a sample already seen (same or older `t` for that box), and folds it
+into the box's bucket for that UTC minute: `n`, `dtMs`, min/sum/max for the rates and gauges, sums
+for `cpuMs`, throttling and disk, a count per task and agent state (so a reader keeps only fully idle
+minutes), and the latest `cpus`/`dev`/`work`. Buckets live in a `perf_buckets` table of the hub's
+sqlite history database (own connection, as agent memory does), work scores in `perf_scores`.
+An hourly sweep deletes buckets older than `perf.retentionDays` (default 7, read by the hub).
+
+**API**: `GET /api/v1/boxes/{id}/perf?since=&until=` (ISO-8601 or a duration, default the last
+hour, at most the retention) returns `{boxId, since, until, retentionDays, buckets, scores}` with
+each bucket as `{minute, n, ...}` and min/avg/max views. Read-only, additive; `503` when the store
+is off. No UI or CLI command (Phase 4).
+
+Not wired in this phase: the stateless hosted control-plane handler (`relay/src/core/handler.ts`)
+stores `box-status` without the hook, since no hub runs beside it. The tray needs nothing.
+
+#### Phase 2 results (2026-11-29)
+
+Landed as designed above, with these adjustments from the review:
+
+- A resent sample is dropped against the bucket's stored `lastT`, not only an in-memory map, so a
+  hub restart never folds the same sample twice. The hub keeps each box's open minute in memory
+  and still writes the bucket on every sample; the sqlite connection's busy timeout is 250 ms, since
+  the write runs on the relay's heartbeat path.
+- `tasks` is `failed` also while a service is crashing, backing off or unhealthy (a crash loop
+  rebuilds on every restart, so it is not idle), and `agent` is `none` unless an agent session is
+  running.
+- The sampler keeps each file open and re-reads it with `pread`, and reads each workspace device's
+  one-line `/sys/dev/block/<maj:min>/stat` (or each whole disk's) instead of the whole
+  `/proc/diskstats`; a file that fails to read is retried at the next minute's refresh, not never.
+- The route includes the minute holding `since`, and flags the minute still filling (`open: true`).
+- Scores are kept per box, not per minute: a box's scores go when its last bucket does.
+
+Live check (docker on this Linux VPS: 4 vCPU Skylake without SHA-NI, in-box hub, a copy of
+`examples/express-ready` as its own repo, `agent: none`):
+
+- `box-status` carried `resources` from the first heartbeat after the first window. One idle
+  sample: `{"v":1,"dt":15014,"cpus":4,"cpuSrc":"nproc","busy":7.1,"steal":0,"iow":0,"use":3.8,"cpuMs":578,"thr":0,"thrMs":0,"psi":{"cpu":[0,0],"io":[0,0],"mem":[0,0]},"load":[0.24,0.7,1.69],"mem":{"total":7751,"avail":6454,"swapT":7751,"swapU":130},"st":{"tasks":"idle","agent":"none"},"work":{"s":231,"ms":1110,"at":...},"costUs":322,"disk":{"dev":null,"rB":8192,"wB":581632,"rOps":2,"wOps":72}}`.
+  `dev: null` because a docker box's `/workspace` is on the overlay root: the disk numbers are the
+  host's whole-disk totals there.
+- Minute buckets: 4 samples a minute; the boot minute read `tasks: {boot: 1, idle: 3}` and every
+  later one `idle: 4`. Idle, the box used 3.6 to 4.1% of one CPU (`use` avg).
+- Work score: ran once, 61 s after ctl started and the boot tasks settled: 231 (1110 ms), its window
+  flagged `scoreSamples`. On the same VM node's kernel scored 209 to 237 and the Phase 0
+  `dd | sha256sum` pipeline 210, so on a CPU without SHA-NI the two agree within 10%.
+- Cross-check against `docker stats` (the source `sandbox-docker/src/stats.ts` reads) during a
+  45 s two-worker busy loop: the sampler's `use` read 202.9% and 203.7% over the two full 15 s
+  windows inside the loop, `docker stats` 202 to 212%. The windows that straddled the start and the
+  end read 95.8% and 114.1%.
+- Cost per sample, in the daemon on the 15 s cadence: 0.32 to 0.92 ms typical (per-minute averages
+  0.42 to 0.86 ms), 1.8 ms max after boot (6.4 ms during the boot minute). Warm, back to back, it is
+  0.13 ms. Almost all of it is the kernel generating `/proc/stat` (0.14 to 0.63 ms cold for that one
+  file, against 0.01 to 0.05 ms for each other file), which is also the only source of steal. So
+  "well under 1 ms" holds on average, not for every sample; either way it is about 0.004% of one CPU.
+  A box that sees many host CPUs pays more for `/proc/stat`: see the cloud check below.
+
+Cloud check (the coordinator, on the control box running this branch's hub, with this branch's
+ctl swapped into a Daytona and a Hetzner box; both in this repo's boot build, then Hetzner idle):
+
+- **Daytona**: `cpus: 2`, `cpuSrc: quota` (correct, not the 64 host CPUs), `use` 199.2; `thr` 157
+  and `thrMs` 280694 in a 16 s window; PSI present; `disk.dev: null` (overlay); `costUs` 1613.
+  Memory read `memTotalMiB` 773338, `memAvailMiB` 639318, `swapTotalMiB` 0: the host's
+  `/proc/meminfo`, fixed in the follow-up below. The boot build was then SIGKILLed (exit 137, PSI
+  memory `full` 3.8, likely the OOM killer under the box's memory limit), so every later sample read
+  `tasks: failed` and the work score never ran (backlog: Daytona boot-build OOM).
+- **Hetzner cx23**: `cpus: 2`, `cpuSrc: nproc`, `disk.dev: "sda1"`, memory 3820 MiB, swap
+  3819 MiB, `costUs` 2354 during the build; once idle, work score 264 (970 ms) and `costUs` 0.47 to
+  0.93 ms.
+- So `costUs` was 1.6 to 2.4 ms during a boot build on Daytona and Hetzner, and under 1 ms idle.
+
+Follow-up (PR #543 review and the cloud check, 2026-11-29):
+
+- **Memory from the cgroup.** Under a memory limit (`memory.max` set) total = the limit (capped by
+  the machine's RAM), used = `memory.current` minus `inactive_file` (the `docker stats` formula,
+  chosen so the two compare directly), avail = total - used, swap from `memory.swap.max` (capped by
+  the swap that exists) and `memory.swap.current`, or the host's swap without swap accounting. New
+  field `memSrc: cgroup | meminfo`; `/proc/meminfo` stays the source without a limit.
+- **`thrMs` is not wall time.** The kernel adds each CPU run queue's throttled time into
+  `throttled_usec` when it unthrottles, so it sums across every CPU the cgroup ran on: Daytona's
+  280 s in 16 s fits a cgroup spread over its 64 host CPUs. New field `periods` (`nr_periods`); the
+  stall signal to compare is `thr / periods`, which the hub shows only when every sample of the
+  minute carried `periods`.
+- **`boot` no longer sticks.** The supervisor decides (`Supervisor.bootState`, which knows the
+  dependency graph): `failed` first (a failed task, a crashing, backing-off or unhealthy service),
+  then `boot` (a running task, a starting service, a probed service still warming up, a pending task
+  that can still run). An `autostart: false` service and anything behind a failed or never-started
+  dependency no longer hold the box in `boot`.
+- **Work score on a failed box.** A failed task counts as settled (the boot tasks are over, nothing
+  runs): the score runs once the CPU gate passes, unless a service is crash-looping.
+- **Pauses.** A window over 60 s (`MAX_SAMPLE_WINDOW_MS`: docker pause, a cloud pause/resume, host
+  sleep) becomes a new baseline and emits nothing; the hub drops one too.
+- **Writes.** The bucket is written before the score, each on its own; a minute whose last write
+  failed is re-put when the next minute starts and by a once-a-minute flush.
+- **Store RPC.** A PC relay writing its boxes' status to a control box through `RemoteStore`
+  (`/admin/store` `setStatus`) now feeds the hook, validated and normalized like a box's own post.
+
+Follow-up live check (the same docker box with the new ctl swapped in, then restarted):
+
+- No memory limit: `"mem":{"total":7751,"avail":6470,"swapT":7751,"swapU":137},"memSrc":"meminfo"`,
+  with `"periods":0,"thr":0,"thrMs":0`.
+- After `docker update --memory 2g --memory-swap 3g`, within a minute:
+  `"mem":{"total":2048,"avail":1592,"swapT":1024,"swapU":0},"memSrc":"cgroup"`. The box used
+  456 MiB by that formula; `docker stats` read 456.1 MiB.
+- `docker pause` for 91 s: the first post after the unpause carried no `resources`, the next one
+  `dt` 14975; the hub has no bucket for the paused minute and a normal one after it.
+- The restarted ctl ran its work score once idle: 279 (917 ms).
+
+Moved to later phases:
+
+- The stateless hosted control-plane handler (`relay/src/core/handler.ts`) stores `box-status`
+  without the hook; no hub runs beside it.
+- The disk on docker boxes is the host's whole-disk total; mapping the overlay's upper dir to its
+  host device is not possible from inside the box.
+- E2B and Vercel (no PSI on E2B, Firecracker steal) are still to check with a re-baked ctl.
 
 ### Phase 3: agent throughput and model throttling
 

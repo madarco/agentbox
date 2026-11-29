@@ -802,6 +802,44 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/boxes/{id}/perf': {
+        get: {
+          tags: ['Boxes'],
+          summary: "Get the box's per-minute resource buckets",
+          description:
+            "The in-box sampler's resource history (benchmark Phase 2): one bucket per UTC minute, oldest first, folded from the `resources` sample ctl adds to every `box-status` (about every 15 s). Rates and gauges come as `{min, avg, max}` over the minute, counters (`cpuMs`, `thr`, `thrMs`, `disk`) as sums, and `tasks`/`agent` count the samples per state, so a reader can keep only minutes where the box was idle (`tasks.idle == n`) and compare like with like. `busy`/`steal`/`iow` are `/proc/stat` percentages of every visible CPU (a container sees the host's); `use` is the box's own cgroup CPU as % of one CPU, the `docker stats` scale. `cpus` is the cgroup quota when set (`cpuSrc: quota`), else nproc. `disk.dev` is the workspace device, or null when it could not be mapped and the numbers are whole-disk totals. `scores` is every work score the box reported (sha256 over 256 MiB, single thread, score = 256000 / ms), whatever the window. Buckets are kept for `perf.retentionDays` (default 7); a destroyed box's stay readable until then.",
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default one hour ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Minute buckets and work scores',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/BoxPerf' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/boxes/{id}/agent': {
         get: {
           tags: ['Boxes'],
@@ -8369,6 +8407,127 @@ export function buildOpenApi(): Record<string, unknown> {
           type: 'object',
           required: ['onLimit'],
           properties: { onLimit: { type: 'string', enum: ['ask', 'switch'] } },
+        },
+        BoxPerf: {
+          type: 'object',
+          required: ['boxId', 'since', 'until', 'retentionDays', 'buckets', 'scores'],
+          properties: {
+            boxId: { type: 'string' },
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            buckets: { type: 'array', items: { $ref: '#/components/schemas/PerfBucket' } },
+            scores: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['at', 'score', 'ms'],
+                properties: {
+                  at: { type: 'string', format: 'date-time' },
+                  score: { type: 'number', description: '256000 / ms' },
+                  ms: { type: 'number' },
+                },
+              },
+            },
+          },
+        },
+        PerfMinMaxAvg: {
+          type: 'object',
+          required: ['min', 'avg', 'max'],
+          properties: { min: { type: 'number' }, avg: { type: 'number' }, max: { type: 'number' } },
+        },
+        PerfBucket: {
+          type: 'object',
+          required: [
+            'minute',
+            'n',
+            'dtMs',
+            'cpus',
+            'cpuSrc',
+            'busy',
+            'steal',
+            'iow',
+            'cpuMs',
+            'load1',
+            'tasks',
+            'agent',
+            'costUs',
+          ],
+          properties: {
+            minute: {
+              type: 'string',
+              format: 'date-time',
+              description: 'Start of the UTC minute.',
+            },
+            n: { type: 'integer', description: 'Samples folded in.' },
+            dtMs: { type: 'integer', description: 'Sum of the sample windows, ms.' },
+            cpus: { type: 'number' },
+            cpuSrc: { type: 'string', enum: ['quota', 'nproc'] },
+            busy: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            steal: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            iow: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            use: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            cpuMs: { type: 'integer', description: 'CPU ms the box used in the minute.' },
+            periods: { type: 'integer', description: 'cgroup CPU quota periods (`nr_periods`).' },
+            thr: {
+              type: 'integer',
+              description:
+                'cgroup periods throttled (`nr_throttled`). `thr / periods` is the share of quota periods the box was throttled in: the stall signal to compare across boxes.',
+            },
+            thrMs: {
+              type: 'integer',
+              description:
+                'cgroup `throttled_usec` in ms. NOT wall time: the kernel adds the throttled time of each CPU run queue, so it sums across every CPU the cgroup ran on and can exceed `dtMs`. Compare `thr / periods` instead.',
+            },
+            psi: {
+              type: 'object',
+              description:
+                'PSI avg10 per resource (`cpu`, `io`, `mem`), each `{some, full}`; absent where the kernel has none (E2B).',
+              additionalProperties: {
+                type: 'object',
+                properties: {
+                  some: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+                  full: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+                },
+              },
+            },
+            disk: {
+              type: 'object',
+              properties: {
+                dev: { type: 'string', nullable: true },
+                rB: { type: 'integer' },
+                wB: { type: 'integer' },
+                rOps: { type: 'integer' },
+                wOps: { type: 'integer' },
+              },
+            },
+            load1: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            memAvailMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            memTotalMiB: { type: 'integer' },
+            memSrc: {
+              type: 'string',
+              enum: ['cgroup', 'meminfo'],
+              description:
+                "`cgroup` under a cgroup memory limit: total = `memory.max`, available = total minus (`memory.current` - `inactive_file`), the `docker stats` formula, swap from `memory.swap.*`. `meminfo` otherwise (a VM, or a container with no limit, where the numbers are the host's).",
+            },
+            swapUsedMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            swapTotalMiB: { type: 'integer' },
+            tasks: {
+              type: 'object',
+              description: 'Samples per supervisor state: `boot`, `idle`, `failed`.',
+              additionalProperties: { type: 'integer' },
+            },
+            agent: {
+              type: 'object',
+              description: 'Samples per agent state: `working`, `idle`, `none`.',
+              additionalProperties: { type: 'integer' },
+            },
+            scoreSamples: {
+              type: 'integer',
+              description: 'Samples whose window had the work score running.',
+            },
+            costUs: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+          },
         },
         AgentState: {
           type: 'object',

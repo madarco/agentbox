@@ -385,6 +385,10 @@ export interface UserConfig {
      */
     contributeUsage?: boolean;
   };
+  perf?: {
+    /** Days the hub keeps a box's per-minute resource buckets (default 7). */
+    retentionDays?: number;
+  };
   update?: {
     /**
      * Daily background check for a newer published CLI (npm registry) and
@@ -610,6 +614,9 @@ export interface EffectiveConfig {
     materialize: boolean;
     contributeUsage: boolean;
   };
+  perf: {
+    retentionDays: number;
+  };
   update: {
     check: boolean;
     channel: 'auto' | 'stable' | 'nightly';
@@ -833,6 +840,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     hostSessions: false,
     materialize: true,
     contributeUsage: true,
+  },
+  perf: {
+    retentionDays: 7,
   },
   update: {
     check: true,
@@ -1618,6 +1628,12 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'bool',
     description:
       "With a remote control box configured (relay.controlPlaneUrl), push this PC's usage metrics to it every few minutes so its Usage page counts this PC's local docker boxes and sessions (default true). Only metrics leave the PC: active intervals, token totals per day, push/commit/PR counts per day and box running time, keyed by box and session ids, agent and provider. No transcripts, box names, projects or branches. Set false to keep them on this PC; read by this PC's hub.",
+  },
+  {
+    key: 'perf.retentionDays',
+    type: 'int',
+    description:
+      "How many days the hub keeps each box's per-minute resource buckets (CPU, steal, cgroup throttling, pressure, disk, memory), from the in-box sampler's `box-status` samples (default 7). Read by the hub on its own machine; an hourly sweep deletes older minutes.",
   },
   {
     key: 'update.check',

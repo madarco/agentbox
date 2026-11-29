@@ -3,6 +3,7 @@ import type { HubBackend } from './lib/boxes/backend-types';
 import type { DeviceService } from './lib/backend/devices';
 import type { HistoryService } from './lib/backend/history';
 import type { MemoryService } from './lib/backend/history-memory';
+import type { PerfService } from './lib/backend/perf';
 import type { SkillProposals } from './lib/backend/skill-proposals';
 import type { ShareStore } from './lib/backend/usage-share';
 import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
@@ -30,6 +31,11 @@ declare global {
   // of `@agentbox/relay` and would not see the server's installed ledger.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_ACTIVITY: ActivityStore | undefined;
+
+  // Per-box resource buckets (benchmark Phase 2), fed by the relay's box-status
+  // hook; `/api/v1/boxes/{id}/perf` reads them through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_PERF: PerfService | undefined;
 
   // The usage shares this hub made (share.json). One per process: the share routes
   // may be bundled with separate copies of the store module.

@@ -68,6 +68,7 @@ import { createDeviceService, type DeviceService } from './lib/backend/devices';
 import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
 import { createHistoryService, type HistoryService } from './lib/backend/history';
 import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
+import { createPerfService, type PerfService } from './lib/backend/perf';
 import { createSessionMaterializer } from './lib/backend/history-materialize';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
@@ -167,6 +168,18 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
       const box = boxes.find((b) => b.id === boxId);
       return box ? subscriptionOf(box, agent) : null;
     },
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+async function openPerfService(dbPath: string): Promise<PerfService> {
+  const { openSqlitePerfRepo } = await import('./lib/perf-sqlite');
+  const retentionDays = await loadEffectiveConfig(homedir())
+    .then((c) => c.effective.perf.retentionDays)
+    .catch(() => 7);
+  return createPerfService({
+    repo: await openSqlitePerfRepo(dbPath),
+    retentionDays: Math.max(1, retentionDays),
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
@@ -374,6 +387,16 @@ async function main(): Promise<void> {
     const t = setInterval(() => void pusher.tick(), 5 * 60_000);
     t.unref();
   }
+  // Per-box resource buckets (benchmark Phase 2), same db file, own connection.
+  // Fed by the relay's box-status hook below; a failure costs only this.
+  const perf = await openPerfService(HISTORY_DB_PATH).catch((e: unknown) => {
+    process.stdout.write(
+      `agentbox-hub: perf store disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    return undefined;
+  });
+  globalThis.__AGENTBOX_HUB_PERF = perf;
+  perf?.start();
   // Agent memory (Phase 4), same db file, own connection.
   const memory = history
     ? await openMemoryService(HISTORY_DB_PATH).catch((e: unknown) => {
@@ -435,6 +458,7 @@ async function main(): Promise<void> {
     ...(history ? { history } : {}),
     ...(memory ? { memory } : {}),
     mcp: (scope, message) => mcpServer.handle(message, scope),
+    ...(perf ? { onBoxStatus: (boxId, snapshot) => perf.ingest(boxId, snapshot) } : {}),
     // A device token is accepted wherever a PC used the shared admin token.
     ...(devices ? { deviceAuth: relayDeviceAuth(devices) } : {}),
     // Custody carries project seed tars, which dwarf the relay's 1 MiB

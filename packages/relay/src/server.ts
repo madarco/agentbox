@@ -123,7 +123,12 @@ import { HistoryRelay } from './history/history-relay.js';
 import { runHistoryRpc } from './history/rpc.js';
 import { askMcpApproval, runMcpRpc } from './mcp-rpc.js';
 import { MemoryRelay } from './history/memory-relay.js';
-import { BoxStatusStore, isValidBoxStatus, normalizeBoxStatus } from './status-store.js';
+import {
+  BoxStatusStore,
+  isValidBoxStatus,
+  normalizeBoxStatus,
+  type BoxStatusSnapshot,
+} from './status-store.js';
 import { MemoryStore } from './store/memory-store.js';
 import { WriteThroughStore } from './store/write-through-store.js';
 import type { Store } from './store/store.js';
@@ -276,6 +281,13 @@ export interface RelayServerOptions {
    * box; absent (a relay with no hub) ⇒ every request answers a JSON-RPC error.
    */
   mcp?: McpBoxHandler;
+  /**
+   * Called with every `box-status` snapshot this relay stores (a box's direct
+   * post and the cloud poller's), after it is normalized. The hub's perf store
+   * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
+   * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
+   */
+  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot) => void;
 }
 
 export interface RelayServerHandle {
@@ -479,6 +491,13 @@ function isLoopbackAddress(addr: string | undefined): boolean {
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const log = opts.logger ?? (() => {});
+  const notifyBoxStatus = (boxId: string, snapshot: BoxStatusSnapshot): void => {
+    try {
+      opts.onBoxStatus?.(boxId, snapshot);
+    } catch (e) {
+      log(`box-status hook failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   const registry = new BoxRegistry();
   const historyRelay =
     opts.history && (opts.mode ?? 'host') !== 'box'
@@ -1227,7 +1246,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { store, adminToken: custodyAdminToken, log },
+        {
+          store,
+          adminToken: custodyAdminToken,
+          log,
+          // Same gate and normalization as a box's own POST, so a hook sees one shape.
+          onSetStatus: (boxId, snapshot) => {
+            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+          },
+        },
       );
       if (storeRpcRes) {
         send(res, storeRpcRes.status, storeRpcRes.body ?? null);
@@ -1276,6 +1303,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // baked ctl still posts the old named blocks.
         const snapshot = normalizeBoxStatus(body.payload);
         await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
+        notifyBoxStatus(reg.boxId, snapshot);
         // Push it to attached wrappers. The durable file only serves a footer on
         // THIS machine; a box owned by a remote hub has no such file on the
         // user's laptop, so the stream is the only way its footer learns the
@@ -2227,6 +2255,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
                 void store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
+                notifyBoxStatus(reg.boxId, snapshot);
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);

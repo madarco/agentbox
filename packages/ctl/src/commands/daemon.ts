@@ -18,6 +18,7 @@ import {
 } from '../agent-registry.js';
 import { startServer } from '../socket.js';
 import { StatusReporter } from '../status-reporter.js';
+import { ResourceSampler } from '../resource-sampler.js';
 import { CredentialsWatcher } from '../credentials-watcher.js';
 import { ToolLinksWatcher } from '../tool-links-watcher.js';
 import { startBoxRelayForwarder, type BoxRelayForwarderHandle } from '../box-relay-forwarder.js';
@@ -98,6 +99,7 @@ export const daemonCommand = new Command('daemon')
       supervisor: sup,
       relay: sup.relayClient,
       boxId: process.env.AGENTBOX_BOX_ID ?? '',
+      sampler: new ResourceSampler(),
     });
     reporter.start();
 

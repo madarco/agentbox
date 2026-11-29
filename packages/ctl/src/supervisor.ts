@@ -823,6 +823,73 @@ export class Supervisor extends EventEmitter<SupervisorEvents> {
     return out;
   }
 
+  /**
+   * What the supervisor is doing, beside each resource sample. `failed` first:
+   * a task failed, or a service is crashing, backing off or unhealthy. `boot`:
+   * a task is running, a service is starting or warming up (running, probe not
+   * passed yet), or a pending task can still run.
+   * A unit that never will (an `autostart: false` service, anything behind a
+   * failed or never-started dependency) does not hold the box in `boot`
+   * forever. Services waiting on their dependencies are left out: what they
+   * wait on is counted itself.
+   */
+  bootState(): 'boot' | 'idle' | 'failed' {
+    let boot = false;
+    const memo = new Map<string, boolean>();
+    for (const u of this.units.values()) {
+      if (u.kind === 'task') {
+        const s = (u as TaskRunner).getState();
+        if (s === 'failed') return 'failed';
+        if (s === 'running') boot = true;
+        else if ((s === 'pending' || s === 'waiting') && this.canStillRun(u.name, memo)) {
+          boot = true;
+        }
+      } else {
+        const svc = u as ServiceRunner;
+        const s = svc.getState();
+        if (s === 'crashed' || s === 'backoff' || s === 'unhealthy') return 'failed';
+        // A probed service is `running` while it warms up (a dev server's first
+        // compile) and becomes satisfied only once its probe passes.
+        const warming = s === 'running' && !!svc.spec.readyWhen && !this.satisfied.has(u.name);
+        if (s === 'starting' || warming) boot = true;
+      }
+    }
+    return boot ? 'boot' : 'idle';
+  }
+
+  /** A service is crashing, backing off or unhealthy: its restarts make the box busy in bursts. */
+  serviceTrouble(): boolean {
+    for (const u of this.units.values()) {
+      if (u.kind !== 'service') continue;
+      const s = (u as ServiceRunner).getState();
+      if (s === 'crashed' || s === 'backoff' || s === 'unhealthy') return true;
+    }
+    return false;
+  }
+
+  /** Whether a unit is, or can still become, satisfied without a human starting something. */
+  private canStillRun(name: string, memo: Map<string, boolean>): boolean {
+    const known = memo.get(name);
+    if (known !== undefined) return known;
+    memo.set(name, false); // a cycle cannot run
+    const unit = this.units.get(name);
+    let ok: boolean;
+    if (!unit || this.failed.has(name)) ok = false;
+    else if (this.satisfied.has(name)) ok = true;
+    else {
+      const s =
+        unit.kind === 'task' ? (unit as TaskRunner).getState() : (unit as ServiceRunner).getState();
+      if (s === 'pending' || s === 'waiting') {
+        const manual = unit.kind === 'service' && !(unit as ServiceRunner).spec.autostart;
+        ok = !manual && (this.deps.get(name) ?? []).every((d) => this.canStillRun(d, memo));
+      } else {
+        ok = s === 'running' || s === 'starting' || s === 'backoff';
+      }
+    }
+    memo.set(name, ok);
+    return ok;
+  }
+
   private computeBlockedOn(name: string): string[] {
     const unit = this.units.get(name);
     if (!unit) return [];

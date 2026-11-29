@@ -33,3 +33,16 @@ benchmark features; each needs its own fix.
 - **A stale pin resolves, then fails on region**: with `box.digitaloceanRegion: ams3` the current
   base (in `nyc3` only) fails with a clear "does not exist in region" error. Correct, but a create
   could offer to copy the snapshot (or name the region that has it).
+
+## Found in Phase 2 (2026-11-29)
+
+- **Daytona boot build OOM-killed under the box's memory limit.** On the cloud check of this repo's
+  `agentbox.yaml`, the `pnpm build` boot task was SIGKILLed (exit 137) with PSI memory `full` at
+  3.8, most likely the OOM killer under the cgroup memory limit (the first Phase 2 sampler read the
+  host's 773 GB from `/proc/meminfo`; the follow-up reads `memory.max`). Every sample after that
+  reads `tasks: failed`. The work
+  score was blocked too, until Phase 2's follow-up treated a failed task as settled for its gate. The
+  same class as the E2B Phase 0 OOM: this repo's full turbo build needs more memory than a default
+  Daytona box has. Options: a larger default Daytona size for heavy projects, swap where Daytona
+  allows it, or the create flagging a boot task that died with 137 as "out of memory" (the PSI and
+  `memSrc: cgroup` samples now show it).
