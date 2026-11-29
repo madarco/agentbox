@@ -77,7 +77,7 @@
     "yaml": "^2.6.1"
   },
   "optionalDependencies": {
-    "@homebridge/node-pty-prebuilt-multiarch": "^0.13.1"
+    "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0"
   },
   "devDependencies": {
     "@agentbox/agent-claude": "workspace:*",

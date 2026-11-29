@@ -69,7 +69,8 @@ export const s8: ScenarioDef = {
           const menu = join(ctx.dir, 'dashboard-leader.txt');
           await pty.capture(menu);
           ctx.evidence(menu);
-          await pty.send('q');
+          // The leader expires after 700ms, so the quit chord goes as one send.
+          await pty.send('<C-a>q');
           await poll(
             'the dashboard to exit',
             async () => (await pty.screen().catch(() => 'EXITED')) === 'EXITED',

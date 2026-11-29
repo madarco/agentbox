@@ -35,6 +35,6 @@
   },
   "optionalDependencies": {
     "@xterm/headless": "^5.5.0",
-    "@homebridge/node-pty-prebuilt-multiarch": "^0.13.1"
+    "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0"
   }
 }

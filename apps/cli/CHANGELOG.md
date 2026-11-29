@@ -117,6 +117,7 @@ CLI, not the raw commits.
 
 ### Fixed
 
+- `agentbox dashboard` works on Node 25 and later; npm used to skip its terminal library there.
 - **Vercel accepts team-scoped tokens**, and the hub's Vercel dialog links to
   the token page.
 - **E2B and Vercel boxes get swap at boot**, so a boot build no longer runs a
