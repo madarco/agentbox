@@ -1,5 +1,6 @@
 import { handleLabDelete } from '@/lib/bench/lab';
 import { db } from '@/lib/share/store';
+import { revalidateLab } from '../revalidate';
 
 export const runtime = 'nodejs';
 
@@ -12,5 +13,6 @@ export async function DELETE(
     sql: db(),
     token: process.env.BENCH_LAB_TOKEN,
     tokenNext: process.env.BENCH_LAB_TOKEN_NEXT,
+    onChanged: revalidateLab,
   });
 }

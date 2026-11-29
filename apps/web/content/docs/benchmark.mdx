@@ -201,9 +201,10 @@ from the bucketed histograms, so they are approximate.
   most 200 distinct rows a day.
 - The site keys its rows by what the page shows, so a made-up size lands in the
   provider's one "other" row instead of a new row.
-- Each bar of the ranking is one size and location, the provider's busiest that
-  passed the threshold: its boot time, score, disk speed and price are that
-  size's, never a mix.
+- Each bar of the ranking is one size and location: the provider's default size
+  (Hetzner `cx23`, DigitalOcean `s-2vcpu-4gb`, ...) where it has data, else its
+  busiest. Its boot time, score, disk speed and price are that size's, never a
+  mix.
 - Only the providers' public sizes and locations, and public model ids, are shown;
   anything else is "other".
 
@@ -236,8 +237,21 @@ machines } }` (`BenchLabSubmission` in `@agentbox/usage-view`), with the same
   row pass its 3-hub threshold.
 
 Lab boxes run on one control box's network and live for minutes, while user data
-comes from real use, so the two are stored apart. The page does not show lab
-data yet.
+comes from real use, so the two are stored apart and the page keeps them
+distinguishable:
+
+- [agent-box.sh/bench](https://agent-box.sh/bench) shows both,
+  [/bench/users](https://agent-box.sh/bench/users) only user data and
+  [/bench/lab](https://agent-box.sh/bench/lab) only lab runs.
+- On `/bench` a lab cell is added to the user-data cell of the same provider, size
+  and location only after the user data has passed its 3-hub threshold, so
+  comparing `/bench` with `/bench/lab` never reveals a row that did not pass.
+- Every ranking bar and table row says where its numbers come from (`lab`, `user
+data` or `lab + user data`) and how many samples each source has (and, for
+  user data, how many hubs).
+- User data keeps its 30 closed days; lab runs are read over the 30 days ending
+  yesterday. A lab run rebuilds `/bench` and `/bench/lab` when it arrives; a user
+  post never rebuilds a page.
 
 These are numbers from real use, not a fixed workload: compare like with like
 (same model, same state) and mind the sample counts beside each row.

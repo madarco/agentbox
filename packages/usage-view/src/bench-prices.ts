@@ -102,6 +102,13 @@ export const DEFAULT_SIZE: Record<string, string> = {
   vercel: '2',
 };
 
+/**
+ * The provider's default size: no size named (the backend's default, or a
+ * machine you bring) or the size AgentBox creates when none is set.
+ */
+export const isDefaultSize = (provider: string, size: string | null): boolean =>
+  size === null || DEFAULT_SIZE[provider] === size;
+
 export interface Price {
   /** USD per hour, the box busy. */
   usdPerHour: number;

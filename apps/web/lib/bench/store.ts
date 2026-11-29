@@ -344,3 +344,23 @@ export async function loadRollup(
     throw err;
   }
 }
+
+/**
+ * Lab runs whose day is in `[sinceDay, untilDay]` (docs/bench-lab-plan.md
+ * Phase 4). No DDL on a page view: before the first lab post it reads as none.
+ */
+export async function loadLabRuns(
+  sql: Sql,
+  sinceDay: string,
+  untilDay: string,
+): Promise<Array<{ day: string; data: unknown }>> {
+  try {
+    return await sql<Array<{ day: string; data: unknown }>>`
+      SELECT day::text AS day, data FROM bench_lab_runs
+      WHERE day >= ${sinceDay} AND day <= ${untilDay}
+      ORDER BY day DESC LIMIT ${ROLLUP_READ_LIMIT}`;
+  } catch (err) {
+    if ((err as { code?: string }).code === '42P01') return [];
+    throw err;
+  }
+}

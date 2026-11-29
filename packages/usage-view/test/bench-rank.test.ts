@@ -7,6 +7,7 @@ import {
   listPrice,
   localRankings,
   rank,
+  sourcesLabel,
   RANK_MIN_SPREAD,
   type LocalRankGroup,
 } from '../src/index.js';
@@ -138,5 +139,32 @@ describe('localRankings', () => {
     for (const m of ['boot', 'cpu', 'io', 'cost'] as const) {
       expect(r[m]).toEqual({ metric: m, bars: [], hidden: 0 });
     }
+  });
+});
+
+describe('costBars preferDefault and sources', () => {
+  it("picks the provider's default size over a busier one only when asked", () => {
+    const c = [
+      { provider: 'hetzner', size: 'ccx63', location: 'nbg1', weight: 10 },
+      {
+        provider: 'hetzner',
+        size: 'cx23',
+        location: 'nbg1',
+        weight: 1,
+        sources: { lab: { samples: 1 } },
+      },
+    ];
+    expect(costBars(c).get('hetzner')!.size).toBe('ccx63');
+    const pick = costBars(c, { preferDefault: true }).get('hetzner')!;
+    expect(pick.size).toBe('cx23');
+    expect(pick.sources).toEqual({ lab: { samples: 1 } });
+  });
+
+  it('labels sources', () => {
+    expect(sourcesLabel({ lab: { samples: 1 } })).toBe('lab');
+    expect(sourcesLabel({ users: { samples: 1, hubs: 3 } })).toBe('user data');
+    expect(sourcesLabel({ lab: { samples: 1 }, users: { samples: 1, hubs: 3 } })).toBe(
+      'lab + user data',
+    );
   });
 });

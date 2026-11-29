@@ -27,10 +27,7 @@ export interface BenchLabDeps {
   /** BENCH_LAB_TOKEN_NEXT: also accepted while a rotation is in progress. */
   tokenNext?: string | undefined;
   now?: () => number;
-  /**
-   * Called after a run is stored or deleted. Unset until the page shows lab data
-   * (Phase 4), when the route revalidates the pages that read it.
-   */
+  /** Called after a run is stored or deleted (the route revalidates /bench and /bench/lab). */
   onChanged?: () => void;
 }
 

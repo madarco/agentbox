@@ -7,7 +7,7 @@ import { acceptableDay, benchIpBucket, handleBenchDelete, handleBenchPost } from
 import { BENCH_CELLS_PER_IP_DAY, BENCH_RATE, loadRollup, scopedIpHash } from '@/lib/bench/store';
 import { BENCH_WEIGHT, histQuantile } from '@agentbox/usage-view';
 import type { RollupRow } from '@/lib/bench/store';
-import { benchView, benchWindow } from '@/lib/bench/view';
+import { benchView, benchWindow, labWindow, type LabRun } from '@/lib/bench/view';
 import type { Sql } from '@/lib/share/store';
 
 // Runs against a throwaway schema of SHARE_TEST_DATABASE_URL, as the share tests do.
@@ -133,7 +133,10 @@ describe('benchView', () => {
       WIN,
     );
     expect(ok.boot).toHaveLength(1);
-    expect(ok.boot[0]).toMatchObject({ submitters: 3, creates: 2 });
+    expect(ok.boot[0]).toMatchObject({
+      sources: { users: { samples: 2, hubs: 3 } },
+      creates: 2,
+    });
   });
 
   it('shows foreign sizes and locations as other', () => {
@@ -186,6 +189,123 @@ describe('benchView', () => {
     expect(v.rankings.io.bars.map((b) => b.provider)).toEqual(['daytona', 'hetzner']);
     expect(v.rankings.cost.bars.map((b) => b.provider)).toEqual(['hetzner', 'daytona']);
     expect(v.rankings.boot.bars[1]).toMatchObject({ size: 'cx23', location: 'nbg1' });
+  });
+});
+
+describe('benchView with lab runs', () => {
+  const hubs = { a: '1', b: '2', c: '3' };
+  const urow = (contributors: Record<string, string>, data: unknown = bootRow()): RollupRow => ({
+    day: DAY,
+    section: 'boot',
+    contributors,
+    data,
+  });
+  const lab = (boot: BenchDay['boot'], machines: BenchDay['machines'] = []): LabRun => ({
+    day: '2026-11-28',
+    data: { boot, turns: [], resources: [], machines },
+  });
+  const okRow = (over: Partial<BenchDay['boot'][number]> = {}) =>
+    bootRow({
+      ok: 2,
+      failed: 0,
+      failedBy: {},
+      failedAt: {},
+      total: hist('ms', 20_000, 20_000),
+      ...over,
+    });
+
+  it('reads lab over the 30 days ending yesterday', () => {
+    expect(labWindow(NOW)).toEqual({ sinceDay: '2026-10-30', untilDay: '2026-11-28' });
+  });
+
+  it('adds a lab cell to a passed user cell and labels both sources', () => {
+    const v = benchView([urow(hubs)], WIN, { lab: [lab([okRow()])] });
+    expect(v.boot).toHaveLength(1);
+    expect(v.boot[0]).toMatchObject({
+      creates: 4,
+      sources: { lab: { samples: 2 }, users: { samples: 2, hubs: 3 } },
+    });
+    expect(v.rankings.boot.bars[0]!.sources).toEqual({
+      lab: { samples: 2 },
+      users: { samples: 1, hubs: 3 },
+    });
+  });
+
+  it('users and lab views show one source each', () => {
+    const runs = [lab([okRow()])];
+    const users = benchView([urow(hubs)], WIN, { lab: runs, source: 'users' });
+    expect(users.boot[0]!.sources).toEqual({ users: { samples: 2, hubs: 3 } });
+    const only = benchView([urow(hubs)], WIN, { lab: runs, source: 'lab' });
+    expect(only.boot[0]!.sources).toEqual({ lab: { samples: 2 } });
+    expect(only.hidden).toBe(0);
+  });
+
+  it('a sub-threshold user cell never joins a lab cell: /bench equals /bench/lab', () => {
+    const runs = [
+      lab(
+        [okRow()],
+        [
+          {
+            provider: 'hetzner',
+            size: 'cx23',
+            location: 'nbg1',
+            boxes: 1,
+            score: hist('score', 300),
+          },
+        ],
+      ),
+    ];
+    const secret = [
+      urow(
+        { a: '1', b: '2' },
+        okRow({ ok: 7, total: hist('ms', ...Array<number>(7).fill(500_000)) }),
+      ),
+      {
+        day: DAY,
+        section: 'machines' as const,
+        contributors: { a: '1', b: '2' },
+        data: {
+          provider: 'hetzner',
+          size: 'cx23',
+          location: 'nbg1',
+          boxes: 2,
+          score: hist('score', 50, 50),
+        },
+      },
+    ];
+    const all = benchView(secret, WIN, { lab: runs });
+    const labOnly = benchView(secret, WIN, { lab: runs, source: 'lab' });
+    expect(all.boot).toEqual(labOnly.boot);
+    expect(all.resources).toEqual(labOnly.resources);
+    expect(all.rankings.boot.bars).toEqual(labOnly.rankings.boot.bars);
+    expect(all.rankings.cpu.bars).toEqual(labOnly.rankings.cpu.bars);
+    expect(all.rankings.cost.bars).toEqual(labOnly.rankings.cost.bars);
+    // And the same as with no user data at all.
+    expect(benchView([], WIN, { lab: runs }).boot).toEqual(all.boot);
+    // The hidden count is the user-data page's, so it says nothing about the lab merge.
+    expect(all.hidden).toBe(benchView(secret, WIN, { source: 'users' }).hidden);
+  });
+
+  it("prefers the provider's default size for a bar, so a lab-only big size is not its bar", () => {
+    const big = okRow({
+      size: 'ccx63',
+      ok: 10,
+      total: hist('ms', ...Array<number>(10).fill(5_000)),
+    });
+    const v = benchView([urow(hubs, okRow())], WIN, { lab: [lab([big])] });
+    expect(v.rankings.boot.bars[0]).toMatchObject({ size: 'cx23' });
+    expect(v.boot.map((c) => c.size).sort()).toEqual(['ccx63', 'cx23']);
+    // Without default-size data, the busiest size is the bar.
+    const lone = benchView([], WIN, { lab: [lab([big])] });
+    expect(lone.rankings.boot.bars[0]).toMatchObject({ size: 'ccx63' });
+    expect(lone.rankings.cost.bars[0]).toMatchObject({ size: 'ccx63' });
+  });
+
+  it('skips a malformed stored lab run instead of failing the page', () => {
+    const v = benchView([], WIN, {
+      lab: [{ day: '2026-11-28', data: { boot: [{ provider: 'x' }] } }],
+    });
+    expect(v.boot).toEqual([]);
   });
 });
 
