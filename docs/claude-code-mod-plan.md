@@ -44,13 +44,19 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
 ### Phase 1: the count band and its menu (done, the first version)
 
 `agentbox-status` plugin under `plugins/agentbox-status/`:
-- one row above the prompt input in footnote type: the AgentBox icon (`▣` on
+- one row in footnote type, a footer under the prompt's hint line on the
+  terminal (`PromptHint`, the engine's own line kept above it) and the band above
+  the prompt elsewhere: the AgentBox icon (`▣` on
   the terminal), `AgentBox`, a scope switch, then the boxes in that scope by
   state (`● 1 approval ● 2 working ● 3 idle`). The switch is a plain one-glyph
   Button, `◉` session, `⌂` project, `∀` all; a press moves to the next. It
   starts on `session` when this session launched boxes, else `project`. No row
   when the project has no boxes (unless `all` is chosen) or the hub is
-  unreachable. The grey behind the row is the desktop band's own frame;
+  unreachable. The grey behind the row is the desktop band's own frame. The
+  terminal band sat one blank row above the prompt's border, a gap the engine
+  owns (a negative margin blanks the band); the footer packs left, since a
+  full-width row pushes the hint line's right-hand items (`/rc`) onto a row of
+  their own;
 - a menu, an inline pane opened with `focus` and `closeOnEscape`: the boxes under
   "This session" and "This project", each a Button that opens its hub page
   (`/boxes/<id>`), then "Open hub", the pending approvals and "Close". `/boxes`

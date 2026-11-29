@@ -3,9 +3,10 @@
 Shows your AgentBox boxes inside Claude Code, in the terminal CLI and in the Claude
 desktop app's Code tab:
 
-- a row above the prompt with the boxes **this session** launched, **this
+- a row with the boxes **this session** launched, **this
   project's**, or **all**, counted by state: `AgentBox ◉ ● 1 approval ● 2 working`;
-  the glyph switches the scope;
+  the glyph switches the scope. On the terminal it is a footer under the
+  prompt's hint line; in the desktop app, a row above the prompt;
 - on the right, the project's latest pushes, PRs (opened, ready, merged, closed)
   and box events, led by the box's name, rolling in as they happen on desktop;
 - a menu of the session's and the project's boxes: type `/boxes`.

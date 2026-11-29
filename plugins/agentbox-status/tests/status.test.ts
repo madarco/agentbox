@@ -120,6 +120,14 @@ type Out = {
   target?: string;
 };
 
+/** The hint line under the prompt, where the terminal draws the row. */
+const FOOTER = {
+  plugin: 'agentbox-status',
+  component: 'PromptHint',
+  requestId: 'hint',
+  props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
+} as const;
+
 const BAND = {
   plugin: 'agentbox-status',
   component: 'AbovePrompt',
@@ -208,16 +216,23 @@ test('the band counts the session boxes on both surfaces; an approval toasts onc
   expect(out.urls?.filter((u) => u.includes('/timeline'))).toEqual([
     'http://127.0.0.1:8787/api/v1/workspaces/w1/timeline?limit=30&sync=false',
   ]);
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface });
+  // The terminal draws the row as a footer under the hint line; elsewhere above the prompt.
+  for (const site of [
+    { ...FOOTER, surface: 'terminal' },
+    { ...BAND, surface: 'desktop' },
+  ] as const) {
+    const ui = await $.ui.mount(site);
     expect(await ui.find({ type: 'Text', text: /1 approval/ })).toBeDefined();
     expect(await ui.find({ type: 'Text', text: /1 paused/ })).toBeUndefined();
     expect((await ui.find({ type: 'Text', text: /^2m$/ }))?.text).toBe('2m');
     await ui.unmount();
   }
-  const term = await $.ui.mount({ ...BAND, surface: 'terminal' });
+  const term = await $.ui.mount({ ...FOOTER, surface: 'terminal' });
   expect((await term.find({ type: 'Text', text: /PR #7 merged/ }))?.text).toContain('one');
   await term.unmount();
+  const above = await $.ui.mount({ ...BAND, surface: 'terminal' });
+  expect(await above.find({ type: 'Text', text: /AgentBox/ })).toBeUndefined();
+  await above.unmount();
   const desk = await $.ui.mount({ ...BAND, surface: 'desktop' });
   expect((await desk.findAll({ type: 'Svg' })).length).toBe(2);
   await desk.unmount();

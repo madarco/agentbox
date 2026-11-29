@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code';
-import type { Color, EngineInterface, Register } from 'claude-code';
+import type { Color, EngineInterface, Register, RenderInput } from 'claude-code';
 
 import type { BoxStatus, BoxSummary, Scope, Snapshot, Ticker } from '../types';
 import { age, eventLines, findWorkspace, relevant } from './activity';
@@ -251,6 +251,85 @@ function isLocal(url: string): boolean {
   return host === 'localhost' || host === '[::1]' || host?.startsWith('127.') === true;
 }
 
+/** The row, or null where there is nothing to show: quiet in a repo with no boxes, unless the person asked for every box. */
+async function band($: EngineInterface, e: RenderInput<'PromptHint' | 'AbovePrompt'>) {
+  const s = await read($, snap);
+  const t = await read($, ticker);
+  const chosen = await read($, scope);
+  const inRepo = s ? s.session.length + s.project.length : 0;
+  const anywhere = s ? inRepo + s.other.length : 0;
+  const visible = inRepo > 0 || t !== null || (chosen === 'all' && anywhere > 0);
+  if (!s || !visible) return null;
+
+  const els = $.ui.resolve(e);
+  const { Box, Button, Text } = els;
+  // The terminal draws no Svg; its table may still name one.
+  const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined;
+  const now = (await read($, minute)) * 60_000;
+  const latest = t?.lines[t.lines.length - 1];
+  const current = effectiveScope(chosen, s);
+  const shown = counts(boxesIn(current, s));
+  const footer = e.component === 'PromptHint';
+
+  return (
+    <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+      <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+        {Svg ? (
+          <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
+        ) : (
+          <Text>{'\u25A3'}</Text>
+        )}
+        <Text size="footnote" weight="semibold">
+          AgentBox
+        </Text>
+        <Button
+          key="scope"
+          label={SCOPE_GLYPH[current]}
+          plain
+          dimColor
+          onPress={() => update($, scope, () => nextScope(current))}
+        />
+        {shown.length === 0 ? (
+          <Text size="footnote" dimColor>
+            no boxes
+          </Text>
+        ) : (
+          shown.map(([status, n]) => (
+            <Text key={status} size="footnote">
+              <Text color={COLOR[status] ?? 'inactive'}>{'\u25CF'}</Text> {n} {status}
+            </Text>
+          ))
+        )}
+      </Box>
+      {t && latest ? (
+        <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1}>
+          {/* The terminal's footer packs left: a full-width row pushes the hint line's right-hand items onto a row of their own. */}
+          {footer ? <Text dimColor>{'\u00B7'}</Text> : null}
+          {Svg ? (
+            <Svg
+              key={`ticker-${t.key}`}
+              source={tickerSvg(t.lines, t.animate)}
+              alt={latest.text}
+              width={TICKER_WIDTH}
+              height={TICKER_HEIGHT}
+            />
+          ) : (
+            <Text>
+              <Text color={KIND_HEX[latest.kind]}>{'\u25CF'}</Text>{' '}
+              <Text dimColor>{latest.text}</Text>
+            </Text>
+          )}
+          {now > 0 ? (
+            <Text size="footnote" dimColor>
+              {age(latest.at, now)}
+            </Text>
+          ) : null}
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export const register: Register = (on, options) => {
   const opts = (options ?? {}) as Options;
   /** A page of the hub's web UI, for the menu's rows. */
@@ -274,82 +353,27 @@ export const register: Register = (on, options) => {
     return { text: 'AgentBox boxes opened.' };
   });
 
-  // One row above the prompt: the AgentBox mark, a scope switch, the boxes in
-  // that scope by state, and on the right the project's latest activity. Quiet
-  // in a repo with no boxes, unless the person asked for every box.
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const s = await read($, snap);
-    const t = await read($, ticker);
-    const chosen = await read($, scope);
-    const inRepo = s ? s.session.length + s.project.length : 0;
-    const anywhere = s ? inRepo + s.other.length : 0;
-    const visible = inRepo > 0 || t !== null || (chosen === 'all' && anywhere > 0);
-    if (e.props.hasSurvey || !s || !visible) return next(e);
-
-    const els = $.ui.resolve(e);
-    const { Box, Button, Text } = els;
-    // The terminal draws no Svg; its table may still name one.
-    const Svg = e.surface !== 'terminal' && 'Svg' in els ? els.Svg : undefined;
-    const now = (await read($, minute)) * 60_000;
-    const latest = t?.lines[t.lines.length - 1];
-    const current = effectiveScope(chosen, s);
-    const shown = counts(boxesIn(current, s));
-
+  // One row: the AgentBox mark, a scope switch, the boxes in that scope by
+  // state, and on the right the project's latest activity. On the terminal it
+  // is a footer under the prompt's hint line, which keeps the engine's own line
+  // and its pills; elsewhere it is the band above the prompt.
+  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
+    if (e.surface !== 'terminal') return next(e);
+    const row = await band($, e);
+    const hint = await next(e);
+    if (!row) return hint;
+    const { Box } = $.ui.resolve(e);
     return (
-      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
-        <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
-          {Svg ? (
-            <Svg key="icon" source={ICON_SVG} alt="AgentBox" width={12} height={12} />
-          ) : (
-            <Text>{'\u25A3'}</Text>
-          )}
-          <Text size="footnote" weight="semibold">
-            AgentBox
-          </Text>
-          <Button
-            key="scope"
-            label={SCOPE_GLYPH[current]}
-            plain
-            dimColor
-            onPress={() => update($, scope, () => nextScope(current))}
-          />
-          {shown.length === 0 ? (
-            <Text size="footnote" dimColor>
-              no boxes
-            </Text>
-          ) : (
-            shown.map(([status, n]) => (
-              <Text key={status} size="footnote">
-                <Text color={COLOR[status] ?? 'inactive'}>{'\u25CF'}</Text> {n} {status}
-              </Text>
-            ))
-          )}
-        </Box>
-        {t && latest ? (
-          <Box flexDirection="row" alignItems="center" gap={1} flexShrink={1}>
-            {Svg ? (
-              <Svg
-                key={`ticker-${t.key}`}
-                source={tickerSvg(t.lines, t.animate)}
-                alt={latest.text}
-                width={TICKER_WIDTH}
-                height={TICKER_HEIGHT}
-              />
-            ) : (
-              <Text>
-                <Text color={KIND_HEX[latest.kind]}>{'\u25CF'}</Text>{' '}
-                <Text dimColor>{latest.text}</Text>
-              </Text>
-            )}
-            {now > 0 ? (
-              <Text size="footnote" dimColor>
-                {age(latest.at, now)}
-              </Text>
-            ) : null}
-          </Box>
-        ) : null}
+      <Box flexDirection="column">
+        {hint}
+        {row}
       </Box>
     );
+  });
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface === 'terminal' || e.props.hasSurvey) return next(e);
+    return (await band($, e)) ?? next(e);
   });
 
   on('ui.render', { component: 'Pane', requestId: MENU }, async ($, e) => {
