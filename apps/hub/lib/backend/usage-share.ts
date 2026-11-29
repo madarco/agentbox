@@ -42,25 +42,30 @@ export class ShareError extends Error {
   }
 }
 
-/** The endpoint as a URL: https, or http only to this machine (a local `next dev`). */
-export function parseShareEndpoint(raw: string | undefined): URL {
-  const value = raw?.trim() || DEFAULT_SHARE_ENDPOINT;
+/**
+ * Whether `value` is a site the hub may post to (https, or http only to this
+ * machine for a local `next dev`; no credentials): `{url}` when it is, else `{problem}`. Shared
+ * by `share.endpoint` and `bench.endpoint`.
+ */
+export function siteUrlProblem(key: string, value: string): { url?: URL; problem?: string } {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new ShareError('invalid_request', `share.endpoint is not a URL: ${value}`);
+    return { problem: `${key} is not a URL: ${value}` };
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
-    throw new ShareError(
-      'invalid_request',
-      `share.endpoint must be https (http only for localhost): ${value}`,
-    );
+    return { problem: `${key} must be https (http only for localhost): ${value}` };
   }
-  if (url.username || url.password) {
-    throw new ShareError('invalid_request', 'share.endpoint must not carry credentials');
-  }
+  if (url.username || url.password) return { problem: `${key} must not carry credentials` };
+  return { url };
+}
+
+/** The endpoint as a URL: https, or http only to this machine (a local `next dev`). */
+export function parseShareEndpoint(raw: string | undefined): URL {
+  const { url, problem } = siteUrlProblem('share.endpoint', raw?.trim() || DEFAULT_SHARE_ENDPOINT);
+  if (!url) throw new ShareError('invalid_request', problem!);
   return url;
 }
 

@@ -45,6 +45,13 @@ documentation. Deployed on Vercel as a single Next.js app.
   before ISR caches them. Tests:
   `SHARE_TEST_DATABASE_URL=postgres://… pnpm test` against a `postgres:16` container
   (skipped without it). See `docs/usage-dashboard-plan.md` Phase 5.
+- `app/bench` + `app/api/bench` + `lib/bench/` — the public sandbox benchmark
+  (`/bench`, `POST /api/bench`, `DELETE /api/bench/<submitter>` with the
+  submitter's secret). Schema `BenchSubmission` in `@agentbox/usage-view`
+  (`bench.ts`); tables `BENCH_DDL` in `db/schema.mjs`, same database and
+  `SHARE_IP_SALT` as shares. Cells under 3 distinct hubs never leave the server
+  (`lib/bench/view.ts`). Tests in `test/bench.test.ts`, as for shares. See
+  `docs/sandbox-benchmark-plan.md` Phases 5 and 6.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).
 - `next.config.mjs` — `createMDX()` + rewrites.
 - [`images.md`](./images.md) — **how to (re)capture every docs figure**: the one

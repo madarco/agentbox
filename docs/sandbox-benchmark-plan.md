@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: Phases 0 to 3 done (2026-11-29); results below. Phase 4 next.
+Status: Phases 0 to 3, 5 and 6 done (2026-11-29); results below. Phase 4 (in progress in parallel) next.
 
 ## Goal
 
@@ -625,8 +625,7 @@ The tray needs nothing: no Box payload, SSE or CLI change.
 
 ### Phase 5: opt-in anonymous submission
 
-- Config key `bench.share` (`off` by default, with `--bench-share` and a hub Settings toggle),
-  asked once in the wizard with the exact JSON preview, like usage sharing.
+- Config key `bench.share` (`off` by default), with a read-only preview of the exact JSON.
 - Payload: aggregates only, per day: histograms and counts keyed by provider, size, location
   (region), agent, model, CPU work score bucket. No box/project/repo/branch/session names, no host
   names, no timestamps finer than the day. A random submitter id that rotates monthly, kept only
@@ -636,6 +635,83 @@ The tray needs nothing: no Box payload, SSE or CLI change.
 - Receiver: `apps/web` `POST /api/bench` + Neon tables (raw submissions + rolled-up aggregates),
   rate limit by HMAC'd IP, strict schema with enums.
 
+#### Phase 5 design (2026-11-29)
+
+**Owner decisions** (open questions 1 and 2): `bench.share` defaults to `off`, and how the opt-in is
+offered in the tray and the CLI is decided later, so this phase ships no wizard ask, tray notice or
+CLI prompt: the config key, and `GET /api/v1/perf/share/preview` returning the exact JSON a run would
+send, so any front-end can show it later. Submissions include tokens/s and the model API error rate
+per provider and location.
+
+**Shared schema** (`@agentbox/usage-view` `bench.ts`: `apps/web` already imports that package and
+nothing else from the workspace, and it depends only on zod). `BenchSubmission`:
+
+- `{v: 1, submitter, days: BenchDay[1..8]}`. `submitter` is 22 random base64url characters.
+- `BenchDay`: `{day: YYYY-MM-DD, boot: BootRow[], turns: TurnRow[], resources: ResourceRow[]}`, each
+  row list capped (300) and unique by its key.
+- Every row is keyed by `provider` (enum, the usage share's ids), `size` and `location` (short
+  lowercase catalog ids, `[a-z0-9][a-z0-9._-]*`, or null), `agent` (enum + `none`) and `work` (the
+  work score bucket: `unknown`, `0-99`, `100-199`, `200-399`, `400-799`, `800+`); turns add `model`
+  (a public model family's id with no routing prefix or fine-tune suffix, else `other`: a custom model name can carry an organization's name), resources add `state` (`boot`, `agent`, `idle`: what the
+  box was doing that minute, so a benchmark never compares a building box with an idle one).
+- `BootRow`: `ok` and `failed` counts, `failedBy` (lifecycle error category → n), `failedAt` (step →
+  n), `total` (boot time histogram over successful creates: the sum of the steps, minus
+  `agent-relogin`, which is a human's wait) and `steps` (step → histogram).
+- `TurnRow`: `turns`, `measured` (turns of 200+ output tokens), `tps` and `ttft` histograms,
+  `errors` (API error category → n) and `fatal`.
+- `ResourceRow`: `minutes`, and histograms over minutes of the minute's average steal %, cgroup
+  throttled-period share % (only minutes whose samples all carried `periods`), PSI some avg10 for
+  cpu, io and memory (absent on E2B) and iowait %.
+- Histograms are counts over fixed bucket edges defined in the module (durations in ms, tokens/s,
+  percent), so the receiver merges by adding and the page reads approximate percentiles.
+- Enums are copied from `@agentbox/core` (`LIFECYCLE_STEPS`, the error categories); a hub test
+  pins the copies equal. Strict objects: an unknown key, a `__proto__` key or a body over 256 KiB
+  is refused.
+
+**Hub sender** (`apps/hub/lib/backend/bench-share.ts`, its SQL in `lib/bench-share-sqlite.ts`). It
+reads the stored tables directly (Phase 4's aggregate module did not exist yet):
+
+- boot and failures: the activity ledger's live `box.ready`/`box.failed` rows (placement and agent
+  are on the row);
+- turns and API errors: `perf_turns` / `perf_api_errors` (placement and model on the row);
+- resources: `perf_buckets`, placed through the box record, else the box's ledger create row;
+- work bucket: the median of the box's `perf_scores`, `unknown` without one.
+
+A run builds every complete UTC day still wholly inside `perf.retentionDays` (at most 7, ending
+yesterday), drops empty days and days whose canonical JSON hash matches what was last sent, groups
+the rest by month and posts one submission per month to `bench.endpoint` (default
+`https://agent-box.sh/api/bench`; https, or http to localhost, for testing). The submitter id
+belongs to the **day's** month, not today's, so a late change to November 30 sent in December
+replaces November's row instead of counting it twice. Each month id has its own delete secret,
+minted on the hub with the id; the secret goes out only as the `Authorization` bearer of that id's
+posts and delete, and the site keeps only its hash. State lives in `~/.agentbox/hub/bench-share.json`
+(0600): month ids and secrets, the hash sent per day, the last run and its error.
+
+The scheduler reads `bench.share` from the hub machine's global config on every tick (no restart
+needed): a run 2 minutes after the hub starts and then hourly ticks that run at most once per
+24 h, retrying hourly after a failure.
+
+Routes (`/api/v1/perf/share/*`, beside Phase 4's `/perf/*`):
+
+- `GET /perf/share/preview`: `{share, endpoint, endpointError?, retentionDays, lastRunAt,
+  lastError, sentDays, submissions, bytes}`: what a run now would post, the same bytes.
+- `POST /perf/share/send` (`{force?}`): run now, ignoring the 24 h gate; refused (`409`) while
+  `bench.share` is `off`. `force` resends unchanged days too (the receiver de-duplicates them).
+- `DELETE /perf/share`: deletes every submission this hub made, month id by month id, then forgets
+  the ids and stops resending any day before today.
+
+**Receiver** (`apps/web`): `POST /api/bench` and `DELETE /api/bench/<submitter>`.
+
+- Validates with the shared schema; refuses days older than 35 days or not yet complete.
+- Rate limit: 12 posts an hour per HMAC'd IP (`SHARE_IP_SALT`, the IPv6 /64 rule of shares).
+- First post of a submitter registers its secret hash; a later post or delete must present the
+  same secret (`403` otherwise; `410` once deleted).
+- `bench_submissions (submitter, day)` keeps the parsed (re-serialized) day: a retry of the same
+  day replaces the row (`unchanged` when identical, which does nothing else).
+- `bench_rollup (day, section, key)` is recomputed for each changed day from that day's raw rows,
+  under a per-day advisory lock, holding the merged row and the submitter ids that contributed.
+- DDL in `db/schema.mjs` (`BENCH_DDL`), applied lazily and by `pnpm db:migrate`.
+
 ### Phase 6: public benchmark page
 
 - `agent-box.sh/bench`: boot time, failure rate, tokens/s and API error rate, and resource
@@ -643,11 +719,88 @@ The tray needs nothing: no Box payload, SSE or CLI change.
   threshold before a cell is shown. Methodology section: what is measured, how, and the opt-in.
 - Revalidated on new data (ISR), as the share pages are.
 
+#### Phase 6 design (2026-11-29)
+
+- Reads the rollup for the last 30 days, merges rows with the same key across days and drops, on
+  the server, every row with fewer than 3 distinct submitters. Ids rotate monthly, so distinct
+  submitters are counted within each calendar month and the row's count is the largest month's:
+  one hub across a month boundary never counts as two.
+- Sections: boot time (p50/p90 total, and a per-step bar split), create failure rate by category
+  (excluding `config`, the user's own mistakes), tokens/s (p10/p50/p90) and TTFT by model and
+  placement, API error rate by category, resource pressure (steal, throttling, PSI) by placement
+  and state; each row shows its samples and submitters.
+- Methodology: what is measured and how, the opt-in, exactly what a submission contains, the
+  threshold.
+- ISR: `revalidatePath('/bench')` on every stored or deleted submission, plus `revalidate = 3600`
+  so the 30-day window moves without new data. An empty state while nothing passes the threshold.
+
+#### Phase 5 results (2026-11-29)
+
+Landed as designed above, with these changes from the review:
+
+- **Sends and deletes are serialized** (one lock for `send`, `DELETE` and the scheduler's tick), so a
+  delete never interleaves with a send that planned its bodies, or minted an id, before it. Ids are
+  minted and saved before the first post.
+- **The preview writes nothing.** It plans on a copy of the state: a month never sent shows a fresh
+  random `submitter`, and the first send mints the real one.
+- **A submitter the site refuses (403/410) is dropped** and a new one minted next run; the other
+  months of the run still go out. A 429 stops the run.
+- **Model ids go through a public-family allowlist** (`claude`, `gpt`, `o1`-`o9`, `codex`, `gemini`,
+  `grok`, `deepseek`, `qwen`, `llama`, `mistral`, `kimi`, `glm`, ...), the routing prefix
+  (`anthropic/`, `openrouter/openai/`) dropped and any `:` (a fine-tune) refused: everything else is
+  `other`. The schema's model rule is now `[a-z0-9][a-z0-9.-]*` (no `/` or `:`).
+- A minute with a failed task but a working agent is `agent`, not `boot` (a task that stays failed
+  for a whole session would otherwise turn every agent minute into boot).
+- Over the row cap a day keeps its heaviest rows; an oversized day (`fitDay`) drops its smallest.
+- `parseShareEndpoint` and `parseBenchEndpoint` share one URL check (`siteUrlProblem`).
+- Site failures are all `502 upstream_error` from the hub; `503` only when the hub runs no sender.
+
+Found in the live check: the route's error mapping used `instanceof BenchShareError`, but the
+service is built by the custom server while the route's Next bundle has its own copy of the class,
+so a rate limit came back as `500 internal`. It now matches the error by name and code.
+
+Live check (in-box hub on this branch, `apps/web` on `next dev` against postgres 16 in the box's
+docker, `bench.endpoint: http://localhost:3000/api/bench`, a docker box from a copy of
+`examples/express-ready`, `agent: none`, and this session's own claude transcripts shipped as host
+sessions):
+
+- A create (`box.ready`, 153 s, the base image rebuilt) and a create from a missing checkpoint
+  (`box.failed`, `image`, failed at `image`); 166 host claude turns; 4 resource minutes. A run only
+  covers complete UTC days, so these rows were copied into the day before with every timestamp
+  shifted back 24 h (test data).
+- The preview (1413 bytes): one boot row per work bucket (`docker`, `local`, `agent: none`, work
+  `800+` for the box with a score, `unknown` for the failed one), steps as histograms, the failure as
+  `failedBy: {image: 1}, failedAt: {image: 1}`; one turn row (`host`, `claude-opus-5-5`, 166 turns,
+  99 measured); one resource row (`idle`, 4 minutes, steal/iow/PSI histograms, no throttle: the box
+  reported no cgroup quota periods). No box id or name, project, branch, path or host.
+- Send: `stored: ["2026-11-28"]`, one raw row, four rollup rows. A plain resend was skipped by the
+  hub (hash unchanged); a forced one came back `unchanged` from the site with no new row.
+- Rate limit: the 13th post from the address in the hour got `429` with `Retry-After: 3467`, passed
+  through by the hub as `429 rate_limited` with `details.retryAfter`.
+- Delete: `{deleted: ["2026-11 (localhost:3000)"], failed: []}`; the hub's raw row gone, its id a
+  tombstone, the rollup rebuilt without it; a forced send afterwards posted nothing (`notBefore`).
+
+Moved to later phases: an opt-in surface (the owner decides how the tray and the CLI show it);
+lifecycle ops (start/resume/stop/checkpoint) in the submission; switching the day build to Phase 4's
+aggregate module once it lands.
+
+#### Phase 6 results (2026-11-29)
+
+Landed as designed. `/bench` is a server page (no client script): tables with a thin p10-p90 range
+and a p50 tick in the accent token, values always printed beside the mark and repeated on hover.
+Prerendered with `revalidate = 3600` and revalidated by every stored or deleted submission.
+
+Live check: the empty state with no data; then three synthetic submitters (test data: docker,
+Hetzner, Daytona and Vercel rows) beside the hub's real one. Every cell showed "3 hubs" (docker "4
+hubs") and the hub's host-turn row, seen from one hub only, was hidden ("1 more row hidden until 3
+hubs contribute"). Screenshots in light and dark, from headless chromium in the box.
+
+
 ## Open questions for the owner
 
-1. Default for `bench.share`: off with a one-time ask (proposed), or on by default with a notice?
-2. Should a submission include the model API error rate and tokens/s by egress location? It is
-   the most interesting number, and also the most sensitive for providers and model vendors.
+1. ~~Default for `bench.share`~~ Decided: `off`; how the tray and the CLI offer the opt-in is decided
+   later (Phase 5 ships the key and the preview route only).
+2. ~~Model API error rate and tokens/s by egress location~~ Decided: included.
 3. Is the CPU work score acceptable as the "MIPS" figure? Phase 0 confirmed instruction counters
    are unavailable in every sandbox tested.
 4. Should the local Performance page ship before the public page (proposed order above), or should

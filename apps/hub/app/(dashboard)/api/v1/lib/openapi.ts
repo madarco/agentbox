@@ -2852,6 +2852,66 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/perf/share/preview': {
+        get: {
+          tags: ['History'],
+          summary: 'Preview the anonymous benchmark submission',
+          description:
+            "Read-only (benchmark Phase 5). `share` is the hub machine's global `bench.share` (`off` by default); `endpoint` is `bench.endpoint` (default `https://agent-box.sh/api/bench`), null with `endpointError` when invalid. `submissions` is the exact JSON a run now would post, one `BenchSubmission` per month of data (schema in `@agentbox/usage-view` `bench.ts`): per complete UTC day, counts and fixed-edge histograms of boot time per step, create failures by category, tokens/s, time to first token, model API errors and resource pressure, keyed by provider, size, location, agent, model and a work-score bucket, plus a random submitter id per month. Never box, project, repo, branch, session, host or user names, ids or paths. `sentDays` are days the endpoint already holds unchanged (left out). Posts and saves nothing: a month never sent shows a fresh `submitter`, and the first send mints the real one.",
+          responses: {
+            '200': {
+              description: 'The preview',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share/send': {
+        post: {
+          tags: ['History'],
+          summary: 'Send the benchmark submission now',
+          description:
+            'Runs the daily submission now. `{force: true}` resends days the endpoint already holds unchanged; the site de-duplicates them per submitter and day. Returns `{posted: [{month, days, stored, unchanged}], skipped}`. 409 while `bench.share` is off; 429 with `Retry-After` when the site rate limits; 502 when it refuses, is not configured or cannot be reached (a submitter id the site refuses is dropped and a new one minted for the next run).',
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { force: { type: 'boolean' } } },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'What was posted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '429': errorResponse,
+            '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share': {
+        delete: {
+          tags: ['History'],
+          summary: 'Delete every benchmark submission this hub made',
+          description:
+            'Deletes, on the site that holds them, every submission this hub sent (each monthly submitter id with its own secret, kept on the hub), and stops resending any day before today. Returns `{deleted, failed}`; a failed id is kept to retry.',
+          responses: {
+            '200': {
+              description: 'What was deleted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/usage': {
         get: {
           tags: ['History'],

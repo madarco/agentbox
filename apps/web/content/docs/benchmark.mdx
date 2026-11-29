@@ -1,0 +1,122 @@
+---
+title: Benchmark
+description: The opt-in, anonymous sandbox benchmark at agent-box.sh/bench, what it measures and exactly what a hub sends
+---
+
+[agent-box.sh/bench](https://agent-box.sh/bench) is a live benchmark of dev
+sandboxes, built from how they perform while people actually use them: boot
+time, create failures, agent tokens/s, model API errors and resource pressure,
+by provider, size and location. The numbers come from AgentBox hubs whose owners
+turned sharing on. Sharing is **off** by default.
+
+## What is measured
+
+Every hub records these for its own boxes. They stay on the hub unless you opt in.
+
+- **Boot time.** Each step of a create (image, provision, workspace seed,
+  credentials, carry, bootstrap, agent start, ...) is timed by the hub that runs
+  it. The boot time is the sum of the steps, minus a browser re-login, which is a
+  person's wait.
+- **Create failures.** A failed create is classified by category: `capacity`,
+  `config`, `quota`, `auth`, `network`, `timeout`, `image`, `provider-5xx`,
+  `agent-login`, `oom` or `unknown`, plus the step it failed at. The public failure
+  rate leaves out `config` (a size or location that does not exist, an invalid
+  `agentbox.yaml`): those are the user's own mistakes, not the provider's.
+- **Agent throughput.** The hub reads each model turn from the agent's
+  transcript: output tokens over the time from the request to the last token.
+  Tokens/s counts turns of 200 or more output tokens (shorter ones mostly
+  measure the wait for the first token). Time to first token is there only where
+  the agent records it (codex).
+- **Model API errors.** Rate limits, overloaded, server errors, connection
+  errors, timeouts, auth and invalid requests per turn, retried ones included. A
+  subscription's own usage limit is counted as `plan-limit`, never as
+  throttling.
+- **Resource pressure.** A sampler inside every box reads `/proc/stat` (CPU
+  steal), cgroup `cpu.stat` (throttled periods) and PSI (CPU, IO and memory
+  pressure) every 15 seconds. Each minute is tagged with what the box was doing:
+  booting (running its boot tasks), agent working, or idle, so a building box is
+  never compared with an idle one. PSI is missing on E2B.
+- **Work score.** Once a box is idle it times a fixed single-thread kernel
+  (sha256 over 256 MiB), about 1000 for one modern server core. Rows carry the
+  box's score as a bucket (`0-99`, `100-199`, `200-399`, `400-799`, `800+`), so a
+  slow CPU can be told from a slow provider.
+
+## Turning it on
+
+```console
+$ agentbox config set --global bench.share on
+```
+
+The hub reads [`bench.share`](/docs/configuration#bench--anonymous-sandbox-benchmark)
+from its own machine's global config on every hourly tick, so no restart is
+needed. On a [deployed hub](/docs/deployed-hub), set it on the control box. Once
+a day the hub posts every complete UTC day it still holds in full (up to the last
+seven, within [`perf.retentionDays`](/docs/configuration#perf--box-resource-history))
+that changed since it last sent it.
+
+Before turning it on, look at what it would send:
+
+```console
+$ curl -s -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" \
+    http://127.0.0.1:8787/api/v1/perf/share/preview
+```
+
+`submissions` in the answer is the exact JSON the next run posts. The preview
+saves nothing: for a month your hub has not sent yet it shows a fresh random
+`submitter`, and the real one is minted by the first send. To delete
+everything your hub has sent:
+
+```console
+$ curl -s -X DELETE -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" \
+    http://127.0.0.1:8787/api/v1/perf/share
+```
+
+The routes are in the [API reference](/docs/api#history).
+
+## What a submission contains
+
+One JSON document per month of data, `{ v, submitter, days }`. The schema is
+`BenchSubmission` in `@agentbox/usage-view` (`packages/usage-view/src/bench.ts`),
+shared by the hub that sends it and the site that receives it. The site refuses
+anything else, including unknown keys.
+
+- `submitter`: 22 random characters, a new one each month and per site. It lets
+  the site replace a day that is sent again instead of counting it twice. A
+  secret minted with it stays on your hub (`~/.agentbox/hub/bench-share.json`,
+  readable only by you) and goes out only to authorize that id's posts and its
+  delete. The site keeps only the secret's hash.
+- `days[]`: one entry per UTC day, `{ day, boot, turns, resources }`. Each row is
+  keyed by `provider` (`docker`, `hetzner`, `daytona`, `vercel`, `e2b`,
+  `remote-docker`, `digitalocean`, `host`, `other`), `size` and `location` (the
+  provider's catalog ids, like `cx23` and `nbg1`; docker is `local`), `agent`
+  and the work-score bucket; turns add the `model` id, and resources add the
+  state (`boot`, `agent`, `idle`).
+  - `boot`: successful and failed create counts, failures by category and by
+    step, and histograms of the boot time and of each step.
+  - `turns`: turn counts, histograms of tokens/s and time to first token, API
+    errors by category, and how many ended the turn.
+  - `resources`: minutes, and histograms of the per-minute steal, iowait, cgroup
+    throttling and PSI.
+
+Histograms are counts over fixed bucket edges defined in the schema, so the site
+merges hubs by adding them up.
+
+Never in a submission: box, project, repo, branch, session, host or user names,
+any id other than the monthly submitter id, paths, prompts or any time finer than
+the day. A size or location that is not a plain catalog id is sent as unknown, never as
+typed. A model id is sent only when it belongs to a public model family
+(`claude-*`, `gpt-*`, `gemini-*`, `o3`, ...), without its routing prefix
+(`anthropic/`, `openrouter/`); a fine-tune (`ft:...`) or any other name, which
+could carry an organization's or project's name, is sent as `other`.
+
+## How the page shows it
+
+The page merges the last 30 days. Percentiles are read from the bucketed
+histograms, so they are approximate. A row appears only once at least **3
+distinct hubs** have contributed to it; because submitter ids change monthly,
+hubs are counted within each calendar month, so one hub across a month boundary
+never counts as two. The page is rebuilt whenever a submission arrives or is
+deleted, and hourly.
+
+These are numbers from real use, not a fixed workload: compare like with like
+(same model, same state) and mind the sample counts beside each row.

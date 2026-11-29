@@ -76,3 +76,26 @@ benchmark features; each needs its own fix.
 - **Recent sessions still re-parse in full.** A session inside the window rebuilds its turns and
   search rows too, though only usage and perf rows changed. A perf-only re-derive would be cheaper;
   with a 7-day window it has not looked necessary.
+
+## Found in Phases 5 and 6 (2026-11-29)
+
+- **No opt-in surface yet.** `bench.share` is a config key and the preview a route; the owner decides
+  how the tray and the CLI offer it. Until then nobody turns it on without reading the docs.
+- **A run that finds nothing still takes the day's slot.** The first tick runs 2 minutes after the
+  hub starts; with no complete day yet it posts nothing but stamps `lastRunAt`, so the first real
+  send waits up to 24 h. Harmless, but surprising right after turning it on (`POST
+  /api/v1/perf/share/send` runs now).
+- **The model allowlist needs new families added by hand.** A model outside it is sent as `other`,
+  on purpose (a custom name can carry an organization's name).
+- **Host sessions are in the submission as provider `host`**, with no location (see Phase 3's
+  entry). They are a useful baseline but cannot be compared by region.
+- **The site keeps raw submissions forever**, and `bench_posts` rows of an address that never posts
+  again are pruned only by that address's next post. Both tables are small; a periodic cleanup
+  (raw days older than the page window plus slack) is cheap to add.
+- **The day build reads the stored tables directly**, not Phase 4's aggregate module (which was
+  being written in parallel). Switching is a follow-up once it lands.
+- **Lifecycle ops (start, resume, stop, checkpoint) are not in the submission.** Their durations and
+  failures are on the ledger; resume time is the most interesting of them.
+- **The page has no history.** It merges the last 30 days; a per-week trend per provider would need
+  the rollup read by week.
+

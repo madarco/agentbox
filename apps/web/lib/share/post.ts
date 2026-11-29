@@ -15,7 +15,7 @@ const json = (body: unknown, status: number, headers: Record<string, string> = {
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 
 /** The body as text, or null once it grows past `max` bytes (never buffered beyond that). */
-async function readCapped(req: Request, max: number): Promise<string | null> {
+export async function readCapped(req: Request, max: number): Promise<string | null> {
   const declared = Number(req.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > max) return null;
   if (!req.body) return '';
@@ -67,7 +67,7 @@ export function ipBucket(ip: string): string {
   return `${prefix.join(':')}::/64`;
 }
 
-function bearer(req: Request): string | null {
+export function bearer(req: Request): string | null {
   const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '');
   return m ? m[1]! : null;
 }
