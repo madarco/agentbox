@@ -17,11 +17,12 @@ CLI, not the raw commits.
   step takes and why creates fail, a per-minute CPU, memory and disk sample from
   every box (with a one-time CPU and disk speed test once the box is idle), and
   each agent turn's tokens/s and model API errors. See them on the hub's new
-  Performance page or with `agentbox perf`.
+  Benchmarks page, which ranks your providers by boot time, CPU, disk speed and
+  list price, or with `agentbox perf`.
 - **Opt-in anonymous benchmark.** With `bench.share: on` (off by default) the hub
   sends a daily anonymous summary to agent-box.sh/bench, which ranks providers by
-  boot time, CPU, disk speed and list price. `GET /api/v1/perf/share/preview`
-  shows exactly what would be sent.
+  boot time, CPU, disk speed and list price. Turn it on or off, and see exactly
+  what would be sent, from the Share anonymous data button on the Benchmarks page.
 - **Renew or add a subscription login from the hub.** Settings -> Subscriptions
   shows a Revoked badge with the box it was seen failing in, and Renew / Add a
   login run the sign-in on the hub's machine (open the page, paste the code back)
