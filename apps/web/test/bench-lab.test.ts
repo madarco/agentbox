@@ -194,6 +194,14 @@ describe.skipIf(!URL_)('the bench lab API', () => {
     expect((await post(body(runId(), '2026-11-30'))).status).toBe(400);
   });
 
+  it('drops runs older than the accepted window on the next post', async () => {
+    const old = runId();
+    await sql`INSERT INTO bench_lab_runs (run_id, day, data)
+              VALUES (${old}, current_date - 36, '{}'::jsonb)`;
+    expect((await post(body(runId()))).status).toBe(200);
+    expect(await stored(old)).toEqual([]);
+  });
+
   it('deletes a run with the bearer; 404 for an unknown run, 400 for a bad id', async () => {
     const id = runId();
     await post(body(id));
@@ -218,9 +226,12 @@ describe.skipIf(!URL_)('the bench lab API', () => {
     expect((await del(runId())).status).toBe(429);
     // The other slot has its own budget.
     expect((await post(body(runId()), NEXT)).status).toBe(200);
+    // A refused body counts too: a sender stuck on a 400 still reaches 429.
+    expect((await post('{}', NEXT)).status).toBe(400);
     await sql`UPDATE bench_lab_posts SET at = now() - interval '2 hours'`;
     expect((await post(body(runId()))).status).toBe(200);
-    const [n] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM bench_lab_posts`;
+    const [n] = await sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM bench_lab_posts WHERE token = 'current'`;
     expect(n!.n).toBe(1);
   });
 });

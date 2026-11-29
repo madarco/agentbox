@@ -27,7 +27,10 @@ export interface BenchLabDeps {
   /** BENCH_LAB_TOKEN_NEXT: also accepted while a rotation is in progress. */
   tokenNext?: string | undefined;
   now?: () => number;
-  /** Called after a run is stored or deleted (the route revalidates the lab pages). */
+  /**
+   * Called after a run is stored or deleted. Unset until the page shows lab data
+   * (Phase 4), when the route revalidates the pages that read it.
+   */
   onChanged?: () => void;
 }
 
@@ -75,60 +78,63 @@ function authorize(
   return { ok: true, sql: deps.sql, slot };
 }
 
-type Tx = postgres.TransactionSql;
-
-/** Seconds to wait when the slot is over its hourly budget, else null (and the request is counted). */
-async function labRateLimited(tx: Tx, slot: Slot): Promise<number | null> {
-  await tx`SELECT pg_advisory_xact_lock(hashtext(${'bench-lab:' + slot}))`;
-  await tx`DELETE FROM bench_lab_posts WHERE at < now() - interval '1 hour'`;
-  const [recent] = await tx<{ count: number; oldest: Date | null }[]>`
-    SELECT count(*)::int AS count, min(at) AS oldest FROM bench_lab_posts WHERE token = ${slot}`;
-  if (recent!.count >= BENCH_LAB_RATE.postsPerHour) {
-    const oldest = recent!.oldest?.getTime() ?? Date.now();
-    return Math.max(1, Math.ceil((oldest + 3_600_000 - Date.now()) / 1000));
-  }
-  await tx`INSERT INTO bench_lab_posts (token) VALUES (${slot})`;
-  return null;
-}
-
-/** Store a run, replacing an earlier post of the same run id. */
-export async function storeLabRun(
-  sql: Sql,
-  slot: Slot,
-  sub: BenchLabSubmission,
-): Promise<{ ok: true; replaced: boolean } | { ok: false; retryAfter: number }> {
+/**
+ * Count one authenticated request against its token slot's hourly budget,
+ * before the body is read, so a sender stuck on a refused body still hits 429.
+ * Seconds to wait when over budget, else null.
+ */
+export async function consumeLabBudget(sql: Sql, slot: Slot): Promise<number | null> {
   await ensureBenchSchema(sql);
   return sql.begin(async (tx) => {
-    const wait = await labRateLimited(tx, slot);
-    if (wait !== null) return { ok: false as const, retryAfter: wait };
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${'bench-lab:' + slot}))`;
+    await tx`DELETE FROM bench_lab_posts WHERE token = ${slot} AND at < now() - interval '1 hour'`;
+    // The wait is computed on the database clock, the one the window is counted in.
+    const [recent] = await tx<{ count: number; wait: number | null }[]>`
+      SELECT count(*)::int AS count,
+             ceil(extract(epoch FROM min(at) + interval '1 hour' - now()))::int AS wait
+      FROM bench_lab_posts WHERE token = ${slot}`;
+    if (recent!.count >= BENCH_LAB_RATE.postsPerHour) return Math.max(1, recent!.wait ?? 3600);
+    await tx`INSERT INTO bench_lab_posts (token) VALUES (${slot})`;
+    return null;
+  });
+}
+
+/**
+ * Store a run, replacing an earlier post of the same run id, and drop runs the
+ * site no longer takes (older than BENCH_LAB_MAX_AGE_DAYS).
+ */
+export async function storeLabRun(
+  sql: Sql,
+  sub: BenchLabSubmission,
+): Promise<{ replaced: boolean }> {
+  await ensureBenchSchema(sql);
+  return sql.begin(async (tx) => {
+    await tx`DELETE FROM bench_lab_runs WHERE day < current_date - ${BENCH_LAB_MAX_AGE_DAYS}::int`;
     const [row] = await tx<{ inserted: boolean }[]>`
       INSERT INTO bench_lab_runs (run_id, day, data)
       VALUES (${sub.run.id}, ${sub.run.day}, ${tx.json(sub.day as unknown as postgres.JSONValue)})
       ON CONFLICT (run_id)
       DO UPDATE SET day = excluded.day, data = excluded.data, received_on = current_date
       RETURNING (xmax = 0) AS inserted`;
-    return { ok: true as const, replaced: !row!.inserted };
+    return { replaced: !row!.inserted };
   });
 }
 
-export async function deleteLabRun(
-  sql: Sql,
-  slot: Slot,
-  runId: string,
-): Promise<{ ok: true; deleted: boolean } | { ok: false; retryAfter: number }> {
+export async function deleteLabRun(sql: Sql, runId: string): Promise<boolean> {
   await ensureBenchSchema(sql);
-  return sql.begin(async (tx) => {
-    const wait = await labRateLimited(tx, slot);
-    if (wait !== null) return { ok: false as const, retryAfter: wait };
-    const gone = await tx`DELETE FROM bench_lab_runs WHERE run_id = ${runId} RETURNING run_id`;
-    return { ok: true as const, deleted: gone.length > 0 };
-  });
+  const gone = await sql`DELETE FROM bench_lab_runs WHERE run_id = ${runId} RETURNING run_id`;
+  return gone.length > 0;
 }
+
+const tooMany = (wait: number): Response =>
+  json({ error: 'too many lab posts, try later' }, 429, { 'Retry-After': String(wait) });
 
 /** POST /api/bench/lab with `Authorization: Bearer <BENCH_LAB_TOKEN>`. Never logs the request. */
 export async function handleLabPost(req: Request, deps: BenchLabDeps): Promise<Response> {
   const auth = authorize(req, deps);
   if (!auth.ok) return auth.res;
+  const wait = await consumeLabBudget(auth.sql, auth.slot);
+  if (wait !== null) return tooMany(wait);
 
   let raw: string | null;
   try {
@@ -151,12 +157,7 @@ export async function handleLabPost(req: Request, deps: BenchLabDeps): Promise<R
     );
   }
 
-  const r = await storeLabRun(auth.sql, auth.slot, sub);
-  if (!r.ok) {
-    return json({ error: 'too many lab posts, try later' }, 429, {
-      'Retry-After': String(r.retryAfter),
-    });
-  }
+  const r = await storeLabRun(auth.sql, sub);
   deps.onChanged?.();
   return json({ stored: sub.run.id, replaced: r.replaced }, 200);
 }
@@ -170,13 +171,9 @@ export async function handleLabDelete(
   const auth = authorize(req, deps);
   if (!auth.ok) return auth.res;
   if (!BENCH_LAB_RUN_RE.test(runId)) return json({ error: 'not a lab run id' }, 400);
-  const r = await deleteLabRun(auth.sql, auth.slot, runId);
-  if (!r.ok) {
-    return json({ error: 'too many lab posts, try later' }, 429, {
-      'Retry-After': String(r.retryAfter),
-    });
-  }
-  if (!r.deleted) return json({ error: 'no such lab run' }, 404);
+  const wait = await consumeLabBudget(auth.sql, auth.slot);
+  if (wait !== null) return tooMany(wait);
+  if (!(await deleteLabRun(auth.sql, runId))) return json({ error: 'no such lab run' }, 404);
   deps.onChanged?.();
   return json({ deleted: runId }, 200);
 }
