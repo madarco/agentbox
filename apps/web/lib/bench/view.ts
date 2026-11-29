@@ -74,12 +74,13 @@ export function benchWindow(nowMs: number): { sinceDay: string; untilDay: string
 }
 
 /**
- * The lab days the page reads: the 30 ending yesterday. Lab data has no hub to
+ * The lab days the page reads: the 30 ending today, so a run posted today shows
+ * on the rebuild its post triggers. Lab data has no hub to
  * protect, so it need not wait for days to close.
  */
 export function labWindow(nowMs: number): { sinceDay: string; untilDay: string } {
-  const untilDay = dayOf(nowMs - DAY_MS);
-  const sinceDay = dayOf(nowMs - BENCH_WINDOW_DAYS * DAY_MS);
+  const untilDay = dayOf(nowMs);
+  const sinceDay = dayOf(nowMs - (BENCH_WINDOW_DAYS - 1) * DAY_MS);
   return { sinceDay, untilDay };
 }
 
@@ -137,7 +138,7 @@ export interface BenchView {
   /** The user-data window (closed days). */
   sinceDay: string;
   untilDay: string;
-  /** The lab window (the 30 days ending yesterday). */
+  /** The lab window (the 30 days ending today). */
   lab: { sinceDay: string; untilDay: string; runs: number };
   minSubmitters: number;
   rankings: Record<RankMetric, Ranking>;

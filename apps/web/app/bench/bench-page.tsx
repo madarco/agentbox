@@ -452,7 +452,7 @@ function Methodology() {
           measured (create steps, work score, disk probe, one short claude turn) and destroys it.
           Lab boxes live for minutes and run from one control box&apos;s network; the agent turns of
           the Docker cell come from that one machine. Lab data needs no threshold and is read over
-          the {BENCH_WINDOW_DAYS} days ending yesterday.
+          the {BENCH_WINDOW_DAYS} days ending today, so a run shows as soon as it arrives.
         </li>
       </ul>
       <p className="mt-2">

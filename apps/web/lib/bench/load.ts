@@ -5,7 +5,7 @@ import { benchView, benchWindow, labWindow, type BenchSource, type BenchView } f
 
 /**
  * One page's view: user data from the last closed days (none on /bench/lab),
- * lab runs from the 30 days ending yesterday (none on /bench/users). Null
+ * lab runs from the 30 days ending today (none on /bench/users). Null
  * without a database.
  */
 export const loadBench = cache(async (source: BenchSource = 'all'): Promise<BenchView | null> => {

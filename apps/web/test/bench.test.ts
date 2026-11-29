@@ -214,8 +214,8 @@ describe('benchView with lab runs', () => {
       ...over,
     });
 
-  it('reads lab over the 30 days ending yesterday', () => {
-    expect(labWindow(NOW)).toEqual({ sinceDay: '2026-10-30', untilDay: '2026-11-28' });
+  it('reads lab over the 30 days ending today, so a run posted today shows at once', () => {
+    expect(labWindow(NOW)).toEqual({ sinceDay: '2026-10-31', untilDay: '2026-11-29' });
   });
 
   it('adds a lab cell to a passed user cell and labels both sources', () => {
