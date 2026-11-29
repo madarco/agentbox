@@ -62,6 +62,12 @@ documentation. Deployed on Vercel as a single Next.js app.
   `lib/bench/catalog.ts`; the Cost ranking's list prices are in
   `lib/bench/prices.ts` (dated, with sources: update both when providers change).
   The ranking hero is `components/bench-ranking.tsx`.
+  Provider pages `/bench/<provider>` (plus `/users` and `/lab` views;
+  `app/bench/[provider]`, `components/bench/`, `lib/bench/provider.ts`) read the
+  same cached view per source; their capabilities come from `bench-providers.ts`
+  in usage-view, whose generated half is written from `PROVIDERS` by
+  `pnpm gen:bench-providers` (a config test fails when stale). OG/Twitter images
+  per bench route (`lib/bench/og.tsx`), `app/sitemap.ts` and `app/robots.ts`.
   **Lab runs** (`docs/bench-lab-plan.md` Phase 3): `POST /api/bench/lab` and
   `DELETE /api/bench/lab/<runId>` (`lib/bench/lab.ts`) take our own hub's
   scheduled runs (`BenchLabSubmission`), authorized by `BENCH_LAB_TOKEN` (set it

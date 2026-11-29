@@ -10,7 +10,10 @@ import {
   type BenchSources,
 } from '@agentbox/usage-view';
 import { BenchRanking } from '@agentbox/usage-view/react';
+import { ComparisonTable } from '@/components/bench/comparison-table';
 import { loadBench } from '@/lib/bench/load';
+import { benchTwitter } from '@/lib/bench/meta';
+import { providerViews } from '@/lib/bench/provider';
 import type { BenchSource, BootCell, ResourceCell, Spread, TurnCell } from '@/lib/bench/view';
 import { BENCH_WINDOW_DAYS } from '@/lib/bench/view';
 
@@ -57,6 +60,7 @@ export function benchMetadata(source: BenchSource): Metadata {
     description: DESCRIPTION[source],
     alternates: { canonical: v.href },
     openGraph: { type: 'website', title: v.title, description: DESCRIPTION[source], url: v.href },
+    twitter: benchTwitter(v.title, DESCRIPTION[source]),
   };
 }
 
@@ -744,6 +748,13 @@ export async function BenchPage({ source }: { source: BenchSource }) {
           )}
         </>
       )}
+      <Section
+        id="providers"
+        title="Providers"
+        lede="The headline numbers of each provider at its default size, and its list price. Each provider's page has its numbers by size and location, its capabilities and its costs."
+      >
+        <ComparisonTable views={providerViews(view, source)} />
+      </Section>
       <Methodology />
     </div>
   );

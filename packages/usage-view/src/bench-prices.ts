@@ -68,6 +68,11 @@ const HETZNER_EUR: Record<string, number | Record<string, number>> = {
   cpx42: { nbg1: 0.1314, fsn1: 0.1314, hel1: 0.1114, sin: 0.1763 },
   cpx52: { nbg1: 0.1907, fsn1: 0.1907, hel1: 0.1618, sin: 0.254 },
   cpx62: { nbg1: 0.2452, fsn1: 0.2452, hel1: 0.2083, sin: 0.3253 },
+  // The older cpx?1 line: the shared x86 sizes AgentBox offers in ash and hil
+  // (US prices, about 3.4 times the EU ones). Priced only where AgentBox offers them.
+  cpx21: { ash: 0.0601, hil: 0.0601 },
+  cpx31: { ash: 0.1178, hil: 0.1178 },
+  cpx41: { ash: 0.2267, hil: 0.2267 },
   ccx13: { nbg1: 0.0809, fsn1: 0.0809, hel1: 0.0681, ash: 0.0817, hil: 0.0817, sin: 0.1017 },
   ccx23: { nbg1: 0.1626, fsn1: 0.1626, hel1: 0.1378, ash: 0.165, hil: 0.165, sin: 0.2051 },
   ccx33: { nbg1: 0.2612, fsn1: 0.2612, hel1: 0.2219, ash: 0.266, hil: 0.266, sin: 0.3301 },

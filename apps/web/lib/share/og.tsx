@@ -28,7 +28,7 @@ const BAR_EMPTY = '#ebebe6';
 
 // Round provider marks in brand colour, as drawn by usage-view's ProviderLogo. Copied
 // rather than imported: that module is client code, and satori needs plain SVG.
-const PROVIDER: Record<ProviderId, { label: string; bg: string; mark: ReactElement }> = {
+export const PROVIDER: Record<ProviderId, { label: string; bg: string; mark: ReactElement }> = {
   docker: {
     label: 'Docker',
     bg: '#1d63ed',
