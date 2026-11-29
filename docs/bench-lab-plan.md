@@ -1,6 +1,6 @@
 # Lab benchmark runs: scheduled synthetic data for agent-box.sh/bench (plan)
 
-Status: plan, not started (2026-11-29).
+Status: approved (2026-11-29), Phase 1 in progress.
 
 ## Goal
 
@@ -17,14 +17,14 @@ This plan adds a second source, **lab runs**, that we schedule ourselves:
    behind `/api/v1`, with `agentbox bench` as a thin client.
 2. Only our hub may submit lab data: a separate site route gated by a shared secret, stored apart
    from user submissions and never counted as a hub.
-3. `/bench` shows community and lab data together, with a switch to see one source, and every
+3. `/bench` shows user and lab data together, with a switch to see one source, and every
    bar and row says where its data came from and how many samples it has.
 4. (Owner addendum) One page per provider, `/bench/<provider>`, with its data by size and
    location, a capabilities table derived from code, its costs, and SEO + Open Graph on every
    bench page.
 
-Not a goal: replacing community data. Lab numbers come from short-lived boxes on one control box's
-network; community numbers come from real use. The page keeps them distinguishable.
+Not a goal: replacing user data. Lab numbers come from short-lived boxes on one control box's
+network; user numbers come from real use. The page keeps them distinguishable.
 
 ## What exists (code survey, 2026-11-29)
 
@@ -36,7 +36,7 @@ network; community numbers come from real use. The page keeps them distinguishab
 | Create steps and failures | Ledger `box.ready`/`box.failed` with `steps`, `durationMs`, `errorCategory`, provider, size, location (Phase 1, `landedSize` in Phase 4) | Not tied to a run |
 | Work score, disk probe | ctl runs both once the box is quiet; the hub keeps them in `perf_scores` / `perf_io` per box (Phases 2, 6b) | Pruned with the box's last bucket after `perf.retentionDays` (7) |
 | Claude turn | `CreateBoxInput.prompt` seeds the agent's first turn; the hub derives `perf_turns` / `perf_api_errors` from the shipped transcript (Phase 3) | Same 7-day pruning |
-| Community submission | `apps/hub/lib/backend/bench-share.ts` builds `BenchDay`s from the ledger and perf tables and posts them to `POST /api/bench`; schema `BenchSubmission` in `packages/usage-view/src/bench.ts` | Builds from every box on the hub: lab boxes would be sent as community data |
+| User submission | `apps/hub/lib/backend/bench-share.ts` builds `BenchDay`s from the ledger and perf tables and posts them to `POST /api/bench`; schema `BenchSubmission` in `packages/usage-view/src/bench.ts` | Builds from every box on the hub: lab boxes would be sent as user data |
 | Site | `POST /api/bench` (IP-salted, per-submitter secret, 3-hub threshold per cell per day), `bench_rollup` keyed by display values, `/bench` from closed days, daily ISR (`apps/web/lib/bench/`) | One source; no provider pages, no sitemap |
 | Prices | `packages/usage-view/src/bench-prices.ts` (checked 2026-11-29) | Hetzner US sizes (`cpx21/31/41`, what `HETZNER_US_SIZES` offers in `ash`/`hil`) are in neither the price table nor `bench-catalog.ts` |
 | Provider facts | `PROVIDERS` descriptors in `packages/config/src/providers.ts` (capabilities, sizes, regions, `sizeAppliesAt`, `timeoutModel`), `docs/cloud-providers.md` | Not reachable from `apps/web`, which imports only `@agentbox/usage-view` |
@@ -49,9 +49,9 @@ project with no boot tasks, a fixed short prompt), waits for its turn, work scor
 land in the stores that already exist, copies the measurements into a durable lab table, and
 destroys the box in a `finally` that retries. A sweeper, run at the end of every run and at hub
 start, destroys anything the journal or the lab name prefix says is ours and still alive. The hub
-keeps lab boxes out of its community submission. A second sender posts each run, in the same
+keeps lab boxes out of its user-data submission. A second sender posts each run, in the same
 `BenchDay` shape, to `POST /api/bench/lab` with a bearer secret; the site stores it in its own
-table, and the page merges it with the community rollup, labelling every cell's sources.
+table, and the page merges it with the user-data rollup, labelling every cell's sources.
 
 ## Phases
 
@@ -65,7 +65,7 @@ measurement a building box) and a README. It is registered as a project, so `hub
 file-queue path with a local folder: docker builds a worktree, the clouds seed from a git bundle,
 no GitHub token is involved. Verify in this phase that the file queue drains on a control box (where
 the clone worker is what usually runs); if it does not, fall back to a `repoUrl` of a tiny public
-repo (open question 3).
+repo (decision 3).
 
 **Matrix.** A matrix is a list of cells `{provider, size?, location?}`. Built-in presets in
 `apps/hub/lib/backend/bench-lab-matrix.ts` (`standard`, `smoke` = docker only, `full`), filtered by
@@ -103,9 +103,9 @@ can override both. A cell for an unconfigured provider is skipped with a reason,
 - retention `bench.lab.retentionDays` (default 400), so a year of runs survives the 7-day perf
   pruning.
 
-**Community exclusion.** `bench-share.ts` gets the set of lab box ids from `bench_lab_cells` and
+**User-data exclusion.** `bench-share.ts` gets the set of lab box ids from `bench_lab_cells` and
 drops their ledger rows, turns, API errors, buckets, scores and probes before building a day. A
-hub that runs lab and also shares (the control box) never sends a lab box as a community hub. A
+hub that runs lab and also shares (the control box) never sends a lab box as user data. A
 unit test pins it.
 
 **Concurrency.** One run at a time per hub (a second request is `409` with the running run's id). A
@@ -152,7 +152,7 @@ timeouts and every cleanup path.
 **Payload.** `BenchLabSubmission` in `packages/usage-view/src/bench.ts`: `{v: 1, run: {id, day},
 day: Pick<BenchDay, 'boot' | 'turns' | 'resources' | 'machines'>}`, built by the existing
 `bench-share.ts` row builders fed only lab boxes (refactor them to take filtered inputs; no second
-builder). Same enums, histograms and catalog rules, so the site merges lab rows with community
+builder). Same enums, histograms and catalog rules, so the site merges lab rows with user
 rows by adding. `run.id` is the hub's run id (random, means nothing outside the lab). Its own row
 caps (a lab run has at most a few dozen cells).
 
@@ -179,32 +179,31 @@ replace, delete) and the in-box hub's sender posting the Phase 1 smoke run to it
 
 ### Phase 4: the site's mixed view and switch
 
-**Routes.** `/bench` (all), `/bench/community`, `/bench/lab`. Three folders sharing one view
-component, each prerendered with `revalidate = 86400`. ("Community" also names community provider
-plugins; the page calls the data source "community data" and the plugins "plugin providers", see
-open question 6.)
+**Routes.** `/bench` (all), `/bench/users`, `/bench/lab`. Three folders sharing one view
+component, each prerendered with `revalidate = 86400`. The page calls the opted-in hubs' data
+"user data" ("community" would clash with community provider plugins).
 
-**Merging rule (privacy).** Community cells are thresholded exactly as today, before any merge:
-a community day that did not pass 3 hubs and 3 addresses never joins a lab cell. Otherwise the
+**Merging rule (privacy).** User-data cells are thresholded exactly as today, before any merge:
+a user-data day that did not pass 3 hubs and 3 addresses never joins a lab cell. Otherwise the
 difference between `/bench` and `/bench/lab` would publish a sub-threshold hub's numbers. Lab cells
-need no threshold. A cell on `/bench` is lab + passed community.
+need no threshold. A cell on `/bench` is lab + passed user data.
 
-**Windows.** Community keeps its closed 30-day window. Lab has nothing to protect, so it reads the
+**Windows.** User data keeps its closed 30-day window. Lab has nothing to protect, so it reads the
 30 days ending yesterday. The methodology section states both. A lab post may revalidate `/bench`
-and `/bench/lab` (no differencing risk); community posts still never do.
+and `/bench/lab` (no differencing risk); user posts still never do.
 
-**Labels.** Every cell carries `sources: {lab?: {samples}, community?: {samples, hubs}}`. Each table
-row and ranking bar shows `lab`, `community` or `lab + community` and its sample count (and hubs for
-community). The ranking hero picks each provider's bar from the merged cells, preferring the
+**Labels.** Every cell carries `sources: {lab?: {samples}, users?: {samples, hubs}}`. Each table
+row and ranking bar shows `lab`, `user data` or `lab + user data` and its sample count (and hubs for
+user data). The ranking hero picks each provider's bar from the merged cells, preferring the
 provider's default size when it has data, so a lab-only `ccx63` does not become Hetzner's bar
-(open question 5).
+(decision 5).
 
 ### Phase 5: provider pages and SEO (owner addendum)
 
 **`/bench/<provider>`** for docker, remote-docker, daytona, hetzner, vercel, e2b, digitalocean
-(`generateStaticParams`, `dynamicParams = false`), each with the same all / community / lab switch
+(`generateStaticParams`, `dynamicParams = false`), each with the same all / users / lab switch
 as paths, not a query string, so every view stays a static page: `/bench/<provider>`,
-`/bench/<provider>/community`, `/bench/<provider>/lab`.
+`/bench/<provider>/users`, `/bench/<provider>/lab`.
 
 - **Data:** the ranking metrics (boot, CPU, disk, tokens/s, API error rate, cost) per size and
   location, each with its source label and samples, from the same view functions as `/bench`.
@@ -232,9 +231,9 @@ as paths, not a query string, so every view stays a static page: `/bench/<provid
 - **Links:** a comparison table on `/bench` (provider, boot p50, CPU, disk, price, sources) whose
   rows link to the provider pages; each provider page links to the others.
 - **Plugin providers** reach the schema only as `other` today, with no size or location, so they get
-  no page in this phase (open question 7).
+  no page in this phase (decision 7).
 
-**SEO and OG on every bench page** (`/bench`, `/bench/community`, `/bench/lab`, each provider
+**SEO and OG on every bench page** (`/bench`, `/bench/users`, `/bench/lab`, each provider
 page and its views): `metadata` / `generateMetadata` with title, description, canonical URL, Open
 Graph and Twitter fields; `opengraph-image.tsx` and `twitter-image.tsx` per route, as `app/s/[id]/`
 does, showing the page's headline numbers (the ranking's leader per metric on `/bench`; boot p50,
@@ -248,7 +247,7 @@ bench page) and `app/robots.ts` pointing at it.
 Billed time per box, estimated from Phase 0 boot times plus the cell's waits: create 1 to 4 min,
 turn under 1 min, work score and disk probe 1 to 3 min after the agent idles, destroy under 1 min:
 **about 10 minutes**. Hetzner bills each started hour; DigitalOcean's minimum billing unit is to
-be checked (open question 2), so the table counts a full hour for both. Daytona and E2B bill per
+be checked (decision 2), so the table counts a full hour for both. Daytona and E2B bill per
 second; Vercel bills active CPU, so its line is an upper bound (a fully busy box).
 
 `standard` preset (list prices from `bench-prices.ts`, checked 2026-11-29, EUR at 1.0957):
@@ -318,22 +317,19 @@ A run must never leave cloud resources behind. In order of defense:
 - **Leak impact:** someone with the token can post fake lab runs. The schema, the catalog allowlist
   and the row caps bound what they can put on the page; rotate and delete their runs.
 
-## Open questions for the owner
+## Decisions (2026-11-29)
 
-1. **Which hub runs the lab?** The plan assumes the Hetzner control box (it has the provider
-   credentials and a claude login). Its egress is one Hetzner IP in Germany, so lab tokens/s and API
-   errors say "from a Hetzner IP" for the docker cell, and from each provider's own egress for the
-   others. Fine?
-2. **DigitalOcean billing unit:** hourly or per second today? It changes its line from $0.17 to
-   about $0.03.
-3. **Lab project on the control box:** a hub-owned local folder (file queue) as planned, or a tiny
-   public repo through the clone worker?
-4. **More Daytona and E2B sizes** need a second baked snapshot / template each. Worth it for the
-   lab, or one size each?
-5. **Ranking with lab data:** prefer each provider's default size for its bar (planned), or its
-   busiest size as today, which lab cells could change?
-6. **Names:** `/bench/community` and `/bench/lab`, as the brief suggests. "Community" clashes with
-   community provider plugins; `/bench/users` is the alternative.
-7. **Plugin providers on the site:** the schema sends them as `other`. Admitting allowlisted plugin
-   ids (published plugins only) would let them have a page. In scope later?
-8. **Schedule default:** `off` until the owner turns it on, then daily or monthly?
+The owner approved the plan and answered its open questions:
+
+1. **Lab hub:** the Hetzner control box. Lab tokens/s and API errors for the docker cell are from
+   its one Hetzner IP in Germany; every cloud cell is from that provider's own egress.
+2. **DigitalOcean billing unit:** checked in Phase 1 against DigitalOcean's current pricing docs,
+   and the cost table fixed then.
+3. **Lab project:** a hub-owned local folder through the file queue, as planned. A tiny public repo
+   through the clone worker only if the file queue does not drain on a control box.
+4. **Daytona and E2B:** one size each for now (no second baked base).
+5. **Ranking bars:** each provider's default size when it has data.
+6. **Names:** `/bench/users` and `/bench/<provider>/users`, not `community`; the page calls the
+   source "user data".
+7. **Plugin providers:** no page for now; a backlog note.
+8. **Schedule:** `off` by default; the owner turns it on, then daily.
