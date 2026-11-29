@@ -302,9 +302,9 @@ export interface PerfMachine {
   boxId: string;
   /** Null when the hub no longer knows where the box ran. */
   place: BoxPlacement | null;
-  /** The median of its work scores in the window. */
+  /** The median of its work scores. */
   score: number | null;
-  /** Its latest disk probe in the window, MB/s. */
+  /** Its latest disk probe, MB/s. */
   io: { w: number; r?: number } | null;
 }
 
@@ -324,7 +324,10 @@ export interface PerfService {
       score?: { at: string; score: number; ms: number };
     }
   >;
-  /** Every box with a bucket in the window that reported a work score or a disk probe in it. */
+  /**
+   * Every box with a bucket in the window that reported a work score or a disk
+   * probe by its end (measured once per boot, so possibly before the window).
+   */
   machines(sinceMs: number, untilMs: number): Promise<PerfMachine[]>;
   /** Delete what is past retention. */
   sweep(): number;
@@ -489,20 +492,20 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
       }));
     },
     async machines(sinceMs, untilMs) {
-      const inWindow = (at: number): boolean => at >= sinceMs && at < untilMs;
-      const out: PerfMachine[] = [];
-      for (const { latest } of repo.boxSummaries(minuteOf(sinceMs), untilMs)) {
+      // A box measures its score and disk once per boot, so a box still up in
+      // the window carries the numbers it measured before it, as the box list does.
+      const rows = repo.boxSummaries(minuteOf(sinceMs), untilMs).flatMap(({ latest }) => {
         const boxId = latest.boxId;
         const scores = repo
           .listScores(boxId)
-          .filter((r) => inWindow(r.at))
+          .filter((r) => r.at < untilMs)
           .map((r) => r.score)
           .sort((a, b) => a - b);
         const io = repo
           .listIo(boxId)
-          .filter((r) => inWindow(r.at))
+          .filter((r) => r.at < untilMs)
           .at(-1);
-        if (scores.length === 0 && !io) continue;
+        if (scores.length === 0 && !io) return [];
         const mid = Math.floor(scores.length / 2);
         const score =
           scores.length === 0
@@ -510,15 +513,20 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
             : scores.length % 2
               ? scores[mid]!
               : (scores[mid - 1]! + scores[mid]!) / 2;
-        const place = opts.placeOf ? await opts.placeOf(boxId).catch(() => null) : null;
-        out.push({
-          boxId,
-          place,
-          score,
-          io: io ? { w: io.w, ...(io.r !== undefined ? { r: io.r } : {}) } : null,
-        });
-      }
-      return out;
+        return [
+          { boxId, score, io: io ? { w: io.w, ...(io.r !== undefined ? { r: io.r } : {}) } : null },
+        ];
+      });
+      return Promise.all(
+        rows.map(
+          async (r): Promise<PerfMachine> => ({
+            boxId: r.boxId,
+            place: opts.placeOf ? await opts.placeOf(r.boxId).catch(() => null) : null,
+            score: r.score,
+            io: r.io,
+          }),
+        ),
+      );
     },
     sweep,
     flushDirty,

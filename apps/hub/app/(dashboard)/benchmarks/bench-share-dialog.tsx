@@ -111,6 +111,8 @@ export function BenchShareDialog({
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // The setting may have been written before the delete failed.
+      onChanged();
     } finally {
       setBusy(false);
     }

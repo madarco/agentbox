@@ -85,6 +85,19 @@ function ticks(max: number): number[] {
   return out;
 }
 
+/**
+ * An axis label, as precise as the tick step needs and no more: whole seconds
+ * and cents unless the steps are finer, so two ticks never read the same.
+ */
+function axisLabel(metric: RankMetric, t: number, step: number): string {
+  if (metric === 'boot') return `${(t / 1000).toFixed(step > 0 && step < 1000 ? 1 : 0)}s`;
+  if (metric === 'cost') {
+    const digits = step > 0 && step < 0.01 ? Math.ceil(-Math.log10(step)) : t < 1 ? 2 : 1;
+    return `$${t.toFixed(digits)}`;
+  }
+  return String(Math.round(t));
+}
+
 /** A machine you bring has no size; a cloud box with none named ran the provider's default. */
 const placeOf = (b: RankBar): string =>
   [
@@ -159,11 +172,7 @@ function Bars({
             className="absolute right-2 translate-y-1/2 tabular-nums"
             style={{ bottom: y(t) }}
           >
-            {metric === 'boot'
-              ? `${Math.round(t / 1000)}s`
-              : metric === 'cost'
-                ? `$${t.toFixed(t < 1 ? 2 : 1)}`
-                : Math.round(t)}
+            {axisLabel(metric, t, axis[1] ?? 0)}
           </div>
         ))}
       </div>
@@ -384,7 +393,8 @@ export function BenchRanking({
           <RankTable ranking={ranking} />
         ) : (
           <>
-            <Readout metric={metric} bar={ranking.bars[hover ?? 0]!} />
+            {/* A refresh can return fewer bars than the one still hovered. */}
+            <Readout metric={metric} bar={ranking.bars[hover ?? 0] ?? ranking.bars[0]!} />
             <Bars ranking={ranking} hover={hover} setHover={setHover} />
           </>
         )}

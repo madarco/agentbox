@@ -74,8 +74,21 @@ describe('rankingGroups', () => {
   });
 });
 
+describe('rankingGroups providers', () => {
+  it('names ledger providers as box placements do', () => {
+    const groups = rankingGroups(
+      [ready({ provider: 'docker:devbox', durationMs: 7000 }), ready({ durationMs: 3000 })],
+      [],
+    );
+    expect(groups.map((g) => [g.provider, g.boots])).toEqual([
+      ['remote-docker', [7000]],
+      ['docker', [3000]],
+    ]);
+  });
+});
+
 describe('perf service machines', () => {
-  it("returns each box's median score and latest probe in the window, with its place", async () => {
+  it("returns each box's median score and latest probe up to the window's end, with its place", async () => {
     const repo = await openSqlitePerfRepo(':memory:');
     const perf = createPerfService({
       repo,
@@ -101,9 +114,12 @@ describe('perf service machines', () => {
     repo.putBucket({ boxId: 'b', minute: minuteOf(T0), data });
     repo.putBucket({ boxId: 'quiet', minute: minuteOf(T0), data });
     for (const [at, score] of [
-      [T0 - 86_400_000, 50],
+      // Measured once per boot: a score from before the window still counts.
+      [T0 - 86_400_000, 900],
       [T0, 1000],
       [T0 + 1, 1200],
+      // After the window: not this window's.
+      [T0 + 7_200_000, 50],
     ] as const) {
       repo.putScore({ boxId: 'a', at, score, ms: 1 });
     }
@@ -112,7 +128,7 @@ describe('perf service machines', () => {
     repo.putScore({ boxId: 'b', at: T0, score: 800, ms: 1 });
     const out = await perf.machines(T0 - 60_000, T0 + 3_600_000);
     expect(out.sort((x, y) => x.boxId.localeCompare(y.boxId))).toEqual([
-      { boxId: 'a', place: { provider: 'e2b', size: '2-4' }, score: 1100, io: { w: 500, r: 700 } },
+      { boxId: 'a', place: { provider: 'e2b', size: '2-4' }, score: 1000, io: { w: 500, r: 700 } },
       { boxId: 'b', place: null, score: 800, io: null },
     ]);
   });

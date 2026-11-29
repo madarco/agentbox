@@ -265,7 +265,7 @@ export function BenchmarksView() {
             on this hub only; every figure shows its sample count.
           </p>
         </div>
-        <div className="ml-auto flex flex-none flex-wrap items-center gap-2">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <ShareButton />
           {RANGES.map((r) => (
             <Button
@@ -378,9 +378,10 @@ function ShareButton() {
       <Button
         size="sm"
         variant="outline"
-        disabled={!preview}
-        title={error ?? undefined}
-        onClick={() => setOpen(true)}
+        disabled={!preview && !error}
+        title={error ? `${error} (click to retry)` : undefined}
+        // Without a preview the click retries: the sender may be back.
+        onClick={() => (preview ? setOpen(true) : load())}
       >
         <Icons.share />
         Share anonymous data

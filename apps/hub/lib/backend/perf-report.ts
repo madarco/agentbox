@@ -177,6 +177,16 @@ export function aggregateFailures(events: readonly ActivityEvent[]): FailureGrou
 // ── the Benchmarks ranking ──
 
 /**
+ * A ledger row's provider as `canonicalActivityProvider` (`@agentbox/relay`,
+ * which a route must not bundle) names a box's placement: `docker:<host>` is
+ * remote Docker, none is local Docker.
+ */
+export function ledgerProvider(p: string | undefined): string {
+  const raw = p?.trim() || 'docker';
+  return raw.includes(':') ? 'remote-docker' : raw;
+}
+
+/**
  * `box.ready` rows and the boxes' CPU and disk numbers → one sample group per
  * provider, size and location, for `localRankings` (`@agentbox/usage-view`).
  * A box the hub no longer places is left out. Pure.
@@ -200,7 +210,7 @@ export function rankingGroups(
     const ms = bootMs(e);
     if (ms === undefined) continue;
     groupOf(
-      e.provider ?? 'unknown',
+      ledgerProvider(e.provider),
       e.size ?? null,
       e.landedLocation ?? e.location ?? null,
     ).boots.push(ms);
