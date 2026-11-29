@@ -130,6 +130,22 @@ export interface HistorySearchHit {
 /** One `history_usage` row, opaque to the service (snapshot and restore only). */
 export type StoredUsageRow = Record<string, unknown>;
 
+/** A session's perf rows (benchmark Phase 3), opaque to the service like usage. */
+export interface StoredPerfRows {
+  turns: Array<Record<string, unknown>>;
+  errors: Array<Record<string, unknown>>;
+}
+
+/**
+ * Where a box ran, for its sessions' perf rows (benchmark Phase 3): the
+ * canonical provider, the size and the landed (else requested) location.
+ */
+export interface BoxPlacement {
+  provider: string;
+  size?: string;
+  location?: string;
+}
+
 /** Usage dimensions, for grouping and filtering (`GET /api/v1/usage`). */
 export const USAGE_DIMENSIONS = [
   'day',
@@ -364,6 +380,17 @@ export interface HistoryRepo {
     limit: number,
   ): Promise<Array<{ key: string; boxId: string; agent: string }>>;
   setSessionAccount(key: string, account: string): Promise<void>;
+  /** Box sessions whose placement was never stamped, keyed after `afterKey`. */
+  sessionsWithoutPlacement(
+    afterKey: string,
+    limit: number,
+  ): Promise<Array<{ key: string; boxId: string }>>;
+  /** Stamp a session's placement and copy it onto its perf rows. */
+  setSessionPlacement(key: string, placement: BoxPlacement): Promise<void>;
+  /** A session's perf rows as stored, for a re-parse to put back if it fails. */
+  perfRowsOf(key: string): Promise<StoredPerfRows>;
+  /** Replace a session's perf rows with `rows`, atomically. */
+  replacePerf(key: string, rows: StoredPerfRows): Promise<void>;
   /** A session's usage rows as stored, for a re-parse to put back if it fails. */
   usageRowsOf(key: string): Promise<StoredUsageRow[]>;
   /** Replace a session's usage rows with `rows`, atomically. */
@@ -465,6 +492,11 @@ export interface HistoryServiceDeps {
    * is unknown here.
    */
   accountOf?: (boxId: string, agent: string) => Promise<string | null>;
+  /**
+   * Where box `boxId` ran (benchmark Phase 3), from its record or, once it is
+   * destroyed, the activity ledger; null when neither knows it.
+   */
+  placementOf?: (boxId: string) => Promise<BoxPlacement | null>;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -508,6 +540,8 @@ export interface HistoryService extends HistoryIngestSink {
   usage(q: UsageQuery): Promise<UsageReport>;
   /** Stamp the account on sessions stored without one whose box is still known. */
   backfillAccounts(): Promise<number>;
+  /** Stamp the placement on box sessions stored without one, where it resolves. */
+  backfillPlacement(): Promise<number>;
   /**
    * Re-derive the projection of every session whose parser is older than its
    * agent module's, from the raw archive. Returns how many sessions it redid.
@@ -567,6 +601,15 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     return run;
   };
   const timers: NodeJS.Timeout[] = [];
+
+  const placementFor = async (boxId: string): Promise<BoxPlacement | null> => {
+    if (!deps.placementOf) return null;
+    try {
+      return await deps.placementOf(boxId);
+    } catch {
+      return null;
+    }
+  };
 
   const accountFor = async (boxId: string, agent: string): Promise<string | null> => {
     if (!deps.accountOf) return null;
@@ -731,6 +774,11 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
           createdAt: existing?.createdAt ?? now(),
           updatedAt: now(),
         });
+        // Before any record is written, so the session's first perf rows carry it.
+        if (!existing && !host) {
+          const place = await placementFor(o.boxId);
+          if (place) await repo.setSessionPlacement(sessionKey, place);
+        }
       }
     } else if (frame.reset && frame.offset === 0) {
       // The edge saw the file rewritten. Old generations stay in the archive
@@ -807,6 +855,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     // Usage outlives the transcript (Decision 3): a failed re-parse must not
     // lose the rows the previous parser stored.
     const usageBefore = await repo.usageRowsOf(key);
+    const perfBefore = await repo.perfRowsOf(key);
     // Spans too: a half re-parsed session must not recompute them from part of its turns.
     const spansBefore = await repo.sessionSpans(key);
     for (const f of files) await repo.clearFileRecords(f.id);
@@ -832,6 +881,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     }
     if (!ok) {
       await repo.replaceUsage(key, usageBefore);
+      await repo.replacePerf(key, perfBefore);
       await repo.restoreSpans(key, spansBefore);
     }
     // Keep the session's activity time: a re-parse is not activity (ordering,
@@ -1006,6 +1056,28 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       return done;
     },
 
+    async backfillPlacement() {
+      let done = 0;
+      // A key cursor, as for accounts: a box nothing knows stays unstamped and
+      // is walked once per run.
+      let after = '';
+      for (;;) {
+        const rows = await repo.sessionsWithoutPlacement(after, 200);
+        if (rows.length === 0) break;
+        const byBox = new Map<string, BoxPlacement | null>();
+        for (const r of rows) {
+          if (!byBox.has(r.boxId)) byBox.set(r.boxId, await placementFor(r.boxId));
+          const place = byBox.get(r.boxId);
+          if (place) {
+            await serialized(() => repo.setSessionPlacement(r.key, place));
+            done++;
+          }
+        }
+        after = rows[rows.length - 1]!.key;
+      }
+      return done;
+    },
+
     reparse() {
       // One job at a time; each session is its own turn in the ingest queue,
       // so frames keep landing between sessions.
@@ -1129,8 +1201,17 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
             log(`history: re-parse failed: ${e instanceof Error ? e.message : String(e)}`),
           );
       };
-      // A parser bump takes effect at the first start that carries it.
-      redo();
+      // A parser bump takes effect at the first start that carries it. The
+      // placement goes first: the rows a re-parse writes copy it.
+      service
+        .backfillPlacement()
+        .then((n) => {
+          if (n > 0) log(`history: stamped the placement on ${String(n)} session(s)`);
+        })
+        .catch((e: unknown) =>
+          log(`history: placement backfill failed: ${e instanceof Error ? e.message : String(e)}`),
+        )
+        .finally(redo);
       service
         .backfillAccounts()
         .then((n) => {
@@ -1145,6 +1226,8 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       }, 60_000);
       const b = setInterval(() => {
         run(true);
+        // A session whose box was not resolvable when it was first seen.
+        void service.backfillPlacement().catch(() => undefined);
         redo();
       }, 60 * 60_000);
       a.unref();

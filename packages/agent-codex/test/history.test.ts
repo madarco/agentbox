@@ -160,3 +160,99 @@ describe('codex refused credential (measured 2026-11-28, codex-cli 0.172.0)', ()
     expect(auths(meta + complete('2026-11-27T09:00:00.000Z', 'unauthorized'))).toEqual([]);
   });
 });
+
+describe('codex throughput and API errors (benchmark Phase 3)', () => {
+  const ev = (timestamp: string, payload: Record<string, unknown>, type = 'event_msg'): string =>
+    `${JSON.stringify({ timestamp, type, payload })}\n`;
+  const meta = ev('2026-11-28T10:00:00.000Z', { id: SID, cwd: '/workspace' }, 'session_meta');
+  const ctx = ev('2026-11-28T10:00:00.500Z', { model: 'gpt-6-astra' }, 'turn_context');
+  const usage = (ts: string, id: string, out: number): string =>
+    ev(
+      ts,
+      { response_id: id, usage: { input_tokens: 10, output_tokens: out } },
+      'token_usage_record',
+    );
+  const pick = (bytes: string) =>
+    codexHistoryModule
+      .parse({ path: PATH, offset: 0, bytes: Buffer.from(bytes) }, {})
+      .records.filter((r) => r.kind === 'throughput' || r.kind === 'api-error');
+
+  it('times each response from the turn start or the last tool output, TTFT on the first', () => {
+    const out = pick(
+      meta +
+        ctx +
+        ev('2026-11-28T10:00:01.000Z', { type: 'task_started', turn_id: 't1' }) +
+        usage('2026-11-28T10:00:05.000Z', 'r1', 300) +
+        ev('2026-11-28T10:00:05.100Z', { type: 'function_call', name: 'exec' }, 'response_item') +
+        // The tool ran for 10 s: not generation.
+        ev(
+          '2026-11-28T10:00:15.000Z',
+          { type: 'function_call_output', output: 'x' },
+          'response_item',
+        ) +
+        usage('2026-11-28T10:00:20.000Z', 'r2', 140) +
+        ev('2026-11-28T10:00:21.000Z', {
+          type: 'task_complete',
+          turn_id: 't1',
+          duration_ms: 20_000,
+          time_to_first_token_ms: 2_800,
+        }),
+    );
+    const at = (iso: string): number => Date.parse(iso);
+    expect(out).toEqual([
+      expect.objectContaining({
+        kind: 'throughput',
+        turnId: 'r1',
+        model: 'gpt-6-astra',
+        outputTokens: 300,
+        startMs: at('2026-11-28T10:00:01.000Z'),
+        endMs: at('2026-11-28T10:00:05.000Z'),
+      }),
+      expect.objectContaining({
+        turnId: 'r2',
+        outputTokens: 140,
+        startMs: at('2026-11-28T10:00:15.000Z'),
+        endMs: at('2026-11-28T10:00:20.000Z'),
+      }),
+      expect.objectContaining({ turnId: 'r1', outputTokens: 300, ttftMs: 2_800 }),
+    ]);
+    expect(out[0]).not.toHaveProperty('ttftMs');
+  });
+
+  it('classifies codex_error_info: overloaded, plan limit, and a stream retry by status', () => {
+    const out = pick(
+      meta +
+        ctx +
+        ev('2026-11-28T10:00:01.000Z', { type: 'task_started' }) +
+        ev('2026-11-28T10:00:02.000Z', {
+          type: 'stream_error',
+          message: 'Reconnecting... 1/5',
+          codex_error_info: { response_stream_disconnected: { http_status_code: 502 } },
+        }) +
+        ev('2026-11-28T10:00:03.000Z', {
+          type: 'task_complete',
+          error: { message: 'busy', codex_error_info: 'server_overloaded' },
+        }) +
+        ev('2026-11-28T10:00:04.000Z', { type: 'task_started' }) +
+        ev('2026-11-28T10:00:05.000Z', {
+          type: 'task_complete',
+          error: { message: 'limit', codex_error_info: 'usage_limit_exceeded' },
+        }),
+    );
+    expect(out).toEqual([
+      expect.objectContaining({
+        kind: 'api-error',
+        category: 'server-error',
+        status: 502,
+        fatal: false,
+      }),
+      expect.objectContaining({
+        kind: 'api-error',
+        category: 'overloaded',
+        fatal: true,
+        model: 'gpt-6-astra',
+      }),
+      expect.objectContaining({ kind: 'api-error', category: 'plan-limit', fatal: true }),
+    ]);
+  });
+});

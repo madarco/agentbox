@@ -13,6 +13,7 @@
 import {
   activityLine,
   asObject,
+  classifyApiError,
   clipText,
   finiteNumber,
   headJsonLines,
@@ -21,6 +22,7 @@ import {
   parseJsonlChunk,
   toolActivity,
   type AgentHistoryModule,
+  type ApiErrorCategory,
   type HistoryRecord,
   type JsonObject,
   type ParseState,
@@ -41,6 +43,32 @@ function bag(state: ParseState, key: string): Record<string, string> {
   const fresh: Record<string, string> = {};
   state[key] = fresh;
   return fresh;
+}
+
+/**
+ * An assistant message's or a retry part's `error` as a category (benchmark
+ * Phase 3): `APIError` carries the provider's status; the message text is read
+ * to classify only. A user abort and a too-long output are not API errors.
+ */
+export function opencodeErrorCategory(
+  raw: unknown,
+): { category: ApiErrorCategory; status?: number } | null {
+  const err = asObject(raw);
+  const name = nonEmptyString(err?.name);
+  if (!err || !name) return null;
+  if (name === 'MessageAbortedError' || name === 'MessageOutputLengthError') return null;
+  if (name === 'ProviderAuthError') return { category: 'auth' };
+  const data = asObject(err.data);
+  const code = data?.statusCode;
+  const status = typeof code === 'number' && Number.isFinite(code) ? code : undefined;
+  const text = nonEmptyString(data?.message) ?? nonEmptyString(data?.responseBody);
+  return {
+    category: classifyApiError({
+      ...(status !== undefined ? { status } : {}),
+      ...(text ? { text } : {}),
+    }),
+    ...(status !== undefined ? { status } : {}),
+  };
 }
 
 /** Records for one row line at byte offset `at`. */
@@ -98,7 +126,20 @@ export function opencodeLineRecords(
     if (role !== 'assistant' || !time?.completed || used[id]) return [];
     used[id] = '1';
     const tokens = asObject(data.tokens);
-    if (!tokens) return [];
+    const apiErr = opencodeErrorCategory(data.error);
+    const errRecords: HistoryRecord[] = apiErr
+      ? [
+          {
+            kind: 'api-error',
+            ...apiErr,
+            fatal: true,
+            ...(nonEmptyString(data.modelID) ? { model: nonEmptyString(data.modelID) } : {}),
+            ...(isoTime(time.completed) ? { ts: isoTime(time.completed) } : {}),
+            at,
+          },
+        ]
+      : [];
+    if (!tokens) return errRecords;
     const cache = asObject(tokens.cache);
     const model = nonEmptyString(data.modelID);
     const ts = isoTime(time.completed);
@@ -109,7 +150,29 @@ export function opencodeLineRecords(
     // `error: { name: 'APIError', data: { statusCode: 401 } }` and no tokens.
     const err = asObject(data.error);
     const refused = err?.name === 'APIError' && asObject(err.data)?.statusCode === 401;
+    // One assistant message is one model call: created when it went out,
+    // completed when the last token arrived. opencode records no first-token time.
+    const startMs = finiteNumber(time.created);
+    const endMs = finiteNumber(time.completed);
+    const outputTokens = finiteNumber(tokens.output) + finiteNumber(tokens.reasoning);
+    const throughput: HistoryRecord[] =
+      outputTokens > 0 && startMs > 0 && endMs > startMs
+        ? [
+            {
+              kind: 'throughput',
+              turnId: id,
+              ...(model ? { model } : {}),
+              outputTokens,
+              startMs,
+              endMs,
+              ...(ts ? { ts } : {}),
+              at,
+            },
+          ]
+        : [];
     return [
+      ...errRecords,
+      ...throughput,
       ...(refused
         ? [{ kind: 'auth' as const, error: 'unauthorized', ...(ts ? { ts } : {}), at }]
         : []),
@@ -136,6 +199,15 @@ export function opencodeLineRecords(
   if (seen[id]) return [];
   const ts = isoTime(asObject(data.time)?.start) ?? isoTime(row.time_created);
   const tsPart = ts ? { ts } : {};
+  if (data.type === 'retry') {
+    // A failed call opencode retried: one part per attempt.
+    seen[id] = '1';
+    const err = opencodeErrorCategory(data.error);
+    const rts = isoTime(asObject(data.time)?.created) ?? ts;
+    return err
+      ? [{ kind: 'api-error', ...err, fatal: false, ...(rts ? { ts: rts } : {}), at }]
+      : [];
+  }
   if (data.type === 'tool') {
     const name = nonEmptyString(data.tool);
     if (!name) return [];
@@ -195,7 +267,8 @@ function todoRecords(row: JsonObject, at: number, state: ParseState): HistoryRec
 export const opencodeHistoryModule: AgentHistoryModule = {
   id: 'opencode',
   // 2: todos and tool parts as the working-on line, session totals, context.
-  parserVersion: 2,
+  // 3: `throughput` and `api-error` records (benchmark Phase 3).
+  parserVersion: 3,
 
   identify(head, path) {
     const base = path.slice(path.lastIndexOf('/') + 1);

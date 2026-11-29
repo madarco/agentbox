@@ -3,6 +3,8 @@
  * parser facet the hub calls. See docs/agent-history-plan.md.
  */
 
+import type { ApiErrorCategory } from './api-errors.js';
+
 /** One transcript location an agent declares on its registry row. */
 export interface AgentHistoryTranscripts {
   /**
@@ -267,6 +269,38 @@ export type HistoryRecord =
   | { kind: 'auth'; error: string; ts?: string; at: number }
   /** Size of the last request's context, and the model's window when the agent records it. */
   | { kind: 'context'; tokens: number; window?: number; ts?: string; at: number }
+  /**
+   * One model turn's generation (docs/sandbox-benchmark-plan.md, Phase 3). A
+   * parser may emit the same `turnId` again as the turn streams in; the hub
+   * merges them (output = max, start = min, end = max).
+   */
+  | {
+      kind: 'throughput';
+      /** Unique within the session. */
+      turnId: string;
+      model?: string;
+      outputTokens: number;
+      /** Epoch ms the request went out (or the agent's own turn start). */
+      startMs: number;
+      /** Epoch ms the last output arrived. */
+      endMs: number;
+      /** Time to first token, when the agent records it (codex). */
+      ttftMs?: number;
+      ts?: string;
+      at: number;
+    }
+  /** A model API error, as a category only: the message is never kept (Phase 3). */
+  | {
+      kind: 'api-error';
+      category: ApiErrorCategory;
+      /** It ended the turn; false = a retry the agent went on from. */
+      fatal: boolean;
+      /** HTTP status, when the agent records one. */
+      status?: number;
+      model?: string;
+      ts?: string;
+      at: number;
+    }
   /**
    * The plan-limit windows of the account the session runs on, as the agent
    * last saw them (codex `token_count.rate_limits`). Account data, not the

@@ -46,3 +46,30 @@ benchmark features; each needs its own fix.
   Daytona box has. Options: a larger default Daytona size for heavy projects, swap where Daytona
   allows it, or the create flagging a boot task that died with 137 as "out of memory" (the PSI and
   `memSrc: cgroup` samples now show it).
+
+## Found in Phase 3 (2026-11-29)
+
+- **No real API error sample yet for claude `system/api_error`, codex `stream_error`, opencode
+  `retry` parts or pi.** The parsers read the shapes Phase 0 and the credentials work measured, plus
+  the documented codex `CodexErrorInfo` variants; the claude `system/api_error` error object is read
+  defensively (status, nested `error.type`, `cause.code`, message). The live check's own transcripts
+  had none, so the error path was checked with two synthetic lines. Check the categories against the
+  owner's hub once it has back-filled (`GET /api/v1/perf/turns?since=7d`): many `unknown` would mean
+  a shape the classifier misses.
+- **Codex time to first token is the turn's, put on its first response.** codex records it once per
+  turn (`task_complete.time_to_first_token_ms`), and its responses have no start time of their own:
+  a response is timed from the turn start, the last tool output or the previous response, whichever
+  is latest. A response that starts while a parallel tool is still running reads slower than it is.
+- **Claude, opencode and pi have no time to first token.** None of them records the first token's
+  time (claude's first content-block line lands when that block is complete, not when it starts).
+- **opencode and pi timings were not checked on real transcripts.** opencode is timed
+  `time.created` → `time.completed` of each assistant message, pi `message.timestamp` (stream start)
+  → the entry's `timestamp`, both from the fixtures and the agents' source shapes; no box ran either
+  during the live check.
+- **Host sessions carry no location.** A PC's own sessions are provider `host` with a null location;
+  the egress comparison needs the PC's region (or at least country) to compare with a cloud box's.
+- **Back-fill cost on a large hub.** The back-fill is the existing re-parse job (all four parser
+  versions went up), so a hub with months of transcripts re-derives every stored session once, turns
+  and search index included, though only the last `perf.retentionDays` of turns are kept. It runs one
+  session at a time in the background and resumes after a restart, but it is a lot of work for 7 days
+  of data; a separate perf-only pass over recent files would be cheaper if it turns out slow.

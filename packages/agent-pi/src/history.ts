@@ -12,6 +12,8 @@
 import {
   activityLine,
   asObject,
+  classifyApiError,
+  leadingHttpStatus,
   clipText,
   finiteNumber,
   headJsonLines,
@@ -124,8 +126,54 @@ function entryRecords(
   }
   if (m.role !== 'assistant') return [];
   const out: HistoryRecord[] = [];
-  if (piRefused(m) && !copiedLine(tsPart.ts, state)) {
+  const copied = copiedLine(tsPart.ts, state);
+  if (piRefused(m) && !copied) {
     out.push({ kind: 'auth', error: 'unauthorized', ...tsPart, at });
+  }
+  const model = nonEmptyString(m.responseModel) ?? nonEmptyString(m.model);
+  if (m.stopReason === 'error' && !copied) {
+    // The provider's message is read to classify only, never kept.
+    const text = typeof m.errorMessage === 'string' ? m.errorMessage : undefined;
+    const status = leadingHttpStatus(text);
+    out.push({
+      kind: 'api-error',
+      category: piRefused(m)
+        ? 'auth'
+        : classifyApiError({
+            ...(status !== undefined ? { status } : {}),
+            ...(text ? { text } : {}),
+          }),
+      ...(status !== undefined ? { status } : {}),
+      fatal: true,
+      ...(model ? { model } : {}),
+      ...tsPart,
+      at,
+    });
+  }
+  // `message.timestamp` is when pi started the stream (epoch ms), the entry's
+  // own `timestamp` when it was appended at the end. pi records no first-token time.
+  const outputTokens = finiteNumber(asObject(m.usage)?.output);
+  const startMs = finiteNumber(m.timestamp);
+  const endMs = tsPart.ts ? Date.parse(tsPart.ts) : NaN;
+  const id = nonEmptyString(line.id);
+  if (
+    id &&
+    !copied &&
+    outputTokens > 0 &&
+    startMs > 0 &&
+    Number.isFinite(endMs) &&
+    endMs > startMs
+  ) {
+    out.push({
+      kind: 'throughput',
+      turnId: id,
+      ...(model ? { model } : {}),
+      outputTokens,
+      startMs,
+      endMs,
+      ...tsPart,
+      at,
+    });
   }
   const t = text(m.content).trim();
   if (t) out.push({ kind: 'turn', role: 'assistant', text: clipText(t), ...tsPart, at });
@@ -147,7 +195,8 @@ export const piHistoryModule: AgentHistoryModule = {
   id: 'pi',
   // 2: usage on every entry kind (was assistant messages only), cost, the
   // working-on line.
-  parserVersion: 2,
+  // 3: `throughput` and `api-error` records (benchmark Phase 3).
+  parserVersion: 3,
 
   identify(head, path) {
     const header = headJsonLines(head, 1)[0];

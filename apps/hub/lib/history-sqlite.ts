@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { repoKey } from '@agentbox/config';
 import { isInjectedPrompt } from '@agentbox/core';
+import { PERF_TURNS_SCHEMA } from './perf-turns-schema';
 import {
   DEFAULT_IDLE_GAP_MS,
   DEFAULT_TAIL_MS,
@@ -318,6 +319,11 @@ function toChunk(r: Row): HistoryChunkRow {
   };
 }
 
+function minuteOf(ms: number): number {
+  const t = Math.floor(ms);
+  return t - (t % 60_000);
+}
+
 /** Epoch ms of an ISO timestamp, or null. */
 function epochMs(ts: string | undefined): number | null {
   if (!ts) return null;
@@ -343,6 +349,11 @@ export interface HistoryRepoOptions {
    * to restamp through `subscriptionOf`, instead of guessing the agent's own.
    */
   borrowingAgents?: readonly string[];
+  /**
+   * Days of per-turn throughput and API errors to keep (`perf.retentionDays`):
+   * older ones are not written, so a re-parse of old sessions adds nothing.
+   */
+  perfRetentionDays?: number;
 }
 
 function migrateUsage(db: Db, o: HistoryRepoOptions): void {
@@ -417,6 +428,19 @@ function migrateUsage(db: Db, o: HistoryRepoOptions): void {
   // Credentials Phase 4: which signal a refusal came from (NULL = the transcript).
   if (!columns(db, 'history_auth').has('fail_source')) {
     db.exec('ALTER TABLE history_auth ADD COLUMN fail_source TEXT');
+  }
+  // Benchmark Phase 3: where a session's box ran, stamped once (perf_placed)
+  // so a destroyed box's turns keep it; copied onto each perf row at write.
+  db.exec(PERF_TURNS_SCHEMA);
+  const placed = columns(db, 'history_sessions');
+  for (const col of ['perf_provider', 'perf_size', 'perf_location']) {
+    if (!placed.has(col)) db.exec(`ALTER TABLE history_sessions ADD COLUMN ${col} TEXT`);
+  }
+  if (!placed.has('perf_placed')) {
+    db.exec('ALTER TABLE history_sessions ADD COLUMN perf_placed INTEGER NOT NULL DEFAULT 0');
+    db.exec(
+      "UPDATE history_sessions SET perf_placed = 1, perf_provider = 'host' WHERE box_id IS NULL",
+    );
   }
 }
 
@@ -735,7 +759,12 @@ export async function openSqliteHistoryRepo(
       ).run(fileId);
     }
     db.prepare('DELETE FROM history_turns WHERE file_id = ?').run(fileId);
-    if (usage) db.prepare('DELETE FROM history_usage WHERE file_id = ?').run(fileId);
+    if (usage) {
+      // Derived like usage: a reset or a re-parse writes them again; a purge keeps them.
+      db.prepare('DELETE FROM history_usage WHERE file_id = ?').run(fileId);
+      db.prepare('DELETE FROM perf_turns WHERE file_id = ?').run(fileId);
+      db.prepare('DELETE FROM perf_api_errors WHERE file_id = ?').run(fileId);
+    }
   };
 
   /**
@@ -791,6 +820,79 @@ export async function openSqliteHistoryRepo(
       db.prepare('DELETE FROM history_files WHERE id = ?').run(id);
     }
     return keys;
+  };
+
+  const perfRetentionMs = Math.max(1, options.perfRetentionDays ?? 7) * 86_400_000;
+  const sessionPlacement = db.prepare(
+    `SELECT agent, box_id, COALESCE(perf_provider, provider) AS provider, perf_size, perf_location
+     FROM history_sessions WHERE key = ?`,
+  );
+  // Merged across a turn's lines: output = max, start = min, end = max.
+  const turnUpsert = db.prepare(
+    `INSERT INTO perf_turns (session_key, turn_id, file_id, box_id, agent, model, provider, size, location,
+       output_tokens, start_ms, end_ms, ttft_ms, minute)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(session_key, turn_id) DO UPDATE SET
+       output_tokens = MAX(perf_turns.output_tokens, excluded.output_tokens),
+       start_ms = MIN(perf_turns.start_ms, excluded.start_ms),
+       end_ms = MAX(perf_turns.end_ms, excluded.end_ms),
+       minute = MIN(perf_turns.minute, excluded.minute),
+       ttft_ms = COALESCE(excluded.ttft_ms, perf_turns.ttft_ms),
+       model = COALESCE(excluded.model, perf_turns.model)`,
+  );
+  const errorInsert = db.prepare(
+    `INSERT OR REPLACE INTO perf_api_errors (file_id, at, session_key, box_id, agent, model, provider, size, location,
+       category, fatal, status, ts_ms, minute)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  /** Writes one session's throughput and API-error records, inside the caller's transaction. */
+  const perfWriter = (
+    sessionKey: string,
+    fileId: number,
+  ): ((r: Extract<HistoryRecord, { kind: 'throughput' | 'api-error' }>) => void) => {
+    // false: the session has no row (nothing to place the records under).
+    let place: Row | false | null = null;
+    const cutoff = Date.now() - perfRetentionMs;
+    return (r) => {
+      place ??= (sessionPlacement.get(sessionKey) as Row | undefined) ?? false;
+      if (!place) return;
+      const common = [
+        s(place.box_id),
+        String(place.agent),
+        r.model ?? null,
+        s(place.provider),
+        s(place.perf_size),
+        s(place.perf_location),
+      ];
+      if (r.kind === 'throughput') {
+        if (r.startMs < cutoff || !(r.endMs > r.startMs)) return;
+        turnUpsert.run(
+          sessionKey,
+          r.turnId,
+          fileId,
+          ...common,
+          Math.round(r.outputTokens),
+          Math.round(r.startMs),
+          Math.round(r.endMs),
+          r.ttftMs !== undefined ? Math.round(r.ttftMs) : null,
+          minuteOf(r.startMs),
+        );
+        return;
+      }
+      const t = epochMs(r.ts);
+      if (t === null || t < cutoff) return;
+      errorInsert.run(
+        fileId,
+        r.at,
+        sessionKey,
+        ...common,
+        r.category,
+        r.fatal ? 1 : 0,
+        r.status ?? null,
+        t,
+        minuteOf(t),
+      );
+    };
   };
 
   return {
@@ -940,13 +1042,28 @@ export async function openSqliteHistoryRepo(
         const ftsIns = fts
           ? db.prepare('INSERT INTO history_turns_fts (rowid, text) VALUES (?, ?)')
           : null;
+        // A message repeats over several lines (claude writes one per content
+        // block), and older claude versions count only the first block's
+        // output on the first: keep the largest of each count, and the first
+        // line's time.
         const usage = db.prepare(
-          `INSERT OR IGNORE INTO history_usage (session_key, message_id, file_id, model, input_tokens, output_tokens,
-             cache_read_tokens, cache_write_tokens, ts, ts_ms, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO history_usage (session_key, message_id, file_id, model, input_tokens, output_tokens,
+             cache_read_tokens, cache_write_tokens, ts, ts_ms, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_key, message_id) DO UPDATE SET
+             input_tokens = MAX(history_usage.input_tokens, excluded.input_tokens),
+             output_tokens = MAX(history_usage.output_tokens, excluded.output_tokens),
+             cache_read_tokens = MAX(history_usage.cache_read_tokens, excluded.cache_read_tokens),
+             cache_write_tokens = MAX(history_usage.cache_write_tokens, excluded.cache_write_tokens),
+             cost_usd = COALESCE(MAX(history_usage.cost_usd, excluded.cost_usd), history_usage.cost_usd, excluded.cost_usd)`,
         );
         const meta = db.prepare('UPDATE history_sessions SET title = ? WHERE key = ?');
         const seqAt = new Map<number, number>();
+        const perf = perfWriter(sessionKey, fileId);
         for (const r of records) {
+          if (r.kind === 'throughput' || r.kind === 'api-error') {
+            perf(r);
+            continue;
+          }
           if (r.kind === 'usage') {
             usage.run(
               sessionKey,
@@ -1078,6 +1195,53 @@ export async function openSqliteHistoryRepo(
         key,
       );
     },
+    async sessionsWithoutPlacement(afterKey, limit) {
+      return (
+        db
+          .prepare(
+            'SELECT key, box_id FROM history_sessions WHERE perf_placed = 0 AND box_id IS NOT NULL AND key > ? ORDER BY key LIMIT ?',
+          )
+          .all(afterKey, limit) as Row[]
+      ).map((r) => ({ key: String(r.key), boxId: String(r.box_id) }));
+    },
+    async setSessionPlacement(key, p) {
+      tx(() => {
+        db.prepare(
+          `UPDATE history_sessions SET perf_provider = ?, perf_size = ?, perf_location = ?, perf_placed = 1
+           WHERE key = ?`,
+        ).run(p.provider, p.size ?? null, p.location ?? null, key);
+        // Rows written before the stamp carry what the session had then.
+        for (const t of ['perf_turns', 'perf_api_errors']) {
+          db.prepare(
+            `UPDATE ${t} SET provider = ?, size = ?, location = ? WHERE session_key = ?`,
+          ).run(p.provider, p.size ?? null, p.location ?? null, key);
+        }
+      });
+    },
+    async perfRowsOf(key) {
+      return {
+        turns: db.prepare('SELECT * FROM perf_turns WHERE session_key = ?').all(key) as Row[],
+        errors: db.prepare('SELECT * FROM perf_api_errors WHERE session_key = ?').all(key) as Row[],
+      };
+    },
+    async replacePerf(key, rows) {
+      tx(() => {
+        for (const [table, list] of [
+          ['perf_turns', rows.turns],
+          ['perf_api_errors', rows.errors],
+        ] as const) {
+          db.prepare(`DELETE FROM ${table} WHERE session_key = ?`).run(key);
+          // Every row of a table has the same columns (`SELECT *`): one statement.
+          const cols = list[0] ? Object.keys(list[0]) : [];
+          const ins = cols.length
+            ? db.prepare(
+                `INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+              )
+            : null;
+          for (const r of list) ins?.run(...cols.map((c) => r[c]));
+        }
+      });
+    },
     async usage(q) {
       return usageReport(db, q);
     },
@@ -1196,6 +1360,8 @@ export async function openSqliteHistoryRepo(
         const keys = dropFilesOf(key);
         db.prepare('DELETE FROM history_turns WHERE session_key = ?').run(key);
         db.prepare('DELETE FROM history_usage WHERE session_key = ?').run(key);
+        db.prepare('DELETE FROM perf_turns WHERE session_key = ?').run(key);
+        db.prepare('DELETE FROM perf_api_errors WHERE session_key = ?').run(key);
         db.prepare('DELETE FROM history_live WHERE session_key = ?').run(key);
         db.prepare('DELETE FROM history_spans WHERE session_key = ?').run(key);
         db.prepare('DELETE FROM history_sessions WHERE key = ?').run(key);

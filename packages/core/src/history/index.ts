@@ -86,3 +86,12 @@ export {
   hostMemoryDir,
   safeMemoryPath,
 } from './memory.js';
+export {
+  API_ERROR_CATEGORIES,
+  apiErrorCategoryOfStatus,
+  apiErrorCategoryOfText,
+  classifyApiError,
+  isApiErrorCategory,
+  leadingHttpStatus,
+  type ApiErrorCategory,
+} from './api-errors.js';

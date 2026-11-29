@@ -90,6 +90,7 @@ describe('opencode history module', () => {
       'tool:bash',
       'activity',
       'assistant:hi',
+      'throughput',
       'usage',
       'meta',
     ]);
@@ -136,5 +137,62 @@ describe('opencode refused credential (measured 2026-11-28, opencode 1.19.6)', (
 
   it('ignores another status', () => {
     expect(auths(refused(500))).toEqual([]);
+  });
+
+  it('emits throughput for a completed message and API errors by category, never the text', () => {
+    const msg = (id: string, data: Record<string, unknown>): string =>
+      L('message', id, 1, { id, session_id: SID, data: d({ role: 'assistant', ...data }) });
+    const bytes =
+      msg('m1', {
+        modelID: 'claude-opus-5-5',
+        time: { created: 1764000000000, completed: 1764000010000 },
+        tokens: { input: 5, output: 900, reasoning: 100 },
+      }) +
+      msg('m2', {
+        modelID: 'claude-opus-5-5',
+        time: { created: 1764000020000, completed: 1764000021000 },
+        error: { name: 'APIError', data: { statusCode: 529, message: 'Overloaded' } },
+      }) +
+      msg('m3', {
+        time: { created: 1764000030000, completed: 1764000031000 },
+        error: { name: 'MessageAbortedError', data: {} },
+      }) +
+      L('part', 'p1', 1, {
+        id: 'p1',
+        message_id: 'm2',
+        session_id: SID,
+        data: d({
+          type: 'retry',
+          attempt: 1,
+          error: { name: 'APIError', data: { statusCode: 429, message: 'rate limited' } },
+          time: { created: 1764000019000 },
+        }),
+      });
+    const out = opencodeHistoryModule
+      .parse({ path: PATH, offset: 0, bytes: Buffer.from(bytes) }, {})
+      .records.filter((r) => r.kind === 'throughput' || r.kind === 'api-error');
+    expect(out).toEqual([
+      expect.objectContaining({
+        kind: 'throughput',
+        turnId: 'm1',
+        model: 'claude-opus-5-5',
+        outputTokens: 1000,
+        startMs: 1764000000000,
+        endMs: 1764000010000,
+      }),
+      expect.objectContaining({
+        kind: 'api-error',
+        category: 'overloaded',
+        status: 529,
+        fatal: true,
+      }),
+      expect.objectContaining({
+        kind: 'api-error',
+        category: 'rate-limit',
+        status: 429,
+        fatal: false,
+      }),
+    ]);
+    expect(JSON.stringify(out)).not.toContain('Overloaded');
   });
 });

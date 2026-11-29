@@ -807,7 +807,7 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Boxes'],
           summary: "Get the box's per-minute resource buckets",
           description:
-            "The in-box sampler's resource history (benchmark Phase 2): one bucket per UTC minute, oldest first, folded from the `resources` sample ctl adds to every `box-status` (about every 15 s). Rates and gauges come as `{min, avg, max}` over the minute, counters (`cpuMs`, `thr`, `thrMs`, `disk`) as sums, and `tasks`/`agent` count the samples per state, so a reader can keep only minutes where the box was idle (`tasks.idle == n`) and compare like with like. `busy`/`steal`/`iow` are `/proc/stat` percentages of every visible CPU (a container sees the host's); `use` is the box's own cgroup CPU as % of one CPU, the `docker stats` scale. `cpus` is the cgroup quota when set (`cpuSrc: quota`), else nproc. `disk.dev` is the workspace device, or null when it could not be mapped and the numbers are whole-disk totals. `scores` is every work score the box reported (sha256 over 256 MiB, single thread, score = 256000 / ms), whatever the window. Buckets are kept for `perf.retentionDays` (default 7); a destroyed box's stay readable until then.",
+            "The in-box sampler's resource history (benchmark Phase 2): one bucket per UTC minute, oldest first, folded from the `resources` sample ctl adds to every `box-status` (about every 15 s). Rates and gauges come as `{min, avg, max}` over the minute, counters (`cpuMs`, `thr`, `thrMs`, `disk`) as sums, and `tasks`/`agent` count the samples per state, so a reader can keep only minutes where the box was idle (`tasks.idle == n`) and compare like with like. `busy`/`steal`/`iow` are `/proc/stat` percentages of every visible CPU (a container sees the host's); `use` is the box's own cgroup CPU as % of one CPU, the `docker stats` scale. `cpus` is the cgroup quota when set (`cpuSrc: quota`), else nproc. `disk.dev` is the workspace device, or null when it could not be mapped and the numbers are whole-disk totals. `scores` is every work score the box reported (sha256 over 256 MiB, single thread, score = 256000 / ms), whatever the window. Buckets are kept for `perf.retentionDays` (default 7); a destroyed box's stay readable until then. Benchmark Phase 3 adds, when the hub's history store is on: `agentShare` on each bucket (the share of the minute the agent was working, waiting on the model inside a turn's generation, on tools, or idle), `throughput` (the box's agent turns aggregated as on `GET /perf/turns`) and `turns` (its latest 200 turns in the window: model, output tokens, duration, tokens/s, TTFT; no session or text).",
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
             {
@@ -824,6 +824,14 @@ export function buildOpenApi(): Record<string, unknown> {
               required: false,
               schema: { type: 'string' },
               description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+              description:
+                'Turns with fewer output tokens are left out of the tokens/s percentiles.',
             },
           ],
           responses: {
@@ -2786,6 +2794,60 @@ export function buildOpenApi(): Record<string, unknown> {
             '409': errorResponse,
             '429': errorResponse,
             '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/turns': {
+        get: {
+          tags: ['History'],
+          summary: 'Agent throughput and model API errors',
+          description:
+            "Per-turn throughput and API error events, derived by the hub from the transcripts it ingests (benchmark Phase 3), aggregated per agent, model, provider and location over the window (on each turn's start). `tps` is output tokens per second of generation (request sent to last token), over the turns with at least `minTokens` output tokens; `ttftMs` is the time to first token where the agent records it (codex only). `errors` counts API errors by category: `plan-limit` (the subscription's usage limit) is kept apart from `rate-limit` (throttling), `overloaded`, `server-error`, `connection`, `timeout`, `auth`, `invalid-request` and `unknown`; `fatalErrors` are the ones that ended a turn, the rest were retried. Placement is the box's at write time (docker `local`, host sessions provider `host`). Kept for `perf.retentionDays` (default 7). No session, prompt or path is returned.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 24 hours ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            { name: 'agent', in: 'query', required: false, schema: { type: 'string' } },
+            { name: 'model', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'provider',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: '`docker`, `hetzner`, ..., or `host` for sessions run on a PC.',
+            },
+            { name: 'location', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+              description:
+                'Turns with fewer output tokens are counted but left out of the percentiles (they measure the wait for the first token, not generation).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Throughput groups',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfTurns' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
             '503': errorResponse,
           },
         },
@@ -8417,6 +8479,27 @@ export function buildOpenApi(): Record<string, unknown> {
             until: { type: 'string', format: 'date-time' },
             retentionDays: { type: 'integer' },
             buckets: { type: 'array', items: { $ref: '#/components/schemas/PerfBucket' } },
+            minTokens: { type: 'integer' },
+            throughput: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/PerfTurnGroup' },
+            },
+            turns: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['minute', 'agent', 'model', 'outputTokens', 'durationMs', 'tps'],
+                properties: {
+                  minute: { type: 'string', format: 'date-time' },
+                  agent: { type: 'string' },
+                  model: { type: 'string', nullable: true },
+                  outputTokens: { type: 'integer' },
+                  durationMs: { type: 'integer' },
+                  tps: { type: 'number' },
+                  ttftMs: { type: 'integer' },
+                },
+              },
+            },
             scores: {
               type: 'array',
               items: {
@@ -8429,6 +8512,62 @@ export function buildOpenApi(): Record<string, unknown> {
                 },
               },
             },
+          },
+        },
+        PerfTurns: {
+          type: 'object',
+          required: ['since', 'until', 'retentionDays', 'minTokens', 'groups'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            minTokens: { type: 'integer' },
+            groups: { type: 'array', items: { $ref: '#/components/schemas/PerfTurnGroup' } },
+          },
+        },
+        PerfTurnGroup: {
+          type: 'object',
+          required: [
+            'agent',
+            'model',
+            'provider',
+            'location',
+            'turns',
+            'measured',
+            'outputTokens',
+            'tps',
+            'ttftMs',
+            'errors',
+            'fatalErrors',
+          ],
+          properties: {
+            agent: { type: 'string' },
+            model: { type: 'string', nullable: true },
+            provider: { type: 'string', nullable: true },
+            location: { type: 'string', nullable: true },
+            turns: { type: 'integer', description: 'Every turn in the window.' },
+            measured: { type: 'integer', description: 'Turns with at least `minTokens` output.' },
+            outputTokens: { type: 'integer' },
+            tps: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                p10: { type: 'number' },
+                p50: { type: 'number' },
+                p90: { type: 'number' },
+              },
+            },
+            ttftMs: {
+              type: 'object',
+              nullable: true,
+              properties: { p50: { type: 'integer' }, n: { type: 'integer' } },
+            },
+            errors: {
+              type: 'object',
+              description: 'API errors per category.',
+              additionalProperties: { type: 'integer' },
+            },
+            fatalErrors: { type: 'integer' },
           },
         },
         PerfMinMaxAvg: {
@@ -8527,6 +8666,17 @@ export function buildOpenApi(): Record<string, unknown> {
               description: 'Samples whose window had the work score running.',
             },
             costUs: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            agentShare: {
+              type: 'object',
+              description:
+                'Share of the minute (0-1) the agent was working, waiting on the model (inside a turn generation), on tools (working minus model), or idle. Benchmark Phase 3; absent without agent samples.',
+              properties: {
+                working: { type: 'number' },
+                model: { type: 'number' },
+                tools: { type: 'number' },
+                idle: { type: 'number' },
+              },
+            },
           },
         },
         AgentState: {

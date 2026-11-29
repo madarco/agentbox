@@ -9,9 +9,12 @@
  */
 import {
   activityLine,
+  classifyApiError,
+  leadingHttpStatus,
   isInjectedPrompt,
   toolActivity,
   type AgentHistoryModule,
+  type ApiErrorCategory,
   type HistoryRecord,
   type ParseState,
 } from '@agentbox/core';
@@ -84,6 +87,81 @@ function fileSessionId(path: string): string {
 }
 
 /**
+ * A line copied from another session: the same rule `identify` uses for
+ * lineage, another session's id on the line or in its `forkedFrom`.
+ */
+function copiedFrom(line: Json, sessionId: string | undefined): boolean {
+  if (sessionId === undefined) return false;
+  const forkedFrom = str(asObj(line.forkedFrom)?.sessionId);
+  const lineSession = str(line.sessionId);
+  return (
+    (forkedFrom !== undefined && forkedFrom !== sessionId) ||
+    (lineSession !== undefined && lineSession !== sessionId)
+  );
+}
+
+/** `api-request` times kept per file, newest last: a turn's lines follow its request closely. */
+const REQUEST_TIMES_KEPT = 16;
+
+function epochMs(ts: string | undefined): number | undefined {
+  const t = ts ? Date.parse(ts) : NaN;
+  return Number.isFinite(t) ? t : undefined;
+}
+
+function requestTimes(state: ParseState): Record<string, number> {
+  const v = state.req;
+  if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, number>;
+  const fresh: Record<string, number> = {};
+  state.req = fresh;
+  return fresh;
+}
+
+/**
+ * A `system/api_error` line (a retry claude recovers from): the error object
+ * claude serialized, read for its status, type and code only.
+ */
+function systemApiError(line: Json): { category: ApiErrorCategory; status?: number } {
+  const err = asObj(line.error) ?? {};
+  const inner = asObj(err.error);
+  const status = num(err.status) || num(err.statusCode) || num(line.status) || undefined;
+  const type = str(asObj(inner?.error)?.type) ?? str(inner?.type) ?? str(err.type);
+  const code = str(asObj(err.cause)?.code) ?? str(err.code) ?? str(asObj(line.cause)?.code);
+  const text = str(err.message) ?? str(line.content) ?? str(line.message);
+  return {
+    category: classifyApiError({
+      ...(status ? { status } : {}),
+      ...(type ? { type } : {}),
+      ...(code ? { code } : {}),
+      ...(text ? { text } : {}),
+    }),
+    ...(status ? { status } : {}),
+  };
+}
+
+/**
+ * An `assistant` line with `isApiErrorMessage` (the error claude showed, the
+ * turn ended). Measured: `error: rate_limit` is a 429 `usage_limit_reached`,
+ * the plan limit, not throttling.
+ */
+function assistantApiError(
+  line: Json,
+  content: unknown,
+): { category: ApiErrorCategory; status?: number } | null {
+  const error = str(line.error);
+  if (error === 'max_output_tokens') return null;
+  const text = textBlocks(content);
+  const status = leadingHttpStatus(text.replace(/^API Error:\s*/, ''));
+  const st = status ? { status } : {};
+  if (error === 'rate_limit' || error === 'billing_error') return { category: 'plan-limit', ...st };
+  if (error === 'authentication_failed') return { category: 'auth', ...st };
+  const fromText = classifyApiError({ ...st, text });
+  return {
+    category: fromText !== 'unknown' || !error ? fromText : classifyApiError({ type: error }),
+    ...st,
+  };
+}
+
+/**
  * Records for one parsed line at byte offset `at`. With `sessionId` (the
  * file's session), usage on a line copied from another session (a `/branch`
  * copy carries `forkedFrom`, a desktop continuation the parent's id) is
@@ -116,9 +194,39 @@ export function claudeLineRecords(
     }
     return out;
   }
+  if (type === 'api-request') {
+    const id = str(line.id);
+    const t = epochMs(ts);
+    if (id && t !== undefined) {
+      const req = requestTimes(state);
+      req[id] = t;
+      const ids = Object.keys(req);
+      for (const k of ids.slice(0, Math.max(0, ids.length - REQUEST_TIMES_KEPT))) delete req[k];
+    }
+    return out;
+  }
+  if (type === 'system' && line.subtype === 'api_error') {
+    if (!copiedFrom(line, sessionId)) {
+      const e = systemApiError(line);
+      const model = typeof state.model === 'string' ? state.model : undefined;
+      out.push({
+        kind: 'api-error',
+        ...e,
+        fatal: false,
+        ...(model ? { model } : {}),
+        ...(ts ? { ts } : {}),
+        at,
+      });
+    }
+    return out;
+  }
   const message = asObj(line.message);
   if (!message) return out;
   if (type === 'user') {
+    // The next request goes out after this line: the start of a turn whose
+    // `api-request` line is missing (older claude).
+    const t = epochMs(ts);
+    if (t !== undefined) state.userMs = t;
     // A tool result ends its call. Text riding on that line is context the
     // harness attached, not a prompt.
     if (Array.isArray(message.content)) {
@@ -156,22 +264,58 @@ export function claudeLineRecords(
     if (activity) out.push({ kind: 'activity', text: activity, ...(ts ? { ts } : {}), at });
     const usage = asObj(message.usage);
     const messageId = str(message.id);
-    const lineSession = str(line.sessionId);
-    // The same rule `identify` uses for lineage: another session's id, on the
-    // line or in its `forkedFrom`.
-    const forkedFrom = str(asObj(line.forkedFrom)?.sessionId);
-    const copied =
-      sessionId !== undefined &&
-      ((forkedFrom !== undefined && forkedFrom !== sessionId) ||
-        (lineSession !== undefined && lineSession !== sessionId));
+    const copied = copiedFrom(line, sessionId);
     // A refused credential: the line claude writes for a dead login, setup
     // token or API key alike (measured, docs/credentials-tui-plan.md). A copy
     // of another session's refusal says nothing about this one's credential.
     if (line.isApiErrorMessage === true && line.error === 'authentication_failed' && !copied) {
       out.push({ kind: 'auth', error: 'authentication_failed', ...(ts ? { ts } : {}), at });
     }
+    const model = str(message.model);
+    if (line.isApiErrorMessage === true && !copied) {
+      const e = assistantApiError(line, message.content);
+      // The error line's model is `<synthetic>`: name the model the session was on.
+      const onModel = typeof state.model === 'string' ? state.model : undefined;
+      if (e) {
+        out.push({
+          kind: 'api-error',
+          ...e,
+          fatal: true,
+          ...(onModel ? { model: onModel } : {}),
+          ...(ts ? { ts } : {}),
+          at,
+        });
+      }
+    }
+    if (model && model !== '<synthetic>') {
+      state.model = model;
+      const outputTokens = num(usage?.output_tokens);
+      const requestRef = str(line.requestRef);
+      const endMs = epochMs(ts);
+      const startMs =
+        (requestRef ? requestTimes(state)[requestRef] : undefined) ??
+        (typeof state.userMs === 'number' ? state.userMs : undefined);
+      if (
+        messageId &&
+        !copied &&
+        outputTokens > 0 &&
+        endMs !== undefined &&
+        startMs !== undefined &&
+        endMs > startMs
+      ) {
+        out.push({
+          kind: 'throughput',
+          turnId: `${messageId}:${requestRef ?? ''}`,
+          model,
+          outputTokens,
+          startMs,
+          endMs,
+          ...(ts ? { ts } : {}),
+          at,
+        });
+      }
+    }
     if (usage && messageId && !copied) {
-      const model = str(message.model);
       out.push({
         kind: 'usage',
         messageId,
@@ -203,7 +347,9 @@ export const claudeHistoryModule: AgentHistoryModule = {
   // 4: `auth` records (a refused credential, never on a copied line).
   // 6: `auto` on user rows (an injected prompt), `result` rows for tool
   // results, no row for a compact summary or an interrupt marker.
-  parserVersion: 6,
+  // 7: `throughput` and `api-error` records (benchmark Phase 3); the hub keeps
+  // the max token counts of a message's lines.
+  parserVersion: 7,
 
   identify(head, path) {
     const sub = SUBAGENT_PATH.exec(path);
@@ -236,6 +382,10 @@ export const claudeHistoryModule: AgentHistoryModule = {
     const sessionId = fileSessionId(chunk.path);
     const subagent = SUBAGENT_PATH.test(chunk.path);
     const next: ParseState = state.customTitle === true ? { customTitle: true } : {};
+    // A turn's request, its lines and the model it ran on can sit in different chunks.
+    for (const k of ['req', 'userMs', 'model'] as const) {
+      if (state[k] !== undefined) next[k] = state[k];
+    }
     let start = 0;
     for (;;) {
       const nl = buf.indexOf(0x0a, start);
