@@ -132,6 +132,18 @@ export interface ResourceCell {
   psiMem: Spread | null;
 }
 
+/** Work score and disk probe per provider, size and location (one sample per box). */
+export interface MachineCell {
+  provider: string;
+  size: string | null;
+  location: string | null;
+  sources: BenchSources;
+  boxes: number;
+  score: Spread | null;
+  ioW: Spread | null;
+  ioR: Spread | null;
+}
+
 export interface BenchView {
   source: BenchSource;
   windowDays: number;
@@ -145,6 +157,7 @@ export interface BenchView {
   boot: BootCell[];
   turns: TurnCell[];
   resources: ResourceCell[];
+  machines: MachineCell[];
   /** User-data cells no day passed the threshold for (the same on /bench and /bench/users). */
   hidden: number;
 }
@@ -428,6 +441,18 @@ export function benchView(
     const p = place(r);
     return { key: JSON.stringify([r.provider, p.size, p.location]), row: { ...r, ...p } };
   });
+  const machines = machineTable.cells.map(
+    (c): MachineCell => ({
+      provider: c.row.provider,
+      size: c.row.size,
+      location: c.row.location,
+      sources: sourcesOf(c, (x) => x.boxes),
+      boxes: c.row.boxes,
+      score: spread(c.row.score, 'score'),
+      ioW: spread(c.row.ioW, 'mbps'),
+      ioR: spread(c.row.ioR, 'mbps'),
+    }),
+  );
   // Providers with user data, passed or not, per section: what `hidden` counts.
   // From user data only, so it is the same number on /bench and /bench/users.
   const present = new Map<string, Set<string>>();
@@ -545,6 +570,7 @@ export function benchView(
     `${a.provider}\n${a.size ?? ''}\n${a.location ?? ''}`;
   boot.sort((a, b) => byPlace(a).localeCompare(byPlace(b)));
   turns.sort((a, b) => b.turns - a.turns);
+  machines.sort((a, b) => byPlace(a).localeCompare(byPlace(b)));
   const STATE_ORDER: BenchState[] = ['agent', 'idle', 'boot'];
   resources.sort(
     (a, b) =>
@@ -579,6 +605,7 @@ export function benchView(
     boot,
     turns,
     resources,
+    machines,
     hidden,
   };
 }

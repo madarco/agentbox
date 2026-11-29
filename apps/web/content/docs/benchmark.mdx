@@ -10,6 +10,15 @@ speed or cost; below it are the detail tables: boot time, create failures, agent
 tokens/s, model API errors and resource pressure, by provider, size and location. The numbers come from AgentBox hubs whose owners
 turned sharing on. Sharing is **off** by default.
 
+Each provider also has its own page, such as
+[agent-box.sh/bench/hetzner](https://agent-box.sh/bench/hetzner). It shows that provider's numbers
+by size and location, a capabilities table, list prices per size, and how the provider bills a
+box. The capabilities come from the provider table in the AgentBox code, plus a few hand-kept
+values that print their source. Pages exist for docker, remote-docker, hetzner, digitalocean,
+daytona, e2b and vercel. Community provider plugins have none yet. Like `/bench`, each page has a
+user-data view and a lab view, such as `/bench/hetzner/users` and `/bench/hetzner/lab`. A table at the
+bottom of `/bench` compares the providers and links to their pages.
+
 ## What is measured
 
 Every hub records these for its own boxes. They stay on the hub unless you opt in.
