@@ -39,6 +39,7 @@ import {
   type Shade,
 } from './perf-charts';
 import { BenchShareDialog, type BenchPreview } from './bench-share-dialog';
+import { LabSection } from './lab-section';
 
 // ── wire types (the routes' payloads, as far as the page reads them) ──
 
@@ -245,6 +246,7 @@ export function BenchmarksView() {
   const router = useRouter();
   const pathname = usePathname();
   const [range, setRange] = useState<(typeof RANGES)[number]['id']>('7d');
+  const lab = useLabEnabled();
   const setBox = (id: string): void => {
     const q = new URLSearchParams(params.toString());
     if (id) q.set('box', id);
@@ -279,10 +281,11 @@ export function BenchmarksView() {
           ))}
         </div>
       </div>
-      <RankingSection range={range} />
+      <RankingSection range={range} lab={lab} />
       <BootSection range={range} />
       <ThroughputSection range={range} />
       <BoxSection boxId={params.get('box')} onBox={setBox} />
+      {lab ? <LabSection /> : null}
     </div>
   );
 }
@@ -331,10 +334,61 @@ const RANK_CAPTIONS: Partial<Record<RankMetric, string>> = {
   cost: 'List price per hour of the size on each bar (the busiest size this hub ran that has a public price), fully busy. Not what you paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
 };
 
-function RankingSection({ range }: { range: string }) {
-  const { data, error } = usePoll<RankingReport>(`/api/v1/perf/ranking?since=${range}`, {
-    keep: true,
-  });
+const SOURCES = [
+  { id: 'all', label: 'Both' },
+  { id: 'boxes', label: 'Your boxes' },
+  { id: 'lab', label: 'Lab' },
+] as const;
+
+/**
+ * Whether this hub runs the owner-only lab benchmark (`AGENTBOX_BENCH_LAB`,
+ * docs/bench-lab-plan.md): its routes answer 404 when it does not, and then the
+ * page shows nothing about it.
+ */
+function useLabEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    // Re-checked every minute: the switch can be turned off while the page is open.
+    const probe = (): void => {
+      fetch('/api/v1/bench/lab/runs?limit=1', { credentials: 'same-origin' })
+        .then((r) => live && setOn(r.ok))
+        .catch(() => undefined);
+    };
+    probe();
+    const t = setInterval(probe, 60_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, []);
+  return on;
+}
+
+function RankingSection({ range, lab }: { range: string; lab: boolean }) {
+  const [picked, setSource] = useState<(typeof SOURCES)[number]['id']>('all');
+  const source = lab ? picked : 'all';
+  const { data, error } = usePoll<RankingReport>(
+    `/api/v1/perf/ranking?since=${range}${source === 'all' ? '' : `&source=${source}`}`,
+    { keep: true },
+  );
+  // Which boxes the ranking reads: lab runs (docs/bench-lab-plan.md) are this
+  // hub's boxes too, so the switch splits them out.
+  const switcher = (
+    <div className="mt-6 flex items-center gap-1.5 text-[12px]">
+      <span className="mr-1 text-muted-foreground">Data from</span>
+      {SOURCES.map((s) => (
+        <Button
+          key={s.id}
+          size="sm"
+          variant={source === s.id ? 'default' : 'outline'}
+          onClick={() => setSource(s.id)}
+        >
+          {s.label}
+        </Button>
+      ))}
+    </div>
+  );
   if (error && !data)
     return (
       <div className="mt-6">
@@ -343,17 +397,20 @@ function RankingSection({ range }: { range: string }) {
     );
   if (!data) return <div className="mt-6 text-sm text-muted-foreground">Loading…</div>;
   return (
-    <BenchRanking
-      rankings={data.rankings}
-      className="mt-6"
-      emptyMessage={(m) => RANK_EMPTY[m]}
-      captions={RANK_CAPTIONS}
-      hiddenMessage={(n, m) =>
-        m === 'cost'
-          ? `${String(n)} more provider${n === 1 ? '' : 's'} ran only sizes with no list price.`
-          : `${String(n)} more provider${n === 1 ? '' : 's'} with boxes here ${n === 1 ? 'has' : 'have'} no samples for this metric yet.`
-      }
-    />
+    <>
+      {lab ? switcher : null}
+      <BenchRanking
+        rankings={data.rankings}
+        className={lab ? 'mt-3' : 'mt-6'}
+        emptyMessage={(m) => RANK_EMPTY[m]}
+        captions={RANK_CAPTIONS}
+        hiddenMessage={(n, m) =>
+          m === 'cost'
+            ? `${String(n)} more provider${n === 1 ? '' : 's'} ran only sizes with no list price.`
+            : `${String(n)} more provider${n === 1 ? '' : 's'} with boxes here ${n === 1 ? 'has' : 'have'} no samples for this metric yet.`
+        }
+      />
+    </>
   );
 }
 

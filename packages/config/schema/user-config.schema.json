@@ -732,29 +732,7 @@
           "type": "string"
         },
         "lab": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "matrix": {
-              "type": "string",
-              "description": "A lab run's matrix: a preset (smoke, standard, full) or provider[:size][@location] cells, comma-separated (default standard)."
-            },
-            "concurrency": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "Boxes a lab run measures at once (default 4)."
-            },
-            "perProvider": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "Boxes of one provider a lab run measures at once (default 2)."
-            },
-            "retentionDays": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "Days the hub keeps lab runs and their results (default 400)."
-            }
-          }
+          "type": "object"
         }
       }
     }

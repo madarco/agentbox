@@ -302,7 +302,7 @@ const listCommand = new Command('list')
       const loaded = await loadEffectiveConfig(process.cwd());
       const scope = opts.scope ?? 'effective';
       const showAdvanced = !!opts.includeAdvanced;
-      const visibleKeys = KEY_REGISTRY.filter((d) => showAdvanced || !d.advanced);
+      const visibleKeys = KEY_REGISTRY.filter((d) => !d.hidden && (showAdvanced || !d.advanced));
 
       if (opts.json) {
         const obj: Record<string, unknown> = {};

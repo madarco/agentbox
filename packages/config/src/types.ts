@@ -452,6 +452,10 @@ export interface UserConfig {
       perProvider?: number;
       /** Days the hub keeps lab runs and their results. */
       retentionDays?: number;
+      /** When the hub runs the lab on its own: `off`, `daily` or `monthly`. */
+      schedule?: 'off' | 'daily' | 'monthly';
+      /** The UTC hour (0-23) a scheduled run starts. */
+      at?: number;
     };
   };
 }
@@ -665,6 +669,8 @@ export interface EffectiveConfig {
       concurrency: number;
       perProvider: number;
       retentionDays: number;
+      schedule: 'off' | 'daily' | 'monthly';
+      at: number;
     };
   };
 }
@@ -899,6 +905,8 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
       concurrency: 4,
       perProvider: 2,
       retentionDays: 400,
+      schedule: 'off',
+      at: 3,
     },
   },
 };
@@ -921,6 +929,14 @@ export interface KeyDescriptor {
    * default. The membership check stays exact for everything else.
    */
   allowProviderSpec?: boolean;
+  /** `int` only: the smallest and largest value accepted. */
+  min?: number;
+  max?: number;
+  /**
+   * Never listed (`config list`, even `--all`) nor in the published JSON schema:
+   * an internal switch that `config get/set` still reach by name.
+   */
+  hidden?: boolean;
 }
 
 /** Join blurbs into "a, b, c, or d" for the enum description. */
@@ -1740,6 +1756,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.matrix',
+    hidden: true,
     type: 'string',
     advanced: true,
     description:
@@ -1747,24 +1764,49 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.concurrency',
+    hidden: true,
     type: 'int',
+    min: 1,
     advanced: true,
     description:
       'How many boxes a lab benchmark run measures at once (default 4). The hub also never runs more than `bench.lab.perProvider` boxes of one provider at once, since cloud accounts have small server quotas.',
   },
   {
     key: 'bench.lab.perProvider',
+    hidden: true,
     type: 'int',
+    min: 1,
     advanced: true,
     description:
       "How many boxes of one provider a lab benchmark run measures at once (default 2). Lab boxes share the provider account's quota with the user's own boxes.",
   },
   {
     key: 'bench.lab.retentionDays',
+    hidden: true,
     type: 'int',
+    min: 1,
     advanced: true,
     description:
       'How many days the hub keeps lab benchmark runs and their per-box results (default 400). They are copied out of the 7-day perf tables when each box is measured, so they outlive `perf.retentionDays`.',
+  },
+  {
+    key: 'bench.lab.schedule',
+    hidden: true,
+    type: 'enum',
+    enumValues: ['off', 'daily', 'monthly'] as const,
+    advanced: true,
+    description:
+      "Run the lab benchmark (`bench.lab.matrix`) on a schedule: `off` (default), `daily` or `monthly` (the 1st), at the UTC hour `bench.lab.at`. The first scheduled run is at the first such time after the schedule is turned on, never at once; a run missed while the hub was down runs once when it is back. Each run creates and destroys real boxes on this hub's providers, at their list prices (`agentbox bench run --dry-run` shows the estimate). Read by the hub from the GLOBAL config of its machine every few minutes (no restart needed).",
+  },
+  {
+    key: 'bench.lab.at',
+    hidden: true,
+    type: 'int',
+    min: 0,
+    max: 23,
+    advanced: true,
+    description:
+      'The UTC hour (0-23) a scheduled lab benchmark run starts (default 3). See `bench.lab.schedule`.',
   },
 ];
 

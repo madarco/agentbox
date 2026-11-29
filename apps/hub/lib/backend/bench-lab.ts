@@ -113,6 +113,13 @@ export interface LabRepo {
   labRefs(): { boxIds: Set<string>; jobIds: Set<string>; names: Set<string> };
   /** Delete runs created before `beforeMs` (and their cells); how many runs. */
   prune(beforeMs: number): number;
+  /** Each run's cells counted by state (one query, for the listing). */
+  countCells(runIds: string[]): Map<string, Map<string, number>>;
+  /** Box ids of lab cells started in `[sinceMs, untilMs)`. */
+  boxesBetween(sinceMs: number, untilMs: number): string[];
+  /** Small persisted state (the schedule's bookkeeping); null deletes. */
+  getMeta(key: string): string | null;
+  setMeta(key: string, value: string | null): void;
 }
 
 // ── what the runner drives ──
@@ -182,6 +189,53 @@ export interface LabConfig {
   retentionDays: number;
 }
 
+export type LabSchedule = 'off' | 'daily' | 'monthly';
+
+export interface LabScheduleConfig {
+  schedule: LabSchedule;
+  /** UTC hour, 0-23. */
+  at: number;
+}
+
+export interface LabScheduleView extends LabScheduleConfig {
+  /** When this schedule was first seen on (slots before it never run). */
+  since: string | null;
+  /** The next time a scheduled run starts (a past slot when `due`); null while off. */
+  nextRunAt: string | null;
+  /** A slot is due now and starts within minutes. */
+  due: boolean;
+  /** The last slot a scheduled run was started (or tried) for. */
+  lastRunAt: string | null;
+  lastRunId: string | null;
+  /** Why the last scheduled attempt did not start a run. */
+  lastError: string | null;
+}
+
+const HOUR_MS = 3_600_000;
+const clampHour = (h: number): number => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : 3);
+
+/** The latest schedule slot at or before `nowMs` (UTC), or null while off. Pure. */
+export function lastSlot(nowMs: number, cfg: LabScheduleConfig): number | null {
+  if (cfg.schedule === 'off') return null;
+  const at = clampHour(cfg.at);
+  const d = new Date(nowMs);
+  if (cfg.schedule === 'daily') {
+    const today = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), at);
+    return today <= nowMs ? today : today - 24 * HOUR_MS;
+  }
+  const first = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, at);
+  return first <= nowMs ? first : Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1, at);
+}
+
+/** The first schedule slot after `nowMs` (UTC), or null while off. Pure. */
+export function nextSlot(nowMs: number, cfg: LabScheduleConfig): number | null {
+  const last = lastSlot(nowMs, cfg);
+  if (last === null) return null;
+  if (cfg.schedule === 'daily') return last + 24 * HOUR_MS;
+  const d = new Date(last);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, clampHour(cfg.at));
+}
+
 export interface LabTimeouts {
   /** A create job that has not finished by then is given up on (the sweep still destroys it). */
   createMs: number;
@@ -205,6 +259,15 @@ export interface LabDeps {
   hub: LabHub;
   measure: LabMeasure;
   config: () => Promise<LabConfig>;
+  /**
+   * The owner-only switch (`AGENTBOX_BENCH_LAB=1`, env or secrets.env), read on
+   * every call. Off: no run starts, manual or scheduled. Cleanup of boxes an
+   * earlier run left still runs, and `labRefs` still keeps lab boxes out of
+   * `bench.share`. Absent: on (tests).
+   */
+  enabled?: () => boolean;
+  /** `bench.lab.schedule` / `bench.lab.at`; absent: never scheduled. */
+  schedule?: () => Promise<LabScheduleConfig>;
   sizesOf?: (provider: string) => ProviderSizes | null;
   /** The list price (`listPrice` from @agentbox/usage-view). */
   price?: (
@@ -230,7 +293,16 @@ export const LAB_ESTIMATE_MINUTES = 10;
 /** Providers that bill each started hour of a VM, whatever it ran for. */
 const HOURLY_BILLED = new Set(['hetzner']);
 const DESTROY_ATTEMPTS = 3;
+const SCHEDULE_TICK_MS = 5 * 60_000;
 const MAX_ERROR_CHARS = 300;
+
+export class LabDisabledError extends Error {
+  readonly code = 'disabled';
+  constructor() {
+    super('lab benchmark runs are not enabled on this hub');
+    this.name = 'LabDisabledError';
+  }
+}
 
 export class LabBusyError extends Error {
   readonly code = 'busy';
@@ -253,17 +325,30 @@ export interface LabRunView extends LabRunRow {
   cells: LabCellRow[];
 }
 
+/** A run in the listing: its cells counted by state, no cell bodies. */
+export interface LabRunListItem extends LabRunRow {
+  counts: Partial<Record<LabCellState, number>> & { total: number };
+}
+
 export interface LabService {
+  /** The owner-only switch, as the routes and the page check it. */
+  enabled(): boolean;
   plan(opts?: { matrix?: string; providers?: string[] }): Promise<LabPlan>;
   /** Start a run in the background; refused (LabBusyError) while one runs. */
   run(opts?: { matrix?: string; providers?: string[]; trigger?: LabTrigger }): Promise<LabRunView>;
-  list(limit?: number): LabRunRow[];
+  list(limit?: number): LabRunListItem[];
   get(id: string): LabRunView | null;
   cancel(id: string): boolean;
+  /** Box ids of lab boxes started in the window (the ranking's lab view). */
+  boxesBetween(sinceMs: number, untilMs: number): string[];
   /** Every box id, job id and box name lab runs made (kept out of `bench.share`). */
   labRefs(): { boxIds: Set<string>; jobIds: Set<string>; names: Set<string> };
   /** Finish what a stopped hub left: mark its runs interrupted and destroy their boxes. */
   recover(): Promise<void>;
+  /** The schedule as configured and what it did last. */
+  scheduleView(): Promise<LabScheduleView>;
+  /** One scheduler tick: start a run when a slot is due. Exposed for tests. */
+  scheduleTick(): Promise<void>;
   /** The background run, for tests and shutdown. */
   idle(): Promise<void>;
   start(): void;
@@ -284,8 +369,12 @@ export function createLabService(deps: LabDeps): LabService {
   const { repo, hub, measure } = deps;
   let active: { id: string; ctl: { cancelled: boolean }; done: Promise<void> } | null = null;
   let timer: NodeJS.Timeout | null = null;
+  let scheduleTimer: NodeJS.Timeout | null = null;
+
+  const enabled = (): boolean => deps.enabled?.() ?? true;
 
   async function plan(opts: { matrix?: string; providers?: string[] } = {}): Promise<LabPlan> {
+    if (!enabled()) throw new LabDisabledError();
     const cfg = await deps.config();
     const matrix = (opts.matrix ?? cfg.matrix).trim() || 'standard';
     const cells = parseMatrix(matrix, deps.sizesOf);
@@ -630,6 +719,12 @@ export function createLabService(deps: LabDeps): LabService {
     const perKind = new Map<string, number>();
     try {
       while (pending.length > 0 || running.size > 0) {
+        // The owner switch turned off mid-run stops it like a cancel: running
+        // cells end early and are destroyed, no new cell starts.
+        if (!ctl.cancelled && !enabled()) {
+          ctl.cancelled = true;
+          log(`bench lab: run ${run.id} stopped: lab runs were turned off`);
+        }
         const closed = ctl.cancelled || now() >= deadline;
         if (closed) {
           if (!ctl.cancelled && pending.length > 0) {
@@ -759,6 +854,92 @@ export function createLabService(deps: LabDeps): LabService {
     }
   }
 
+  // ── schedule ──
+  // Meta keys: `schedule.key` + `schedule.since` (when this schedule was first
+  // seen on: a slot before it never runs, so turning the schedule on at 15:00
+  // does not start a billed run at once), `schedule.slot` (the last slot a run
+  // was started or tried for: each slot is tried once), `schedule.run`,
+  // `schedule.error`.
+
+  async function scheduleConfig(): Promise<LabScheduleConfig> {
+    const c = (await deps.schedule?.()) ?? { schedule: 'off' as const, at: 3 };
+    return { schedule: c.schedule, at: clampHour(c.at) };
+  }
+
+  async function scheduleTick(): Promise<void> {
+    const cfg = await scheduleConfig();
+    // Off: nothing runs, and every slot passing meanwhile counts as tried, so
+    // turning the lab back on does not start a catch-up run at once.
+    if (!enabled()) {
+      const slot = lastSlot(now(), cfg);
+      if (slot !== null) repo.setMeta('schedule.slot', String(slot));
+      return;
+    }
+    if (cfg.schedule === 'off') {
+      if (repo.getMeta('schedule.key') !== null) {
+        repo.setMeta('schedule.key', null);
+        repo.setMeta('schedule.since', null);
+      }
+      return;
+    }
+    const key = `${cfg.schedule}@${String(cfg.at)}`;
+    const t0 = now();
+    if (repo.getMeta('schedule.key') !== key) {
+      repo.setMeta('schedule.key', key);
+      repo.setMeta('schedule.since', String(t0));
+      log(
+        `bench lab: schedule ${key} UTC; first run ${new Date(nextSlot(t0, cfg)!).toISOString()}`,
+      );
+      return;
+    }
+    const since = Number(repo.getMeta('schedule.since') ?? t0);
+    const slot = lastSlot(t0, cfg)!;
+    if (slot < since) return;
+    if (Number(repo.getMeta('schedule.slot') ?? 0) >= slot) return;
+    // A manual run is going: try again at the next tick, the slot still due.
+    if (active) return;
+    const previous = repo.getMeta('schedule.slot');
+    repo.setMeta('schedule.slot', String(slot));
+    try {
+      const r = await run({ trigger: 'schedule' });
+      repo.setMeta('schedule.run', r.id);
+      repo.setMeta('schedule.error', null);
+    } catch (e) {
+      // A manual run that started while this one planned: the slot stays due.
+      if ((e as { name?: unknown })?.name === 'LabBusyError') {
+        repo.setMeta('schedule.slot', previous);
+        return;
+      }
+      repo.setMeta('schedule.error', cut(errText(e)));
+      log(`bench lab: the scheduled run did not start: ${errText(e)}`);
+    }
+  }
+
+  async function scheduleView(): Promise<LabScheduleView> {
+    const cfg = await scheduleConfig();
+    const on = cfg.schedule !== 'off';
+    const since = on ? repo.getMeta('schedule.since') : null;
+    const slot = repo.getMeta('schedule.slot');
+    // A slot already due (missed while the hub was down, or waiting behind a
+    // manual run) starts within minutes: report it, not tomorrow's. A schedule
+    // not yet seen by a tick runs from its next slot.
+    const t0 = now();
+    const last = on ? lastSlot(t0, cfg) : null;
+    const seenSince =
+      since !== null && repo.getMeta('schedule.key') === `${cfg.schedule}@${String(cfg.at)}`;
+    const due = last !== null && seenSince && last >= Number(since) && last > Number(slot ?? 0);
+    const next = on ? (due ? last : nextSlot(t0, cfg)) : null;
+    return {
+      ...cfg,
+      due,
+      since: since ? new Date(Number(since)).toISOString() : null,
+      nextRunAt: next !== null ? new Date(next).toISOString() : null,
+      lastRunAt: slot ? new Date(Number(slot)).toISOString() : null,
+      lastRunId: repo.getMeta('schedule.run'),
+      lastError: repo.getMeta('schedule.error'),
+    };
+  }
+
   async function prune(): Promise<void> {
     const cfg = await deps.config().catch(() => null);
     const days = Math.max(1, cfg?.retentionDays ?? 400);
@@ -767,9 +948,22 @@ export function createLabService(deps: LabDeps): LabService {
   }
 
   return {
+    enabled,
     plan,
     run,
-    list: (limit = 20) => repo.listRuns(Math.max(1, Math.min(200, limit))),
+    list: (limit = 20) => {
+      const runs = repo.listRuns(Math.max(1, Math.min(200, limit)));
+      const byRun = repo.countCells(runs.map((r) => r.id));
+      return runs.map((r) => {
+        const counts: LabRunListItem['counts'] = { total: 0 };
+        for (const [state, n] of byRun.get(r.id) ?? []) {
+          counts.total += n;
+          counts[state as LabCellState] = n;
+        }
+        return { ...r, counts };
+      });
+    },
+    boxesBetween: (sinceMs, untilMs) => repo.boxesBetween(sinceMs, untilMs),
     get: (id) => {
       const r = repo.getRun(id);
       return r ? view(r) : null;
@@ -782,6 +976,8 @@ export function createLabService(deps: LabDeps): LabService {
     },
     labRefs: () => repo.labRefs(),
     recover,
+    scheduleView,
+    scheduleTick,
     idle: async () => {
       await active?.done;
     },
@@ -798,10 +994,18 @@ export function createLabService(deps: LabDeps): LabService {
         void prune().catch(() => undefined);
       }, 3_600_000);
       timer.unref();
+      // The schedule is read every few minutes, so a change needs no restart
+      // and a slot starts within minutes of its hour.
+      scheduleTimer = setInterval(() => {
+        void scheduleTick().catch((e: unknown) => log(`bench lab: schedule: ${errText(e)}`));
+      }, SCHEDULE_TICK_MS);
+      scheduleTimer.unref();
     },
     stop: () => {
       if (timer) clearInterval(timer);
+      if (scheduleTimer) clearInterval(scheduleTimer);
       timer = null;
+      scheduleTimer = null;
     },
   };
 }

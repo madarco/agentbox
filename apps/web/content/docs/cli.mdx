@@ -218,21 +218,6 @@ agentbox perf --box auth-work --since 1h --rows 30 --json
 
 `perf` prints what the hub measured, in boot time (p50, p90) per provider, size and location, and the create failure rate per provider with failures by category and the step they ended on (your own configuration errors, such as a location that does not exist, counted apart); agent throughput per agent, model and placement (tokens/s p10/p50/p90 and API errors by category); and every box that reported resource samples, with what it was doing in its latest minute (`boot`, `failed`, `agent`, `idle`), its CPU (the box's own; `h` marks the host's view on a box without cgroup v2), steal, throttling and memory, its work score, and any stall flagged (`steal`, `throttled`, `io-stall`, `mem-pressure`). Percentiles need 5 samples; below that the table shows the count (`n=3`). `--since` sets every table's window (default 7 days for boot, 24 hours for throughput, 1 hour for boxes; the boxes table reads at most the last day). `--box <ref>` prints that box's latest minutes (`--rows`, default 10, over `--since`, default 15 minutes) and its work score; a destroyed box is reached by its id until [`perf.retentionDays`](/docs/configuration#perf--box-resource-history) drops its samples. `--json` prints the hub's answers as they are (with `--box`, every minute of `--since`; `--rows` shapes only the table). The command exits 1 when the hub answers none of the routes (an older hub, or its perf stores off). It reads the [`/api/v1/perf`](/docs/api#history) routes, like the hub's [Benchmarks page](/docs/hub#benchmarks); `--local` reads this machine's hub.
 
-### Lab benchmark runs
-
-```bash
-# What a run would create, what it skips and the list-price estimate
-agentbox bench run --dry-run
-# One docker box end to end, followed until it is destroyed
-agentbox bench run --matrix smoke --wait
-agentbox bench run --matrix hetzner:cx23@hel1,vercel:4 --providers hetzner
-agentbox bench ls
-agentbox bench show <run>
-agentbox bench cancel <run>
-```
-
-`bench run` asks the hub to create one box per cell of the matrix (default [`bench.lab.matrix`](/docs/configuration#bench--anonymous-sandbox-benchmark)), run one short claude turn in each, wait for its work score and disk probe, record the create steps, tokens/s, model API errors and list price, and destroy the box. Every box is destroyed, also when its create or a measurement fails; a box the hub could not destroy shows as `LEAKED` and the hub retries it hourly. Cells for a provider the hub has not configured are skipped and named. One run at a time per hub. `--wait` follows the run (exit 1 if a box leaked); `show` prints each box's boot time or failure category, work score, disk MB/s, tokens/s, API errors and price per hour. Lab boxes are never part of the anonymous [`bench.share`](/docs/benchmark) submission. A client of [`/api/v1/bench/lab`](/docs/api#history); `--local` uses this machine's hub, `--json` prints the hub's answers.
-
 | Command | Useful flags                                                       |
 | ------- | ------------------------------------------------------------------ |
 | `perf`  | `--box <ref>`, `--since <when>`, `--rows <n>`, `--local`, `--json` |

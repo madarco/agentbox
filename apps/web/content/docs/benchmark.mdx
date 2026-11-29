@@ -146,44 +146,6 @@ site together. The site keeps only days for dates (when a post arrived, when an
 id was first seen) and a network-address hash keyed by the data day, so it can
 count distinct hubs without linking one hub's days or months together.
 
-## Lab runs
-
-A hub can also run the benchmark on purpose: `agentbox bench run` creates one box
-per cell of a matrix of providers, sizes and locations, including combinations few
-people run, measures it and destroys it. Each box is built from a small project the
-hub keeps for this, with no tasks, so nothing builds at boot. In each box the hub:
-
-1. times the create step by step (or records the failure category and the step it
-   ended on);
-2. runs one short claude turn (about 400 words of prose, no tools), for tokens/s
-   and any model API error from that provider's network;
-3. waits for the box's CPU work score and disk probe, which run once the agent is
-   idle;
-4. notes the list price of that size, and destroys the box.
-
-```console
-$ agentbox bench run --dry-run          # the boxes, the skipped cells, the cost estimate
-$ agentbox bench run --matrix smoke --wait
-$ agentbox bench show <run>
-```
-
-The `standard` matrix is 17 boxes across Docker, Hetzner (four locations, from
-`cx23` to `ccx13`), DigitalOcean, Daytona (us and eu), E2B and Vercel (2 and 4
-vCPU). At list prices it costs about $0.55 per run: Hetzner bills each started
-hour, so its eight boxes are most of it; the others bill per second for the 10 or
-so minutes a box lives. Cells for a provider the hub has no credentials for are
-skipped.
-
-Every box is destroyed, whatever happened to it: each cell is recorded before its
-box is created, a failed destroy is retried, and after the run the hub looks for
-anything still alive under the run's box names (in its own box list and in the
-provider's) and destroys it. A box it cannot destroy is shown as leaked and
-retried every hour. A hub that stops mid-run finishes the cleanup when it starts
-again. Runs are kept on the hub for `bench.lab.retentionDays` (400 days) and are
-never part of the anonymous submission above: lab boxes are left out of it.
-[Settings](/docs/configuration#bench--anonymous-sandbox-benchmark) and
-[routes](/docs/api#history).
-
 ## How the page shows it
 
 The site takes days up to 8 days old; older days are closed. The page merges the

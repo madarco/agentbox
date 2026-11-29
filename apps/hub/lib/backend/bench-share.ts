@@ -601,6 +601,18 @@ export interface LabRefs {
   names: ReadonlySet<string>;
 }
 
+/** Whether a row belongs to a lab box: its box id, or for a failed create its job id or box name. */
+export function isLabRow(
+  lab: LabRefs,
+  row: { boxId?: string | null; jobId?: string | null; boxName?: string | null },
+): boolean {
+  return (
+    (!!row.boxId && lab.boxIds.has(row.boxId)) ||
+    (!!row.jobId && lab.jobIds.has(row.jobId)) ||
+    (!!row.boxName && lab.names.has(row.boxName))
+  );
+}
+
 /** Drop every row of a lab box from a day's inputs. Pure. */
 export function withoutLab(inputs: BenchInputs, lab: LabRefs | null): BenchInputs {
   if (!lab || (lab.boxIds.size === 0 && lab.jobIds.size === 0 && lab.names.size === 0)) {
@@ -612,12 +624,7 @@ export function withoutLab(inputs: BenchInputs, lab: LabRefs | null): BenchInput
   return {
     ...inputs,
     // A failed create may have no box id: its job id or box name still marks it.
-    ledger: inputs.ledger.filter(
-      (e) =>
-        !isLab(e.boxId) &&
-        !(e.jobId && lab.jobIds.has(e.jobId)) &&
-        !(e.boxName && lab.names.has(e.boxName)),
-    ),
+    ledger: inputs.ledger.filter((e) => !isLabRow(lab, e)),
     turns: inputs.turns.filter((r) => !isLab(r.boxId)),
     errors: inputs.errors.filter((r) => !isLab(r.boxId)),
     buckets: inputs.buckets.filter((r) => !isLab(r.boxId)),
