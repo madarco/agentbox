@@ -22,12 +22,15 @@ const MENU = 'agentbox-boxes';
 const TIMELINE_MS = 30_000;
 const TIMELINE_LIMIT = 30;
 const WORKSPACE_RETRY_MS = 60_000;
+/** How often the hub is looked up again: soon after a failed poll, else rarely. */
+const TARGET_RETRY_MS = 60_000;
+const TARGET_REFRESH_MS = 10 * 60_000;
 const ROLL_MAX = 5;
 const SEEN_MAX = 300;
 
 // The tag declines a snapshot an earlier version stored in another shape.
 const snap = atom({ plugin: 'agentbox-status', key: 'snapshot' } as const, null, {
-  shape: 'snapshot-3',
+  shape: 'snapshot-4',
 });
 const scope = atom({ plugin: 'agentbox-status', key: 'scope' } as const, 'auto');
 const pending = atom({ plugin: 'agentbox-status', key: 'approvals' } as const, 0);
@@ -51,32 +54,84 @@ const SCOPE_GLYPH: Record<Exclude<Scope, 'auto'>, string> = {
 };
 
 type Options = { hubUrl?: string; tokenPath?: string };
-type Hub = { url: string; tokenPath: string };
+type Hub = { url: string; token: string };
 type Ctx = { boxes: HubBox[]; managers: HubManager[]; sessionId: string; repo: Repo };
 
 let polling = false;
+let target: Hub | null = null;
+let targetAt = 0;
+let failed = false;
+let polledAt = 0;
 let workspaceId: string | null = null;
 let workspaceCheckedAt = 0;
 let timelineAt = 0;
 
-async function hubGet<T>($: EngineInterface, hub: Hub, path: string, token: string): Promise<T> {
+/** The `agentbox` CLI, straight and through a login shell for an app with no PATH. */
+const HUB_TARGET: readonly (readonly string[])[] = [
+  ['agentbox', 'hub', 'target', '--json'],
+  ['/bin/zsh', '-lc', 'agentbox hub target --json'],
+];
+
+/**
+ * The hub to read: the configured one, else the one the `agentbox` CLI talks to
+ * (`agentbox hub target`, the seam the tray follows): the remote control box
+ * when one is configured, else this machine's hub. The boxes live there; this
+ * machine's hub only mirrors them, without their agents' status.
+ */
+async function resolveHub($: EngineInterface, opts: Options): Promise<Hub | null> {
+  const local = async (url: string): Promise<Hub | null> => {
+    const home = await $.env.get('HOME');
+    const path = expandHome(opts.tokenPath || '~/.agentbox/hub/token', home);
+    const token = (await $.fs.read(path).catch(() => '')).trim();
+    return token ? { url: url.replace(/\/+$/, ''), token } : null;
+  };
+  if (opts.hubUrl) return local(opts.hubUrl);
+  for (const argv of HUB_TARGET) {
+    const r = await $.process.run([...argv], { timeoutMs: 20_000 }).catch(() => null);
+    if (r?.exitCode !== 0) continue;
+    try {
+      const t = JSON.parse(r.stdout) as { url?: string; token?: string };
+      if (t.url && t.token) return { url: t.url.replace(/\/+$/, ''), token: t.token };
+    } catch {
+      // Not the JSON asked for: try the next way of running it.
+    }
+  }
+  return local('http://127.0.0.1:8787');
+}
+
+async function hubGet<T>($: EngineInterface, hub: Hub, path: string): Promise<T> {
   const res = await $.http.fetch(`${hub.url}/api/v1/${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${hub.token}` },
   });
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return JSON.parse(res.text) as T;
 }
 
-async function poll($: EngineInterface, hub: Hub): Promise<void> {
+async function poll($: EngineInterface, opts: Options): Promise<void> {
   if (polling) return;
   polling = true;
   try {
-    const home = await $.env.get('HOME');
-    const token = (await $.fs.read(expandHome(hub.tokenPath, home))).trim();
+    let now = await $.clock.now();
+    if (!target || now - targetAt >= (failed ? TARGET_RETRY_MS : TARGET_REFRESH_MS)) {
+      targetAt = now;
+      const next = await resolveHub($, opts);
+      if (next?.url !== target?.url) {
+        workspaceId = null;
+        workspaceCheckedAt = 0;
+        timelineAt = 0;
+      }
+      target = next;
+      now = await $.clock.now();
+    }
+    const hub = target;
+    if (!hub) throw new Error('no hub');
+    // Ticks come every LOCAL_POLL_MS; a remote hub skips them until its own is up.
+    if (!isLocal(hub.url) && polledAt && now - polledAt < REMOTE_POLL_MS - 1_000) return;
+    polledAt = now;
     const [b, m, a] = await Promise.all([
-      hubGet<{ boxes: HubBox[] }>($, hub, 'boxes', token),
-      hubGet<{ managers: HubManager[] }>($, hub, 'managers', token),
-      hubGet<{ approvals: HubApproval[] }>($, hub, 'approvals', token),
+      hubGet<{ boxes: HubBox[] }>($, hub, 'boxes'),
+      hubGet<{ managers: HubManager[] }>($, hub, 'managers'),
+      hubGet<{ approvals: HubApproval[] }>($, hub, 'approvals'),
     ]);
     const sessionId = await $.session.id();
     const repo: Repo = await $.session.repo().catch(() => null);
@@ -92,14 +147,15 @@ async function poll($: EngineInterface, hub: Hub): Promise<void> {
     await announce($, approvals, s);
 
     // The ticker is extra: a timeline that fails must not blank the counts.
-    const now = await $.clock.now();
     if (now - timelineAt >= TIMELINE_MS) {
       timelineAt = now;
-      await activity($, hub, token, { boxes, managers, sessionId, repo }, ids, now).catch(() => {});
+      await activity($, hub, { boxes, managers, sessionId, repo }, ids, now).catch(() => {});
     }
     const min = Math.floor(now / 60_000);
     if ((await read($, minute)) !== min) await update($, minute, () => min);
+    failed = false;
   } catch {
+    failed = true;
     // Hub down or no token: say nothing rather than a stale count.
     if ((await read($, snap)) !== null) await update($, snap, () => null);
   } finally {
@@ -110,14 +166,13 @@ async function poll($: EngineInterface, hub: Hub): Promise<void> {
 async function activity(
   $: EngineInterface,
   hub: Hub,
-  token: string,
   ctx: Ctx,
   scoped: ReadonlySet<string>,
   now: number,
 ): Promise<void> {
   if (!workspaceId && now - workspaceCheckedAt > WORKSPACE_RETRY_MS) {
     workspaceCheckedAt = now;
-    const w = await hubGet<{ workspaces: HubWorkspace[] }>($, hub, 'workspaces', token);
+    const w = await hubGet<{ workspaces: HubWorkspace[] }>($, hub, 'workspaces');
     workspaceId = findWorkspace(w.workspaces ?? [], ctx.repo);
   }
   if (!workspaceId) return;
@@ -126,7 +181,6 @@ async function activity(
     $,
     hub,
     `workspaces/${encodeURIComponent(workspaceId)}/timeline?limit=${TIMELINE_LIMIT}&sync=false`,
-    token,
   ).catch(() => null);
   if (!tl) return;
 
@@ -199,17 +253,15 @@ function isLocal(url: string): boolean {
 
 export const register: Register = (on, options) => {
   const opts = (options ?? {}) as Options;
-  const hub: Hub = {
-    url: (opts.hubUrl || 'http://127.0.0.1:8787').replace(/\/+$/, ''),
-    tokenPath: opts.tokenPath || '~/.agentbox/hub/token',
-  };
+  /** A page of the hub's web UI, for the menu's rows. */
+  const web = (path = ''): string => `${target?.url ?? 'http://127.0.0.1:8787'}${path}`;
 
   on('session.start', async ($, e, next) => {
     const result = await next(e);
     // An earlier version kept a status entry, and one outlives a reload.
     $.ui.status(undefined);
-    void poll($, hub);
-    $.clock.every(isLocal(hub.url) ? LOCAL_POLL_MS : REMOTE_POLL_MS, () => void poll($, hub));
+    void poll($, opts);
+    $.clock.every(LOCAL_POLL_MS, () => void poll($, opts));
     // `/agentbox` is the host skill's; a refused name must not stop the polling.
     await $.command
       .register({ name: 'boxes', description: "Show this session's and this project's boxes" })
@@ -308,7 +360,7 @@ export const register: Register = (on, options) => {
       <Button
         key={b.id}
         plain
-        onPress={() => openUrl($, `${hub.url}/boxes/${encodeURIComponent(b.id)}`)}
+        onPress={() => openUrl($, web(`/boxes/${encodeURIComponent(b.id)}`))}
       >
         <Text color={COLOR[b.status] ?? 'inactive'}>{'\u25CF'}</Text> {b.name}{' '}
         <Text dimColor>{b.status}</Text>
@@ -333,13 +385,13 @@ export const register: Register = (on, options) => {
           <Text dimColor>No boxes in this project.</Text>
         ) : null}
         <Box flexDirection="row" gap="md">
-          <Button key="hub" label="Open hub" plain onPress={() => openUrl($, hub.url)} />
+          <Button key="hub" label="Open hub" plain onPress={() => openUrl($, web())} />
           {n > 0 ? (
             <Button
               key="approvals"
               label={`${n} approval${n > 1 ? 's' : ''}`}
               plain
-              onPress={() => openUrl($, `${hub.url}/approvals`)}
+              onPress={() => openUrl($, web('/approvals'))}
             />
           ) : null}
           <Button

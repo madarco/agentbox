@@ -12,8 +12,9 @@ desktop app's Code tab:
   A box opens its page in the hub; the menu also opens the hub and its approvals;
 - a toast when one of those boxes asks for an approval.
 
-It reads the AgentBox hub's REST API (`/api/v1/boxes`, `/managers`, `/approvals`)
-every 5 seconds (every 15 against a hub on another machine), and the project's
+It reads the REST API (`/api/v1/boxes`, `/managers`, `/approvals`) of the hub the
+`agentbox` CLI talks to (`agentbox hub target`: your control box when one is
+configured, else this machine's hub) every 5 seconds (every 15 against a hub on another machine), and the project's
 workspace timeline every 30 (with `sync=false`, so it never starts the hub's GitHub
 sync), and stays silent while the hub is down or the project
 has no boxes.

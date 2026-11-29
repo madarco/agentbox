@@ -64,16 +64,31 @@ only, so it has no pane, no launch commands and no box-as-a-session work.
   opens its page with the host's `open` (`xdg-open` on Linux);
 - a toast when a new approval arrives for a box in the session or the project;
 - reads `/api/v1/boxes`, `/managers` and `/approvals` (about 5 KB) every 5 s
-  against a hub on this machine, every 15 s against any other `hubUrl`;
-- `userConfig.hubUrl` (default `http://127.0.0.1:8787`) and `userConfig.tokenPath`
-  (default `~/.agentbox/hub/token`).
+  against a hub on this machine, every 15 s against any other;
+- the hub is the one the CLI talks to, from `agentbox hub target --json` (the
+  tray's seam; run directly, then through `zsh -lc` for an app with no PATH),
+  looked up again a minute after a failed poll and every 10 minutes: with a
+  control box configured the boxes live there, and this machine's hub only
+  mirrors them with an empty `agentStatus`, which the first version read as
+  idle. No `agentbox` CLI: the hub on this machine with `~/.agentbox/hub/token`.
+  `userConfig.hubUrl` (empty by default) pins a hub, read with
+  `userConfig.tokenPath`;
+- a box's state is its own agent's `agentStatus` entry, else the only one
+  reported (as the tray reads it); no entry is `running`, not idle. A box is the
+  project's when its `projectRoot` is this checkout or its `origin` matches: a
+  control box's boxes have the hub's own clone as their root.
 
 ### Phase 1b: the activity ticker (done, with lighter polling)
 
 On the right of the Phase 1 row, the project's latest workspace timeline event
 (`git.push` with line counts, `pr.opened|ready|merged|closed`, `box.*`), led by
 the box's name, found by id, by a live box's branch, or by another item on that
-branch; a PR opened from the host shows its branch. The workspace is the one
+branch; a PR opened from the host shows its branch. The box comes from the hub:
+a PR a box opens through the `gh` shim carries its `boxId`/`boxName`, and the
+hub's GitHub sync gives a merge the same box when the head branch is a box's or
+an earlier event on it names one. Measured 2026-11-29 on the control box: every
+box-made PR and its merge named its box; the four without one (#539, #541,
+#544, #546) were opened from the host on a branch no box had. The workspace is the one
 whose root, a host's project root, or a project's `repoUrl` matches this repo;
 its items are kept when they name this session's manager, a scoped box, a
 scoped box's `projectId`, or this repo's PRs. On desktop new events roll in as
@@ -121,5 +136,9 @@ step calling `installStatusPlugin`, and un-hide the command.
 
 ## Open questions
 
-- Remote hub: `hubUrl` + token work as-is against `hub expose`; a remote control
-  box's password profile needs the Bearer key, same as the tray.
+- Remote hub: resolved through `agentbox hub target`, with its Bearer key, as the
+  tray does.
+- A PR opened from the host for work a box did (its commits pushed to a new
+  branch by the host) names no box, on the timeline or here. Tying it to the box
+  would take a hub record of that push (box, branch), from the relay's
+  host-side push.

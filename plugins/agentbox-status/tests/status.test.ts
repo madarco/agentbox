@@ -33,13 +33,25 @@ const HUB: Record<string, unknown> = {
         managerId: 'm1',
       },
       {
+        // A remote hub's own clone: the origin ties it to this checkout.
         id: 'b3',
         name: 'three',
         state: 'running',
+        agent: 'claude',
+        agentStatus: { claude: { state: 'idle' } },
+        projectRoot: '/tmp/agentbox-hub-worker-1',
         originUrl: 'git@github.com:me/proj.git',
       },
       { id: 'b4', name: 'four', state: 'paused', projectRoot: ROOT },
-      { id: 'b5', name: 'elsewhere', state: 'running', projectRoot: '/other' },
+      {
+        id: 'b5',
+        name: 'elsewhere',
+        state: 'running',
+        agentStatus: { codex: { state: 'idle' } },
+        projectRoot: '/other',
+      },
+      // Running with no agent state reported: not idle.
+      { id: 'b6', name: 'six', state: 'running', agentStatus: {}, projectRoot: '/other' },
     ],
   },
   managers: {
@@ -103,6 +115,9 @@ type Out = {
   opened?: string[];
   ran?: string[][];
   urls?: string[];
+  auth?: string[];
+  /** What `agentbox hub target --json` prints; absent, the CLI is not there. */
+  target?: string;
 };
 
 const BAND = {
@@ -146,6 +161,7 @@ function engine(on: On, out: Out) {
   on('fs.read', () => ({ value: 'tok\n' }));
   on('http.fetch', (_, e) => {
     out.urls?.push(String(e.url));
+    out.auth?.push(String((e.init?.headers as Record<string, string> | undefined)?.Authorization));
     const path = (String(e.url).split('/api/v1/')[1] ?? '').split('?')[0] ?? '';
     return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(HUB[path]) } };
   });
@@ -165,11 +181,13 @@ function engine(on: On, out: Out) {
   on('clock.now', () => ({ value: Date.parse('2026-11-28T10:05:00Z') }));
   on('command.register', (_, e) => ({ value: { command: e.name } }));
   on('process.run', (_, e) => {
-    out.ran?.push([...(e.argv as string[])]);
+    const argv = [...(e.argv as string[])];
+    out.ran?.push(argv);
+    const asksTarget = argv.join(' ').includes('hub target');
     return {
       value: {
-        exitCode: 0,
-        stdout: '',
+        exitCode: asksTarget && !out.target ? 127 : 0,
+        stdout: asksTarget ? (out.target ?? '') : '',
         stderr: '',
         isStdoutTruncated: false,
         isStderrTruncated: false,
@@ -208,6 +226,15 @@ test('the band counts the session boxes on both surfaces; an approval toasts onc
   expect(out.statuses).toEqual([undefined]);
 });
 
+test('the hub is the one the agentbox CLI talks to', async ($, on) => {
+  const out: Out = { statuses: [], toasts: [], urls: [], auth: [], ran: [] };
+  out.target = JSON.stringify({ mode: 'remote', url: 'https://hub.example/', token: 'remote' });
+  await started($, on, out);
+  expect(out.ran?.[0]).toEqual(['agentbox', 'hub', 'target', '--json']);
+  expect(out.urls?.[0]).toBe('https://hub.example/api/v1/boxes');
+  expect(new Set(out.auth)).toEqual(new Set(['Bearer remote']));
+});
+
 test('the scope switch cycles session, project, all', async ($, on) => {
   await started($, on, { statuses: [], toasts: [] });
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' });
@@ -233,7 +260,9 @@ test('the menu lists the session and project boxes', async ($, on) => {
   expect(await ui.find({ type: 'Button', key: 'b4' })).toBeDefined();
   expect(await ui.find({ type: 'Button', key: 'b5' })).toBeUndefined();
   await ui.press({ key: 'b4' });
-  expect(out.ran).toEqual([['open', 'http://127.0.0.1:8787/boxes/b4']]);
+  expect(out.ran?.filter((a) => a[0] === 'open')).toEqual([
+    ['open', 'http://127.0.0.1:8787/boxes/b4'],
+  ]);
   await ui.unmount();
 });
 
@@ -318,6 +347,7 @@ test('scope: manager, project root and origin match', () => {
   );
   expect(s.session.map((b) => `${b.name}:${b.status}`)).toEqual(['one:working', 'two:approval']);
   expect(s.project.map((b) => `${b.name}:${b.status}`)).toEqual(['three:idle', 'four:paused']);
+  expect(s.other.map((b) => `${b.name}:${b.status}`)).toEqual(['elsewhere:idle', 'six:running']);
   expect(normalizeRemote('ssh://git@github.com/Me/Proj.git')).toBe('github.com/me/proj');
 });
 

@@ -12,13 +12,13 @@
     "hubUrl": {
       "type": "string",
       "title": "Hub URL",
-      "description": "The AgentBox hub the mod reads boxes from.",
-      "default": "http://127.0.0.1:8787"
+      "description": "The AgentBox hub the mod reads boxes from. Empty: the hub the agentbox CLI uses (agentbox hub target).",
+      "default": ""
     },
     "tokenPath": {
       "type": "string",
       "title": "Hub token file",
-      "description": "File holding the hub's Bearer token; ~ is your home folder.",
+      "description": "File holding the Bearer token for Hub URL; ~ is your home folder.",
       "default": "~/.agentbox/hub/token"
     }
   }

@@ -3,7 +3,8 @@ export type BoxStatus =
   | 'working'
   | 'waiting'
   | 'idle'
-  | 'done'
+  /** Running, with no agent state reported. */
+  | 'running'
   | 'error'
   | 'paused'
   | 'stopped'

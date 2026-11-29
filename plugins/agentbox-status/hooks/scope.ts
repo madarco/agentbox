@@ -26,7 +26,16 @@ export type HubManager = {
 export type HubApproval = { id: string; boxId: string; message?: string };
 export type Repo = { root: string; remote: string | null } | null;
 
-const AGENT_STATES = new Set(['working', 'waiting', 'idle', 'done', 'error']);
+/** ctl's agent states (`AgentActivityState` in @agentbox/core), as the band counts them. */
+const AGENT_STATES: Record<string, BoxStatus> = {
+  working: 'working',
+  compacting: 'working',
+  waiting: 'waiting',
+  question: 'waiting',
+  'end-plan': 'waiting',
+  idle: 'idle',
+  error: 'error',
+};
 
 /** `git@github.com:o/r.git`, `https://github.com/o/r` and `ssh://…` compare equal. */
 export function normalizeRemote(url: string | null | undefined): string | null {
@@ -45,10 +54,14 @@ export function boxStatus(box: HubBox, approvalBoxIds: ReadonlySet<string>): Box
   if (state === 'stopped' || state === 'exited' || state === 'destroyed') return 'stopped';
   if (state === 'creating' || state === 'starting') return 'creating';
   if (state === 'error') return 'error';
-  const agent = box.lastAgent ?? box.agent ?? Object.keys(box.agentStatus ?? {})[0];
-  const agentState = agent ? box.agentStatus?.[agent]?.state : undefined;
-  if (agentState && AGENT_STATES.has(agentState)) return agentState as BoxStatus;
-  return 'idle';
+  // The box's own agent speaks for it, else the only one that reported, as the
+  // tray reads it. No report is not idle: the box runs and its agent is unknown.
+  const status = box.agentStatus ?? {};
+  const own = box.agent ?? box.lastAgent;
+  const reported = Object.keys(status).filter((k) => status[k]?.state);
+  const agent = own && status[own]?.state ? own : reported.length === 1 ? reported[0] : undefined;
+  const agentState = agent ? status[agent]?.state : undefined;
+  return (agentState && AGENT_STATES[agentState]) || 'running';
 }
 
 function summary(box: HubBox, approvals: ReadonlySet<string>): BoxSummary {
@@ -61,7 +74,9 @@ function summary(box: HubBox, approvals: ReadonlySet<string>): BoxSummary {
 
 export function inProject(box: HubBox, repo: Repo): boolean {
   if (!repo) return false;
-  if (box.projectRoot) return box.projectRoot === repo.root;
+  if (box.projectRoot === repo.root) return true;
+  // A box a remote hub created has the hub's own clone as its root, so the
+  // origin is what ties it to this checkout.
   const remote = normalizeRemote(repo.remote);
   return remote !== null && normalizeRemote(box.originUrl) === remote;
 }
@@ -98,8 +113,8 @@ const ORDER: readonly BoxStatus[] = [
   'working',
   'waiting',
   'error',
+  'running',
   'idle',
-  'done',
   'creating',
   'paused',
   'stopped',
