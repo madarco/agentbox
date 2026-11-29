@@ -442,6 +442,17 @@ export interface UserConfig {
     share?: 'off' | 'on';
     /** Where the hub posts them; for testing against a local or preview site. */
     endpoint?: string;
+    /** Lab benchmark runs (docs/bench-lab-plan.md): read by the hub from its global config. */
+    lab?: {
+      /** A preset (`smoke`, `standard`, `full`) or comma-separated `provider[:size][@location]` cells. */
+      matrix?: string;
+      /** Boxes a run measures at once. */
+      concurrency?: number;
+      /** Boxes of one provider a run measures at once. */
+      perProvider?: number;
+      /** Days the hub keeps lab runs and their results. */
+      retentionDays?: number;
+    };
   };
 }
 
@@ -649,6 +660,12 @@ export interface EffectiveConfig {
   bench: {
     share: 'off' | 'on';
     endpoint: string;
+    lab: {
+      matrix: string;
+      concurrency: number;
+      perProvider: number;
+      retentionDays: number;
+    };
   };
 }
 
@@ -877,6 +894,12 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   bench: {
     share: 'off',
     endpoint: 'https://agent-box.sh/api/bench',
+    lab: {
+      matrix: 'standard',
+      concurrency: 4,
+      perProvider: 2,
+      retentionDays: 400,
+    },
   },
 };
 
@@ -1714,6 +1737,34 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     advanced: true,
     description:
       "Where the hub posts its benchmark submissions (bench.share). Default `https://agent-box.sh/api/bench`; for testing, point it at a local or preview site's `/api/bench`. Must be https (http only for localhost). Read by the hub from the GLOBAL config of its machine.",
+  },
+  {
+    key: 'bench.lab.matrix',
+    type: 'string',
+    advanced: true,
+    description:
+      "What a lab benchmark run (`agentbox bench run`, `POST /api/v1/bench/lab/runs`) measures: a preset (`smoke` = one docker box, `standard` (default) = a spread of providers, sizes and locations, `full` = `standard` plus every listed size at each provider's default location) or comma-separated cells `provider[:size][@location]` (e.g. `hetzner:cx23@hel1,vercel:4`). Cells for a provider this hub has not configured are skipped. Each cell creates a box, runs one short claude turn, waits for its work score and disk probe, and destroys it. Read by the hub from the GLOBAL config of its machine.",
+  },
+  {
+    key: 'bench.lab.concurrency',
+    type: 'int',
+    advanced: true,
+    description:
+      'How many boxes a lab benchmark run measures at once (default 4). The hub also never runs more than `bench.lab.perProvider` boxes of one provider at once, since cloud accounts have small server quotas.',
+  },
+  {
+    key: 'bench.lab.perProvider',
+    type: 'int',
+    advanced: true,
+    description:
+      "How many boxes of one provider a lab benchmark run measures at once (default 2). Lab boxes share the provider account's quota with the user's own boxes.",
+  },
+  {
+    key: 'bench.lab.retentionDays',
+    type: 'int',
+    advanced: true,
+    description:
+      'How many days the hub keeps lab benchmark runs and their per-box results (default 400). They are copied out of the 7-day perf tables when each box is measured, so they outlive `perf.retentionDays`.',
   },
 ];
 

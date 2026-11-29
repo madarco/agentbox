@@ -557,6 +557,11 @@ export interface BenchShareDeps {
   placeOf: (boxId: string) => Promise<BoxPlace | null>;
   config: () => Promise<BenchShareConfig>;
   retentionDays: () => Promise<number>;
+  /**
+   * The boxes, create jobs and box names of lab benchmark runs
+   * (docs/bench-lab-plan.md): our own synthetic boxes, never sent as user data.
+   */
+  exclude?: () => Promise<LabRefs | null>;
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
@@ -588,6 +593,37 @@ export interface BenchRunResult {
   }>;
   /** Days skipped because the endpoint already holds them unchanged. */
   skipped: string[];
+}
+
+export interface LabRefs {
+  boxIds: ReadonlySet<string>;
+  jobIds: ReadonlySet<string>;
+  names: ReadonlySet<string>;
+}
+
+/** Drop every row of a lab box from a day's inputs. Pure. */
+export function withoutLab(inputs: BenchInputs, lab: LabRefs | null): BenchInputs {
+  if (!lab || (lab.boxIds.size === 0 && lab.jobIds.size === 0 && lab.names.size === 0)) {
+    return inputs;
+  }
+  const isLab = (id: string | null | undefined): boolean => !!id && lab.boxIds.has(id);
+  const drop = <V>(m: Map<string, V> | undefined): Map<string, V> | undefined =>
+    m ? new Map([...m].filter(([id]) => !isLab(id))) : m;
+  return {
+    ...inputs,
+    // A failed create may have no box id: its job id or box name still marks it.
+    ledger: inputs.ledger.filter(
+      (e) =>
+        !isLab(e.boxId) &&
+        !(e.jobId && lab.jobIds.has(e.jobId)) &&
+        !(e.boxName && lab.names.has(e.boxName)),
+    ),
+    turns: inputs.turns.filter((r) => !isLab(r.boxId)),
+    errors: inputs.errors.filter((r) => !isLab(r.boxId)),
+    buckets: inputs.buckets.filter((r) => !isLab(r.boxId)),
+    scores: drop(inputs.scores)!,
+    ...(inputs.io ? { io: drop(inputs.io) } : {}),
+  };
 }
 
 export interface BenchShareService {
@@ -629,6 +665,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     const io = source?.io() ?? new Map<string, Array<{ at: number; w: number; r?: number }>>();
     // One lookup per box per run, shared by every day.
     const places = new Map<string, BoxPlace | null>();
+    const lab = deps.exclude ? await deps.exclude() : null;
     const out: BenchDay[] = [];
     for (const day of days) {
       const since = dayStartMs(day);
@@ -638,22 +675,28 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
         if (places.has(b.boxId)) continue;
         places.set(b.boxId, await deps.placeOf(b.boxId).catch(() => null));
       }
-      const built = buildBenchDay(day, {
-        ledger: ledger
-          ? await ledger.list({
-              sinceMs: since,
-              untilMs: until,
-              types: ['box.ready', 'box.failed'],
-              limit: 50_000,
-            })
-          : [],
-        turns: source?.turns(since, until) ?? [],
-        errors: source?.errors(since, until) ?? [],
-        buckets,
-        scores,
-        io,
-        places,
-      });
+      const built = buildBenchDay(
+        day,
+        withoutLab(
+          {
+            ledger: ledger
+              ? await ledger.list({
+                  sinceMs: since,
+                  untilMs: until,
+                  types: ['box.ready', 'box.failed'],
+                  limit: 50_000,
+                })
+              : [],
+            turns: source?.turns(since, until) ?? [],
+            errors: source?.errors(since, until) ?? [],
+            buckets,
+            scores,
+            io,
+            places,
+          },
+          lab,
+        ),
+      );
       if (!isEmptyDay(built)) out.push(fitDay(built));
     }
     return out;

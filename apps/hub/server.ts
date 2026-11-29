@@ -37,7 +37,8 @@ import {
   readState,
   registryRefForSha,
 } from '@agentbox/sandbox-core';
-import { createHubBackend } from './lib/hub-backend';
+import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
+import type { HubBackend } from './lib/boxes/backend-types';
 import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
@@ -83,6 +84,8 @@ import {
   type BenchSource,
 } from './lib/backend/bench-share';
 import { createSessionMaterializer } from './lib/backend/history-materialize';
+import { createLabService, type LabConfig, type LabService } from './lib/backend/bench-lab';
+import { ensureLabProjectDir } from './lib/bench-lab-project';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
 import { skillsMcpTools } from './lib/backend/mcp-skills';
@@ -231,6 +234,7 @@ async function benchShareConfig(): Promise<BenchShareConfig> {
 
 /** The anonymous benchmark sender (benchmark Phase 5); idle while bench.share is off. */
 function openBenchShare(dbPath: string): void {
+  let labRefsRepo: Promise<import('./lib/backend/bench-lab').LabRepo> | null = null;
   let source: Promise<BenchSource | null> | null = null;
   const service = createBenchShareService({
     store: fileBenchShareStore(path.join(path.dirname(dbPath), 'bench-share.json')),
@@ -262,6 +266,18 @@ function openBenchShare(dbPath: string): void {
     },
     config: benchShareConfig,
     retentionDays: perfRetentionDays,
+    // Lab boxes are our own synthetic runs, never user data. Read from the lab
+    // tables directly, not through the lab service, which may be off: a failure
+    // here fails the send rather than sending lab rows.
+    exclude: async () => {
+      labRefsRepo ??= import('./lib/bench-lab-sqlite').then((m) => m.openSqliteLabRepo(dbPath));
+      try {
+        return (await labRefsRepo).labRefs();
+      } catch (e) {
+        labRefsRepo = null;
+        throw e;
+      }
+    },
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
   globalThis.__AGENTBOX_HUB_BENCH_SHARE = service;
@@ -284,6 +300,100 @@ async function openPerfTurnsService(dbPath: string): Promise<PerfTurnsService> {
   return createPerfTurnsService({
     repo: await openSqlitePerfTurnsRepo(dbPath),
     retentionDays: await perfRetentionDays(),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+/** `bench.lab.*` from the hub machine's GLOBAL config only, like `bench.share`. */
+async function benchLabConfig(): Promise<LabConfig> {
+  const c = await loadEffectiveConfig(homedir());
+  const g = c.layers.global.values.bench?.lab;
+  const d = c.effective.bench.lab;
+  return {
+    matrix: g?.matrix ?? d.matrix,
+    concurrency: g?.concurrency ?? d.concurrency,
+    perProvider: g?.perProvider ?? d.perProvider,
+    retentionDays: g?.retentionDays ?? d.retentionDays,
+  };
+}
+
+/** Lab benchmark runs (docs/bench-lab-plan.md, Phase 1); needs the backend. */
+async function openBenchLab(
+  dbPath: string,
+  backend: HubBackend,
+  perf: PerfService | undefined,
+  perfTurns: PerfTurnsService | undefined,
+): Promise<LabService> {
+  const { openSqliteLabRepo } = await import('./lib/bench-lab-sqlite');
+  const { listPrice } = await import('@agentbox/usage-view');
+  const { resolveProviderDescriptor } = await import('@agentbox/sandbox-core');
+  const labRoot = path.join(path.dirname(dbPath), 'bench-lab');
+  // One registration at a time: the first run's cells start together, and the
+  // folder's git init and the registry write must not race. Registered again on
+  // every create (idempotent), so a lab project the user removed comes back.
+  let registering: Promise<string> | null = null;
+  const ensureProject = (): Promise<string> =>
+    (registering ??= (async () => {
+      const dir = await ensureLabProjectDir(labRoot);
+      const r = await backend.addProject(dir);
+      if (!r.ok) throw new Error(`lab project: ${r.error}`);
+      return r.id;
+    })().finally(() => {
+      registering = null;
+    }));
+  const turnRows = (boxId: string, sinceMs: number) =>
+    perfTurns?.rows({ sinceMs, untilMs: Date.now() + 60_000, boxId }) ?? {
+      turns: [],
+      errors: [],
+    };
+  const perfOf = (boxId: string, sinceMs = 0) =>
+    perf?.read(
+      boxId,
+      Math.max(sinceMs, Date.now() - perf.retentionDays * 86_400_000),
+      Date.now() + 60_000,
+    ) ?? null;
+  return createLabService({
+    repo: await openSqliteLabRepo(dbPath),
+    hub: {
+      create: async (req) =>
+        backend.create({
+          projectId: await ensureProject(),
+          agent: 'claude',
+          provider: req.provider,
+          name: req.name,
+          prompt: req.prompt,
+          opts: {
+            ...(req.size ? { size: req.size } : {}),
+            ...(req.location ? { location: req.location, locationPinned: true } : {}),
+            // The lab project carries nothing; never ask.
+            carrySkip: true,
+          },
+        }),
+      getJob: (id) => backend.getJob(id),
+      destroy: (id) => backend.destroy(id),
+      boxes: async () =>
+        (await backend.getData()).boxes
+          .filter((b) => !b.id.startsWith('job:'))
+          .map((b) => ({ id: b.id, ...(b.name ? { name: b.name } : {}) })),
+      sandboxes: (provider) => listProviderSandboxes(provider),
+      configuredProviders: async () =>
+        new Set((await backend.getData()).providers.filter((p) => p.configured).map((p) => p.id)),
+    },
+    measure: {
+      turns: (boxId, sinceMs) => turnRows(boxId, sinceMs).turns,
+      apiErrors: (boxId, sinceMs) => turnRows(boxId, sinceMs).errors,
+      scores: (boxId) => perfOf(boxId)?.scores.map((s) => s.score) ?? [],
+      io: (boxId) => perfOf(boxId)?.io ?? [],
+      minutes: (boxId, sinceMs) => perfOf(boxId, sinceMs)?.buckets ?? [],
+      placeOf: (boxId) => placementOfBoxId(boxId),
+    },
+    config: benchLabConfig,
+    sizesOf: (provider) => {
+      const d = resolveProviderDescriptor(provider);
+      if (!d?.sizes) return null;
+      return { sizes: d.sizes.map((s) => s.key), sizeAtCreate: d.sizeAppliesAt !== 'bake' };
+    },
+    price: listPrice,
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
@@ -660,6 +770,17 @@ async function main(): Promise<void> {
   const sink = await configureTimelineSinkFromConfig({ warn });
   const managerRecords = await configureManagerStoreFromConfig({ warn });
   globalThis.__AGENTBOX_HUB_BACKEND = createHubBackend(daemon.handle);
+  // Lab benchmark runs: after the backend, which creates and destroys their boxes.
+  await openBenchLab(HISTORY_DB_PATH, globalThis.__AGENTBOX_HUB_BACKEND, perf, perfTurns)
+    .then((lab) => {
+      globalThis.__AGENTBOX_HUB_BENCH_LAB = lab;
+      lab.start();
+    })
+    .catch((e: unknown) => {
+      process.stdout.write(
+        `agentbox-hub: lab benchmark disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+      );
+    });
   if (activity) {
     startActivityPrSweep({ gh: defaultGhExec, log: warn });
   }

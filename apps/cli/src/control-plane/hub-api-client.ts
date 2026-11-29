@@ -1963,6 +1963,16 @@ export class HubApiClient {
     return this.request<T>('GET', `${path}${s ? `?${s}` : ''}`);
   }
 
+  // ── lab benchmark runs (docs/bench-lab-plan.md) ──
+
+  benchLab<T>(
+    method: 'GET' | 'POST',
+    path: '' | `/${string}` | `?${string}`,
+    body?: Record<string, unknown>,
+  ): Promise<T> {
+    return this.request<T>(method, `/bench/lab/runs${path}`, body);
+  }
+
   // ── session history ──
 
   async listHistorySessions(f: HubApiHistoryFilter = {}): Promise<HubApiHistorySession[]> {

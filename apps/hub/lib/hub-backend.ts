@@ -2101,27 +2101,50 @@ async function pruneGeneral(all: boolean, dryRun: boolean): Promise<PruneView> {
  * delete + reap. The filter keeps only sandboxes whose name carries our
  * friendly-name marker, so a co-tenant's sandboxes are never touched.
  */
-async function enumerateCloudOrphans(
-  provider: string,
-): Promise<
-  | { ok: true; backend: import('@agentbox/core').CloudBackend; orphans: CloudSandboxSummary[] }
+async function enumerateCloudOrphans(provider: string): Promise<
+  | {
+      ok: true;
+      backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
+      orphans: CloudSandboxSummary[];
+    }
   | { ok: false; error: string }
 > {
   if (!isRuntimeProviderName(provider)) return { ok: false, error: `unknown provider ${provider}` };
-  const mod = await loadProviderModuleByName(provider);
-  if (mod.ensureCredentials) await mod.ensureCredentials();
-  const backend = mod.backend;
-  if (!backend?.list) {
+  const [listed, state] = await Promise.all([listProviderSandboxes(provider), readState()]);
+  if (!listed) {
     return { ok: false, error: `${provider} backend can't enumerate sandboxes for prune` };
   }
-  const [remote, state] = await Promise.all([backend.list(), readState()]);
   const knownIds = new Set<string>();
   for (const b of state.boxes) {
     if ((b.provider ?? 'docker') === provider && b.cloud?.sandboxId)
       knownIds.add(b.cloud.sandboxId);
   }
-  const orphans = remote.filter((sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0);
-  return { ok: true, backend, orphans };
+  const orphans = listed.list.filter(
+    (sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0,
+  );
+  return { ok: true, backend: listed.backend, orphans };
+}
+
+/**
+ * Every sandbox the provider's backend lists, tracked or not, with a destroy:
+ * prune filters it to orphans, the lab benchmark sweep matches it by box name
+ * (docs/bench-lab-plan.md). Null when the provider cannot enumerate.
+ */
+export async function listProviderSandboxes(provider: string): Promise<{
+  list: CloudSandboxSummary[];
+  destroy(sandboxId: string): Promise<void>;
+  backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
+} | null> {
+  if (!isRuntimeProviderName(provider)) return null;
+  const mod = await loadProviderModuleByName(provider);
+  if (mod.ensureCredentials) await mod.ensureCredentials();
+  const backend = mod.backend;
+  if (!backend?.list) return null;
+  return {
+    list: await backend.list(),
+    destroy: (sandboxId) => backend.destroy({ sandboxId }),
+    backend,
+  };
 }
 
 function orphanView(sb: CloudSandboxSummary): CloudOrphanView {

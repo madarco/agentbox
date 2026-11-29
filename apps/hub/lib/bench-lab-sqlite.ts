@@ -1,0 +1,143 @@
+// The lab benchmark journal and results on `node:sqlite`, in the hub's history
+// database (own connection and tables, as perf does): docs/bench-lab-plan.md,
+// Phase 1. Imported only by server.ts, dynamically.
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import type { LabCellRow, LabRepo, LabRunRow } from './backend/bench-lab';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS bench_lab_runs (
+  id TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bench_lab_runs_created ON bench_lab_runs(created_at);
+CREATE TABLE IF NOT EXISTS bench_lab_cells (
+  run_id TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  box_name TEXT NOT NULL,
+  box_id TEXT,
+  job_id TEXT,
+  destroyed_at INTEGER,
+  state TEXT NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (run_id, n)
+);
+CREATE INDEX IF NOT EXISTS bench_lab_cells_live ON bench_lab_cells(destroyed_at);
+`;
+
+interface Db {
+  exec(sql: string): void;
+  prepare(sql: string): {
+    run(...p: unknown[]): unknown;
+    get(...p: unknown[]): unknown;
+    all(...p: unknown[]): unknown[];
+  };
+}
+
+type Row = Record<string, unknown>;
+
+function parse<T>(raw: unknown): T | null {
+  try {
+    return JSON.parse(String(raw)) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
+  const { DatabaseSync } = await import('node:sqlite');
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path) as unknown as Db;
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA busy_timeout = 2000');
+  db.exec(SCHEMA);
+
+  const putRun = db.prepare(
+    'INSERT OR REPLACE INTO bench_lab_runs (id, created_at, state, data) VALUES (?, ?, ?, ?)',
+  );
+  const getRun = db.prepare('SELECT data FROM bench_lab_runs WHERE id = ?');
+  const listRuns = db.prepare('SELECT data FROM bench_lab_runs ORDER BY created_at DESC LIMIT ?');
+  const runningRuns = db.prepare("SELECT data FROM bench_lab_runs WHERE state = 'running'");
+  const putCell = db.prepare(
+    `INSERT OR REPLACE INTO bench_lab_cells
+       (run_id, n, box_name, box_id, job_id, destroyed_at, state, data)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const listCells = db.prepare('SELECT data FROM bench_lab_cells WHERE run_id = ? ORDER BY n');
+  const undestroyed = db.prepare(
+    "SELECT data FROM bench_lab_cells WHERE destroyed_at IS NULL OR state = 'leaked' ORDER BY run_id, n",
+  );
+  const refs = db.prepare('SELECT box_name, box_id, job_id FROM bench_lab_cells');
+  const oldRuns = db.prepare('SELECT id FROM bench_lab_runs WHERE created_at < ?');
+  const delCells = db.prepare(
+    "DELETE FROM bench_lab_cells WHERE run_id = ? AND destroyed_at IS NOT NULL AND state <> 'leaked'",
+  );
+  const leftCells = db.prepare('SELECT count(*) AS n FROM bench_lab_cells WHERE run_id = ?');
+  const delRun = db.prepare('DELETE FROM bench_lab_runs WHERE id = ?');
+
+  const rows = <T>(stmt: { all(...p: unknown[]): unknown[] }, ...p: unknown[]): T[] =>
+    (stmt.all(...p) as Row[]).map((r) => parse<T>(r.data)).filter((v): v is T => v !== null);
+
+  return {
+    putRun(run: LabRunRow) {
+      putRun.run(run.id, run.createdAt, run.state, JSON.stringify(run));
+    },
+    getRun(id) {
+      const r = getRun.get(id) as Row | undefined;
+      return r ? parse<LabRunRow>(r.data) : null;
+    },
+    listRuns(limit) {
+      return rows<LabRunRow>(listRuns, limit);
+    },
+    putCell(cell: LabCellRow) {
+      putCell.run(
+        cell.runId,
+        cell.n,
+        cell.boxName,
+        cell.boxId ?? null,
+        cell.jobId ?? null,
+        cell.destroyedAt ?? null,
+        cell.state,
+        JSON.stringify(cell),
+      );
+    },
+    listCells(runId) {
+      return rows<LabCellRow>(listCells, runId);
+    },
+    runningRuns() {
+      return rows<LabRunRow>(runningRuns);
+    },
+    undestroyedCells() {
+      return rows<LabCellRow>(undestroyed);
+    },
+    labRefs() {
+      const out = {
+        boxIds: new Set<string>(),
+        jobIds: new Set<string>(),
+        names: new Set<string>(),
+      };
+      for (const r of refs.all() as Row[]) {
+        out.names.add(String(r.box_name));
+        if (r.box_id) out.boxIds.add(String(r.box_id));
+        if (r.job_id) out.jobIds.add(String(r.job_id));
+      }
+      return out;
+    },
+    prune(beforeMs) {
+      let n = 0;
+      for (const r of oldRuns.all(beforeMs) as Row[]) {
+        const id = String(r.id);
+        delCells.run(id);
+        // A run with a cell still not destroyed stays: its journal is what the
+        // sweep needs to find the box.
+        const left = (leftCells.get(id) as Row | undefined)?.n;
+        if (Number(left ?? 0) > 0) continue;
+        delRun.run(id);
+        n++;
+      }
+      return n;
+    },
+  };
+}
