@@ -284,6 +284,8 @@ only, with every figure's sample count beside it (percentiles need 5 samples):
   **CPU speed** (median work score per box), **I/O speed** (median disk write with fsync, the
   `O_DIRECT` read on hover) or **Cost** (list price per hour of the provider's busiest size). A
   metric with no samples yet says so instead of drawing bars. The window buttons apply to it too.
+  **Data from** switches between your own boxes, the [lab runs](/docs/benchmark#lab-runs)' boxes,
+  or both.
 - **Boot time and failures**: boot time per provider, size and location (the bar is the median,
   the tick the 90th percentile), the create failure rate per provider with its causes, and start, stop, pause,
   resume and checkpoint times. **Show as table** lists every create step's timings.
@@ -297,6 +299,11 @@ only, with every figure's sample count beside it (percentiles need 5 samples):
   building box never reads as a slow one, and minutes with CPU steal, throttling, an I/O stall or
   memory pressure are shaded. The work score (a fixed sha256 kernel, higher is faster) compares
   CPUs across machines. `/benchmarks?box=<id>` opens a given box.
+- **Lab runs**: the [lab benchmark](/docs/benchmark#lab-runs) runs this hub made, and for the
+  selected run each box with its boot time (or why its create failed), CPU score, disk speed,
+  tokens/s, model API errors and list price. A box the hub could not destroy is marked. **Run now**
+  shows what a run would create, what it skips and its list-price estimate before it starts, and
+  the **Schedule** row runs it daily or monthly at a UTC hour (off by default).
 
 The page reads the same numbers as [`agentbox perf`](/docs/cli#performance) and the
 [`/api/v1/perf`](/docs/api#history) routes.

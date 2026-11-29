@@ -120,6 +120,7 @@ export {
   recordProjectLastUsed,
   registerProject,
   setConfigValue,
+  setConfigValues,
   unregisterProject,
   unsetConfigValue,
   type ProjectEntry,

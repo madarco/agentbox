@@ -39,6 +39,7 @@ import {
   type Shade,
 } from './perf-charts';
 import { BenchShareDialog, type BenchPreview } from './bench-share-dialog';
+import { LabSection } from './lab-section';
 
 // ── wire types (the routes' payloads, as far as the page reads them) ──
 
@@ -283,6 +284,7 @@ export function BenchmarksView() {
       <BootSection range={range} />
       <ThroughputSection range={range} />
       <BoxSection boxId={params.get('box')} onBox={setBox} />
+      <LabSection />
     </div>
   );
 }
@@ -321,7 +323,7 @@ interface RankingReport {
 }
 
 const RANK_EMPTY: Record<RankMetric, string> = {
-  boot: 'No box came up on this hub in this window. Create one and its boot time shows here.',
+  boot: 'No box came up on this hub in this window (for this data source). Create one and its boot time shows here.',
   cpu: 'No box on this hub reported a work score in this window. A box measures it once it is idle.',
   io: 'No box on this hub reported a disk probe in this window. A box runs one per boot, once it is idle.',
   cost: 'No box in this window ran on a provider with a list price. Docker and remote Docker run on your own machine.',
@@ -331,10 +333,35 @@ const RANK_CAPTIONS: Partial<Record<RankMetric, string>> = {
   cost: 'List price per hour of the size on each bar (the busiest size this hub ran that has a public price), fully busy. Not what you paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
 };
 
+const SOURCES = [
+  { id: 'all', label: 'Both' },
+  { id: 'boxes', label: 'Your boxes' },
+  { id: 'lab', label: 'Lab' },
+] as const;
+
 function RankingSection({ range }: { range: string }) {
-  const { data, error } = usePoll<RankingReport>(`/api/v1/perf/ranking?since=${range}`, {
-    keep: true,
-  });
+  const [source, setSource] = useState<(typeof SOURCES)[number]['id']>('all');
+  const { data, error } = usePoll<RankingReport>(
+    `/api/v1/perf/ranking?since=${range}&source=${source}`,
+    { keep: true },
+  );
+  // Which boxes the ranking reads: lab runs (docs/bench-lab-plan.md) are this
+  // hub's boxes too, so the switch splits them out.
+  const switcher = (
+    <div className="mt-6 flex items-center gap-1.5 text-[12px]">
+      <span className="mr-1 text-muted-foreground">Data from</span>
+      {SOURCES.map((s) => (
+        <Button
+          key={s.id}
+          size="sm"
+          variant={source === s.id ? 'default' : 'outline'}
+          onClick={() => setSource(s.id)}
+        >
+          {s.label}
+        </Button>
+      ))}
+    </div>
+  );
   if (error && !data)
     return (
       <div className="mt-6">
@@ -343,17 +370,20 @@ function RankingSection({ range }: { range: string }) {
     );
   if (!data) return <div className="mt-6 text-sm text-muted-foreground">Loading…</div>;
   return (
-    <BenchRanking
-      rankings={data.rankings}
-      className="mt-6"
-      emptyMessage={(m) => RANK_EMPTY[m]}
-      captions={RANK_CAPTIONS}
-      hiddenMessage={(n, m) =>
-        m === 'cost'
-          ? `${String(n)} more provider${n === 1 ? '' : 's'} ran only sizes with no list price.`
-          : `${String(n)} more provider${n === 1 ? '' : 's'} with boxes here ${n === 1 ? 'has' : 'have'} no samples for this metric yet.`
-      }
-    />
+    <>
+      {switcher}
+      <BenchRanking
+        rankings={data.rankings}
+        className="mt-3"
+        emptyMessage={(m) => RANK_EMPTY[m]}
+        captions={RANK_CAPTIONS}
+        hiddenMessage={(n, m) =>
+          m === 'cost'
+            ? `${String(n)} more provider${n === 1 ? '' : 's'} ran only sizes with no list price.`
+            : `${String(n)} more provider${n === 1 ? '' : 's'} with boxes here ${n === 1 ? 'has' : 'have'} no samples for this metric yet.`
+        }
+      />
+    </>
   );
 }
 

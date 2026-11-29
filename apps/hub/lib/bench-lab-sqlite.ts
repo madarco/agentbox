@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS bench_lab_cells (
   PRIMARY KEY (run_id, n)
 );
 CREATE INDEX IF NOT EXISTS bench_lab_cells_live ON bench_lab_cells(destroyed_at);
+CREATE TABLE IF NOT EXISTS bench_lab_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `;
 
 interface Db {
@@ -76,6 +80,15 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
   );
   const leftCells = db.prepare('SELECT count(*) AS n FROM bench_lab_cells WHERE run_id = ?');
   const delRun = db.prepare('DELETE FROM bench_lab_runs WHERE id = ?');
+  const countByRun = db.prepare(
+    'SELECT run_id, state, count(*) AS n FROM bench_lab_cells WHERE run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id, state',
+  );
+  const boxesBetween = db.prepare(
+    "SELECT DISTINCT box_id FROM bench_lab_cells WHERE box_id IS NOT NULL AND json_extract(data, '$.startedAt') >= ? AND json_extract(data, '$.startedAt') < ?",
+  );
+  const getMeta = db.prepare('SELECT value FROM bench_lab_meta WHERE key = ?');
+  const putMeta = db.prepare('INSERT OR REPLACE INTO bench_lab_meta (key, value) VALUES (?, ?)');
+  const delMeta = db.prepare('DELETE FROM bench_lab_meta WHERE key = ?');
 
   const rows = <T>(stmt: { all(...p: unknown[]): unknown[] }, ...p: unknown[]): T[] =>
     (stmt.all(...p) as Row[]).map((r) => parse<T>(r.data)).filter((v): v is T => v !== null);
@@ -124,6 +137,28 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo> {
         if (r.job_id) out.jobIds.add(String(r.job_id));
       }
       return out;
+    },
+    countCells(runIds) {
+      const out = new Map<string, Map<string, number>>();
+      if (runIds.length === 0) return out;
+      for (const r of countByRun.all(JSON.stringify(runIds)) as Row[]) {
+        const id = String(r.run_id);
+        const m = out.get(id) ?? new Map<string, number>();
+        m.set(String(r.state), Number(r.n));
+        out.set(id, m);
+      }
+      return out;
+    },
+    boxesBetween(sinceMs, untilMs) {
+      return (boxesBetween.all(sinceMs, untilMs) as Row[]).map((r) => String(r.box_id));
+    },
+    getMeta(key) {
+      const r = getMeta.get(key) as Row | undefined;
+      return r ? String(r.value) : null;
+    },
+    setMeta(key, value) {
+      if (value === null) delMeta.run(key);
+      else putMeta.run(key, value);
     },
     prune(beforeMs) {
       let n = 0;

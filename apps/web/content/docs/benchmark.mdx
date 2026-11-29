@@ -181,8 +181,19 @@ provider's) and destroys it. A box it cannot destroy is shown as leaked and
 retried every hour. A hub that stops mid-run finishes the cleanup when it starts
 again. Runs are kept on the hub for `bench.lab.retentionDays` (400 days) and are
 never part of the anonymous submission above: lab boxes are left out of it.
-[Settings](/docs/configuration#bench--anonymous-sandbox-benchmark) and
-[routes](/docs/api#history).
+
+To run it on its own, set a schedule on the hub's Benchmarks page or:
+
+```console
+$ agentbox bench schedule daily --at 3     # every day at 03:00 UTC
+$ agentbox bench schedule                  # show it, with the next run
+$ agentbox bench schedule off
+```
+
+The first scheduled run is at the next such time, never at once, and a run missed
+while the hub was down runs once when it is back. On a [deployed hub](/docs/deployed-hub),
+set it on the control box. [Settings](/docs/configuration#bench--anonymous-sandbox-benchmark)
+and [routes](/docs/api#history).
 
 ## How the page shows it
 

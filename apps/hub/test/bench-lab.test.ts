@@ -3,6 +3,8 @@ import {
   createLabService,
   LAB_PROMPT,
   labBoxName,
+  lastSlot,
+  nextSlot,
   namesCell,
   type LabCreate,
   type LabDeps,
@@ -605,5 +607,165 @@ describe('user-data exclusion', () => {
     expect([...out.scores.keys()]).toEqual(['user-box']);
     expect(out.io?.size).toBe(0);
     expect(withoutLab(inputs, null)).toBe(inputs);
+  });
+});
+
+describe('lab schedule', () => {
+  const at = (iso: string): number => Date.parse(iso);
+
+  it('finds the last and next daily and monthly slots in UTC', () => {
+    const daily = { schedule: 'daily' as const, at: 3 };
+    expect(lastSlot(at('2026-11-29T15:00:00Z'), daily)).toBe(at('2026-11-29T03:00:00Z'));
+    expect(lastSlot(at('2026-11-29T02:59:00Z'), daily)).toBe(at('2026-11-28T03:00:00Z'));
+    expect(nextSlot(at('2026-11-29T15:00:00Z'), daily)).toBe(at('2026-11-30T03:00:00Z'));
+    const monthly = { schedule: 'monthly' as const, at: 0 };
+    expect(lastSlot(at('2026-11-29T15:00:00Z'), monthly)).toBe(at('2026-11-01T00:00:00Z'));
+    expect(nextSlot(at('2026-12-15T00:00:00Z'), monthly)).toBe(at('2027-01-01T00:00:00Z'));
+    expect(lastSlot(at('2026-01-01T00:00:00Z'), { schedule: 'monthly', at: 5 })).toBe(
+      at('2025-12-01T05:00:00Z'),
+    );
+    expect(lastSlot(at('2026-11-29T15:00:00Z'), { schedule: 'off', at: 3 })).toBeNull();
+  });
+
+  async function scheduled(cfg: { schedule: 'off' | 'daily' | 'monthly'; at: number }) {
+    const h = harness({});
+    let now = at('2026-11-29T15:00:00Z');
+    const c = { ...cfg };
+    const { svc, repo } = await h.service({
+      now: () => now,
+      schedule: async () => c,
+      config: async () => ({
+        matrix: 'docker',
+        concurrency: 1,
+        perProvider: 1,
+        retentionDays: 400,
+      }),
+      sleep: async () => {
+        now += 1;
+        await Promise.resolve();
+      },
+    });
+    return {
+      h,
+      svc,
+      repo,
+      c,
+      set: (iso: string) => (now = at(iso)),
+      runs: () => repo.listRuns(50).filter((r) => r.trigger === 'schedule'),
+    };
+  }
+
+  it('turning it on never starts a run at once; the next slot does, once', async () => {
+    const s = await scheduled({ schedule: 'daily', at: 3 });
+    await s.svc.scheduleTick();
+    expect(s.runs()).toHaveLength(0);
+    expect((await s.svc.scheduleView()).nextRunAt).toBe('2026-11-30T03:00:00.000Z');
+    s.set('2026-11-29T23:00:00Z');
+    await s.svc.scheduleTick();
+    expect(s.runs()).toHaveLength(0);
+    s.set('2026-11-30T03:04:00Z');
+    await s.svc.scheduleTick();
+    await s.svc.idle();
+    expect(s.runs()).toHaveLength(1);
+    await s.svc.scheduleTick();
+    await s.svc.idle();
+    expect(s.runs()).toHaveLength(1);
+    expect(s.h.boxes.size).toBe(0);
+    const v = await s.svc.scheduleView();
+    expect(v.lastRunId).toBe(s.runs()[0]!.id);
+    expect(v.lastRunAt).toBe('2026-11-30T03:00:00.000Z');
+  });
+
+  it('a slot missed while the hub was down runs once when it is back', async () => {
+    const s = await scheduled({ schedule: 'daily', at: 3 });
+    await s.svc.scheduleTick();
+    // Down from before the 30th's slot until the 2nd: one catch-up run, not three.
+    s.set('2026-12-02T10:00:00Z');
+    await s.svc.scheduleTick();
+    await s.svc.idle();
+    await s.svc.scheduleTick();
+    await s.svc.idle();
+    expect(s.runs()).toHaveLength(1);
+  });
+
+  it('waits for a manual run, and a changed schedule starts over from its next slot', async () => {
+    const s = await scheduled({ schedule: 'daily', at: 3 });
+    await s.svc.scheduleTick();
+    s.set('2026-11-30T03:01:00Z');
+    await s.svc.run({ matrix: 'docker' });
+    await s.svc.scheduleTick();
+    expect(s.runs()).toHaveLength(0);
+    await s.svc.idle();
+    await s.svc.scheduleTick();
+    await s.svc.idle();
+    expect(s.runs()).toHaveLength(1);
+    s.c.at = 9;
+    s.set('2026-11-30T10:00:00Z');
+    await s.svc.scheduleTick();
+    expect(s.runs()).toHaveLength(1);
+    s.c.schedule = 'off';
+    await s.svc.scheduleTick();
+    expect((await s.svc.scheduleView()).nextRunAt).toBeNull();
+  });
+
+  it('a manual run racing the tick keeps the slot due', async () => {
+    const s = await scheduled({ schedule: 'daily', at: 3 });
+    await s.svc.scheduleTick();
+    s.set('2026-11-30T03:01:00Z');
+    // The tick passes its own busy check, then a manual run starts while it plans.
+    const tick = s.svc.scheduleTick();
+    const manual = s.svc.run({ matrix: 'docker' });
+    await Promise.allSettled([tick, manual]);
+    await s.svc.idle();
+    const v = await s.svc.scheduleView();
+    if (s.runs().length === 0) {
+      expect(v.lastError).toBeNull();
+      expect(v.due).toBe(true);
+      await s.svc.scheduleTick();
+      await s.svc.idle();
+    }
+    expect(s.runs()).toHaveLength(1);
+  });
+
+  it('reports a missed slot as due now, not tomorrow', async () => {
+    const s = await scheduled({ schedule: 'daily', at: 3 });
+    await s.svc.scheduleTick();
+    s.set('2026-12-01T09:00:00Z');
+    const v = await s.svc.scheduleView();
+    expect(v.due).toBe(true);
+    expect(v.nextRunAt).toBe('2026-12-01T03:00:00.000Z');
+    await s.svc.scheduleTick();
+    await s.svc.idle();
+    const after = await s.svc.scheduleView();
+    expect(after.due).toBe(false);
+    expect(after.nextRunAt).toBe('2026-12-02T03:00:00.000Z');
+  });
+
+  it('lists runs with their boxes counted by state', async () => {
+    const s = await scheduled({ schedule: 'off', at: 3 });
+    await s.svc.run({ matrix: 'docker,docker:nohost' });
+    await s.svc.idle();
+    const [r] = s.svc.list(5);
+    expect(r!.counts).toEqual({ total: 2, done: 2 });
+    expect(s.repo.boxesBetween(0, Date.parse('2030-01-01'))).toHaveLength(2);
+  });
+
+  it('records why a scheduled run did not start, and tries that slot only once', async () => {
+    const s = await scheduled({ schedule: 'daily', at: 3 });
+    // Nothing this hub can run.
+    const { svc } = s;
+    await svc.scheduleTick();
+    s.set('2026-11-30T03:01:00Z');
+    const failing = await s.h.service({
+      now: () => Date.parse('2026-11-30T03:01:00Z'),
+      schedule: async () => ({ schedule: 'daily', at: 3 }),
+      config: async () => ({ matrix: 'e2b', concurrency: 1, perProvider: 1, retentionDays: 400 }),
+    });
+    failing.repo.setMeta('schedule.key', 'daily@3');
+    failing.repo.setMeta('schedule.since', String(Date.parse('2026-11-29T00:00:00Z')));
+    await failing.svc.scheduleTick();
+    const v = await failing.svc.scheduleView();
+    expect(v.lastError).toMatch(/not configured/);
+    expect(failing.repo.listRuns(10)).toHaveLength(0);
   });
 });

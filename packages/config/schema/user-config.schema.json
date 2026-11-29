@@ -753,6 +753,17 @@
               "type": "integer",
               "minimum": 1,
               "description": "Days the hub keeps lab runs and their results (default 400)."
+            },
+            "schedule": {
+              "type": "string",
+              "enum": ["off", "daily", "monthly"],
+              "description": "Run the lab benchmark on a schedule: off (default), daily or monthly, at the UTC hour bench.lab.at."
+            },
+            "at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23,
+              "description": "The UTC hour (0-23) a scheduled lab run starts (default 3)."
             }
           }
         }

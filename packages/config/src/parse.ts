@@ -2,6 +2,19 @@ import { parse as parseYaml } from 'yaml';
 import { parseProviderSpec } from './provider-spec.js';
 import { KEY_REGISTRY, type KeyDescriptor, type UserConfig, UserConfigError } from './types.js';
 
+/** An `int` key's declared `min`/`max`, when it has them. */
+function assertIntRange(desc: KeyDescriptor, where: string, n: number): void {
+  if ((desc.min !== undefined && n < desc.min) || (desc.max !== undefined && n > desc.max)) {
+    const range =
+      desc.min !== undefined && desc.max !== undefined
+        ? `from ${String(desc.min)} to ${String(desc.max)}`
+        : desc.min !== undefined
+          ? `at least ${String(desc.min)}`
+          : `at most ${String(desc.max)}`;
+    throw new UserConfigError(`${where} must be ${range} (got ${String(n)})`);
+  }
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -81,6 +94,7 @@ function coerceTypedValue(raw: unknown, desc: KeyDescriptor, where: string): unk
       if (typeof raw !== 'number' || !Number.isInteger(raw)) {
         throw new UserConfigError(`${where} must be an integer (got ${String(raw)})`);
       }
+      assertIntRange(desc, where, raw);
       return raw;
     case 'enum':
       if (typeof raw !== 'string' || !enumValueAllowed(desc, raw)) {
@@ -336,6 +350,7 @@ export function coerceFromString(key: string, raw: string): unknown {
       if (!Number.isFinite(n) || !Number.isInteger(n)) {
         throw new UserConfigError(`${key}: expected an integer, got "${raw}"`);
       }
+      assertIntRange(desc, key, n);
       return n;
     }
     case 'enum':

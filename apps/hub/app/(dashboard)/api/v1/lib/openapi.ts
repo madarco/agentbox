@@ -2986,8 +2986,14 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['History'],
           summary: 'Benchmark ranking from this hub',
           description:
-            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. No box name or id.",
+            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. `source` picks the boxes: `all` (default), `boxes` (lab benchmark boxes left out) or `lab` (only those); the answer echoes it. No box name or id.",
           parameters: [
+            {
+              name: 'source',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['all', 'boxes', 'lab'] },
+            },
             {
               name: 'since',
               in: 'query',
@@ -3107,7 +3113,7 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['History'],
           summary: 'List lab benchmark runs',
           description:
-            'The lab benchmark runs this hub made (docs/bench-lab-plan.md), newest first: `{runs: [{id, trigger, matrix, skipped, state, createdAt, finishedAt?, error?}]}`. `state` is `running`, `done`, `cancelled` or `interrupted` (the hub stopped mid-run; its boxes are destroyed at the next start). Query: `limit` (1-200, default 20).',
+            "The lab benchmark runs this hub made (docs/bench-lab-plan.md), newest first: `{runs: [{id, trigger, matrix, skipped, state, createdAt, finishedAt?, error?, counts}]}`, `counts` the run's boxes by state plus `total`. `trigger` is `manual` or `schedule`. `state` is `running`, `done`, `cancelled` or `interrupted` (the hub stopped mid-run; its boxes are destroyed at the next start). Query: `limit` (1-200, default 20).",
           responses: {
             '200': {
               description: 'The runs',
@@ -3150,6 +3156,53 @@ export function buildOpenApi(): Record<string, unknown> {
             '400': errorResponse,
             '401': errorResponse,
             '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/bench/lab/schedule': {
+        get: {
+          tags: ['History'],
+          summary: 'The lab benchmark schedule',
+          description:
+            '`{schedule, at, since, nextRunAt, lastRunAt, lastRunId, lastError}`: `schedule` is `bench.lab.schedule` (`off`, `daily`, `monthly` on the 1st), `at` the UTC hour (`bench.lab.at`), `since` when the hub first saw this schedule on (no slot before it runs), `nextRunAt` the next slot, `lastRunAt`/`lastRunId` the last slot a scheduled run started for, `lastError` why it did not start.',
+          responses: {
+            '200': {
+              description: 'The schedule',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        put: {
+          tags: ['History'],
+          summary: 'Set the lab benchmark schedule',
+          description:
+            "Writes `bench.lab.schedule` (and `bench.lab.at` when given) to the hub machine's global config. The hub reads it every few minutes; the first scheduled run is the first slot after the change, never at once, and a slot missed while the hub was down runs once when it is back. Each run creates real boxes at list prices. Returns the schedule view.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['schedule'],
+                  properties: {
+                    schedule: { type: 'string', enum: ['off', 'daily', 'monthly'] },
+                    at: { type: 'integer', minimum: 0, maximum: 23 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The schedule now in force',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '500': errorResponse,
             '503': errorResponse,
           },
         },

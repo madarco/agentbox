@@ -266,6 +266,67 @@ const cancelCommand = new Command('cancel')
     });
   });
 
+interface LabScheduleView {
+  schedule: string;
+  at: number;
+  nextRunAt: string | null;
+  due?: boolean;
+  lastRunAt: string | null;
+  lastRunId: string | null;
+  lastError: string | null;
+}
+
+function printSchedule(v: LabScheduleView): void {
+  const hh = `${String(v.at).padStart(2, '0')}:00 UTC`;
+  process.stdout.write(
+    v.schedule === 'off'
+      ? 'schedule  off\n'
+      : `schedule  ${v.schedule} at ${hh}${v.schedule === 'monthly' ? ' on the 1st' : ''}\n`,
+  );
+  if (v.nextRunAt) {
+    process.stdout.write(
+      `next run  ${v.nextRunAt.slice(0, 16).replace('T', ' ')} UTC${v.due ? ' (missed; starts within minutes)' : ''}\n`,
+    );
+  }
+  if (v.lastRunAt) {
+    process.stdout.write(
+      `last run  ${v.lastRunAt.slice(0, 16).replace('T', ' ')} UTC${v.lastRunId ? ` (run ${v.lastRunId})` : ''}\n`,
+    );
+  }
+  if (v.lastError) log.warn(`the last scheduled run did not start: ${v.lastError}`);
+}
+
+const scheduleCommand = new Command('schedule')
+  .description('Show or set when the hub runs the lab on its own (off, daily, monthly)')
+  .argument('[when]', 'off, daily or monthly (omit to show the current schedule)')
+  .option('--at <hour>', 'UTC hour the run starts, 0-23 (default 3)')
+  .option('--local', "use this machine's hub instead of the configured one")
+  .option('--json', 'print the JSON the hub answered')
+  .action(async (when: string | undefined, opts: CommonOpts & { at?: string }) => {
+    if (when !== undefined && !['off', 'daily', 'monthly'].includes(when)) {
+      throw new Error(`schedule must be off, daily or monthly (got "${when}")`);
+    }
+    const at = opts.at === undefined ? undefined : Number(opts.at);
+    if (at !== undefined && (!Number.isInteger(at) || at < 0 || at > 23)) {
+      throw new Error('--at must be a UTC hour from 0 to 23');
+    }
+    if (when === undefined && at !== undefined) {
+      throw new Error('--at needs a schedule: agentbox bench schedule daily --at 4');
+    }
+    await withHubClient(hubOf(opts), async (client) => {
+      const v = await client.benchLabSchedule<LabScheduleView>(
+        when ? { schedule: when, ...(at !== undefined ? { at } : {}) } : undefined,
+      );
+      if (opts.json) return out(v);
+      printSchedule(v);
+      if (when && when !== 'off') {
+        process.stdout.write(
+          'Each run creates and destroys real boxes at list prices: agentbox bench run --dry-run shows the estimate.\n',
+        );
+      }
+    });
+  });
+
 export const benchCommand = new Command('bench')
   .description(
     'Lab benchmark runs: the hub creates, measures and destroys boxes across providers, sizes and locations',
@@ -273,4 +334,5 @@ export const benchCommand = new Command('bench')
   .addCommand(runCommand)
   .addCommand(lsCommand)
   .addCommand(showCommand)
-  .addCommand(cancelCommand);
+  .addCommand(cancelCommand)
+  .addCommand(scheduleCommand);

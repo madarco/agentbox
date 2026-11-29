@@ -14,7 +14,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import next from 'next';
-import { loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
+import { BUILT_IN_DEFAULTS, loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
 import { primaryAgent } from '@agentbox/core';
 import {
   makeStore,
@@ -84,7 +84,12 @@ import {
   type BenchSource,
 } from './lib/backend/bench-share';
 import { createSessionMaterializer } from './lib/backend/history-materialize';
-import { createLabService, type LabConfig, type LabService } from './lib/backend/bench-lab';
+import {
+  createLabService,
+  type LabConfig,
+  type LabScheduleConfig,
+  type LabService,
+} from './lib/backend/bench-lab';
 import { ensureLabProjectDir } from './lib/bench-lab-project';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
@@ -304,16 +309,22 @@ async function openPerfTurnsService(dbPath: string): Promise<PerfTurnsService> {
   });
 }
 
-/** `bench.lab.*` from the hub machine's GLOBAL config only, like `bench.share`. */
-async function benchLabConfig(): Promise<LabConfig> {
+/**
+ * `bench.lab.*` from the hub machine's GLOBAL config only, like `bench.share`:
+ * an agentbox.yaml or project layer above $HOME must not turn on billed runs.
+ * Unset keys take the built-in defaults, never another layer.
+ */
+async function benchLabSettings(): Promise<LabConfig & LabScheduleConfig> {
   const c = await loadEffectiveConfig(homedir());
   const g = c.layers.global.values.bench?.lab;
-  const d = c.effective.bench.lab;
+  const d = BUILT_IN_DEFAULTS.bench.lab;
   return {
     matrix: g?.matrix ?? d.matrix,
     concurrency: g?.concurrency ?? d.concurrency,
     perProvider: g?.perProvider ?? d.perProvider,
     retentionDays: g?.retentionDays ?? d.retentionDays,
+    schedule: g?.schedule ?? d.schedule,
+    at: g?.at ?? d.at,
   };
 }
 
@@ -387,7 +398,8 @@ async function openBenchLab(
       minutes: (boxId, sinceMs) => perfOf(boxId, sinceMs)?.buckets ?? [],
       placeOf: (boxId) => placementOfBoxId(boxId),
     },
-    config: benchLabConfig,
+    config: benchLabSettings,
+    schedule: benchLabSettings,
     sizesOf: (provider) => {
       const d = resolveProviderDescriptor(provider);
       if (!d?.sizes) return null;
