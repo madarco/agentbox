@@ -921,6 +921,57 @@ Review of the follow-up (`/code-review medium`), all fixed:
 - Cost: the bar prices the most-used size that has a list price (Hetzner per location, every
   catalog size); only when none has one is the default size priced, and the readout says so.
 
+#### Second re-review of PR #545 (30f00533, 2026-11-29)
+
+- **One address weighs one capped hub per displayed cell.** The rollup is keyed by what the page
+  shows (`displayRow`: allowlisted sizes and locations, public model ids, the unshown agent and
+  work bucket dropped), and each cell keeps every submitter's part (`parts`: its address hash and
+  its row, capped per id). The cell's data is recomputed on every change: per address, its ids'
+  parts summed and capped again, then summed (`cellData`). Before, the cap was per raw row, so one
+  id could send 100 rows (sizes off the allowlist all folding into `other`) worth 100 caps. The
+  caps are now set so an honest busy hub is not cut and an address counts as at most one such hub:
+  100 creates, 5000 turns, 14400 resource minutes (ten box-days), 20 boxes.
+- **One address cannot fill the rollup.** Keying by display values bounds the cells per provider;
+  `bench_ip_cells` caps the distinct cells one address feeds per data day at 200, over all its ids
+  (each submitter's claim is replaced on a re-post and released on a delete; a day past the cap is
+  left out of the post as `refused`, the rest is stored, and the hub retries that day later); `loadRollup` reads newest days first, so a cut never drops them.
+- **The ranking is one cell per bar.** Each bar is the provider's busiest size and location that
+  passed the threshold, so its boot time, score, disk speed and price are the same size's. The
+  price per 1000 work score is gone (a whole box's price over a single-thread score made bigger
+  boxes look worse). Only allowlisted sizes are priced (Daytona and E2B sizes are bounded, E2B
+  fractional memory accepted, no leading zeros); a Hetzner type priced per location gets a price
+  only at a location that has one (no location recorded is AgentBox's default, nbg1).
+- **The disk probe runs once per boot**, plus once more when a re-run work score moves by more than
+  20%. It runs under `ionice -t -c3` where available, is killed when the box gets busy (agent,
+  boot tasks, a restarting service; then it backs off 15 minutes), uses
+  one fixed file name (a leftover is removed when the sampler starts) and is skipped when no
+  writable scratch directory shares the workspace's disk; it never writes into the workspace.
+- **Deploy.** `loadRollup` also reads a missing column (42703) as empty, so `/bench` shows its empty
+  state before `pnpm db:migrate`; the migration replaces the earlier shapes when empty.
+  `BENCH_IP_SALT` must be set (503 without it).
+- **IPv6 per /48** in the bench path only (`benchIpBucket`); shares still count /64s.
+- Left as documented: two or three addresses can still unlock a cell or run n-1; a real hub's
+  delete changes closed days.
+- Live re-check (local `apps/web` on postgres 16, test data): three real hubs from three addresses,
+  then one address with five ids sending 100 boot rows each, sizes `fake-0` to `fake-99`, 1000 ok
+  and 1000 failed creates per row at 10 minutes (1,000,000 creates). The day held 7 boot cells (six
+  providers and one `vercel · other`), not 500; `other` weighed one capped hub (50 ok + 50 failed),
+  and the real `vercel · 2` cell kept its 12 ok and 3 failed. The same address then posted 100
+  distinct model ids three times: 200 turn cells, and the third post answered
+  `{"stored":[],"refused":["2026-11-26"]}`.
+- Live re-check of the probe on a fresh docker box with this branch's ctl: one probe per boot (1188.5
+  MB/s write, 1263.1 MB/s read on the first; none more during the boot; one more after a restart),
+  caught while running as `nice 19`, I/O class `idle`, writing `/var/tmp/.agentbox-disk-probe`
+  (`/var/tmp` shares the workspace's device in a docker box); no file left in `/var/tmp` or the
+  workspace afterwards.
+- Its review (`/code-review medium`) found 10 more, all fixed: the cell claims were never released
+  (now per submitter), a 413 told the user to update agentbox (now a per-day `refused` the hub
+  retries), `ionice` without `-t` failed where I/O classes are refused, the probe waited for a
+  successful score (now an attempted one), an aborted probe restarted in every quiet gap (now a
+  15-minute backoff), it was not stopped by boot tasks or a restarting service, a null Hetzner
+  location lost its price, sizes with leading zeros made duplicate cells, and dead label code and
+  repeated scans in the view.
+
 ## Open questions for the owner
 
 1. ~~Default for `bench.share`~~ Decided: `off`; how the tray and the CLI offer the opt-in is decided

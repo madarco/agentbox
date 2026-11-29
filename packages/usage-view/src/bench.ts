@@ -579,12 +579,18 @@ export function normalizeRow<R>(row: R): R {
 
 const WEIGHT_FIELDS = new Set(['ok', 'failed', 'turns', 'minutes', 'boxes']);
 
-/** A row's weight: what one hub may put into a rollup cell per day. */
+/**
+ * What one network address (and, inside it, one submitter id) may put into one
+ * displayed cell per day, however many ids and rows it sends: above it the
+ * part is scaled down. Set so a busy honest hub is not cut (the heaviest hub
+ * measured creates a few dozen boxes and runs a few thousand turns a day), and
+ * so a single address counts as at most one busy hub in any cell.
+ */
 export const BENCH_WEIGHT = {
-  boot: { cap: 50, of: (r: AnyRow) => Number(r.ok) + Number(r.failed) },
-  turns: { cap: 2000, of: (r: AnyRow) => Number(r.turns) },
-  /** One box's day. */
-  resources: { cap: 1440, of: (r: AnyRow) => Number(r.minutes) },
+  boot: { cap: 100, of: (r: AnyRow) => Number(r.ok) + Number(r.failed) },
+  turns: { cap: 5000, of: (r: AnyRow) => Number(r.turns) },
+  /** Ten box-days of minutes. */
+  resources: { cap: 14_400, of: (r: AnyRow) => Number(r.minutes) },
   machines: { cap: 20, of: (r: AnyRow) => Number(r.boxes) },
 } as const;
 

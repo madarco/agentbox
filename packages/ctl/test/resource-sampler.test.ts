@@ -15,8 +15,10 @@ import {
   parseProcStat,
   parsePsi,
   ResourceSampler,
+  probeDir,
   runDiskProbeChild,
   type FileReader,
+  type SampleContext,
 } from '../src/resource-sampler.js';
 import { resourceContext } from '../src/status-reporter.js';
 
@@ -426,6 +428,76 @@ describe('ResourceSampler', () => {
     expect(r.work?.s).toBe(1024);
     tick();
     expect(probes).toBe(1); // at most hourly
+  });
+
+  it('probes the disk once per boot, again only after the score moved a lot, and aborts for the agent', async () => {
+    let now = 0;
+    const { state, read } = fakeProc();
+    let scoreMs = 250;
+    const scores: Array<(ms: number) => void> = [];
+    const probes: AbortSignal[] = [];
+    let finish: (() => void) | null = null;
+    const s = new ResourceSampler({
+      read,
+      now: () => now,
+      runWorkScore: () => new Promise<number>((r) => scores.push(r)),
+      runDiskProbe: (signal) => {
+        probes.push(signal);
+        return new Promise((resolve, reject) => {
+          finish = () => resolve({ w: 500 });
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      },
+      workScoreDelayMs: 0,
+      workScoreEveryMs: 3_600_000,
+    });
+    const settle = () => new Promise((r) => setImmediate(r));
+    const tick = (c: SampleContext = ctx) => {
+      now += 15_000;
+      state.stat[0]! += 10;
+      return s.sample(c);
+    };
+    s.prime();
+    tick();
+    scores.at(-1)!(scoreMs);
+    await settle();
+    tick(); // the probe starts
+    expect(probes).toHaveLength(1);
+    // The agent starts working: the probe is killed, and owed again.
+    tick({ tasks: 'idle', agent: 'working' });
+    expect(probes[0]!.aborted).toBe(true);
+    await settle();
+    tick();
+    expect(probes).toHaveLength(1); // backs off: no new 64 MiB write in the next quiet gap
+    for (let i = 0; i < 60; i++) tick(); // 15 minutes
+    expect(probes).toHaveLength(2);
+    finish!();
+    await settle();
+    expect(tick()!.io?.w).toBe(500);
+    // An hour later the score re-runs: the same score, no new probe.
+    const hour = () => {
+      for (let i = 0; i < 240; i++) tick();
+    };
+    hour();
+    scores.at(-1)!(scoreMs);
+    await settle();
+    tick();
+    tick();
+    expect(probes).toHaveLength(2);
+    // The next hour it moves by more than 20% (other hardware): one more probe.
+    scoreMs = 125;
+    hour();
+    scores.at(-1)!(scoreMs);
+    await settle();
+    tick();
+    expect(probes).toHaveLength(3);
+  });
+
+  it('never writes the probe file into the workspace', () => {
+    expect(probeDir('/nonexistent-workspace')).toBeNull();
+    // A workspace on its own filesystem (a tmpfs) has no scratch directory beside it.
+    const dir = probeDir('/proc');
+    expect(dir === null || dir !== '/proc').toBe(true);
   });
 
   it('the real disk probe writes and reads 64 MiB and leaves no file behind', async () => {

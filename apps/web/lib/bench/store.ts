@@ -2,7 +2,6 @@ import { createHmac } from 'node:crypto';
 import type postgres from 'postgres';
 import {
   BENCH_SECTION_NAMES,
-  BENCH_SECTIONS,
   BENCH_WEIGHT,
   addRows,
   capRow,
@@ -11,13 +10,20 @@ import {
   type BenchSubmission,
 } from '@agentbox/usage-view';
 import { BENCH_DDL } from '@/db/schema.mjs';
+import { displayRow } from './catalog';
 import { sameHash, sha256 } from '@/lib/share/store';
 import type { Sql } from '@/lib/share/store';
 
 /** Per IP (hashed under today's key), posts and deletes alike, refused ones included. */
 export const BENCH_RATE = { postsPerHour: 12 } as const;
-/** Rollup rows a page read takes at most (30 days of a busy benchmark fit easily). */
+/** Rollup rows a page read takes at most, newest days first. */
 export const ROLLUP_READ_LIMIT = 50_000;
+/**
+ * Distinct displayed cells one address may feed per data day, over every id it
+ * uses. An honest hub feeds a few dozen (its providers, sizes, models and
+ * states); the cap stops one address from filling the rollup with junk keys.
+ */
+export const BENCH_CELLS_PER_IP_DAY = 200;
 
 let ready: Promise<void> | null = null;
 
@@ -68,7 +74,8 @@ async function rateLimited(
 }
 
 export type SubmitResult =
-  | { ok: true; stored: string[]; unchanged: string[] }
+  /** `refused`: days left out because the address feeds too many cells that day. */
+  | { ok: true; stored: string[]; unchanged: string[]; refused: string[] }
   | { ok: false; status: 429; retryAfter: number }
   | { ok: false; status: 403 | 410 };
 
@@ -88,12 +95,14 @@ export async function submitBench(
   return sql.begin(async (tx): Promise<SubmitResult> => {
     const wait = await rateLimited(tx, salt, ip, 'post');
     if (wait !== null) return { ok: false, status: 429, retryAfter: wait };
-
+    // Cell claims of days the site no longer accepts, once per post.
+    await tx`DELETE FROM bench_ip_cells WHERE day < current_date - 10`;
     const auth = await claimSubmitter(tx, submission.submitter, secret);
     if (auth !== 'ok') return { ok: false, status: auth === 'gone' ? 410 : 403 };
 
     const stored: string[] = [];
     const unchanged: string[] = [];
+    const refused: string[] = [];
     // Sorted: two posts touching the same days take the day locks in one order.
     for (const d of [...submission.days].sort((a, b) => a.day.localeCompare(b.day))) {
       const json = tx.json(d as unknown as postgres.JSONValue);
@@ -106,6 +115,10 @@ export async function submitBench(
         continue;
       }
       const contrib = contributionOf(d);
+      if (!(await claimCells(tx, d.day, ipHash, submission.submitter, contrib))) {
+        refused.push(d.day);
+        continue;
+      }
       await tx`
         INSERT INTO bench_submissions (submitter, day, data, contrib, ip_hash)
         VALUES (${submission.submitter}, ${d.day}, ${json},
@@ -116,8 +129,40 @@ export async function submitBench(
       await moveRollup(tx, d.day, submission.submitter, ipHash, prev?.contrib ?? null, contrib);
       stored.push(d.day);
     }
-    return { ok: true, stored, unchanged };
+    return { ok: true, stored, unchanged, refused };
   });
+}
+
+/**
+ * Record the cells this submitter feeds on `day`, replacing what it claimed
+ * before (a re-post releases cells it no longer feeds); false, with nothing
+ * written, when the address's distinct cells that day (over all its ids) would
+ * pass BENCH_CELLS_PER_IP_DAY.
+ */
+async function claimCells(
+  tx: Tx,
+  day: string,
+  ipHash: string,
+  submitter: string,
+  contrib: Contribution,
+): Promise<boolean> {
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${'bench-cells:' + day + ':' + ipHash}))`;
+  const ids = contrib.map((c) => `${c.section}\n${c.key}`);
+  const [n] = await tx<{ n: number }[]>`
+    SELECT count(DISTINCT cell)::int AS n FROM (
+      SELECT cell FROM bench_ip_cells
+      WHERE day = ${day} AND ip_hash = ${ipHash} AND submitter <> ${submitter}
+      UNION SELECT unnest(${ids}::text[]) AS cell
+    ) t`;
+  if (n!.n > BENCH_CELLS_PER_IP_DAY) return false;
+  await tx`DELETE FROM bench_ip_cells WHERE day = ${day} AND submitter = ${submitter}`;
+  if (ids.length > 0) {
+    await tx`
+      INSERT INTO bench_ip_cells (day, ip_hash, submitter, cell)
+      SELECT ${day}::date, ${ipHash}, ${submitter}, unnest(${ids}::text[])
+      ON CONFLICT DO NOTHING`;
+  }
+  return true;
 }
 
 async function claimSubmitter(
@@ -137,30 +182,52 @@ async function claimSubmitter(
 }
 
 /**
- * What one hub's day adds to the rollup: each row capped to its section's
- * weight, keyed as the rollup keys it. Stored beside the day, so taking it back
- * out subtracts exactly what was added, whatever the caps or edges are by then.
+ * What one hub's day adds to the rollup: its rows mapped to the cells the page
+ * shows (`displayRow`: allowlisted sizes, locations and models, the unshown
+ * dimensions dropped), merged per cell and capped per submitter. Stored beside
+ * the day, so taking it back out removes exactly what was added.
  */
 type Contribution = Array<{ section: BenchSection; key: string; row: unknown }>;
 
 function contributionOf(d: BenchDay): Contribution {
   const out: Contribution = [];
   for (const section of BENCH_SECTION_NAMES) {
-    const keyOf = BENCH_SECTIONS[section].key as (r: unknown) => string;
-    for (const r of d[section] as unknown[])
-      out.push({ section, key: keyOf(r), row: capRow(section, r) });
+    const merged = new Map<string, unknown>();
+    for (const r of d[section] as unknown[]) {
+      const { key, row } = displayRow(section, r);
+      const cur = merged.get(key);
+      merged.set(key, cur ? addRows(cur, row) : row);
+    }
+    for (const [key, row] of merged) out.push({ section, key, row: capRow(section, row) });
   }
   return out;
 }
 
-interface Cell {
-  contributors: Record<string, string>;
-  data: unknown;
+/** One submitter's part of a cell: its address (that day's hash) and its capped row. */
+type Parts = Record<string, { ip: string; row: unknown }>;
+
+/**
+ * A cell from its parts: every address's parts summed, then capped again, so
+ * one address counts as at most one capped hub however many ids it uses.
+ */
+export function cellData(section: BenchSection, parts: Parts): unknown {
+  const byIp = new Map<string, unknown>();
+  for (const p of Object.values(parts)) {
+    const cur = byIp.get(p.ip);
+    byIp.set(p.ip, cur ? addRows(cur, p.row) : p.row);
+  }
+  let data: unknown = null;
+  for (const row of byIp.values()) {
+    const capped = capRow(section, row);
+    data = data ? addRows(data, capped) : structuredClone(capped);
+  }
+  return data;
 }
 
 /**
  * Move one day's rollup from a submitter's old contribution to its new one
- * (either may be null). Serialized per day; reads and writes only the cells
+ * (either may be null): its part in each cell is replaced, and each touched
+ * cell recomputed from its parts. Serialized per day; touches only the cells
  * those rows key.
  */
 async function moveRollup(
@@ -172,51 +239,38 @@ async function moveRollup(
   next: Contribution | null,
 ): Promise<void> {
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'bench-day:' + day}))`;
-  const changes = [
-    ...(prev ?? []).map((c) => ({ ...c, sign: -1 as const })),
-    ...(next ?? []).map((c) => ({ ...c, sign: 1 as const })),
-  ];
-  if (changes.length === 0) return;
-  const ids = [...new Set(changes.map((c) => `${c.section}\n${c.key}`))];
-  const cells = new Map<string, Cell>();
-  for (const r of await tx<
-    { section: string; key: string; contributors: Cell['contributors']; data: unknown }[]
-  >`
-    SELECT section, key, contributors, data FROM bench_rollup
+  const ids = [...new Set([...(prev ?? []), ...(next ?? [])].map((c) => `${c.section}\n${c.key}`))];
+  if (ids.length === 0) return;
+  const parts = new Map<string, Parts>();
+  for (const r of await tx<{ section: string; key: string; parts: Parts }[]>`
+    SELECT section, key, parts FROM bench_rollup
     WHERE day = ${day} AND (section || E'\\n' || key) = ANY(${ids})`) {
-    cells.set(`${r.section}\n${r.key}`, { contributors: r.contributors, data: r.data });
+    parts.set(`${r.section}\n${r.key}`, r.parts);
   }
-  for (const c of changes) {
-    const id = `${c.section}\n${c.key}`;
-    const cur = cells.get(id);
-    if (c.sign === -1) {
-      if (!cur) continue;
-      cur.data = addRows(cur.data, c.row, -1);
-      delete cur.contributors[submitter];
-    } else if (cur) {
-      cur.data = addRows(cur.data, c.row, 1);
-      cur.contributors[submitter] = ipHash;
-    } else {
-      cells.set(id, { contributors: { [submitter]: ipHash }, data: structuredClone(c.row) });
-    }
+  for (const id of ids) {
+    const p = parts.get(id) ?? {};
+    delete p[submitter];
+    parts.set(id, p);
+  }
+  for (const c of next ?? []) {
+    parts.get(`${c.section}\n${c.key}`)![submitter] = { ip: ipHash, row: c.row };
   }
   for (const id of ids) {
     const [section, key] = id.split('\n') as [BenchSection, string];
-    const cell = cells.get(id);
-    const empty =
-      !cell ||
-      Object.keys(cell.contributors).length === 0 ||
-      !(BENCH_WEIGHT[section].of(cell.data as Record<string, unknown>) > 0);
-    if (empty) {
+    const p = parts.get(id)!;
+    const data = Object.keys(p).length ? cellData(section, p) : null;
+    if (!data || !(BENCH_WEIGHT[section].of(data as Record<string, unknown>) > 0)) {
       await tx`DELETE FROM bench_rollup WHERE day = ${day} AND section = ${section} AND key = ${key}`;
-    } else {
-      await tx`
-        INSERT INTO bench_rollup (day, section, key, contributors, data)
-        VALUES (${day}, ${section}, ${key}, ${tx.json(cell.contributors)},
-                ${tx.json(cell.data as postgres.JSONValue)})
-        ON CONFLICT (day, section, key)
-        DO UPDATE SET contributors = excluded.contributors, data = excluded.data`;
+      continue;
     }
+    const contributors = Object.fromEntries(Object.entries(p).map(([s, v]) => [s, v.ip]));
+    await tx`
+      INSERT INTO bench_rollup (day, section, key, contributors, parts, data)
+      VALUES (${day}, ${section}, ${key}, ${tx.json(contributors)},
+              ${tx.json(p as unknown as postgres.JSONValue)}, ${tx.json(data as postgres.JSONValue)})
+      ON CONFLICT (day, section, key)
+      DO UPDATE SET contributors = excluded.contributors, parts = excluded.parts,
+                    data = excluded.data`;
   }
 }
 
@@ -252,6 +306,7 @@ export async function deleteBench(
       DELETE FROM bench_submissions WHERE submitter = ${input.id}
       RETURNING day::text AS day, contrib, ip_hash`;
     await tx`UPDATE bench_submitters SET deleted_on = current_date WHERE id = ${input.id}`;
+    await tx`DELETE FROM bench_ip_cells WHERE submitter = ${input.id}`;
     const sorted = [...gone].sort((a, b) => a.day.localeCompare(b.day));
     for (const g of sorted) await moveRollup(tx, g.day, input.id, g.ip_hash, g.contrib, null);
     return { result: 'deleted', days: sorted.map((g) => g.day) };
@@ -267,8 +322,10 @@ export interface RollupRow {
 }
 
 /**
- * The rollup for days `[sinceDay, untilDay]`, at most ROLLUP_READ_LIMIT rows. No
- * DDL on a page view: before the first post there are no rows.
+ * The rollup for days `[sinceDay, untilDay]`, newest days first, at most
+ * ROLLUP_READ_LIMIT rows (a cut drops the oldest days, never the newest). No
+ * DDL on a page view: before the first post, or before `pnpm db:migrate` on a
+ * database with the first bench tables, it reads as no rows.
  */
 export async function loadRollup(
   sql: Sql,
@@ -279,9 +336,11 @@ export async function loadRollup(
     return await sql<RollupRow[]>`
       SELECT day::text AS day, section, contributors, data FROM bench_rollup
       WHERE day >= ${sinceDay} AND day <= ${untilDay}
-      ORDER BY day LIMIT ${ROLLUP_READ_LIMIT}`;
+      ORDER BY day DESC LIMIT ${ROLLUP_READ_LIMIT}`;
   } catch (err) {
-    if ((err as { code?: string }).code === '42P01') return [];
+    // 42P01: no table yet. 42703: a column of an older shape, before the migration.
+    const code = (err as { code?: string }).code;
+    if (code === '42P01' || code === '42703') return [];
     throw err;
   }
 }

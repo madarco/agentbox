@@ -39,7 +39,7 @@ const METRICS: Array<{
     id: 'cost',
     label: 'Cost',
     caption:
-      'List price of one box at the size most hubs ran, per hour, fully busy. Not what anyone paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
+      'List price per hour of the size on each bar (the busiest size the hubs ran that has a public price), fully busy. Not what anyone paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
     unit: 'USD per hour',
     best: 'Cheapest',
   },
@@ -115,16 +115,9 @@ function Readout({ metric, bar }: { metric: RankMetric; bar: RankBar }) {
           read
         </span>
       )}
-      {bar.extra?.defaultSize && <span>no size the hubs ran is priced: the default size</span>}
       {bar.extra?.idleUsdPerHour !== undefined && (
         <span>
           <span className="text-fd-foreground">{fmt('cost', bar.extra.idleUsdPerHour)}</span> idle
-        </span>
-      )}
-      {bar.extra?.usdPerScoreHour !== undefined && (
-        <span>
-          <span className="text-fd-foreground">${bar.extra.usdPerScoreHour.toFixed(3)}/h</span> per
-          1000 work score
         </span>
       )}
       <span>
@@ -257,7 +250,7 @@ function RankTable({ ranking }: { ranking: Ranking }) {
             <th className="px-3 py-2 font-medium">Size · location</th>
             <th className="px-3 py-2 font-medium">{m === 'cost' ? 'List price' : 'Median'}</th>
             <th className="px-3 py-2 font-medium">
-              {m === 'io' ? 'Read' : m === 'cost' ? 'Per 1000 score' : 'p10 - p90'}
+              {m === 'io' ? 'Read' : m === 'cost' ? 'Idle' : 'p10 - p90'}
             </th>
             <th className="px-3 py-2 font-medium">Samples</th>
           </tr>
@@ -275,9 +268,9 @@ function RankTable({ ranking }: { ranking: Ranking }) {
                     ? `${Math.round(b.extra.readMBs)} MB/s`
                     : '-'
                   : m === 'cost'
-                    ? b.extra?.usdPerScoreHour !== undefined
-                      ? `$${b.extra.usdPerScoreHour.toFixed(3)}/h`
-                      : '-'
+                    ? b.extra?.idleUsdPerHour !== undefined
+                      ? fmt('cost', b.extra.idleUsdPerHour)
+                      : 'same'
                     : b.spread
                       ? `${fmt(m, b.spread.p10)} - ${fmt(m, b.spread.p90)}`
                       : '-'}
@@ -382,7 +375,8 @@ export function BenchRanking({
       </div>
 
       <p className="mt-4 max-w-[860px] text-[13px] text-fd-muted-foreground">
-        {info.caption} Axis: {info.unit}.
+        {info.caption} Each bar is one size: the provider's busiest size and location in the data.
+        Axis: {info.unit}.
         {ranking.hidden > 0
           ? ` ${ranking.hidden} more provider${ranking.hidden === 1 ? '' : 's'} hidden until ${minSubmitters} hubs contribute.`
           : ''}

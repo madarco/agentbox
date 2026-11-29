@@ -4,7 +4,17 @@
 // and tiny, so they are read synchronously; the work score is the one expensive
 // probe and runs in a niced child process, never on the 15 s cadence.
 import { spawn } from 'node:child_process';
-import { closeSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
+import {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
 import { availableParallelism, homedir, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -291,7 +301,7 @@ export interface ResourceSamplerOptions {
    * the workspace's filesystem. Null disables it (tests). Same gate as the
    * work score, never while the score runs.
    */
-  runDiskProbe?: (() => Promise<{ w: number; r?: number }>) | null;
+  runDiskProbe?: ((signal: AbortSignal) => Promise<{ w: number; r?: number }>) | null;
 }
 
 export class ResourceSampler {
@@ -326,10 +336,16 @@ export class ResourceSampler {
   private scoreRunning = false;
   private scoreInWindow = false;
   private lastScoreRun = 0;
-  private readonly runDiskProbe: (() => Promise<{ w: number; r?: number }>) | null;
+  private readonly runDiskProbe:
+    | ((signal: AbortSignal) => Promise<{ w: number; r?: number }>)
+    | null;
   private io: DiskProbe | undefined;
   private ioRunning = false;
-  private lastIoRun = 0;
+  /** A probe is owed: once per boot, and again when a re-run score moved a lot. */
+  private ioWanted = true;
+  /** After a failed probe, the earliest retry. */
+  private ioRetryAt = 0;
+  private ioAbort: AbortController | null = null;
 
   constructor(opts: ResourceSamplerOptions = {}) {
     this.readOnce = opts.read ?? readText;
@@ -348,10 +364,14 @@ export class ResourceSampler {
     this.runWorkScore = opts.runWorkScore === undefined ? runWorkScoreChild : opts.runWorkScore;
     this.workScoreDelayMs = opts.workScoreDelayMs ?? 60_000;
     this.workScoreEveryMs = opts.workScoreEveryMs ?? 3_600_000;
-    this.runDiskProbe =
-      opts.runDiskProbe === undefined
-        ? () => runDiskProbeChild(probeDir(this.workspace))
-        : opts.runDiskProbe;
+    if (opts.runDiskProbe === undefined) {
+      // No scratch directory on the workspace's disk: no probe (never in the repo).
+      const dir = probeDir(this.workspace);
+      if (dir) removeProbeFile(dir); // a leftover from a killed run before a restart
+      this.runDiskProbe = dir ? (signal) => runDiskProbeChild(dir, signal) : null;
+    } else {
+      this.runDiskProbe = opts.runDiskProbe;
+    }
     this.startedAt = this.now();
   }
 
@@ -406,6 +426,11 @@ export class ResourceSampler {
     }
     const sample = this.build(this.prev, cur, extra, ctx, costUs);
     this.prev = cur;
+    // The box got busy (the agent, boot tasks, a restarting service): the probe's
+    // I/O would slow that down, and its numbers would include the contention.
+    if (this.ioRunning && (ctx.agent === 'working' || ctx.tasks === 'boot' || ctx.serviceTrouble)) {
+      this.ioAbort?.abort();
+    }
     if (sample) {
       this.latest = sample;
       this.maybeScore(sample, ctx);
@@ -613,32 +638,42 @@ export class ResourceSampler {
   }
 
   /**
-   * The disk probe, under the work score's gate and never beside it: the first
-   * runs in the first quiet window after the first score, reruns at most
-   * hourly, and a rerun replaces the reported numbers only when the write rate
-   * moved by more than 20%.
+   * The disk probe, under the work score's gate and never beside it. It writes
+   * 64 MiB, so it runs once per boot (the first quiet window after the first
+   * score), and again only when a re-run work score moved by more than 20% (the
+   * box landed on different hardware). A failed run is retried after
+   * `workScoreEveryMs`; one aborted because the box got busy, after 15 minutes.
    */
   private maybeProbeDisk(s: BoxResources, ctx: SampleContext): void {
-    if (!this.runDiskProbe || (this.runWorkScore && !this.lastScoreRun)) return;
-    if (!this.idleForProbe(s, ctx, this.lastIoRun)) return;
+    if (!this.runDiskProbe || !this.ioWanted) return;
+    // After the score was tried (not only after it succeeded: a box whose score
+    // always fails still gets its disk measured).
+    if (this.runWorkScore && !this.lastScoreRun) return;
+    if (this.now() < this.ioRetryAt) return;
+    if (!this.idleForProbe(s, ctx, 0)) return;
     this.ioRunning = true;
     this.scoreInWindow = true;
-    this.lastIoRun = this.now();
-    void this.runDiskProbe()
+    const abort = new AbortController();
+    this.ioAbort = abort;
+    void this.runDiskProbe(abort.signal)
       .then((r) => {
-        if (!(r.w > 0)) return;
-        const next: DiskProbe = {
+        if (!(r.w > 0)) throw new Error('no write rate');
+        this.io = {
           w: round1(r.w),
           ...(r.r && r.r > 0 ? { r: round1(r.r) } : {}),
           at: this.now(),
         };
-        if (!this.io || Math.abs(next.w - this.io.w) / this.io.w > 0.2) this.io = next;
+        this.ioWanted = false;
       })
       .catch(() => {
-        // A failed run leaves the last numbers; the next idle hour tries again.
+        // Aborted: back off a while, so a box that is busy in bursts does not
+        // start (and kill) a 64 MiB write in every quiet gap.
+        this.ioRetryAt =
+          this.now() + (abort.signal.aborted ? PROBE_ABORT_BACKOFF_MS : this.workScoreEveryMs);
       })
       .finally(() => {
         this.ioRunning = false;
+        this.ioAbort = null;
       });
   }
 
@@ -653,7 +688,11 @@ export class ResourceSampler {
       .then((ms) => {
         if (!(ms > 0)) return;
         const next: WorkScore = { s: Math.round(256_000 / ms), ms: Math.round(ms), at: this.now() };
-        if (!this.work || Math.abs(next.s - this.work.s) / this.work.s > 0.2) this.work = next;
+        if (!this.work || Math.abs(next.s - this.work.s) / this.work.s > 0.2) {
+          // A big move on a re-run means other hardware: measure the disk again too.
+          if (this.work) this.ioWanted = true;
+          this.work = next;
+        }
       })
       .catch(() => {
         // A failed run leaves the last score; the next idle hour tries again.
@@ -706,28 +745,48 @@ export function runWorkScoreChild(timeoutMs = 120_000): Promise<number> {
 }
 
 const PROBE_MIB = 64;
+const PROBE_ABORT_BACKOFF_MS = 15 * 60_000;
+
+/** The probe's one file name: a run killed before it could clean up is found and removed next start. */
+export const PROBE_FILE = '.agentbox-disk-probe';
 
 /**
- * Where the probe writes: a scratch directory on the same filesystem as the
- * workspace (`/var/tmp`, the temp dir, home), so the numbers are the
- * workspace disk's without a 64 MiB file appearing in the repo. When none
- * shares its device, the workspace itself (a dot-file, removed after).
+ * Where the probe writes: the first writable scratch directory on the same
+ * filesystem as the workspace (`/var/tmp`, the temp dir, home), so the numbers
+ * are the workspace disk's. Null when there is none: the probe is skipped
+ * rather than writing 64 MiB into the user's repo.
  */
-export function probeDir(workspace: string): string {
+export function probeDir(workspace: string): string | null {
   let dev: number;
   try {
     dev = statSync(workspace).dev;
   } catch {
-    return tmpdir();
+    return null;
   }
   for (const dir of ['/var/tmp', tmpdir(), homedir()]) {
     try {
-      if (statSync(dir).dev === dev) return dir;
+      if (statSync(dir).dev !== dev) continue;
+      accessSync(dir, constants.W_OK);
+      return dir;
     } catch {
-      // not there
+      // not there, or not writable
     }
   }
-  return workspace;
+  return null;
+}
+
+function removeProbeFile(dir: string): void {
+  try {
+    unlinkSync(join(dir, PROBE_FILE));
+  } catch {
+    // none left over
+  }
+}
+
+/** `ionice`, to run the probe in the idle I/O class where the box has it. */
+function ioniceBin(): string | null {
+  for (const p of ['/usr/bin/ionice', '/bin/ionice']) if (existsSync(p)) return p;
+  return null;
 }
 
 /**
@@ -765,16 +824,34 @@ try {
 process.stdout.write(JSON.stringify({ wMs, rMs }));
 `;
 
-/** Runs the disk probe in a child `node` at the lowest priority; resolves MB/s. */
+/**
+ * Runs the disk probe in a child `node` at the lowest CPU priority and, with
+ * `ionice`, in the idle I/O class; resolves MB/s. `signal` kills it.
+ */
 export function runDiskProbeChild(
   dir: string,
+  signal?: AbortSignal,
   timeoutMs = 120_000,
 ): Promise<{ w: number; r?: number }> {
-  const file = join(dir, `.agentbox-disk-probe-${String(process.pid)}`);
+  const file = join(dir, PROBE_FILE);
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['-e', DISK_PROBE_SCRIPT, file, String(PROBE_MIB)], {
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    if (signal?.aborted) {
+      reject(new Error('aborted'));
+      return;
+    }
+    const args = ['-e', DISK_PROBE_SCRIPT, file, String(PROBE_MIB)];
+    const ionice = ioniceBin();
+    // ionice execs node, so the pid below is node's either way.
+    const child = ionice
+      ? // -t: where the runtime refuses an I/O class (gVisor), run anyway.
+        spawn(ionice, ['-t', '-c3', process.execPath, ...args], {
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+      : spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    const onAbort = (): void => {
+      child.kill('SIGKILL');
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     if (child.pid) {
       try {
         setPriority(child.pid, 19);
@@ -792,11 +869,12 @@ export function runDiskProbeChild(
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      // The child removes it, unless it was killed (a stalled disk past the timeout).
-      try {
-        unlinkSync(file);
-      } catch {
-        // already gone
+      signal?.removeEventListener('abort', onAbort);
+      // The child removes it, unless it was killed (a stalled disk, an abort).
+      removeProbeFile(dir);
+      if (signal?.aborted) {
+        reject(new Error('aborted'));
+        return;
       }
       try {
         const j = JSON.parse(out) as { wMs?: unknown; rMs?: unknown };

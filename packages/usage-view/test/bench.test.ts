@@ -207,8 +207,8 @@ describe('capRow', () => {
     });
     const c = capRow('boot', big);
     expect(c.ok + c.failed).toBe(BENCH_WEIGHT.boot.cap);
-    expect(c.failedBy.capacity).toBe(25);
-    expect(histCount(c.total!)).toBe(25);
+    expect(c.failedBy.capacity).toBe(BENCH_WEIGHT.boot.cap / 2);
+    expect(histCount(c.total!)).toBe(BENCH_WEIGHT.boot.cap / 2);
     const small = boot();
     expect(capRow('boot', small)).toBe(small);
   });
@@ -216,9 +216,9 @@ describe('capRow', () => {
   it('keeps the row consistent when it scales (no bin sum above its count)', () => {
     const odd = boot({
       ok: 3,
-      failed: 97,
-      failedBy: { capacity: 97 },
-      failedAt: { provision: 97 },
+      failed: 197,
+      failedBy: { capacity: 197 },
+      failedAt: { provision: 197 },
       total: hist('ms', 1, 300, 6000),
       steps: { provision: hist('ms', 1, 300, 6000) },
     });

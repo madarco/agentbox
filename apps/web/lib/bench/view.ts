@@ -103,7 +103,10 @@ export type RankMetric = 'boot' | 'cpu' | 'io' | 'cost';
 /** One bar of the ranking chart. */
 export interface RankBar {
   provider: string;
-  /** The size and location most of the provider's samples came from. */
+  /**
+   * The one cell the bar is: the provider's busiest size and location that
+   * passed the threshold. Every number on the bar is that size's, never a mix.
+   */
   size: string | null;
   location: string | null;
   value: number;
@@ -111,14 +114,8 @@ export interface RankBar {
   spread?: { p10: number; p90: number };
   submitters: number;
   samples: number;
-  /** `io`: the O_DIRECT read median, MB/s. `cost`: idle price, and price per 1000 work score. */
-  extra?: {
-    readMBs?: number;
-    idleUsdPerHour?: number;
-    usdPerScoreHour?: number;
-    /** `cost`: no size the hubs ran has a list price here; the provider's default size is priced. */
-    defaultSize?: true;
-  };
+  /** `io`: the O_DIRECT read median, MB/s. `cost`: the idle price where CPU bills only when busy. */
+  extra?: { readMBs?: number; idleUsdPerHour?: number };
 }
 
 export interface Ranking {
@@ -159,14 +156,11 @@ interface DayPart<R> {
   row: R;
   /** Submitter id → IP hash (under that day's key). */
   contributors: Map<string, string>;
-  /** Weight per `size · location`, for the ranking label. */
-  labels: Map<string, number>;
 }
 
 interface Cell<R> {
   row: R;
   submitters: number;
-  labels: Map<string, number>;
 }
 
 /** Cells are sums over hubs: read with the rollup shapes, not one hub's caps. */
@@ -180,18 +174,9 @@ const PARSERS = BENCH_ROLLUP_ROWS;
 function cells<R>(
   rows: readonly RollupRow[],
   section: BenchSection,
-  project: (r: R) => { key: string; row: R; label?: string } | null,
+  project: (r: R) => { key: string; row: R } | null,
   min: number,
 ): { cells: Array<Cell<R>>; hidden: number } {
-  const weightOf = (r: unknown): number =>
-    (
-      ({
-        boot: (x: BenchBootRow) => x.ok + x.failed,
-        turns: (x: BenchTurnRow) => x.turns,
-        resources: (x: BenchResourceRow) => x.minutes,
-        machines: (x: BenchMachineRow) => x.boxes,
-      }) as Record<BenchSection, (x: never) => number>
-    )[section](r as never);
   const parts = new Map<string, Map<string, DayPart<R>>>();
   for (const raw of rows) {
     if (raw.section !== section) continue;
@@ -203,15 +188,12 @@ function cells<R>(
     if (!byDay) parts.set(p.key, (byDay = new Map()));
     let part = byDay.get(raw.day);
     if (!part) {
-      part = { row: p.row, contributors: new Map(), labels: new Map() };
+      part = { row: p.row, contributors: new Map() };
       byDay.set(raw.day, part);
     } else {
       part.row = addRows(part.row, p.row);
     }
     for (const [id, ip] of Object.entries(raw.contributors)) part.contributors.set(id, ip);
-    if (p.label !== undefined) {
-      part.labels.set(p.label, (part.labels.get(p.label) ?? 0) + weightOf(p.row));
-    }
   }
   const out: Array<Cell<R>> = [];
   let hidden = 0;
@@ -223,11 +205,10 @@ function cells<R>(
       if (ids < min || ips < min) continue;
       const hubs = Math.min(ids, ips);
       if (!merged) {
-        merged = { row: part.row, submitters: hubs, labels: new Map(part.labels) };
+        merged = { row: part.row, submitters: hubs };
       } else {
         merged.row = addRows(merged.row, part.row);
         merged.submitters = Math.max(merged.submitters, hubs);
-        for (const [l, w] of part.labels) merged.labels.set(l, (merged.labels.get(l) ?? 0) + w);
       }
     }
     if (merged) out.push(merged);
@@ -240,18 +221,6 @@ const place = (r: { size: string | null; location: string | null; provider: stri
   size: displaySize(r.provider, r.size),
   location: displayLocation(r.provider, r.location),
 });
-const labelOf = (p: { size: string | null; location: string | null }): string =>
-  JSON.stringify([p.size, p.location]);
-const topLabel = (
-  labels: Map<string, number>,
-): { size: string | null; location: string | null } => {
-  let best: [string, number] | null = null;
-  for (const e of labels) if (!best || e[1] > best[1]) best = e;
-  if (!best) return { size: null, location: null };
-  const [size, location] = JSON.parse(best[0]) as [string | null, string | null];
-  return { size, location };
-};
-
 /** Not a sandbox: a PC's own sessions are a baseline in the tables, never ranked. */
 const RANKED = (p: string): boolean => p !== 'host' && p !== 'other';
 /** Bring-your-own machines have no list price. */
@@ -366,110 +335,120 @@ export function benchView(
     }),
   );
 
-  // ── the ranking: one bar per provider, every size and location merged ──
+  // ── the ranking: one bar per provider, from one displayed cell each ──
+  //
+  // Each bar is the provider's busiest size and location among the cells that
+  // passed the threshold, so the price, the score and the boot time on a bar
+  // are all that size's. A provider with data but no passing cell is hidden.
 
-  const byProvider = <R extends { provider: string; size: string | null; location: string | null }>(
-    section: BenchSection,
-  ) =>
-    cells<R>(
-      rows,
-      section,
-      (r) => {
-        if (!RANKED(r.provider)) return null;
-        const p = place(r);
-        return {
-          key: r.provider,
-          row: { ...r, size: null, location: null } as R,
-          label: labelOf(p),
-        };
-      },
-      minSubmitters,
-    );
-  const bootRank = byProvider<BenchBootRow>('boot');
-  const machineRank = byProvider<BenchMachineRow>('machines');
+  const machineTable = cells<BenchMachineRow>(
+    rows,
+    'machines',
+    (r) => {
+      const p = place(r);
+      return { key: JSON.stringify([r.provider, p.size, p.location]), row: { ...r, ...p } };
+    },
+    minSubmitters,
+  );
+  // Which providers have any data, per section: one pass over the rows.
+  const present = new Map<string, Set<string>>();
+  for (const r of rows) {
+    let set = present.get(r.section);
+    if (!set) present.set(r.section, (set = new Set()));
+    set.add((r.data as { provider: string }).provider);
+  }
+  const providersWith = (section: BenchSection): Set<string> => present.get(section) ?? new Set();
 
-  const bootBars: RankBar[] = bootRank.cells.flatMap((c) => {
-    const s = spread(c.row.total, 'ms');
-    if (!s) return [];
-    return [
-      {
-        provider: c.row.provider,
-        ...topLabel(c.labels),
-        value: s.p50,
-        spread: { p10: s.p10, p90: s.p90 },
-        submitters: c.submitters,
-        samples: c.row.ok,
-      },
-    ];
-  });
-  const cpuBars: RankBar[] = machineRank.cells.flatMap((c) => {
-    const s = spread(c.row.score, 'score');
-    if (!s) return [];
-    return [
-      {
-        provider: c.row.provider,
-        ...topLabel(c.labels),
-        value: s.p50,
-        spread: { p10: s.p10, p90: s.p90 },
-        submitters: c.submitters,
-        samples: histCount(c.row.score!),
-      },
-    ];
-  });
-  const ioBars: RankBar[] = machineRank.cells.flatMap((c) => {
-    const s = spread(c.row.ioW, 'mbps');
-    if (!s) return [];
-    const r = spread(c.row.ioR, 'mbps');
-    return [
-      {
-        provider: c.row.provider,
-        ...topLabel(c.labels),
-        value: s.p50,
-        spread: { p10: s.p10, p90: s.p90 },
-        submitters: c.submitters,
-        samples: histCount(c.row.ioW!),
-        ...(r ? { extra: { readMBs: r.p50 } } : {}),
-      },
-    ];
-  });
-  // Cost: the list price of the priced size most of the provider's boxes ran
-  // at. A size with no price (or shown as other) is skipped for the next one;
-  // only when none has a price is the default size priced, and the bar says so.
-  const costBars: RankBar[] = [];
-  const costSeen = new Set<string>();
-  for (const c of [...machineRank.cells, ...bootRank.cells]) {
-    const provider = c.row.provider;
-    if (!PRICED(provider) || costSeen.has(provider)) continue;
-    const labels = [...c.labels.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([l]) => JSON.parse(l) as [string | null, string | null]);
-    let price: ReturnType<typeof listPrice> = null;
-    let location: string | null = null;
-    for (const [size, loc] of labels) {
-      if (size === 'other') continue;
-      price = listPrice(provider, size, loc);
-      location = loc;
-      if (price) break;
+  /** The busiest passing cell per ranked provider, among those `usable` accepts. */
+  function topCells<R extends { provider: string }>(
+    list: Array<{ row: R; submitters: number }>,
+    weight: (r: R) => number,
+    usable: (r: R) => boolean,
+  ): Map<string, { row: R; submitters: number }> {
+    const top = new Map<string, { row: R; submitters: number }>();
+    for (const c of list) {
+      if (!RANKED(c.row.provider) || !usable(c.row)) continue;
+      const cur = top.get(c.row.provider);
+      if (!cur || weight(c.row) > weight(cur.row)) top.set(c.row.provider, c);
     }
-    const assumed = !price;
-    price ??= listPrice(provider, null, labels[0]?.[1] ?? null);
+    return top;
+  }
+  const hiddenOf = (section: BenchSection, shown: Map<string, unknown>): number =>
+    [...providersWith(section)].filter((p) => RANKED(p) && !shown.has(p)).length;
+
+  const bootTop = topCells(
+    bootTable.cells,
+    (r) => r.ok,
+    (r) => !!r.total && histCount(r.total) > 0,
+  );
+  const bootBars: RankBar[] = [...bootTop.values()].map(({ row, submitters }) => {
+    const s = spread(row.total, 'ms')!;
+    return {
+      provider: row.provider,
+      size: row.size,
+      location: row.location,
+      value: s.p50,
+      spread: { p10: s.p10, p90: s.p90 },
+      submitters,
+      samples: row.ok,
+    };
+  });
+
+  const machineBars = (h: 'score' | 'ioW', kind: HistKind): Map<string, RankBar> => {
+    const top = topCells(
+      machineTable.cells,
+      (r) => r.boxes,
+      (r) => !!r[h] && histCount(r[h]) > 0,
+    );
+    const out = new Map<string, RankBar>();
+    for (const [p, { row, submitters }] of top) {
+      const s = spread(row[h], kind)!;
+      const read = h === 'ioW' ? spread(row.ioR, 'mbps') : null;
+      out.set(p, {
+        provider: p,
+        size: row.size,
+        location: row.location,
+        value: s.p50,
+        spread: { p10: s.p10, p90: s.p90 },
+        submitters,
+        samples: histCount(row[h]!),
+        ...(read ? { extra: { readMBs: read.p50 } } : {}),
+      });
+    }
+    return out;
+  };
+  const cpuTop = machineBars('score', 'score');
+  const ioTop = machineBars('ioW', 'mbps');
+
+  // Cost: the busiest passing cell whose size has a list price at its exact
+  // location (a size off the allowlist, `other`, or a location without its own
+  // price is never priced), from either the creates or the machines.
+  const costTop = new Map<string, RankBar>();
+  const priced = [
+    ...machineTable.cells.map((c) => ({ ...c, w: c.row.boxes })),
+    ...bootTable.cells.map((c) => ({ ...c, w: c.row.ok })),
+  ].sort((a, b) => b.w - a.w);
+  for (const c of priced) {
+    const { provider, size, location } = c.row;
+    if (!RANKED(provider) || !PRICED(provider) || costTop.has(provider)) continue;
+    const price = listPrice(provider, size, location);
     if (!price) continue;
-    costSeen.add(provider);
-    const cpu = cpuBars.find((b) => b.provider === provider);
-    costBars.push({
+    costTop.set(provider, {
       provider,
       size: price.size,
-      location: assumed ? (labels[0]?.[1] ?? null) : location,
+      location,
       value: price.usdPerHour,
       submitters: c.submitters,
-      samples: 'boxes' in c.row ? (c.row as BenchMachineRow).boxes : (c.row as BenchBootRow).ok,
-      extra: {
-        ...(price.idleUsdPerHour !== undefined ? { idleUsdPerHour: price.idleUsdPerHour } : {}),
-        ...(cpu ? { usdPerScoreHour: price.usdPerHour / (cpu.value / 1000) } : {}),
-        ...(assumed ? { defaultSize: true } : {}),
-      },
+      samples: c.w,
+      ...(price.idleUsdPerHour !== undefined
+        ? { extra: { idleUsdPerHour: price.idleUsdPerHour } }
+        : {}),
     });
   }
+  const costHidden = [...new Set([...providersWith('boot'), ...providersWith('machines')])].filter(
+    (p) => RANKED(p) && PRICED(p) && !costTop.has(p),
+  ).length;
+
   const rank = (metric: RankMetric, bars: RankBar[], hiddenN: number, asc: boolean): Ranking => ({
     metric,
     bars: bars.sort((a, b) => (asc ? a.value - b.value : b.value - a.value)),
@@ -492,10 +471,10 @@ export function benchView(
     untilDay: window.untilDay,
     minSubmitters,
     rankings: {
-      boot: rank('boot', bootBars, bootRank.hidden, true),
-      cpu: rank('cpu', cpuBars, machineRank.hidden, false),
-      io: rank('io', ioBars, machineRank.hidden, false),
-      cost: rank('cost', costBars, 0, true),
+      boot: rank('boot', bootBars, hiddenOf('boot', bootTop), true),
+      cpu: rank('cpu', [...cpuTop.values()], hiddenOf('machines', cpuTop), false),
+      io: rank('io', [...ioTop.values()], hiddenOf('machines', ioTop), false),
+      cost: rank('cost', [...costTop.values()], costHidden, true),
     },
     boot,
     turns,

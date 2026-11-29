@@ -55,14 +55,22 @@ CREATE TABLE IF NOT EXISTS bench_rollup (
   section text NOT NULL,
   key text NOT NULL,
   contributors jsonb NOT NULL,
+  parts jsonb NOT NULL,
   data jsonb NOT NULL,
   PRIMARY KEY (day, section, key)
 );
+CREATE TABLE IF NOT EXISTS bench_ip_cells (
+  day date NOT NULL,
+  ip_hash text NOT NULL,
+  submitter text NOT NULL,
+  cell text NOT NULL,
+  PRIMARY KEY (day, ip_hash, submitter, cell)
+);
 `;
 
-// The first bench tables (PR #545 before its review) kept timestamps and a
-// submitter list instead of day-only dates and contributors. They were never in
-// production; the migration drops them when empty and refuses when not.
+// Earlier bench table shapes (PR #545 before its reviews: timestamps and a
+// submitter list, then cells without per-hub parts) were never in production;
+// the migration drops them when empty and refuses when not.
 export const BENCH_MIGRATION = `
 DO $$
 BEGIN
@@ -70,11 +78,21 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = current_schema() AND table_name = 'bench_submitters'
       AND column_name = 'created_at'
+  ) OR (
+    EXISTS (
+      SELECT 1 FROM information_schema.tables
+      WHERE table_schema = current_schema() AND table_name = 'bench_rollup'
+    ) AND NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'bench_rollup'
+        AND column_name = 'parts'
+    )
   ) THEN
     LOCK TABLE bench_submitters, bench_submissions, bench_rollup IN ACCESS EXCLUSIVE MODE;
     IF EXISTS (SELECT 1 FROM bench_submissions) THEN
       RAISE EXCEPTION 'bench_submissions still has rows of the first bench schema: migrate them by hand';
     END IF;
+    DROP TABLE IF EXISTS bench_ip_cells;
     DROP TABLE bench_rollup, bench_submissions, bench_posts, bench_submitters;
   END IF;
 END $$;

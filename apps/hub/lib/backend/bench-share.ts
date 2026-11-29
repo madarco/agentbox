@@ -578,7 +578,14 @@ export interface BenchPreview {
 }
 
 export interface BenchRunResult {
-  posted: Array<{ month: string; days: string[]; stored: string[]; unchanged: string[] }>;
+  posted: Array<{
+    month: string;
+    days: string[];
+    stored: string[];
+    unchanged: string[];
+    /** Days the site left out (too many distinct cells from this address); retried later. */
+    refused: string[];
+  }>;
   /** Days skipped because the endpoint already holds them unchanged. */
   skipped: string[];
 }
@@ -692,7 +699,7 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     endpoint: string,
     rec: BenchSubmitter,
     body: BenchSubmission,
-  ): Promise<{ stored: string[]; unchanged: string[] }> {
+  ): Promise<{ stored: string[]; unchanged: string[]; refused: string[] }> {
     const site = new URL(endpoint).host;
     let res: Response;
     try {
@@ -713,10 +720,11 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
       const j = (await res.json().catch(() => null)) as {
         stored?: unknown;
         unchanged?: unknown;
+        refused?: unknown;
       } | null;
       const list = (v: unknown): string[] =>
         Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-      return { stored: list(j?.stored), unchanged: list(j?.unchanged) };
+      return { stored: list(j?.stored), unchanged: list(j?.unchanged), refused: list(j?.refused) };
     }
     await res.body?.cancel().catch(() => undefined);
     if (res.status === 429) {
@@ -736,7 +744,10 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
           : `${site} refused the ${rec.month} submitter's secret; that month is no longer sent (a new id would count its days twice)`,
       );
     }
-    if (res.status === 400 || res.status === 413) {
+    if (res.status === 413) {
+      throw new PersistentRefusal('upstream_error', `${site} refused the submission as too large`);
+    }
+    if (res.status === 400) {
       throw new PersistentRefusal(
         'upstream_error',
         `${site} refused the submission (${String(res.status)}): its benchmark schema may differ from this hub's (update agentbox)`,
@@ -785,12 +796,23 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     const errors: string[] = [];
     let stop: BenchShareError | null = null;
     let persistent = false;
+    /** Partial refusals: recorded, but the run itself succeeded. */
+    const warnings: string[] = [];
     for (const { rec, body, hashes } of bodies) {
       try {
         const r = await post(endpoint, rec, body);
-        // Stored or unchanged alike: the site holds this content.
+        // Stored or unchanged alike: the site holds this content. A refused day
+        // (too many distinct cells from this address, e.g. hubs behind one NAT)
+        // stays unsent and is tried again on a later run.
+        if (r.refused.length) {
+          warnings.push(
+            `${new URL(endpoint).host} left out ${r.refused.join(', ')}: too many distinct cells from this address that day`,
+          );
+        }
         await deps.store.update((s) => {
-          for (const [day, h] of hashes) s.sent[sentKey(endpoint, day)] = h;
+          for (const [day, h] of hashes) {
+            if (!r.refused.includes(day)) s.sent[sentKey(endpoint, day)] = h;
+          }
           const held = s.submitters.find((x) => x.submitter === rec.submitter);
           if (held) held.used = true;
         });
@@ -827,7 +849,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     await deps.store.update((s) => {
       if (errors.length === 0) {
         s.lastRunAt = new Date(now()).toISOString();
-        delete s.lastError;
+        if (warnings.length) s.lastError = warnings.join('; ');
+        else delete s.lastError;
       } else {
         s.lastError = errors.join('; ');
         // A schema refusal will not pass on the next hourly tick: wait a day.

@@ -4,9 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyHist, histAdd, type BenchDay } from '@agentbox/usage-view';
 import { BENCH_DDL, BENCH_MIGRATION } from '@/db/schema.mjs';
 import { displayLocation, displayModel, displaySize } from '@/lib/bench/catalog';
-import { acceptableDay, handleBenchDelete, handleBenchPost } from '@/lib/bench/post';
+import { acceptableDay, benchIpBucket, handleBenchDelete, handleBenchPost } from '@/lib/bench/post';
 import { listPrice } from '@/lib/bench/prices';
-import { BENCH_RATE, loadRollup, scopedIpHash } from '@/lib/bench/store';
+import { BENCH_CELLS_PER_IP_DAY, BENCH_RATE, loadRollup, scopedIpHash } from '@/lib/bench/store';
+import { BENCH_WEIGHT, histQuantile } from '@agentbox/usage-view';
 import type { RollupRow } from '@/lib/bench/store';
 import { benchView, benchWindow } from '@/lib/bench/view';
 import type { Sql } from '@/lib/share/store';
@@ -72,6 +73,14 @@ describe('acceptableDay', () => {
   });
 });
 
+describe('benchIpBucket', () => {
+  it('counts IPv6 per /48 (one tunnel subscription), IPv4 per address', () => {
+    expect(benchIpBucket('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1::/48');
+    expect(benchIpBucket('2001:db8:1:ffff::1')).toBe('2001:db8:1::/48');
+    expect(benchIpBucket('203.0.113.7')).toBe('203.0.113.7');
+  });
+});
+
 describe('scopedIpHash', () => {
   it('gives one address unrelated hashes on different days', () => {
     const a = scopedIpHash(SALT, 'day:2026-11-27', '203.0.113.7');
@@ -98,6 +107,19 @@ describe('display allowlist', () => {
     expect(listPrice('e2b', '2-4')!.usdPerHour).toBeCloseTo(0.1656, 4);
     expect(listPrice('vercel', '2')).toMatchObject({ idleUsdPerHour: expect.any(Number) });
     expect(listPrice('docker', null)).toBeNull();
+    // Only allowlisted sizes, and per-location prices only where they exist.
+    expect(listPrice('daytona', '99-999-9999')).toBeNull();
+    expect(displaySize('daytona', '99-999-9999')).toBe('other');
+    expect(listPrice('hetzner', 'cpx22', 'ash')).toBeNull();
+    expect(listPrice('hetzner', 'cpx22', 'other')).toBeNull();
+    expect(listPrice('hetzner', 'cpx22', 'hel1')!.usdPerHour).toBeCloseTo(0.0312 * 1.0957, 4);
+    expect(displaySize('e2b', '2-0.5')).toBe('2-0.5');
+    // One size, one spelling: leading zeros are not a public size.
+    expect(displaySize('daytona', '02-4-8')).toBe('other');
+    expect(displaySize('e2b', '2-04')).toBe('other');
+    // No location recorded is AgentBox's default location (nbg1).
+    expect(listPrice('hetzner', 'cpx22', null)!.usdPerHour).toBeCloseTo(0.0368 * 1.0957, 4);
+    expect(listPrice('e2b', '2-0.5')!.usdPerHour).toBeCloseTo(2 * 0.0504 + 0.5 * 0.0162, 4);
   });
 });
 
@@ -200,7 +222,6 @@ describe('benchView', () => {
     expect(v.rankings.io.bars.map((b) => b.provider)).toEqual(['daytona', 'hetzner']);
     expect(v.rankings.cost.bars.map((b) => b.provider)).toEqual(['hetzner', 'daytona']);
     expect(v.rankings.boot.bars[1]).toMatchObject({ size: 'cx23', location: 'nbg1' });
-    expect(v.rankings.cost.bars[0]!.extra?.usdPerScoreHour).toBeGreaterThan(0);
   });
 });
 
@@ -342,7 +363,7 @@ describe.skipIf(!URL_)('the bench API', () => {
     );
     const [c] = await cell('2026-11-25');
     const d = c!.data as { ok: number; failed: number };
-    expect(d.failed).toBe(50); // the flood weighs 50 creates, like any hub at most
+    expect(d.failed).toBe(BENCH_WEIGHT.boot.cap); // the flood weighs one capped hub at most
     expect(d.ok).toBe(40);
     // Taking it back out restores the cell exactly.
     await del(flood.id, flood.s);
@@ -388,6 +409,8 @@ describe.skipIf(!URL_)('the bench API', () => {
         CREATE TABLE bench_posts (ip_hash text NOT NULL, at timestamptz NOT NULL DEFAULT now());
         CREATE TABLE bench_rollup (day date NOT NULL, section text NOT NULL, key text NOT NULL,
           submitters text[] NOT NULL, data jsonb NOT NULL, PRIMARY KEY (day, section, key));`);
+      // Before the migration the page reads an older shape as empty, not a 500.
+      expect(await loadRollup(old, '2026-01-01', '2026-12-31')).toEqual([]);
       await old.unsafe(BENCH_MIGRATION);
       await old.unsafe(BENCH_MIGRATION);
       const cols = await old<{ column_name: string }[]>`
@@ -399,6 +422,114 @@ describe.skipIf(!URL_)('the bench API', () => {
       await old.end();
       await admin.unsafe(`DROP SCHEMA ${s2} CASCADE`);
     }
+  });
+
+  it('one address with many ids and many rows weighs at most one capped hub in a cell', async () => {
+    const d = '2026-11-21';
+    const real = () =>
+      bootRow({
+        provider: 'vercel',
+        size: '2',
+        location: 'iad1',
+        ok: 10,
+        failed: 0,
+        failedBy: {},
+        failedAt: {},
+        total: hist('ms', ...Array<number>(10).fill(60_000)),
+        steps: {},
+      });
+    // Three real hubs, three addresses: 30 creates at 60 s.
+    for (let i = 0; i < 3; i++)
+      await post(
+        { v: 1, submitter: subId(), days: [day(d, { boot: [real()], machines: [] })] },
+        secret(),
+        `192.0.2.${String(10 + i)}`,
+      );
+    // One address, five ids, each 100 rows of made-up sizes, every create 10 min.
+    const flood = Array.from({ length: 100 }, (_, i) =>
+      bootRow({
+        provider: 'vercel',
+        size: `x${String(i)}`,
+        location: 'iad1',
+        ok: 100,
+        failed: 0,
+        failedBy: {},
+        failedAt: {},
+        total: hist('ms', ...Array<number>(100).fill(600_000)),
+        steps: {},
+      }),
+    );
+    for (let i = 0; i < 5; i++) {
+      const r = await post(
+        { v: 1, submitter: subId(), days: [day(d, { boot: flood, machines: [] })] },
+        secret(),
+        '198.51.100.200',
+      );
+      expect(r.status).toBe(200);
+    }
+    const cells = await cell(d);
+    // The made-up sizes fold into one `other` cell, not 100 rows each.
+    const other = cells.filter((c) => (c.data as { size: string | null }).size === 'other');
+    expect(other).toHaveLength(1);
+    const o = other[0]!.data as { ok: number };
+    expect(o.ok).toBe(BENCH_WEIGHT.boot.cap); // 5 ids x 10000 creates count as one hub's 100
+    // The real hubs' cell is untouched, and its median stays 60 s.
+    const realCell = cells.find((c) => (c.data as { size: string | null }).size === '2')!;
+    const rc = realCell.data as { ok: number; total: number[] };
+    expect(rc.ok).toBe(30);
+    expect(histQuantile(rc.total, 'ms', 0.5)).toBeLessThan(90_000);
+    expect(new Set(Object.values(other[0]!.contributors)).size).toBe(1);
+  });
+
+  it('caps the distinct cells one address feeds per day', async () => {
+    const d = '2026-11-22';
+    const ip = '198.51.100.201';
+    const turns = (from: number) =>
+      Array.from({ length: 100 }, (_, i) => ({
+        provider: 'docker' as const,
+        size: null,
+        location: 'local',
+        agent: 'claude' as const,
+        work: 'unknown' as const,
+        model: `claude-opus-1-${String(from + i)}`,
+        turns: 1,
+        measured: 0,
+        errors: {},
+        fatal: 0,
+      }));
+    const at = (from: number, id = subId(), s2 = secret()) =>
+      post(
+        { v: 1, submitter: id, days: [day(d, { boot: [], machines: [], turns: turns(from) })] },
+        s2,
+        ip,
+      );
+    const a = { id: subId(), s: secret() };
+    expect((await at(0, a.id, a.s)).status).toBe(200);
+    expect((await at(100)).status).toBe(200);
+    expect(BENCH_CELLS_PER_IP_DAY).toBe(200);
+    // A third id from the address: that day is left out, the post still answers.
+    const r = await at(200);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ stored: [], refused: [d] });
+    const count = async () =>
+      (
+        await sql<
+          { n: number }[]
+        >`SELECT count(*)::int AS n FROM bench_rollup WHERE day = ${d} AND section = 'turns'`
+      )[0]!.n;
+    expect(await count()).toBe(200);
+    // A re-post that feeds other cells releases the ones it no longer feeds.
+    expect(await (await at(300, a.id, a.s)).json()).toMatchObject({ stored: [d] });
+    expect(await count()).toBe(200);
+    // Deleting the submitter frees its cells for the address.
+    await del(a.id, a.s);
+    expect(await (await at(400)).json()).toMatchObject({ stored: [d] });
+  });
+
+  it('reads the newest days first', async () => {
+    const all = await loadRollup(sql, '2026-01-01', '2026-12-31');
+    const days = all.map((r) => r.day);
+    expect(days).toEqual([...days].sort().reverse());
   });
 
   it('records each contributor with its IP hash for that day', async () => {
@@ -446,7 +577,9 @@ describe.skipIf(!URL_)('the bench API', () => {
       last = await post({ v: 1, submitter: subId(), days: [day(DAY)] }, secret(), ip);
     }
     expect(last!.status).toBe(200);
-    expect((await post({ v: 1, submitter: subId(), days: [day(DAY)] }, secret(), ip)).status).toBe(429);
+    expect((await post({ v: 1, submitter: subId(), days: [day(DAY)] }, secret(), ip)).status).toBe(
+      429,
+    );
     // Deletes have their own budget: an opt-out never waits on the day's posts...
     expect((await del(subId(), secret(), ip)).status).toBe(403);
     // ...but are limited too.

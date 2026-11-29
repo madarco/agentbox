@@ -408,22 +408,26 @@ function Methodology() {
           The ranking shows the median box&apos;s score.
         </li>
         <li>
-          <b>I/O speed</b>: next to the work score, under the same rules (once the boot tasks are
-          done and the box is idle, lowest priority, at most hourly, never on the 15-second
-          cadence), the box writes 64 MiB of random bytes to a file on the workspace&apos;s
-          filesystem and fsyncs it, then reads it back with <code>O_DIRECT</code> so the page cache
-          cannot answer, and deletes it. The bar is the write: with fsync it is what a build or a{' '}
-          <code>git</code> checkout waits on, and every filesystem reports it. The read is in the
-          readout above the chart; where the filesystem refuses <code>O_DIRECT</code> it is left out
-          rather than measured through the cache.
+          <b>I/O speed</b>: once per box boot, after the work score, when the boot tasks are done
+          and the box is idle (lowest CPU and I/O priority, never on the 15-second cadence, stopped
+          if the agent starts working), the box writes 64 MiB of non-repeating data to a scratch
+          file on the workspace&apos;s filesystem and fsyncs it, then reads it back with{' '}
+          <code>O_DIRECT</code> so the page cache cannot answer, and deletes it. It runs again only
+          when a later work score moves by more than 20% (other hardware). Where no scratch
+          directory shares the workspace&apos;s disk, the box skips the probe rather than write into
+          the repo. The bar is the write: with fsync it is what a build or a <code>git</code>{' '}
+          checkout waits on, and every filesystem reports it. The read is in the readout above the
+          chart; where the filesystem refuses <code>O_DIRECT</code> it is left out rather than
+          measured through the cache.
         </li>
         <li>
-          <b>Cost</b>: the list price of one box at the size most hubs ran on that provider, per
-          hour, fully busy, from the providers&apos; public pricing pages (checked {PRICES_CHECKED};
-          Hetzner&apos;s EUR prices at {EUR_USD} USD). List price, not what anyone paid: no credits,
-          free tiers, discounts or taxes. Docker and remote Docker run on your own machine and have
-          no price. Vercel bills CPU only while it works, so an idle Vercel box costs less (in the
-          readout). The readout also gives the price per hour per 1000 work score.
+          <b>Cost</b>: the list price of one box of the size on the bar (the busiest size the hubs
+          ran on that provider that has a public price, at its location), per hour, fully busy, from
+          the providers&apos; public pricing pages (checked {PRICES_CHECKED}; Hetzner&apos;s EUR
+          prices at {EUR_USD} USD). List price, not what anyone paid: no credits, free tiers,
+          discounts or taxes. Docker and remote Docker run on your own machine and have no price.
+          Vercel bills CPU only while it works, so an idle Vercel box costs less (in the readout).
+          Sizes off the providers&apos; public lists are never priced.
           <ul className="mt-1 list-[circle] space-y-0.5 pl-5 text-fd-muted-foreground">
             {PRICE_SOURCES.map((p) => (
               <li key={p.provider}>
@@ -467,20 +471,23 @@ function Methodology() {
         (older than a week), so the page, rebuilt once a day, never changes by one hub&apos;s post.
         Percentiles are read from the bucketed histograms, so they are approximate. A day counts
         toward a row only when at least {BENCH_MIN_SUBMITTERS} distinct hubs, from{' '}
-        {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it that day; each hub
-        weighs at most a fixed amount per row and day (50 creates, 2000 turns, one box-day of
-        minutes, 20 boxes), so one large or fake hub cannot carry a row. Sizes, locations and models
-        outside the providers&apos; public lists show as &quot;other&quot;. Numbers come from real
-        use, not a fixed workload: compare like with like (same model, same state) and mind the
-        sample counts.
+        {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it that day (IPv6 counted
+        per /48). Each network address weighs at most one busy hub per row and day, however many
+        submitter ids and rows it sends: 100 creates, 5000 turns, ten box-days of minutes, 20 boxes
+        (an honest hub stays under these). One address also feeds at most 200 distinct rows a day.
+        Every bar of the ranking is one size and location, the busiest that passed the threshold, so
+        its numbers are never a mix of sizes. Sizes, locations and models outside the
+        providers&apos; public lists show as &quot;other&quot;. Numbers come from real use, not a
+        fixed workload: compare like with like (same model, same state) and mind the sample counts.
       </p>
       <h3 className="mt-5 font-semibold">What is left</h3>
       <p className="mt-2">
-        The opt-in is anonymous, so the site cannot tell a real hub from a made-up one. Someone who
-        controls {BENCH_MIN_SUBMITTERS - 1} network addresses can still send{' '}
-        {BENCH_MIN_SUBMITTERS - 1} fake hubs beside one real one and learn that hub&apos;s day from
-        the result, and enough fake hubs from enough addresses can move a row within the per-hub
-        caps. The thresholds and caps make both expensive; they do not make them impossible.
+        The opt-in is anonymous, so the site cannot tell a real hub from a made-up one. Someone with
+        two or three network addresses (cheap: a cloud VM or an IPv6 tunnel each) can still unlock a
+        row alone, or send {BENCH_MIN_SUBMITTERS - 1} fake hubs beside one real one and learn that
+        hub&apos;s day from the result; many addresses can move a row, each as one capped hub. A
+        real hub that deletes its submissions changes days the page already showed, at the next
+        daily rebuild. The thresholds and caps make abuse expensive; they do not make it impossible.
       </p>
     </section>
   );

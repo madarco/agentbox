@@ -97,9 +97,10 @@ benchmark features; each needs its own fix.
   failures are on the ledger; resume time is the most interesting of them.
 - **The page has no history.** It merges the last 30 days; a per-week trend per provider would need
   the rollup read by week.
-- **An anonymous opt-in cannot stop a determined n-1.** With 2 network addresses and 2 fake hubs
-  beside one real hub, an attacker reads that hub's day for a cell; with enough addresses, fake
-  hubs can move a cell within the per-hub caps. The per-day thresholds, the caps, closed days and
+- **An anonymous opt-in cannot stop a determined n-1.** Two or three network addresses are cheap
+  (a cloud VM, or an IPv6 tunnel: counted per /48 now, but each tunnel is another /48). With them an
+  attacker unlocks a cell alone, or reads one real hub's day beside 2 fake hubs; with many
+  addresses, each counted as one capped hub, fake hubs can move a cell. The per-day thresholds, the caps, closed days and
   the daily rebuild make it expensive. A real fix needs some proof of a real hub (an attestation
   from the hub install), which the opt-in deliberately does not have.
 - **The display allowlist and the price table are hand-kept.** A new provider size or region shows
@@ -110,4 +111,10 @@ benchmark features; each needs its own fix.
   overlay, so it measures the host's disk through overlayfs.
 - **Vercel's cost is a fully busy box.** Its active-CPU billing makes a mostly idle agent box much
   cheaper than the bar; the idle price is in the readout, a usage-weighted price is not.
+- **A real hub's delete changes closed days.** The page shows only days the site no longer takes
+  posts for, but a delete still removes that hub's part from them at the next daily rebuild, so
+  two rebuilds can differ by one hub's days. Freezing closed days would keep deleted data public.
+- **The per-address cell cap leaves out a whole day.** Hubs behind one NAT (or one IPv6 /48) share
+  the 200 distinct cells a day; past it, that day is refused for the hub that crossed it, which
+  retries on a later run. The cap could drop the smallest cells instead of the day.
 

@@ -5,6 +5,8 @@
 // Checked by hand on the date below; update the rows (and the date) when a
 // provider changes its prices.
 
+import { displaySize } from './catalog';
+
 /** When the table was last checked against the sources. */
 export const PRICES_CHECKED = '2026-11-29';
 
@@ -117,12 +119,18 @@ export function listPrice(
   size: string | null,
   location: string | null = null,
 ): Price | null {
+  // Only a size the page may show is priced: a made-up one (`99-999-9999`)
+  // would otherwise put any price on the chart.
+  if (size !== null && displaySize(provider, size) !== size) return null;
   const s = size ?? DEFAULT_SIZE[provider];
   if (!s) return null;
   if (provider === 'hetzner') {
     const p = HETZNER_EUR[s];
     if (p === undefined) return null;
-    const eur = typeof p === 'number' ? p : (p[location ?? 'nbg1'] ?? p.nbg1);
+    // A type priced per location is priced only where it has its own price.
+    // No location is AgentBox's default (nbg1); `other` or an unpriced one is
+    // left out, never guessed.
+    const eur = typeof p === 'number' ? p : p[location ?? 'nbg1'];
     return eur === undefined ? null : { usdPerHour: eur * EUR_USD, size: s };
   }
   if (provider === 'digitalocean') {
@@ -136,6 +144,7 @@ export function listPrice(
     return { usdPerHour: cpu * 0.0504 + mem * 0.0162 + Math.max(0, disk - 5) * 0.000108, size: s };
   }
   if (provider === 'e2b' && nums.length === 2) {
+    // Memory may be fractional (`2-0.5`).
     const [cpu, mem] = nums as [number, number];
     return { usdPerHour: cpu * 0.0504 + mem * 0.0162, size: s };
   }

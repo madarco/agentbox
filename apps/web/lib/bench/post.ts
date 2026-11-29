@@ -27,6 +27,16 @@ const json = (body: unknown, status: number, headers: Record<string, string> = {
 
 const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
+/**
+ * The address unit the benchmark counts: an IPv4 address, or an IPv6 /48 (a
+ * share counts /64s; one tunnel subscription hands out a /48, 65536 /64s, so
+ * per-/64 counting would let one person be thousands of "hubs").
+ */
+export function benchIpBucket(ip: string): string {
+  const b = ipBucket(ip);
+  return b.endsWith('::/64') ? `${b.split(':').slice(0, 3).join(':')}::/48` : b;
+}
+
 /** A day the site takes: complete (before today, UTC) and at most BENCH_MAX_AGE_DAYS old. */
 export function acceptableDay(day: string, nowMs: number): boolean {
   const today = dayOf(nowMs);
@@ -68,7 +78,7 @@ export async function handleBenchPost(req: Request, deps: BenchPostDeps): Promis
   const result = await submitBench(deps.sql, {
     submission,
     secret,
-    ip: ipBucket(clientIp(req)),
+    ip: benchIpBucket(clientIp(req)),
     salt: deps.ipSalt,
   });
   if (!result.ok) {
@@ -82,7 +92,16 @@ export async function handleBenchPost(req: Request, deps: BenchPostDeps): Promis
   }
   // No revalidation: the page is rebuilt once a day from closed days only, so
   // two snapshots never differ by one post.
-  return json({ stored: result.stored, unchanged: result.unchanged }, 200);
+  return json(
+    {
+      stored: result.stored,
+      unchanged: result.unchanged,
+      ...(result.refused.length
+        ? { refused: result.refused, reason: 'too many distinct cells from this address' }
+        : {}),
+    },
+    200,
+  );
 }
 
 /**
@@ -102,7 +121,7 @@ export async function handleBenchDelete(
   const r = await deleteBench(deps.sql, {
     id: submitter,
     secret,
-    ip: ipBucket(clientIp(req)),
+    ip: benchIpBucket(clientIp(req)),
     salt: deps.ipSalt,
   });
   if (r.result === 'rate_limited') {

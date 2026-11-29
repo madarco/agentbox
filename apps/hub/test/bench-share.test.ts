@@ -327,6 +327,7 @@ function harness(
   const calls: Array<{ method: string; url: string; auth: string | null; body: unknown }> = [];
   const site = new Map<string, unknown>(); // `${submitter} ${day}`
   let nextStatus: number | null = null;
+  const refuse = new Set<string>();
   const fakeFetch = (async (url: string, init: RequestInit) => {
     const auth = new Headers(init.headers).get('authorization');
     const body = init.body ? (JSON.parse(String(init.body)) as unknown) : null;
@@ -345,7 +346,12 @@ function harness(
     const sub = body as { submitter: string; days: Array<{ day: string }> };
     const stored: string[] = [];
     const unchanged: string[] = [];
+    const refused: string[] = [];
     for (const d of sub.days) {
+      if (refuse.has(d.day)) {
+        refused.push(d.day);
+        continue;
+      }
       const k = `${sub.submitter} ${d.day}`;
       if (JSON.stringify(site.get(k)) === JSON.stringify(d)) unchanged.push(d.day);
       else {
@@ -353,7 +359,10 @@ function harness(
         stored.push(d.day);
       }
     }
-    return Response.json({ stored, unchanged }, { status: 200 });
+    return Response.json(
+      { stored, unchanged, ...(refused.length ? { refused } : {}) },
+      { status: 200 },
+    );
   }) as unknown as typeof fetch;
 
   let data = inputs();
@@ -387,6 +396,7 @@ function harness(
     calls,
     site,
     fail: (s: number) => (nextStatus = s),
+    refuse,
     setData: (d: BenchInputs) => (data = d),
     setNow: (t: number) => (now = t),
   };
@@ -400,7 +410,9 @@ describe('the bench share service', () => {
     expect(p.submissions).toHaveLength(1);
     expect(p.submissions[0]!.days.map((d) => d.day)).toEqual([DAY]);
     const r = await h.service.send();
-    expect(r.posted).toEqual([{ month: '2026-11', days: [DAY], stored: [DAY], unchanged: [] }]);
+    expect(r.posted).toEqual([
+      { month: '2026-11', days: [DAY], stored: [DAY], unchanged: [], refused: [] },
+    ]);
     // The preview wrote nothing; the send then minted the month's id.
     const sent = h.calls[0]!.body as BenchSubmission;
     expect(sent.days).toEqual(p.submissions[0]!.days);
@@ -457,6 +469,19 @@ describe('the bench share service', () => {
     const r = await h.service.send({ force: true });
     expect(r.posted).toEqual([]);
     expect(h.calls).toHaveLength(2);
+  });
+
+  it('keeps a day the site refused unsent, and sends it on a later run', async () => {
+    const h = harness();
+    h.refuse.add(DAY);
+    const r = await h.service.send();
+    expect(r.posted[0]).toMatchObject({ stored: [], refused: [DAY] });
+    const st = JSON.parse(readFileSync(h.file, 'utf8')) as { lastError?: string; sent: object };
+    expect(st.lastError).toMatch(/too many distinct cells/);
+    expect(Object.keys(st.sent)).toEqual([]);
+    h.refuse.clear();
+    const again = await h.service.send();
+    expect(again.posted[0]).toMatchObject({ stored: [DAY] });
   });
 
   it('waits a day after a schema refusal instead of retrying every hour', async () => {

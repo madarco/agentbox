@@ -4,9 +4,35 @@
 // The page shows only the providers' public catalog ids and public model ids;
 // anything else is shown as "other". Extend these lists when a provider adds a
 // size or a region.
-import { canonicalModel } from '@agentbox/usage-view';
+import {
+  bootKey,
+  canonicalModel,
+  machineKey,
+  resourceKey,
+  turnKey,
+  type BenchSection,
+} from '@agentbox/usage-view';
 
-type Allow = { sizes: ReadonlySet<string> | RegExp | null; locations: ReadonlySet<string> | null };
+type Allow = {
+  sizes: ReadonlySet<string> | ((size: string) => boolean) | null;
+  locations: ReadonlySet<string> | null;
+};
+
+/** `cpu-memory[-disk]` in GB within a provider's real range, never an arbitrary number. */
+const spec =
+  (max: { cpu: number; mem: number; disk?: number }, fractionalMem = false) =>
+  (size: string): boolean => {
+    // No leading zeros: `02-4` and `2-4` would be two cells for one size.
+    const m = /^([1-9]\d?)-(0\.5|[1-9]\d{0,2}(?:\.5)?)(?:-([1-9]\d{0,3}))?$/.exec(size);
+    if (!m) return false;
+    const cpu = Number(m[1]);
+    const mem = Number(m[2]);
+    const disk = m[3] === undefined ? null : Number(m[3]);
+    if (cpu < 1 || cpu > max.cpu || mem <= 0 || mem > max.mem) return false;
+    if (!fractionalMem && !Number.isInteger(mem)) return false;
+    if (disk !== null && (max.disk === undefined || disk < 1 || disk > max.disk)) return false;
+    return true;
+  };
 
 const set = (...v: string[]): ReadonlySet<string> => new Set(v);
 
@@ -72,9 +98,10 @@ export const BENCH_CATALOG: Record<string, Allow> = {
       'atl1',
     ),
   },
-  // Daytona and E2B sizes are a formula (`cpu-memory[-disk]` in GB), never a name.
-  daytona: { sizes: /^\d{1,2}-\d{1,3}(-\d{1,4})?$/, locations: set('us', 'eu') },
-  e2b: { sizes: /^\d{1,2}-\d{1,3}$/, locations: null },
+  // Daytona and E2B sizes are a formula (`cpu-memory[-disk]` in GB), never a
+  // name, bounded by what each sells, so an absurd size cannot be shown or priced.
+  daytona: { sizes: spec({ cpu: 16, mem: 64, disk: 200 }), locations: set('us', 'eu') },
+  e2b: { sizes: spec({ cpu: 16, mem: 64 }, true), locations: null },
   vercel: {
     sizes: set('1', '2', '4', '8', '16', '32'),
     locations: set(
@@ -102,8 +129,8 @@ export const BENCH_CATALOG: Record<string, Allow> = {
   },
 };
 
-const allowed = (v: string, a: ReadonlySet<string> | RegExp | null): boolean =>
-  a === null ? false : a instanceof RegExp ? a.test(v) : a.has(v);
+const allowed = (v: string, a: Allow['sizes']): boolean =>
+  a === null ? false : typeof a === 'function' ? a(v) : a.has(v);
 
 /** A size as the page shows it: null (the provider's default), a public id, or `other`. */
 export function displaySize(provider: string, size: string | null): string | null {
@@ -120,4 +147,51 @@ export function displayLocation(provider: string, location: string | null): stri
 export function displayModel(model: string): string {
   if (model === 'unknown') return model;
   return canonicalModel(model) === model ? model : 'other';
+}
+
+type Row = Record<string, unknown> & {
+  provider: string;
+  size: string | null;
+  location: string | null;
+};
+
+/**
+ * A hub's row as the page shows it, and the cell it belongs to: sizes,
+ * locations and models through the allowlists, the dimensions the page does
+ * not show (agent and work bucket on placement rows, size on turns) dropped.
+ * The receiver keys the rollup with this, so a flood of made-up sizes lands in
+ * one `other` cell instead of a new row each.
+ */
+export function displayRow(section: BenchSection, raw: unknown): { key: string; row: unknown } {
+  const r = raw as Row;
+  const size = displaySize(r.provider, r.size);
+  const location = displayLocation(r.provider, r.location);
+  switch (section) {
+    case 'boot': {
+      const row = { ...r, size, location, agent: 'none', work: 'unknown' };
+      return { key: bootKey(row), row };
+    }
+    case 'turns': {
+      const row = {
+        ...r,
+        size: null,
+        location,
+        work: 'unknown',
+        model: displayModel(String(r.model)),
+      } as Row & { agent: string; work: string; model: string };
+      return { key: turnKey(row), row };
+    }
+    case 'resources': {
+      const row = { ...r, size, location, agent: 'none', work: 'unknown' } as Row & {
+        agent: string;
+        work: string;
+        state: string;
+      };
+      return { key: resourceKey(row), row };
+    }
+    case 'machines': {
+      const row = { ...r, size, location };
+      return { key: machineKey(row), row };
+    }
+  }
 }
