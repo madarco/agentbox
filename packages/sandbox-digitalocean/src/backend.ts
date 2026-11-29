@@ -759,6 +759,7 @@ export const digitaloceanBackend: CloudBackend = {
         ? {
             sandboxId,
             landedLocation: landed,
+            landedSize: size,
             inbound: inboundPolicy,
             publicHost: vpsIp,
             resources: {
@@ -767,7 +768,13 @@ export const digitaloceanBackend: CloudBackend = {
               disk: plan.disk,
             },
           }
-        : { sandboxId, landedLocation: landed, inbound: inboundPolicy, publicHost: vpsIp };
+        : {
+            sandboxId,
+            landedLocation: landed,
+            landedSize: size,
+            inbound: inboundPolicy,
+            publicHost: vpsIp,
+          };
     } catch (err) {
       // Cleanup on failure: droplet + firewall + temp ssh dir.
       if (dropletId !== null) {

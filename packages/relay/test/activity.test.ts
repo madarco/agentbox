@@ -414,6 +414,13 @@ describe('activityPlacement', () => {
       ),
     ).toEqual({ size: 'cx23', location: 'nbg1', landedLocation: 'fsn1' });
     expect(activityPlacement('e2b', {}, { cloud: { landedLocation: 'n/a' } })).toEqual({});
+    // A default size the provider applied fills in, never over an asked-for one.
+    expect(
+      activityPlacement('hetzner', {}, { cloud: { landedSize: 'cx23', location: 'fsn1' } }),
+    ).toEqual({ size: 'cx23', location: 'fsn1' });
+    expect(
+      activityPlacement('hetzner', { size: 'cx33' }, { cloud: { landedSize: 'cx23' } }),
+    ).toEqual({ size: 'cx33' });
   });
 });
 

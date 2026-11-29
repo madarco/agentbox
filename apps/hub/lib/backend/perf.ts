@@ -70,6 +70,8 @@ export interface PerfRepo {
   getBucket(boxId: string, minute: number): PerfBucketRow | null;
   putBucket(row: PerfBucketRow): void;
   listBuckets(boxId: string, sinceMs: number, untilMs: number): PerfBucketRow[];
+  /** Boxes with a bucket in `[sinceMs, untilMs)`, newest bucket first. */
+  boxIds(sinceMs: number, untilMs: number): string[];
   /** Insert unless a score with the same box and `at` exists. */
   putScore(row: PerfScoreRow): void;
   /** Every score the box reported, oldest first. */
@@ -269,6 +271,8 @@ export interface PerfService {
   /** Fold a `box-status` snapshot's `resources`; ignores a snapshot without one. */
   ingest(boxId: string, snapshot: Record<string, unknown>): void;
   read(boxId: string, sinceMs: number, untilMs: number): PerfReport;
+  /** Boxes that reported a sample in the window, most recent first. */
+  boxIds(sinceMs: number, untilMs: number): string[];
   /** Delete what is past retention. */
   sweep(): number;
   /** Retry the writes that failed (every minute while started). */
@@ -401,6 +405,9 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
           .listScores(boxId)
           .map((r) => ({ at: new Date(r.at).toISOString(), score: r.score, ms: r.ms })),
       };
+    },
+    boxIds(sinceMs, untilMs) {
+      return repo.boxIds(minuteOf(sinceMs), untilMs);
     },
     sweep,
     flushDirty,

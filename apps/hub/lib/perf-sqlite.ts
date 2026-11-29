@@ -52,6 +52,10 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
     `SELECT minute, data FROM perf_buckets
      WHERE box_id = ? AND minute >= ? AND minute < ? ORDER BY minute`,
   );
+  const boxIds = db.prepare(
+    `SELECT box_id, MAX(minute) AS last FROM perf_buckets
+     WHERE minute >= ? AND minute < ? GROUP BY box_id ORDER BY last DESC`,
+  );
   const putScore = db.prepare(
     'INSERT OR IGNORE INTO perf_scores (box_id, at, score, ms) VALUES (?, ?, ?, ?)',
   );
@@ -80,6 +84,9 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
         minute: Number(r.minute),
         data: JSON.parse(String(r.data)) as PerfBucketData,
       }));
+    },
+    boxIds(sinceMs, untilMs) {
+      return (boxIds.all(sinceMs, untilMs) as Row[]).map((r) => String(r.box_id));
     },
     putScore(row) {
       putScore.run(row.boxId, row.at, row.score, row.ms);

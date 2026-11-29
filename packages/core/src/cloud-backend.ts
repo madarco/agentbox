@@ -199,6 +199,13 @@ export interface CloudHandle {
    * default region does not pin its clones there.
    */
   landedLocation?: string;
+  /**
+   * The size the provider gave the box, with the default applied when none was
+   * asked for (hetzner's server type, DigitalOcean's slug, vercel's vCPUs).
+   * Shown and benchmarked only: a clone replays the asked-for `size`, so a
+   * default placement does not pin its clones to today's default.
+   */
+  landedSize?: string;
 }
 
 export type CloudState = 'running' | 'paused' | 'stopped' | 'missing';

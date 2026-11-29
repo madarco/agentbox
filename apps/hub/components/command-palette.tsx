@@ -60,6 +60,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         hint: state.approvals.length ? `${String(state.approvals.length)} pending` : undefined,
       },
       { label: 'Usage', icon: Icons.activity, run: go('/usage') },
+      { label: 'Performance', icon: Icons.gauge, run: go('/performance') },
       { label: 'Settings', icon: Icons.settings, run: go('/settings') },
       {
         label: 'Subscriptions',

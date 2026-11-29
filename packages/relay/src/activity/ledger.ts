@@ -152,12 +152,20 @@ export function canonicalActivityProvider(spec: string | undefined, remoteHost?:
 export function activityPlacement(
   provider: string | undefined,
   requested: { size?: string; location?: string },
-  box?: { cloud?: { size?: string; location?: string; landedLocation?: string } },
+  box?: {
+    cloud?: { size?: string; location?: string; landedLocation?: string; landedSize?: string };
+  },
 ): Pick<ActivityEvent, 'size' | 'location' | 'landedLocation'> {
   const name = canonicalActivityProvider(provider);
   if (name === 'remote-docker') return {};
   if (name === 'docker') return { location: 'local', landedLocation: 'local' };
-  const size = box?.cloud?.size ?? requested.size;
+  // The asked-for size, else the default the provider applied, so a box made
+  // without `--size` still groups with its size class.
+  const landedSize = box?.cloud?.landedSize;
+  const size =
+    box?.cloud?.size ??
+    requested.size ??
+    (landedSize && landedSize !== 'n/a' ? landedSize : undefined);
   const location = box?.cloud?.location ?? requested.location;
   const landed = box?.cloud?.landedLocation;
   return {

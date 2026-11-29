@@ -8,6 +8,7 @@
 // this file holds no SQL.
 import { API_ERROR_CATEGORIES, type ApiErrorCategory } from '@agentbox/core';
 import type { PerfBucketView } from './perf';
+import type { PerfErrorRow } from './perf-report';
 
 export interface PerfTurnFilter {
   sinceMs: number;
@@ -51,6 +52,8 @@ export interface PerfTurnsRepo {
   boxSpans(boxId: string, sinceMs: number, untilMs: number): Array<[number, number]>;
   /** Error counts in `[sinceMs, untilMs)`, by agent, model, provider, location, category, fatal. */
   countErrors(f: PerfTurnFilter): PerfErrorCount[];
+  /** Error rows in `[sinceMs, untilMs)` with their time, oldest first. */
+  listErrors(f: PerfTurnFilter): PerfErrorRow[];
   /** Delete rows older than `beforeMs`; how many. */
   prune(beforeMs: number): number;
 }
@@ -258,6 +261,8 @@ export function withAgentShare(
 export interface PerfTurnsService {
   readonly retentionDays: number;
   report(f: PerfTurnFilter, minTokens: number): PerfTurnsReport;
+  /** Raw rows for the Phase 4 aggregates (`perf-report.ts`). */
+  rows(f: PerfTurnFilter): { turns: PerfTurnRow[]; errors: PerfErrorRow[] };
   /** The box route's additions: its throughput groups and its latest turns. */
   boxThroughput(
     boxId: string,
@@ -299,6 +304,9 @@ export function createPerfTurnsService(opts: {
         minTokens,
         groups: aggregateTurns(repo.listTurns(f), repo.countErrors(f), minTokens),
       };
+    },
+    rows(f) {
+      return { turns: repo.listTurns(f), errors: repo.listErrors(f) };
     },
     boxThroughput(boxId, sinceMs, untilMs, minTokens) {
       const f = { sinceMs, untilMs, boxId };

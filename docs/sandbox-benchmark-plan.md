@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: Phases 0 to 3 done (2026-11-29); results below. Phase 4 next.
+Status: Phases 0 to 4 done (2026-11-29); results below. Phases 5 and 6 next.
 
 ## Goal
 
@@ -622,6 +622,131 @@ The tray needs nothing: no Box payload, SSE or CLI change.
 - `/api/v1/perf/*` routes; a hub Performance page (boot time by provider/size/location, failure
   rates, tokens/s per agent/model, per-box resource timeline that marks steal, throttling and I/O
   stalls); `agentbox perf` in the CLI. Tray: a slow-box indicator, if Phase 2 shows it is useful.
+
+#### Phase 4 design (2026-11-29)
+
+**One aggregate module** (`apps/hub/lib/backend/perf-report.ts`, pure, no store access): the routes
+call it, and Phase 5's daily submission builds its payload from the same functions. It never
+returns a box, project, repo or session name; the route that lists boxes joins names in itself.
+
+- `aggregateBoot(events)`: over the ledger's `box.ready` and `box.failed` rows, grouped by
+  provider, size and location (`landedLocation ?? location`; docker `local`, no size). Per group:
+  `ready`, `failed`, `configFailed` (category `config`, left out of the rate: it is the user's own
+  configuration), `failureRate = failed / (ready + failed)` without `config`, failures per category,
+  the total boot (`durationMs` minus any `agent-relogin` step, a human's wait) and each step as
+  `{n, p50, p90}` over ready rows, plus the count of failures that ended on each step.
+- `aggregateOps(events)`: start/stop/pause/resume/checkpoint/push durations (`box.started`, ...,
+  `box.checkpointed`, `git.push` carries none) and `box.op-failed` counts, per provider and op.
+- `throughputSeries(turns, errors, bucketMs)`: one series per provider and location for one
+  model: per hour, turns, measured turns, p50 tokens/s, API errors (all, and `plan-limit` apart,
+  since a plan limit is not throttling) and the error rate per 100 turns. That is the "throttling by
+  egress IP" comparison: the same model at the same hour, side by side.
+- `MIN_SAMPLES = 5`: every percentile is `null` below it and every aggregate carries its `n`, so a
+  reader never sees a p90 of two boots.
+- `bucketFlags(bucket)` (`apps/hub/lib/perf-flags.ts`, no imports, shared with the page): marks a
+  minute `steal` (avg steal >= 10%), `throttled` (`thr / periods` >= 20%), `io-stall` (PSI io some
+  avg >= 20) or `mem-pressure` (PSI memory some avg >= 10), and reads its state as `boot`, `failed`,
+  `agent` (working) or `idle` from the sample counts, so a building box is labelled as building.
+
+**Routes** (read-only, additive, OpenAPI + `api.mdx`):
+
+- `GET /api/v1/perf/boot?since=&until=&provider=` (default 7 days; the ledger has no perf
+  retention) → `{since, until, minSamples, groups, ops}`; `503` without the activity ledger.
+- `GET /api/v1/perf/throughput?model=&agent=&since=&until=&minTokens=` (default 24 hours) →
+  `{since, until, model, models, bucketMs, minTokens, series}`. With no `model` it picks the one
+  with the most turns in the window and says so (`models` lists the window's models by turns).
+- `GET /api/v1/perf/boxes?since=` (default 1 hour) → every box with buckets in the window: id, name
+  (when the hub still knows it), provider, the latest minute's `cpus`, own CPU use, steal, throttled
+  share, PSI, memory used, its state and flags, the minutes flagged in the window and the latest
+  work score. The page's box picker, the CLI summary, and what a tray hint would read.
+- `GET /api/v1/perf/turns` and `GET /api/v1/boxes/{id}/perf` stay as they are.
+
+The stores gain two reads: `PerfRepo.listBoxes(sinceMs)` (each box's newest bucket in the window
+and its flagged-minute count is computed from the listed buckets) and `PerfTurnsRepo.listErrors(f)`
+(error rows with their time, for the hourly series).
+
+**Hub page** `/performance`, in the sidebar's Platform group under Usage. A REST client of the
+routes above, like the usage page: one row of filters (window; a model `Select` for the placement
+charts; a box `Select` for the timeline, also `?box=` in the URL so a box page can link to it).
+
+- *Boot time*: a ranked horizontal bar per provider/size/location (p50, p90 as a tick, `n` beside
+  it; one hue, since the bars are ranked, not identified), a failure-rate meter list with the
+  categories, and a table view with every step's p50/p90.
+- *Agent throughput*: the `/perf/turns` groups as a table (agent, model, placement, turns, p10/p50/p90
+  tokens/s, errors by category). Below it, for the chosen model, two charts with one axis each:
+  p50 tokens/s per hour and API errors per 100 turns per hour, one line per provider/location.
+- *Box timeline*: small multiples on one shared minute axis with one crosshair: own CPU (% of one
+  CPU, with the box's CPU count as the ceiling), steal %, throttled %, PSI some (cpu, io, memory),
+  memory used %, disk MB/s (read, write). Above them a state band per minute (boot / failed / agent
+  working / idle, each with its label in the tooltip and legend) and the flagged minutes shaded
+  across every chart in the status colours with a label. The work score is a stat tile beside it.
+- Colours: the existing categorical `--series-*` order, which `dataviz`'s validator passes on the
+  light card; dark mode gets its own steps (the reference palette's dark column, validated against
+  the dark card), which the usage page picks up too. Every chart has hover tooltips and a table
+  view (three light slots sit under 3:1 contrast, so the table is the relief).
+- Empty states say how to get data: create a box (boot), run an agent turn in a box or turn on
+  `agentbox sessions host on` (throughput), start a box and wait a minute (timeline).
+
+**CLI** `agentbox perf` (a hub client, like `agentbox sessions`): by default three tables (boot by
+placement, throughput by agent/model/placement, boxes with their latest minute and flags) over
+`--since` (default 7d for boot, 24h for throughput, 1h for boxes unless given); `--box <ref>` prints
+that box's latest minutes and its work score; `--json` prints what the routes returned.
+
+**Tray**: nothing in this phase. The slow-box hint would read `GET /api/v1/perf/boxes` flags; it
+goes to the backlog until Phase 2 data shows the flags fire on real slow boxes and stay quiet
+otherwise.
+
+#### Phase 4 results (2026-11-29)
+
+Landed as designed above, with these changes from the review:
+
+- **Failure rates are per provider, not per placement.** A failed create often never got a server,
+  so it has no landed size or location (and, before this phase, a box made without `--size` had no
+  size at all): a placement split filed failures apart from the successes they belong with.
+  `GET /perf/boot` returns `groups` (boot time of the creates that came up, per provider, size and
+  location) and `failures` (per provider: rate, categories, the step each failure ended on).
+- **The resolved default size is recorded** (the coordinator's note). New `landedSize` on the cloud
+  handle and box record, like `landedLocation`: hetzner's server type, DigitalOcean's slug, vercel's
+  vCPUs, set on a box made without `--size`. The ledger and the Box payload use it when no size was
+  asked for; a clone still replays only the asked-for `size`. Daytona and e2b size at bake time and
+  record nothing (backlog).
+- **Hetzner turns with `location: null`** (the note's 2666 of about 3100 on the control box) are
+  sessions of boxes destroyed before #541: a live hetzner box always records where it landed (the
+  backend returns it), so a null comes from the ledger fallback for a destroyed box whose rows
+  predate location recording, or a record from before #533. Not re-checked on the control box's own
+  data from here. They show as "unknown location" on the page and in the CLI, not hidden.
+- The page drops a response for a selection it has moved off (range, model, box), and a `?box=`
+  link to a box outside the 24-hour list still opens it.
+- The `/perf/turns` and box perf routes share the new window and `minTokens` parsing
+  (`api/v1/perf/_window.ts`).
+- Charts size their viewBox to their pixel width (11px text in half-width charts), and the CPU
+  axis follows the data with one CPU as the floor (a 4-CPU ceiling flattened a 100% minute).
+- Dark mode gets its own `--series-*` steps (the dataviz reference's dark column, validated against
+  the dark card `#191c1f`: all checks pass); light already passed with a contrast warning, so every
+  chart has a table view.
+
+Live check (docker on this Linux VPS, in-box hub on the standalone build, four boxes from a copy of
+`examples/express-ready` as its own repo, this session's own claude turns as the throughput data):
+
+- `GET /perf/boot?since=7d`: docker local, 5 ready (one from an earlier day on this hub), boot
+  p50 14.7 s, p90 2.9 min (a five-sample p90 sits on the slowest create);
+  `failures: [{provider: docker, ready: 5, failed: 0, failureRate: 0}]`; ops start/stop n=1 each
+  (no percentile below 5).
+- `GET /perf/throughput?since=12h`: model `claude-opus-5-5` (572 turns, 378 measured), one series
+  `host`/null: p50 88 tok/s, hourly p50 91.6, 84.9, 78.4 for 07-09 UTC, 0 errors.
+- A 30 s two-worker busy loop in perf1 (09:16:22-52): its 09:16 minute averaged `use` 104.7% of
+  one CPU, against 3.5-4% idle around it; the boot minute 09:15 read `tasks: {boot: 1, idle: 3}`.
+- perf2 capped with `docker update --cpus 0.5` under a 75 s two-worker loop: `cpus: 0.5`
+  (`quota`), CPU 50%, throttled 99.1% and 100% of periods; `GET /perf/boxes` gave
+  `flagged: {throttled: 2}, stalledMinutes: 2`, and the page shaded both minutes on the CPU charts.
+- `agentbox perf` printed the three tables; `agentbox perf --box perf1 --json` the minutes and the
+  work score (202, 1270 ms). Screenshots in light and dark mode showed the boot band on fresh
+  boxes (perf3: one boot minute, then idle), the busy loop, the throttled shading and the shared
+  crosshair.
+
+Moved later (see the backlog): the tray's slow-box hint, an hour-of-day aggregate, a cheaper
+`/perf/boxes` for wide windows, marking creates that built their image, and default sizes for
+daytona and e2b.
 
 ### Phase 5: opt-in anonymous submission
 

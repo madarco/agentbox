@@ -119,6 +119,25 @@ export async function openSqlitePerfTurnsRepo(path: string): Promise<PerfTurnsRe
         }),
       );
     },
+    listErrors(f) {
+      const w = where(f, 'ts_ms');
+      return (
+        db
+          .prepare(
+            `SELECT agent, model, provider, location, category, fatal, ts_ms
+             FROM perf_api_errors WHERE ${w.sql} ORDER BY ts_ms`,
+          )
+          .all(...w.params) as Row[]
+      ).map((r) => ({
+        agent: String(r.agent),
+        model: s(r.model),
+        provider: s(r.provider),
+        location: s(r.location),
+        category: String(r.category),
+        fatal: Number(r.fatal) === 1,
+        tsMs: Number(r.ts_ms),
+      }));
+    },
     prune(beforeMs) {
       const a = Number(pruneTurns.run(beforeMs).changes ?? 0);
       const b = Number(pruneErrors.run(beforeMs).changes ?? 0);
