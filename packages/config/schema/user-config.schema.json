@@ -719,6 +719,19 @@
           "type": "string"
         }
       }
+    },
+    "bench": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "share": {
+          "type": "string",
+          "enum": ["off", "on"]
+        },
+        "endpoint": {
+          "type": "string"
+        }
+      }
     }
   }
 }

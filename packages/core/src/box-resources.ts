@@ -31,6 +31,20 @@ export interface WorkScore {
   at: number;
 }
 
+/**
+ * The one-time disk probe (benchmark Phase 6b), run beside the work score: 64 MiB
+ * written to a file on the workspace's filesystem with fsync, then read back
+ * with `O_DIRECT` so the page cache does not answer.
+ */
+export interface DiskProbe {
+  /** Write + fsync throughput, MB/s (10^6 bytes). */
+  w: number;
+  /** `O_DIRECT` read throughput, MB/s; absent when the filesystem refused `O_DIRECT`. */
+  r?: number;
+  /** When it ran, epoch ms. */
+  at: number;
+}
+
 export interface BoxResources {
   v: typeof BOX_RESOURCES_VERSION;
   /** Sample time, epoch ms. */
@@ -74,6 +88,8 @@ export interface BoxResources {
   memSrc?: 'cgroup' | 'meminfo';
   st: { tasks: ResourceTaskState; agent: ResourceAgentState; score?: true };
   work?: WorkScore;
+  /** The latest disk probe, carried on every sample once known (like `work`). */
+  io?: DiskProbe;
   /** Cost of reading the files for this sample, microseconds. */
   costUs: number;
 }
@@ -148,5 +164,9 @@ export function parseBoxResources(raw: unknown): BoxResources | null {
   }
   const w = raw.work;
   if (obj(w) && num(w.s) && num(w.ms) && num(w.at)) out.work = { s: w.s, ms: w.ms, at: w.at };
+  const io = raw.io;
+  if (obj(io) && num(io.w) && io.w > 0 && num(io.at)) {
+    out.io = { w: io.w, at: io.at, ...(num(io.r) && io.r > 0 ? { r: io.r } : {}) };
+  }
   return out;
 }

@@ -511,6 +511,22 @@ Every box's in-box daemon samples its own resources about every 15 seconds: CPU 
 | -------------------- | ---- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `perf.retentionDays` | int  | `7`     | days the hub keeps each box's per-minute buckets, and the per-turn agent throughput and API errors behind `GET /api/v1/perf/turns`. Read by the hub on its own machine (on a control box, set it there); an hourly sweep deletes older minutes |
 
+## bench — anonymous sandbox benchmark
+
+Opt-in: the hub sends nothing until you turn it on. When on, once a day it posts the previous complete UTC days to the public [sandbox benchmark](https://agent-box.sh/bench). See [Benchmark](/docs/benchmark) for exactly what a submission contains.
+
+| Key              | Type   | Default                          | Meaning |
+| ---------------- | ------ | -------------------------------- | ------- |
+| `bench.share`    | enum   | `off`                            | `on` sends this hub's daily aggregates (boot time per step, create failures by category, agent tokens/s, time to first token, model API errors, resource pressure), keyed by provider, size, location, agent, model and a CPU work-score bucket. No box, project, repo, branch, session, host or user names, ids or paths. Read from the hub machine's global config on every hourly tick, so no restart is needed |
+| `bench.endpoint` | string | `https://agent-box.sh/api/bench` | where the hub posts. For testing only: point it at a local or preview site's `/api/bench`. https only (http for `localhost`). Read from the hub machine's global config |
+
+```console
+$ agentbox config set --global bench.share on
+$ curl -s -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" http://127.0.0.1:8787/api/v1/perf/share/preview
+```
+
+The preview returns the exact JSON the next run would post; [`DELETE /api/v1/perf/share`](/docs/api#history) deletes everything this hub sent.
+
 ## Where the files live
 
 ```console

@@ -45,6 +45,25 @@ documentation. Deployed on Vercel as a single Next.js app.
   before ISR caches them. Tests:
   `SHARE_TEST_DATABASE_URL=postgres://… pnpm test` against a `postgres:16` container
   (skipped without it). See `docs/usage-dashboard-plan.md` Phase 5.
+- `app/bench` + `app/api/bench` + `lib/bench/` — the public sandbox benchmark
+  (`/bench`, `POST /api/bench`, `DELETE /api/bench/<submitter>` with the
+  submitter's secret). Schema `BenchSubmission` in `@agentbox/usage-view`
+  (`bench.ts`); tables `BENCH_DDL` in `db/schema.mjs`, same database as shares
+  but its own IP salt, `BENCH_IP_SALT`. **Deploy prerequisites:** set
+  `BENCH_IP_SALT` on Vercel (without it `POST`/`DELETE /api/bench` answer 503),
+  and run `pnpm db:migrate` before deploying (it creates the bench tables and
+  replaces the earlier pre-review shapes; until then `/bench` shows its empty
+  state). Rollup cells are keyed by display values (`displayRow` in
+  `lib/bench/catalog.ts`) and hold every hub's part, so one address counts as
+  one capped hub per cell (`cellData` in `lib/bench/store.ts`). The page is
+  rebuilt once a day from closed days only (no on-demand revalidation, on
+  purpose); cells under 3 distinct hubs and addresses per day never leave the
+  server (`lib/bench/view.ts`). What it may display is allowlisted in
+  `lib/bench/catalog.ts`; the Cost ranking's list prices are in
+  `lib/bench/prices.ts` (dated, with sources: update both when providers change).
+  The ranking hero is `components/bench-ranking.tsx`. Tests in
+  `test/bench.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
+  Phases 5, 6 and 6b.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).
 - `next.config.mjs` — `createMDX()` + rewrites.
 - [`images.md`](./images.md) — **how to (re)capture every docs figure**: the one

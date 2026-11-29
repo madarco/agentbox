@@ -5,6 +5,7 @@ import type { HistoryService } from './lib/backend/history';
 import type { MemoryService } from './lib/backend/history-memory';
 import type { PerfService } from './lib/backend/perf';
 import type { PerfTurnsService } from './lib/backend/perf-turns';
+import type { BenchShareService } from './lib/backend/bench-share';
 import type { SkillProposals } from './lib/backend/skill-proposals';
 import type { ShareStore } from './lib/backend/usage-share';
 import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
@@ -41,6 +42,10 @@ declare global {
   // `/api/v1/perf/turns` and the box perf route read them through here.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_PERF_TURNS: PerfTurnsService | undefined;
+  // The opt-in anonymous benchmark sender (benchmark Phase 5);
+  // `/api/v1/perf/share/*` reach it through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_SHARE: BenchShareService | undefined;
 
   // The usage shares this hub made (share.json). One per process: the share routes
   // may be bundled with separate copies of the store module.

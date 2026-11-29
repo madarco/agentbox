@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS perf_scores (
   ms REAL NOT NULL,
   PRIMARY KEY (box_id, at)
 );
+CREATE TABLE IF NOT EXISTS perf_io (
+  box_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  w REAL NOT NULL,
+  r REAL,
+  PRIMARY KEY (box_id, at)
+);
 `;
 
 interface Db {
@@ -141,6 +148,11 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
   const listScores = db.prepare(
     'SELECT at, score, ms FROM perf_scores WHERE box_id = ? ORDER BY at',
   );
+  const putIo = db.prepare('INSERT OR IGNORE INTO perf_io (box_id, at, w, r) VALUES (?, ?, ?, ?)');
+  const listIo = db.prepare('SELECT at, w, r FROM perf_io WHERE box_id = ? ORDER BY at');
+  const pruneIo = db.prepare(
+    'DELETE FROM perf_io WHERE box_id NOT IN (SELECT DISTINCT box_id FROM perf_buckets)',
+  );
   const pruneBuckets = db.prepare('DELETE FROM perf_buckets WHERE minute < ?');
   // A score is the box's, not the minute's: a long-lived box keeps carrying the
   // one it measured at boot. It goes with the box's last bucket.
@@ -201,10 +213,22 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
         ms: Number(r.ms),
       }));
     },
+    putIo(row) {
+      putIo.run(row.boxId, row.at, row.w, row.r ?? null);
+    },
+    listIo(boxId) {
+      return (listIo.all(boxId) as Row[]).map((r) => ({
+        boxId,
+        at: Number(r.at),
+        w: Number(r.w),
+        ...(r.r === null || r.r === undefined ? {} : { r: Number(r.r) }),
+      }));
+    },
     prune(beforeMs) {
       pruneBuckets.run(beforeMs);
       const n = Number((changes.get() as Row).n);
       pruneScores.run();
+      pruneIo.run();
       return n;
     },
   };

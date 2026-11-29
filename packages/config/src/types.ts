@@ -434,6 +434,15 @@ export interface UserConfig {
     /** Where the hub posts a usage share (`agentbox usage share`, the Usage page's Share). */
     endpoint?: string;
   };
+  bench?: {
+    /**
+     * Send this hub's daily anonymous benchmark aggregates to agent-box.sh/bench
+     * (default `off`). Read by the hub from the global config of its machine.
+     */
+    share?: 'off' | 'on';
+    /** Where the hub posts them; for testing against a local or preview site. */
+    endpoint?: string;
+  };
 }
 
 /**
@@ -635,6 +644,10 @@ export interface EffectiveConfig {
     notice: boolean;
   };
   share: {
+    endpoint: string;
+  };
+  bench: {
+    share: 'off' | 'on';
     endpoint: string;
   };
 }
@@ -860,6 +873,10 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   },
   share: {
     endpoint: 'https://agent-box.sh/api/share',
+  },
+  bench: {
+    share: 'off',
+    endpoint: 'https://agent-box.sh/api/bench',
   },
 };
 
@@ -1683,6 +1700,20 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       "Where the hub posts a public usage share (`agentbox usage share`, the Usage page's Share button). Default `https://agent-box.sh/api/share`; point it at a preview deployment's `/api/share` to test. Must be https (http only for localhost). Read by the hub from the GLOBAL config of the machine it runs on.",
+  },
+  {
+    key: 'bench.share',
+    type: 'enum',
+    enumValues: ['off', 'on'] as const,
+    description:
+      "Send this hub's anonymous sandbox benchmark to agent-box.sh/bench once a day (default `off`). Only aggregates of complete UTC days leave the hub: counts and histograms of boot time per step, create failures by category, agent tokens/s, time to first token, model API errors and resource pressure (steal, cgroup throttling, PSI), keyed by provider, size, location, agent, model and a CPU work-score bucket, plus a random submitter id that changes monthly. No box, project, repo, branch, session, host or user names, ids or paths. `GET /api/v1/perf/share/preview` shows the exact JSON; `DELETE /api/v1/perf/share` deletes what was sent. Read by the hub from the GLOBAL config of the machine it runs on, on every hourly tick (no restart needed).",
+  },
+  {
+    key: 'bench.endpoint',
+    type: 'string',
+    advanced: true,
+    description:
+      "Where the hub posts its benchmark submissions (bench.share). Default `https://agent-box.sh/api/bench`; for testing, point it at a local or preview site's `/api/bench`. Must be https (http only for localhost). Read by the hub from the GLOBAL config of its machine.",
   },
 ];
 

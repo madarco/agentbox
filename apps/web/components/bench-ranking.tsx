@@ -1,0 +1,386 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { RankBar, RankMetric, Ranking } from '@/lib/bench/view';
+
+const METRICS: Array<{
+  id: RankMetric;
+  label: string;
+  /** What the bar is, under the chart. */
+  caption: string;
+  unit: string;
+  best: string;
+}> = [
+  {
+    id: 'boot',
+    label: 'Boot time',
+    caption:
+      'Median time from the first create step to the agent ready, successful creates. The whisker spans p10 to p90. Lower is better.',
+    unit: 'seconds',
+    best: 'Fastest boot',
+  },
+  {
+    id: 'cpu',
+    label: 'CPU speed',
+    caption:
+      'Median single-thread work score per box (sha256 over 256 MiB; about 1000 = one modern server core), measured once the box is idle. Higher is better.',
+    unit: 'work score',
+    best: 'Fastest CPU',
+  },
+  {
+    id: 'io',
+    label: 'I/O speed',
+    caption:
+      'Median write throughput of 64 MiB with fsync on the workspace disk, once per box when idle; the O_DIRECT read is in the readout above the bars. Higher is better.',
+    unit: 'MB/s',
+    best: 'Fastest disk',
+  },
+  {
+    id: 'cost',
+    label: 'Cost',
+    caption:
+      'List price per hour of the size on each bar (the busiest size the hubs ran that has a public price), fully busy. Not what anyone paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
+    unit: 'USD per hour',
+    best: 'Cheapest',
+  },
+];
+
+const PROVIDER_LABEL: Record<string, string> = {
+  docker: 'Docker',
+  hetzner: 'Hetzner',
+  daytona: 'Daytona',
+  vercel: 'Vercel',
+  e2b: 'E2B',
+  'remote-docker': 'Remote Docker',
+  digitalocean: 'DigitalOcean',
+};
+const providerName = (p: string): string => PROVIDER_LABEL[p] ?? p;
+
+function fmt(metric: RankMetric, v: number): string {
+  switch (metric) {
+    case 'boot':
+      return v < 60_000
+        ? `${(v / 1000).toFixed(v < 10_000 ? 1 : 0)} s`
+        : `${(v / 60_000).toFixed(1)} min`;
+    case 'cpu':
+      return String(Math.round(v));
+    case 'io':
+      return `${Math.round(v)} MB/s`;
+    case 'cost':
+      return `$${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}/h`;
+  }
+}
+
+/** Axis ticks: a round step giving 3 to 5 lines from 0 past `max`. */
+function ticks(max: number): number[] {
+  if (!(max > 0)) return [0];
+  const raw = max / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = 0; v <= max + step * 0.001; v += step) out.push(v);
+  if (out[out.length - 1]! < max) out.push(out[out.length - 1]! + step);
+  return out;
+}
+
+/** A machine you bring has no size; a cloud box with none named ran the provider's default. */
+const placeOf = (b: RankBar): string =>
+  [
+    b.size ?? (b.provider === 'docker' || b.provider === 'remote-docker' ? null : 'default size'),
+    b.location,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+/** The hovered (or focused) bar's numbers, in a fixed line above the chart: never clipped by its scroll. */
+function Readout({ metric, bar }: { metric: RankMetric; bar: RankBar }) {
+  return (
+    <div className="flex min-h-[44px] flex-wrap items-baseline gap-x-4 gap-y-0.5 font-mono text-[12px] tabular-nums text-fd-muted-foreground">
+      <span className="font-sans text-[13px] font-semibold text-fd-foreground">
+        {providerName(bar.provider)}
+      </span>
+      <span>{placeOf(bar)}</span>
+      <span>
+        <span className="font-semibold text-fd-foreground">{fmt(metric, bar.value)}</span>{' '}
+        {metric === 'cost' ? 'list price, busy' : 'median'}
+      </span>
+      {bar.spread && (
+        <span>
+          p10 {fmt(metric, bar.spread.p10)} · p90 {fmt(metric, bar.spread.p90)}
+        </span>
+      )}
+      {bar.extra?.readMBs !== undefined && (
+        <span>
+          <span className="text-fd-foreground">{Math.round(bar.extra.readMBs)} MB/s</span> O_DIRECT
+          read
+        </span>
+      )}
+      {bar.extra?.idleUsdPerHour !== undefined && (
+        <span>
+          <span className="text-fd-foreground">{fmt('cost', bar.extra.idleUsdPerHour)}</span> idle
+        </span>
+      )}
+      <span>
+        {bar.samples.toLocaleString('en-US')} {metric === 'boot' ? 'creates' : 'boxes'} ·{' '}
+        {bar.submitters} hubs
+      </span>
+    </div>
+  );
+}
+
+const CHART_H = 300;
+
+function Bars({
+  ranking,
+  hover,
+  setHover,
+}: {
+  ranking: Ranking;
+  hover: number | null;
+  setHover: (i: number | null) => void;
+}) {
+  const metric = ranking.metric;
+  const bars = ranking.bars;
+  const top = Math.max(...bars.map((b) => b.spread?.p90 ?? b.value), ...bars.map((b) => b.value));
+  const axis = ticks(top);
+  const max = axis[axis.length - 1]!;
+  const y = (v: number): number => (Math.min(v, max) / max) * CHART_H;
+  return (
+    <div className="flex">
+      {/* The one value axis, with its unit. */}
+      <div
+        className="relative mt-6 shrink-0 pr-2 font-mono text-[11px] text-fd-muted-foreground"
+        style={{ height: CHART_H, width: 56 }}
+      >
+        {axis.map((t) => (
+          <div
+            key={t}
+            className="absolute right-2 translate-y-1/2 tabular-nums"
+            style={{ bottom: y(t) }}
+          >
+            {metric === 'boot'
+              ? `${Math.round(t / 1000)}s`
+              : metric === 'cost'
+                ? `$${t.toFixed(t < 1 ? 2 : 1)}`
+                : Math.round(t)}
+          </div>
+        ))}
+      </div>
+      <div className="min-w-0 flex-1 overflow-x-auto pb-1 pt-6">
+        <div className="relative" style={{ minWidth: bars.length * 104 }}>
+          <div className="relative" style={{ height: CHART_H }}>
+            {axis.map((t) => (
+              <div
+                key={t}
+                className={`absolute inset-x-0 h-px ${t === 0 ? 'bg-fd-muted-foreground/50' : 'bg-fd-border'}`}
+                style={{ bottom: y(t) }}
+              />
+            ))}
+            <div className="absolute inset-0 flex items-end justify-around">
+              {bars.map((b, i) => (
+                <div
+                  key={b.provider}
+                  tabIndex={0}
+                  role="img"
+                  aria-label={`${i + 1}. ${providerName(b.provider)}: ${fmt(metric, b.value)}`}
+                  className="relative flex h-full w-[104px] cursor-default items-end justify-center outline-none focus-visible:ring-2 focus-visible:ring-fd-ring"
+                  onMouseEnter={() => setHover(i)}
+                  onMouseLeave={() => setHover(null)}
+                  onFocus={() => setHover(i)}
+                  onBlur={() => setHover(null)}
+                >
+                  {b.spread && (
+                    <div
+                      className="absolute left-1/2 w-px -translate-x-1/2 bg-fd-foreground/60"
+                      style={{
+                        bottom: y(b.spread.p10),
+                        height: Math.max(1, y(b.spread.p90) - y(b.spread.p10)),
+                      }}
+                    >
+                      <div className="absolute -left-[4px] top-0 h-px w-[9px] bg-fd-foreground/60" />
+                      <div className="absolute -left-[4px] bottom-0 h-px w-[9px] bg-fd-foreground/60" />
+                    </div>
+                  )}
+                  <div
+                    className={`relative w-9 rounded-t-[4px] bg-fd-primary ${i === 0 ? '' : 'opacity-55'} ${hover === i ? 'opacity-100' : ''}`}
+                    style={{ height: Math.max(2, y(b.value)) }}
+                  />
+                  <div
+                    className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[12px] tabular-nums ${i === 0 ? 'font-semibold text-fd-foreground' : 'text-fd-muted-foreground'}`}
+                    style={{ bottom: Math.max(y(b.value), b.spread ? y(b.spread.p90) : 0) + 6 }}
+                  >
+                    {fmt(metric, b.value)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex justify-around pt-2">
+            {bars.map((b, i) => (
+              <div key={b.provider} className="w-[104px] text-center">
+                <div
+                  className={`text-[13px] ${i === 0 ? 'font-semibold text-fd-foreground' : 'text-fd-foreground'}`}
+                >
+                  {providerName(b.provider)}
+                </div>
+                <div
+                  className="truncate font-mono text-[11px] text-fd-muted-foreground"
+                  title={placeOf(b)}
+                >
+                  {placeOf(b)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RankTable({ ranking }: { ranking: Ranking }) {
+  const m = ranking.metric;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-fd-border text-left font-mono text-[11px] uppercase tracking-wide text-fd-muted-foreground">
+            <th className="px-3 py-2 font-medium">#</th>
+            <th className="px-3 py-2 font-medium">Provider</th>
+            <th className="px-3 py-2 font-medium">Size · location</th>
+            <th className="px-3 py-2 font-medium">{m === 'cost' ? 'List price' : 'Median'}</th>
+            <th className="px-3 py-2 font-medium">
+              {m === 'io' ? 'Read' : m === 'cost' ? 'Idle' : 'p10 - p90'}
+            </th>
+            <th className="px-3 py-2 font-medium">Samples</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ranking.bars.map((b, i) => (
+            <tr key={b.provider} className="border-b border-fd-border last:border-0">
+              <td className="px-3 py-2 font-mono text-[13px]">{i + 1}</td>
+              <td className="px-3 py-2">{providerName(b.provider)}</td>
+              <td className="px-3 py-2 font-mono text-[13px]">{placeOf(b)}</td>
+              <td className="px-3 py-2 font-mono text-[13px] tabular-nums">{fmt(m, b.value)}</td>
+              <td className="px-3 py-2 font-mono text-[13px] tabular-nums">
+                {m === 'io'
+                  ? b.extra?.readMBs !== undefined
+                    ? `${Math.round(b.extra.readMBs)} MB/s`
+                    : '-'
+                  : m === 'cost'
+                    ? b.extra?.idleUsdPerHour !== undefined
+                      ? fmt('cost', b.extra.idleUsdPerHour)
+                      : 'same'
+                    : b.spread
+                      ? `${fmt(m, b.spread.p10)} - ${fmt(m, b.spread.p90)}`
+                      : '-'}
+              </td>
+              <td className="px-3 py-2 font-mono text-[12px] text-fd-muted-foreground">
+                {b.samples.toLocaleString('en-US')} · {b.submitters} hubs
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The page's hero: one bar per provider, the best on the left, for the metric picked above it. */
+export function BenchRanking({
+  rankings,
+  minSubmitters,
+  initial = 'boot',
+}: {
+  rankings: Record<RankMetric, Ranking>;
+  minSubmitters: number;
+  initial?: RankMetric;
+}) {
+  const [metric, setMetric] = useState<RankMetric>(initial);
+  const [table, setTable] = useState(false);
+  const [hover, setHover] = useState<number | null>(null);
+  // `#rank-cpu`, `#rank-io`, `#rank-cost` link straight to a metric (read after
+  // hydration: the page is static). Prefixed: `#boot` is the boot table's anchor.
+  useEffect(() => {
+    const h = window.location.hash.replace(/^#rank-/, '');
+    if (METRICS.some((m) => m.id === h)) setMetric(h as RankMetric);
+  }, []);
+  const info = METRICS.find((m) => m.id === metric)!;
+  const ranking = rankings[metric];
+  const winner = ranking.bars[0];
+  return (
+    <section
+      aria-label="Sandbox ranking"
+      className="mt-8 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="radiogroup"
+          aria-label="Metric"
+          className="inline-flex rounded-lg border border-fd-border bg-fd-background p-0.5"
+        >
+          {METRICS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={metric === m.id}
+              onClick={() => {
+                setMetric(m.id);
+                setHover(null);
+                window.history.replaceState(null, '', `#rank-${m.id}`);
+              }}
+              className={`rounded-md px-3 py-1.5 text-[13px] sm:px-4 ${
+                metric === m.id
+                  ? 'bg-fd-primary font-semibold text-fd-primary-foreground'
+                  : 'text-fd-muted-foreground hover:text-fd-foreground'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setTable((t) => !t)}
+          className="font-mono text-[12px] text-fd-muted-foreground underline-offset-2 hover:text-fd-foreground hover:underline"
+        >
+          {table ? 'show chart' : 'show as table'}
+        </button>
+      </div>
+
+      {winner ? (
+        <p className="mt-5 text-[15px] text-fd-foreground">
+          <span className="font-mono text-[12px] uppercase tracking-wide text-fd-primary">
+            {info.best}
+          </span>{' '}
+          <span className="text-xl font-semibold">{providerName(winner.provider)}</span>{' '}
+          <span className="font-mono text-fd-muted-foreground">{fmt(metric, winner.value)}</span>
+        </p>
+      ) : null}
+
+      <div className="mt-2">
+        {ranking.bars.length === 0 ? (
+          <div className="flex h-[200px] items-center justify-center rounded-lg border border-dashed border-fd-border px-4 text-center text-sm text-fd-muted-foreground">
+            No provider has numbers from {minSubmitters} hubs for this metric yet.
+          </div>
+        ) : table ? (
+          <RankTable ranking={ranking} />
+        ) : (
+          <>
+            <Readout metric={metric} bar={ranking.bars[hover ?? 0]!} />
+            <Bars ranking={ranking} hover={hover} setHover={setHover} />
+          </>
+        )}
+      </div>
+
+      <p className="mt-4 max-w-[860px] text-[13px] text-fd-muted-foreground">
+        {info.caption} Each bar is one size: the provider's busiest size and location in the data.
+        Axis: {info.unit}.
+        {ranking.hidden > 0
+          ? ` ${ranking.hidden} more provider${ranking.hidden === 1 ? '' : 's'} hidden until ${minSubmitters} hubs contribute.`
+          : ''}
+      </p>
+    </section>
+  );
+}

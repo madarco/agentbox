@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import next from 'next';
 import { loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
+import { primaryAgent } from '@agentbox/core';
 import {
   makeStore,
   FsCustodyStore,
@@ -71,6 +72,12 @@ import { createMemoryService, type MemoryService } from './lib/backend/history-m
 import { createPerfService, type PerfService } from './lib/backend/perf';
 import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
 import { placementFromLedger, placementOfBox } from './lib/backend/perf-placement';
+import {
+  createBenchShareService,
+  fileBenchShareStore,
+  type BenchShareConfig,
+  type BenchSource,
+} from './lib/backend/bench-share';
 import { createSessionMaterializer } from './lib/backend/history-materialize';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
@@ -195,6 +202,58 @@ async function perfRetentionDays(): Promise<number> {
     .then((c) => c.effective.perf.retentionDays)
     .catch(() => 7);
   return Math.max(1, days);
+}
+
+/**
+ * `bench.share` / `bench.endpoint` from the hub machine's GLOBAL config only: an
+ * agentbox.yaml above $HOME must neither turn sending on nor redirect it.
+ */
+async function benchShareConfig(): Promise<BenchShareConfig> {
+  const c = await loadEffectiveConfig(homedir());
+  const g = c.layers.global.values.bench;
+  return {
+    share: g?.share === 'on' ? 'on' : 'off',
+    ...(g?.endpoint ? { endpoint: g.endpoint } : {}),
+  };
+}
+
+/** The anonymous benchmark sender (benchmark Phase 5); idle while bench.share is off. */
+function openBenchShare(dbPath: string): void {
+  let source: Promise<BenchSource | null> | null = null;
+  const service = createBenchShareService({
+    store: fileBenchShareStore(path.join(path.dirname(dbPath), 'bench-share.json')),
+    source: () =>
+      (source ??= import('./lib/bench-share-sqlite')
+        .then((m) => m.openSqliteBenchSource(dbPath))
+        .catch((e: unknown) => {
+          source = null;
+          throw e;
+        })),
+    ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
+    placeOf: async (boxId) => {
+      const box = (await cachedBoxes()).find((b) => b.id === boxId);
+      if (box) {
+        const agent = primaryAgent(box);
+        return { ...placementOfBox(box), ...(agent ? { agent } : {}) };
+      }
+      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+      if (!ledger) return null;
+      const place = await placementFromLedger(ledger, boxId);
+      if (!place) return null;
+      const [row] = await ledger.list({
+        boxId,
+        types: ['box.ready', 'box.created'],
+        order: 'desc',
+        limit: 1,
+      });
+      return { ...place, ...(row?.agent ? { agent: row.agent } : {}) };
+    },
+    config: benchShareConfig,
+    retentionDays: perfRetentionDays,
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  globalThis.__AGENTBOX_HUB_BENCH_SHARE = service;
+  service.start();
 }
 
 async function openPerfService(dbPath: string): Promise<PerfService> {
@@ -442,6 +501,7 @@ async function main(): Promise<void> {
     : undefined;
   globalThis.__AGENTBOX_HUB_PERF_TURNS = perfTurns;
   perfTurns?.start();
+  openBenchShare(HISTORY_DB_PATH);
   // Agent memory (Phase 4), same db file, own connection.
   const memory = history
     ? await openMemoryService(HISTORY_DB_PATH).catch((e: unknown) => {

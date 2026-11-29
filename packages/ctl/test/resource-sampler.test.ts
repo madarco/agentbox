@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseBoxResources } from '@agentbox/core';
 import {
@@ -12,7 +15,10 @@ import {
   parseProcStat,
   parsePsi,
   ResourceSampler,
+  probeDir,
+  runDiskProbeChild,
   type FileReader,
+  type SampleContext,
 } from '../src/resource-sampler.js';
 import { resourceContext } from '../src/status-reporter.js';
 
@@ -211,7 +217,13 @@ describe('ResourceSampler', () => {
   it('reports deltas over the window and caches until the next one', () => {
     let now = 1_000_000;
     const { state, read } = fakeProc();
-    const s = new ResourceSampler({ read, now: () => now, nproc: () => 48, runWorkScore: null });
+    const s = new ResourceSampler({
+      read,
+      now: () => now,
+      nproc: () => 48,
+      runWorkScore: null,
+      runDiskProbe: null,
+    });
     s.prime();
     expect(s.sample(ctx)).toBeNull();
 
@@ -257,7 +269,13 @@ describe('ResourceSampler', () => {
     const { state, read } = fakeProc();
     state.cpuMax = 'max 100000';
     state.psi = false;
-    const s = new ResourceSampler({ read, now: () => now, nproc: () => 4, runWorkScore: null });
+    const s = new ResourceSampler({
+      read,
+      now: () => now,
+      nproc: () => 4,
+      runWorkScore: null,
+      runDiskProbe: null,
+    });
     s.prime();
     now += 15_000;
     state.stat[0]! += 100;
@@ -271,7 +289,7 @@ describe('ResourceSampler', () => {
     let now = 0;
     const { state, read } = fakeProc();
     state.memMax = 2048 * 1048576;
-    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null, runDiskProbe: null });
     s.prime();
     now += 15_000;
     state.stat[0]! += 100;
@@ -286,7 +304,7 @@ describe('ResourceSampler', () => {
     let now = 0;
     const { state, read } = fakeProc();
     state.memMax = 64 * 1024 * 1048576; // 64 GiB on a 4 GiB machine
-    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null, runDiskProbe: null });
     s.prime();
     now += 15_000;
     state.stat[0]! += 100;
@@ -296,7 +314,7 @@ describe('ResourceSampler', () => {
   it('emits nothing for a window that spans a pause, then starts over', () => {
     let now = 0;
     const { state, read } = fakeProc();
-    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null, runDiskProbe: null });
     s.prime();
     now += 15_000;
     state.stat[0]! += 100;
@@ -313,7 +331,7 @@ describe('ResourceSampler', () => {
   it('retries a file that failed once, within a minute', () => {
     let now = 0;
     const { state, read } = fakeProc();
-    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null, runDiskProbe: null });
     s.prime();
     state.fail.add('/proc/stat');
     now += 15_000;
@@ -344,6 +362,7 @@ describe('ResourceSampler', () => {
         runs++;
         return Promise.resolve(250);
       },
+      runDiskProbe: null,
       workScoreDelayMs: 0,
     });
     s.prime();
@@ -372,9 +391,136 @@ describe('ResourceSampler', () => {
     expect(runs).toBe(1);
   });
 
+  it('runs the disk probe after the score, never beside it, and carries it', async () => {
+    let now = 0;
+    const { state, read } = fakeProc();
+    let score: (ms: number) => void = () => undefined;
+    let probes = 0;
+    const s = new ResourceSampler({
+      read,
+      now: () => now,
+      runWorkScore: () => new Promise<number>((r) => (score = r)),
+      runDiskProbe: () => {
+        probes++;
+        return Promise.resolve({ w: 123.456, r: 456.7 });
+      },
+      workScoreDelayMs: 0,
+    });
+    const tick = (): ReturnType<ResourceSampler['sample']> => {
+      now += 15_000;
+      state.stat[0]! += 10;
+      return s.sample(ctx);
+    };
+    s.prime();
+    tick(); // the score starts
+    tick(); // still running: no probe beside it
+    expect(probes).toBe(0);
+    score(250);
+    await new Promise((r) => setImmediate(r));
+    tick(); // the score is done: the probe runs
+    expect(probes).toBe(1);
+    await new Promise((r) => setImmediate(r));
+    const r = tick()!;
+    expect(r.io).toEqual({ w: 123.5, r: 456.7, at: expect.any(Number) });
+    // The hub's parser keeps it, and drops a malformed one.
+    expect(parseBoxResources(JSON.parse(JSON.stringify(r)))?.io).toEqual(r.io);
+    expect(parseBoxResources({ ...r, io: { w: 'fast', at: 1 } })?.io).toBeUndefined();
+    expect(r.work?.s).toBe(1024);
+    tick();
+    expect(probes).toBe(1); // at most hourly
+  });
+
+  it('probes the disk once per boot, again only after the score moved a lot, and aborts for the agent', async () => {
+    let now = 0;
+    const { state, read } = fakeProc();
+    let scoreMs = 250;
+    const scores: Array<(ms: number) => void> = [];
+    const probes: AbortSignal[] = [];
+    let finish: (() => void) | null = null;
+    const s = new ResourceSampler({
+      read,
+      now: () => now,
+      runWorkScore: () => new Promise<number>((r) => scores.push(r)),
+      runDiskProbe: (signal) => {
+        probes.push(signal);
+        return new Promise((resolve, reject) => {
+          finish = () => resolve({ w: 500 });
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+      },
+      workScoreDelayMs: 0,
+      workScoreEveryMs: 3_600_000,
+    });
+    const settle = () => new Promise((r) => setImmediate(r));
+    const tick = (c: SampleContext = ctx) => {
+      now += 15_000;
+      state.stat[0]! += 10;
+      return s.sample(c);
+    };
+    s.prime();
+    tick();
+    scores.at(-1)!(scoreMs);
+    await settle();
+    tick(); // the probe starts
+    expect(probes).toHaveLength(1);
+    // The agent starts working: the probe is killed, and owed again.
+    tick({ tasks: 'idle', agent: 'working' });
+    expect(probes[0]!.aborted).toBe(true);
+    await settle();
+    tick();
+    expect(probes).toHaveLength(1); // backs off: no new 64 MiB write in the next quiet gap
+    for (let i = 0; i < 60; i++) tick(); // 15 minutes
+    expect(probes).toHaveLength(2);
+    finish!();
+    await settle();
+    expect(tick()!.io?.w).toBe(500);
+    // An hour later the score re-runs: the same score, no new probe.
+    const hour = () => {
+      for (let i = 0; i < 240; i++) tick();
+    };
+    hour();
+    scores.at(-1)!(scoreMs);
+    await settle();
+    tick();
+    tick();
+    expect(probes).toHaveLength(2);
+    // The next hour it moves by more than 20% (other hardware): one more probe.
+    scoreMs = 125;
+    hour();
+    scores.at(-1)!(scoreMs);
+    await settle();
+    tick();
+    expect(probes).toHaveLength(3);
+  });
+
+  it('never writes the probe file into the workspace', () => {
+    expect(probeDir('/nonexistent-workspace')).toBeNull();
+    // A workspace on its own filesystem (a tmpfs) has no scratch directory beside it.
+    const dir = probeDir('/proc');
+    expect(dir === null || dir !== '/proc').toBe(true);
+  });
+
+  it('the real disk probe writes and reads 64 MiB and leaves no file behind', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'disk-probe-'));
+    try {
+      const r = await runDiskProbeChild(dir);
+      expect(r.w).toBeGreaterThan(0);
+      // tmpfs refuses O_DIRECT; a disk-backed temp dir reads.
+      if (r.r !== undefined) expect(r.r).toBeGreaterThan(0);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('reads the real /proc in well under a millisecond per sample', () => {
     let now = 0;
-    const s = new ResourceSampler({ now: () => now, runWorkScore: null, minIntervalMs: 0 });
+    const s = new ResourceSampler({
+      now: () => now,
+      runWorkScore: null,
+      runDiskProbe: null,
+      minIntervalMs: 0,
+    });
     s.prime();
     const costs: number[] = [];
     for (let i = 0; i < 50; i++) {
