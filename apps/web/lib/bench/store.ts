@@ -10,7 +10,7 @@ import {
   type BenchSubmission,
 } from '@agentbox/usage-view';
 import { BENCH_DDL } from '@/db/schema.mjs';
-import { displayRow } from './catalog';
+import { displayRow } from '@agentbox/usage-view';
 import { sameHash, sha256 } from '@/lib/share/store';
 import type { Sql } from '@/lib/share/store';
 

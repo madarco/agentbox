@@ -66,6 +66,9 @@ Every hub records these for its own boxes. They stay on the hub unless you opt i
 
 ## Turning it on
 
+In the hub, open **Benchmarks** and click **Share anonymous data**: the dialog
+shows exactly what would be sent and has the on/off setting. Or from a shell:
+
 ```console
 $ agentbox config set --global bench.share on
 ```
@@ -87,7 +90,7 @@ $ curl -s -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" \
 `submissions` in the answer is the exact JSON the next run posts. The preview
 saves nothing: for a month your hub has not sent yet it shows a fresh random
 `submitter`, and the real one is minted by the first send. To delete
-everything your hub has sent:
+everything your hub has sent (the dialog offers this when you turn sharing off):
 
 ```console
 $ curl -s -X DELETE -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" \

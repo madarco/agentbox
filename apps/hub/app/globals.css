@@ -4,6 +4,23 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * The benchmark ranking chart (`BenchRanking` in @agentbox/usage-view, shared
+ * with agent-box.sh/bench) is styled with `bench-*` colors: map them onto the
+ * hub theme, and scan its source for the utilities it uses.
+ */
+@source '../node_modules/@agentbox/usage-view/src/components/BenchRanking.tsx';
+@theme inline {
+  --color-bench-fg: hsl(var(--foreground));
+  --color-bench-muted: hsl(var(--muted-foreground));
+  --color-bench-accent: hsl(var(--primary));
+  --color-bench-accent-fg: hsl(var(--primary-foreground));
+  --color-bench-border: hsl(var(--border));
+  --color-bench-card: hsl(var(--card));
+  --color-bench-bg: hsl(var(--background));
+  --color-bench-ring: hsl(var(--ring));
+}
+
+/*
  * AgentBox hub design tokens, ported from the shadcn prototype
  * (../agentbox-design/control-shadcn/). Raw HSL triplets live in :root; the
  * @theme inline block re-exposes them as Tailwind color/radius/font utilities

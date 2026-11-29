@@ -67,7 +67,11 @@ import {
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './lib/backend/devices';
 import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
-import { createHistoryService, type HistoryService } from './lib/backend/history';
+import {
+  createHistoryService,
+  type BoxPlacement,
+  type HistoryService,
+} from './lib/backend/history';
 import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
 import { createPerfService, type PerfService } from './lib/backend/perf';
 import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
@@ -157,6 +161,21 @@ async function cachedBoxes(): Promise<Awaited<ReturnType<typeof readState>>['box
   return boxesCache.boxes;
 }
 
+/** Where a box ran: its record, else (a destroyed box) its create row in the activity ledger. */
+async function placementOfBoxId(
+  boxId: string,
+  opts: { requireLedger?: boolean } = {},
+): Promise<BoxPlacement | null> {
+  const box = (await cachedBoxes()).find((b) => b.id === boxId);
+  if (box) return placementOfBox(box);
+  const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+  if (!ledger) {
+    if (opts.requireLedger) throw new Error('the activity ledger is not open');
+    return null;
+  }
+  return placementFromLedger(ledger, boxId);
+}
+
 async function openHistoryService(dbPath: string, archiveDir: string): Promise<HistoryService> {
   const { openSqliteHistoryRepo } = await import('./lib/history-sqlite');
   const { fsHistoryArchive } = await import('./lib/history-archive-fs');
@@ -183,16 +202,9 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
       const box = boxes.find((b) => b.id === boxId);
       return box ? subscriptionOf(box, agent) : null;
     },
-    // Where a session's box ran (benchmark Phase 3): its record, else (a
-    // destroyed box) its create row in the activity ledger.
-    placementOf: async (boxId) => {
-      const box = (await cachedBoxes()).find((b) => b.id === boxId);
-      if (box) return placementOfBox(box);
-      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
-      // Without the ledger a destroyed box cannot be told from an unknown one.
-      if (!ledger) throw new Error('the activity ledger is not open');
-      return placementFromLedger(ledger, boxId);
-    },
+    // Where a session's box ran (benchmark Phase 3). Without the ledger a
+    // destroyed box cannot be told from an unknown one.
+    placementOf: (boxId) => placementOfBoxId(boxId, { requireLedger: true }),
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
@@ -261,6 +273,8 @@ async function openPerfService(dbPath: string): Promise<PerfService> {
   return createPerfService({
     repo: await openSqlitePerfRepo(dbPath),
     retentionDays: await perfRetentionDays(),
+    // Where a box ran, for the Benchmarks ranking.
+    placeOf: (boxId) => placementOfBoxId(boxId),
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }

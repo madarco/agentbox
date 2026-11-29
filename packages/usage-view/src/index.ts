@@ -5,3 +5,6 @@ export { decodeDaily, decodeWall, encodeDaily, encodeWall } from './columns.js';
 export { usageFixture } from './fixture.js';
 export * from './contribution.js';
 export * from './bench.js';
+export * from './bench-catalog.js';
+export * from './bench-prices.js';
+export * from './bench-rank.js';

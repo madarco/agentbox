@@ -1,11 +1,12 @@
-// List prices for the /bench Cost ranking (docs/sandbox-benchmark-plan.md,
-// Phase 6b): what one box of a given size costs per hour at the provider's
-// public rates, in USD. List price, not what anyone paid: no plan credits,
-// free tiers, discounts, VAT, egress or storage beyond what is noted.
+// List prices for the benchmark Cost ranking, on agent-box.sh/bench and the
+// hub's Benchmarks page (docs/sandbox-benchmark-plan.md, Phase 6b): what one
+// box of a given size costs per hour at the provider's public rates, in USD.
+// List price, not what anyone paid: no plan credits, free tiers, discounts,
+// VAT, egress or storage beyond what is noted.
 // Checked by hand on the date below; update the rows (and the date) when a
 // provider changes its prices.
 
-import { displaySize } from './catalog';
+import { displaySize } from './bench-catalog.js';
 
 /** When the table was last checked against the sources. */
 export const PRICES_CHECKED = '2026-11-29';

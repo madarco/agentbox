@@ -6,6 +6,23 @@
 @source '../node_modules/fumadocs-ui/dist/**/*.js';
 
 /*
+ * The benchmark ranking chart (`BenchRanking` in @agentbox/usage-view, shared
+ * with the hub) is styled with `bench-*` colors: map them onto the Fumadocs
+ * theme, and scan its source for the utilities it uses.
+ */
+@source '../node_modules/@agentbox/usage-view/src/components/BenchRanking.tsx';
+@theme inline {
+  --color-bench-fg: var(--color-fd-foreground);
+  --color-bench-muted: var(--color-fd-muted-foreground);
+  --color-bench-accent: var(--color-fd-primary);
+  --color-bench-accent-fg: var(--color-fd-primary-foreground);
+  --color-bench-border: var(--color-fd-border);
+  --color-bench-card: var(--color-fd-card);
+  --color-bench-bg: var(--color-fd-background);
+  --color-bench-ring: var(--color-fd-ring);
+}
+
+/*
  * Make Fumadocs' chrome (sidebar, TOC, nav) use IBM Plex too. Fumadocs uses the
  * Tailwind `font-sans` / `font-mono` utilities (`--font-sans` / `--font-mono`),
  * which we otherwise never set — so without this the chrome falls back to system

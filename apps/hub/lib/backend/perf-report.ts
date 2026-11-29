@@ -13,7 +13,8 @@ import {
   type PerfFlag,
   type PerfState,
 } from '../perf-flags';
-import type { PerfBucketView } from './perf';
+import type { LocalRankGroup } from '@agentbox/usage-view';
+import type { PerfBucketView, PerfMachine } from './perf';
 import { percentile, tokensPerSecond, type PerfTurnRow } from './perf-turns';
 
 /** Below this many samples a percentile is noise: it is returned as null, the count stays. */
@@ -171,6 +172,60 @@ export function aggregateFailures(events: readonly ActivityEvent[]): FailureGrou
         b.ready + b.failed + b.configFailed - (a.ready + a.failed + a.configFailed) ||
         a.provider.localeCompare(b.provider),
     );
+}
+
+// ── the Benchmarks ranking ──
+
+/**
+ * A ledger row's provider as `canonicalActivityProvider` (`@agentbox/relay`,
+ * which a route must not bundle) names a box's placement: `docker:<host>` is
+ * remote Docker, none is local Docker.
+ */
+export function ledgerProvider(p: string | undefined): string {
+  const raw = p?.trim() || 'docker';
+  return raw.includes(':') ? 'remote-docker' : raw;
+}
+
+/**
+ * `box.ready` rows and the boxes' CPU and disk numbers → one sample group per
+ * provider, size and location, for `localRankings` (`@agentbox/usage-view`).
+ * A box the hub no longer places is left out. Pure.
+ */
+export function rankingGroups(
+  events: readonly ActivityEvent[],
+  machines: readonly PerfMachine[],
+): LocalRankGroup[] {
+  const acc = new Map<string, LocalRankGroup>();
+  const groupOf = (provider: string, size: string | null, location: string | null) => {
+    const key = JSON.stringify([provider, size, location]);
+    let g = acc.get(key);
+    if (!g) {
+      g = { provider, size, location, boots: [], boxes: 0, scores: [], ioW: [], ioR: [] };
+      acc.set(key, g);
+    }
+    return g;
+  };
+  for (const e of events) {
+    if (e.type !== 'box.ready') continue;
+    const ms = bootMs(e);
+    if (ms === undefined) continue;
+    groupOf(
+      ledgerProvider(e.provider),
+      e.size ?? null,
+      e.landedLocation ?? e.location ?? null,
+    ).boots.push(ms);
+  }
+  for (const m of machines) {
+    if (!m.place) continue;
+    const g = groupOf(m.place.provider, m.place.size ?? null, m.place.location ?? null);
+    g.boxes++;
+    if (m.score !== null && m.score > 0) g.scores.push(m.score);
+    if (m.io) {
+      g.ioW.push(m.io.w);
+      if (m.io.r !== undefined) g.ioR.push(m.io.r);
+    }
+  }
+  return [...acc.values()];
 }
 
 // ── lifecycle ops ──

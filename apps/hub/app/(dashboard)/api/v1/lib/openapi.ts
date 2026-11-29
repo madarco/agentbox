@@ -2981,6 +2981,40 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/perf/ranking': {
+        get: {
+          tags: ['History'],
+          summary: 'Benchmark ranking from this hub',
+          description:
+            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. No box name or id.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 7 days ago.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'The ranking',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/perf/share/preview': {
         get: {
           tags: ['History'],
@@ -3026,6 +3060,33 @@ export function buildOpenApi(): Record<string, unknown> {
         },
       },
       '/perf/share': {
+        put: {
+          tags: ['History'],
+          summary: 'Turn the anonymous benchmark on or off',
+          description:
+            "Writes `bench.share` (`on` or `off`) to the hub machine's global config, as `agentbox config set bench.share on --global` does. The sender reads it on every hourly tick, so no restart is needed. Turning it off sends nothing more; what was already sent stays until `DELETE /perf/share`. Returns `{share}`.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['share'],
+                  properties: { share: { type: 'string', enum: ['on', 'off'] } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The setting now in force',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '500': errorResponse,
+          },
+        },
         delete: {
           tags: ['History'],
           summary: 'Delete every benchmark submission this hub made',

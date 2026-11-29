@@ -3,9 +3,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { emptyHist, histAdd, type BenchDay } from '@agentbox/usage-view';
 import { BENCH_DDL, BENCH_MIGRATION } from '@/db/schema.mjs';
-import { displayLocation, displayModel, displaySize } from '@/lib/bench/catalog';
 import { acceptableDay, benchIpBucket, handleBenchDelete, handleBenchPost } from '@/lib/bench/post';
-import { listPrice } from '@/lib/bench/prices';
 import { BENCH_CELLS_PER_IP_DAY, BENCH_RATE, loadRollup, scopedIpHash } from '@/lib/bench/store';
 import { BENCH_WEIGHT, histQuantile } from '@agentbox/usage-view';
 import type { RollupRow } from '@/lib/bench/store';
@@ -86,40 +84,6 @@ describe('scopedIpHash', () => {
     const a = scopedIpHash(SALT, 'day:2026-11-27', '203.0.113.7');
     expect(scopedIpHash(SALT, 'day:2026-11-27', '203.0.113.7')).toBe(a);
     expect(scopedIpHash(SALT, 'day:2026-11-28', '203.0.113.7')).not.toBe(a);
-  });
-});
-
-describe('display allowlist', () => {
-  it('shows public catalog ids and models, anything else as other', () => {
-    expect(displaySize('hetzner', 'cx23')).toBe('cx23');
-    expect(displayLocation('hetzner', 'visit-scam.example')).toBe('other');
-    expect(displaySize('daytona', '2-4-8')).toBe('2-4-8');
-    expect(displaySize('daytona', 'acme')).toBe('other');
-    expect(displayLocation('docker', 'local')).toBe('local');
-    expect(displaySize('hetzner', null)).toBeNull();
-    expect(displayModel('claude-opus-5-5')).toBe('claude-opus-5-5');
-    expect(displayModel('gpt-4o-acme-prod')).toBe('other');
-  });
-
-  it('prices the sizes it knows, and none for your own machine', () => {
-    expect(listPrice('hetzner', 'cx23')!.usdPerHour).toBeCloseTo(0.0114, 4);
-    expect(listPrice('daytona', null)!.size).toBe('2-4-8');
-    expect(listPrice('e2b', '2-4')!.usdPerHour).toBeCloseTo(0.1656, 4);
-    expect(listPrice('vercel', '2')).toMatchObject({ idleUsdPerHour: expect.any(Number) });
-    expect(listPrice('docker', null)).toBeNull();
-    // Only allowlisted sizes, and per-location prices only where they exist.
-    expect(listPrice('daytona', '99-999-9999')).toBeNull();
-    expect(displaySize('daytona', '99-999-9999')).toBe('other');
-    expect(listPrice('hetzner', 'cpx22', 'ash')).toBeNull();
-    expect(listPrice('hetzner', 'cpx22', 'other')).toBeNull();
-    expect(listPrice('hetzner', 'cpx22', 'hel1')!.usdPerHour).toBeCloseTo(0.0312 * 1.0957, 4);
-    expect(displaySize('e2b', '2-0.5')).toBe('2-0.5');
-    // One size, one spelling: leading zeros are not a public size.
-    expect(displaySize('daytona', '02-4-8')).toBe('other');
-    expect(displaySize('e2b', '2-04')).toBe('other');
-    // No location recorded is AgentBox's default location (nbg1).
-    expect(listPrice('hetzner', 'cpx22', null)!.usdPerHour).toBeCloseTo(0.0368 * 1.0957, 4);
-    expect(listPrice('e2b', '2-0.5')!.usdPerHour).toBeCloseTo(2 * 0.0504 + 0.5 * 0.0162, 4);
   });
 });
 

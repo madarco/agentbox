@@ -1,12 +1,11 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { BENCH_MIN_SUBMITTERS } from '@agentbox/usage-view';
+import { BENCH_MIN_SUBMITTERS, EUR_USD, PRICE_SOURCES, PRICES_CHECKED } from '@agentbox/usage-view';
+import { BenchRanking } from '@agentbox/usage-view/react';
 import { loadBench } from '@/lib/bench/load';
 import type { BootCell, ResourceCell, Spread, TurnCell } from '@/lib/bench/view';
 import { BENCH_WINDOW_DAYS } from '@/lib/bench/view';
-import { PRICE_SOURCES, PRICES_CHECKED, EUR_USD } from '@/lib/bench/prices';
-import { BenchRanking } from '@/components/bench-ranking';
 
 // Rebuilt at most once a day, from closed days only (the site no longer takes
 // posts for them), and never on a post: two versions of the page never differ

@@ -360,10 +360,10 @@ export function AppSidebar() {
             label="Usage"
           />
           <SideItem
-            active={onRoute(pathname, '/performance')}
-            to="/performance"
+            active={onRoute(pathname, '/benchmarks')}
+            to="/benchmarks"
             icon={Icons.gauge}
-            label="Performance"
+            label="Benchmarks"
           />
         </SideGroup>
 

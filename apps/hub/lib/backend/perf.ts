@@ -6,6 +6,7 @@
 // `PerfRepo` is the storage seam (sqlite in `../perf-sqlite.ts`); this file
 // holds no SQL.
 import { MAX_SAMPLE_WINDOW_MS, parseBoxResources, type BoxResources } from '@agentbox/core';
+import type { BoxPlacement } from './history';
 
 /** min / sum / max over a bucket's samples; the view turns sum into avg. */
 export interface Agg {
@@ -278,6 +279,8 @@ export function bucketView(row: PerfBucketRow, open = false): PerfBucketView {
 export interface PerfServiceOptions {
   repo: PerfRepo;
   retentionDays: number;
+  /** Where a box ran (its record, else its ledger create row), for `machines`. */
+  placeOf?: (boxId: string) => Promise<BoxPlacement | null>;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -292,6 +295,17 @@ export interface PerfReport {
   scores: Array<{ at: string; score: number; ms: number }>;
   /** Every disk probe the box reported (write+fsync and O_DIRECT read MB/s). */
   io: Array<{ at: string; w: number; r?: number }>;
+}
+
+/** One box's CPU and disk numbers over a window, with where it ran (the Benchmarks ranking). */
+export interface PerfMachine {
+  boxId: string;
+  /** Null when the hub no longer knows where the box ran. */
+  place: BoxPlacement | null;
+  /** The median of its work scores. */
+  score: number | null;
+  /** Its latest disk probe, MB/s. */
+  io: { w: number; r?: number } | null;
 }
 
 export interface PerfService {
@@ -310,6 +324,11 @@ export interface PerfService {
       score?: { at: string; score: number; ms: number };
     }
   >;
+  /**
+   * Every box with a bucket in the window that reported a work score or a disk
+   * probe by its end (measured once per boot, so possibly before the window).
+   */
+  machines(sinceMs: number, untilMs: number): Promise<PerfMachine[]>;
   /** Delete what is past retention. */
   sweep(): number;
   /** Retry the writes that failed (every minute while started). */
@@ -471,6 +490,43 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
           ? { score: { at: new Date(score.at).toISOString(), score: score.score, ms: score.ms } }
           : {}),
       }));
+    },
+    async machines(sinceMs, untilMs) {
+      // A box measures its score and disk once per boot, so a box still up in
+      // the window carries the numbers it measured before it, as the box list does.
+      const rows = repo.boxSummaries(minuteOf(sinceMs), untilMs).flatMap(({ latest }) => {
+        const boxId = latest.boxId;
+        const scores = repo
+          .listScores(boxId)
+          .filter((r) => r.at < untilMs)
+          .map((r) => r.score)
+          .sort((a, b) => a - b);
+        const io = repo
+          .listIo(boxId)
+          .filter((r) => r.at < untilMs)
+          .at(-1);
+        if (scores.length === 0 && !io) return [];
+        const mid = Math.floor(scores.length / 2);
+        const score =
+          scores.length === 0
+            ? null
+            : scores.length % 2
+              ? scores[mid]!
+              : (scores[mid - 1]! + scores[mid]!) / 2;
+        return [
+          { boxId, score, io: io ? { w: io.w, ...(io.r !== undefined ? { r: io.r } : {}) } : null },
+        ];
+      });
+      return Promise.all(
+        rows.map(
+          async (r): Promise<PerfMachine> => ({
+            boxId: r.boxId,
+            place: opts.placeOf ? await opts.placeOf(r.boxId).catch(() => null) : null,
+            score: r.score,
+            io: r.io,
+          }),
+        ),
+      );
     },
     sweep,
     flushDirty,

@@ -135,7 +135,7 @@ export const perfCommand = new Command('perf')
       else renderTable(BOX_HEADERS, boxes.boxes.map(boxRow));
       if (!('error' in boot)) {
         process.stdout.write(
-          `\nPercentiles need ${String(min)} samples (n= shows the count). Details: agentbox perf --box <name>, or the hub's Performance page.\n`,
+          `\nPercentiles need ${String(min)} samples (n= shows the count). Details: agentbox perf --box <name>, or the hub's Benchmarks page.\n`,
         );
       }
     });
