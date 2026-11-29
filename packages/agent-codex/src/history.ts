@@ -14,6 +14,7 @@
  */
 import {
   activityLine,
+  apiErrorCategoryOfStatus,
   asObject,
   clipText,
   finiteNumber,
@@ -22,6 +23,7 @@ import {
   parseJsonlChunk,
   toolActivity,
   type AgentHistoryModule,
+  type ApiErrorCategory,
   type HistoryLimitWindow,
   type HistoryRecord,
   type JsonObject,
@@ -187,6 +189,114 @@ function codexRefused(p: JsonObject): boolean {
   return failed?.http_status_code === 401;
 }
 
+/**
+ * `codex_error_info` as a category (benchmark Phase 3): a string variant
+ * (`server_overloaded`, `usage_limit_exceeded`, ...) or an object one carrying
+ * an HTTP status (`http_connection_failed`, `response_stream_disconnected`,
+ * ...). Null for failures that are not the model API (`sandbox_error`).
+ */
+export function codexErrorCategory(
+  info: unknown,
+): { category: ApiErrorCategory; status?: number } | null {
+  if (typeof info === 'string') {
+    switch (info) {
+      case 'usage_limit_exceeded':
+      case 'usage_limit_reached':
+        return { category: 'plan-limit' };
+      case 'server_overloaded':
+        return { category: 'overloaded' };
+      case 'internal_server_error':
+        return { category: 'server-error' };
+      case 'unauthorized':
+        return { category: 'auth' };
+      case 'bad_request':
+      case 'context_window_exceeded':
+        return { category: 'invalid-request' };
+      case 'sandbox_error':
+      case 'thread_rollback_failed':
+        return null;
+      default:
+        return { category: 'unknown' };
+    }
+  }
+  const o = asObject(info);
+  if (!o) return null;
+  const [variant, body] = Object.entries(o)[0] ?? [];
+  if (!variant) return null;
+  const raw = asObject(body)?.http_status_code;
+  const status = typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+  const st = status !== undefined ? { status } : {};
+  const byStatus = apiErrorCategoryOfStatus(status);
+  if (byStatus) return { category: byStatus, ...st };
+  if (variant.includes('connection') || variant.includes('disconnected')) {
+    return { category: 'connection', ...st };
+  }
+  return { category: 'unknown', ...st };
+}
+
+function epochMs(ts: string | undefined): number | undefined {
+  const t = ts ? Date.parse(ts) : NaN;
+  return Number.isFinite(t) ? t : undefined;
+}
+
+/**
+ * One response's throughput (benchmark Phase 3). The request goes out at the
+ * turn's start or when the last tool output came back (or the previous
+ * response ended), and the `token_usage_record` lands when it is done: tool
+ * time stays out of the span. `task_complete.time_to_first_token_ms` belongs to
+ * the turn's first response, so that one is kept until the turn ends.
+ */
+function responseThroughput(
+  responseId: string,
+  outputTokens: number,
+  ts: string | undefined,
+  at: number,
+  state: ParseState,
+): HistoryRecord[] {
+  const endMs = epochMs(ts);
+  const startMs = finiteNumber(state.reqStartMs) || undefined;
+  if (endMs !== undefined) state.reqStartMs = endMs;
+  if (copiedLine(ts, state) || outputTokens <= 0 || endMs === undefined) return [];
+  if (startMs === undefined || endMs <= startMs) return [];
+  const model = typeof state.model === 'string' ? state.model : undefined;
+  const rec: HistoryRecord = {
+    kind: 'throughput',
+    turnId: responseId,
+    ...(model ? { model } : {}),
+    outputTokens,
+    startMs,
+    endMs,
+    ...(ts ? { ts } : {}),
+    at,
+  };
+  if (state.firstResponse === null) state.firstResponse = JSON.stringify(rec);
+  return [rec];
+}
+
+/** `task_complete`: the first response's time to first token, and the error that ended the turn. */
+function taskCompleteRecords(
+  p: JsonObject,
+  ts: string | undefined,
+  at: number,
+  state: ParseState,
+): HistoryRecord[] {
+  const out: HistoryRecord[] = [];
+  const tsPart = ts ? { ts } : {};
+  const model = typeof state.model === 'string' ? state.model : undefined;
+  const modelPart = model ? { model } : {};
+  const first = typeof state.firstResponse === 'string' ? state.firstResponse : null;
+  delete state.firstResponse;
+  if (copiedLine(ts, state)) return out;
+  const ttft = finiteNumber(p.time_to_first_token_ms);
+  if (first && ttft > 0) {
+    // The same turn id again: the hub merges it into the stored row.
+    out.push({ ...(JSON.parse(first) as HistoryRecord & { kind: 'throughput' }), ttftMs: ttft });
+  }
+  const err = codexErrorCategory(asObject(p.error)?.codex_error_info);
+  if (err) out.push({ kind: 'api-error', ...err, fatal: true, ...modelPart, ...tsPart, at });
+  return out;
+}
+
 /** A line older than its session's start: replayed from a parent by a fork. */
 function copiedLine(ts: string | undefined, state: ParseState): boolean {
   const start = typeof state.startedAt === 'string' ? Date.parse(state.startedAt) : NaN;
@@ -235,6 +345,12 @@ export function codexLineRecords(line: JsonObject, at: number, state: ParseState
         }
         return [];
       }
+      if (typeof p.type === 'string' && p.type.endsWith('_output')) {
+        // A tool result: the next request goes out after it.
+        const t = epochMs(ts);
+        if (t !== undefined) state.reqStartMs = t;
+        return [];
+      }
       if (typeof p.type === 'string' && p.type.endsWith('_call')) {
         const name = nonEmptyString(p.name) ?? p.type.slice(0, -'_call'.length);
         return [{ kind: 'tool', name, ...tsPart, at }];
@@ -249,8 +365,27 @@ export function codexLineRecords(line: JsonObject, at: number, state: ParseState
       if (p.type === 'token_count') {
         return [...tokenCountRecords(p, tsPart, at), ...limitsRecords(p, tsPart, at)];
       }
-      if (p.type === 'task_complete' && codexRefused(p) && !copiedLine(ts, state)) {
-        return [{ kind: 'auth', error: 'unauthorized', ...tsPart, at }];
+      if (p.type === 'task_started') {
+        const t = epochMs(ts);
+        if (t !== undefined) state.reqStartMs = t;
+        state.firstResponse = null;
+        return [];
+      }
+      if (p.type === 'stream_error') {
+        // A retry codex went on from ("Reconnecting... 2/5").
+        const err = codexErrorCategory(p.codex_error_info);
+        if (!err || copiedLine(ts, state)) return [];
+        const model = typeof state.model === 'string' ? state.model : undefined;
+        return [
+          { kind: 'api-error', ...err, fatal: false, ...(model ? { model } : {}), ...tsPart, at },
+        ];
+      }
+      if (p.type === 'task_complete') {
+        const out = taskCompleteRecords(p, ts, at, state);
+        if (codexRefused(p) && !copiedLine(ts, state)) {
+          out.unshift({ kind: 'auth', error: 'unauthorized', ...tsPart, at });
+        }
+        return out;
       }
       return [];
     }
@@ -263,6 +398,7 @@ export function codexLineRecords(line: JsonObject, at: number, state: ParseState
       const cached = finiteNumber(usage.cached_input_tokens);
       const model = typeof state.model === 'string' ? state.model : undefined;
       return [
+        ...responseThroughput(messageId, finiteNumber(usage.output_tokens), ts, at, state),
         {
           kind: 'usage',
           messageId,
@@ -285,7 +421,11 @@ export const codexHistoryModule: AgentHistoryModule = {
   id: 'codex',
   // 2: working-on line, `token_count` totals and context, session names.
   // 3: `token_count.rate_limits` as a `limits` record.
-  parserVersion: 3,
+  // 4: `throughput` and `api-error` records (benchmark Phase 3).
+  parserVersion: 4,
+  // 4 only adds the perf records, kept for `perf.retentionDays`: a session
+  // already at 3 is re-parsed only if it was active in that window.
+  recentReparseFrom: 3,
 
   identify(head, path) {
     const index = INDEX_FILE.exec(path);

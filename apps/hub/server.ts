@@ -69,6 +69,8 @@ import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
 import { createHistoryService, type HistoryService } from './lib/backend/history';
 import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
 import { createPerfService, type PerfService } from './lib/backend/perf';
+import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
+import { placementFromLedger, placementOfBox } from './lib/backend/perf-placement';
 import { createSessionMaterializer } from './lib/backend/history-materialize';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
@@ -154,8 +156,14 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
   const retentionDays = await loadEffectiveConfig(homedir())
     .then((c) => c.effective.history.retentionDays)
     .catch(() => 90);
+  // One read: the repo's write cutoff and the re-parse window must agree.
+  const perfDays = await perfRetentionDays();
   return createHistoryService({
-    repo: await openSqliteHistoryRepo(dbPath, { borrowingAgents: borrowingAgentIds() }),
+    repo: await openSqliteHistoryRepo(dbPath, {
+      borrowingAgents: borrowingAgentIds(),
+      perfRetentionDays: perfDays,
+    }),
+    recentReparseDays: perfDays,
     archive: fsHistoryArchive(archiveDir),
     retentionDays: Math.max(1, retentionDays),
     // The subscription (`agent/account`) a session's agent ran on, from this
@@ -168,18 +176,41 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
       const box = boxes.find((b) => b.id === boxId);
       return box ? subscriptionOf(box, agent) : null;
     },
+    // Where a session's box ran (benchmark Phase 3): its record, else (a
+    // destroyed box) its create row in the activity ledger.
+    placementOf: async (boxId) => {
+      const box = (await cachedBoxes()).find((b) => b.id === boxId);
+      if (box) return placementOfBox(box);
+      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+      // Without the ledger a destroyed box cannot be told from an unknown one.
+      if (!ledger) throw new Error('the activity ledger is not open');
+      return placementFromLedger(ledger, boxId);
+    },
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
 
-async function openPerfService(dbPath: string): Promise<PerfService> {
-  const { openSqlitePerfRepo } = await import('./lib/perf-sqlite');
-  const retentionDays = await loadEffectiveConfig(homedir())
+async function perfRetentionDays(): Promise<number> {
+  const days = await loadEffectiveConfig(homedir())
     .then((c) => c.effective.perf.retentionDays)
     .catch(() => 7);
+  return Math.max(1, days);
+}
+
+async function openPerfService(dbPath: string): Promise<PerfService> {
+  const { openSqlitePerfRepo } = await import('./lib/perf-sqlite');
   return createPerfService({
     repo: await openSqlitePerfRepo(dbPath),
-    retentionDays: Math.max(1, retentionDays),
+    retentionDays: await perfRetentionDays(),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+async function openPerfTurnsService(dbPath: string): Promise<PerfTurnsService> {
+  const { openSqlitePerfTurnsRepo } = await import('./lib/perf-turns-sqlite');
+  return createPerfTurnsService({
+    repo: await openSqlitePerfTurnsRepo(dbPath),
+    retentionDays: await perfRetentionDays(),
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
@@ -327,7 +358,6 @@ async function main(): Promise<void> {
     },
   );
   globalThis.__AGENTBOX_HUB_HISTORY = history;
-  history?.start();
   // Box claude sessions written into this PC's `~/.claude/projects` (usage
   // dashboard Phase 4a). `history.materialize` is read per project on every write.
   const materializer = history
@@ -347,6 +377,8 @@ async function main(): Promise<void> {
     return undefined;
   });
   globalThis.__AGENTBOX_HUB_ACTIVITY = activity;
+  // After the ledger: its start-up placement backfill resolves destroyed boxes there.
+  history?.start();
   if (activity) {
     void ensureActivityBackfill(activity)
       .then((r) => {
@@ -397,6 +429,19 @@ async function main(): Promise<void> {
   });
   globalThis.__AGENTBOX_HUB_PERF = perf;
   perf?.start();
+  // Per-turn throughput and API errors (benchmark Phase 3): the history repo
+  // writes them as it parses; this reads and prunes them.
+  // Only the history repo writes them: no history, no store.
+  const perfTurns = history
+    ? await openPerfTurnsService(HISTORY_DB_PATH).catch((e: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: perf turns disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+        return undefined;
+      })
+    : undefined;
+  globalThis.__AGENTBOX_HUB_PERF_TURNS = perfTurns;
+  perfTurns?.start();
   // Agent memory (Phase 4), same db file, own connection.
   const memory = history
     ? await openMemoryService(HISTORY_DB_PATH).catch((e: unknown) => {

@@ -1,6 +1,6 @@
 # Sandbox benchmark: performance metrics from real use (plan)
 
-Status: Phases 0, 1 and 2 done (2026-11-28); results below. Phase 3 next.
+Status: Phases 0 to 3 done (2026-11-29); results below. Phase 4 next.
 
 ## Goal
 
@@ -465,6 +465,157 @@ Moved to later phases:
   status timeline plus spans.
 - Throttling by egress IP: compare tokens/s and API error rate per provider/location for the same
   model and hour of day. That is the evidence for "Anthropic throttles some IPs".
+
+#### Phase 3 design (2026-11-29)
+
+**Where it is derived.** In each agent's history parser, hub-side, as two new `HistoryRecord`
+kinds; the edge tailers do not change. Every record is numbers, a model id and an enum: no prompt
+text, paths or project names.
+
+- `throughput`: `{turnId, model?, outputTokens, startMs, endMs, ttftMs?}`, one per model turn. A
+  parser may emit the same `turnId` more than once as a turn streams in over several lines or
+  chunks (claude); the hub merges them (output tokens = max, start = min, end = max), so no parser
+  has to know when a turn is over.
+- `api-error`: `{category, fatal, status?, model?}`. `fatal: false` is a retry the agent recovered
+  from (claude `system/api_error`, codex `stream_error`, opencode `retry` parts); `fatal: true`
+  ended the turn. Categories (`API_ERROR_CATEGORIES` in `@agentbox/core`): `plan-limit` (the
+  subscription's usage limit, a 429 that is not throttling), `rate-limit` (a 429 that is),
+  `overloaded` (529, `overloaded_error`, codex `server_overloaded`), `server-error` (other 5xx),
+  `connection`, `timeout`, `auth`, `invalid-request`, `unknown`. The message text is read only to
+  classify, never stored.
+
+Per agent:
+
+| Agent | Turn | Output tokens | Start / end | TTFT | Errors |
+|---|---|---|---|---|---|
+| claude | `(message.id, requestRef)` | max `output_tokens` in the group | the linked `api-request` line's time, else the previous `type:user` line; end = the group's last line | not recorded | `system/api_error` (retry), `assistant` + `isApiErrorMessage` (fatal; `error: rate_limit` = `plan-limit`) |
+| codex | one response (`token_usage_record.response_id`) | its `output_tokens` | the latest of the turn start, the last tool output and the previous response → its `token_usage_record` | the turn's `time_to_first_token_ms`, on its first response | `task_complete.error.codex_error_info` (fatal), `stream_error` (retry) |
+| opencode | a completed assistant `message` row | `tokens.output + tokens.reasoning` | `time.created` → `time.completed` | not recorded | the message's `error` (fatal; `MessageAbortedError` skipped), `retry` parts |
+| pi | an assistant `message` entry | `usage.output` | `message.timestamp` (stream start, epoch ms) → the entry's `timestamp` | not recorded | `stopReason: error` + `errorMessage` (fatal; `aborted` skipped) |
+
+`<synthetic>` models, lines copied from another session (claude `forkedFrom`/foreign ids, codex
+and pi lines older than the session start) and turns with no positive duration emit nothing.
+
+**Claude usage fix.** `history_usage` keeps the first line of a message (`INSERT OR IGNORE`), and
+older Claude versions write a small `output_tokens` on the first content-block line. The insert
+becomes an upsert that keeps the max of each token count, which also fixes it live. The claude
+parser version goes to 7, codex to 4, opencode to 3, pi to 3.
+
+**Backfill = the existing re-parse job.** The parser bumps make the history service's re-parse
+(Phase 3 of the history plan) re-derive every stored session from the raw archive: one session at
+a time inside the ingest queue, 50 keys per batch, in the background at hub start, stamping each
+session's `parser_version` as it finishes. That stamp is the watermark: a session done is never
+redone, and a hub stopped halfway resumes where it was. Records older than `perf.retentionDays`
+are not written. Scoped (PR #544 review): each module declares `recentReparseFrom`, the version
+from which its bumps only add those recent-window records. A stale session already at that
+version is re-parsed only if it was active within `perf.retentionDays`; an older one is stamped
+current without a re-parse. A session projected before that version is still re-parsed in full.
+
+**Store.** Two tables in the hub's history sqlite, written by the history repo in the same
+transaction as the rest of a frame's projection (so a file reset, a re-parse and a purge clear
+them like the other derived rows):
+
+- `perf_turns` `(session_key, turn_id)`: `file_id`, `box_id`, `agent`, `model`, `provider`,
+  `size`, `location`, `output_tokens`, `start_ms`, `end_ms`, `ttft_ms`, `minute` (UTC minute of
+  the start).
+- `perf_api_errors` `(file_id, at)`: `session_key`, `box_id`, `agent`, `model`, `provider`,
+  `size`, `location`, `category`, `fatal`, `status`, `ts_ms`, `minute`.
+
+**Placement at write time.** `history_sessions` gains `size` and `location`, stamped when a box
+session is first seen through a new `placementOf(boxId)` dep (like `accountOf`): the box record
+(`provider`, `size`, `landedLocation ?? location`; docker `local`), else the newest
+`box.ready`/`box.created` ledger row of that box, so a destroyed box still resolves. Host sessions
+are provider `host`. Rows copy the session's placement when written; a start-up pass stamps older
+sessions (before the re-parse, so the backfilled rows carry it) and fills their rows.
+
+**Busy vs idle.** Derived at read time on `GET /api/v1/boxes/{id}/perf`: each Phase 2 bucket gains
+`agentShare: {working, model, tools, idle}` (shares of the minute). `working` is the bucket's
+`agent.working` sample count over its samples, `model` the part of the minute covered by the box's
+turn generation spans (`perf_turns`), `tools = working - model` (the agent busy but not waiting on
+the model). Nothing new is stored.
+
+**Read route.** `GET /api/v1/perf/turns?since=&until=&agent=&model=&provider=&location=&minTokens=`
+→ `{since, until, retentionDays, minTokens, groups: [{agent, model, provider, location, turns,
+outputTokens, tps: {p10, p50, p90}, ttftMs: {p50}, errors: {<category>: n}, fatalErrors}]}` grouped
+by agent, model, provider, location. Percentiles are over turns with at least `minTokens` output
+tokens (default 200, as Phase 0 counted; shorter turns measure the first-token wait, not
+generation). The box route also gains `throughput` (the same aggregate for that box) and `turns`
+(its last 200 turns: model, output tokens, duration, tokens/s, TTFT, minute). An hourly sweep by
+the perf service drops rows past `perf.retentionDays`.
+
+#### Phase 3 results (2026-11-29)
+
+Landed as designed above, with these changes from the review:
+
+- **Codex is timed per response, not per turn.** The first cut used `task_complete.duration_ms`,
+  which includes tool time and every model call of the turn: it understated codex's tokens/s against
+  the other agents and booked tool minutes as `model` in the busy split. A response now starts at the
+  latest of the turn start, the last tool output and the previous response, and ends at its
+  `token_usage_record`; the turn's time to first token rides on its first response (merged in when
+  `task_complete` arrives).
+- `limit reached` no longer reads as `plan-limit`: OpenAI's throttling text says "Rate limit
+  reached".
+- The placement backfill also runs hourly, so a session whose box did not resolve when it was first
+  seen is stamped later; stamping rewrites the session's rows.
+- `perf-placement.ts` holds the placement lookups (it loads `@agentbox/relay`, which a Next route must
+  not bundle); the turns store is opened only when the history store is.
+- The box route's `turns` is its own bounded query (newest 200), not a slice of every turn.
+
+Live check (the in-box hub on this Hetzner box, its own claude transcripts shipped through the host
+session watcher, `agentbox sessions host on`):
+
+- 353 claude turns from two sessions over the last day, 231 of them with 200+ output tokens. Opus 5.5:
+  **p10 67.4, p50 88.8, p90 128.2 tok/s**, in the Phase 0 range (host p50 96, hetzner boxes 102).
+  Sample rows: `{turn_id: "msg_…:4f97…", model: claude-opus-5-5, provider: host, output_tokens: 724,
+  dur_ms: 7083, tps: 102.2, ttft_ms: null, minute: 07:25}`.
+- Usage fix: Claude 2.1.326 writes the final `output_tokens` on every line of a message, so no turn of
+  the live transcripts changed (322 messages, 0 with differing counts). An older-format copy of one
+  session (each multi-line message's first line set to 3 output tokens, 116 messages) gave
+  `history_sessions.output_tokens` 149,177 with the fix, against 39,748 by the old keep-the-first
+  rule; e.g. `msg_011ChWAbtTZ6c5GBMpZKQ2SK` stored 95 (first line 3).
+- Errors: the live transcripts had none. Two synthetic lines appended to the copy (a
+  `system/api_error` with a 529 `overloaded_error`, an `isApiErrorMessage` with `error: rate_limit`)
+  came back as `{category: overloaded, fatal: 0, status: 529}` and `{category: plan-limit, fatal: 1}`,
+  model `claude-opus-5-5` (the session's, not `<synthetic>`), and in the route as
+  `errors: {overloaded: 1, plan-limit: 1}, fatalErrors: 1`.
+
+Moved to later phases (see the backlog): a location for host sessions, time to first token for
+claude/opencode/pi (not recorded), real error samples for every agent, and a check of opencode and pi
+timings on real transcripts. The throttling-by-egress comparison (same model, same hour of day) is a
+query over these rows: Phase 4's page.
+
+Follow-up (PR #544 review, 2026-11-29):
+
+- **The back-fill is scoped to the perf window.** Re-parsing every session kept by
+  `history.retentionDays` (90 days) re-read every archive chunk and rebuilt turns and the search
+  index to keep about 7 days of perf rows. Now only sessions active within `perf.retentionDays`
+  are re-parsed (`recentReparseFrom`: claude 6, codex 3, opencode 2, pi 2); older ones are stamped
+  current. Their `history_usage` keeps the old first-line output count, as purged sessions do;
+  Claude 2.1.326 and later write the final count on every line, so only sessions from older Claude
+  versions undercount.
+- **Usage survives a crash mid re-parse.** The rows a re-parse clears are copied to
+  `history_usage_backup` on disk first (a backup left by a failed run is kept, not overwritten); a
+  repo opened with a backup left over puts them back, and the session stays stale for the next run.
+  The backup is dropped before the session is stamped current. It was held in memory before.
+- **Claude `error: rate_limit` is `plan-limit` only with the plan's limit text** ("hit your limit",
+  "usage limit reached", "5-hour / weekly / session limit reached"); otherwise it is `rate-limit`
+  (a 429 whose retries ran out, as on an API-key login, which has no plan limit). The claude parser
+  goes to 8 for it (still `recentReparseFrom: 6`).
+- **A placement lookup that finds nothing marks the session unplaceable** (`perf_placed = 2`), so
+  the hourly backfill stops re-walking boxes that predate the ledger; purged sessions are skipped. A
+  lookup that fails (a box list that cannot be read, no activity ledger) marks nothing and is asked
+  again at the next pass.
+- **An error with no model of its own takes a turn's**: the session's turn nearest in time when it is
+  written, and a later turn fills the errors before it still without one (the request being
+  retried). A session that never names a model (an error-only session) stays `model: null`.
+- `since` is clamped to `until` on both routes, so a window wholly past retention reads empty.
+
+Re-check (the in-box hub on the live check's `history.db`, three claude sessions set back by hand):
+the recent session at 6 was re-parsed, a 30-day-old one at 6 was stamped 8 without a re-parse, and a
+30-day-old one at 5 was still re-parsed in full (`history: stamped 1 older session(s) current
+without a re-parse`, `history: re-parsed 2 session(s)`); `history_usage_backup` was empty after.
+
+The tray needs nothing: no Box payload, SSE or CLI change.
 
 ### Phase 4: local Performance view
 

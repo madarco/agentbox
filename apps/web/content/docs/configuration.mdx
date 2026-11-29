@@ -509,7 +509,7 @@ Every box's in-box daemon samples its own resources about every 15 seconds: CPU 
 
 | Key                  | Type | Default | Meaning                                                                                                                                                      |
 | -------------------- | ---- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `perf.retentionDays` | int  | `7`     | days the hub keeps each box's per-minute buckets. Read by the hub on its own machine (on a control box, set it there); an hourly sweep deletes older minutes |
+| `perf.retentionDays` | int  | `7`     | days the hub keeps each box's per-minute buckets, and the per-turn agent throughput and API errors behind `GET /api/v1/perf/turns`. Read by the hub on its own machine (on a control box, set it there); an hourly sweep deletes older minutes |
 
 ## Where the files live
 

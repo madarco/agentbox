@@ -46,3 +46,33 @@ benchmark features; each needs its own fix.
   Daytona box has. Options: a larger default Daytona size for heavy projects, swap where Daytona
   allows it, or the create flagging a boot task that died with 137 as "out of memory" (the PSI and
   `memSrc: cgroup` samples now show it).
+
+## Found in Phase 3 (2026-11-29)
+
+- **No real API error sample yet for claude `system/api_error`, codex `stream_error`, opencode
+  `retry` parts or pi.** The parsers read the shapes Phase 0 and the credentials work measured, plus
+  the documented codex `CodexErrorInfo` variants; the claude `system/api_error` error object is read
+  defensively (status, nested `error.type`, `cause.code`, message). The live check's own transcripts
+  had none, so the error path was checked with two synthetic lines. Check the categories against the
+  owner's hub once it has back-filled (`GET /api/v1/perf/turns?since=7d`): many `unknown` would mean
+  a shape the classifier misses.
+- **Codex time to first token is the turn's, put on its first response.** codex records it once per
+  turn (`task_complete.time_to_first_token_ms`), and its responses have no start time of their own:
+  a response is timed from the turn start, the last tool output or the previous response, whichever
+  is latest. A response that starts while a parallel tool is still running reads slower than it is.
+- **Claude, opencode and pi have no time to first token.** None of them records the first token's
+  time (claude's first content-block line lands when that block is complete, not when it starts).
+- **opencode and pi timings were not checked on real transcripts.** opencode is timed
+  `time.created` → `time.completed` of each assistant message, pi `message.timestamp` (stream start)
+  → the entry's `timestamp`, both from the fixtures and the agents' source shapes; no box ran either
+  during the live check.
+- **Host sessions carry no location.** A PC's own sessions are provider `host` with a null location;
+  the egress comparison needs the PC's region (or at least country) to compare with a cloud box's.
+- **Sessions older than `perf.retentionDays` keep the old claude usage count.** The scoped back-fill
+  (PR #544 review) stamps them current without a re-parse, so their `history_usage` still has the
+  first line's output tokens. Only transcripts from Claude before 2.1.326 undercount (later versions
+  write the final count on every line); purged sessions were never fixable. A one-off usage-only
+  pass over those sessions could fix it if the undercount matters for the usage dashboard.
+- **Recent sessions still re-parse in full.** A session inside the window rebuilds its turns and
+  search rows too, though only usage and perf rows changed. A perf-only re-derive would be cheaper;
+  with a 7-day window it has not looked necessary.
