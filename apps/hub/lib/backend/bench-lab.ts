@@ -15,6 +15,8 @@
 // steps, `perf_turns`, `perf_scores`, `perf_io`, `perf_buckets`) and copied into
 // the lab tables, which outlive the 7-day perf retention.
 import { randomBytes } from 'node:crypto';
+import type { BenchHost, BenchRuntime } from '@agentbox/usage-view';
+import type { EngineClass, MachineInfo } from './docker-machine';
 import {
   cellLabel,
   LabMatrixError,
@@ -65,6 +67,9 @@ export interface LabCellResult {
   /** Where the box landed (the provider's default when none was asked for). */
   size?: string;
   location?: string;
+  /** Docker and remote-docker only: the engine's runtime and host class. */
+  runtime?: BenchRuntime;
+  host?: BenchHost;
   workScore?: number;
   io?: { w: number; r?: number };
   turn?: {
@@ -282,8 +287,10 @@ export interface LabDeps {
    * server with no plugins.
    */
   matrixContext?: (role: LabRoleSetting) => Promise<MatrixContext>;
-  /** The docker engine's machine label (`apple-m3-8c-8g`): a docker cell's size. */
-  dockerSize?: () => Promise<string | null>;
+  /** This hub's docker engine: a docker cell's size (`apple-m3-8c-8g`), runtime and host class. */
+  dockerMachine?: () => Promise<MachineInfo | null>;
+  /** A remote-docker box's engine class, probed over its host's SSH while the box is alive. */
+  remoteEngine?: (boxId: string) => Promise<EngineClass | null>;
   /** The list price (`listPrice` from @agentbox/usage-view). */
   price?: (
     provider: string,
@@ -686,17 +693,23 @@ export function createLabService(deps: LabDeps): LabService {
       cell.state = 'measuring';
       repo.putCell(cell);
       const place = await measure.placeOf(cell.boxId).catch(() => null);
-      // A docker box's size is the machine it runs on.
-      const size =
-        place?.size ??
-        cell.size ??
-        (kind === 'docker'
-          ? ((await deps.dockerSize?.().catch(() => null)) ?? undefined)
-          : undefined);
+      // A docker box's size is the machine it runs on; docker and remote-docker
+      // cells note their engine's runtime and host class while the box exists.
+      const machine =
+        kind === 'docker' ? await deps.dockerMachine?.().catch(() => null) : undefined;
+      // The SSH probe of a remote host runs beside the measurement, not before it.
+      const remoteProbe =
+        kind === 'remote-docker'
+          ? (deps.remoteEngine?.(cell.boxId).catch(() => null) ?? Promise.resolve(null))
+          : Promise.resolve(null);
+      const size = place?.size ?? cell.size ?? machine?.label ?? undefined;
       const location = place?.location ?? cell.location;
       if (size) result.size = size;
       if (location) result.location = location;
       Object.assign(result, await measureCell(cell.boxId, startedAt, stop));
+      const engine = kind === 'docker' ? machine : await remoteProbe;
+      if (engine?.runtime) result.runtime = engine.runtime;
+      if (engine?.host) result.host = engine.host;
     } catch (e) {
       result.create.error ??= cut(errText(e));
       log(`bench lab: cell ${cellLabel(cell)} failed: ${errText(e)}`);

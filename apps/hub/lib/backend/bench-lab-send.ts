@@ -24,6 +24,8 @@ import {
   type LabRefs,
 } from './bench-share';
 import type { LabCellRow, LabRunRow } from './bench-lab';
+import { providerKind } from './bench-lab-matrix';
+import type { EngineClass, MachineInfo } from './docker-machine';
 import { siteUrlProblem } from './usage-share';
 
 export const DEFAULT_BENCH_LAB_ENDPOINT = BUILT_IN_DEFAULTS.bench.lab.endpoint;
@@ -96,8 +98,8 @@ export interface LabSendDeps {
   source: () => Promise<BenchSource | null>;
   ledger: () => Pick<ActivityStore, 'list'> | null;
   placeOf: (boxId: string) => Promise<BoxPlace | null>;
-  /** The docker engine's machine label, the size of docker rows. */
-  dockerSize?: () => Promise<string | null>;
+  /** This hub's docker engine: label (docker rows' size), runtime and host class. */
+  dockerMachine?: () => Promise<MachineInfo | null>;
   /** The owner-only switch: nothing is built or posted while it is off. */
   enabled: () => boolean;
   /** `bench.lab.endpoint` from the hub machine's global config, or unset. */
@@ -181,7 +183,7 @@ export function runRefs(cells: readonly LabCellRow[]): LabRefs {
 export async function buildLabSubmission(
   run: LabRunRow,
   cells: readonly LabCellRow[],
-  deps: Pick<LabSendDeps, 'source' | 'ledger' | 'placeOf' | 'dockerSize'>,
+  deps: Pick<LabSendDeps, 'source' | 'ledger' | 'placeOf' | 'dockerMachine'>,
 ): Promise<BenchLabSubmission | null> {
   const refs = runRefs(cells);
   const since = run.createdAt - 60_000;
@@ -219,7 +221,27 @@ export async function buildLabSubmission(
     scores: pick(source?.scores()),
     io: pick(source?.io()),
     places,
-    dockerSize: (await deps.dockerSize?.().catch(() => null)) ?? null,
+    // The engine a docker cell recorded while it ran, not the one the hub has
+    // now (a resend after a switch to another runtime must not relabel it).
+    docker: dockerOf(cells) ?? (await deps.dockerMachine?.().catch(() => null)) ?? null,
+    // A remote-docker cell noted its engine while its box was alive.
+    remote: new Map(
+      cells.flatMap((c) =>
+        c.boxId &&
+        providerKind(c.provider) === 'remote-docker' &&
+        (c.result?.runtime || c.result?.host)
+          ? [
+              [
+                c.boxId,
+                {
+                  ...(c.result.runtime ? { runtime: c.result.runtime } : {}),
+                  ...(c.result.host ? { host: c.result.host } : {}),
+                },
+              ] as [string, EngineClass],
+            ]
+          : [],
+      ),
+    ),
   });
   if (
     day.boot.length === 0 &&
@@ -233,6 +255,17 @@ export async function buildLabSubmission(
     v: BENCH_VERSION,
     run: { id: run.id, day: day.day },
     day: { boot: day.boot, turns: day.turns, resources: day.resources, machines: day.machines },
+  };
+}
+
+/** The docker engine as the run's first measured docker cell recorded it. */
+function dockerOf(cells: readonly LabCellRow[]): MachineInfo | null {
+  const c = cells.find((x) => x.provider === 'docker' && x.result?.create.ok && x.result.size);
+  if (!c?.result) return null;
+  return {
+    label: c.result.size ?? null,
+    ...(c.result.runtime ? { runtime: c.result.runtime } : {}),
+    ...(c.result.host ? { host: c.result.host } : {}),
   };
 }
 

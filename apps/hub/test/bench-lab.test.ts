@@ -327,12 +327,16 @@ describe('lab runner', () => {
 
   it("a docker cell's size is the machine it ran on", async () => {
     const h = harness({ measure: { placeOf: async () => ({ location: 'local' }) } });
-    const { svc } = await h.service({ dockerSize: async () => 'apple-m3-8c-8g' });
+    const { svc } = await h.service({
+      dockerMachine: async () => ({ label: 'apple-m3-8c-8g', runtime: 'orbstack', host: 'local' }),
+    });
     const { id } = await svc.run({ matrix: 'docker' });
     await svc.idle();
     expect(svc.get(id)!.cells[0]!.result).toMatchObject({
       size: 'apple-m3-8c-8g',
       location: 'local',
+      runtime: 'orbstack',
+      host: 'local',
     });
   });
 

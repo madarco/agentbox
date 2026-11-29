@@ -20,6 +20,8 @@ import type { ActivityEvent, ActivityStore } from '@agentbox/relay';
 import {
   AGENT_IDS,
   BENCH_API_ERRORS,
+  BENCH_HOSTS,
+  BENCH_RUNTIMES,
   BENCH_LIFECYCLE_ERRORS,
   BENCH_LIMITS,
   BENCH_LOCATION_RE,
@@ -40,6 +42,8 @@ import {
   workBucket,
   type BenchAgent,
   type BenchApiError,
+  type BenchHost,
+  type BenchRuntime,
   type BenchBootRow,
   type BenchDay,
   type BenchLifecycleError,
@@ -52,6 +56,7 @@ import {
   type WorkBucket,
 } from '@agentbox/usage-view';
 import type { PerfBucketData } from './perf';
+import type { EngineClass, MachineInfo } from './docker-machine';
 import { siteUrlProblem } from './usage-share';
 
 export const DEFAULT_BENCH_ENDPOINT = 'https://agent-box.sh/api/bench';
@@ -128,13 +133,28 @@ export interface BenchInputs {
   /** Placement and agent of the boxes the buckets name. */
   places: Map<string, BoxPlace | null>;
   /**
-   * The docker engine's machine label (`apple-m3-8c-8g`, docker-machine.ts): the
-   * size of every docker row, which otherwise has none. Absent: no size.
+   * This hub's docker engine (docker-machine.ts): its machine label
+   * (`apple-m3-8c-8g`) is the size of every docker row, which otherwise has
+   * none, and its runtime and host class ride on those rows. Absent: neither.
    */
-  dockerSize?: string | null;
+  docker?: MachineInfo | null;
+  /** Each remote-docker box's engine class (runtime, host), by box id. */
+  remote?: ReadonlyMap<string, EngineClass>;
 }
 
 // ── normalizing to the schema's vocabulary ──
+
+const RUNTIMES = new Set<string>(BENCH_RUNTIMES);
+const HOSTS = new Set<string>(BENCH_HOSTS);
+/** The engine class, keeping only values the schema admits. */
+function engineOf(m: { runtime?: unknown; host?: unknown }): EngineClass {
+  return {
+    ...(typeof m.runtime === 'string' && RUNTIMES.has(m.runtime)
+      ? { runtime: m.runtime as BenchRuntime }
+      : {}),
+    ...(typeof m.host === 'string' && HOSTS.has(m.host) ? { host: m.host as BenchHost } : {}),
+  };
+}
 
 const PROVIDERS = new Set<string>(PROVIDER_IDS);
 const AGENTS = new Set<string>(AGENT_IDS);
@@ -213,16 +233,29 @@ function sortedRows<R extends AnyBenchRow>(m: Map<string, R>): R[] {
  * schema requires.
  */
 export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
-  // A docker box has no size of its own: it runs on this machine's engine.
+  // A docker box has no size of its own: it runs on this machine's engine, whose
+  // label is its size. Docker and remote-docker rows carry their engine's class.
   const placed = (
     provider: string | null | undefined,
     size: string | null | undefined,
     location: string | null | undefined,
-  ): ReturnType<typeof benchPlace> => {
+    boxId: string | null | undefined,
+  ): ReturnType<typeof benchPlace> & EngineClass => {
     const r = benchPlace(provider, size, location);
-    return r.provider === 'docker' && !r.size && inp.dockerSize
-      ? { ...r, size: inp.dockerSize }
-      : r;
+    const eng: EngineClass | undefined =
+      r.provider === 'docker'
+        ? (inp.docker ?? undefined)
+        : r.provider === 'remote-docker' && boxId
+          ? inp.remote?.get(boxId)
+          : undefined;
+    return {
+      ...r,
+      ...(r.provider === 'docker' && !r.size && inp.docker?.label
+        ? { size: inp.docker.label }
+        : {}),
+      ...(eng?.runtime ? { runtime: eng.runtime } : {}),
+      ...(eng?.host ? { host: eng.host } : {}),
+    };
   };
   const workOf = (boxId: string | null | undefined): WorkBucket =>
     boxId ? workBucket(median(inp.scores.get(boxId) ?? [])) : 'unknown';
@@ -232,7 +265,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
   for (const e of inp.ledger) {
     if (e.source !== 'live' || (e.type !== 'box.ready' && e.type !== 'box.failed')) continue;
     const base = {
-      ...placed(e.provider, e.size, e.landedLocation ?? e.location),
+      ...placed(e.provider, e.size, e.landedLocation ?? e.location, e.boxId),
       agent: benchAgent(e.agent),
       work: workOf(e.boxId),
     };
@@ -284,7 +317,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     location: string | null;
   }): BenchTurnRow => {
     const base = {
-      ...placed(r.provider, r.size, r.location),
+      ...placed(r.provider, r.size, r.location, r.boxId),
       agent: benchAgent(r.agent),
       work: workOf(r.boxId),
       model: benchModel(r.model),
@@ -323,7 +356,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     const d = b.data;
     const n = Math.max(1, d.n);
     const base = {
-      ...placed(place.provider, place.size, place.location),
+      ...placed(place.provider, place.size, place.location, b.boxId),
       agent: benchAgent(place.agent),
       work: workOf(b.boxId),
       state: minuteState(d),
@@ -358,7 +391,7 @@ export function buildBenchDay(day: string, inp: BenchInputs): BenchDay {
     seen.add(b.boxId);
     const place = inp.places.get(b.boxId);
     if (!place) continue;
-    const base = placed(place.provider, place.size, place.location);
+    const base = placed(place.provider, place.size, place.location, b.boxId);
     const k = machineKey(base);
     const row: BenchMachineRow = machines.get(k) ?? { ...base, boxes: 0 };
     row.boxes++;
@@ -443,11 +476,18 @@ export interface BenchShareState {
    */
   monthTried?: Record<string, string>;
   /**
-   * The docker engine's machine label seen on each UTC day (recorded hourly), so
-   * a day is sent with the machine it was measured on, not the one the docker VM
-   * was resized to since. Pruned to the days a run can still send.
+   * The docker engine seen on each UTC day (recorded hourly): its label, runtime
+   * and host class, so a day is sent with the machine it was measured on, not
+   * the one the docker VM was resized to since. Pruned to the days a run can
+   * still send.
    */
-  dockerLabels?: Record<string, string>;
+  dockerMachines?: Record<string, MachineInfo>;
+  /**
+   * Each remote-docker box's engine class, probed over its host's SSH while the
+   * box is alive (at most daily), so its rows keep it after the box is gone.
+   * Pruned with the days a run can still send.
+   */
+  remoteEngines?: Record<string, EngineClass & { at: number }>;
 }
 
 export interface BenchShareStore {
@@ -481,12 +521,34 @@ export function fileBenchShareStore(path: string): BenchShareStore {
         ...(typeof j.notBefore === 'string' ? { notBefore: j.notBefore } : {}),
         ...(j.pending === true ? { pending: true } : {}),
         ...(j.monthTried && typeof j.monthTried === 'object' ? { monthTried: j.monthTried } : {}),
-        ...(j.dockerLabels && typeof j.dockerLabels === 'object'
+        // Read back as the enums they were written with; anything else is dropped.
+        ...(j.dockerMachines && typeof j.dockerMachines === 'object'
           ? {
-              dockerLabels: Object.fromEntries(
-                Object.entries(j.dockerLabels as Record<string, unknown>).filter(
-                  (e): e is [string, string] => typeof e[1] === 'string',
-                ),
+              dockerMachines: Object.fromEntries(
+                Object.entries(j.dockerMachines as Record<string, unknown>).flatMap(([d, v]) => {
+                  const m = v as Partial<MachineInfo> | null;
+                  if (!m || typeof m !== 'object') return [];
+                  return [
+                    [
+                      d,
+                      {
+                        label: typeof m.label === 'string' ? m.label : null,
+                        ...engineOf(m),
+                      },
+                    ],
+                  ];
+                }),
+              ),
+            }
+          : {}),
+        ...(j.remoteEngines && typeof j.remoteEngines === 'object'
+          ? {
+              remoteEngines: Object.fromEntries(
+                Object.entries(j.remoteEngines as Record<string, unknown>).flatMap(([id, v]) => {
+                  const m = v as (EngineClass & { at?: unknown }) | null;
+                  if (!m || typeof m !== 'object' || typeof m.at !== 'number') return [];
+                  return [[id, { ...engineOf(m), at: m.at }]];
+                }),
               ),
             }
           : {}),
@@ -593,8 +655,12 @@ export interface BenchShareDeps {
    * (docs/bench-lab-plan.md): our own synthetic boxes, never sent as user data.
    */
   exclude?: () => Promise<LabRefs | null>;
-  /** The docker engine's machine label, the size of docker rows (docker-machine.ts). */
-  dockerSize?: () => Promise<string | null>;
+  /** This hub's docker engine: label (docker rows' size), runtime and host class. */
+  dockerMachine?: () => Promise<MachineInfo | null>;
+  /** Live remote-docker boxes (id), to note their engine while they exist. */
+  remoteBoxes?: () => Promise<string[]>;
+  /** A remote-docker box's engine class, probed over its host's SSH; null when it does not answer. */
+  remoteEngine?: (boxId: string) => Promise<EngineClass | null>;
   fetch?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
@@ -706,8 +772,10 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     // One lookup per box per run, shared by every day.
     const places = new Map<string, BoxPlace | null>();
     const lab = deps.exclude ? await deps.exclude() : null;
-    const dockerNow = (await deps.dockerSize?.().catch(() => null)) ?? null;
-    const labels = (await deps.store.read()).dockerLabels ?? {};
+    const dockerNow = (await deps.dockerMachine?.().catch(() => null)) ?? null;
+    const st = await deps.store.read();
+    const machinesByDay = st.dockerMachines ?? {};
+    const remote = new Map(Object.entries(st.remoteEngines ?? {}));
     const out: BenchDay[] = [];
     for (const day of days) {
       const since = dayStartMs(day);
@@ -737,7 +805,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
             places,
             // The label recorded that day; a day from before labels were
             // recorded takes today's.
-            dockerSize: labels[day] ?? dockerNow,
+            docker: machinesByDay[day] ?? dockerNow,
+            remote,
           },
           lab,
         ),
@@ -1004,15 +1073,40 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     return { deleted, failed };
   }
 
-  /** Note today's docker machine label (local state only, whether or not sharing is on). */
+  /**
+   * Note today's docker engine and the engine of each live remote-docker box not
+   * probed in the last day (local state only). Called only while sharing is on:
+   * a hub that shares nothing never opens SSH to a remote host for it. The
+   * probes run in parallel and outside the send lock; a host that does not
+   * answer is noted too (no class), so it is asked again a day later, not hourly.
+   */
   async function recordDockerLabel(): Promise<void> {
-    const label = await deps.dockerSize?.().catch(() => null);
-    if (!label) return;
-    const today = dayOf(now());
-    const oldest = dayOf(now() - (MAX_DAYS_BACK + 2) * DAY_MS);
+    const t = now();
+    const machine = await deps.dockerMachine?.().catch(() => null);
+    const known = (await deps.store.read()).remoteEngines ?? {};
+    const due = ((await deps.remoteBoxes?.().catch(() => [])) ?? []).filter(
+      (id) => (known[id]?.at ?? 0) <= t - DAY_MS,
+    );
+    const fresh: Array<[string, EngineClass]> = await Promise.all(
+      due.map(
+        async (id) =>
+          [id, (await deps.remoteEngine?.(id).catch(() => null)) ?? {}] as [string, EngineClass],
+      ),
+    );
+    const today = dayOf(t);
+    const oldestDay = dayOf(t - (MAX_DAYS_BACK + 2) * DAY_MS);
+    const oldestAt = t - (MAX_DAYS_BACK + 2) * DAY_MS;
     await deps.store.update((st) => {
-      const kept = Object.entries(st.dockerLabels ?? {}).filter(([d]) => d >= oldest);
-      st.dockerLabels = { ...Object.fromEntries(kept), [today]: label };
+      const days = Object.entries(st.dockerMachines ?? {}).filter(([d]) => d >= oldestDay);
+      st.dockerMachines = {
+        ...Object.fromEntries(days),
+        ...(machine ? { [today]: machine } : {}),
+      };
+      const boxes = Object.entries(st.remoteEngines ?? {}).filter(([, e]) => e.at >= oldestAt);
+      st.remoteEngines = {
+        ...Object.fromEntries(boxes),
+        ...Object.fromEntries(fresh.map(([id, e]) => [id, { ...e, at: t }])),
+      };
     });
   }
 
@@ -1020,7 +1114,6 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
     if (ticking) return;
     ticking = true;
     try {
-      await exclusive(recordDockerLabel).catch(() => undefined);
       let cfg: BenchShareConfig;
       try {
         cfg = await deps.config();
@@ -1028,6 +1121,8 @@ export function createBenchShareService(deps: BenchShareDeps): BenchShareService
         return;
       }
       if (cfg.share !== 'on') return;
+      // Its own SSH probes run before the send lock is taken.
+      await recordDockerLabel().catch(() => undefined);
       await exclusive(async () => {
         const s = await deps.store.read();
         const last = s.lastRunAt ? Date.parse(s.lastRunAt) : 0;

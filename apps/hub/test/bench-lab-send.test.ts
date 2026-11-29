@@ -213,7 +213,14 @@ describe('the lab submission', () => {
     const sub = (await buildLabSubmission(
       run,
       cells,
-      deps({ repo: null as never, dockerSize: async () => 'apple-m3-8c-8g' }),
+      deps({
+        repo: null as never,
+        dockerMachine: async () => ({
+          label: 'apple-m3-8c-8g',
+          runtime: 'docker-desktop',
+          host: 'local',
+        }),
+      }),
     ))!;
     const docker = [
       ...sub.day.boot,
@@ -223,8 +230,43 @@ describe('the lab submission', () => {
     ].filter((r) => r.provider === 'docker');
     expect(docker.length).toBeGreaterThan(0);
     expect(new Set(docker.map((r) => r.size))).toEqual(new Set(['apple-m3-8c-8g']));
-    expect(sub.day.boot.find((r) => r.provider === 'hetzner')!.size).toBe('cx23');
+    expect(docker.every((r) => r.runtime === 'docker-desktop' && r.host === 'local')).toBe(true);
+    const hz = sub.day.boot.find((r) => r.provider === 'hetzner')!;
+    expect(hz.size).toBe('cx23');
+    expect(hz).not.toHaveProperty('runtime');
     expect(parseBenchLabBody(JSON.stringify(sub))).toEqual(sub);
+  });
+
+  it("docker rows use the engine the docker cell recorded, not the hub's current one", async () => {
+    const measured = cells.map((c) =>
+      c.provider === 'docker'
+        ? {
+            ...c,
+            result: {
+              create: { ok: true },
+              size: 'apple-m3-8c-8g',
+              runtime: 'docker-desktop' as const,
+              host: 'local' as const,
+              apiErrors: {},
+              timedOut: [],
+            },
+          }
+        : c,
+    );
+    const sub = (await buildLabSubmission(
+      run,
+      measured,
+      deps({
+        repo: null as never,
+        dockerMachine: async () => ({
+          label: 'apple-m3-8c-16g',
+          runtime: 'orbstack',
+          host: 'local',
+        }),
+      }),
+    ))!;
+    const docker = sub.day.boot.find((r) => r.provider === 'docker')!;
+    expect(docker).toMatchObject({ size: 'apple-m3-8c-8g', runtime: 'docker-desktop' });
   });
 
   it('runRefs names every box, job and box name of the run', () => {

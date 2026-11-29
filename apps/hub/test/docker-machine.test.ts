@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   chipFamily,
+  detectRuntime,
+  engineClass,
+  engineClassFromFacts,
+  hostClass,
   createDockerMachine,
   detectLabRole,
   DOCKER_MACHINE_RE,
@@ -98,5 +102,76 @@ describe('lab role', () => {
     t += 25_000;
     expect(await m.label()).toMatch(/-8c-8g$/);
     expect(reads).toBe(2);
+  });
+});
+
+describe('engine runtime and host class', () => {
+  const info = (over: Record<string, unknown>) => ({
+    OperatingSystem: 'Ubuntu 24.04 LTS',
+    Name: 'box',
+    KernelVersion: '6.8.0-51-generic',
+    ...over,
+  });
+
+  it('names the desktop runtimes from docker info', () => {
+    expect(detectRuntime(info({ OperatingSystem: 'Docker Desktop' }), null)).toBe('docker-desktop');
+    expect(detectRuntime(info({ OperatingSystem: 'OrbStack' }), null)).toBe('orbstack');
+    expect(detectRuntime(info({ Name: 'colima' }), null)).toBe('colima');
+    expect(detectRuntime(info({ Name: 'lima-rancher-desktop' }), null)).toBe('rancher-desktop');
+    expect(
+      detectRuntime(
+        info({ OperatingSystem: 'fedora' }),
+        'kvm',
+        'unix:///run/user/1000/podman/podman.sock',
+      ),
+    ).toBe('podman');
+    // A dockerd on a host merely named after podman is not podman.
+    expect(detectRuntime(info({ Labels: ['migrated-from=podman'] }), 'none')).toBe('native');
+    expect(
+      detectRuntime(info({ KernelVersion: '5.15.167.4-microsoft-standard-WSL2' }), 'wsl'),
+    ).toBe('wsl2');
+  });
+
+  it('a native dockerd is native on bare metal and native-vm in a VM; unknown without virt', () => {
+    expect(detectRuntime(info({}), 'none')).toBe('native');
+    expect(detectRuntime(info({}), 'kvm')).toBe('native-vm');
+    expect(detectRuntime(info({}), null)).toBeUndefined();
+    expect(detectRuntime(null, 'none')).toBeUndefined();
+  });
+
+  it('host: desktop and bare metal are local, a cloud VM datacenter, a desktop VM local', () => {
+    expect(hostClass('orbstack', null, null)).toBe('local');
+    expect(hostClass('native', 'none', 'Dell Inc.')).toBe('local');
+    expect(hostClass('native-vm', 'kvm', 'Hetzner\nvServer\n\nHetzner')).toBe('datacenter');
+    expect(hostClass('native-vm', 'kvm', 'Amazon EC2\nc6i.large')).toBe('datacenter');
+    expect(hostClass('native-vm', 'amazon', null)).toBe('datacenter');
+    expect(hostClass('native-vm', 'kvm', 'DigitalOcean\nDroplet')).toBe('datacenter');
+    expect(
+      hostClass(
+        'native-vm',
+        'microsoft',
+        'Microsoft Corporation\nVirtual Machine\n7783-7084-3265-9085-8269-3286-77',
+      ),
+    ).toBe('datacenter');
+    // A VM on someone's desk: VirtualBox, a local Hyper-V.
+    expect(hostClass('native-vm', 'oracle', 'innotek GmbH\nVirtualBox')).toBe('local');
+    expect(hostClass('native-vm', 'microsoft', 'Microsoft Corporation\nVirtual Machine')).toBe(
+      'local',
+    );
+    expect(hostClass(undefined, 'kvm', 'Hetzner')).toBeUndefined();
+  });
+
+  it('only the two enums come out, never the vendor', () => {
+    const e = engineClass(info({}), 'kvm', 'Hetzner\nvServer');
+    expect(e).toEqual({ runtime: 'native-vm', host: 'datacenter' });
+    expect(JSON.stringify(e)).not.toMatch(/hetzner/i);
+    expect(
+      engineClassFromFacts({
+        info: JSON.stringify(info({ OperatingSystem: 'Docker Desktop' })),
+        virt: '',
+        dmi: '',
+      }),
+    ).toEqual({ runtime: 'docker-desktop', host: 'local' });
+    expect(engineClassFromFacts({ info: 'not json', virt: 'none', dmi: '' })).toEqual({});
   });
 });

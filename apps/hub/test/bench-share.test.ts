@@ -17,6 +17,7 @@ import {
   buildBenchDay,
   createBenchShareService,
   type LabRefs,
+  type BenchShareDeps,
   fileBenchShareStore,
   fitDay,
   minuteState,
@@ -27,6 +28,7 @@ import {
   type BenchSource,
 } from '../lib/backend/bench-share';
 import type { PerfBucketData } from '../lib/backend/perf';
+import type { MachineInfo } from '../lib/backend/docker-machine';
 
 const DAY = '2026-11-27';
 const T0 = Date.parse(`${DAY}T10:00:00Z`);
@@ -322,7 +324,8 @@ afterEach(() => {
 function harness(
   cfg: BenchShareConfig = { share: 'on', endpoint: 'http://localhost:3000/api/bench' },
   exclude?: () => Promise<LabRefs | null>,
-  dockerSize?: () => Promise<string | null>,
+  dockerMachine?: () => Promise<MachineInfo | null>,
+  more: Partial<BenchShareDeps> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'bench-share-'));
   dirs.push(dir);
@@ -393,7 +396,8 @@ function harness(
     fetch: fakeFetch,
     now: () => now,
     ...(exclude ? { exclude } : {}),
-    ...(dockerSize ? { dockerSize } : {}),
+    ...(dockerMachine ? { dockerMachine } : {}),
+    ...more,
   });
   return {
     file,
@@ -410,7 +414,11 @@ function harness(
 describe('the bench share service', () => {
   it('sends a docker day with the machine label recorded that day, not a later one', async () => {
     let label = 'apple-m3-8c-8g';
-    const h = harness(undefined, undefined, async () => label);
+    const h = harness(undefined, undefined, async () => ({
+      label,
+      runtime: 'docker-desktop' as const,
+      host: 'local' as const,
+    }));
     const data = inputs();
     data.ledger.push(
       ledgerRow({ boxId: 'docker-box', provider: 'docker', size: undefined, location: 'local' }),
@@ -428,8 +436,52 @@ describe('the bench share service', () => {
     );
     expect(docker.length).toBeGreaterThan(0);
     expect(new Set(docker.map((r) => r.size))).toEqual(new Set(['apple-m3-8c-8g']));
-    // Non-docker rows keep their own sizes.
+    expect(docker.every((r) => r.runtime === 'docker-desktop' && r.host === 'local')).toBe(true);
+    // Non-docker rows keep their own sizes, and carry no engine fields.
+    expect(
+      day.boot.filter((r) => r.provider !== 'docker').every((r) => !r.runtime && !r.host),
+    ).toBe(true);
     expect(day.boot.some((r) => r.provider === 'hetzner' && r.size === 'cx23')).toBe(true);
+  });
+
+  it("remote-docker rows carry their host's class, probed only while sharing is on", async () => {
+    const probed: string[] = [];
+    const more = {
+      remoteBoxes: async () => ['remote-box', 'dead-host-box'],
+      remoteEngine: async (id: string) => {
+        probed.push(id);
+        return id === 'remote-box' ? ({ runtime: 'native-vm', host: 'datacenter' } as const) : null;
+      },
+    };
+    const off = harness(
+      { share: 'off', endpoint: 'http://localhost:3000/api/bench' },
+      undefined,
+      undefined,
+      more,
+    );
+    await off.service.tick();
+    expect(probed).toEqual([]);
+    const h = harness(undefined, undefined, undefined, more);
+    const data = inputs();
+    data.ledger.push(
+      ledgerRow({
+        boxId: 'remote-box',
+        provider: 'remote-docker',
+        size: undefined,
+        location: undefined,
+      }),
+    );
+    h.setData(data);
+    h.setNow(T0);
+    await h.service.tick();
+    expect(probed.sort()).toEqual(['dead-host-box', 'remote-box']);
+    // A host that did not answer is noted too: not asked again within the day.
+    await h.service.tick();
+    expect(probed).toHaveLength(2);
+    h.setNow(NOW);
+    const day = (await h.service.preview()).submissions[0]!.days.find((d) => d.day === DAY)!;
+    const remote = day.boot.find((r) => r.provider === 'remote-docker')!;
+    expect(remote).toMatchObject({ runtime: 'native-vm', host: 'datacenter', size: null });
   });
 
   it('leaves lab boxes out, and sends nothing when the lab refs cannot be read', async () => {
