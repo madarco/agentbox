@@ -243,6 +243,36 @@ the same `revalidate`, so a crawler hit serves a prerendered file and never runs
 site has no sitemap: add `app/sitemap.ts` (home, every docs page from the Fumadocs source, every
 bench page) and `app/robots.ts` pointing at it.
 
+## The owner-only switch: `AGENTBOX_BENCH_LAB`
+
+The lab is for the AgentBox owner, not for users (decision 10). Everything on the hub and in the
+CLI sits behind one flag, `AGENTBOX_BENCH_LAB=1`, read from the environment or from
+`~/.agentbox/secrets.env` (`benchLabEnabled()` in `@agentbox/sandbox-core`, which reads the file
+on every call, so setting it on a control box needs no restart; only the value `1` turns it on).
+
+With the flag unset, which is every user's hub:
+
+- no lab run starts, manual or scheduled, and the scheduler does nothing;
+- `/api/v1/bench/lab/*` answers `404 not found`, and `/api/v1/perf/ranking` takes no `source`
+  (`400` for anything but `all`) and does not echo one;
+- the Benchmarks page shows no Lab section, no Run now and no "Data from" switch (it probes
+  `GET /api/v1/bench/lab/runs` once and shows them only on a 200);
+- `agentbox bench` is hidden from `agentbox help` and refuses with
+  "agentbox bench is not available.";
+- the `bench.lab.*` keys are `hidden` in the key registry: never listed by `config list` (even
+  with `--include-advanced`) and left out of the published `user-config.schema.json`; `config
+  get/set` still reach them by name;
+- the Phase 3 sender posts nothing.
+
+Two things run whatever the flag says, because turning it off must never strand a box or leak
+lab rows: the cleanup of boxes an earlier run left behind (at hub start and hourly), and the
+exclusion of lab boxes from the `bench.share` user-data submission.
+
+Nothing about the lab is in the public docs (`apps/web/content/docs`) or the hub's OpenAPI; this
+plan is its documentation. With the flag set, `agentbox bench run|ls|show|cancel|schedule`, the
+`/api/v1/bench/lab/*` routes, the page's Lab section and the ranking's `source=all|boxes|lab`
+behave as Phases 1 and 2 describe.
+
 ## Matrix and cost per run
 
 Billed time per box, estimated from Phase 0 boot times plus the cell's waits: create 1 to 4 min,
@@ -340,3 +370,6 @@ The owner approved the plan and answered its open questions:
    ending today, not yesterday, so a lab run shows on `/bench` the day it is posted (the site's
    `labWindow`, changed in #551). With it, the DigitalOcean line of the cost table is per second
    with a 60-second minimum (decision 2), about $0.03 a run instead of $0.17.
+10. **The lab is owner-only** (owner, during Phase 2): the whole lab, not only its schedule, sits
+    behind `AGENTBOX_BENCH_LAB=1` (env or `~/.agentbox/secrets.env`), with nothing about it in the
+    public docs. See "The owner-only switch" above.
