@@ -189,8 +189,9 @@ difference between `/bench` and `/bench/lab` would publish a sub-threshold hub's
 need no threshold. A cell on `/bench` is lab + passed user data.
 
 **Windows.** User data keeps its closed 30-day window. Lab has nothing to protect, so it reads the
-30 days ending yesterday. The methodology section states both. A lab post may revalidate `/bench`
-and `/bench/lab` (no differencing risk); user posts still never do.
+30 days ending today (decision 9): a lab run shows on `/bench` the day it is posted. The
+methodology section states both windows. A lab post revalidates `/bench` and `/bench/lab` (no
+differencing risk); user posts still never do.
 
 **Labels.** Every cell carries `sources: {lab?: {samples}, users?: {samples, hubs}}`. Each table
 row and ranking bar shows `lab`, `user data` or `lab + user data` and its sample count (and hubs for
@@ -334,3 +335,7 @@ The owner approved the plan and answered its open questions:
    source "user data".
 7. **Plugin providers:** no page for now; a backlog note.
 8. **Schedule:** `off` by default; the owner turns it on, then daily.
+9. **Lab window ends today** (owner, after Phase 1): the lab part of every page reads the 30 days
+   ending today, not yesterday, so a lab run shows on `/bench` the day it is posted (the site's
+   `labWindow`, changed in #551). With it, the DigitalOcean line of the cost table is per second
+   with a 60-second minimum (decision 2), about $0.03 a run instead of $0.17.
