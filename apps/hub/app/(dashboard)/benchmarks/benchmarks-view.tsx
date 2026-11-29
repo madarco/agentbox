@@ -1,13 +1,17 @@
 'use client';
 
-// /performance (docs/sandbox-benchmark-plan.md, Phase 4): boot time and failure
-// rates by placement, agent throughput and model API errors, and one box's
-// resource timeline. PURE REST CLIENT over /api/v1/perf/* and
+// /benchmarks (docs/sandbox-benchmark-plan.md, Phases 4 and 6b): the provider
+// ranking from this hub's own boxes (the chart agent-box.sh/bench leads with),
+// boot time and failure rates by placement, agent throughput and model API
+// errors, and one box's resource timeline; the header holds the opt-in
+// anonymous benchmark's switch. PURE REST CLIENT over /api/v1/perf/* and
 // /api/v1/boxes/{id}/perf. `?box=<id>` picks the timeline's box, so a box page
 // can link here.
 
+import type { RankMetric, Rankings } from '@agentbox/usage-view';
+import { BenchRanking } from '@agentbox/usage-view/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -34,6 +38,7 @@ import {
   type Series,
   type Shade,
 } from './perf-charts';
+import { BenchShareDialog, type BenchPreview } from './bench-share-dialog';
 
 // ── wire types (the routes' payloads, as far as the page reads them) ──
 
@@ -235,7 +240,7 @@ function topErrors(errors: Record<string, number>, n = 3): string {
     : '-';
 }
 
-export function PerformanceView() {
+export function BenchmarksView() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -251,16 +256,17 @@ export function PerformanceView() {
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div className="min-w-0 basis-[28rem] grow">
           <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.025em]">
-            Performance{' '}
+            Benchmarks{' '}
             <span className="serif text-[30px] text-[var(--green-ink)]">of your boxes</span>
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            How long boxes take to boot and how often they fail, how fast the agents run, and where
-            a slow box spends its time. Measured on this hub only; every figure shows its sample
-            count.
+            How the sandbox providers compare on your own boxes, how long boxes take to boot and how
+            often they fail, how fast the agents run, and where a slow box spends its time. Measured
+            on this hub only; every figure shows its sample count.
           </p>
         </div>
         <div className="ml-auto flex flex-none flex-wrap items-center gap-2">
+          <ShareButton />
           {RANGES.map((r) => (
             <Button
               key={r.id}
@@ -273,6 +279,7 @@ export function PerformanceView() {
           ))}
         </div>
       </div>
+      <RankingSection range={range} />
       <BootSection range={range} />
       <ThroughputSection range={range} />
       <BoxSection boxId={params.get('box')} onBox={setBox} />
@@ -303,6 +310,90 @@ function Empty({
       <div>{title}</div>
       <div className="mt-1.5 max-w-[34rem] text-xs text-muted-foreground">{children}</div>
     </EmptyBox>
+  );
+}
+
+// ── ranking ──
+
+interface RankingReport {
+  minSpread: number;
+  rankings: Rankings;
+}
+
+const RANK_EMPTY: Record<RankMetric, string> = {
+  boot: 'No box came up on this hub in this window. Create one and its boot time shows here.',
+  cpu: 'No box on this hub reported a work score in this window. A box measures it once it is idle.',
+  io: 'No box on this hub reported a disk probe in this window. A box runs one per boot, once it is idle.',
+  cost: 'No box in this window ran on a provider with a list price. Docker and remote Docker run on your own machine.',
+};
+
+const RANK_CAPTIONS: Partial<Record<RankMetric, string>> = {
+  cost: 'List price per hour of the size on each bar (the busiest size this hub ran that has a public price), fully busy. Not what you paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
+};
+
+function RankingSection({ range }: { range: string }) {
+  const { data, error } = usePoll<RankingReport>(`/api/v1/perf/ranking?since=${range}`, {
+    keep: true,
+  });
+  if (error && !data)
+    return (
+      <div className="mt-6">
+        <Problem title="Couldn’t load the ranking." error={error} />
+      </div>
+    );
+  if (!data) return <div className="mt-6 text-sm text-muted-foreground">Loading…</div>;
+  return (
+    <BenchRanking
+      rankings={data.rankings}
+      className="mt-6"
+      emptyMessage={(m) => RANK_EMPTY[m]}
+      captions={RANK_CAPTIONS}
+      hiddenMessage={(n, m) =>
+        m === 'cost'
+          ? `${String(n)} more provider${n === 1 ? '' : 's'} ran only sizes with no list price.`
+          : `${String(n)} more provider${n === 1 ? '' : 's'} with boxes here ${n === 1 ? 'has' : 'have'} no samples for this metric yet.`
+      }
+    />
+  );
+}
+
+// ── anonymous benchmark sharing ──
+
+function ShareButton() {
+  const [preview, setPreview] = useState<BenchPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const load = useCallback(() => {
+    getJson<BenchPreview>('/api/v1/perf/share/preview')
+      .then((p) => {
+        setPreview(p);
+        setError(null);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+  useEffect(load, [load]);
+  const on = preview?.share === 'on';
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!preview}
+        title={error ?? undefined}
+        onClick={() => setOpen(true)}
+      >
+        <Icons.share />
+        Share anonymous data
+        <span
+          className={`ml-0.5 rounded px-1.5 py-px font-mono text-[10.5px] ${on ? 'bg-[var(--green-soft)] text-[var(--green-ink)]' : 'bg-secondary text-muted-foreground'}`}
+        >
+          {preview ? (on ? 'on' : 'off') : error ? 'unavailable' : '…'}
+        </span>
+      </Button>
+      {open && preview ? (
+        <BenchShareDialog preview={preview} onClose={() => setOpen(false)} onChanged={load} />
+      ) : null}
+    </>
   );
 }
 

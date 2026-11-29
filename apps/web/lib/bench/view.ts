@@ -28,11 +28,21 @@ import {
   type BenchState,
   type BenchStep,
   type HistKind,
+  costBars,
+  displayLocation,
+  displayModel,
+  displaySize,
+  pricedProvider,
+  rank,
+  rankedProvider,
+  type RankBar,
+  type RankMetric,
+  type Ranking,
 } from '@agentbox/usage-view';
 import { BENCH_MAX_AGE_DAYS } from './post';
-import { listPrice } from './prices';
 import type { RollupRow } from './store';
-import { displayLocation, displayModel, displaySize } from './catalog';
+
+export type { RankBar, RankMetric, Ranking };
 
 /** Days the page merges. */
 export const BENCH_WINDOW_DAYS = 30;
@@ -96,33 +106,6 @@ export interface ResourceCell {
   psiCpu: Spread | null;
   psiIo: Spread | null;
   psiMem: Spread | null;
-}
-
-export type RankMetric = 'boot' | 'cpu' | 'io' | 'cost';
-
-/** One bar of the ranking chart. */
-export interface RankBar {
-  provider: string;
-  /**
-   * The one cell the bar is: the provider's busiest size and location that
-   * passed the threshold. Every number on the bar is that size's, never a mix.
-   */
-  size: string | null;
-  location: string | null;
-  value: number;
-  /** p10-p90 whisker; absent for list prices. */
-  spread?: { p10: number; p90: number };
-  submitters: number;
-  samples: number;
-  /** `io`: the O_DIRECT read median, MB/s. `cost`: the idle price where CPU bills only when busy. */
-  extra?: { readMBs?: number; idleUsdPerHour?: number };
-}
-
-export interface Ranking {
-  metric: RankMetric;
-  bars: RankBar[];
-  /** Providers with data that did not reach the threshold. */
-  hidden: number;
 }
 
 export interface BenchView {
@@ -221,10 +204,6 @@ const place = (r: { size: string | null; location: string | null; provider: stri
   size: displaySize(r.provider, r.size),
   location: displayLocation(r.provider, r.location),
 });
-/** Not a sandbox: a PC's own sessions are a baseline in the tables, never ranked. */
-const RANKED = (p: string): boolean => p !== 'host' && p !== 'other';
-/** Bring-your-own machines have no list price. */
-const PRICED = (p: string): boolean => p !== 'docker' && p !== 'remote-docker';
 
 export function benchView(
   rows: readonly RollupRow[],
@@ -367,14 +346,14 @@ export function benchView(
   ): Map<string, { row: R; submitters: number }> {
     const top = new Map<string, { row: R; submitters: number }>();
     for (const c of list) {
-      if (!RANKED(c.row.provider) || !usable(c.row)) continue;
+      if (!rankedProvider(c.row.provider) || !usable(c.row)) continue;
       const cur = top.get(c.row.provider);
       if (!cur || weight(c.row) > weight(cur.row)) top.set(c.row.provider, c);
     }
     return top;
   }
   const hiddenOf = (section: BenchSection, shown: Map<string, unknown>): number =>
-    [...providersWith(section)].filter((p) => RANKED(p) && !shown.has(p)).length;
+    [...providersWith(section)].filter((p) => rankedProvider(p) && !shown.has(p)).length;
 
   const bootTop = topCells(
     bootTable.cells,
@@ -421,39 +400,14 @@ export function benchView(
   const ioTop = machineBars('ioW', 'mbps');
 
   // Cost: the busiest passing cell whose size has a list price at its exact
-  // location (a size off the allowlist, `other`, or a location without its own
-  // price is never priced), from either the creates or the machines.
-  const costTop = new Map<string, RankBar>();
-  const priced = [
-    ...machineTable.cells.map((c) => ({ ...c, w: c.row.boxes })),
-    ...bootTable.cells.map((c) => ({ ...c, w: c.row.ok })),
-  ].sort((a, b) => b.w - a.w);
-  for (const c of priced) {
-    const { provider, size, location } = c.row;
-    if (!RANKED(provider) || !PRICED(provider) || costTop.has(provider)) continue;
-    const price = listPrice(provider, size, location);
-    if (!price) continue;
-    costTop.set(provider, {
-      provider,
-      size: price.size,
-      location,
-      value: price.usdPerHour,
-      submitters: c.submitters,
-      samples: c.w,
-      ...(price.idleUsdPerHour !== undefined
-        ? { extra: { idleUsdPerHour: price.idleUsdPerHour } }
-        : {}),
-    });
-  }
+  // location, from either the creates or the machines.
+  const costTop = costBars([
+    ...machineTable.cells.map((c) => ({ ...c.row, weight: c.row.boxes, submitters: c.submitters })),
+    ...bootTable.cells.map((c) => ({ ...c.row, weight: c.row.ok, submitters: c.submitters })),
+  ]);
   const costHidden = [...new Set([...providersWith('boot'), ...providersWith('machines')])].filter(
-    (p) => RANKED(p) && PRICED(p) && !costTop.has(p),
+    (p) => rankedProvider(p) && pricedProvider(p) && !costTop.has(p),
   ).length;
-
-  const rank = (metric: RankMetric, bars: RankBar[], hiddenN: number, asc: boolean): Ranking => ({
-    metric,
-    bars: bars.sort((a, b) => (asc ? a.value - b.value : b.value - a.value)),
-    hidden: hiddenN,
-  });
 
   const byPlace = (a: { provider: string; size?: string | null; location: string | null }) =>
     `${a.provider}\n${a.size ?? ''}\n${a.location ?? ''}`;
@@ -471,10 +425,10 @@ export function benchView(
     untilDay: window.untilDay,
     minSubmitters,
     rankings: {
-      boot: rank('boot', bootBars, hiddenOf('boot', bootTop), true),
-      cpu: rank('cpu', [...cpuTop.values()], hiddenOf('machines', cpuTop), false),
-      io: rank('io', [...ioTop.values()], hiddenOf('machines', ioTop), false),
-      cost: rank('cost', [...costTop.values()], costHidden, true),
+      boot: rank('boot', bootBars, hiddenOf('boot', bootTop)),
+      cpu: rank('cpu', [...cpuTop.values()], hiddenOf('machines', cpuTop)),
+      io: rank('io', [...ioTop.values()], hiddenOf('machines', ioTop)),
+      cost: rank('cost', [...costTop.values()], costHidden),
     },
     boot,
     turns,

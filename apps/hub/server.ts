@@ -261,6 +261,14 @@ async function openPerfService(dbPath: string): Promise<PerfService> {
   return createPerfService({
     repo: await openSqlitePerfRepo(dbPath),
     retentionDays: await perfRetentionDays(),
+    // Where a box ran, for the Benchmarks ranking: its record, else (a
+    // destroyed box) its create row in the activity ledger.
+    placeOf: async (boxId) => {
+      const box = (await cachedBoxes()).find((b) => b.id === boxId);
+      if (box) return placementOfBox(box);
+      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+      return ledger ? placementFromLedger(ledger, boxId) : null;
+    },
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }

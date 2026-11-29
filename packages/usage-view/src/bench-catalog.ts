@@ -1,4 +1,4 @@
-// What /bench may display (docs/sandbox-benchmark-plan.md, Phase 6b). The
+// What agent-box.sh/bench may display (docs/sandbox-benchmark-plan.md, Phase 6b). The
 // submission schema admits any short id for a size, a location or a model, so
 // a fake submitter could put any string on the page ("visit-scam.example").
 // The page shows only the providers' public catalog ids and public model ids;
@@ -11,7 +11,7 @@ import {
   resourceKey,
   turnKey,
   type BenchSection,
-} from '@agentbox/usage-view';
+} from './bench.js';
 
 type Allow = {
   sizes: ReadonlySet<string> | ((size: string) => boolean) | null;

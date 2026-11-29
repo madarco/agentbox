@@ -1,6 +1,6 @@
 'use client';
 
-// Chart primitives for the Performance page: a time chart (one axis, 2px lines,
+// Chart primitives for the Benchmarks page: a time chart (one axis, 2px lines,
 // a crosshair shared across a set of small multiples, a per-chart tooltip and
 // shaded stall minutes), a state band, and ranked bars with a p90 tick. Plain
 // SVG on the hub's tokens; colours follow docs/sandbox-benchmark-plan.md, Phase 4.
