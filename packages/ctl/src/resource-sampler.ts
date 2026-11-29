@@ -8,6 +8,7 @@ import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
 import {
   BOX_RESOURCES_VERSION,
+  MAX_SAMPLE_WINDOW_MS,
   type BoxResources,
   type PsiPair,
   type ResourceAgentState,
@@ -82,6 +83,7 @@ interface Raw {
   at: number;
   stat: ProcStat | null;
   usageUs: number | null;
+  nrPeriods: number | null;
   nrThrottled: number | null;
   throttledUs: number | null;
   disk: DiskCounters | null;
@@ -220,6 +222,14 @@ export function parseBlockStat(text: string | null): DiskCounters | null {
   return { rOps: Number(f[0]), rSect: Number(f[2]), wOps: Number(f[4]), wSect: Number(f[6]) };
 }
 
+/** cgroup `memory.max` / `memory.swap.max` in bytes; null for `max` or a missing file. */
+export function parseCgroupBytes(text: string | null): number | null {
+  const v = text?.trim();
+  if (!v || v === 'max') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /** The four `/proc/meminfo` keys a sample needs, in kB, without splitting the whole file. */
 export function parseMeminfo(
   text: string | null,
@@ -249,6 +259,8 @@ const delta = (a: number | null, b: number | null): number | null =>
 export interface SampleContext {
   tasks: ResourceTaskState;
   agent: ResourceAgentState;
+  /** A service is crashing or backing off: no work score, its restarts come in bursts. */
+  serviceTrouble?: boolean;
 }
 
 export interface ResourceSamplerOptions {
@@ -260,6 +272,12 @@ export interface ResourceSamplerOptions {
   workspace?: string;
   /** Minimum window between two samples; younger asks get the cached one. Default 10 s. */
   minIntervalMs?: number;
+  /**
+   * A longer window means the box was paused: the sampler takes a new baseline
+   * and emits nothing for it. Default 60 s ({@link MAX_SAMPLE_WINDOW_MS}); a
+   * larger value only makes the hub drop the long windows instead.
+   */
+  maxWindowMs?: number;
   /** Runs the work score; default a niced child `node`. Null disables it (tests). */
   runWorkScore?: (() => Promise<number>) | null;
   /** Earliest first score, from the sampler's start. Default 60 s. */
@@ -276,6 +294,7 @@ export class ResourceSampler {
   private readonly nproc: () => number;
   private readonly workspace: string;
   private readonly minIntervalMs: number;
+  private readonly maxWindowMs: number;
   private readonly runWorkScore: (() => Promise<number>) | null;
   private readonly workScoreEveryMs: number;
   private readonly startedAt: number;
@@ -287,8 +306,8 @@ export class ResourceSampler {
    * minute of that signal.
    */
   private readonly missing = new Set<string>();
-  /** `cpu.max` re-read once a minute, with the missing-file retry. */
-  private quota: { at: number; cpus: number | null } | null = null;
+  /** `cpu.max` and `memory.max` re-read once a minute, with the missing-file retry. */
+  private quota: { at: number; cpus: number | null; memBytes: number | null } | null = null;
   /** CPUs `/proc/stat` covers (its `cpuN` lines): what `busy` is a share of. */
   private statCpus = 0;
   private prev: Raw | null = null;
@@ -313,6 +332,7 @@ export class ResourceSampler {
     this.nproc = opts.nproc ?? availableParallelism;
     this.workspace = opts.workspace ?? '/workspace';
     this.minIntervalMs = opts.minIntervalMs ?? 10_000;
+    this.maxWindowMs = opts.maxWindowMs ?? MAX_SAMPLE_WINDOW_MS;
     this.runWorkScore = opts.runWorkScore === undefined ? runWorkScoreChild : opts.runWorkScore;
     this.workScoreDelayMs = opts.workScoreDelayMs ?? 60_000;
     this.workScoreEveryMs = opts.workScoreEveryMs ?? 3_600_000;
@@ -354,6 +374,15 @@ export class ResourceSampler {
     const cur = this.readRaw();
     const extra = this.readGauges();
     const costUs = Number((process.hrtime.bigint() - t0) / 1000n);
+    if (cur.at - this.prev.at > this.maxWindowMs) {
+      // The box was paused (docker pause, a cloud pause/resume, host sleep):
+      // one window covering it would smear hours into one minute. Start over.
+      // Gated on the window the sample would report, so ctl never emits a `dt`
+      // the hub's identical cap drops.
+      this.prev = cur;
+      this.latest = null;
+      return null;
+    }
     const sample = this.build(this.prev, cur, extra, ctx, costUs);
     this.prev = cur;
     if (sample) {
@@ -373,6 +402,7 @@ export class ResourceSampler {
       at: this.now(),
       stat: parseProcStat(this.read('/proc/stat')),
       usageUs: cg.get('usage_usec') ?? null,
+      nrPeriods: cg.get('nr_periods') ?? null,
       nrThrottled: cg.get('nr_throttled') ?? null,
       throttledUs: cg.get('throttled_usec') ?? null,
       disk: this.readDisk(),
@@ -398,6 +428,7 @@ export class ResourceSampler {
     psi: NonNullable<BoxResources['psi']>;
     load: [number, number, number];
     mem: BoxResources['mem'];
+    memSrc?: 'cgroup' | 'meminfo';
   } {
     const psi: NonNullable<BoxResources['psi']> = {};
     for (const [k, file] of [
@@ -410,22 +441,72 @@ export class ResourceSampler {
     }
     const la = (this.read('/proc/loadavg') ?? '').trim().split(/\s+/).map(Number);
     const load: [number, number, number] = [la[0] || 0, la[1] || 0, la[2] || 0];
-    const mi = parseMeminfo(this.read('/proc/meminfo'));
-    const mib = (kb: number): number => Math.round(kb / 1024);
-    const mem = mi
-      ? {
-          total: mib(mi.total),
-          avail: mib(mi.avail),
-          swapT: mib(mi.swapTotal),
-          swapU: Math.max(0, mib(mi.swapTotal - mi.swapFree)),
-        }
-      : undefined;
     const now = this.now();
     if (!this.quota || now - this.quota.at >= 60_000) {
       this.missing.clear();
-      this.quota = { at: now, cpus: parseCpuMax(this.read(`${CGROUP}/cpu.max`)) };
+      this.quota = {
+        at: now,
+        cpus: parseCpuMax(this.read(`${CGROUP}/cpu.max`)),
+        memBytes: parseCgroupBytes(this.read(`${CGROUP}/memory.max`)),
+      };
     }
-    return { quota: this.quota.cpus, psi, load, mem };
+    const { mem, memSrc } = this.readMemory(this.quota.memBytes);
+    return { quota: this.quota.cpus, psi, load, mem, memSrc };
+  }
+
+  /**
+   * The box's memory. Under a cgroup limit (`memory.max` set) it is the
+   * cgroup's: total = the limit (capped by the machine's RAM), used =
+   * `memory.current` minus `inactive_file` (reclaimable page cache, the
+   * `docker stats` formula), swap from `memory.swap.max` (capped by the swap
+   * that exists) and `memory.swap.current`, or the host's without swap
+   * accounting. A container sees the host's `/proc/meminfo`, so it
+   * is used only without a limit: a VM, or a container with none.
+   */
+  private readMemory(limit: number | null): {
+    mem: BoxResources['mem'];
+    memSrc?: 'cgroup' | 'meminfo';
+  } {
+    const mib = (b: number): number => Math.round(b / 1048576);
+    const mi = parseMeminfo(this.read('/proc/meminfo'));
+    if (limit !== null) {
+      const current = parseCgroupBytes(this.read(`${CGROUP}/memory.current`));
+      if (current !== null) {
+        const stat = parseKeyValues(this.read(`${CGROUP}/memory.stat`));
+        const used = Math.max(0, current - (stat.get('inactive_file') ?? 0));
+        // A limit above the machine's RAM is not memory the box can have.
+        const total = mi ? Math.min(limit, mi.total * 1024) : limit;
+        const hostSwapT = mi ? mi.swapTotal * 1024 : 0;
+        const hostSwapU = mi ? Math.max(0, mi.swapTotal - mi.swapFree) * 1024 : 0;
+        const swapMaxText = this.read(`${CGROUP}/memory.swap.max`);
+        // No swap accounting (no `memory.swap.*`): the host's swap is the best
+        // figure there is, never "swap exists and is unused".
+        const swapMax = swapMaxText === null ? hostSwapT : parseCgroupBytes(swapMaxText);
+        const swapT = swapMax === null ? hostSwapT : Math.min(swapMax, hostSwapT);
+        const swapCur = parseCgroupBytes(this.read(`${CGROUP}/memory.swap.current`));
+        const swapU = swapMaxText === null || swapCur === null ? hostSwapU : swapCur;
+        return {
+          mem: {
+            total: mib(total),
+            avail: mib(Math.max(0, total - used)),
+            swapT: mib(swapT),
+            swapU: mib(Math.min(swapU, swapT)),
+          },
+          memSrc: 'cgroup',
+        };
+      }
+    }
+    if (!mi) return { mem: undefined };
+    const kib = (kb: number): number => Math.round(kb / 1024);
+    return {
+      mem: {
+        total: kib(mi.total),
+        avail: kib(mi.avail),
+        swapT: kib(mi.swapTotal),
+        swapU: Math.max(0, kib(mi.swapTotal - mi.swapFree)),
+      },
+      memSrc: 'meminfo',
+    };
   }
 
   private build(
@@ -446,6 +527,7 @@ export class ResourceSampler {
     const usageUs = delta(cur.usageUs, prev.usageUs);
     const cpuMs =
       usageUs !== null ? Math.round(usageUs / 1000) : Math.round((busyJiffies * 1000) / USER_HZ);
+    const periods = delta(cur.nrPeriods, prev.nrPeriods);
     const thr = delta(cur.nrThrottled, prev.nrThrottled);
     const thrUs = delta(cur.throttledUs, prev.throttledUs);
     const score = this.scoreInWindow;
@@ -461,11 +543,12 @@ export class ResourceSampler {
       iow: pct(iowait, total),
       ...(usageUs !== null ? { use: round1((usageUs / 1000 / dt) * 100) } : {}),
       cpuMs,
+      ...(periods !== null ? { periods } : {}),
       ...(thr !== null ? { thr } : {}),
       ...(thrUs !== null ? { thrMs: Math.round(thrUs / 1000) } : {}),
       ...(Object.keys(g.psi).length ? { psi: g.psi } : {}),
       load: g.load,
-      ...(g.mem ? { mem: g.mem } : {}),
+      ...(g.mem ? { mem: g.mem, ...(g.memSrc ? { memSrc: g.memSrc } : {}) } : {}),
       st: { tasks: ctx.tasks, agent: ctx.agent, ...(score ? { score: true as const } : {}) },
       ...(this.work ? { work: this.work } : {}),
       costUs,
@@ -484,8 +567,8 @@ export class ResourceSampler {
   }
 
   /**
-   * Run the work score when the box is idle: boot tasks settled, no agent
-   * working, and under a quarter of one CPU used in the last window. The first
+   * Run the work score when the box is idle: boot tasks settled (idle or
+   * failed), no agent working, and under a quarter of one CPU used in the last window. The first
    * waits `workScoreDelayMs` from start; reruns are at most hourly and replace
    * the reported score only when it moved by more than 20%.
    */
@@ -494,7 +577,9 @@ export class ResourceSampler {
     const now = this.now();
     if (now - this.startedAt < this.workScoreDelayMs) return;
     if (this.lastScoreRun && now - this.lastScoreRun < this.workScoreEveryMs) return;
-    if (ctx.tasks !== 'idle' || ctx.agent === 'working') return;
+    // A failed task leaves the box quiet; a crash loop does not (a backoff sleep
+    // can look idle for one window, then the restart rebuilds mid-score).
+    if (ctx.tasks === 'boot' || ctx.serviceTrouble || ctx.agent === 'working') return;
     // Without cgroup usage, `busy` is a share of every CPU /proc/stat counts
     // (the host's, in a container): scaled to one CPU, that errs toward busy.
     const ownCpu = s.use ?? s.busy * this.visibleCpus();

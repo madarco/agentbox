@@ -1246,7 +1246,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { store, adminToken: custodyAdminToken, log },
+        {
+          store,
+          adminToken: custodyAdminToken,
+          log,
+          // Same gate and normalization as a box's own POST, so a hook sees one shape.
+          onSetStatus: (boxId, snapshot) => {
+            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+          },
+        },
       );
       if (storeRpcRes) {
         send(res, storeRpcRes.status, storeRpcRes.body ?? null);

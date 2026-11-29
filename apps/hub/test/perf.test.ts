@@ -17,12 +17,14 @@ function sample(over: Partial<BoxResources> = {}): BoxResources {
     iow: 1,
     use: 20,
     cpuMs: 3000,
+    periods: 50,
     thr: 1,
     thrMs: 5,
     psi: { cpu: [2, 1], io: [0.5, 0.2] },
     disk: { dev: 'sda1', rB: 4096, wB: 8192, rOps: 1, wOps: 2 },
     load: [0.5, 0.4, 0.3],
     mem: { total: 4096, avail: 2048, swapT: 0, swapU: 0 },
+    memSrc: 'cgroup',
     st: { tasks: 'idle', agent: 'none' },
     costUs: 150,
     ...over,
@@ -41,6 +43,8 @@ describe('foldSample', () => {
     expect(b.use).toEqual({ min: 20, sum: 80, max: 60 });
     expect(b.cpuMs).toBe(12000);
     expect(b.thr).toBe(3);
+    expect(b.periods).toBe(100);
+    expect(b.memSrc).toBe('cgroup');
     expect(b.disk).toEqual({ dev: 'sda1', rB: 8192, wB: 16384, rOps: 2, wOps: 4 });
     expect(b.psi?.cpu?.some).toEqual({ min: 2, sum: 4, max: 2 });
     expect(b.tasks).toEqual({ idle: 1, boot: 1 });
@@ -122,6 +126,72 @@ describe('perf service on sqlite', () => {
       ['2026-11-28T10:00:00.000Z', undefined],
       ['2026-11-28T10:01:00.000Z', true],
     ]);
+  });
+
+  it('drops a window that spans a pause', async () => {
+    const now = { t: T0 + 60_000 };
+    const perf = await service(now);
+    perf.ingest('box1', { resources: sample({ dt: 3_600_000 }) });
+    expect(perf.read('box1', T0, T0 + 60_000).buckets).toEqual([]);
+  });
+
+  it('keeps the bucket when the score write fails, and retries the score', async () => {
+    const now = { t: T0 + 60_000 };
+    const repo = await openSqlitePerfRepo(':memory:');
+    let scoreFails = true;
+    const flaky = {
+      ...repo,
+      putScore: (row: Parameters<typeof repo.putScore>[0]) => {
+        if (scoreFails) throw new Error('database is locked');
+        repo.putScore(row);
+      },
+    };
+    const perf = createPerfService({ repo: flaky, retentionDays: 7, now: () => now.t });
+    const work = { s: 900, ms: 284, at: T0 };
+    perf.ingest('box1', { resources: sample({ work }) });
+    expect(perf.read('box1', T0, T0 + 60_000).buckets[0]?.n).toBe(1);
+    expect(perf.read('box1', T0, T0 + 60_000).scores).toEqual([]);
+    scoreFails = false;
+    perf.ingest('box1', { resources: sample({ t: T0 + 20_000, work }) });
+    expect(perf.read('box1', T0, T0 + 60_000).scores).toHaveLength(1);
+  });
+
+  it('re-puts a minute whose last write failed when the next minute starts', async () => {
+    const now = { t: T0 + 120_000 };
+    const repo = await openSqlitePerfRepo(':memory:');
+    let bucketFails = false;
+    const flaky = {
+      ...repo,
+      putBucket: (row: Parameters<typeof repo.putBucket>[0]) => {
+        if (bucketFails) throw new Error('database is locked');
+        repo.putBucket(row);
+      },
+    };
+    const perf = createPerfService({ repo: flaky, retentionDays: 7, now: () => now.t });
+    perf.ingest('box1', { resources: sample() });
+    bucketFails = true;
+    perf.ingest('box1', { resources: sample({ t: T0 + 20_000 }) });
+    bucketFails = false;
+    perf.ingest('box1', { resources: sample({ t: T0 + 65_000 }) });
+    const r = perf.read('box1', T0, T0 + 120_000);
+    expect(r.buckets.map((b) => b.n)).toEqual([2, 1]);
+
+    // A box whose last write failed and that never reports again: the periodic flush.
+    bucketFails = true;
+    perf.ingest('box1', { resources: sample({ t: T0 + 80_000 }) });
+    bucketFails = false;
+    perf.flushDirty();
+    expect(perf.read('box1', T0, T0 + 120_000).buckets.map((b) => b.n)).toEqual([2, 2]);
+  });
+
+  it('shows periods only when every sample of the minute had them', async () => {
+    const now = { t: T0 + 60_000 };
+    const perf = await service(now);
+    perf.ingest('box1', { resources: sample({ periods: undefined, thr: 40 }) });
+    perf.ingest('box1', { resources: sample({ t: T0 + 20_000, periods: 100, thr: 10 }) });
+    const b = perf.read('box1', T0, T0 + 60_000).buckets[0]!;
+    expect(b.thr).toBe(50);
+    expect(b.periods).toBeUndefined();
   });
 
   it('drops a sample from the future or past retention', async () => {

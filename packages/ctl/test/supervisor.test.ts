@@ -221,6 +221,100 @@ describe('Supervisor', () => {
     await sup.stopAll();
   });
 
+  it('bootState: an autostart:false service does not hold the box in boot', async () => {
+    const sup = new Supervisor({ workspace: dir, logDir: dir });
+    await sup.init(
+      cfg(
+        [
+          spec({
+            name: 'manual',
+            command: [NODE, '-e', 'setInterval(()=>{},1000)'],
+            autostart: false,
+          }),
+        ],
+        [
+          taskSpec({ name: 'setup', command: [NODE, '-e', 'process.exit(0)'] }),
+          // Can never run: it waits on a service nobody starts.
+          taskSpec({ name: 'after-manual', command: [NODE, '-e', '0'], needs: ['manual'] }),
+        ],
+      ),
+    );
+    await waitFor(() => sup.listTasks().find((t) => t.name === 'setup' && t.state === 'done'));
+    expect(sup.list()[0]!.state).toBe('pending');
+    expect(sup.bootState()).toBe('idle');
+    await sup.stopAll();
+  });
+
+  it('bootState: boot while a task runs, failed (not boot) behind a failed dependency', async () => {
+    const sup = new Supervisor({ workspace: dir, logDir: dir });
+    await sup.init(
+      cfg(
+        [
+          spec({
+            name: 'web',
+            command: [NODE, '-e', 'setInterval(()=>{},1000)'],
+            needs: ['broken'],
+          }),
+        ],
+        [
+          taskSpec({
+            name: 'slow',
+            command: [NODE, '-e', 'setTimeout(()=>process.exit(0), 300)'],
+          }),
+          taskSpec({ name: 'broken', command: [NODE, '-e', 'process.exit(1)'] }),
+        ],
+      ),
+    );
+    await waitFor(() => sup.listTasks().find((t) => t.name === 'slow' && t.state === 'running'));
+    // A task is still running, but a failure outranks it.
+    await waitFor(() => sup.listTasks().find((t) => t.name === 'broken' && t.state === 'failed'));
+    expect(sup.bootState()).toBe('failed');
+    await waitFor(() => sup.listTasks().find((t) => t.name === 'slow' && t.state === 'done'));
+    // The service waits on the failed task for good: still failed, never boot.
+    expect(sup.list()[0]!.state).toBe('waiting');
+    expect(sup.bootState()).toBe('failed');
+    await sup.stopAll();
+  });
+
+  it('bootState: a probed service that is running but not ready yet is boot', async () => {
+    const sup = new Supervisor({ workspace: dir, logDir: dir });
+    await sup.init(
+      cfg([
+        spec({
+          name: 'warming',
+          command: [NODE, '-e', 'setInterval(()=>{},1000)'],
+          readyWhen: {
+            kind: 'port',
+            port: 1, // never listens: the probe never passes inside the test
+            host: '127.0.0.1',
+            intervalMs: 30,
+            initialDelayMs: 0,
+            timeoutMs: 60_000,
+            onTimeout: 'kill',
+          },
+        }),
+      ]),
+    );
+    await waitFor(() => (sup.list()[0]!.state === 'running' ? true : null));
+    expect(sup.bootState()).toBe('boot');
+    await sup.stopAll();
+  });
+
+  it('bootState: boot while a task runs, idle after', async () => {
+    const sup = new Supervisor({ workspace: dir, logDir: dir });
+    await sup.init(
+      cfg(
+        [],
+        [taskSpec({ name: 'slow', command: [NODE, '-e', 'setTimeout(()=>process.exit(0), 200)'] })],
+      ),
+    );
+    await waitFor(() => sup.listTasks().find((t) => t.state === 'running'));
+    expect(sup.bootState()).toBe('boot');
+    await waitFor(() => sup.listTasks().find((t) => t.state === 'done'));
+    expect(sup.bootState()).toBe('idle');
+    await sup.stopAll();
+  });
+
   it('downstream task is skipped when upstream task fails', async () => {
     const sup = new Supervisor({ workspace: dir, logDir: dir });
     await sup.init(

@@ -5,6 +5,8 @@ import {
   diskSources,
   mountDevice,
   parseBlockStat,
+  parseCgroupBytes,
+  parseKeyValues,
   parseMeminfo,
   parseCpuMax,
   parseProcStat,
@@ -117,21 +119,27 @@ describe('disk sources and meminfo', () => {
 });
 
 describe('resourceContext', () => {
-  it('reports boot while a task or a service is still coming up', () => {
-    expect(resourceContext([], [{ state: 'running' }], {}).tasks).toBe('boot');
-    expect(resourceContext([{ state: 'starting' }], [{ state: 'done' }], {}).tasks).toBe('boot');
-    expect(resourceContext([{ state: 'ready' }], [{ state: 'done' }], {}).tasks).toBe('idle');
-    expect(resourceContext([], [{ state: 'failed' }], {}).tasks).toBe('failed');
-    expect(resourceContext([{ state: 'backoff' }], [{ state: 'done' }], {}).tasks).toBe('failed');
-  });
-
-  it('reports whether an agent is working', () => {
+  it('passes the supervisor state through and reports whether an agent is working', () => {
     const entry = (state: string, sessionRunning = true) =>
       ({ state, updatedAt: null, sessionRunning }) as never;
-    expect(resourceContext([], [], {}).agent).toBe('none');
-    expect(resourceContext([], [], { claude: entry('idle', false) }).agent).toBe('none');
-    expect(resourceContext([], [], { claude: entry('idle') }).agent).toBe('idle');
-    expect(resourceContext([], [], { claude: entry('working') }).agent).toBe('working');
+    expect(resourceContext('boot', {})).toEqual({ tasks: 'boot', agent: 'none' });
+    expect(resourceContext('idle', { claude: entry('idle', false) }).agent).toBe('none');
+    expect(resourceContext('idle', { claude: entry('idle') }).agent).toBe('idle');
+    expect(resourceContext('failed', { claude: entry('working') }).agent).toBe('working');
+  });
+});
+
+describe('cgroup memory parsers', () => {
+  it('reads memory.max, treating max as no limit', () => {
+    expect(parseCgroupBytes('2147483648\n')).toBe(2147483648);
+    expect(parseCgroupBytes('max\n')).toBeNull();
+    expect(parseCgroupBytes(null)).toBeNull();
+  });
+
+  it('reads memory.stat keys by whole name', () => {
+    const stat = parseKeyValues('anon 100\nactive_file 5\ninactive_file 300\nfile 900\n');
+    expect(stat.get('inactive_file')).toBe(300);
+    expect(stat.get('file')).toBe(900);
   });
 });
 
@@ -140,12 +148,17 @@ function fakeProc() {
   const state = {
     stat: [1000, 0, 500, 8000, 100, 0, 0, 0],
     usage: 10_000_000,
+    periods: 100,
     thr: 5,
     thrUs: 1_000_000,
     disk: { rOps: 100, rSect: 1000, wOps: 50, wSect: 2000 },
     cpuMax: '200000 100000',
     psi: true,
     fail: new Set<string>(),
+    /** null = no cgroup memory limit (`max`). */
+    memMax: null as number | null,
+    memCurrent: 1536 * 1048576,
+    inactiveFile: 512 * 1048576,
   };
   const read: FileReader = (path) => {
     if (state.fail.has(path)) return null;
@@ -153,9 +166,19 @@ function fakeProc() {
       case '/proc/stat':
         return `cpu  ${state.stat.join(' ')} 0 0\n`;
       case '/sys/fs/cgroup/cpu.stat':
-        return `usage_usec ${state.usage}\nnr_throttled ${state.thr}\nthrottled_usec ${state.thrUs}\n`;
+        return `usage_usec ${state.usage}\nnr_periods ${state.periods}\nnr_throttled ${state.thr}\nthrottled_usec ${state.thrUs}\n`;
       case '/sys/fs/cgroup/cpu.max':
         return state.cpuMax;
+      case '/sys/fs/cgroup/memory.max':
+        return state.memMax === null ? 'max\n' : `${state.memMax}\n`;
+      case '/sys/fs/cgroup/memory.current':
+        return `${state.memCurrent}\n`;
+      case '/sys/fs/cgroup/memory.stat':
+        return `anon 1\ninactive_file ${state.inactiveFile}\n`;
+      case '/sys/fs/cgroup/memory.swap.max':
+        return 'max\n';
+      case '/sys/fs/cgroup/memory.swap.current':
+        return `${64 * 1048576}\n`;
       case '/proc/self/mountinfo':
         return MOUNTINFO_VM;
       case '/proc/diskstats': {
@@ -196,6 +219,7 @@ describe('ResourceSampler', () => {
     // 15 s on 2 quota CPUs; /proc/stat sees the host: 300 busy, 600 idle, 100 iowait.
     state.stat = [1200, 0, 600, 8600, 200, 0, 0, 0];
     state.usage += 7_500_000; // 7.5 CPU-s in 15 s = 50% of one CPU
+    state.periods += 150;
     state.thr += 3;
     state.thrUs += 250_000;
     state.disk = { rOps: 110, rSect: 1200, wOps: 70, wSect: 2400 };
@@ -211,12 +235,14 @@ describe('ResourceSampler', () => {
       iow: 10,
       use: 50,
       cpuMs: 7500,
+      periods: 150,
       thr: 3,
       thrMs: 250,
       psi: { cpu: [1, 0.5], io: [1, 0.5], mem: [1, 0.5] },
       disk: { dev: 'vdb', rB: 200 * 512, wB: 400 * 512, rOps: 10, wOps: 20 },
       load: [0.5, 0.4, 0.3],
       mem: { total: 4096, avail: 2048, swapT: 1024, swapU: 512 },
+      memSrc: 'meminfo',
       st: { tasks: 'idle', agent: 'none' },
     });
     // What the hub accepts is exactly what was sent.
@@ -239,6 +265,49 @@ describe('ResourceSampler', () => {
     expect(r.cpus).toBe(4);
     expect(r.cpuSrc).toBe('nproc');
     expect(r.psi).toBeUndefined();
+  });
+
+  it('reads memory from the cgroup when memory.max is set', () => {
+    let now = 0;
+    const { state, read } = fakeProc();
+    state.memMax = 2048 * 1048576;
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    s.prime();
+    now += 15_000;
+    state.stat[0]! += 100;
+    const r = s.sample(ctx)!;
+    // used = current 1536 - inactive_file 512 = 1024 of a 2048 limit; swap capped by
+    // the host's 1024 MiB (memory.swap.max is `max`), 64 MiB used.
+    expect(r.memSrc).toBe('cgroup');
+    expect(r.mem).toEqual({ total: 2048, avail: 1024, swapT: 1024, swapU: 64 });
+  });
+
+  it('caps a cgroup memory limit at the machine RAM', () => {
+    let now = 0;
+    const { state, read } = fakeProc();
+    state.memMax = 64 * 1024 * 1048576; // 64 GiB on a 4 GiB machine
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    s.prime();
+    now += 15_000;
+    state.stat[0]! += 100;
+    expect(s.sample(ctx)!.mem).toMatchObject({ total: 4096, avail: 3072 });
+  });
+
+  it('emits nothing for a window that spans a pause, then starts over', () => {
+    let now = 0;
+    const { state, read } = fakeProc();
+    const s = new ResourceSampler({ read, now: () => now, runWorkScore: null });
+    s.prime();
+    now += 15_000;
+    state.stat[0]! += 100;
+    expect(s.sample(ctx)).not.toBeNull();
+    // Paused for an hour.
+    now += 3_600_000;
+    state.stat[0]! += 100;
+    expect(s.sample(ctx)).toBeNull();
+    now += 15_000;
+    state.stat[0]! += 100;
+    expect(s.sample(ctx)?.dt).toBe(15_000);
   });
 
   it('retries a file that failed once, within a minute', () => {
@@ -285,7 +354,13 @@ describe('ResourceSampler', () => {
     expect(runs).toBe(0);
     now += 15_000;
     state.stat[0]! += 10;
-    s.sample(ctx);
+    // A crash-looping service: no score.
+    s.sample({ tasks: 'failed', agent: 'none', serviceTrouble: true });
+    expect(runs).toBe(0);
+    now += 15_000;
+    state.stat[0]! += 10;
+    // A failed task leaves the box quiet: the score runs (the CPU gate still applies).
+    s.sample({ tasks: 'failed', agent: 'none' });
     expect(runs).toBe(1);
     await new Promise((r) => setImmediate(r));
     now += 15_000;

@@ -332,7 +332,7 @@ export class StatusReporter {
 
     const ports = await collectPorts(this.supervisor);
     const agents = await this.agentStatusMap();
-    const resources = this.sampleResources(services, tasks, agents);
+    const resources = this.sampleResources(agents);
 
     return {
       schema: BOX_STATUS_SCHEMA,
@@ -351,14 +351,14 @@ export class StatusReporter {
   }
 
   /** Best-effort: a sampler failure costs the snapshot its `resources`, never the push. */
-  private sampleResources(
-    services: ReadonlyArray<{ state: string }>,
-    tasks: ReadonlyArray<{ state: string }>,
-    agents: AgentStatusMap,
-  ): BoxStatus['resources'] {
+  private sampleResources(agents: AgentStatusMap): BoxStatus['resources'] {
     if (!this.sampler) return undefined;
     try {
-      return this.sampler.sample(resourceContext(services, tasks, agents)) ?? undefined;
+      const ctx = {
+        ...resourceContext(this.supervisor.bootState(), agents),
+        ...(this.supervisor.serviceTrouble() ? { serviceTrouble: true } : {}),
+      };
+      return this.sampler.sample(ctx) ?? undefined;
     } catch {
       return undefined;
     }
@@ -432,30 +432,18 @@ export class StatusReporter {
 }
 
 /**
- * What the box is doing beside a resource sample. `boot`: a supervisor task is
- * still pending or running, or a service is still starting (an install or a
- * build would skew the numbers). `failed`: a task failed, or a service is
- * crashing or unhealthy (a crash loop rebuilds on every restart, so it is not
- * idle either). `agent` is `none` when no agent session is running.
+ * What the box is doing beside a resource sample: the supervisor's own answer
+ * (`Supervisor.bootState`, which knows the dependency graph) and whether an
+ * agent is working. `agent` is `none` when no agent session is running.
  */
 export function resourceContext(
-  services: ReadonlyArray<{ state: string }>,
-  tasks: ReadonlyArray<{ state: string }>,
+  tasks: SampleContext['tasks'],
   agents: AgentStatusMap,
 ): SampleContext {
-  const booting =
-    tasks.some((t) => t.state === 'pending' || t.state === 'waiting' || t.state === 'running') ||
-    services.some((s) => s.state === 'pending' || s.state === 'waiting' || s.state === 'starting');
-  const failed =
-    tasks.some((t) => t.state === 'failed') ||
-    services.some((s) => s.state === 'crashed' || s.state === 'backoff' || s.state === 'unhealthy');
   const entries = Object.values(agents);
   const working = entries.some((a) => a?.state === 'working' || a?.state === 'compacting');
   const running = entries.some((a) => a?.sessionRunning);
-  return {
-    tasks: booting ? 'boot' : failed ? 'failed' : 'idle',
-    agent: working ? 'working' : running ? 'idle' : 'none',
-  };
+  return { tasks, agent: working ? 'working' : running ? 'idle' : 'none' };
 }
 
 /**

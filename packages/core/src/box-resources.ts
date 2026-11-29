@@ -5,6 +5,14 @@
 
 export const BOX_RESOURCES_VERSION = 1 as const;
 
+/**
+ * The longest window a sample may cover. ctl samples every ~15 s; a longer gap
+ * means the box was paused (docker pause, a cloud pause/resume, host sleep), so
+ * ctl takes a new baseline instead of emitting it and the hub drops one if it
+ * arrives anyway.
+ */
+export const MAX_SAMPLE_WINDOW_MS = 60_000;
+
 /** What the supervisor was doing beside the sample. A benchmark compares idle boxes only. */
 export const RESOURCE_TASK_STATES = ['boot', 'idle', 'failed'] as const;
 export type ResourceTaskState = (typeof RESOURCE_TASK_STATES)[number];
@@ -40,7 +48,15 @@ export interface BoxResources {
   use?: number;
   /** CPU ms used in the window (cgroup usage, else `/proc/stat` busy). */
   cpuMs: number;
-  /** cgroup `nr_throttled` / `throttled_usec` deltas; absent without the fields. */
+  /**
+   * cgroup `nr_periods` / `nr_throttled` / `throttled_usec` deltas; absent
+   * without the fields. `thr / periods` is the share of quota periods the box
+   * was throttled in: the stall signal to compare. `thrMs` is NOT wall time:
+   * the kernel adds each CPU run queue's throttled time, so it sums across
+   * every CPU the cgroup ran on and can exceed `dt` (Daytona: 280 s in a 16 s
+   * window on a 64-CPU host).
+   */
+  periods?: number;
   thr?: number;
   thrMs?: number;
   /** PSI avg10; absent where the kernel exposes none (E2B). */
@@ -48,8 +64,14 @@ export interface BoxResources {
   /** `dev: null` = the workspace device had no diskstats row; whole-disk totals. */
   disk?: { dev: string | null; rB: number; wB: number; rOps: number; wOps: number };
   load: [number, number, number];
-  /** MiB. */
+  /**
+   * MiB. Under a cgroup memory limit (`memSrc: cgroup`): total = `memory.max`,
+   * avail = total - (`memory.current` - `inactive_file`), the `docker stats`
+   * formula; swap from `memory.swap.max`/`memory.swap.current`. Otherwise
+   * `/proc/meminfo` (`memSrc: meminfo`), which a container sees as the host's.
+   */
   mem?: { total: number; avail: number; swapT: number; swapU: number };
+  memSrc?: 'cgroup' | 'meminfo';
   st: { tasks: ResourceTaskState; agent: ResourceAgentState; score?: true };
   work?: WorkScore;
   /** Cost of reading the files for this sample, microseconds. */
@@ -93,6 +115,7 @@ export function parseBoxResources(raw: unknown): BoxResources | null {
     costUs: costUs as number,
   };
   if (num(raw.use)) out.use = raw.use;
+  if (num(raw.periods)) out.periods = raw.periods;
   if (num(raw.thr)) out.thr = raw.thr;
   if (num(raw.thrMs)) out.thrMs = raw.thrMs;
   if (obj(raw.psi)) {
@@ -121,6 +144,7 @@ export function parseBoxResources(raw: unknown): BoxResources | null {
       swapT: m.swapT as number,
       swapU: m.swapU as number,
     };
+    if (raw.memSrc === 'cgroup' || raw.memSrc === 'meminfo') out.memSrc = raw.memSrc;
   }
   const w = raw.work;
   if (obj(w) && num(w.s) && num(w.ms) && num(w.at)) out.work = { s: w.s, ms: w.ms, at: w.at };

@@ -227,6 +227,7 @@ export type {
 } from './box-resources.js';
 export {
   BOX_RESOURCES_VERSION,
+  MAX_SAMPLE_WINDOW_MS,
   parseBoxResources,
   RESOURCE_AGENT_STATES,
   RESOURCE_TASK_STATES,

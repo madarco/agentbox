@@ -8468,8 +8468,17 @@ export function buildOpenApi(): Record<string, unknown> {
             iow: { $ref: '#/components/schemas/PerfMinMaxAvg' },
             use: { $ref: '#/components/schemas/PerfMinMaxAvg' },
             cpuMs: { type: 'integer', description: 'CPU ms the box used in the minute.' },
-            thr: { type: 'integer', description: 'cgroup periods throttled.' },
-            thrMs: { type: 'integer', description: 'cgroup time throttled, ms.' },
+            periods: { type: 'integer', description: 'cgroup CPU quota periods (`nr_periods`).' },
+            thr: {
+              type: 'integer',
+              description:
+                'cgroup periods throttled (`nr_throttled`). `thr / periods` is the share of quota periods the box was throttled in: the stall signal to compare across boxes.',
+            },
+            thrMs: {
+              type: 'integer',
+              description:
+                'cgroup `throttled_usec` in ms. NOT wall time: the kernel adds the throttled time of each CPU run queue, so it sums across every CPU the cgroup ran on and can exceed `dtMs`. Compare `thr / periods` instead.',
+            },
             psi: {
               type: 'object',
               description:
@@ -8495,6 +8504,12 @@ export function buildOpenApi(): Record<string, unknown> {
             load1: { $ref: '#/components/schemas/PerfMinMaxAvg' },
             memAvailMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
             memTotalMiB: { type: 'integer' },
+            memSrc: {
+              type: 'string',
+              enum: ['cgroup', 'meminfo'],
+              description:
+                "`cgroup` under a cgroup memory limit: total = `memory.max`, available = total minus (`memory.current` - `inactive_file`), the `docker stats` formula, swap from `memory.swap.*`. `meminfo` otherwise (a VM, or a container with no limit, where the numbers are the host's).",
+            },
             swapUsedMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
             swapTotalMiB: { type: 'integer' },
             tasks: {

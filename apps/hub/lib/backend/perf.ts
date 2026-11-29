@@ -5,7 +5,7 @@
 //
 // `PerfRepo` is the storage seam (sqlite in `../perf-sqlite.ts`); this file
 // holds no SQL.
-import { parseBoxResources, type BoxResources } from '@agentbox/core';
+import { MAX_SAMPLE_WINDOW_MS, parseBoxResources, type BoxResources } from '@agentbox/core';
 
 /** min / sum / max over a bucket's samples; the view turns sum into avg. */
 export interface Agg {
@@ -30,13 +30,19 @@ export interface PerfBucketData {
   use?: Agg;
   /** Sums over the minute. */
   cpuMs: number;
+  /** cgroup periods, and how many were throttled: `thr / periods` is the stall share. */
+  periods?: number;
+  /** Samples that carried `periods`: the ratio is shown only when all of them did. */
+  periodsN?: number;
   thr?: number;
+  /** Summed over every CPU the cgroup ran on, so it can exceed `dtMs`. */
   thrMs?: number;
   psi?: Partial<Record<'cpu' | 'io' | 'mem', { some: Agg; full: Agg }>>;
   disk?: { dev: string | null; rB: number; wB: number; rOps: number; wOps: number };
   load1: Agg;
   memAvail?: Agg;
   memTotal?: number;
+  memSrc?: 'cgroup' | 'meminfo';
   swapUsed?: Agg;
   swapTotal?: number;
   tasks: Record<string, number>;
@@ -115,6 +121,10 @@ export function foldSample(prev: PerfBucketData | null, s: BoxResources): PerfBu
   b.cpuSrc = s.cpuSrc;
   b.cpuMs += s.cpuMs;
   if (s.use !== undefined) b.use = addAgg(b.use, s.use);
+  if (s.periods !== undefined) {
+    b.periods = (b.periods ?? 0) + s.periods;
+    b.periodsN = (b.periodsN ?? 0) + 1;
+  }
   if (s.thr !== undefined) b.thr = (b.thr ?? 0) + s.thr;
   if (s.thrMs !== undefined) b.thrMs = (b.thrMs ?? 0) + s.thrMs;
   if (s.psi) {
@@ -139,6 +149,7 @@ export function foldSample(prev: PerfBucketData | null, s: BoxResources): PerfBu
   if (s.mem) {
     b.memAvail = addAgg(b.memAvail, s.mem.avail);
     b.memTotal = s.mem.total;
+    if (s.memSrc) b.memSrc = s.memSrc;
     b.swapUsed = addAgg(b.swapUsed, s.mem.swapU);
     b.swapTotal = s.mem.swapT;
   }
@@ -168,6 +179,7 @@ export interface PerfBucketView {
   iow: MinMaxAvg;
   use?: MinMaxAvg;
   cpuMs: number;
+  periods?: number;
   thr?: number;
   thrMs?: number;
   psi?: Partial<Record<'cpu' | 'io' | 'mem', { some: MinMaxAvg; full: MinMaxAvg }>>;
@@ -175,6 +187,7 @@ export interface PerfBucketView {
   load1: MinMaxAvg;
   memAvailMiB?: MinMaxAvg;
   memTotalMiB?: number;
+  memSrc?: 'cgroup' | 'meminfo';
   swapUsedMiB?: MinMaxAvg;
   swapTotalMiB?: number;
   tasks: Record<string, number>;
@@ -206,6 +219,8 @@ export function bucketView(row: PerfBucketRow, open = false): PerfBucketView {
     iow: mma(d.iow, n),
     ...(d.use ? { use: mma(d.use, n) } : {}),
     cpuMs: d.cpuMs,
+    // A minute that mixes an older ctl (no `periods`) would overstate thr/periods.
+    ...(d.periods !== undefined && d.periodsN === n ? { periods: d.periods } : {}),
     ...(d.thr !== undefined ? { thr: d.thr } : {}),
     ...(d.thrMs !== undefined ? { thrMs: d.thrMs } : {}),
     ...(d.psi
@@ -222,6 +237,7 @@ export function bucketView(row: PerfBucketRow, open = false): PerfBucketView {
     load1: mma(d.load1, n),
     ...(d.memAvail ? { memAvailMiB: mma(d.memAvail, n) } : {}),
     ...(d.memTotal !== undefined ? { memTotalMiB: d.memTotal } : {}),
+    ...(d.memSrc ? { memSrc: d.memSrc } : {}),
     ...(d.swapUsed ? { swapUsedMiB: mma(d.swapUsed, n) } : {}),
     ...(d.swapTotal !== undefined ? { swapTotalMiB: d.swapTotal } : {}),
     tasks: d.tasks,
@@ -255,8 +271,19 @@ export interface PerfService {
   read(boxId: string, sinceMs: number, untilMs: number): PerfReport;
   /** Delete what is past retention. */
   sweep(): number;
+  /** Retry the writes that failed (every minute while started). */
+  flushDirty(): void;
   start(): void;
   stop(): void;
+}
+
+interface OpenMinute {
+  minute: number;
+  data: PerfBucketData;
+  /** The last write of this minute failed; re-put before moving on. */
+  dirty: boolean;
+  /** The work score already stored. */
+  workAt?: number;
 }
 
 /** A sample claiming a time this far ahead of the hub's clock is dropped, not filed in the future. */
@@ -271,10 +298,34 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
    * back. The stored bucket is still written on every sample: a restart loses
    * nothing, and its `lastT` keeps a resent sample out after one.
    */
-  const open = new Map<string, { minute: number; data: PerfBucketData; workAt?: number }>();
+  const open = new Map<string, OpenMinute>();
   let timer: NodeJS.Timeout | null = null;
+  const fail = (boxId: string, e: unknown): void =>
+    opts.log?.(`perf ingest failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
+  /** Run one write; false (and a log line) when it threw. */
+  const attempt = (boxId: string, write: () => void): boolean => {
+    try {
+      write();
+      return true;
+    } catch (e) {
+      fail(boxId, e);
+      return false;
+    }
+  };
   const stored = (boxId: string, minute: number): PerfBucketData | null =>
     repo.getBucket(boxId, minute)?.data ?? null;
+
+  /** Re-put every open minute whose last write failed, so a box that stops reporting keeps it. */
+  function flushDirty(): void {
+    for (const [boxId, o] of open) {
+      if (
+        o.dirty &&
+        attempt(boxId, () => repo.putBucket({ boxId, minute: o.minute, data: o.data }))
+      ) {
+        o.dirty = false;
+      }
+    }
+  }
 
   function sweep(): number {
     const cutoff = now() - retentionMs;
@@ -294,30 +345,45 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
       if (!s) return;
       const t = now();
       if (s.t > t + MAX_SKEW_MS || s.t < t - retentionMs) return;
+      // A window over the cap spans a pause; a current ctl never sends one.
+      if (s.dt > MAX_SAMPLE_WINDOW_MS) return;
       const minute = minuteOf(s.t);
+      const cur = open.get(boxId);
+      // A debounced push resends the cached sample, and a cloud poller can
+      // fetch the same snapshot twice. Samples from one box only move forward
+      // (the poller hands over the latest snapshot, never a backlog), so
+      // anything not newer than what was folded is a resend.
+      if (cur && (cur.data.lastT ?? 0) >= s.t) return;
+      // The minute rolls over: its last write failed, so this is its last chance.
+      if (cur && cur.minute !== minute && cur.dirty) {
+        attempt(boxId, () => repo.putBucket({ boxId, minute: cur.minute, data: cur.data }));
+      }
+      let base: PerfBucketData | null;
       try {
-        const cur = open.get(boxId);
-        // A debounced push resends the cached sample, and a cloud poller can
-        // fetch the same snapshot twice. Samples from one box only move forward
-        // (the poller hands over the latest snapshot, never a backlog), so
-        // anything not newer than what was folded is a resend.
-        if (cur && (cur.data.lastT ?? 0) >= s.t) return;
-        const base = cur?.minute === minute ? cur.data : stored(boxId, minute);
-        if (base && (base.lastT ?? 0) >= s.t) return;
-        const data = foldSample(base, s);
-        let workAt = cur?.workAt;
-        if (s.work && s.work.at !== workAt) {
-          repo.putScore({ boxId, at: s.work.at, score: s.work.s, ms: s.work.ms });
-          workAt = s.work.at;
-        }
-        // Held before the write: a write that loses the lock is carried by the
-        // next sample's, which rewrites the whole minute.
-        open.set(boxId, { minute, data, ...(workAt !== undefined ? { workAt } : {}) });
-        repo.putBucket({ boxId, minute, data });
+        base = cur?.minute === minute ? cur.data : stored(boxId, minute);
       } catch (e) {
-        opts.log?.(
-          `perf ingest failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        // Without the stored row, folding would overwrite it: skip this sample.
+        fail(boxId, e);
+        return;
+      }
+      if (base && (base.lastT ?? 0) >= s.t) return;
+      const entry: OpenMinute = {
+        minute,
+        data: foldSample(base, s),
+        dirty: true,
+        ...(cur?.workAt !== undefined ? { workAt: cur.workAt } : {}),
+      };
+      // Held before the write: a write that loses the lock is carried by the
+      // next sample's, which rewrites the whole minute.
+      open.set(boxId, entry);
+      if (attempt(boxId, () => repo.putBucket({ boxId, minute, data: entry.data }))) {
+        entry.dirty = false;
+      }
+      const w = s.work;
+      if (w && w.at !== entry.workAt) {
+        if (attempt(boxId, () => repo.putScore({ boxId, at: w.at, score: w.s, ms: w.ms }))) {
+          entry.workAt = w.at;
+        }
       }
     },
     read(boxId, sinceMs, untilMs) {
@@ -337,9 +403,14 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
       };
     },
     sweep,
+    flushDirty,
     start() {
       sweep();
-      timer = setInterval(sweep, 3_600_000);
+      let ticks = 0;
+      timer = setInterval(() => {
+        flushDirty();
+        if (++ticks % 60 === 0) sweep();
+      }, 60_000);
       timer.unref();
     },
     stop() {
