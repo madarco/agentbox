@@ -48,19 +48,14 @@ import {
   type Ranking,
 } from '@agentbox/usage-view';
 import { BENCH_MAX_AGE_DAYS } from './post';
-import type { RollupRow } from './store';
+import type { LabRun, RollupRow } from './store';
 
 export type { BenchSources, RankBar, RankMetric, Ranking };
 
 /** Which data a page shows: `/bench` (all), `/bench/users`, `/bench/lab`. */
 export type BenchSource = 'all' | 'users' | 'lab';
-export const BENCH_SOURCES: readonly BenchSource[] = ['all', 'users', 'lab'];
 
-/** One stored lab run: its day and its rows (`BenchLabDay`). */
-export interface LabRun {
-  day: string;
-  data: unknown;
-}
+export type { LabRun } from './store';
 
 /** Days the page merges. */
 export const BENCH_WINDOW_DAYS = 30;
@@ -345,9 +340,8 @@ export function benchView(
   hidden += bootTable.hidden;
   const boot = bootTable.cells.map((c): BootCell => {
     const r = c.row;
-    const config = r.failedBy.config ?? 0;
-    const failures = Math.max(0, r.failed - config);
-    const creates = r.ok + failures;
+    const creates = bootCreates(r);
+    const failures = creates - r.ok;
     const failedBy = Object.fromEntries(
       Object.entries(r.failedBy).filter(([k]) => k !== 'config'),
     ) as typeof r.failedBy;
@@ -406,21 +400,22 @@ export function benchView(
     };
   });
   hidden += resTable.hidden;
-  const resources = resTable.cells.map(
-    ({ row: r, ...c }): ResourceCell => ({
+  const resources = resTable.cells.map((c): ResourceCell => {
+    const r = c.row;
+    return {
       provider: r.provider,
       size: r.size,
       location: r.location,
       state: r.state,
-      sources: sourcesOf({ row: r, ...c }, (x) => x.minutes),
+      sources: sourcesOf(c, (x) => x.minutes),
       minutes: r.minutes,
       steal: spread(r.steal, 'pct'),
       throttle: spread(r.throttle, 'pct'),
       psiCpu: spread(r.psiCpu, 'pct'),
       psiIo: spread(r.psiIo, 'pct'),
       psiMem: spread(r.psiMem, 'pct'),
-    }),
-  );
+    };
+  });
 
   // ── the ranking: one bar per provider, from one displayed cell each ──
   //

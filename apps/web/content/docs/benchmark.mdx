@@ -187,8 +187,9 @@ never part of the anonymous submission above: lab boxes are left out of it.
 ## How the page shows it
 
 The site takes days up to 8 days old; older days are closed. The page merges the
-30 most recent closed days and is rebuilt once a day, never on a submission, so
-two versions of the page never differ by one hub's post. Percentiles are read
+30 most recent closed days and is rebuilt once a day (and when a lab run
+arrives), never on a hub's submission, so two versions of the page never differ
+by one hub's post. Percentiles are read
 from the bucketed histograms, so they are approximate.
 
 - A day counts toward a row only when at least **3 distinct hubs from 3 distinct
@@ -213,7 +214,7 @@ made-up one. Someone with two or three network addresses (a cloud VM or an IPv6
 tunnel each) can still unlock a row alone, or send 2 fake hubs beside one real
 one and read that hub's day from the result; many addresses can move a row, each
 as one capped hub. A real hub that deletes its submissions changes days the page
-already showed, at the next daily rebuild. The thresholds and caps make abuse
+already showed, at the next rebuild. The thresholds and caps make abuse
 expensive, not impossible.
 
 ## Lab runs

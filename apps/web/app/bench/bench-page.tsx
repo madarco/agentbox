@@ -562,18 +562,18 @@ function Methodology() {
       <h3 className="mt-5 font-semibold">How user data is shown</h3>
       <p className="mt-2">
         {BENCH_WINDOW_DAYS} closed days, merged: days the site no longer takes submissions for
-        (older than a week), so the page, rebuilt once a day, never changes by one hub&apos;s post.
-        Percentiles are read from the bucketed histograms, so they are approximate. A day counts
-        toward a row only when at least {BENCH_MIN_SUBMITTERS} distinct hubs, from{' '}
-        {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it that day (IPv6 counted
-        per /48). Each network address weighs at most one busy hub per row and day, however many
-        submitter ids and rows it sends: 100 creates, 5000 turns, ten box-days of minutes, 20 boxes
-        (an honest hub stays under these). One address also feeds at most 200 distinct rows a day.
-        Every bar of the ranking is one size and location, so its numbers are never a mix of sizes:
-        the provider&apos;s default size where it has data, else its busiest. Sizes, locations and
-        models outside the providers&apos; public lists show as &quot;other&quot;. Numbers come from
-        real use, not a fixed workload: compare like with like (same model, same state) and mind the
-        sample counts.
+        (older than a week), so the page, rebuilt once a day and when a lab run arrives, never
+        changes by one hub&apos;s post. Percentiles are read from the bucketed histograms, so they
+        are approximate. A day counts toward a row only when at least {BENCH_MIN_SUBMITTERS}{' '}
+        distinct hubs, from {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it
+        that day (IPv6 counted per /48). Each network address weighs at most one busy hub per row
+        and day, however many submitter ids and rows it sends: 100 creates, 5000 turns, ten box-days
+        of minutes, 20 boxes (an honest hub stays under these). One address also feeds at most 200
+        distinct rows a day. Every bar of the ranking is one size and location, so its numbers are
+        never a mix of sizes: the provider&apos;s default size where it has data, else its busiest.
+        Sizes, locations and models outside the providers&apos; public lists show as
+        &quot;other&quot;. Numbers come from real use, not a fixed workload: compare like with like
+        (same model, same state) and mind the sample counts.
       </p>
       <h3 className="mt-5 font-semibold">What is left</h3>
       <p className="mt-2">
@@ -582,7 +582,7 @@ function Methodology() {
         row alone, or send {BENCH_MIN_SUBMITTERS - 1} fake hubs beside one real one and learn that
         hub&apos;s day from the result; many addresses can move a row, each as one capped hub. A
         real hub that deletes its submissions changes days the page already showed, at the next
-        daily rebuild. The thresholds and caps make abuse expensive; they do not make it impossible.
+        rebuild. The thresholds and caps make abuse expensive; they do not make it impossible.
       </p>
     </section>
   );
