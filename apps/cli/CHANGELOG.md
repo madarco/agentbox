@@ -13,6 +13,15 @@ CLI, not the raw commits.
 
 ### Added
 
+- **Sandbox performance metrics.** The hub now records how long each create
+  step takes and why creates fail, a per-minute CPU, memory and disk sample from
+  every box (with a one-time CPU and disk speed test once the box is idle), and
+  each agent turn's tokens/s and model API errors. See them on the hub's new
+  Performance page or with `agentbox perf`.
+- **Opt-in anonymous benchmark.** With `bench.share: on` (off by default) the hub
+  sends a daily anonymous summary to agent-box.sh/bench, which ranks providers by
+  boot time, CPU, disk speed and list price. `GET /api/v1/perf/share/preview`
+  shows exactly what would be sent.
 - **Renew or add a subscription login from the hub.** Settings -> Subscriptions
   shows a Revoked badge with the box it was seen failing in, and Renew / Add a
   login run the sign-in on the hub's machine (open the page, paste the code back)
@@ -107,6 +116,11 @@ CLI, not the raw commits.
 
 ### Fixed
 
+- **Vercel accepts team-scoped tokens**, and the hub's Vercel dialog links to
+  the token page.
+- **E2B and Vercel boxes get swap at boot**, so a boot build no longer runs a
+  4 GB E2B box out of memory. A stale pinned base image boots the current one
+  with a warning, and Daytona `exec` and `cp` work as the right user.
 - **Signing in from the web on a control box works.** It failed with
   `spawn docker ENOENT`; the sign-in now runs on the control box's own docker
   engine.
