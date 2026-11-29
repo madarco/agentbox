@@ -10,6 +10,17 @@
 import { z } from 'zod';
 import { AGENT_IDS, PROVIDER_IDS } from './schema.js';
 
+/**
+ * Community provider plugins the benchmark knows by name. Any other plugin is
+ * sent as `other`, with no size or location. Not in `PROVIDER_IDS`: usage shares
+ * do not know them.
+ */
+export const BENCH_PLUGIN_PROVIDERS = ['islo', 'sprites', 'tenki'] as const;
+
+/** Every provider a submission may name: the built-ins, the known plugins, `host` and `other`. */
+export const BENCH_PROVIDERS = [...PROVIDER_IDS, ...BENCH_PLUGIN_PROVIDERS] as const;
+export type BenchProvider = (typeof BENCH_PROVIDERS)[number];
+
 export const BENCH_VERSION = 1 as const;
 /** Largest body the receiver reads; a realistic busy day is a small fraction of it (tested). */
 export const BENCH_MAX_BYTES = 256 * 1024;
@@ -188,7 +199,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const BENCH_SUBMITTER_RE = /^[A-Za-z0-9_-]{22}$/;
 
 const placement = {
-  provider: z.enum(PROVIDER_IDS),
+  provider: z.enum(BENCH_PROVIDERS),
   size: z.string().regex(BENCH_SIZE_RE).nullable(),
   location: z.string().regex(BENCH_LOCATION_RE).nullable(),
   agent: z.enum(BENCH_AGENTS),
@@ -285,7 +296,7 @@ function rowSchemas(caps: RowCaps) {
    */
   const machines = z
     .strictObject({
-      provider: z.enum(PROVIDER_IDS),
+      provider: z.enum(BENCH_PROVIDERS),
       size: z.string().regex(BENCH_SIZE_RE).nullable(),
       location: z.string().regex(BENCH_LOCATION_RE).nullable(),
       boxes: count.min(1).max(caps.boxes),
@@ -319,7 +330,7 @@ const lhist = (kind: HistKind) => z.array(nn).length(BENCH_EDGES[kind].length + 
 const lcounts = <T extends readonly [string, ...string[]]>(keys: T) =>
   z.partialRecord(z.enum(keys), nn);
 const rollupPlace = {
-  provider: z.enum(PROVIDER_IDS),
+  provider: z.enum(BENCH_PROVIDERS),
   size: z.string().regex(BENCH_SIZE_RE).nullable(),
   location: z.string().regex(BENCH_LOCATION_RE).nullable(),
 };

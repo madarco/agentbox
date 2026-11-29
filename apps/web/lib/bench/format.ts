@@ -1,3 +1,5 @@
+import { hasNoSize, sizeLabel } from '@agentbox/usage-view';
+
 // Number formats shared by the provider pages, their OG images and the comparison table.
 
 export function ms(v: number): string {
@@ -15,6 +17,16 @@ export const usdHour = (v: number): string => `$${v < 0.1 ? v.toFixed(3) : v.toF
 /** A month of 730 hours, as the providers quote it. */
 export const usdMonth = (v: number): string => `$${(v * 730).toFixed(v * 730 < 10 ? 2 : 0)}/mo`;
 
-export const place = (size: string | null, location: string | null): string =>
-  [size ?? 'default size', location].filter(Boolean).join(' · ');
+/** Size and location as people read them; a cloud box with no size named ran the default. */
+export const place = (provider: string, size: string | null, location: string | null): string =>
+  [sizeLabel(provider, size) ?? (hasNoSize(provider) ? null : 'default size'), location]
+    .filter(Boolean)
+    .join(' · ') || '-';
 export const hubs = (n: number): string => `${n} hub${n === 1 ? '' : 's'}`;
+
+const OWN = new Set(['docker', 'remote-docker']);
+/** What stands in for a price: your own machine, or a cloud with no public per-box rate. */
+export const noPrice = (provider: string): { value: string; note: string } =>
+  OWN.has(provider)
+    ? { value: 'Own machine', note: 'no per-box price' }
+    : { value: 'No list price', note: 'see costs below' };

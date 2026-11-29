@@ -1,19 +1,67 @@
-// What agent-box.sh/bench says about each built-in provider on its page
-// (/bench/<provider>, docs/bench-lab-plan.md Phase 5): the facts the code
-// declares, generated from `PROVIDERS` into bench-providers.generated.ts, plus a
-// hand-kept overlay for what the code does not declare. Every overlaid value
+// What agent-box.sh/bench says about each provider on its page
+// (/bench/<provider>, docs/bench-lab-plan.md Phase 5). For a built-in: the facts
+// the code declares, generated from `PROVIDERS` into bench-providers.generated.ts.
+// For a community plugin (islo, sprites, tenki): the same facts kept by hand from
+// the plugin's published package, since none declares a descriptor. Plus, for
+// both, a hand-kept overlay for what the code does not declare. Every overlaid value
 // carries its source, which the page prints beside it. Update the overlay (and
 // its sources) when a provider changes; rerun `pnpm gen:bench-providers` when
 // `PROVIDERS` changes (a config test fails until you do).
 
 import { GENERATED_PROVIDERS } from './bench-providers.generated.js';
+import { BENCH_PLUGIN_PROVIDERS } from './bench.js';
 import { DEFAULT_SIZE, listPrice, type Price } from './bench-prices.js';
 
 export { GENERATED_PROVIDERS };
 
-export type BenchProviderId = keyof typeof GENERATED_PROVIDERS;
+interface SizeOpt {
+  readonly key: string;
+  readonly label: string;
+}
+interface RegionOpt {
+  readonly key: string;
+  readonly label: string;
+  readonly sizes?: readonly SizeOpt[];
+}
 
-/** The providers with a page, in the order the pages list them. */
+/** What a provider's code says about it: the shape of a generated entry. */
+export interface ProviderFacts {
+  readonly label: string;
+  readonly kind: 'local' | 'cloud';
+  readonly capabilities: {
+    readonly checkpoints: boolean;
+    readonly checkpointReboots: boolean;
+    readonly ssh: boolean;
+    readonly dind: boolean;
+    readonly vnc: boolean;
+    /** Null where the plugin does not say what its pause keeps. */
+    readonly pauseSemantics: 'freeze' | 'stop' | null;
+    readonly timeoutModel: 'absolute' | 'inactivity' | null;
+    readonly inbound: boolean;
+  };
+  readonly sizes: readonly SizeOpt[];
+  /** A free-form size grammar beside `sizes`, when the provider takes any. */
+  readonly sizeHint?: string;
+  readonly regions: readonly RegionOpt[];
+  readonly sizeAppliesAt: 'create' | 'bake';
+}
+
+/** A community provider plugin: its npm package, where its facts come from. */
+export interface PluginInfo {
+  package: string;
+  url: string;
+  version: string;
+}
+
+/** The plugins with a page: the ones the submission schema knows by name. */
+export const BENCH_PLUGIN_IDS = BENCH_PLUGIN_PROVIDERS;
+type PluginId = (typeof BENCH_PLUGIN_IDS)[number];
+
+const isPluginId = (id: string): id is PluginId => Object.hasOwn(PLUGIN_PROVIDERS, id);
+
+export type BenchProviderId = keyof typeof GENERATED_PROVIDERS | PluginId;
+
+/** The providers with a page, in the order the pages list them: built-ins, then plugins. */
 export const BENCH_PROVIDER_IDS: readonly BenchProviderId[] = [
   'docker',
   'remote-docker',
@@ -22,10 +70,15 @@ export const BENCH_PROVIDER_IDS: readonly BenchProviderId[] = [
   'daytona',
   'e2b',
   'vercel',
+  ...BENCH_PLUGIN_IDS,
 ];
 
 export const isBenchProviderId = (v: string): v is BenchProviderId =>
   (BENCH_PROVIDER_IDS as readonly string[]).includes(v);
+
+/** False where a box has no list price: bring-your-own machines, and plugins with no public rates. */
+export const providerPriced = (p: string): boolean =>
+  isBenchProviderId(p) ? BENCH_PROVIDER_OVERLAY[p].billing.priced : true;
 
 export interface FactSource {
   label: string;
@@ -71,6 +124,99 @@ const docs = (page: string, anchor?: string, label?: string): FactSource => ({
 });
 
 const OWN_MACHINE = 'Runs on your own machine: there is no per-box price.';
+
+const npm = (pkg: string, anchor?: string): FactSource => ({
+  label: `npm: ${pkg}`,
+  url: `https://www.npmjs.com/package/${pkg}${anchor ? `#${anchor}` : ''}`,
+});
+
+/**
+ * The plugins' code facts, read from each published package (the version
+ * below): their backend and README. Update with the plugin.
+ */
+export const PLUGIN_PROVIDERS: Record<PluginId, ProviderFacts & { plugin: PluginInfo }> = {
+  islo: {
+    label: 'islo (community plugin)',
+    kind: 'cloud',
+    // No checkpoint capture, no SSH (an exec API), no dockerd and no VNC stack in
+    // its slim image; pause is islo's own, and it says nothing of what survives.
+    capabilities: {
+      checkpoints: false,
+      checkpointReboots: false,
+      ssh: false,
+      dind: false,
+      vnc: false,
+      pauseSemantics: null,
+      timeoutModel: null,
+      inbound: false,
+    },
+    sizes: [{ key: '2-4-20', label: '2 vCPU / 4 GB / 20 GB disk (default)' }],
+    sizeHint: 'cpu-memory-disk in GB, set per create',
+    regions: [],
+    sizeAppliesAt: 'create',
+    plugin: {
+      package: 'agentbox-provider-islo',
+      url: 'https://www.npmjs.com/package/agentbox-provider-islo',
+      version: '0.1.0',
+    },
+  },
+  sprites: {
+    label: 'Sprites (community plugin)',
+    kind: 'cloud',
+    // Checkpoints restore the same Sprite only, so none can seed a new box.
+    capabilities: {
+      checkpoints: false,
+      checkpointReboots: false,
+      ssh: false,
+      dind: false,
+      vnc: false,
+      pauseSemantics: 'stop',
+      timeoutModel: 'inactivity',
+      inbound: false,
+    },
+    sizes: [],
+    regions: [],
+    sizeAppliesAt: 'create',
+    plugin: {
+      package: 'agentbox-provider-sprites',
+      url: 'https://www.npmjs.com/package/agentbox-provider-sprites',
+      version: '0.1.1',
+    },
+  },
+  tenki: {
+    label: 'Tenki / Luxor Sandbox (community plugin)',
+    kind: 'cloud',
+    capabilities: {
+      checkpoints: true,
+      checkpointReboots: false,
+      ssh: true,
+      dind: true,
+      vnc: true,
+      pauseSemantics: 'freeze',
+      timeoutModel: null,
+      inbound: false,
+    },
+    sizes: [{ key: '2-4-8', label: '2 vCPU / 4 GB / 8 GB disk (default)' }],
+    sizeHint: 'cpu-memory[-disk] in GB, e.g. 4-8-20',
+    regions: [],
+    sizeAppliesAt: 'create',
+    plugin: {
+      package: '@tenkicloud/agentbox-provider',
+      url: 'https://www.npmjs.com/package/@tenkicloud/agentbox-provider',
+      version: '0.3.1',
+    },
+  },
+};
+
+/** A provider's code facts: generated for a built-in, kept by hand for a plugin. */
+export function providerFacts(id: BenchProviderId): ProviderFacts {
+  return isPluginId(id)
+    ? PLUGIN_PROVIDERS[id]
+    : GENERATED_PROVIDERS[id as keyof typeof GENERATED_PROVIDERS];
+}
+
+export const pluginOf = (id: string): PluginInfo | null =>
+  isPluginId(id) ? PLUGIN_PROVIDERS[id].plugin : null;
 
 export const BENCH_PROVIDER_OVERLAY: Record<BenchProviderId, BenchProviderOverlay> = {
   docker: {
@@ -294,29 +440,120 @@ export const BENCH_PROVIDER_OVERLAY: Record<BenchProviderId, BenchProviderOverla
       },
     },
   },
+  islo: {
+    name: 'islo',
+    tagline: 'An islo.dev microVM per box, through a community plugin.',
+    description: [
+      "islo runs each box as a microVM on islo.dev. AgentBox reaches it through agentbox-provider-islo, a community plugin built on the AgentBox provider SDK and islo's own SDK, so a box goes through the same lifecycle as on the built-in clouds.",
+      "There is no bake step yet. The plugin boots a slim runtime image without the desktop stack, chosen with ISLO_IMAGE, and sizes each box when it is created, 2 vCPU, 4 GB and 20 GB of disk by default. Commands run through islo's exec API, not SSH.",
+    ],
+    facts: {
+      bake: {
+        value: 'A slim runtime image set with ISLO_IMAGE, no prepare step yet',
+        source: npm('agentbox-provider-islo', 'agentbox-runtime-image'),
+      },
+      preview: {
+        value: 'Public HTTPS share URL per port',
+        source: npm('agentbox-provider-islo', 'capabilities'),
+      },
+      ports: { value: 'Any', source: npm('agentbox-provider-islo', 'capabilities') },
+      session: { value: 'Not documented', source: npm('agentbox-provider-islo') },
+      storage: {
+        value: 'Kept across pause; a busy paused box can take minutes to resume',
+        source: npm('agentbox-provider-islo', 'platform-behavior'),
+      },
+      root: {
+        value: 'sudo, the image needs a vscode user with it',
+        source: npm('agentbox-provider-islo', 'agentbox-runtime-image'),
+      },
+    },
+    billing: {
+      model: 'islo publishes no per-hour rates, so a box has no list price here.',
+      priced: false,
+      source: { label: 'islo.dev', url: 'https://islo.dev' },
+    },
+  },
+  sprites: {
+    name: 'Sprites',
+    tagline: 'A persistent Sprite per box on Fly.io, through a community plugin.',
+    description: [
+      'Sprites are persistent, hardware-isolated Linux environments run by Fly.io. AgentBox reaches them through agentbox-provider-sprites, a community plugin that drives the sprite CLI, so the CLI has to be installed and logged in on your machine.',
+      'Each box is one Sprite with the resources Sprites give every environment, 8 vCPU, memory managed by the platform and 100 GB of storage, so there is no size to pick. There is no bake step: the plugin installs the AgentBox runtime into each new Sprite. A paused box hibernates and keeps its files.',
+    ],
+    facts: {
+      bake: {
+        value: 'None, the runtime is installed into each new Sprite',
+        source: npm('agentbox-provider-sprites', 'use'),
+      },
+      preview: {
+        value: 'sprites.app URL, signed in to your Sprites organization',
+        source: npm('agentbox-provider-sprites', 'how-it-maps-to-sprites'),
+      },
+      ports: { value: 'Any, over a private proxy', source: npm('agentbox-provider-sprites') },
+      session: {
+        value: 'Hibernates when idle, wakes on the next command',
+        source: npm('agentbox-provider-sprites', 'how-it-maps-to-sprites'),
+      },
+      storage: {
+        value: '100 GB, kept while the Sprite hibernates',
+        source: npm('agentbox-provider-sprites', 'platform-resources'),
+      },
+      root: { value: 'Yes', source: { label: 'Sprites', url: 'https://sprites.dev' } },
+    },
+    billing: {
+      model:
+        'CPU time as measured, $0.0385 per CPU-hour, and memory at $0.021875 per GB-hour, only while the Sprite runs; storage is billed apart. A box has no fixed hourly price, since the CPU bill follows use and the platform sizes memory.',
+      priced: false,
+      source: { label: 'Sprites pricing', url: 'https://fly.io/sprites' },
+    },
+  },
+  tenki: {
+    name: 'Tenki',
+    tagline: 'A Luxor Sandbox VM per box, through a community plugin.',
+    description: [
+      'Tenki, now Luxor Sandbox from Luxor AI, runs each box as a VM with its own kernel. AgentBox reaches it through a community plugin published as @tenkicloud/agentbox-provider, which answers to both the tenki and luxor provider names.',
+      'agentbox prepare bakes a base snapshot in your Luxor workspace once, and every box boots from it with the size you ask for. You attach over SSH, Docker runs in the box, and pausing keeps the running processes.',
+    ],
+    facts: {
+      bake: {
+        value: 'Snapshot baked once by agentbox prepare',
+        source: npm('@tenkicloud/agentbox-provider', 'basic-usage'),
+      },
+      preview: {
+        value: 'Public HTTPS URL per port, signed URLs for private ones',
+        source: npm('@tenkicloud/agentbox-provider', 'what-you-get'),
+      },
+      ports: { value: 'Any', source: npm('@tenkicloud/agentbox-provider', 'what-you-get') },
+      session: {
+        value: '45 minutes by default, extended while you use the box',
+        source: npm('@tenkicloud/agentbox-provider', 'resource-configuration'),
+      },
+      storage: {
+        value: 'Kept across pause; checkpoints can seed new boxes',
+        source: npm('@tenkicloud/agentbox-provider', 'what-you-get'),
+      },
+      root: { value: 'sudo', source: npm('@tenkicloud/agentbox-provider') },
+    },
+    billing: {
+      model:
+        'Per second while the VM runs, for vCPU, memory and disk past the first 5 GiB, the same rates as Daytona.',
+      priced: true,
+      source: { label: 'Luxor Sandbox pricing', url: 'https://luxor.ai/docs/sandbox/pricing' },
+    },
+  },
 };
 
-export type BenchProviderInfo = (typeof GENERATED_PROVIDERS)[BenchProviderId] &
-  BenchProviderOverlay & { id: BenchProviderId };
+export type BenchProviderInfo = ProviderFacts &
+  BenchProviderOverlay & { id: BenchProviderId; plugin: PluginInfo | null };
 
 export function benchProvider(id: BenchProviderId): BenchProviderInfo {
-  return { ...GENERATED_PROVIDERS[id], ...BENCH_PROVIDER_OVERLAY[id], id };
+  return { ...providerFacts(id), ...BENCH_PROVIDER_OVERLAY[id], id, plugin: pluginOf(id) };
 }
 
 export const benchProviderName = (p: string): string =>
   isBenchProviderId(p) ? BENCH_PROVIDER_OVERLAY[p].name : p;
 
 // ── prices ──
-
-interface SizeOpt {
-  readonly key: string;
-  readonly label: string;
-}
-interface RegionOpt {
-  readonly key: string;
-  readonly label: string;
-  readonly sizes?: readonly SizeOpt[];
-}
 
 export interface PriceRow {
   size: string;
@@ -339,7 +576,7 @@ export interface PriceTable {
  */
 export function providerPriceTable(id: BenchProviderId): PriceTable | null {
   if (!BENCH_PROVIDER_OVERLAY[id].billing.priced) return null;
-  const g = GENERATED_PROVIDERS[id];
+  const g = providerFacts(id);
   const base: readonly SizeOpt[] = g.sizes;
   const regions: readonly RegionOpt[] = g.regions;
   const sizes = new Map<string, string>();

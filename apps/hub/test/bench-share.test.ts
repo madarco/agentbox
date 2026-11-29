@@ -14,6 +14,7 @@ import {
 import {
   benchDays,
   benchModel,
+  benchProvider,
   buildBenchDay,
   createBenchShareService,
   type LabRefs,
@@ -252,6 +253,28 @@ describe('buildBenchDay', () => {
       }),
     );
     expect(other.boot[0]).toMatchObject({ provider: 'other', size: null, location: null });
+  });
+
+  it('names the known plugin providers, the luxor alias as tenki, with their place', () => {
+    const day = buildBenchDay(
+      DAY,
+      inputs({
+        ledger: [
+          ledgerRow({ provider: 'luxor', size: '4-8-20', location: undefined }),
+          ledgerRow({ provider: 'sprites', size: undefined, location: undefined }),
+        ],
+        turns: [],
+        errors: [],
+        buckets: [],
+      }),
+    );
+    expect(day.boot.map((r) => r.provider).sort()).toEqual(['sprites', 'tenki']);
+    expect(day.boot.find((r) => r.provider === 'tenki')).toMatchObject({ size: '4-8-20' });
+  });
+
+  it('never resolves an inherited key as a provider', () => {
+    for (const p of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
+      expect(benchProvider(p)).toBe('other');
   });
 });
 

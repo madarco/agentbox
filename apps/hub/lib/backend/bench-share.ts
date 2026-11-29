@@ -31,7 +31,7 @@ import {
   canonicalModel,
   machineKey,
   type BenchMachineRow,
-  PROVIDER_IDS,
+  BENCH_PROVIDERS,
   bootKey,
   emptyHist,
   histAdd,
@@ -48,7 +48,7 @@ import {
   type BenchStep,
   type BenchTurnRow,
   type HistKind,
-  type ProviderId,
+  type BenchProvider,
   type WorkBucket,
 } from '@agentbox/usage-view';
 import type { PerfBucketData } from './perf';
@@ -131,14 +131,22 @@ export interface BenchInputs {
 
 // ── normalizing to the schema's vocabulary ──
 
-const PROVIDERS = new Set<string>(PROVIDER_IDS);
+const PROVIDERS = new Set<string>(BENCH_PROVIDERS);
+/** Plugin providers registered under a second name: one benchmark row each. */
+const PROVIDER_ALIASES: Record<string, BenchProvider> = { luxor: 'tenki' };
 const AGENTS = new Set<string>(AGENT_IDS);
 const STEPS = new Set<string>(BENCH_STEPS);
 const LIFE_ERRORS = new Set<string>(BENCH_LIFECYCLE_ERRORS);
 const API_ERRORS = new Set<string>(BENCH_API_ERRORS);
 
-export const benchProvider = (p: string | null | undefined): ProviderId =>
-  p && PROVIDERS.has(p) ? (p as ProviderId) : 'other';
+export const benchProvider = (p: string | null | undefined): BenchProvider =>
+  !p
+    ? 'other'
+    : Object.hasOwn(PROVIDER_ALIASES, p)
+      ? PROVIDER_ALIASES[p]!
+      : PROVIDERS.has(p)
+        ? (p as BenchProvider)
+        : 'other';
 export const benchAgent = (a: string | null | undefined): BenchAgent =>
   !a ? 'none' : AGENTS.has(a) ? (a as BenchAgent) : 'other';
 /** A catalog id as the schema admits it, else null (unknown): never passed through raw. */
@@ -154,7 +162,7 @@ export function benchPlace(
   provider: string | null | undefined,
   size: string | null | undefined,
   location: string | null | undefined,
-): { provider: ProviderId; size: string | null; location: string | null } {
+): { provider: BenchProvider; size: string | null; location: string | null } {
   const p = benchProvider(provider);
   if (p === 'other') return { provider: p, size: null, location: null };
   return { provider: p, size: benchSize(size), location: benchLocation(location) };

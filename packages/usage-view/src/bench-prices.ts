@@ -46,6 +46,11 @@ export const PRICE_SOURCES: PriceSource[] = [
     url: 'https://vercel.com/docs/vercel-sandbox/pricing',
     note: 'Pro rates in iad1: $0.128 per active CPU-hour and $0.0212 per GB-hour of provisioned memory (2 GB per vCPU). Active CPU bills only while the CPU works, so the ranked price is a fully busy box; an idle one costs only its memory.',
   },
+  {
+    provider: 'tenki',
+    url: 'https://luxor.ai/docs/sandbox/pricing',
+    note: 'Luxor Sandbox (Tenki): $0.000014 per vCPU-second, $0.0000045 per GiB-second of memory and $0.00000003 per GiB-second of disk past the first 5 GiB ($0.0504, $0.0162 and $0.000108 per hour). Billed per second.',
+  },
 ];
 
 /**
@@ -105,6 +110,8 @@ export const DEFAULT_SIZE: Record<string, string> = {
   daytona: '2-4-8',
   e2b: '2-4',
   vercel: '2',
+  islo: '2-4-20',
+  tenki: '2-4-8',
 };
 
 /**
@@ -152,7 +159,11 @@ export function listPrice(
   }
   const nums = s.split('-').map(Number);
   if (nums.some((n) => !Number.isFinite(n) || n <= 0)) return null;
-  if (provider === 'daytona' && (nums.length === 2 || nums.length === 3)) {
+  // Luxor Sandbox (tenki) publishes Daytona's per-second rates, disk past 5 GiB included.
+  if (
+    (provider === 'daytona' || provider === 'tenki') &&
+    (nums.length === 2 || nums.length === 3)
+  ) {
     const [cpu, mem, disk = 8] = nums as [number, number, number?];
     return { usdPerHour: cpu * 0.0504 + mem * 0.0162 + Math.max(0, disk - 5) * 0.000108, size: s };
   }
