@@ -11,6 +11,7 @@ import { Command } from 'commander';
 import { benchLabEnabled } from '@agentbox/sandbox-core';
 import { withHubClient, type WithHubOptions } from '../control-plane/with-hub.js';
 import { HubApiError, type HubApiClient } from '../control-plane/hub-api-client.js';
+import { readPastedSecret } from '../lib/account-login.js';
 import { renderTable } from '../lib/text-table.js';
 
 interface LabCellSpec {
@@ -60,8 +61,35 @@ interface LabCell {
   };
 }
 
+interface LabSendView {
+  state: string;
+  attempts: number;
+  bytes?: number;
+  sentAt?: string;
+  nextAttemptAt?: string;
+  replaced?: boolean;
+  lastError?: string;
+  site?: string;
+}
+
 interface LabRunView extends LabRun {
   cells: LabCell[];
+  submission?: LabSendView;
+}
+
+/** One line on where the run's data went (agent-box.sh/bench). */
+function sendLine(v: LabSendView): string {
+  const at = (iso?: string): string => (iso ? iso.slice(0, 16).replace('T', ' ') + ' UTC' : '');
+  switch (v.state) {
+    case 'sent':
+      return `sent to ${v.site ?? 'the site'} ${at(v.sentAt)}${v.replaced ? ' (replaced an earlier copy)' : ''}, ${String(v.bytes ?? 0)} bytes`;
+    case 'pending':
+      return `not sent yet (${String(v.attempts)} attempt${v.attempts === 1 ? '' : 's'})${v.lastError ? `: ${v.lastError}` : ''}${v.nextAttemptAt ? `; next try ${at(v.nextAttemptAt)}` : ''}`;
+    case 'not-built':
+      return 'not built yet (built a few minutes after the run ends)';
+    default:
+      return `${v.state}${v.lastError ? `: ${v.lastError}` : ''}`;
+  }
 }
 
 interface CommonOpts {
@@ -154,6 +182,7 @@ function printRun(run: LabRunView): void {
     }
   }
   for (const s of run.skipped) process.stdout.write(`  skipped ${s.cell}: ${s.reason}\n`);
+  if (run.submission) process.stdout.write(`\nsite: ${sendLine(run.submission)}\n`);
 }
 
 function printPlan(p: LabPlan): void {
@@ -348,6 +377,50 @@ const scheduleCommand = new Command('schedule')
     });
   });
 
+const sendCommand = new Command('send')
+  .description('Post a finished run to agent-box.sh/bench now (again, if it was sent)')
+  .argument('<run>', 'run id')
+  .option('--local', "use this machine's hub instead of the configured one")
+  .option('--json', 'print the JSON the hub answered')
+  .action(async (id: string, opts: CommonOpts) => {
+    await withLab(opts, async (client) => {
+      const r = await client.benchLab<{ submission: LabSendView }>(
+        'POST',
+        `/${encodeURIComponent(id)}/send`,
+      );
+      if (opts.json) return out(r);
+      process.stdout.write(`${sendLine(r.submission)}\n`);
+      if (r.submission.state !== 'sent') process.exitCode = 1;
+    });
+  });
+
+const tokenCommand = new Command('token')
+  .description("Show, set or clear the hub's token for posting lab runs (never printed)")
+  .argument('[action]', 'status (default), set (reads stdin or asks) or clear')
+  .option('--local', "use this machine's hub instead of the configured one")
+  .action(async (action: string | undefined, opts: CommonOpts) => {
+    const what = action ?? 'status';
+    if (!['status', 'set', 'clear'].includes(what)) {
+      throw new Error(`token takes status, set or clear (got "${what}")`);
+    }
+    // Stdin or a hidden prompt, never argv (shell history, ps).
+    const token = what === 'set' ? await readPastedSecret('lab token') : undefined;
+    if (what === 'set' && !token) throw new Error('no token given');
+    await withLab(opts, async (client) => {
+      const r =
+        what === 'status'
+          ? await client.benchLabToken<{ set: boolean }>('GET')
+          : what === 'set'
+            ? await client.benchLabToken<{ set: boolean }>('PUT', token!)
+            : await client.benchLabToken<{ set: boolean }>('DELETE');
+      process.stdout.write(
+        r.set
+          ? "lab token: set (in the hub machine's ~/.agentbox/secrets.env)\n"
+          : 'lab token: not set; lab runs stay on the hub\n',
+      );
+    });
+  });
+
 export const benchCommand = new Command('bench')
   .description(
     'Lab benchmark runs: the hub creates, measures and destroys boxes across providers, sizes and locations',
@@ -357,6 +430,8 @@ export const benchCommand = new Command('bench')
   .addCommand(showCommand)
   .addCommand(cancelCommand)
   .addCommand(scheduleCommand)
+  .addCommand(sendCommand)
+  .addCommand(tokenCommand)
   .hook('preAction', () => {
     if (!benchLabEnabled()) {
       process.stderr.write('agentbox bench is not available.\n');

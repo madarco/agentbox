@@ -28,6 +28,7 @@ describe('bench.lab keys', () => {
       retentionDays: 400,
       schedule: 'off',
       at: 3,
+      endpoint: 'https://agent-box.sh/api/bench/lab',
     });
   });
 

@@ -456,6 +456,8 @@ export interface UserConfig {
       schedule?: 'off' | 'daily' | 'monthly';
       /** The UTC hour (0-23) a scheduled run starts. */
       at?: number;
+      /** Where the hub posts its lab runs (testing: a local site's `/api/bench/lab`). */
+      endpoint?: string;
     };
   };
 }
@@ -671,6 +673,7 @@ export interface EffectiveConfig {
       retentionDays: number;
       schedule: 'off' | 'daily' | 'monthly';
       at: number;
+      endpoint: string;
     };
   };
 }
@@ -907,6 +910,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
       retentionDays: 400,
       schedule: 'off',
       at: 3,
+      endpoint: 'https://agent-box.sh/api/bench/lab',
     },
   },
 };
@@ -1807,6 +1811,14 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     advanced: true,
     description:
       'The UTC hour (0-23) a scheduled lab benchmark run starts (default 3). See `bench.lab.schedule`.',
+  },
+  {
+    key: 'bench.lab.endpoint',
+    hidden: true,
+    type: 'string',
+    advanced: true,
+    description:
+      "Where the hub posts its lab runs (owner-only, AGENTBOX_BENCH_LAB). Default `https://agent-box.sh/api/bench/lab`; for testing, a local or preview site's `/api/bench/lab`. Must be https (http only for localhost). Read from the hub machine's GLOBAL config.",
   },
 ];
 

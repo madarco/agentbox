@@ -37,6 +37,8 @@ import {
   readState,
   registryRefForSha,
   benchLabEnabled,
+  readSecretsEnvValue,
+  writeManagedSecrets,
 } from '@agentbox/sandbox-core';
 import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
 import type { HubBackend } from './lib/boxes/backend-types';
@@ -83,6 +85,7 @@ import {
   fileBenchShareStore,
   type BenchShareConfig,
   type BenchSource,
+  type BoxPlace,
 } from './lib/backend/bench-share';
 import { createSessionMaterializer } from './lib/backend/history-materialize';
 import {
@@ -92,6 +95,7 @@ import {
   type LabService,
 } from './lib/backend/bench-lab';
 import { ensureLabProjectDir } from './lib/bench-lab-project';
+import { createLabSender } from './lib/backend/bench-lab-send';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
 import { skillsMcpTools } from './lib/backend/mcp-skills';
@@ -238,6 +242,26 @@ async function benchShareConfig(): Promise<BenchShareConfig> {
   };
 }
 
+/** A box's placement and agent for the benchmark rows: its record, else its ledger create row. */
+async function benchPlaceOf(boxId: string): Promise<BoxPlace | null> {
+  const box = (await cachedBoxes()).find((b) => b.id === boxId);
+  if (box) {
+    const agent = primaryAgent(box);
+    return { ...placementOfBox(box), ...(agent ? { agent } : {}) };
+  }
+  const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+  if (!ledger) return null;
+  const place = await placementFromLedger(ledger, boxId);
+  if (!place) return null;
+  const [row] = await ledger.list({
+    boxId,
+    types: ['box.ready', 'box.created'],
+    order: 'desc',
+    limit: 1,
+  });
+  return { ...place, ...(row?.agent ? { agent: row.agent } : {}) };
+}
+
 /** The anonymous benchmark sender (benchmark Phase 5); idle while bench.share is off. */
 function openBenchShare(dbPath: string): void {
   let labRefsRepo: Promise<import('./lib/backend/bench-lab').LabRepo> | null = null;
@@ -252,24 +276,7 @@ function openBenchShare(dbPath: string): void {
           throw e;
         })),
     ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
-    placeOf: async (boxId) => {
-      const box = (await cachedBoxes()).find((b) => b.id === boxId);
-      if (box) {
-        const agent = primaryAgent(box);
-        return { ...placementOfBox(box), ...(agent ? { agent } : {}) };
-      }
-      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
-      if (!ledger) return null;
-      const place = await placementFromLedger(ledger, boxId);
-      if (!place) return null;
-      const [row] = await ledger.list({
-        boxId,
-        types: ['box.ready', 'box.created'],
-        order: 'desc',
-        limit: 1,
-      });
-      return { ...place, ...(row?.agent ? { agent: row.agent } : {}) };
-    },
+    placeOf: benchPlaceOf,
     config: benchShareConfig,
     retentionDays: perfRetentionDays,
     // Lab boxes are our own synthetic runs, never user data. Read from the lab
@@ -364,8 +371,55 @@ async function openBenchLab(
       Math.max(sinceMs, Date.now() - perf.retentionDays * 86_400_000),
       Date.now() + 60_000,
     ) ?? null;
+  const repo = await openSqliteLabRepo(dbPath);
+  let source: Promise<BenchSource | null> | null = null;
+  const sender = createLabSender({
+    repo,
+    source: () =>
+      (source ??= import('./lib/bench-share-sqlite')
+        .then((m) => m.openSqliteBenchSource(dbPath))
+        .catch((e: unknown) => {
+          source = null;
+          throw e;
+        })),
+    ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
+    placeOf: benchPlaceOf,
+    enabled: benchLabEnabled,
+    endpoint: async () =>
+      (await loadEffectiveConfig(homedir())).layers.global.values.bench?.lab?.endpoint,
+    // secrets.env first: the hub's own env copy goes stale when the file changes.
+    token: () =>
+      readSecretsEnvValue('AGENTBOX_BENCH_LAB_TOKEN') ?? process.env.AGENTBOX_BENCH_LAB_TOKEN,
+    unbuilt: () => {
+      const done = repo.listRuns(50).filter((r) => r.state !== 'running');
+      const built = repo.sendStates(done.map((r) => r.id));
+      return done
+        .filter((r) => !built.has(r.id))
+        .map((run) => ({ run, cells: repo.listCells(run.id) }));
+    },
+    writeToken: (token) =>
+      writeManagedSecrets(
+        ['AGENTBOX_BENCH_LAB_TOKEN'],
+        token === null ? {} : { AGENTBOX_BENCH_LAB_TOKEN: token },
+      ),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  globalThis.__AGENTBOX_HUB_BENCH_LAB_SEND = sender;
+  const first = setTimeout(() => void sender.tick().catch(() => undefined), 3 * 60_000);
+  first.unref();
+  const hourly = setInterval(() => void sender.tick().catch(() => undefined), 60 * 60_000);
+  hourly.unref();
   return createLabService({
-    repo: await openSqliteLabRepo(dbPath),
+    repo,
+    onRunFinished: (run, cells) => {
+      void sender
+        .runFinished(run, cells)
+        .catch((e: unknown) =>
+          process.stdout.write(
+            `agentbox-hub: bench lab: sending run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}\n`,
+          ),
+        );
+    },
     hub: {
       create: async (req) =>
         backend.create({

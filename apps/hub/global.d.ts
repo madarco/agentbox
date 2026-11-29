@@ -7,6 +7,7 @@ import type { PerfService } from './lib/backend/perf';
 import type { PerfTurnsService } from './lib/backend/perf-turns';
 import type { BenchShareService } from './lib/backend/bench-share';
 import type { LabService } from './lib/backend/bench-lab';
+import type { LabSender } from './lib/backend/bench-lab-send';
 import type { SkillProposals } from './lib/backend/skill-proposals';
 import type { ShareStore } from './lib/backend/usage-share';
 import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
@@ -54,6 +55,9 @@ declare global {
   // not the lab store opened, so the routes 404 on a user's hub either way.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_BENCH_LAB_ENABLED: (() => boolean) | undefined;
+  // The lab run sender (docs/bench-lab-plan.md, Phase 3).
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB_SEND: LabSender | undefined;
 
   // The usage shares this hub made (share.json). One per process: the share routes
   // may be bundled with separate copies of the store module.
