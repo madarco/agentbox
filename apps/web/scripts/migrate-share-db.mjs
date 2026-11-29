@@ -11,4 +11,4 @@ if (!url) {
 const sql = postgres(url, { prepare: false, max: 1, onnotice: () => {} });
 await sql.unsafe(SHARE_MIGRATION);
 await sql.end();
-console.log('share and bench schema applied');
+console.log('share, bench and bench lab schema applied');

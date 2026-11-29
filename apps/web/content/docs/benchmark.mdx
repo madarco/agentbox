@@ -177,5 +177,29 @@ as one capped hub. A real hub that deletes its submissions changes days the page
 already showed, at the next daily rebuild. The thresholds and caps make abuse
 expensive, not impossible.
 
+## Lab runs
+
+Besides the hubs that opt in, AgentBox runs its own **lab runs**: on a schedule,
+our control box creates short-lived boxes across a matrix of providers, sizes and
+locations, measures each one exactly as a user box is measured (create steps and
+failures, work score, disk probe, one short claude turn), and destroys it. Lab
+data fills the combinations few people run, and it is kept apart from user data:
+
+- Only our hub can post it, to `POST /api/bench/lab`, authorized by a shared
+  secret (`Authorization: Bearer`). Without the secret configured the route
+  answers `503`, with a wrong one `401`; `DELETE /api/bench/lab/<runId>` removes
+  a bad run.
+- A run is one document, `{ v, run: { id, day }, day: { boot, turns, resources,
+machines } }` (`BenchLabSubmission` in `@agentbox/usage-view`), with the same
+  rows, enums, histograms and catalog rules as a user day, and its own size caps.
+  The site keeps the last 35 days of runs; a run sent again replaces itself.
+- Lab runs carry no submitter id and no network-address hash. They are never
+  counted as a hub, never added to the user-data rollup and never help a user
+  row pass its 3-hub threshold.
+
+Lab boxes run on one control box's network and live for minutes, while user data
+comes from real use, so the two are stored apart. The page does not show lab
+data yet.
+
 These are numbers from real use, not a fixed workload: compare like with like
 (same model, same state) and mind the sample counts beside each row.

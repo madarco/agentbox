@@ -215,85 +215,98 @@ const otherHasNoPlace = (r: { provider: string; size: string | null; location: s
 const within = (h: readonly number[] | undefined, n: number): boolean =>
   h === undefined || histCount(h) <= n;
 
-export const BenchBootRow = z
-  .strictObject({
-    ...placement,
-    ok: count.max(BENCH_ROW_CAPS.creates),
-    failed: count.max(BENCH_ROW_CAPS.creates),
-    failedBy: counts(BENCH_LIFECYCLE_ERRORS),
-    failedAt: counts(BENCH_STEPS),
-    /** Successful creates' boot time (steps summed, minus `agent-relogin`). */
-    total: hist('ms').optional(),
-    steps: z.partialRecord(z.enum(BENCH_STEPS), hist('ms')),
-  })
-  .refine(otherHasNoPlace, 'provider other carries no size or location')
-  .refine(
-    (r) =>
-      within(r.total, r.ok) &&
-      Object.values(r.steps).every((h) => within(h, r.ok)) &&
-      Object.values(r.failedBy).reduce<number>((n, v) => n + (v ?? 0), 0) <= r.failed &&
-      Object.values(r.failedAt).reduce<number>((n, v) => n + (v ?? 0), 0) <= r.failed,
-    'counts are not consistent',
-  );
+type RowCaps = { readonly [K in keyof typeof BENCH_ROW_CAPS]: number };
 
-export const BenchTurnRow = z
-  .strictObject({
-    ...placement,
-    model: z.string().regex(BENCH_MODEL_RE),
-    turns: count.max(BENCH_ROW_CAPS.turns),
-    /** Turns with 200+ output tokens: what `tps` is over. */
-    measured: count.max(BENCH_ROW_CAPS.turns),
-    tps: hist('tps').optional(),
-    ttft: hist('ttft').optional(),
-    errors: counts(BENCH_API_ERRORS),
-    fatal: count.max(BENCH_ROW_CAPS.turns),
-  })
-  .refine(otherHasNoPlace, 'provider other carries no size or location')
-  .refine(
-    (r) => r.measured <= r.turns && within(r.tps, r.measured) && within(r.ttft, r.turns),
-    'counts are not consistent',
-  );
+/** The four row schemas under one set of plausibility caps (user data and lab each have theirs). */
+function rowSchemas(caps: RowCaps) {
+  const boot = z
+    .strictObject({
+      ...placement,
+      ok: count.max(caps.creates),
+      failed: count.max(caps.creates),
+      failedBy: counts(BENCH_LIFECYCLE_ERRORS),
+      failedAt: counts(BENCH_STEPS),
+      /** Successful creates' boot time (steps summed, minus `agent-relogin`). */
+      total: hist('ms').optional(),
+      steps: z.partialRecord(z.enum(BENCH_STEPS), hist('ms')),
+    })
+    .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(
+      (r) =>
+        within(r.total, r.ok) &&
+        Object.values(r.steps).every((h) => within(h, r.ok)) &&
+        Object.values(r.failedBy).reduce<number>((n, v) => n + (v ?? 0), 0) <= r.failed &&
+        Object.values(r.failedAt).reduce<number>((n, v) => n + (v ?? 0), 0) <= r.failed,
+      'counts are not consistent',
+    );
 
-export const BenchResourceRow = z
-  .strictObject({
-    ...placement,
-    state: z.enum(BENCH_STATES),
-    minutes: count.min(1).max(BENCH_ROW_CAPS.minutes),
-    steal: hist('pct'),
-    iow: hist('pct'),
-    throttle: hist('pct').optional(),
-    psiCpu: hist('pct').optional(),
-    psiIo: hist('pct').optional(),
-    psiMem: hist('pct').optional(),
-  })
-  .refine(otherHasNoPlace, 'provider other carries no size or location')
-  .refine(
-    (r) =>
-      (['steal', 'iow', 'throttle', 'psiCpu', 'psiIo', 'psiMem'] as const).every((k) =>
-        within(r[k], r.minutes),
-      ),
-    'counts are not consistent',
-  );
+  const turns = z
+    .strictObject({
+      ...placement,
+      model: z.string().regex(BENCH_MODEL_RE),
+      turns: count.max(caps.turns),
+      /** Turns with 200+ output tokens: what `tps` is over. */
+      measured: count.max(caps.turns),
+      tps: hist('tps').optional(),
+      ttft: hist('ttft').optional(),
+      errors: counts(BENCH_API_ERRORS),
+      fatal: count.max(caps.turns),
+    })
+    .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(
+      (r) => r.measured <= r.turns && within(r.tps, r.measured) && within(r.ttft, r.turns),
+      'counts are not consistent',
+    );
 
-/**
- * One sample per box per day: the box's median work score and its latest disk
- * probe (write+fsync and O_DIRECT read MB/s). What the CPU and I/O rankings read.
- */
-export const BenchMachineRow = z
-  .strictObject({
-    provider: z.enum(PROVIDER_IDS),
-    size: z.string().regex(BENCH_SIZE_RE).nullable(),
-    location: z.string().regex(BENCH_LOCATION_RE).nullable(),
-    boxes: count.min(1).max(BENCH_ROW_CAPS.boxes),
-    score: hist('score').optional(),
-    ioW: hist('mbps').optional(),
-    ioR: hist('mbps').optional(),
-  })
-  .refine(otherHasNoPlace, 'provider other carries no size or location')
-  .refine(
-    (r) => within(r.score, r.boxes) && within(r.ioW, r.boxes) && within(r.ioR, r.boxes),
-    'counts are not consistent',
-  );
+  const resources = z
+    .strictObject({
+      ...placement,
+      state: z.enum(BENCH_STATES),
+      minutes: count.min(1).max(caps.minutes),
+      steal: hist('pct'),
+      iow: hist('pct'),
+      throttle: hist('pct').optional(),
+      psiCpu: hist('pct').optional(),
+      psiIo: hist('pct').optional(),
+      psiMem: hist('pct').optional(),
+    })
+    .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(
+      (r) =>
+        (['steal', 'iow', 'throttle', 'psiCpu', 'psiIo', 'psiMem'] as const).every((k) =>
+          within(r[k], r.minutes),
+        ),
+      'counts are not consistent',
+    );
+
+  /**
+   * One sample per box per day: the box's median work score and its latest disk
+   * probe (write+fsync and O_DIRECT read MB/s). What the CPU and I/O rankings read.
+   */
+  const machines = z
+    .strictObject({
+      provider: z.enum(PROVIDER_IDS),
+      size: z.string().regex(BENCH_SIZE_RE).nullable(),
+      location: z.string().regex(BENCH_LOCATION_RE).nullable(),
+      boxes: count.min(1).max(caps.boxes),
+      score: hist('score').optional(),
+      ioW: hist('mbps').optional(),
+      ioR: hist('mbps').optional(),
+    })
+    .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(
+      (r) => within(r.score, r.boxes) && within(r.ioW, r.boxes) && within(r.ioR, r.boxes),
+      'counts are not consistent',
+    );
+
+  return { boot, turns, resources, machines };
+}
+
+const USER_ROWS = rowSchemas(BENCH_ROW_CAPS);
+export const BenchBootRow = USER_ROWS.boot;
+export const BenchTurnRow = USER_ROWS.turns;
+export const BenchResourceRow = USER_ROWS.resources;
+export const BenchMachineRow = USER_ROWS.machines;
 
 /**
  * A rollup cell: the sum of many hubs' capped rows, so none of the per-hub caps
@@ -366,10 +379,15 @@ export const resourceKey = (r: Keyed & { work: string; state: string }): string 
 export const machineKey = (r: Omit<Keyed, 'agent'>): string =>
   JSON.stringify([r.provider, r.size, r.location]);
 
-function unique<T extends z.ZodType>(row: T, key: (r: z.infer<T>) => string, what: string) {
+function unique<T extends z.ZodType>(
+  row: T,
+  key: (r: z.infer<T>) => string,
+  what: string,
+  max: number = BENCH_LIMITS.rows,
+) {
   return z
     .array(row)
-    .max(BENCH_LIMITS.rows)
+    .max(max)
     .superRefine((rows, ctx) => {
       const seen = new Set<string>();
       for (const r of rows) {
@@ -380,11 +398,13 @@ function unique<T extends z.ZodType>(row: T, key: (r: z.infer<T>) => string, wha
     });
 }
 
+const dayString = z
+  .string()
+  .regex(DAY_RE)
+  .refine((d) => new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'invalid date');
+
 export const BenchDay = z.strictObject({
-  day: z
-    .string()
-    .regex(DAY_RE)
-    .refine((d) => new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'invalid date'),
+  day: dayString,
   boot: unique(BenchBootRow, bootKey, 'boot'),
   turns: unique(BenchTurnRow, turnKey, 'turn'),
   resources: unique(BenchResourceRow, resourceKey, 'resource'),
@@ -409,20 +429,83 @@ export type BenchSubmission = z.infer<typeof BenchSubmission>;
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** JSON text at most BENCH_MAX_BYTES, refusing any `__proto__` / `constructor` / `prototype` key. */
+function parseCappedJson(rawText: string, what: string): unknown {
+  if (new TextEncoder().encode(rawText).length > BENCH_MAX_BYTES) {
+    throw new Error(`${what} body over ${BENCH_MAX_BYTES} bytes`);
+  }
+  return JSON.parse(rawText, (key, value: unknown) => {
+    if (FORBIDDEN_KEYS.has(key)) throw new Error(`forbidden key in ${what} body: ${key}`);
+    return value;
+  });
+}
+
 /**
  * Parse a submission body. Refuses more than BENCH_MAX_BYTES and any
  * `__proto__` / `constructor` / `prototype` key. Store the returned value
  * re-serialized, never the raw text.
  */
 export function parseBenchBody(rawText: string): BenchSubmission {
-  if (new TextEncoder().encode(rawText).length > BENCH_MAX_BYTES) {
-    throw new Error(`bench body over ${BENCH_MAX_BYTES} bytes`);
-  }
-  const json: unknown = JSON.parse(rawText, (key, value: unknown) => {
-    if (FORBIDDEN_KEYS.has(key)) throw new Error(`forbidden key in bench body: ${key}`);
-    return value;
-  });
-  return BenchSubmission.parse(json);
+  return BenchSubmission.parse(parseCappedJson(rawText, 'bench'));
+}
+
+// ── lab runs (docs/bench-lab-plan.md, Phase 3) ──
+//
+// The contract between the hub's lab sender and the site's POST /api/bench/lab.
+// A lab run is one batch of short-lived boxes AgentBox itself schedules across
+// providers, sizes and locations; the hub sends each run once (and again, whole,
+// on a retry: the site replaces a run by its id). The rows are exactly
+// BenchDay's, with the same enums, histogram edges and catalog rules, so the
+// site adds lab rows to user-data rows; only the caps are lab-sized.
+//
+//   { v: 1,
+//     run: { id, day },               // the hub's run id, the UTC day the run started
+//     day: { boot, turns, resources, machines } }
+//
+// Lab data is ours: no submitter, no secret per run (the bearer is the site's
+// BENCH_LAB_TOKEN), and it never counts as a hub toward a user-data threshold.
+
+/** A hub's lab run id: random, meaningless outside the lab, safe in a URL path. */
+export const BENCH_LAB_RUN_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * Lab-sized caps: per row, a run has at most a few dozen boxes of one placement
+ * (one per matrix cell), each alive for minutes; per section, a `full` matrix's
+ * cells times agents, work buckets, models and states stays well under `rows`.
+ */
+export const BENCH_LAB_ROW_CAPS = {
+  creates: 50,
+  turns: 1000,
+  /** Ten box-days: a stuck box is destroyed at the cell deadline long before. */
+  minutes: 1440 * 10,
+  boxes: 50,
+} as const satisfies RowCaps;
+export const BENCH_LAB_LIMITS = { rows: 200 } as const;
+
+const LAB_ROWS = rowSchemas(BENCH_LAB_ROW_CAPS);
+
+export const BenchLabDay = z.strictObject({
+  boot: unique(LAB_ROWS.boot, bootKey, 'boot', BENCH_LAB_LIMITS.rows),
+  turns: unique(LAB_ROWS.turns, turnKey, 'turn', BENCH_LAB_LIMITS.rows),
+  resources: unique(LAB_ROWS.resources, resourceKey, 'resource', BENCH_LAB_LIMITS.rows),
+  machines: unique(LAB_ROWS.machines, machineKey, 'machine', BENCH_LAB_LIMITS.rows),
+});
+export type BenchLabDay = z.infer<typeof BenchLabDay>;
+
+export const BenchLabSubmission = z.strictObject({
+  v: z.literal(BENCH_VERSION),
+  run: z.strictObject({
+    id: z.string().regex(BENCH_LAB_RUN_RE),
+    /** UTC day (`YYYY-MM-DD`) the run started; the site takes the last 35 days. */
+    day: dayString,
+  }),
+  day: BenchLabDay,
+});
+export type BenchLabSubmission = z.infer<typeof BenchLabSubmission>;
+
+/** Parse a lab run body, with the same size and key guards as `parseBenchBody`. */
+export function parseBenchLabBody(rawText: string): BenchLabSubmission {
+  return BenchLabSubmission.parse(parseCappedJson(rawText, 'bench lab'));
 }
 
 // ── model ids ──

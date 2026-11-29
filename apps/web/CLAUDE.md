@@ -61,8 +61,14 @@ documentation. Deployed on Vercel as a single Next.js app.
   server (`lib/bench/view.ts`). What it may display is allowlisted in
   `lib/bench/catalog.ts`; the Cost ranking's list prices are in
   `lib/bench/prices.ts` (dated, with sources: update both when providers change).
-  The ranking hero is `components/bench-ranking.tsx`. Tests in
-  `test/bench.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
+  The ranking hero is `components/bench-ranking.tsx`.
+  **Lab runs** (`docs/bench-lab-plan.md` Phase 3): `POST /api/bench/lab` and
+  `DELETE /api/bench/lab/<runId>` (`lib/bench/lab.ts`) take our own hub's
+  scheduled runs (`BenchLabSubmission`), authorized by `BENCH_LAB_TOKEN` (set it
+  on Vercel Production only; `BENCH_LAB_TOKEN_NEXT` is also accepted during a
+  rotation; unset means 503). Stored in `bench_lab_runs`, one row per run,
+  replaced on a re-post: no submitter, no IP hash, never in `bench_rollup`. Tests in
+  `test/bench.test.ts` and `test/bench-lab.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
   Phases 5, 6 and 6b.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).
 - `next.config.mjs` — `createMDX()` + rewrites.
