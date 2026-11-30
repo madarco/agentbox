@@ -49,28 +49,46 @@ function keyframes(n: number): { css: string; seconds: number } {
   return { css: `@keyframes roll { ${frames.join(' ')} }`, seconds: total };
 }
 
+/** About how wide a line draws at 12px, its dot included; a little over, so a line near the edge keeps its start. */
+function lineWidth(text: string): number {
+  return Math.ceil([...text].length * 6.6) + 20;
+}
+
 /**
  * The right-hand ticker: one line per event, right-aligned, a colored dot
  * before each. `lines` runs oldest to newest; the roll ends on the newest.
+ *
+ * A narrow window shrinks the drawing's width and keeps its height. So there is
+ * no viewBox: one would scale the text down and leave room for the line above.
+ * A line wider than what is left starts at the left edge and loses its end.
  */
 export function tickerSvg(lines: readonly EventLine[], animate: boolean): string {
   const shown = animate ? lines : lines.slice(-1);
   const rows = shown
     .map(
       (l, i) =>
-        `<text x="${TICKER_WIDTH - 2}" y="${i * LINE + 12}" text-anchor="end">` +
+        `<text class="l${i}" y="${i * LINE + 12}">` +
         `<tspan fill="${KIND_HEX[l.kind]}">●</tspan><tspan dx="5">${esc(l.text)}</tspan></text>`,
+    )
+    .join('');
+  const fits = shown
+    .map(
+      (l, i) =>
+        ` @media (min-width: ${lineWidth(l.text)}px) ` +
+        `{ .l${i} { text-anchor: end; transform: translateX(100%) } }`,
     )
     .join('');
   const anim = animate ? keyframes(shown.length) : null;
   const style =
-    `text { font: 12px ${FONT}; fill: #8b8f98 }` +
+    `text { font: 12px ${FONT}; fill: #8b8f98; transform-box: view-box }` +
+    fits +
     (anim
       ? ` ${anim.css} .roll { animation: roll ${anim.seconds.toFixed(2)}s ease-out forwards;` +
         ` transform: translate(0px, -${(shown.length - 1) * LINE}px) }`
       : '');
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${TICKER_WIDTH}" height="${LINE}" ` +
-    `viewBox="0 0 ${TICKER_WIDTH} ${LINE}"><style>${style}</style><g class="roll">${rows}</g></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${LINE}">` +
+    `<style>${style}</style>` +
+    `<svg width="100%" height="${LINE}" overflow="hidden"><g class="roll">${rows}</g></svg></svg>`
   );
 }

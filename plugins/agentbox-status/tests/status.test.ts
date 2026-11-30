@@ -348,6 +348,8 @@ test('ticker: a roll animates, a still line does not', () => {
   const still = tickerSvg([l('a', 'first'), l('b', 'second')], false);
   expect(still).not.toContain('@keyframes');
   expect(still).not.toContain('first');
+  // A viewBox would scale with a narrow window and show the line above.
+  expect(roll).not.toContain('viewBox');
 });
 
 test('scope: manager, project root and origin match', () => {
