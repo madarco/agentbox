@@ -209,6 +209,66 @@ describe('the lab submission', () => {
     for (const s of ['box-a', 'job-a', 'bl-0e9c7e3a', 'user-box']) expect(text).not.toContain(s);
   });
 
+  it("docker rows carry the hub's machine label as their size, no other provider's do", async () => {
+    const sub = (await buildLabSubmission(
+      run,
+      cells,
+      deps({
+        repo: null as never,
+        dockerMachine: async () => ({
+          label: 'apple-m3-8c-8g',
+          runtime: 'docker-desktop',
+          host: 'local',
+        }),
+      }),
+    ))!;
+    const docker = [
+      ...sub.day.boot,
+      ...sub.day.turns,
+      ...sub.day.machines,
+      ...sub.day.resources,
+    ].filter((r) => r.provider === 'docker');
+    expect(docker.length).toBeGreaterThan(0);
+    expect(new Set(docker.map((r) => r.size))).toEqual(new Set(['apple-m3-8c-8g']));
+    expect(docker.every((r) => r.runtime === 'docker-desktop' && r.host === 'local')).toBe(true);
+    const hz = sub.day.boot.find((r) => r.provider === 'hetzner')!;
+    expect(hz.size).toBe('cx23');
+    expect(hz).not.toHaveProperty('runtime');
+    expect(parseBenchLabBody(JSON.stringify(sub))).toEqual(sub);
+  });
+
+  it("docker rows use the engine the docker cell recorded, not the hub's current one", async () => {
+    const measured = cells.map((c) =>
+      c.provider === 'docker'
+        ? {
+            ...c,
+            result: {
+              create: { ok: true },
+              size: 'apple-m3-8c-8g',
+              runtime: 'docker-desktop' as const,
+              host: 'local' as const,
+              apiErrors: {},
+              timedOut: [],
+            },
+          }
+        : c,
+    );
+    const sub = (await buildLabSubmission(
+      run,
+      measured,
+      deps({
+        repo: null as never,
+        dockerMachine: async () => ({
+          label: 'apple-m3-8c-16g',
+          runtime: 'orbstack',
+          host: 'local',
+        }),
+      }),
+    ))!;
+    const docker = sub.day.boot.find((r) => r.provider === 'docker')!;
+    expect(docker).toMatchObject({ size: 'apple-m3-8c-8g', runtime: 'docker-desktop' });
+  });
+
   it('runRefs names every box, job and box name of the run', () => {
     expect(runRefs(cells)).toEqual({
       boxIds: new Set(['box-a']),

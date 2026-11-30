@@ -63,22 +63,74 @@ function dedupe(cells: readonly LabCellSpec[]): LabCellSpec[] {
 }
 
 /**
- * A preset's cells. `full` adds every listed size of each provider that sizes at
- * create time, at its default location; `sizesOf` reads the provider descriptors.
+ * Which hub runs which cells (docker-machine.ts decides the role): the control
+ * box (a server) measures the clouds, a developer's machine its own docker
+ * engine and the plugin providers installed on it. The same lab run from both
+ * covers everything once.
+ */
+export interface MatrixContext {
+  role: 'server' | 'local';
+  /** Installed plugin providers, each at its descriptor's default size and location. */
+  plugins: readonly LabCellSpec[];
+}
+
+const SERVER_CONTEXT: MatrixContext = { role: 'server', plugins: [] };
+
+/**
+ * A preset's cells for a hub of this role. `standard` on a server is the cloud
+ * spread (no docker: a server's docker is not what anyone runs boxes on); on a
+ * local hub, docker plus each plugin provider. `full` adds every listed size of
+ * each provider that sizes at create time, at its default location (`sizesOf`
+ * reads the descriptors): the clouds on a server, the plugins on a local hub.
+ * `smoke` is one docker box anywhere.
  */
 export function presetCells(
   preset: LabPreset,
   sizesOf: (provider: string) => ProviderSizes | null = () => null,
+  ctx: MatrixContext = SERVER_CONTEXT,
 ): LabCellSpec[] {
   if (preset === 'smoke') return [{ provider: 'docker' }];
-  if (preset === 'standard') return STANDARD.map((c) => ({ ...c }));
+  if (ctx.role === 'local') {
+    const local = [{ provider: 'docker' }, ...ctx.plugins.map((c) => ({ ...c }))];
+    if (preset === 'standard') return dedupe(local);
+    // `full`: also every listed size of each plugin that sizes at create time.
+    const sweep: LabCellSpec[] = [];
+    for (const c of ctx.plugins) {
+      const s = sizesOf(c.provider);
+      if (!s?.sizeAtCreate) continue;
+      for (const size of s.sizes) sweep.push({ provider: c.provider, size });
+    }
+    return dedupe([...local, ...sweep]);
+  }
+  const cloud = STANDARD.filter((c) => c.provider !== 'docker').map((c) => ({ ...c }));
+  if (preset === 'standard') return cloud;
   const extra: LabCellSpec[] = [];
   for (const provider of ['hetzner', 'digitalocean', 'vercel']) {
     const s = sizesOf(provider);
     if (!s?.sizeAtCreate) continue;
     for (const size of s.sizes) extra.push({ provider, size });
   }
-  return dedupe([...STANDARD, ...extra]);
+  return dedupe([...cloud, ...extra]);
+}
+
+/**
+ * A plugin provider's cell at its descriptor's default size and location (the
+ * entries labelled "(default)"), or the provider's own default when it marks none.
+ */
+export function pluginCell(d: {
+  id: string;
+  sizes?: readonly { key: string; label: string }[];
+  regions?: readonly { key: string; label: string }[];
+}): LabCellSpec {
+  const def = (xs?: readonly { key: string; label: string }[]): string | undefined =>
+    xs?.find((x) => /\(default\)/i.test(x.label))?.key;
+  const size = def(d.sizes);
+  const location = def(d.regions);
+  return {
+    provider: d.id,
+    ...(size && PART_RE.test(size) ? { size } : {}),
+    ...(location && PART_RE.test(location) ? { location } : {}),
+  };
 }
 
 const PROVIDER_RE = /^[a-z][a-z0-9-]{0,39}$/;
@@ -125,14 +177,15 @@ export function parseCell(raw: string): LabCellSpec {
 /** At most this many cells in one run: a typo'd `full` list must not create hundreds of boxes. */
 export const LAB_MAX_CELLS = 60;
 
-/** A preset name, or comma-separated cells. */
+/** A preset name, or comma-separated cells (which run whatever the hub's role). */
 export function parseMatrix(
   spec: string,
   sizesOf?: (provider: string) => ProviderSizes | null,
+  ctx?: MatrixContext,
 ): LabCellSpec[] {
   const s = spec.trim();
   if ((LAB_PRESETS as readonly string[]).includes(s)) {
-    return presetCells(s as LabPreset, sizesOf);
+    return presetCells(s as LabPreset, sizesOf, ctx);
   }
   const parts = s
     .split(',')

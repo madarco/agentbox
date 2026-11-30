@@ -22,6 +22,7 @@ interface LabCellSpec {
 
 interface LabPlan {
   matrix: string;
+  role?: 'server' | 'local';
   cells: LabCellSpec[];
   skipped: Array<{ cell: string; reason: string }>;
   estimateUsd: number;
@@ -186,7 +187,9 @@ function printRun(run: LabRunView): void {
 }
 
 function printPlan(p: LabPlan): void {
-  process.stdout.write(`matrix ${p.matrix}: ${String(p.cells.length)} box(es)\n`);
+  process.stdout.write(
+    `matrix ${p.matrix}: ${String(p.cells.length)} box(es)${p.role ? ` (this hub is a ${p.role === 'server' ? 'server: cloud cells' : 'local hub: docker and plugin cells'})` : ''}\n`,
+  );
   for (const c of p.cells) process.stdout.write(`  ${label(c)}\n`);
   for (const s of p.skipped) process.stdout.write(`  skipped ${s.cell}: ${s.reason}\n`);
   process.stdout.write(

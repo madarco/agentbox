@@ -9,9 +9,19 @@ import { hubJson } from '../lib/hub.js';
 import type { Ctx, ScenarioDef } from '../lib/runner.js';
 
 /** A host-only binary: exists on the host PATH the hub spawns with, never in a box image. */
-const TOOL = 'e2e-hosttool';
+const TOOL_PREFIX = 'e2e-hosttool';
 
-function installHostTool(): void {
+/**
+ * One tool name per target: a grant is per project, every target clones the same test
+ * repo, and the targets run in parallel, so a shared name lets one target answer, grant
+ * and revoke another target's request.
+ */
+function tool(ctx: Ctx): string {
+  return `${TOOL_PREFIX}-${ctx.target.id.replace(/[^a-z0-9]+/gi, '-')}`;
+}
+
+function installHostTool(ctx: Ctx): void {
+  const TOOL = tool(ctx);
   const p = join(E2E_PREFIX, 'bin', TOOL);
   writeFileSync(p, `#!/bin/sh\necho "hello from host $(uname -s) args:$*"\n`);
   chmodSync(p, 0o755);
@@ -59,7 +69,7 @@ export const s5: ScenarioDef = {
     {
       name: 'create a box',
       fn: async (ctx) => {
-        installHostTool();
+        installHostTool(ctx);
         const repo = join(ctx.dir, 'repo');
         await cloneTestRepo(repo, ctx.log);
         Object.assign(ctx.vars, { repo });
@@ -71,12 +81,13 @@ export const s5: ScenarioDef = {
       covers: ['TOOLS-001', 'TOOLS-002'],
       fn: async (ctx) => {
         const list = await boxSh(ctx, ctx.box(), 'agentbox-ctl tool list', { allowFail: true });
-        if (list.stdout.includes(TOOL)) throw new Error(`tool list shows the ungranted ${TOOL}`);
-        const r = await boxSh(ctx, ctx.box(), `agentbox-ctl tool run ${TOOL} -- hi`, {
+        if (list.stdout.includes(tool(ctx)))
+          throw new Error(`tool list shows the ungranted ${tool(ctx)}`);
+        const r = await boxSh(ctx, ctx.box(), `agentbox-ctl tool run ${tool(ctx)} -- hi`, {
           allowFail: true,
         });
         const text = r.stdout + r.stderr;
-        if (r.exitCode === 0) throw new Error(`ungranted ${TOOL} ran: ${text}`);
+        if (r.exitCode === 0) throw new Error(`ungranted ${tool(ctx)} ran: ${text}`);
         if (!/tools add/.test(text) || !/tool request/.test(text))
           throw new Error(`refusal lacks the remedies:\n${text}`);
         ctx.note(`exit ${String(r.exitCode)}`);
@@ -90,9 +101,9 @@ export const s5: ScenarioDef = {
         await boxSh(
           ctx,
           ctx.box(),
-          `nohup sh -c 'agentbox-ctl tool request ${TOOL} --reason e2e; echo "exit=$?"' > /tmp/e2e-req.out 2>&1 < /dev/null &`,
+          `nohup sh -c 'agentbox-ctl tool request ${tool(ctx)} --reason e2e; echo "exit=$?"' > /tmp/e2e-req.out 2>&1 < /dev/null &`,
         );
-        const a = await answerApproval(ctx, (x) => JSON.stringify(x).includes(TOOL));
+        const a = await answerApproval(ctx, (x) => JSON.stringify(x).includes(tool(ctx)));
         ctx.note(`approved ${a.id}: ${a.message ?? ''}`);
         await poll(
           'the in-box request to return',
@@ -102,9 +113,9 @@ export const s5: ScenarioDef = {
             ),
           { timeoutMs: 60_000, intervalMs: 2000 },
         );
-        const r = await boxSh(ctx, ctx.box(), `${TOOL} one two`);
+        const r = await boxSh(ctx, ctx.box(), `${tool(ctx)} one two`);
         if (!/hello from host .* args:one two/.test(r.stdout))
-          throw new Error(`${TOOL} output: ${r.stdout}`);
+          throw new Error(`${tool(ctx)} output: ${r.stdout}`);
       },
     },
     {
@@ -146,11 +157,12 @@ export const s5: ScenarioDef = {
       name: 'revoking the grant removes the tool',
       covers: ['TOOLS-007'],
       fn: async (ctx) => {
-        await ab(['tools', 'rm', TOOL], { cwd: v(ctx).repo, log: ctx.log });
-        const r = await boxSh(ctx, ctx.box(), `agentbox-ctl tool run ${TOOL} -- hi`, {
+        await ab(['tools', 'rm', tool(ctx)], { cwd: v(ctx).repo, log: ctx.log });
+        const r = await boxSh(ctx, ctx.box(), `agentbox-ctl tool run ${tool(ctx)} -- hi`, {
           allowFail: true,
         });
-        if (r.exitCode === 0) throw new Error(`${TOOL} still runs after tools rm: ${r.stdout}`);
+        if (r.exitCode === 0)
+          throw new Error(`${tool(ctx)} still runs after tools rm: ${r.stdout}`);
       },
     },
   ],

@@ -31,7 +31,7 @@ import {
   sshOptArgs,
   type SshTargetArgs,
 } from '@agentbox/sandbox-core';
-import { parseRemoteTarget, sshTargetFor, type RemoteTarget } from './target.js';
+import { parseRemoteTarget, parseSandboxId, sshTargetFor, type RemoteTarget } from './target.js';
 import {
   getHostAlias,
   getHostConnection,
@@ -466,4 +466,41 @@ export async function probeRemoteEngine(
     detail: `${version} (${os}/${arch})`,
   };
   return { ok: true, steps: [sshStep, dockerStep], version, arch, os };
+}
+
+/**
+ * Raw facts about the machine a remote box's engine runs on, for the benchmark's
+ * docker `runtime` and `host` class (docs/bench-lab-plan.md, Phase 4): the
+ * engine's `docker info` JSON, `systemd-detect-virt`, and the DMI vendor lines.
+ * The hub reduces them to two enums; none of the text leaves it. Null when the
+ * host does not answer.
+ */
+export async function probeHostFacts(
+  sandboxId: string,
+): Promise<{ info: string; virt: string; dmi: string } | null> {
+  try {
+    const { target } = parseSandboxId(sandboxId);
+    const plan = dialTarget(target);
+    const ssh = withIdentity(sshTargetFor(plan.target), plan);
+    // Bracketed by markers: a login shell may print a banner before our output.
+    const script = [
+      "echo '@@agentbox@@'",
+      "docker info --format '{{json .}}' 2>/dev/null",
+      "echo '@@agentbox@@'",
+      'systemd-detect-virt --vm 2>/dev/null',
+      "echo '@@agentbox@@'",
+      'for f in sys_vendor product_name chassis_asset_tag bios_vendor; do cat /sys/class/dmi/id/$f 2>/dev/null; done',
+      "echo '@@agentbox@@'",
+      'true',
+    ].join('; ');
+    const r = await sshExec({ ...ssh, options: { ConnectTimeout: '10' } }, loginShell(script), {
+      timeoutMs: 30_000,
+    });
+    const parts = r.stdout.split('@@agentbox@@');
+    if (parts.length < 5) return null;
+    const [, info = '', virt = '', dmi = ''] = parts;
+    return { info: info.trim(), virt: virt.trim(), dmi: dmi.trim() };
+  } catch {
+    return null;
+  }
 }

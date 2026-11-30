@@ -219,7 +219,16 @@ type Row = Record<string, unknown> & {
  * one `other` cell instead of a new row each.
  */
 export function displayRow(section: BenchSection, raw: unknown): { key: string; row: unknown } {
-  const r = raw as Row;
+  // The docker engine's runtime and host are not shown yet: dropped here, so one
+  // address still counts as one capped hub per displayed cell. Filters that show
+  // them must keep that cap per displayed cell, not per engine variant.
+  const {
+    runtime: _runtime,
+    host: _host,
+    ...r
+  } = raw as Row & { runtime?: unknown; host?: unknown };
+  void _runtime;
+  void _host;
   const size = displaySize(r.provider, r.size);
   const location = displayLocation(r.provider, r.location);
   switch (section) {

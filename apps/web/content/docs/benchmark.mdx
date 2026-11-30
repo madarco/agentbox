@@ -127,12 +127,17 @@ anything else, including unknown keys.
   keyed by `provider` (`docker`, `hetzner`, `daytona`, `vercel`, `e2b`,
   `remote-docker`, `digitalocean`, the plugins `islo`, `sprites` and `tenki`, `host`,
   `other`), `size` and `location` (the provider's catalog ids, like `cx23` and
-  `nbg1`; docker's location is `local`, and hubs that know it send its size as a
-  coarse machine label, the chip family, the docker VM's vCPUs and its memory in
-  GB, like `apple-m3-8c-8g` or `x86-16c-32g`, which the page shows as "Apple M3,
-  8 vCPU, 8 GB"; older hubs send none), `agent`
+  `nbg1`; docker's location is `local`), `agent`
   and the work-score bucket; turns add the `model` id, and resources add the
-  state (`boot`, `agent`, `idle`).
+  state (`boot`, `agent`, `idle`). A docker row's `size` is a coarse label of the
+  machine your docker engine runs on: the chip family, then the engine's vCPUs and
+  memory in GB, rounded (`apple-m3-8c-8g`, `apple-m3-pro-11c-18g`, `x86-8c-16g`;
+  on a Mac, Docker Desktop's or OrbStack's VM). The page shows `apple-m3-8c-8g` as
+  "Apple M3, 8 vCPU, 8 GB"; older hubs send no label. No model name, serial or host
+  name. Docker and remote-docker rows may also carry `runtime` (`docker-desktop`,
+  `orbstack`, `colima`, `rancher-desktop`, `podman`, `wsl2`, `native`,
+  `native-vm`) and `host` (`local` for a desktop runtime or bare metal,
+  `datacenter` for a cloud VM). The cloud vendor itself is never sent.
   - `boot`: successful and failed create counts, failures by category and by
     step, and histograms of the boot time and of each step.
   - `turns`: turn counts, histograms of tokens/s and time to first token, API
