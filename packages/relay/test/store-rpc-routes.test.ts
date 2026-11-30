@@ -57,6 +57,30 @@ describe('handleStoreRpcRequest', () => {
     expect(result.map((b) => b.boxId)).toEqual(['b1']);
   });
 
+  it('hands a setStatus snapshot to onSetStatus (a PC relay writing through RemoteStore)', async () => {
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const home = await mkdtemp(join(tmpdir(), 'store-rpc-status-'));
+    const originalHome = process.env['HOME'];
+    process.env['HOME'] = home;
+    try {
+      const seen: Array<[string, unknown]> = [];
+      const snapshot = { schema: 1, boxId: 'b1', services: [], tasks: [], resources: { v: 1 } };
+      const body = JSON.stringify({ method: 'setStatus', args: ['b1', 'b1', null, snapshot] });
+      const res = await handleStoreRpcRequest(req({ bodyText: body }), {
+        store: new MemoryStore(),
+        adminToken: ADMIN,
+        onSetStatus: (id, s) => seen.push([id, s.resources]),
+      });
+      expect(res?.status).toBe(200);
+      expect(seen).toEqual([['b1', { v: 1 }]]);
+    } finally {
+      process.env['HOME'] = originalHome;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
   it('dispatches listStatuses (promoted to the interface)', async () => {
     const store = new MemoryStore();
     await store.setStatus('b1', 'b1', 1, { schema: 1, boxId: 'b1', phase: 'ready' });

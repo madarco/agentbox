@@ -1,6 +1,6 @@
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { execa } from 'execa';
 import { ConfigError, loadConfig } from '@agentbox/ctl';
 import { skipWebProxyAlias } from './direct-web-url.js';
@@ -14,9 +14,19 @@ import {
   CarryCopyError,
   withPerBoxCarry,
   type AgentSyncSpec,
+  accountEnvPolicy,
+  applyAccountEnv,
+  isRealAgentCredential,
+  readCredentialBackup,
+  resolveAgentSpec,
+  resolveCarryAll,
+  GIT_MODE_EXCLUDE_DIRS,
+  STATE_DIR,
+  type RegistrationOrigin,
 } from '@agentbox/sandbox-core';
 import { DEFAULT_BOX_RELAY_PORT } from '@agentbox/relay';
 import { loadEffectiveConfig } from '@agentbox/config';
+import { BOX_GITCONFIG_PATH } from './sync/box-gitconfig.js';
 import { makeDockerSync } from './sync/docker-sync.js';
 import {
   buildAgentsMounts,
@@ -62,9 +72,19 @@ import {
   portlessBrowserEnv,
   portlessGetUrl,
   portlessStartHint,
-  resolvePortlessHostStateDir,
+  BOX_PORTLESS_CA_PATH,
+  hostPortlessCaPath,
 } from './portless.js';
 import { DEFAULT_BOX_IMAGE, ensureImage } from './image.js';
+import {
+  boxCredentialMount,
+  emptyCredentialPlaceholder,
+  ensureVolumeCredentialIsFile,
+  hasBoxCredentialFile,
+  removeBoxCredentialFiles,
+  writeBoxCredentialFile,
+} from './box-credentials.js';
+import { volumeSettingsTarget } from './sync/settings-propagate.js';
 import {
   readState,
   recordBox,
@@ -73,7 +93,19 @@ import {
   type BoxRecord,
   type GitWorktreeRecord,
 } from './state.js';
-import { generateBoxId, type ResolvedCarryEntry, type ResyncResult } from '@agentbox/core';
+import {
+  accountConfigVolume,
+  generateBoxId,
+  accountSecretPath,
+  isDefaultAccount,
+  namedAccounts,
+  type LifecycleStep,
+  type LlmProxyRecord,
+  type ResolvedGitIdentity,
+  type ResolvedCarryEntry,
+  type ResyncResult,
+  type SkillSelection,
+} from '@agentbox/core';
 import { createSnapshot, snapshotPathFor } from './snapshot.js';
 import { resolveCheckpoint } from './checkpoint.js';
 import { computeDockerContextFingerprint, readPreparedDockerState } from './prepared-state.js';
@@ -106,6 +138,11 @@ export interface CreateBoxOptions {
    * Undefined → fall back to the local config load below.
    */
   credentialSync?: boolean;
+  /**
+   * Which of the hub's library skills this box gets (`--skills`, `--skip-skills`,
+   * `--no-skills`). Absent = all. Recorded on the box and its relay registration.
+   */
+  skills?: SkillSelection;
   workspacePath: string;
   name?: string;
   /**
@@ -160,6 +197,8 @@ export interface CreateBoxOptions {
   /** Registry repo for the base-image pull. Defaults to `BOX_IMAGE_REGISTRY`; empty disables. */
   imageRegistry?: string;
   onLog?: (line: string) => void;
+  /** A create step began (`CreateBoxRequest.onStep`); the caller owns the clock. */
+  onStep?: (step: LifecycleStep) => void;
   /**
    * Which agents this box is FOR. When set, it is authoritative: only these
    * agents get a config volume, a mount, a credential seed, or a home dir, so a
@@ -177,6 +216,16 @@ export interface CreateBoxOptions {
    * validated against the agent's declaration by the caller.
    */
   borrowCredentials?: string[];
+  /**
+   * Named LLM account per agent, validated by the caller (llm-accounts
+   * Phase 3). Such an agent mounts its account's config volume instead of the
+   * shared (or isolated) one, and its launch env follows the account.
+   */
+  accounts?: Record<string, string>;
+  /** The hub egress proxy, resolved by the caller (llm-accounts Phase 7). */
+  llmProxy?: LlmProxyRecord;
+  /** Committer identity resolved by the caller; used only when the box has none. */
+  gitIdentity?: ResolvedGitIdentity;
   /**
    * Claude Code config volume. When omitted, defaults to `{ isolate: false }` —
    * every box mounts the shared `agentbox-claude-config` volume at
@@ -269,9 +318,10 @@ export interface CreateBoxOptions {
    */
   portless?: boolean;
   /**
-   * Override for the host Portless state directory shared into the box (the
-   * `portless.stateDir` config key). When unset, `createBox` resolves Portless's
-   * own default. Only consulted when `portless` is true.
+   * Override for the host Portless state directory whose `ca.pem` is shared
+   * read-only into the box (the `portless.stateDir` config key). When unset,
+   * `createBox` resolves Portless's own default. Only consulted when `portless`
+   * is true.
    */
   portlessStateDir?: string;
   /**
@@ -352,19 +402,41 @@ async function pathExists(p: string): Promise<boolean> {
 /**
  * Trust the (TLS) host Portless CA inside a docker box so the in-box VNC
  * browser (Chrome or Chromium) and Playwright accept `https://<name>.localhost`. The CA is the
- * host's, bind-mounted at /home/vscode/.portless/ca.pem (PORTLESS_STATE_DIR).
+ * host's, copied in (never mounted) to BOX_PORTLESS_CA_PATH, so a box can't
+ * write the host's state dir and a CA later removed on the host can't stop the
+ * container from starting.
  * The baked `agentbox-portless-trust` helper installs it into the system store
  * + the vscode NSS db; we then drop a profile.d export of NODE_EXTRA_CA_CERTS
  * for Node-based agents. Best-effort: never throws.
  */
-async function trustInBoxPortlessCa(container: string, log: (line: string) => void): Promise<void> {
+export async function trustInBoxPortlessCa(
+  container: string,
+  stateDir: string | undefined,
+  log: (line: string) => void,
+): Promise<void> {
+  const caPath = await hostPortlessCaPath(stateDir);
+  if (caPath === null) {
+    log('portless: no host CA found — in-box https may warn');
+    return;
+  }
+  let ca: string;
+  try {
+    ca = await readFile(caPath, 'utf8');
+  } catch {
+    log('portless: host CA unreadable — in-box https may warn');
+    return;
+  }
   const script =
-    'agentbox-portless-trust /home/vscode/.portless/ca.pem >/dev/null 2>&1 || true; ' +
+    `mkdir -p ${dirname(BOX_PORTLESS_CA_PATH)} && cat > ${BOX_PORTLESS_CA_PATH} && ` +
+    `chmod 644 ${BOX_PORTLESS_CA_PATH}; ` +
+    `agentbox-portless-trust ${BOX_PORTLESS_CA_PATH} >/dev/null 2>&1 || true; ` +
     "echo 'export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/agentbox-portless-ca.crt' " +
     '> /etc/profile.d/agentbox-portless-ca.sh 2>/dev/null || true';
-  const r = await execa('docker', ['exec', '--user', 'root', container, 'bash', '-lc', script], {
-    reject: false,
-  });
+  const r = await execa(
+    'docker',
+    ['exec', '-i', '--user', 'root', container, 'bash', '-lc', script],
+    { input: ca, reject: false },
+  );
   if (r.exitCode === 0) log('portless: trusted host CA in box (system store + NSS)');
   else log('portless: in-box CA trust failed (best-effort) — in-box https may warn');
 }
@@ -390,6 +462,8 @@ async function buildIdentityMounts(): Promise<string[]> {
 
 export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   const log = opts.onLog ?? (() => {});
+  const step = opts.onStep ?? (() => {});
+  step('preflight');
   const workspace = resolve(opts.workspacePath);
   if (!(await pathExists(workspace))) {
     throw new Error(`workspace does not exist: ${workspace}`);
@@ -415,6 +489,8 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
 
   await dockerInfo();
   log('docker daemon reachable');
+
+  step('image');
 
   // Checkpoint resolution happens *before* image ensure because a checkpoint
   // image replaces the base image as the docker-run base. resolveCheckpoint
@@ -504,6 +580,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   // Always re-push known box tokens after ensure: the relay's registry is
   // in-memory, so a daemon restart or `docker restart agentbox-relay` between
   // CLI invocations leaves it empty. Repushing is idempotent and cheap.
+  step('prepare-workspace');
   let relayUp = false;
   try {
     await ensureRelay({ onLog: log });
@@ -583,6 +660,8 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
       });
     }
   }
+  // `box.carryAll`: whether the seed keeps the host's untracked generated dirs.
+  const carryAll = await resolveCarryAll(opts.projectRoot ?? workspace);
   if (!checkpointImage) {
     const repos = await detectGitRepos(workspace);
     if (repos.length > 0) {
@@ -632,7 +711,9 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
           : `agentbox/${name}--${r.relPathFromWorkspace.replace(/[^A-Za-z0-9._-]+/g, '_')}`;
       const branch = await pickFreshBranch(r.hostMainRepo, branchBase);
       const gitWorktreePath = gitWorktreePathFor(branch);
-      const carry = await collectRepoCarryOver(r, branch, containerPath, gitWorktreePath);
+      const carry = await collectRepoCarryOver(r, branch, containerPath, gitWorktreePath, {
+        all: carryAll,
+      });
       repoCarryOvers.push(carry);
       gitWorktreeRecords.push({
         kind: r.kind,
@@ -658,7 +739,11 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   if (opts.useSnapshot && snapshotIsUseful) {
     snapshotDir = snapshotPathFor({ id, name, projectIndex });
     log(`cloning workspace to ${snapshotDir} (APFS clone where available)`);
-    const snap = await createSnapshot({ source: workspace, destination: snapshotDir });
+    const snap = await createSnapshot({
+      source: workspace,
+      destination: snapshotDir,
+      ...(carryAll ? { excluded: new Set(GIT_MODE_EXCLUDE_DIRS) } : {}),
+    });
     log(`pruned ${snap.prunedPaths.length} platform-dependent dirs from snapshot`);
   } else if (opts.useSnapshot && !checkpointImage) {
     log(
@@ -675,6 +760,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   );
   const ide = buildIdeMounts(id);
 
+  step('push-credentials');
   // Agent config volumes (claude/codex/agents/opencode). Each is
   // host-authoritative and additively synced from the host on every create (a
   // new login/skill/MCP on the host flows into the next box; box-only state like
@@ -709,6 +795,17 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
       spec.id === 'claude' ? Promise.resolve(true) : hostHasAnyStaticPath(spec),
     );
     if (!wanted) continue;
+    const account = opts.accounts?.[spec.id];
+    if (account && !isDefaultAccount(account)) {
+      // The account's own volume, shared by every box on that account (Phase 0:
+      // a refresh lands in the one copy all its holders read). It wins over
+      // isolation, which would give each box a private copy to revoke.
+      if (resolveAgentIsolation(spec, opts, () => {})) {
+        log(`${spec.id}: account '${account}' uses its own volume; ignoring per-box isolation`);
+      }
+      agentSpecs[spec.id] = { volume: accountConfigVolume(spec.dockerVolume, account), account };
+      continue;
+    }
     agentSpecs[spec.id] = requireAgentSyncModule(spec.id).resolveVolume({
       isolate: resolveAgentIsolation(spec, opts, log),
       boxId: id,
@@ -734,6 +831,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     hostWorkspace: workspace,
     projectRoot: opts.projectRoot ?? workspace,
     onLog: log,
+    ...(opts.gitIdentity ? { gitIdentity: opts.gitIdentity } : {}),
   });
   const sync = makeDockerSync({
     container: containerName,
@@ -755,7 +853,16 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   const agentMounts: AgentMountResult[] = [];
   const configVolumes: Record<string, string> = {};
   for (const [agent, choice] of Object.entries(agentSpecs)) {
-    agentMounts.push(requireAgentSyncModule(agent).buildMounts(choice, process.env));
+    const mounts = requireAgentSyncModule(agent).buildMounts(choice, process.env);
+    // A named account gets exactly its own auth: the host's spray of this
+    // agent's auth keys is dropped, and a pasted account's token is added.
+    if (choice.account) {
+      mounts.env = applyAccountEnv(
+        mounts.env,
+        await accountEnvPolicy(resolveAgentSpec(agent), choice.account),
+      );
+    }
+    agentMounts.push(mounts);
     configVolumes[agent] = choice.volume;
   }
   // The three named fields are a DERIVED mirror of the map for older readers;
@@ -787,6 +894,40 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   for (const m of agentMounts) extraVolumes.push(...m.extraVolumes);
   if (agentsMounts) extraVolumes.push(...agentsMounts.extraVolumes);
   extraVolumes.push(...ide.extraVolumes);
+  // Each agent's credential is this box's own file, so a later login switch
+  // writes that file and not the volume every other box on the account
+  // shares. Seeded from the account's stored login (the fan-out keeps that
+  // current; the volume stops being written once its boxes have their own
+  // files), then from the volume for a login made only there.
+  const credentialFiles: string[] = [];
+  for (const [agent, choice] of Object.entries(agentSpecs)) {
+    const cred = resolveAgentSpec(agent).credential;
+    if (!cred || !hasBoxCredentialFile(agent)) continue;
+    const stored = await readCredentialBackup(agent, {
+      backupPath: accountSecretPath(
+        resolveAgentSpec(agent),
+        choice.account ?? 'default',
+        STATE_DIR,
+      ),
+    }).catch(() => null);
+    const held =
+      stored !== null && isRealAgentCredential(agent, stored)
+        ? stored
+        : await volumeSettingsTarget(choice.volume, ensureRef, choice.volume)
+            .readText(cred.boxRelPath)
+            .catch(() => null);
+    const content = held?.trim() ? held : emptyCredentialPlaceholder(agent);
+    if (content === null) continue;
+    try {
+      await ensureVolumeCredentialIsFile(choice.volume, ensureRef, agent);
+      await writeBoxCredentialFile({ id, name, projectIndex }, agent, content);
+    } catch (err) {
+      await removeBoxCredentialFiles({ id, name, projectIndex });
+      throw err;
+    }
+    extraVolumes.push(boxCredentialMount({ id, name, projectIndex }, agent));
+    credentialFiles.push(agent);
+  }
   extraVolumes.push(`${socketDir}:/run/agentbox`);
   extraVolumes.push(`${mergedExportDir}:${CONTAINER_EXPORT_MERGED}`);
   // In-box dockerd's data root. Per-box (`agentbox-docker-<id>`, wiped on
@@ -804,24 +945,15 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
 
   // Portless: when enabled (and not OrbStack), (1) make the in-box browser
   // route the box's `<name>.localhost` URL out to the host proxy
-  // (`portlessBrowserEnv`), and (2) bind-mount the host's Portless state dir so
-  // the in-box `portless` CLI shares the host's route registry (discovery).
-  // Best-effort; a missing host dir is created so the bind has a source.
-  // PORTLESS_STATE_DIR pins both sides to the same path.
+  // (`portlessBrowserEnv`). Nothing of the host's Portless state dir is
+  // mounted: `portless alias` runs on the host, nothing in the box reads the
+  // host's routes, and a box that wrote there (an in-box proxy rewriting
+  // `routes.json` by rename) left the host proxy watching a dead inode. The CA
+  // a TLS host proxy needs trusted is copied in after start
+  // (`trustInBoxPortlessCa`); any Portless state the box writes stays box-local.
   const portlessEnv: Record<string, string> = {};
   if (opts.portless === true && (await detectEngine()) !== 'orbstack') {
     Object.assign(portlessEnv, portlessBrowserEnv(name, { mapTarget: 'host.docker.internal' }));
-    try {
-      const hostStateDir = await resolvePortlessHostStateDir(opts.portlessStateDir);
-      await mkdir(hostStateDir, { recursive: true });
-      const boxStateDir = '/home/vscode/.portless';
-      extraVolumes.push(`${hostStateDir}:${boxStateDir}`);
-      portlessEnv['PORTLESS_STATE_DIR'] = boxStateDir;
-    } catch (err) {
-      log(
-        `portless: state-dir share skipped (${err instanceof Error ? err.message : String(err)})`,
-      );
-    }
   }
 
   for (const v of extraVolumes) log(`mounting agent dir: ${v}`);
@@ -851,9 +983,10 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   })
     .then((r) => (r.exitCode === 0 ? r.stdout.trim() || undefined : undefined))
     .catch(() => undefined);
+  let registered: RegistrationOrigin = {};
   if (relayUp) {
     try {
-      await registerBoxWithRelay({
+      registered = await registerBoxWithRelay({
         boxId: id,
         token: relayToken,
         name,
@@ -863,8 +996,12 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         worktrees: gitWorktreeRecords,
         autoApproveHostActions,
         autoApproveSafeHostActions,
+        ...(opts.skills ? { skills: opts.skills } : {}),
         originUrl,
+        workspacePath: originRepo,
         agent: opts.agents?.[0],
+        ...(opts.agents && opts.agents.length > 1 ? { agents: [...opts.agents] } : {}),
+        ...(namedAccounts(opts.accounts) ? { accounts: namedAccounts(opts.accounts) } : {}),
       });
       log(`registered box token with relay`);
     } catch (err) {
@@ -977,12 +1114,20 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     ...(opts.borrowCredentials && opts.borrowCredentials.length > 0
       ? { borrowedCredentials: [...opts.borrowCredentials] }
       : {}),
+    ...(namedAccounts(opts.accounts) ? { accounts: namedAccounts(opts.accounts) } : {}),
+    ...(credentialFiles.length > 0 ? { credentialFiles } : {}),
+    ...(opts.llmProxy ? { llmProxy: opts.llmProxy } : {}),
+    // What the registration above was keyed and stamped with, so every
+    // re-registration (start, rehydrate) sends the same repo and origin.
+    ...(originUrl ? { originUrl } : {}),
+    ...registered,
     withPlaywright: opts.withPlaywright ? true : undefined,
     withEnv: opts.withEnv ? true : undefined,
     autoApproveHostActions: autoApproveHostActions ? true : undefined,
     // Default on: persist only when explicitly disabled (mirrors the relay's
     // `!== false` read); an absent field on an older record stays relaxed.
     autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
+    ...(opts.skills ? { skills: opts.skills } : {}),
     persistent: persistent ? true : undefined,
     vncEnabled: vncEnabled ? true : undefined,
     vncContainerPort: vncEnabled ? VNC_CONTAINER_PORT : undefined,
@@ -1000,24 +1145,40 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     createdAt,
   };
 
-  await runBox({
-    name: containerName,
-    image: imageRef,
-    extraVolumes,
-    limits: effectiveLimits,
-    portMappings: [...vncPortMappings, ...webPortMappings, ...sshPortMappings],
-    env: {
-      AGENTBOX_BOX_ID: id,
-      ...agentboxEnv,
-      ...Object.assign({}, ...agentMounts.map((m) => m.env)),
-      ...relayEnv,
-      ...vncEnv,
-      ...portlessEnv,
-      ...(opts.claudeEnv ?? {}),
-    },
-    onLog: log,
-  });
+  step('provision');
+  try {
+    await runBox({
+      name: containerName,
+      image: imageRef,
+      extraVolumes,
+      limits: effectiveLimits,
+      portMappings: [...vncPortMappings, ...webPortMappings, ...sshPortMappings],
+      env: {
+        AGENTBOX_BOX_ID: id,
+        // The box-owned global git config, so a requested identity can outrank
+        // the read-only ~/.gitconfig mount (see sync/box-gitconfig.ts).
+        GIT_CONFIG_GLOBAL: BOX_GITCONFIG_PATH,
+        ...agentboxEnv,
+        ...Object.assign({}, ...agentMounts.map((m) => m.env)),
+        ...relayEnv,
+        ...vncEnv,
+        ...portlessEnv,
+        ...(opts.claudeEnv ?? {}),
+      },
+      onLog: log,
+    });
+  } catch (err) {
+    // No record yet, so no destroy will find these: a live refresh token must
+    // not outlive a box that never started.
+    await removeBoxCredentialFiles({ id, name, projectIndex });
+    throw err;
+  }
   log(`container ${containerName} started`);
+  step('seed-workspace');
+  // First thing in the running box: GIT_CONFIG_GLOBAL points at a file this
+  // writes, and until it exists git sees no global config at all (not even the
+  // mounted ~/.gitconfig it includes), so every in-box git step comes after.
+  await sync.seedGitIdentity(syncCtx);
 
   // Provisional registration: the box now exists, so persist it before the
   // remaining finalization steps. If create dies past this point, the record
@@ -1095,7 +1256,12 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
       }
     } else {
       const source = snapshotDir ?? workspace;
-      await seedWorkspaceFromDir({ container: containerName, hostSource: source, onLog: log });
+      await seedWorkspaceFromDir({
+        container: containerName,
+        hostSource: source,
+        carryAll,
+        onLog: log,
+      });
     }
   } else if (restoreWorktreePlans.length > 0) {
     // gitWorktreeRecords was populated above (pre-`docker run`) with FRESH
@@ -1135,6 +1301,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   await repairIdeOwnership(containerName);
   log('.vscode-server + .cursor-server ownership verified');
 
+  step('carry');
   if (opts.withEnv) {
     log('copying host env/config files into /workspace (--with-env)');
     const { copied } = await sync.seedEnvFiles(syncCtx, DEFAULT_ENV_PATTERNS);
@@ -1176,7 +1343,9 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   // A borrowed model login (`borrowCredentials`) is the same kind of thing as
   // a per-box channel token — a host file the agent asked for, landing 0600 at
   // a path it named — so it rides the same step. Validated by the caller.
-  carryEntries.push(...(await borrowedCredentialCarry(opts.borrowCredentials ?? [], log)));
+  carryEntries.push(
+    ...(await borrowedCredentialCarry(opts.borrowCredentials ?? [], log, undefined, opts.accounts)),
+  );
   if (carryEntries.length > 0) {
     log(`carry: copying ${String(carryEntries.length)} host path(s) into the box`);
     const result = await sync.applyCarry(syncCtx, carryEntries);
@@ -1193,6 +1362,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     if (result.errors.length > 0) throw new CarryCopyError(result.errors);
   }
 
+  step('bootstrap');
   // dockerd: always-on, mirrors launchVncDaemon. Launched (and awaited ready)
   // BEFORE the ctl supervisor: the supervisor starts agentbox.yaml services as
   // soon as it's up, so a `docker run`/`docker compose` service must not race a
@@ -1302,13 +1472,12 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
               log(`portless alias ${portlessUrl} -> 127.0.0.1:${String(webHostPort)}`);
               // When the host proxy is TLS, the in-box VNC Chromium / Playwright
               // hit `https://<name>.localhost` (via host.docker.internal) and
-              // reject the host's self-signed CA. The CA is already bind-mounted
-              // at /home/vscode/.portless/ca.pem (PORTLESS_STATE_DIR); trust it
+              // reject the host's self-signed CA. Copy it in and trust it
               // in the box (system store + vscode NSS db) and point Node at it.
               // agent-browser already gets IGNORE_HTTPS_ERRORS via portlessEnv;
               // this covers everything else. http (no-TLS :1355) has no cert.
               if (portlessUrl.startsWith('https://')) {
-                await trustInBoxPortlessCa(containerName, log);
+                await trustInBoxPortlessCa(containerName, opts.portlessStateDir, log);
               }
             } else {
               log('portless alias failed (best-effort) — box still reachable on the loopback URL');

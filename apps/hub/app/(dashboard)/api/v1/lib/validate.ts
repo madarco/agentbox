@@ -68,6 +68,11 @@ const PROVIDER_OPTION_KEYS = new Set([
   'sandboxClass',
   'project',
   'portless',
+  // A typed `--location`: hetzner never fails over a pinned box. The
+  // control-plane worker reads it from here (it is not a portable opts key).
+  'locationPinned',
+  // `box.swap` (hetzner / digitalocean), emitted when not `auto`.
+  'swap',
 ]);
 const HUB_OWNED_PROVIDER_OPTION_KEYS = new Set(['extraInboundCidrs', 'remoteHost']);
 
@@ -105,7 +110,7 @@ export function parseCreateBox(
 ): Parsed<CreateBoxInput> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { projectId, repoUrl, agent, provider, name, prompt, fromBranch, setupWizard } = body;
-  const { agentArgs, startAgent, foreground, opts, managerId } = body;
+  const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
   // Exactly one of projectId / repoUrl: projectId → a registered project on the
   // hub's machine (local file queue); repoUrl → the origin the control-plane
   // worker clones (no local checkout).
@@ -173,10 +178,19 @@ export function parseCreateBox(
   if (!po.ok) return po;
   const mid = optionalManagerId(managerId, 'managerId');
   if (!mid.ok) return mid;
+  if (repoKey !== undefined && !isRepoKey(repoKey)) {
+    return { ok: false, message: 'repoKey must be a repo key (host/path or local:…)' };
+  }
+  const req = parseRequester(requester);
+  if (!req.ok) return req;
   return {
     ok: true,
     value: {
+      ...(req.value && hasRepo ? { requester: req.value } : {}),
       ...(mid.value ? { managerId: mid.value } : {}),
+      // The repo key the sender computed with its own ssh aliases expanded. The
+      // hub cannot recompute it, and the PC filed the seed under its slug.
+      ...(typeof repoKey === 'string' && hasRepo ? { repoKey } : {}),
       projectId: hasProject ? (projectId as string) : undefined,
       repoUrl: hasRepo ? (repoUrl as string) : undefined,
       agent: agent as CreateBoxInput['agent'],
@@ -235,6 +249,7 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
     'carryYes',
     'carrySkip',
     'carryAsk',
+    'locationPinned',
   ] as const;
   for (const f of boolFields) {
     const r = optionalBool(v[f], `opts.${f}`);
@@ -267,6 +282,62 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
   const bc = optionalStringArray(v.borrowCredentials, 'opts.borrowCredentials');
   if (!bc.ok) return bc;
   if (bc.value !== undefined) out.borrowCredentials = bc.value;
+  // Library skill selection (`--skills`, `--skip-skills`, `--no-skills`).
+  if (v.skills !== undefined) {
+    if (!isObject(v.skills)) return { ok: false, message: 'opts.skills must be a JSON object' };
+    const sk = v.skills;
+    const skills: NonNullable<CreateBoxOpts['skills']> = {};
+    if (sk.none !== undefined) {
+      if (typeof sk.none !== 'boolean')
+        return { ok: false, message: 'opts.skills.none must be a boolean' };
+      if (sk.none) skills.none = true;
+    }
+    for (const key of ['include', 'exclude'] as const) {
+      const list = optionalStringArray(sk[key], `opts.skills.${key}`);
+      if (!list.ok) return list;
+      if (list.value !== undefined) {
+        const bad = list.value.find((n) => !/^[a-z0-9][a-z0-9-]{0,63}$/.test(n));
+        if (bad !== undefined)
+          return { ok: false, message: `opts.skills.${key}: invalid skill name '${bad}'` };
+        skills[key] = list.value;
+      }
+    }
+    out.skills = skills;
+  }
+  // Named LLM account per agent (`{ "claude": "work" }`). Only the shape here:
+  // the backend resolves it against this machine's account store.
+  if (v.accounts !== undefined) {
+    if (v.accounts === null || typeof v.accounts !== 'object' || Array.isArray(v.accounts)) {
+      return { ok: false, message: 'opts.accounts must be an object of { agent: account }' };
+    }
+    const accounts: Record<string, string> = {};
+    for (const [agent, id] of Object.entries(v.accounts as Record<string, unknown>)) {
+      if (typeof id !== 'string' || !ACCOUNT_ID_RE.test(id)) {
+        return { ok: false, message: `opts.accounts.${agent} must be an account name` };
+      }
+      accounts[agent] = id;
+    }
+    out.accounts = accounts;
+  }
+  if (v.llmProxy !== undefined) {
+    if (v.llmProxy !== 'off' && v.llmProxy !== 'forward') {
+      return { ok: false, message: "opts.llmProxy must be 'off' or 'forward'" };
+    }
+    out.llmProxy = v.llmProxy;
+  }
+  // The requester's committer identity. It lands in `git config` inside the
+  // box, so a newline is refused here rather than trusted to quoting there.
+  if (v.gitIdentity !== undefined) {
+    const gi = v.gitIdentity;
+    if (!isObject(gi)) {
+      return { ok: false, message: 'opts.gitIdentity must be an object of { name, email }' };
+    }
+    const problem =
+      gitIdentityFieldProblem(gi.name, 'opts.gitIdentity.name') ??
+      gitIdentityFieldProblem(gi.email, 'opts.gitIdentity.email');
+    if (problem) return { ok: false, message: problem };
+    out.gitIdentity = { name: (gi.name as string).trim(), email: (gi.email as string).trim() };
+  }
   // promptAnswers: PromptAnswer[] — the client's answers to create-preflight.
   // Only the shape is checked here; the backend matches each id against the
   // question it actually asks, and refuses a stale one.
@@ -425,7 +496,7 @@ export function parseProject(body: unknown): Parsed<ProjectRequest> {
 export function parseCloneBox(body: unknown): Parsed<CloneBoxInput> {
   if (body === undefined || body === null) return { ok: true, value: {} };
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { name, provider, into, includeNodeModules, persistent } = body;
+  const { name, provider, into, all, persistent } = body;
 
   const out: CloneBoxInput = {};
   const str = (v: unknown, field: string): Parsed<string | undefined> => {
@@ -457,15 +528,27 @@ export function parseCloneBox(body: unknown): Parsed<CloneBoxInput> {
     out.into = i.value;
   }
 
-  if (includeNodeModules !== undefined && typeof includeNodeModules !== 'boolean') {
-    return { ok: false, message: 'includeNodeModules must be a boolean' };
+  if (all !== undefined && typeof all !== 'boolean') {
+    return { ok: false, message: 'all must be a boolean' };
   }
-  if (includeNodeModules === true) out.includeNodeModules = true;
+  if (all === true) out.all = true;
 
   if (persistent !== undefined && typeof persistent !== 'boolean') {
     return { ok: false, message: 'persistent must be a boolean' };
   }
   if (typeof persistent === 'boolean') out.persistent = persistent;
+
+  if (body.gitIdentity !== undefined) {
+    const gi = body.gitIdentity;
+    if (!isObject(gi)) {
+      return { ok: false, message: 'gitIdentity must be an object of { name, email }' };
+    }
+    const problem =
+      gitIdentityFieldProblem(gi.name, 'gitIdentity.name') ??
+      gitIdentityFieldProblem(gi.email, 'gitIdentity.email');
+    if (problem) return { ok: false, message: problem };
+    out.gitIdentity = { name: (gi.name as string).trim(), email: (gi.email as string).trim() };
+  }
 
   return { ok: true, value: out };
 }
@@ -514,12 +597,39 @@ export function parseProviderCredentials(body: unknown): Parsed<Record<string, s
 // A size is an opaque, provider-specific string (`cx43`, `4`, `4-8-10`) — the
 // provider's own parser is the only thing that can judge it, so this checks
 // nothing but presence.
-export function parseSizeCheck(body: unknown): Parsed<string> {
+export interface SizeCheckQuery {
+  size: string;
+  location?: string;
+  /** The create's agent: picks the variant snapshot whose regions/disk are checked. */
+  agent?: string;
+  /** The create's project: its config supplies the default size. */
+  projectId?: string;
+}
+
+export function parseSizeCheck(body: unknown): Parsed<SizeCheckQuery> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const size = optionalString(body['size'], 'size');
   if (!size.ok) return size;
-  if (size.value === undefined) return { ok: false, message: 'size is required' };
-  return { ok: true, value: size.value };
+  const location = optionalString(body['location'], 'location');
+  if (!location.ok) return location;
+  const agent = optionalString(body['agent'], 'agent');
+  if (!agent.ok) return agent;
+  const projectId = optionalString(body['projectId'], 'projectId');
+  if (!projectId.ok) return projectId;
+  const where = location.value?.trim();
+  // `location` alone is a valid question: "can the DEFAULT size go there?".
+  if (size.value === undefined && !where) {
+    return { ok: false, message: 'size or location is required' };
+  }
+  return {
+    ok: true,
+    value: {
+      size: size.value ?? '',
+      ...(where ? { location: where } : {}),
+      ...(agent.value?.trim() ? { agent: agent.value.trim() } : {}),
+      ...(projectId.value?.trim() ? { projectId: projectId.value.trim() } : {}),
+    },
+  };
 }
 
 export function parseProviderPrepare(body: unknown): Parsed<{
@@ -871,7 +981,7 @@ export function parseBoxBackup(body: unknown): Parsed<{
   name?: string;
   keep?: number;
   agent?: string;
-  includeNodeModules?: boolean;
+  all?: boolean;
 }> {
   if (body === undefined || body === null) return { ok: true, value: {} };
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
@@ -884,15 +994,15 @@ export function parseBoxBackup(body: unknown): Parsed<{
   if (keep.value !== undefined && (!Number.isInteger(keep.value) || keep.value < 1)) {
     return { ok: false, message: 'keep must be a positive integer' };
   }
-  const includeNodeModules = optionalBool(body.includeNodeModules, 'includeNodeModules');
-  if (!includeNodeModules.ok) return includeNodeModules;
+  const all = optionalBool(body.all, 'all');
+  if (!all.ok) return all;
   return {
     ok: true,
     value: {
       name: name.value,
       keep: keep.value,
       agent: agent.value,
-      includeNodeModules: includeNodeModules.value,
+      all: all.value,
     },
   };
 }
@@ -1295,8 +1405,10 @@ export interface WorkspaceProjectInput {
 }
 
 export interface WorkspaceAddInput {
-  /** `os.hostname()` of the machine that scanned the folders. */
+  /** Hostname of the machine that scanned the folders: its label. */
   host: string;
+  /** `getMachineId()` of that machine; absent from a client that predates machine ids. */
+  machineId?: string;
   /** Absolute folder on `host`. */
   root: string;
   name?: string;
@@ -1306,6 +1418,17 @@ export interface WorkspaceAddInput {
 }
 
 const WORKSPACE_ID_RE = /^[0-9a-f]{16}$/;
+
+// Mirrors `isMachineId` in @agentbox/config, kept local for the same bundle reason as PROVIDERS.
+const MACHINE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A client's `getMachineId()`: optional (older clients send none), a UUID when present. */
+function optionalMachineId(v: unknown): Parsed<string | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  return typeof v === 'string' && MACHINE_ID_RE.test(v)
+    ? { ok: true, value: v }
+    : { ok: false, message: 'machineId must be a machine id (a lowercase UUID)' };
+}
 
 function parseWorkspaceProjects(v: unknown): Parsed<WorkspaceProjectInput[]> {
   if (v === undefined) return { ok: true, value: [] };
@@ -1335,16 +1458,151 @@ function parseWorkspaceProjects(v: unknown): Parsed<WorkspaceProjectInput[]> {
 }
 
 /**
+ * `requester` on a create: the PC the box is built for. Shape only; the route
+ * replaces `machineId` with the caller's verified device when it has one.
+ */
+function parseRequester(
+  v: unknown,
+): Parsed<{ machineId: string; label?: string; folder?: string } | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  if (!isObject(v)) return { ok: false, message: 'requester must be an object' };
+  const { machineId, label, folder } = v;
+  if (typeof machineId !== 'string' || !MACHINE_ID_RE.test(machineId)) {
+    return { ok: false, message: 'requester.machineId must be a machine id (a lowercase UUID)' };
+  }
+  if (label !== undefined && (typeof label !== 'string' || label.length > 255)) {
+    return { ok: false, message: 'requester.label must be a string (max 255)' };
+  }
+  if (
+    folder !== undefined &&
+    (typeof folder !== 'string' || !folder.startsWith('/') || folder.length > 4096)
+  ) {
+    return { ok: false, message: 'requester.folder must be an absolute path' };
+  }
+  return {
+    ok: true,
+    value: {
+      machineId,
+      ...(typeof label === 'string' && label ? { label } : {}),
+      ...(typeof folder === 'string' ? { folder } : {}),
+    },
+  };
+}
+
+/**
+ * A repo key as `repoKey()` produces it: `host/path` or `local:<id>:<path>`,
+ * no control characters. The hub cannot re-derive one (it never expands the
+ * sender's ssh aliases), so it checks the shape and accepts the key as sent.
+ */
+function isRepoKey(v: unknown): v is string {
+  return (
+    typeof v === 'string' &&
+    v.length <= 1024 &&
+    !/[\u0000-\u001f\u007f]/.test(v) &&
+    // `host/path`: no scheme, no user@, no scp `:` (a bracketed IPv6 host may
+    // hold colons); a raw remote URL is not a key.
+    (v.startsWith('local:') || /^(\[[^\]/\s]+\]|[^/\s@:[\]]+)\/[^/\s]/.test(v))
+  );
+}
+
+export interface CheckoutReportInput {
+  machineId: string;
+  label: string;
+  entries: { repoKey: string; folder: string; head?: string }[];
+  removed: { repoKey: string; folder: string }[];
+}
+
+function parseCheckoutRows(
+  v: unknown,
+  field: string,
+): Parsed<{ repoKey: string; folder: string; head?: string }[]> {
+  if (v === undefined) return { ok: true, value: [] };
+  if (!Array.isArray(v)) return { ok: false, message: `${field} must be an array` };
+  if (v.length > 500) return { ok: false, message: `too many ${field} (max 500)` };
+  const out: { repoKey: string; folder: string; head?: string }[] = [];
+  for (const raw of v) {
+    if (!isObject(raw)) return { ok: false, message: `each of ${field} must be an object` };
+    const { repoKey, folder, head } = raw;
+    if (!isRepoKey(repoKey)) {
+      return { ok: false, message: `${field}[].repoKey must be a repo key (host/path or local:…)` };
+    }
+    if (typeof folder !== 'string' || !folder.startsWith('/') || folder.length > 4096) {
+      return { ok: false, message: `${field}[].folder must be an absolute path` };
+    }
+    const parsedHead = optionalString(head, `${field}[].head`);
+    if (!parsedHead.ok) return parsedHead;
+    out.push({
+      repoKey,
+      folder,
+      ...(parsedHead.value ? { head: parsedHead.value.slice(0, 255) } : {}),
+    });
+  }
+  return { ok: true, value: out };
+}
+
+/**
+ * `PUT /checkouts`: one machine's report. A report with no machine id is
+ * refused: a hostname alone vouches for nothing (`machineKeyIn`'s rule), and
+ * there is no legacy hostname-keyed data to adopt.
+ */
+export function parseCheckoutReport(body: unknown): Parsed<CheckoutReportInput> {
+  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
+  const { machineId, label, entries, removed } = body;
+  if (typeof machineId !== 'string' || !MACHINE_ID_RE.test(machineId)) {
+    return {
+      ok: false,
+      message: 'machineId is required (a lowercase UUID); a hostname alone is not accepted',
+    };
+  }
+  if (typeof label !== 'string' || label.trim().length === 0 || label.length > 255) {
+    return { ok: false, message: 'label is required (the reporting machine’s hostname)' };
+  }
+  const parsedEntries = parseCheckoutRows(entries, 'entries');
+  if (!parsedEntries.ok) return parsedEntries;
+  const parsedRemoved = parseCheckoutRows(removed, 'removed');
+  if (!parsedRemoved.ok) return parsedRemoved;
+  return {
+    ok: true,
+    value: {
+      machineId,
+      label,
+      entries: parsedEntries.value,
+      removed: parsedRemoved.value.map(({ repoKey, folder }) => ({ repoKey, folder })),
+    },
+  };
+}
+
+/** `GET /checkouts?repoKey=&machineId=` filters. */
+export function parseCheckoutFilter(
+  params: URLSearchParams,
+): Parsed<{ repoKey?: string; machineId?: string }> {
+  const repoKey = params.get('repoKey') ?? undefined;
+  const machineId = params.get('machineId') ?? undefined;
+  if (repoKey !== undefined && !isRepoKey(repoKey)) {
+    return { ok: false, message: 'repoKey must be a repo key (host/path or local:…)' };
+  }
+  if (machineId !== undefined && !MACHINE_ID_RE.test(machineId)) {
+    return { ok: false, message: 'machineId must be a machine id (a lowercase UUID)' };
+  }
+  return {
+    ok: true,
+    value: { ...(repoKey ? { repoKey } : {}), ...(machineId ? { machineId } : {}) },
+  };
+}
+
+/**
  * The folders are the CLIENT's: it scans them and posts the facts, so a hub that
  * holds no checkout (a control box) registers the same workspace. Nothing here
  * touches the filesystem.
  */
 export function parseWorkspaceAdd(body: unknown): Parsed<WorkspaceAddInput> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { host, root, name, projects, id } = body;
+  const { host, root, name, projects, id, machineId } = body;
   if (typeof host !== 'string' || host.trim().length === 0 || host.length > 255) {
     return { ok: false, message: 'host is required (the hostname the folders are on)' };
   }
+  const parsedMachine = optionalMachineId(machineId);
+  if (!parsedMachine.ok) return parsedMachine;
   if (typeof root !== 'string' || root.length === 0) {
     return { ok: false, message: 'root is required (absolute folder path on `host`)' };
   }
@@ -1368,6 +1626,7 @@ export function parseWorkspaceAdd(body: unknown): Parsed<WorkspaceAddInput> {
     ok: true,
     value: {
       host,
+      ...(parsedMachine.value ? { machineId: parsedMachine.value } : {}),
       root,
       projects: parsedProjects.value,
       ...(parsedName.value ? { name: parsedName.value } : {}),
@@ -1686,6 +1945,7 @@ export interface ManagerDetectInput {
   cwd: string;
   pid?: number;
   host?: string;
+  machineId?: string;
   managerId?: string;
   tmuxPane?: string;
   tmuxSession?: string;
@@ -1716,6 +1976,7 @@ export function parseManagerDetect(
     cwd,
     pid,
     host,
+    machineId,
     managerId,
     boxId,
     boxJobId,
@@ -1754,6 +2015,12 @@ export function parseManagerDetect(
   if (parsedHost.value !== undefined && parsedHost.value.length > 255) {
     return { ok: false, message: 'host too long (max 255 chars)' };
   }
+  const parsedMachine = optionalMachineId(machineId);
+  if (!parsedMachine.ok) return parsedMachine;
+  // An id names the machine `host` labels: alone it would stamp a record with no label.
+  if (parsedMachine.value && !parsedHost.value) {
+    return { ok: false, message: 'machineId needs host (its hostname label)' };
+  }
   const parsedManager = optionalManagerId(managerId, 'managerId');
   if (!parsedManager.ok) return parsedManager;
   const parsedProjects = parseWorkspaceProjects(projects);
@@ -1778,6 +2045,7 @@ export function parseManagerDetect(
       cwd,
       ...(pid !== undefined ? { pid: pid as number } : {}),
       ...(parsedHost.value ? { host: parsedHost.value } : {}),
+      ...(parsedMachine.value ? { machineId: parsedMachine.value } : {}),
       ...(parsedManager.value ? { managerId: parsedManager.value } : {}),
       ...(typeof tmuxPane === 'string' ? { tmuxPane } : {}),
       ...(typeof tmuxSession === 'string' ? { tmuxSession } : {}),
@@ -1834,6 +2102,7 @@ export interface ManagerRegisterInput {
   agent: string;
   kind: 'tmux' | 'pty';
   host: string;
+  machineId?: string;
   cwd: string;
   /** `tmux` only. */
   tmuxSession?: string;
@@ -1858,7 +2127,7 @@ export function parseManagerRegister(
   allowedAgents: readonly string[] = MANAGER_AGENT_NAMES,
 ): Parsed<ManagerRegisterInput> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { id, agent, kind, host, cwd, tmuxSession, pty, sessionId, argv } = body;
+  const { id, agent, kind, host, machineId, cwd, tmuxSession, pty, sessionId, argv } = body;
   const parsedId = optionalManagerId(id, 'id');
   if (!parsedId.ok) return parsedId;
   if (typeof agent !== 'string' || !allowedAgents.includes(agent)) {
@@ -1870,6 +2139,8 @@ export function parseManagerRegister(
   if (typeof host !== 'string' || host.length === 0 || host.length > MANAGER_HOST_MAX) {
     return { ok: false, message: `host is required (max ${String(MANAGER_HOST_MAX)} chars)` };
   }
+  const parsedMachine = optionalMachineId(machineId);
+  if (!parsedMachine.ok) return parsedMachine;
   if (typeof cwd !== 'string' || !cwd.startsWith('/') || cwd.length > 4096) {
     return { ok: false, message: 'cwd must be an absolute path' };
   }
@@ -1906,6 +2177,7 @@ export function parseManagerRegister(
       agent,
       kind,
       host,
+      ...(parsedMachine.value ? { machineId: parsedMachine.value } : {}),
       cwd,
       ...(kind === 'tmux' ? { tmuxSession: tmuxSession as string } : {}),
       ...(parsedPty.value ? { pty: parsedPty.value } : {}),
@@ -2087,4 +2359,41 @@ function parseManagerPtyAttach(
 export function isForce(req: Request): boolean {
   const v = new URL(req.url).searchParams.get('force');
   return v === '1' || v === 'true';
+}
+
+/**
+ * The committer-identity field rule (`gitIdentityFieldProblem` in
+ * `@agentbox/core`), restated for the browser like {@link ACCOUNT_ID_RE};
+ * `git-identity.test.ts` pins the two together.
+ */
+export function gitIdentityFieldProblem(value: unknown, field: string): string | null {
+  if (typeof value !== 'string') return `${field} must be a string`;
+  if (value.trim().length === 0) return `${field} must not be empty`;
+  if (value.length > 256) return `${field} is too long (max 256 characters)`;
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    return `${field} must not contain newlines or control characters`;
+  }
+  return null;
+}
+
+/**
+ * The account-id rule (`accountIdProblem` in `@agentbox/core`), restated:
+ * this module is also bundled into the BROWSER (the create modal imports it),
+ * and `@agentbox/core`'s entry pulls in node builtins. `accounts-backend.test.ts`
+ * pins the two together.
+ */
+export const ACCOUNT_ID_RE = /^[a-z0-9](?:[a-z0-9_-]{0,30}[a-z0-9])?$/;
+
+/**
+ * The name a NEW account gets for a typed one (`normalizeAccountName` in
+ * `@agentbox/core`, restated for the browser like {@link ACCOUNT_ID_RE}):
+ * lowercased, runs of spaces or `-` turned into `_`; null when it still isn't
+ * a name.
+ */
+export function newAccountName(typed: string): string | null {
+  const name = typed
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
 }

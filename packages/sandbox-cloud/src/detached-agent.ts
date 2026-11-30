@@ -12,24 +12,30 @@
  * that resolves the provider from the box + handles the resume-fallback.
  */
 import { spawn } from 'node:child_process';
+import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
 import type { AgentSettings, BoxRecord, Provider } from '@agentbox/core';
 import { agentSettingsFor } from '@agentbox/config';
 import {
   agentTuiEnv,
+  allAgentLlmHosts,
+  findAgentSpec,
   isRuntimeAgent,
+  llmProxyLaunchPreamble,
   resolveAgentSpec,
   runModelAuthIngest,
 } from '@agentbox/sandbox-core';
 import { seedDeclaredFilesForLaunch } from './sync/agent-seed.js';
+import { CLOUD_AGENT_ENV_FILE } from './agent-env-file.js';
 
 /**
  * `AgentSyncSpec.launchFlags` for an agent binary, or none. Guarded on
  * `isRuntimeAgent`: the binary here is an open string and an unknown one must
  * launch bare, not throw.
  */
-function agentLaunchFlags(binary: string): readonly string[] {
+function launchFlagsFor(binary: string): readonly string[] {
   if (!isRuntimeAgent(binary)) return [];
-  return resolveAgentSpec(binary).launchFlags ?? [];
+  // Declared flags plus a `flag` skills injection (pi's `--skill <library>`).
+  return agentLaunchFlags(resolveAgentSpec(binary));
 }
 
 /** Printed in the pane the instant the session command starts, so a freshly
@@ -62,7 +68,13 @@ export function buildCloudAttachInnerCommand(
   binary: string,
   extraArgs?: string[],
   env?: Record<string, string>,
+  /**
+   * Shell run before the agent (the LLM split proxy, `llmProxyLaunchPreamble`).
+   * Must carry no single quote: it lands inside the `bash -lc '…'` body.
+   */
+  preamble = '',
 ): string {
+  if (preamble.includes("'")) throw new Error('launch preamble must not contain a single quote');
   // Flags the agent needs to load what its `seeds` placed (codex will not read
   // `hooks.json` without them). PREPENDED, because codex's `resume` is a
   // subcommand and global flags must precede it — the same order the docker
@@ -74,13 +86,26 @@ export function buildCloudAttachInnerCommand(
   // the renderer pin lives on the launch command on both paths rather than
   // being carried one way here and another way there. One mechanism, one place
   // to look when it misbehaves.
-  const exports = Object.entries(env ?? {})
+  //
+  // The agent's run-env (`boxRunEnv`: OPENCODE_CONFIG_DIR, XDG_STATE_HOME, ...)
+  // goes here too, under the TUI env. A VPS box (hetzner, digitalocean) has no
+  // sandbox-wide env to carry it: cloud-init user_data is readable from the
+  // metadata service, so only AGENTBOX_* identity keys ride it.
+  const runEnv = isRuntimeAgent(binary) ? resolveAgentSpec(binary).boxRunEnv : {};
+  const exports = Object.entries({ ...runEnv, ...(env ?? {}) })
     .map(([k, v]) => `export ${k}=${shQuote(v)}; `)
     .join('');
-  const launchFlags = agentLaunchFlags(binary);
+  // Secrets (forwarded keys, a named account's token) never go on this command
+  // line, which any process in the box can read. They wait in a 0600 file the
+  // host rewrites on every create and wake (`writeCloudAgentEnvFile`), sourced
+  // before the exports above so those still win.
+  const agentEnv = `if [ -r ${CLOUD_AGENT_ENV_FILE} ]; then set -a; . ${CLOUD_AGENT_ENV_FILE}; set +a; fi; `;
+  const launchFlags = launchFlagsFor(binary);
+  // Creates the dir a `flag` skills injection names (pi warns on a missing one).
+  const prelude = isRuntimeAgent(binary) ? agentLaunchPrelude(resolveAgentSpec(binary)) : '';
   const args = [...launchFlags, ...(extraArgs ?? [])];
   if (args.length === 0) {
-    return `bash -lc '${agentStartBanner(binary)}${exports}exec ${binary}'`;
+    return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}exec ${binary}'`;
   }
   // Encode EACH arg to its own base64 token, newline-join the tokens, then
   // base64 that whole list once more into a single opaque `blob`. The launcher
@@ -103,7 +128,7 @@ export function buildCloudAttachInnerCommand(
   // the `bash -lc` body MUST be single-quoted — a double-quoted `"${A[@]}"`
   // expands eagerly under the outer `/bin/sh -c` before the loop runs, dropping
   // the seed prompt. Single quotes are inert to sh; bash runs `${A[@]}`/`$(…)`.
-  return `bash -lc '${agentStartBanner(binary)}${exports}A=(); while IFS= read -r t; do A+=("$(printf %s "$t" | base64 -d)"); done <<< "$(echo ${blob} | base64 -d)"; exec ${binary} "\${A[@]}"'`;
+  return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}A=(); while IFS= read -r t; do A+=("$(printf %s "$t" | base64 -d)"); done <<< "$(echo ${blob} | base64 -d)"; exec ${binary} "\${A[@]}"'`;
 }
 
 /**
@@ -161,32 +186,129 @@ export async function verifyDetachedSession(
   box: BoxRecord,
   sessionName: string,
   binary: string,
-  opts: { windowMs?: number; pollMs?: number } = {},
+  opts: VerifySessionOpts = {},
 ): Promise<void> {
+  await verifyAgentSessionStaysUp(
+    (argv) => provider.exec(box, argv, { user: 'vscode' }),
+    box.name,
+    sessionName,
+    binary,
+    opts,
+  );
+}
+
+const STATUS_MARKER = '__AGENTBOX_CTL_STATUS__';
+
+/**
+ * True when `agentbox-ctl status --json` shows the agent in `error`, reported
+ * at or after `sinceMs` (the box clock) (an older error from a previous session is not this
+ * launch's). opencode is the case this exists for: a model it does not support
+ * fails the first turn with `session.error`, the session stays up, and the job
+ * used to report done.
+ */
+export function reportedError(
+  statusJson: string,
+  agent: string | readonly string[],
+  sinceMs: number,
+): boolean {
+  try {
+    const v = JSON.parse(statusJson) as {
+      agents?: Record<string, { state?: unknown; updatedAt?: unknown }>;
+    };
+    // Status is keyed by agent id; the caller knows the binary and the session
+    // name, which are the id for every built-in.
+    return (typeof agent === 'string' ? [agent] : agent).some((id) => {
+      const a = v.agents?.[id];
+      if (!a || a.state !== 'error') return false;
+      const at = typeof a.updatedAt === 'string' ? Date.parse(a.updatedAt) : NaN;
+      return Number.isFinite(at) && at >= sinceMs;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** Runs argv in the box as the box user; only `exitCode` and `stdout` are read. */
+export type SessionProbeExec = (argv: string[]) => Promise<{ exitCode: number; stdout: string }>;
+
+/**
+ * The provider-agnostic body of {@link verifyDetachedSession}, over a bare exec
+ * so the docker path (which drives `docker exec` directly, not a `Provider`)
+ * runs the same check.
+ */
+export interface VerifySessionOpts {
+  windowMs?: number;
+  pollMs?: number;
+  /**
+   * What the agent was launched with (its seed prompt). The pane echoes it, so
+   * when it contains an auth-failure marker itself the scan can't tell the
+   * user's words from the agent's error and is skipped; the stay-up check still
+   * runs.
+   */
+  seedText?: string;
+  /**
+   * Scan the pane for auth-failure markers (default true). Off where the login
+   * was already checked before create (docker): the scan also matches the
+   * agent's own output (`throw new Unauthorized()`), so it can only add false
+   * failures there.
+   */
+  scanAuth?: boolean;
+}
+
+export async function verifyAgentSessionStaysUp(
+  exec: SessionProbeExec,
+  boxName: string,
+  sessionName: string,
+  binary: string,
+  opts: VerifySessionOpts = {},
+): Promise<void> {
+  const scanAuth = opts.scanAuth !== false && !AGENT_AUTH_FAILURE.test(opts.seedText ?? '');
   const windowMs = opts.windowMs ?? 10_000;
   const pollMs = opts.pollMs ?? 2_000;
   const q = tmuxTarget(sessionName);
   // One round-trip per tick: bail (exit 7) if the session is gone, else echo the
-  // pane so we can sniff for an auth dead-end.
-  const probe = `tmux has-session -t ${q} 2>/dev/null || exit 7; tmux capture-pane -p -t ${q} 2>/dev/null`;
+  // pane so we can sniff for an auth dead-end, then what the agent last reported
+  // to ctl (an older ctl prints no `agents`, and the check is skipped).
+  const probe = `tmux has-session -t ${q} 2>/dev/null || exit 7; tmux capture-pane -p -t ${q} 2>/dev/null; printf '\\n%s %s\\n' '${STATUS_MARKER}' "$(date +%s%3N)"; agentbox-ctl status --json 2>/dev/null || true`;
   const deadline = Date.now() + windowMs;
+  // On the BOX's clock (the probe prints it), since ctl stamps `updatedAt` with
+  // that clock and a resumed microVM's can be well off the host's. The first
+  // probe runs moments after the launch; the margin covers a first turn that
+  // failed before it, and is short against an error left by an earlier session.
+  let errorsSince: number | null = null;
   for (;;) {
     let pane = '';
     try {
-      const r = await provider.exec(box, ['bash', '-lc', probe], { user: 'vscode' });
+      const r = await exec(['bash', '-lc', probe]);
       if (r.exitCode === 7) {
         throw new Error(
-          `agent '${binary}' exited immediately after launch in box ${box.name} — the session did not stay up. ` +
-            `Attach to inspect: agentbox ${binary} attach ${box.name}`,
+          `agent '${binary}' exited immediately after launch in box ${boxName} — the session did not stay up. ` +
+            `Attach to inspect: agentbox ${binary} attach ${boxName}`,
         );
       }
-      pane = r.stdout;
+      const cut = r.stdout.lastIndexOf(STATUS_MARKER);
+      pane = cut === -1 ? r.stdout : r.stdout.slice(0, cut);
+      const status = cut === -1 ? '' : r.stdout.slice(cut + STATUS_MARKER.length);
+      const nl = status.indexOf('\n');
+      const boxNow = Number(status.slice(0, nl === -1 ? undefined : nl).trim());
+      if (errorsSince === null && Number.isFinite(boxNow) && boxNow > 0) {
+        errorsSince = boxNow - 10_000;
+      }
+      if (
+        errorsSince !== null &&
+        reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
+      ) {
+        throw new Error(
+          `agent '${binary}' reported an error on its first turn in box ${boxName} (an unsupported model, a rejected request). ` +
+            `Attach to see it: agentbox ${binary} attach ${boxName}`,
+        );
+      }
     } catch (err) {
       // Re-throw our own diagnosis; a transport-level probe error is NOT proof
       // of death (don't false-fail on a flaky exec) — keep polling.
       if (err instanceof Error && err.message.startsWith(`agent '${binary}'`)) throw err;
     }
-    if (AGENT_AUTH_FAILURE.test(pane)) {
+    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) {
       throw new Error(
         `box ${binary} credentials were rejected — the agent launched but printed an auth error, so no work will run. ` +
           `Refresh them with \`agentbox ${binary} login\`, then re-run.`,
@@ -350,6 +472,7 @@ export async function startDetachedCloudAgent(
     binary,
     extraArgs,
     agentTuiEnv(binary, await resolveBoxAgentSettings(box, binary)),
+    boxLlmProxyPreamble(box, binary),
   );
   const attempts = Math.max(1, args.startRetry?.attempts ?? DEFAULT_START_ATTEMPTS);
   const backoffMs = args.startRetry?.backoffMs ?? DEFAULT_START_BACKOFF_MS;
@@ -373,6 +496,21 @@ export async function startDetachedCloudAgent(
             : ''),
     );
   }
-  await verifyDetachedSession(provider, box, sessionName, binary, args.verify);
+  await verifyDetachedSession(provider, box, sessionName, binary, {
+    ...args.verify,
+    seedText: (args.extraArgs ?? []).join(' '),
+  });
   return box;
+}
+
+/**
+ * The LLM split-proxy preamble for `binary` in `box` (llm-accounts Phase 7):
+ * '' unless the box was created with `llm.proxy: forward` and the agent
+ * declares model hosts.
+ */
+export function boxLlmProxyPreamble(box: BoxRecord, binary: string): string {
+  if (!box.llmProxy || !findAgentSpec(binary)?.llmHosts?.length) return '';
+  // Every agent's hosts, not this one's: one split proxy serves the whole box,
+  // so a second agent finds it already running with the same config.
+  return llmProxyLaunchPreamble(box.llmProxy, allAgentLlmHosts());
 }

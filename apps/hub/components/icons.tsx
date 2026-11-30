@@ -1,9 +1,10 @@
 import type { ReactElement, SVGProps } from 'react';
 import type { AgentMode } from '@agentbox/core';
+import { AGENT_LOGOS } from './agent-logos';
 
 // lucide-style stroke icons (24 box) ported from the shadcn prototype
-// (../agentbox-design/control-shadcn/icons.jsx). Three brand glyphs
-// (claude/codex/opencode) have no lucide equivalent, so the whole set is kept.
+// (../agentbox-design/control-shadcn/icons.jsx). Agents use their real brand
+// marks (agent-logos.ts) inside the same 24-box svg, so callers size them alike.
 
 export type IconProps = SVGProps<SVGSVGElement>;
 export type Icon = (props: IconProps) => ReactElement;
@@ -26,11 +27,13 @@ const mk =
     </svg>
   );
 
-const codex: Icon = (props: IconProps) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
-    <path d="M12 2.6 3.2 7v10l8.8 4.4L20.8 17V7L12 2.6Zm0 3.1a6.3 6.3 0 1 1 0 12.6 6.3 6.3 0 0 1 0-12.6Zm0 2.4a3.9 3.9 0 1 0 0 7.8 3.9 3.9 0 0 0 0-7.8Z" />
-  </svg>
-);
+const logo =
+  (agent: string): Icon =>
+  (props: IconProps) => (
+    <svg viewBox="0 0 24 24" {...props}>
+      <image href={AGENT_LOGOS[agent]} x="1" y="1" width="22" height="22" />
+    </svg>
+  );
 
 const github: Icon = (props: IconProps) => (
   <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
@@ -40,6 +43,20 @@ const github: Icon = (props: IconProps) => (
 
 export const Icons = {
   grid: mk(['M4 4h7v7H4zM13 4h7v7h-7zM13 13h7v7h-7zM4 13h7v7H4z']),
+  sun: mk([
+    'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
+    'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  ]),
+  moon: mk(['M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z']),
+  more: mk([
+    'M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2ZM19 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2ZM5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
+  ]),
+  chevUD: mk(['m7 15 5 5 5-5', 'm7 9 5-5 5 5']),
+  panel: mk(['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M9 3v18']),
+  logout: mk(['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'm16 17 5-5-5-5', 'M21 12H9']),
+  list: mk(['M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01']),
+  layout: mk(['M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z']),
+  zap: mk(['M13 2 3 14h9l-1 8 10-12h-9Z']),
   box: mk(['M12 20.5 5 17V7l7-3.5L19 7v10Z', 'm5 7 7 3.5L19 7M12 10.5V20']),
   folder: mk(['M4 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z']),
   settings: mk([
@@ -75,6 +92,7 @@ export const Icons = {
   chevR: mk(['m9 6 6 6-6 6']),
   arrowL: mk(['M19 12H5', 'm12 19-7-7 7-7']),
   arrowUp: mk(['M12 19V5', 'm5 12 7-7 7 7']),
+  share: mk(['M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7', 'm16 6-4-4-4 4', 'M12 2v13']),
   ext: mk(['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14 21 3']),
   copy: mk([
     'M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z',
@@ -112,12 +130,12 @@ export const Icons = {
     'M15.5 7.5a3.5 3.5 0 1 1-4.6 4.6L4 19l1.5 1.5M8 16l2 2M20 4l-4.5 4.5',
     'M15.5 7.5 20 4',
   ]),
-  claude: mk(['M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13']),
-  codex,
-  opencode: mk(['M9 8l-4 4 4 4', 'M15 8l4 4-4 4', 'M13 6l-2 12']),
-  // A pi glyph: the top bar plus two legs, the right one flicking out the way
-  // the letterform does.
-  pi: mk(['M5 8h14', 'M9.5 8v10', 'M15 8v7.5a2.5 2.5 0 0 0 2.5 2.5']),
+  gauge: mk(['M12 14l4-5', 'M5.6 18a8 8 0 1 1 12.8 0']),
+  claude: logo('claude'),
+  codex: logo('codex'),
+  opencode: logo('opencode'),
+  pi: logo('pi'),
+  openclaw: logo('openclaw'),
   github,
 } satisfies Record<string, Icon>;
 
@@ -137,6 +155,11 @@ export function LangDot({ lang }: { lang: string }) {
       style={{ background: langColor[lang] ?? '#9aa0a6' }}
     />
   );
+}
+
+/** An agent's brand mark, or a fallback glyph for agents with none (plugins). */
+export function agentIcon(agent: string, fallback: Icon = Icons.box): Icon {
+  return (AGENT_LOGOS[agent] && (Icons as Record<string, Icon>)[agent]) || fallback;
 }
 
 export const AGENTS: { id: AgentMode; label: string; icon: Icon }[] = [

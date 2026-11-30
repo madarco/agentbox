@@ -15,6 +15,7 @@ import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
 import { hetznerBackend, HETZNER_DEFAULT_BOX_IMAGE_REF } from './backend.js';
+import { checkHetznerPlacement } from './placement-check.js';
 import { prepareHetznerProvider } from './prepare.js';
 import {
   currentHetznerBaseFingerprintLive,
@@ -42,10 +43,17 @@ export const providerModule: ProviderModule = {
   setCredentials: setHetznerCredentials,
   currentBaseFingerprintLive: () => currentHetznerBaseFingerprintLive(),
   currentBaseFileHashes: () => currentHetznerBaseFileHashes(),
+  checkPlacement: (q) => checkHetznerPlacement(q),
   doctorChecks,
 };
 
 export { hetznerBackend, HETZNER_DEFAULT_BOX_IMAGE_REF };
+export {
+  controlPlanePlacementWarnings,
+  defaultServerTypeFor,
+  lineOfferedAt,
+} from './placement-rules.js';
+export { checkHetznerPlacement, hetznerPlacementVerdict } from './placement-check.js';
 // Exported so the descriptor's declared default `size` can be asserted against
 // the value the backend really falls back to (apps/cli/test/provider-sizes.test.ts).
 export { HETZNER_DEFAULT_SERVER_TYPE } from './backend.js';
@@ -77,6 +85,8 @@ export {
 } from './cloud-init.js';
 export {
   applyControlPlaneConfig,
+  CONTROL_PLANE_DEFAULT_LOCATION,
+  CONTROL_PLANE_DEFAULT_SERVER_TYPE,
   deployControlPlaneToHetzner,
   destroyControlPlaneOnHetzner,
   updateControlPlaneOnHetzner,
@@ -151,8 +161,13 @@ export {
   createPerBoxFirewall,
   deletePerBoxFirewall,
   normalizeSourceCidr,
-  sshOnlyInboundRule,
-  syncFirewallSource,
+  boxFirewallRules,
+  boxFirewallSources,
+  decodeBoxFirewall,
+  deviceRuleDescription,
+  sshSourcesOf,
+  writeBoxFirewall,
+  type BoxFirewallSsh,
   type CreateFirewallOptions,
 } from './firewall.js';
 export { withHetznerRetry, isAttemptTimeout, isRetriable } from './retry.js';

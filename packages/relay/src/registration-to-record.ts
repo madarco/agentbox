@@ -51,15 +51,18 @@ export interface RegistrationToRecordOptions {
 }
 
 /**
- * The agents a registration says its box runs, or undefined when it never said.
- * Feeds `agents.list`: a `surface: 'service'` agent's units go only to a box
- * that runs it. Undefined (a row from an older host) keeps the ship-everything
- * answer rather than starving an openclaw box of its daemon.
+ * The agents a registration says its box runs, or undefined when it never said
+ * (an agentless box, or `'none'`). Feeds `agents.list`: a `surface: 'service'`
+ * agent's units go only to a box that names it, so undefined means NO service
+ * agent (see `buildAgentDescriptors`). Every registration of an existing box
+ * must therefore send `registrationFromRecord(record)`.
  */
 export function registrationAgents(
-  reg: Pick<BoxRegistration, 'agent'>,
+  reg: Pick<BoxRegistration, 'agent' | 'agents'>,
 ): readonly string[] | undefined {
-  return reg.agent ? [reg.agent] : undefined;
+  const all = (reg.agents ?? []).filter((a) => a.length > 0 && a !== 'none');
+  if (reg.agent && reg.agent !== 'none' && !all.includes(reg.agent)) all.unshift(reg.agent);
+  return all.length > 0 ? all : undefined;
 }
 
 /** Same answer from a BoxRecord: `agents` as created, else the last agent that ran. */
@@ -112,6 +115,7 @@ export function registrationToBoxRecord(
 
   const branch = reg.worktrees?.[0]?.branch ?? `agentbox/${reg.name}`;
   const sanctionedBranch = reg.worktrees?.[0]?.sanctionedBranch ?? branch;
+  const regAgents = registrationAgents(reg);
 
   // Git worktree bookkeeping points at the LOCAL clone (PC only). On the control
   // box `projectRoot` is undefined → no worktrees, which is correct: cloud
@@ -144,6 +148,42 @@ export function registrationToBoxRecord(
     // box's live tokens (already injected in the running box).
     relayToken: existing?.relayToken ?? reg.token ?? freshToken(),
     lastAgent: normalizeRegistrationAgent(reg.agent) ?? existing?.lastAgent,
+    // The agent the box was created for, ANY agent (the line above normalises
+    // a service agent such as openclaw away). Without it an adopted openclaw box looks
+    // agentless to this PC, and `agents.list` hands it no gateway unit.
+    // A record that already lists its agents keeps them (it may run several,
+    // and `reg.agent` is only the first); otherwise the registration's.
+    ...(existing?.agents && existing.agents.length > 0
+      ? { agents: existing.agents }
+      : regAgents
+        ? { agents: [...regAgents] }
+        : {}),
+    // The box's named accounts travel with it, so an adopting PC never
+    // reconciles it against its own DEFAULT login (llm-accounts Phase 3).
+    ...((reg.accounts ?? existing?.accounts)
+      ? { accounts: reg.accounts ?? existing?.accounts }
+      : {}),
+    // The hub egress proxy too, or an adopted box's agent would run direct.
+    ...((reg.llmProxy ?? existing?.llmProxy)
+      ? { llmProxy: reg.llmProxy ?? existing?.llmProxy }
+      : {}),
+    // The repo identity, so this PC's own re-registrations keep it.
+    ...((reg.originUrl ?? existing?.originUrl)
+      ? { originUrl: reg.originUrl ?? existing?.originUrl }
+      : {}),
+    ...((reg.repoKey ?? existing?.repoKey) ? { repoKey: reg.repoKey ?? existing?.repoKey } : {}),
+    // And the origin stamp: a rehydrate on this PC must send it, not stamp itself.
+    ...((reg.originMachineId ?? existing?.originMachineId)
+      ? {
+          originMachineId: reg.originMachineId ?? existing?.originMachineId,
+          ...((reg.originMachineLabel ?? existing?.originMachineLabel)
+            ? { originMachineLabel: reg.originMachineLabel ?? existing?.originMachineLabel }
+            : {}),
+          ...((reg.originFolder ?? existing?.originFolder)
+            ? { originFolder: reg.originFolder ?? existing?.originFolder }
+            : {}),
+        }
+      : {}),
     gitWorktrees,
     createdAt: reg.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     ssh: buildSshTarget(provider, sandboxId, reg.publicHost) ?? existing?.ssh,
@@ -154,6 +194,7 @@ export function registrationToBoxRecord(
       image: reg.image ?? existing?.cloud?.image,
       webPort: reg.webPort ?? existing?.cloud?.webPort,
       publicHost: reg.publicHost ?? existing?.cloud?.publicHost,
+      sandboxClass: reg.sandboxClass ?? existing?.cloud?.sandboxClass,
       bridgeToken: reg.bridgeToken ?? existing?.cloud?.bridgeToken ?? freshToken(),
       relayPreviewUrl: reg.previewUrl ?? existing?.cloud?.relayPreviewUrl,
       relayPreviewToken: reg.previewToken ?? existing?.cloud?.relayPreviewToken,

@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { getMachineId } from '@agentbox/config';
 import {
   runModelAuthIngest,
   findAgentSpec,
@@ -8,16 +9,47 @@ import {
   readCredentialBackup,
   readState,
   resolveAgentSpec,
+  STATE_DIR,
   type AgentId,
 } from '@agentbox/sandbox-core';
-import { DEFAULT_BOX_IMAGE, volumeSettingsTarget } from '@agentbox/sandbox-docker';
-import { agentConfigVolume, requireAgentCredential } from '@agentbox/core';
+import {
+  DEFAULT_BOX_IMAGE,
+  volumeSettingsTarget,
+  writeBoxCredentialFile,
+} from '@agentbox/sandbox-docker';
+import {
+  accountCustodyPath,
+  accountIdProblem,
+  accountSecretPath,
+  agentConfigVolume,
+  DEFAULT_ACCOUNT_ID,
+  isDefaultAccount,
+  requireAgentCredential,
+} from '@agentbox/core';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
+import {
+  addCommand,
+  credentialsInteractive,
+  fail,
+  listCommand,
+  removeCommand,
+  renewCommand,
+  runCredentialsTui,
+  setCredentialsLocal,
+  switchCommand,
+  useCommand,
+  type AddOpts,
+  type RenewOpts,
+  type UseOpts,
+} from './credentials-manage.js';
 
 interface PropagateOpts {
+  json?: boolean;
   agent: string;
   sourceBox?: string;
+  account?: string;
+  box?: string;
 }
 
 /**
@@ -37,6 +69,12 @@ const propagateCommand = new Command('propagate')
   .description('Push the host credential backup for an agent into all other boxes')
   .requiredOption('--agent <agent>', 'claude|codex|opencode')
   .option('--source-box <id>', 'box the update came from (skipped as a target)')
+  .option(
+    '--account <name>',
+    "the LLM account whose login to fan out (default: the agent's default login); only boxes on that account are targets",
+  )
+  .option('--box <id>', 'push to this box only (it must be on the account)')
+  .option('--json', 'end with a `{"pushed","failed"}` JSON line')
   .action(async (opts: PropagateOpts) => {
     try {
       const spec = resolveAgentSpec(opts.agent);
@@ -47,11 +85,17 @@ const propagateCommand = new Command('propagate')
       if (!cred) {
         throw new Error(`${agent} has no host-side credential — there is nothing to propagate`);
       }
-      const content = await readCredentialBackup(agent);
+      // One account per run (llm-accounts Phase 4): its own copy is the source
+      // and only its boxes are targets, so two accounts never cross.
+      const account = opts.account ?? DEFAULT_ACCOUNT_ID;
+      const problem = accountIdProblem(account);
+      if (problem) throw new Error(`--account: ${problem}`);
+      const backupPath = isDefaultAccount(account)
+        ? cred.hostBackup
+        : accountSecretPath(spec, account, STATE_DIR)!;
+      const content = await readCredentialBackup(agent, { backupPath });
       if (content === null || !isRealAgentCredential(agent, content)) {
-        throw new Error(
-          `no usable ${agent} credential backup at ${cred.hostBackup}; nothing to propagate`,
-        );
+        throw new Error(`no usable ${agent} credential at ${backupPath}; nothing to propagate`);
       }
 
       const state = await readState();
@@ -59,16 +103,34 @@ const propagateCommand = new Command('propagate')
       // The source box's own store already holds the fresh blob: its docker
       // volume IS the file the watcher saw change; a cloud source box wrote it
       // to its own FS. Excluding the source volume skips a guaranteed no-op.
+      // A source box with its own credential file wrote that file, not its
+      // volume, so the volume still needs the write.
       const excludeVolume =
-        sourceBox && (sourceBox.provider ?? 'docker') === 'docker'
+        sourceBox &&
+        (sourceBox.provider ?? 'docker') === 'docker' &&
+        !sourceBox.credentialFiles?.includes(agent)
           ? (agentConfigVolume(sourceBox, agent) ?? spec.dockerVolume)
           : undefined;
-      const plan = planPropagateTargets(state.boxes, {
+      // `--box`: one box only (the relay putting an account's login back into a
+      // box that shipped someone else's), so the source is not excluded.
+      const boxes = opts.box ? state.boxes.filter((b) => b.id === opts.box) : state.boxes;
+      if (opts.box && boxes.length === 0) throw new Error(`no box ${opts.box}`);
+      const plan = planPropagateTargets(boxes, {
         agent,
-        sourceBoxId: opts.sourceBox ?? '',
+        sourceBoxId: opts.box ? '' : (opts.sourceBox ?? ''),
         scope: 'all',
-        excludeVolume,
+        excludeVolume: opts.box ? undefined : excludeVolume,
+        account,
+        credential: true,
       });
+      const targets =
+        plan.dockerVolumes.length +
+        plan.dockerBoxFiles.length +
+        plan.cloudBoxes.length +
+        plan.borrowingBoxes.length;
+      if (opts.box && targets === 0) {
+        throw new Error(`box ${opts.box} is not on ${agent} account '${account}'`);
+      }
 
       let pushed = 0;
       let failed = 0;
@@ -88,6 +150,20 @@ const propagateCommand = new Command('propagate')
           failed += 1;
           process.stderr.write(
             `volume ${vol.volume}: ${err instanceof Error ? err.message : String(err)}\n`,
+          );
+        }
+      }
+
+      // Paused and stopped boxes too: the file is on this host.
+      for (const target of plan.dockerBoxFiles) {
+        try {
+          await writeBoxCredentialFile(target, agent, content);
+          pushed += 1;
+          process.stdout.write(`pushed ${agent} credential to ${target.name}\n`);
+        } catch (err) {
+          failed += 1;
+          process.stderr.write(
+            `${target.name}: ${err instanceof Error ? err.message : String(err)}\n`,
           );
         }
       }
@@ -167,12 +243,14 @@ const propagateCommand = new Command('propagate')
           (failed > 0 ? `, ${String(failed)} failed` : '') +
           '\n',
       );
+      // The machine-readable summary the hub's renew route reads.
+      if (opts.json) process.stdout.write(`${JSON.stringify({ pushed, failed })}\n`);
 
       // Opportunistically mirror the refreshed backup up to the control box's
       // custody store, so a hub-created box (phase 3) logs in with the same
       // credential. Best-effort + hash-skipped: a no-op when no control plane
       // is configured or the blob is unchanged, and never fails propagate.
-      await pushCredentialToCustody(agent, content);
+      await pushCredentialToCustody(agent, account, content);
 
       if (failed > 0) process.exitCode = 1;
     } catch (err) {
@@ -185,19 +263,52 @@ const propagateCommand = new Command('propagate')
  * an admin token are both configured. Silent no-op otherwise; the CustodyClient
  * hash-skips an unchanged value. Failures are logged to stderr, never thrown.
  */
-async function pushCredentialToCustody(agent: AgentId, content: string): Promise<void> {
+async function pushCredentialToCustody(
+  agent: AgentId,
+  account: string,
+  content: string,
+): Promise<void> {
   try {
     // Only when a control box is configured (remoteOnly). Pushing an agent
     // credential is a write, so it needs the hub API key alone — no admin token.
     const { resolveCustodyApiTarget } = await import('./control-plane.js');
     const target = await resolveCustodyApiTarget(undefined, { quiet: true, remoteOnly: true });
     if (!target) return;
-    const { CustodyClient, planPush } = await import('../control-plane/custody-client.js');
+    // A hub that owns its subscriptions takes it through its import route,
+    // newest-wins on its side (llm-accounts Phase 9); an older hub, the custody PUT.
+    if (target.apiKey) {
+      const { collectAccountImportItems, importAccountsToHub, describeImportResult } =
+        await import('../control-plane/credential-import.js');
+      const all = await collectAccountImportItems({ only: agent });
+      const items = all ? all.filter((i) => i.id === account) : null;
+      const results = await importAccountsToHub({ url: target.url, apiKey: target.apiKey }, items);
+      if (results) {
+        for (const r of results) {
+          const line = describeImportResult(r);
+          if (line) process.stdout.write(`control box: ${line}\n`);
+        }
+        return;
+      }
+    }
+    const { CustodyClient, planCredentialPush } =
+      await import('../control-plane/custody-client.js');
     const client = new CustodyClient(target);
-    const path = `agents/${agent}/${requireAgentCredential(resolveAgentSpec(agent)).boxRelPath}`;
+    const path = accountCustodyPath(
+      agent,
+      account,
+      requireAgentCredential(resolveAgentSpec(agent)).boxRelPath,
+      // A named account belongs to THIS machine's store.
+      isDefaultAccount(account) ? undefined : getMachineId(),
+    );
     const item = { path, data: Buffer.from(content, 'utf8') };
     const manifest = await client.list('agents');
-    if (planPush([item], manifest)[0]!.action === 'skip') return;
+    const [decision] = await planCredentialPush([item], manifest, (p) => client.get(p));
+    if (decision!.action === 'skip') {
+      if (decision!.reason !== 'hash match') {
+        process.stdout.write(`control box custody kept its ${agent} login (${decision!.reason})\n`);
+      }
+      return;
+    }
     await client.put(path, item.data);
     process.stdout.write(`pushed ${agent} credential to control box custody\n`);
   } catch (err) {
@@ -207,6 +318,94 @@ async function pushCredentialToCustody(agent: AgentId, content: string): Promise
   }
 }
 
+const withRef =
+  <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
+  (...args: A): Promise<void> =>
+    fn(...args).catch(fail);
+
 export const credentialsCommand = new Command('credentials')
-  .description('Manage agent credential sync across boxes')
-  .addCommand(propagateCommand);
+  .description(
+    'Subscriptions and keys per agent (logins, setup tokens, API keys): list, add, renew, make default, move a box. Bare on a terminal: an interactive menu',
+  )
+  .option('--json', 'print the list as JSON (no menu)')
+  .option(
+    '--local',
+    "this PC's own store (its docker boxes) instead of the remote hub's subscriptions",
+  )
+  // Without it the parent swallows a subcommand's own options (`list --json`).
+  .enablePositionalOptions()
+  .hook('preAction', (cmd) => {
+    setCredentialsLocal((cmd.opts() as { local?: boolean }).local === true);
+  })
+  .action(async (opts: { json?: boolean }) => {
+    if (!opts.json && credentialsInteractive()) await runCredentialsTui();
+    else await listCommand(opts).catch(fail);
+  })
+  .addCommand(
+    new Command('list')
+      .description('list the accounts on this machine (no secrets)')
+      .option('--json', 'machine-readable output')
+      .action(withRef((opts: { json?: boolean }) => listCommand(opts))),
+  )
+  .addCommand(
+    new Command('add')
+      .description(
+        'add a named account: sign a login in here, or store a setup token / API key (read from a hidden prompt or stdin, never argv)',
+      )
+      .argument(
+        '<agent/name>',
+        "e.g. claude/work; a new name is lowercased, spaces and '-' become '_' ('claude/Work Max' is claude/work_max)",
+      )
+      .option('--login', 'sign in with the browser (the OAuth login)')
+      .option(
+        '--setup-token',
+        'store a long-lived setup token (never refreshes; fine for many boxes at once)',
+      )
+      .option('--api-key', 'store an API key')
+      .option(
+        '--replace',
+        'paste a new token over an existing setup token or API key (boxes on it keep it)',
+      )
+      .option('--headless', 'login without a terminal: print the URL, then finish with --code')
+      .option('--code <code>', 'finish a --headless login with the OAuth code')
+      .action(withRef((ref: string, opts: AddOpts) => addCommand(ref, opts))),
+  )
+  .addCommand(
+    new Command('renew')
+      .description(
+        "sign a login in again, then push it to every box on the account (a box showing 'Login expired' works again); for a setup token or API key, paste its new token",
+      )
+      .argument('<agent/account>', 'e.g. claude/default, claude/work')
+      .option('--skip-sign-in', 'push the stored login as it is (only a box lost it)')
+      .option('--headless', 'login without a terminal: print the URL, then finish with --code')
+      .option('--code <code>', 'finish a --headless login with the OAuth code, then push it')
+      .action(withRef((ref: string, opts: RenewOpts) => renewCommand(ref, opts))),
+  )
+  .addCommand(
+    new Command('use')
+      .description(
+        'which account new boxes get: no argument shows it per agent for this project; <agent/account> sets it for this project (--global: everywhere)',
+      )
+      .argument('[agent/account]', 'e.g. claude/work; with --clear, the agent alone')
+      .option('--global', 'the global default instead of this project')
+      .option('--clear', 'remove the setting (this project, or with --global the global one)')
+      .option('--json', 'with no argument: machine-readable output')
+      .action(withRef((ref: string | undefined, opts: UseOpts) => useCommand(ref, opts))),
+  )
+  .addCommand(
+    new Command('rm')
+      .description('remove a named account: its stored login and its docker volume')
+      .argument('<agent/account>', 'e.g. claude/work')
+      .option('-y, --yes', 'do not ask for confirmation')
+      .action(withRef((ref: string, opts: { yes?: boolean }) => removeCommand(ref, opts))),
+  )
+  .addCommand(
+    new Command('switch')
+      .description(
+        "move a box's agent to another account: a login is written into the box and the agent keeps running, a setup token or API key restarts the agent with it; the conversation carries on",
+      )
+      .argument('<box>', 'box id or name')
+      .argument('<agent/account>', 'e.g. claude/work, or claude/default')
+      .action(withRef((box: string, ref: string) => switchCommand(box, ref))),
+  )
+  .addCommand(propagateCommand, { hidden: true });

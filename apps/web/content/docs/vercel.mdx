@@ -30,6 +30,11 @@ agentbox prepare --provider vercel    # bake the agentless base snapshot
   CLI login self-refreshes, so it's fine for interactive use.
 </Callout>
 
+On a hub (including a control box), set the token in **Settings**, under the Vercel provider's
+credentials. Create it at [vercel.com/account/settings/tokens](https://vercel.com/account/settings/tokens),
+scoped to the team that owns your project or to Full Account. A token scoped to one team also needs
+that team's ID. A blank Team ID or Project ID keeps the saved one.
+
 See [environment](/docs/environment) for where the `VERCEL_*` vars and `~/.agentbox/secrets.env` live.
 
 ## Use it
@@ -124,6 +129,17 @@ agentbox config set box.vercelNetworkPolicy "github.com,*.npmjs.org" --project
   reaches only the domains you list.
 </Callout>
 
+## Memory and swap
+
+A Vercel box has 2 GB per vCPU and no swap, and a project's boot tasks (an `agentbox.yaml` install + build) can use most of it. So every box gets a `/swapfile` right after create, before those tasks start; a stop shuts the VM down, so `start` re-activates it. `auto` (the default) is min(RAM, 8 GiB), at least 2 GiB, at most a quarter of the free disk.
+
+```bash
+agentbox config set box.swap 4G    # a fixed size (or e.g. 2048M)
+agentbox config set box.swap off   # no swap
+```
+
+It applies to boxes created after the change.
+
 ## Pause / resume
 
 Vercel sandboxes are created persistent, keeping the last snapshot. `pause` / `stop` calls `sb.stop()` (auto-snapshot, then shut down); `resume` / `start` calls `Sandbox.get({ resume: true })` and brings back the same `/workspace` on the same branch. So `pause == stop` and `resume == start` — free pause/resume, with no per-hour billing.
@@ -173,6 +189,7 @@ agentbox create --provider vercel --checkpoint setup
 - **No live stats** — `agentbox top` / `dashboard` render `—` for cloud boxes, and `list` reports them optimistically as `running`.
 - **Privileged ports are rejected** — the WebProxy runs on 8080 (not 80); `agentbox url` resolves the 8080 domain.
 - **Push through the relay** — use `agentbox-ctl git push` from a box; the relay holds the credentials. See [sync-and-git](/docs/sync-and-git).
+- **Interactive attach on Node 26 needs the Vercel `sandbox` CLI 4.x or newer.** `agentbox shell|claude|codex|opencode` on a Vercel box opens its terminal through `sbx exec -i`. Older builds (3.x) fail on Node 26 with "Sandbox API request failed … 200 OK", so attach refuses that pairing and only warns on older Node. The message names the `sbx` it found; `agentbox vercel login` offers to update it with the package manager that owns it (`npm install -g sandbox@latest`, or `pnpm add -g sandbox@latest` for a pnpm global install). Starting an agent in the background (`-i`) and `logs` do not use the CLI; they run on AgentBox's own SDK.
 - **`--size` on Vercel means vCPUs** — `1`/`2`/`4`/`8` only; other counts (or a size spec meant for another provider) fail fast before create.
 
 ## Related

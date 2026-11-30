@@ -36,13 +36,14 @@ import { fileURLToPath as _fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { registerAllAgentModules, registerInstalledAgentModules } from '@agentbox/agent-modules';
 import { applyRelayPortAtStartup } from './relay-port-override.js';
+import { ensureLauncherQuietly } from './lib/launcher.js';
 import { applyHostReachEnvAtStartup } from './host-reach-env.js';
 import { buildCompactHelp, buildGroupedHelp } from './help.js';
 import { agentCommand } from './commands/agent.js';
 import { appCommand } from './commands/app.js';
 import { attachCommand } from './commands/attach.js';
 import { agentCommands, hiddenAgentCommandIds } from './agents/commands.js';
-import { agentIds } from '@agentbox/sandbox-core';
+import { agentIds, benchLabEnabled } from '@agentbox/sandbox-core';
 import { checkpointCommand } from './commands/checkpoint.js';
 import { credentialsCommand } from './commands/credentials.js';
 import { codeCommand } from './commands/code.js';
@@ -69,6 +70,13 @@ import { installCommand, runInstallWizard } from './commands/install.js';
 import { pluginCommand } from './commands/plugin.js';
 import { doctorCommand } from './commands/doctor.js';
 import { toolsCommand } from './commands/tools.js';
+import { skillsCommand } from './commands/skills.js';
+import { perfCommand } from './commands/perf.js';
+import { benchCommand } from './commands/bench.js';
+import { sessionsCommand } from './commands/sessions.js';
+import { usageCommand } from './commands/usage.js';
+import { memoryCommand } from './commands/memory.js';
+import { mcpCommand } from './commands/mcp.js';
 import { isFirstRun } from './lib/first-run.js';
 import { printCliError } from './lib/print-cli-error.js';
 import { gitCommand } from './commands/git.js';
@@ -89,6 +97,7 @@ import { hubCommand } from './commands/hub.js';
 import { runQueuedJobCommand } from './commands/_run-queued-job.js';
 import { runQueuedPrepareCommand } from './commands/_run-queued-prepare.js';
 import { claudeLoginWorkerCommand } from './commands/_claude-login-worker.js';
+import { accountLoginWorkerCommand } from './commands/_account-login-worker.js';
 import { postUpdateRefreshCommand } from './commands/_post-update-refresh.js';
 import { runPostUpdateRefresh } from './lib/post-update-refresh.js';
 import { readInstalledTrayVersion } from './commands/install-app.js';
@@ -246,7 +255,7 @@ program.addCommand(prepareCommand);
 program.addCommand(pruneCommand);
 program.addCommand(checkpointCommand);
 // Hidden: spawned by the relay's credential fan-out (also a manual recovery tool).
-program.addCommand(credentialsCommand, { hidden: true });
+program.addCommand(credentialsCommand);
 program.addCommand(configCommand);
 program.addCommand(queueCommand);
 program.addCommand(workspaceCommand);
@@ -263,6 +272,7 @@ program.addCommand(runQueuedPrepareCommand, { hidden: true });
 // Internal worker that drives `claude auth login` under a pty for the headless
 // (non-TTY / --headless) login flow. Hidden — see _claude-login-worker.ts.
 program.addCommand(claudeLoginWorkerCommand, { hidden: true });
+program.addCommand(accountLoginWorkerCommand, { hidden: true });
 // Post-update worker: run by the freshly-installed binary after `self-update`.
 program.addCommand(postUpdateRefreshCommand, { hidden: true });
 // Internal entry points invoked by the Herdr plugin (`agentbox install herdr`).
@@ -283,6 +293,14 @@ program.addCommand(appCommand);
 program.addCommand(pluginCommand);
 program.addCommand(doctorCommand);
 program.addCommand(toolsCommand);
+program.addCommand(skillsCommand);
+program.addCommand(perfCommand);
+// Owner-only (docs/bench-lab-plan.md): hidden unless AGENTBOX_BENCH_LAB=1.
+program.addCommand(benchCommand, { hidden: !benchLabEnabled() });
+program.addCommand(sessionsCommand);
+program.addCommand(usageCommand);
+program.addCommand(memoryCommand);
+program.addCommand(mcpCommand);
 
 program.configureHelp({ visibleCommands: () => [] });
 program.addHelpText('after', () => '\n' + buildCompactHelp(program));
@@ -442,6 +460,11 @@ if (AGENTBOX_VERSION !== '0.0.0-dev') {
   // with it, to ask about something you can act on any time. It's reported as a
   // one-line nudge after the command instead (see `nudgeMessage`).
 }
+
+// Keep ~/.agentbox/bin/agentbox pointing at this install and this Node: a no-op
+// unless it is an npm global install whose launcher target changed (another
+// Node, a reinstall). One small file read on every run.
+ensureLauncherQuietly();
 
 // Daily update check: no-op while the cached result is < 24h old (zero
 // network on normal CLI calls); otherwise one background npm-registry +

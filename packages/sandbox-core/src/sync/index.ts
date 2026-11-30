@@ -37,6 +37,7 @@ export {
 } from './claude-pull.js';
 export {
   claudeInventoryScript,
+  isSafePullName,
   parseClaudeInventory,
   computeClaudePullPlan,
   writeClaudeMergedRegistries,
@@ -73,6 +74,7 @@ export {
   transportSettingsTarget,
   propagateStagedSettings,
   planPropagateTargets,
+  stagedItemsAreAccountBound,
   type StagedItem,
   type StagedSettings,
   type SettingsTarget,
@@ -106,6 +108,7 @@ export {
 export { makeSyncContext, type SyncContext, type SyncContextInit } from './context.js';
 export {
   ensureAgentInstalled,
+  clearAccountCredential,
   AgentInstallError,
   renderInstallRecipe,
   renderPackageInstall,
@@ -146,8 +149,13 @@ export {
   parseCredentialsUpdate,
   jsonNumberAt,
   credentialFreshness,
+  credentialExpiry,
   oauthRefreshExpiresAt,
+  shouldAcceptCredentialBlob,
   shouldAcceptCredentialUpdate,
+  credentialIdentityMismatch,
+  credentialIdentityMatch,
+  IDENTITY_MISMATCH,
   writeCredentialBackup,
   readCredentialBackup,
   pushCredentialToBox,
@@ -205,7 +213,9 @@ export {
   withServiceSignIn,
   type ServiceUrlFieldValue,
 } from './concerns/service-url.js';
+export { resolveCarryAll } from './concerns/carry-all.js';
 export {
+  GENERATED_DIR_NAMES,
   GIT_MODE_EXCLUDE_DIRS,
   WORKSPACE_EXCLUDE_DIR_NAMES,
   agentStateExcludePaths,
@@ -214,7 +224,7 @@ export {
   buildWorkspaceListScript,
   dropHostOnlyPaths,
   existingPathsIn,
-  gitModeExcludePathspecs,
+  untrackedExcludePathspecs,
   seedExcludeTarArgs,
   isAgentWorkspaceArtifact,
   parseItemizedEntries,
@@ -295,6 +305,8 @@ export {
   stageSingleFileTarball,
   STAGE_NO_SPECIALS,
   STAGE_WRITABLE_CHMOD,
+  RSYNC_VANISHED_EXIT,
+  stageRsync,
   type AgentStaticStage,
   type StageResult,
 } from './host-stage.js';

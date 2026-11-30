@@ -14,7 +14,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import next from 'next';
-import { loadEffectiveConfig } from '@agentbox/config';
+import { BUILT_IN_DEFAULTS, loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
+import { primaryAgent } from '@agentbox/core';
 import {
   makeStore,
   FsCustodyStore,
@@ -32,18 +33,78 @@ import {
   AGENT_SYNC_SPECS,
   visibleAgentSpecs,
   BOX_IMAGE_REGISTRY,
+  llmProxyListenerEnabled,
+  readState,
   registryRefForSha,
+  benchLabEnabled,
+  readSecretsEnvValue,
+  writeManagedSecrets,
 } from '@agentbox/sandbox-core';
-import { createHubBackend } from './lib/hub-backend';
+import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
+import type { HubBackend } from './lib/boxes/backend-types';
 import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
-import { configureManagerStoreFromConfig, configureTimelineSinkFromConfig } from '@agentbox/relay';
+import { createLimitWatch, type OnLimit } from './lib/backend/account-limit-watch';
+import {
+  askPrompt,
+  askMcpApproval,
+  configureManagerStoreFromConfig,
+  configureTimelineSinkFromConfig,
+  type RelayServerHandle,
+  ensureActivityBackfill,
+  openActivityLedger,
+  resolveControlBox,
+} from '@agentbox/relay';
+import { startActivityPrSweep } from './lib/backend/activity';
+import { defaultGhExec } from './lib/backend/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
 import { configureHubGitCredentials } from './lib/git-auth';
 import { cloudBackendLoader } from './lib/provider-importers';
-import { PEER_LOOPBACK_HEADER, isLoopbackAddress } from './lib/peer';
+import {
+  DEVICE_ID_HEADER,
+  PEER_LOOPBACK_HEADER,
+  SOURCE_IP_HEADER,
+  isLoopbackAddress,
+  sourceAddress,
+} from './lib/peer';
+import { createDeviceService, type DeviceService } from './lib/backend/devices';
+import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
+import {
+  createHistoryService,
+  type BoxPlacement,
+  type HistoryService,
+} from './lib/backend/history';
+import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
+import { createPerfService, type PerfService } from './lib/backend/perf';
+import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
+import { placementFromLedger, placementOfBox } from './lib/backend/perf-placement';
+import {
+  createBenchShareService,
+  fileBenchShareStore,
+  type BenchShareConfig,
+  type BenchSource,
+  type BoxPlace,
+} from './lib/backend/bench-share';
+import { createSessionMaterializer } from './lib/backend/history-materialize';
+import {
+  createLabService,
+  type LabConfig,
+  type LabScheduleConfig,
+  type LabService,
+} from './lib/backend/bench-lab';
+import { ensureLabProjectDir } from './lib/bench-lab-project';
+import { createLabSender } from './lib/backend/bench-lab-send';
+import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
+import { historyMcpTools } from './lib/backend/mcp-history';
+import { skillsMcpTools } from './lib/backend/mcp-skills';
+import { createSkillProposals } from './lib/backend/skill-proposals';
+import {
+  buildContribution,
+  ContributionStore,
+  createContributionPusher,
+} from './lib/backend/usage-contrib';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number.parseInt(process.env.AGENTBOX_HUB_PORT ?? '8787', 10);
@@ -86,6 +147,330 @@ async function resolveStore(storeDbPath: string): Promise<Store | undefined> {
   return store;
 }
 
+function bearerOf(header: string | undefined): string {
+  const m = header ? /^Bearer\s+(.+)$/i.exec(header) : null;
+  return m ? m[1]!.trim() : '';
+}
+
+/** The devices service in the relay's terms (it carries no hub types). */
+function relayDeviceAuth(devices: DeviceService): {
+  verify(token: string): { id: string; label: string } | null;
+  onRevoked(listener: (deviceId: string) => void): () => void;
+} {
+  return {
+    verify: (token) => {
+      const d = devices.verifyToken(token);
+      return d ? { id: d.id, label: d.label } : null;
+    },
+    onRevoked: (l) => devices.onRevoked(l),
+  };
+}
+
+let boxesCache: { at: number; boxes: Awaited<ReturnType<typeof readState>>['boxes'] } | null = null;
+async function cachedBoxes(): Promise<Awaited<ReturnType<typeof readState>>['boxes']> {
+  if (!boxesCache || Date.now() - boxesCache.at > 5_000) {
+    boxesCache = { at: Date.now(), boxes: (await readState()).boxes };
+  }
+  return boxesCache.boxes;
+}
+
+/** Where a box ran: its record, else (a destroyed box) its create row in the activity ledger. */
+async function placementOfBoxId(
+  boxId: string,
+  opts: { requireLedger?: boolean } = {},
+): Promise<BoxPlacement | null> {
+  const box = (await cachedBoxes()).find((b) => b.id === boxId);
+  if (box) return placementOfBox(box);
+  const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+  if (!ledger) {
+    if (opts.requireLedger) throw new Error('the activity ledger is not open');
+    return null;
+  }
+  return placementFromLedger(ledger, boxId);
+}
+
+async function openHistoryService(dbPath: string, archiveDir: string): Promise<HistoryService> {
+  const { openSqliteHistoryRepo } = await import('./lib/history-sqlite');
+  const { fsHistoryArchive } = await import('./lib/history-archive-fs');
+  const retentionDays = await loadEffectiveConfig(homedir())
+    .then((c) => c.effective.history.retentionDays)
+    .catch(() => 90);
+  // One read: the repo's write cutoff and the re-parse window must agree.
+  const perfDays = await perfRetentionDays();
+  return createHistoryService({
+    repo: await openSqliteHistoryRepo(dbPath, {
+      borrowingAgents: borrowingAgentIds(),
+      perfRetentionDays: perfDays,
+    }),
+    recentReparseDays: perfDays,
+    archive: fsHistoryArchive(archiveDir),
+    retentionDays: Math.max(1, retentionDays),
+    // The subscription (`agent/account`) a session's agent ran on, from this
+    // hub's box record (llm-accounts Phase 3); a borrowed login counts under
+    // its lender (hub settings Phase 3a). Boxes known only from a Store registration get
+    // none (backlog). The state is cached briefly: a backfill asks once per
+    // session.
+    accountOf: async (boxId, agent) => {
+      const boxes = await cachedBoxes();
+      const box = boxes.find((b) => b.id === boxId);
+      return box ? subscriptionOf(box, agent) : null;
+    },
+    // Where a session's box ran (benchmark Phase 3). Without the ledger a
+    // destroyed box cannot be told from an unknown one.
+    placementOf: (boxId) => placementOfBoxId(boxId, { requireLedger: true }),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+async function perfRetentionDays(): Promise<number> {
+  const days = await loadEffectiveConfig(homedir())
+    .then((c) => c.effective.perf.retentionDays)
+    .catch(() => 7);
+  return Math.max(1, days);
+}
+
+/**
+ * `bench.share` / `bench.endpoint` from the hub machine's GLOBAL config only: an
+ * agentbox.yaml above $HOME must neither turn sending on nor redirect it.
+ */
+async function benchShareConfig(): Promise<BenchShareConfig> {
+  const c = await loadEffectiveConfig(homedir());
+  const g = c.layers.global.values.bench;
+  return {
+    share: g?.share === 'on' ? 'on' : 'off',
+    ...(g?.endpoint ? { endpoint: g.endpoint } : {}),
+  };
+}
+
+/** A box's placement and agent for the benchmark rows: its record, else its ledger create row. */
+async function benchPlaceOf(boxId: string): Promise<BoxPlace | null> {
+  const box = (await cachedBoxes()).find((b) => b.id === boxId);
+  if (box) {
+    const agent = primaryAgent(box);
+    return { ...placementOfBox(box), ...(agent ? { agent } : {}) };
+  }
+  const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+  if (!ledger) return null;
+  const place = await placementFromLedger(ledger, boxId);
+  if (!place) return null;
+  const [row] = await ledger.list({
+    boxId,
+    types: ['box.ready', 'box.created'],
+    order: 'desc',
+    limit: 1,
+  });
+  return { ...place, ...(row?.agent ? { agent: row.agent } : {}) };
+}
+
+/** The anonymous benchmark sender (benchmark Phase 5); idle while bench.share is off. */
+function openBenchShare(dbPath: string): void {
+  let labRefsRepo: Promise<import('./lib/backend/bench-lab').LabRepo> | null = null;
+  let source: Promise<BenchSource | null> | null = null;
+  const service = createBenchShareService({
+    store: fileBenchShareStore(path.join(path.dirname(dbPath), 'bench-share.json')),
+    source: () =>
+      (source ??= import('./lib/bench-share-sqlite')
+        .then((m) => m.openSqliteBenchSource(dbPath))
+        .catch((e: unknown) => {
+          source = null;
+          throw e;
+        })),
+    ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
+    placeOf: benchPlaceOf,
+    config: benchShareConfig,
+    retentionDays: perfRetentionDays,
+    // Lab boxes are our own synthetic runs, never user data. Read from the lab
+    // tables directly, not through the lab service, which may be off: a failure
+    // here fails the send rather than sending lab rows.
+    exclude: async () => {
+      labRefsRepo ??= import('./lib/bench-lab-sqlite').then((m) => m.openSqliteLabRepo(dbPath));
+      try {
+        return (await labRefsRepo).labRefs();
+      } catch (e) {
+        labRefsRepo = null;
+        throw e;
+      }
+    },
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  globalThis.__AGENTBOX_HUB_BENCH_SHARE = service;
+  service.start();
+}
+
+async function openPerfService(dbPath: string): Promise<PerfService> {
+  const { openSqlitePerfRepo } = await import('./lib/perf-sqlite');
+  return createPerfService({
+    repo: await openSqlitePerfRepo(dbPath),
+    retentionDays: await perfRetentionDays(),
+    // Where a box ran, for the Benchmarks ranking.
+    placeOf: (boxId) => placementOfBoxId(boxId),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+async function openPerfTurnsService(dbPath: string): Promise<PerfTurnsService> {
+  const { openSqlitePerfTurnsRepo } = await import('./lib/perf-turns-sqlite');
+  return createPerfTurnsService({
+    repo: await openSqlitePerfTurnsRepo(dbPath),
+    retentionDays: await perfRetentionDays(),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+/**
+ * `bench.lab.*` from the hub machine's GLOBAL config only, like `bench.share`:
+ * an agentbox.yaml or project layer above $HOME must not turn on billed runs.
+ * Unset keys take the built-in defaults, never another layer.
+ */
+async function benchLabSettings(): Promise<LabConfig & LabScheduleConfig> {
+  const c = await loadEffectiveConfig(homedir());
+  const g = c.layers.global.values.bench?.lab;
+  const d = BUILT_IN_DEFAULTS.bench.lab;
+  return {
+    matrix: g?.matrix ?? d.matrix,
+    concurrency: g?.concurrency ?? d.concurrency,
+    perProvider: g?.perProvider ?? d.perProvider,
+    retentionDays: g?.retentionDays ?? d.retentionDays,
+    schedule: g?.schedule ?? d.schedule,
+    at: g?.at ?? d.at,
+  };
+}
+
+/** Lab benchmark runs (docs/bench-lab-plan.md, Phase 1); needs the backend. */
+async function openBenchLab(
+  dbPath: string,
+  backend: HubBackend,
+  perf: PerfService | undefined,
+  perfTurns: PerfTurnsService | undefined,
+): Promise<LabService> {
+  const { openSqliteLabRepo } = await import('./lib/bench-lab-sqlite');
+  const { listPrice } = await import('@agentbox/usage-view');
+  const { resolveProviderDescriptor } = await import('@agentbox/sandbox-core');
+  const labRoot = path.join(path.dirname(dbPath), 'bench-lab');
+  // One registration at a time: the first run's cells start together, and the
+  // folder's git init and the registry write must not race. Registered again on
+  // every create (idempotent), so a lab project the user removed comes back.
+  let registering: Promise<string> | null = null;
+  const ensureProject = (): Promise<string> =>
+    (registering ??= (async () => {
+      const dir = await ensureLabProjectDir(labRoot);
+      const r = await backend.addProject(dir);
+      if (!r.ok) throw new Error(`lab project: ${r.error}`);
+      return r.id;
+    })().finally(() => {
+      registering = null;
+    }));
+  const turnRows = (boxId: string, sinceMs: number) =>
+    perfTurns?.rows({ sinceMs, untilMs: Date.now() + 60_000, boxId }) ?? {
+      turns: [],
+      errors: [],
+    };
+  const perfOf = (boxId: string, sinceMs = 0) =>
+    perf?.read(
+      boxId,
+      Math.max(sinceMs, Date.now() - perf.retentionDays * 86_400_000),
+      Date.now() + 60_000,
+    ) ?? null;
+  const repo = await openSqliteLabRepo(dbPath);
+  let source: Promise<BenchSource | null> | null = null;
+  const sender = createLabSender({
+    repo,
+    source: () =>
+      (source ??= import('./lib/bench-share-sqlite')
+        .then((m) => m.openSqliteBenchSource(dbPath))
+        .catch((e: unknown) => {
+          source = null;
+          throw e;
+        })),
+    ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
+    placeOf: benchPlaceOf,
+    enabled: benchLabEnabled,
+    endpoint: async () =>
+      (await loadEffectiveConfig(homedir())).layers.global.values.bench?.lab?.endpoint,
+    // secrets.env first: the hub's own env copy goes stale when the file changes.
+    token: () =>
+      readSecretsEnvValue('AGENTBOX_BENCH_LAB_TOKEN') ?? process.env.AGENTBOX_BENCH_LAB_TOKEN,
+    unbuilt: () => {
+      const done = repo.listRuns(50).filter((r) => r.state !== 'running');
+      const built = repo.sendStates(done.map((r) => r.id));
+      return done
+        .filter((r) => !built.has(r.id))
+        .map((run) => ({ run, cells: repo.listCells(run.id) }));
+    },
+    writeToken: (token) =>
+      writeManagedSecrets(
+        ['AGENTBOX_BENCH_LAB_TOKEN'],
+        token === null ? {} : { AGENTBOX_BENCH_LAB_TOKEN: token },
+      ),
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  globalThis.__AGENTBOX_HUB_BENCH_LAB_SEND = sender;
+  const first = setTimeout(() => void sender.tick().catch(() => undefined), 3 * 60_000);
+  first.unref();
+  const hourly = setInterval(() => void sender.tick().catch(() => undefined), 60 * 60_000);
+  hourly.unref();
+  return createLabService({
+    repo,
+    onRunFinished: (run, cells) => {
+      void sender
+        .runFinished(run, cells)
+        .catch((e: unknown) =>
+          process.stdout.write(
+            `agentbox-hub: bench lab: sending run ${run.id} failed: ${e instanceof Error ? e.message : String(e)}\n`,
+          ),
+        );
+    },
+    hub: {
+      create: async (req) =>
+        backend.create({
+          projectId: await ensureProject(),
+          agent: 'claude',
+          provider: req.provider,
+          name: req.name,
+          prompt: req.prompt,
+          opts: {
+            ...(req.size ? { size: req.size } : {}),
+            ...(req.location ? { location: req.location, locationPinned: true } : {}),
+            // The lab project carries nothing; never ask.
+            carrySkip: true,
+          },
+        }),
+      getJob: (id) => backend.getJob(id),
+      destroy: (id) => backend.destroy(id),
+      boxes: async () =>
+        (await backend.getData()).boxes
+          .filter((b) => !b.id.startsWith('job:'))
+          .map((b) => ({ id: b.id, ...(b.name ? { name: b.name } : {}) })),
+      sandboxes: (provider) => listProviderSandboxes(provider),
+      configuredProviders: async () =>
+        new Set((await backend.getData()).providers.filter((p) => p.configured).map((p) => p.id)),
+    },
+    measure: {
+      turns: (boxId, sinceMs) => turnRows(boxId, sinceMs).turns,
+      apiErrors: (boxId, sinceMs) => turnRows(boxId, sinceMs).errors,
+      scores: (boxId) => perfOf(boxId)?.scores.map((s) => s.score) ?? [],
+      io: (boxId) => perfOf(boxId)?.io ?? [],
+      minutes: (boxId, sinceMs) => perfOf(boxId, sinceMs)?.buckets ?? [],
+      placeOf: (boxId) => placementOfBoxId(boxId),
+    },
+    config: benchLabSettings,
+    schedule: benchLabSettings,
+    enabled: benchLabEnabled,
+    sizesOf: (provider) => {
+      const d = resolveProviderDescriptor(provider);
+      if (!d?.sizes) return null;
+      return { sizes: d.sizes.map((s) => s.key), sizeAtCreate: d.sizeAppliesAt !== 'bake' };
+    },
+    price: listPrice,
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+}
+
+async function openMemoryService(dbPath: string): Promise<MemoryService> {
+  const { openSqliteMemoryRepo } = await import('./lib/history-sqlite');
+  return createMemoryService({ repo: await openSqliteMemoryRepo(dbPath) });
+}
+
 /** Parse a positive-int env override; undefined (→ the relay's default) if unset or junk. */
 function positiveIntFromEnv(raw: string | undefined): number | undefined {
   if (!raw) return undefined;
@@ -97,7 +482,8 @@ async function main(): Promise<void> {
   // localhost: provision the token gate secret and hand it to the middleware via
   // env (unless auth is explicitly off). Do this before Next starts so the mode
   // is settled for the first request.
-  const { authMode, STORE_DB_PATH } = await import('./lib/auth-config');
+  const { authMode, DEVICES_DB_PATH, HISTORY_ARCHIVE_DIR, HISTORY_DB_PATH, STORE_DB_PATH } =
+    await import('./lib/auth-config');
   if (process.env.AGENTBOX_HUB_PROFILE === 'localhost' && process.env.AGENTBOX_HUB_AUTH !== 'off') {
     const { ensureHubToken } = await import('./lib/hub-token');
     process.env.AGENTBOX_HUB_TOKEN = await ensureHubToken();
@@ -143,10 +529,16 @@ async function main(): Promise<void> {
   // tables — it fails closed, but a cold start would answer 401 to a legitimately
   // signed-in user until the seed finished.
   const bootMode = authMode();
+  let devices: DeviceService | undefined;
   if (bootMode === 'password') {
     const { ensureAuthReady } = await import('./lib/auth');
     await ensureAuthReady();
     process.stdout.write('agentbox-hub: auth ready\n');
+    // Enrolled PCs (`agentbox hub login`). Only a password profile has an owner to
+    // approve them; a local single-PC hub needs no enrollment at all.
+    const { openSqliteDeviceRepo } = await import('./lib/devices-sqlite');
+    devices = createDeviceService({ repo: await openSqliteDeviceRepo(DEVICES_DB_PATH) });
+    globalThis.__AGENTBOX_HUB_DEVICES = devices;
   } else if (bootMode === 'locked') {
     process.stdout.write(
       'agentbox-hub: WARNING — BETTER_AUTH_SECRET is not set, so nobody can sign in and every ' +
@@ -185,6 +577,9 @@ async function main(): Promise<void> {
     console.warn(`agent package "${f.packageName}" not loaded — ${f.reason}`);
   }
 
+  const pcSkillsMaxBytes = await loadEffectiveConfig(homedir())
+    .then((c) => c.effective.skills.maxSkillBytes)
+    .catch(() => undefined);
   const hostReachTimeoutFromConfig = await loadEffectiveConfig(homedir())
     .then((c) => c.effective.relay.hostReachTimeoutMs)
     .catch(() => undefined);
@@ -194,6 +589,160 @@ async function main(): Promise<void> {
   const hubGitAuthMode = await loadEffectiveConfig(homedir())
     .then((c) => c.effective.hub.gitAuth)
     .catch(() => undefined);
+  // The LLM egress proxy (llm-accounts Phase 7): listening only once this
+  // machine opted in (global `llm.proxy: forward` or `llm.proxyUrl`), so a hub
+  // that never uses it opens no extra port. A create asking for `forward`
+  // without that is refused by the resolver with the same rule.
+  const llmProxyPort = await loadEffectiveConfig(homedir())
+    .then((c) => (llmProxyListenerEnabled(c.effective.llm) ? c.effective.llm.proxyPort : undefined))
+    .catch(() => undefined);
+
+  // Session history (docs/agent-history-plan.md). Built before the relay, which
+  // ships docker boxes into it in-process and forwards in-box shippers' frames.
+  // A failure to open it costs the hub its history, never its boot.
+  const history = await openHistoryService(HISTORY_DB_PATH, HISTORY_ARCHIVE_DIR).catch(
+    (e: unknown) => {
+      process.stdout.write(
+        `agentbox-hub: session history disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+      );
+      return undefined;
+    },
+  );
+  globalThis.__AGENTBOX_HUB_HISTORY = history;
+  // Box claude sessions written into this PC's `~/.claude/projects` (usage
+  // dashboard Phase 4a). `history.materialize` is read per project on every write.
+  const materializer = history
+    ? createSessionMaterializer({
+        history,
+        log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+      })
+    : undefined;
+  materializer?.start();
+  // The activity ledger (usage dashboard Phase 1). Opened before the relay,
+  // whose push and create-job hooks and autopause loop write to it. Like
+  // history, a failure costs the hub its ledger, never its boot.
+  const activity = await openActivityLedger().catch((e: unknown) => {
+    process.stdout.write(
+      `agentbox-hub: activity ledger disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    return undefined;
+  });
+  globalThis.__AGENTBOX_HUB_ACTIVITY = activity;
+  // After the ledger: its start-up placement backfill resolves destroyed boxes there.
+  history?.start();
+  if (activity) {
+    void ensureActivityBackfill(activity)
+      .then((r) => {
+        if (r) {
+          process.stdout.write(
+            `agentbox-hub: activity ledger backfilled ${String(r.inserted)} event(s) from ${String(r.workspaces)} workspace timeline(s)\n`,
+          );
+        }
+      })
+      .catch((e: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: activity backfill failed — ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+      });
+  }
+  // Usage contributions (usage dashboard Phase 4b). Every hub takes them (a PC
+  // pushes to the control box it is configured with); every hub with a configured
+  // control box pushes its own, every 5 minutes when they changed. A control box
+  // resolves no control box of its own, so it never pushes.
+  globalThis.__AGENTBOX_HUB_USAGE_CONTRIBUTIONS = new ContributionStore(
+    path.join(path.dirname(HISTORY_DB_PATH), 'usage-contributions'),
+  );
+  if (history || activity) {
+    const pusher = createContributionPusher({
+      enabled: () =>
+        loadEffectiveConfig(homedir())
+          .then((c) => c.effective.history.contributeUsage)
+          .catch(() => true),
+      target: () => resolveControlBox(),
+      machineId: () => tryGetMachineId(),
+      build: (o) =>
+        buildContribution({ history: history?.repo ?? null, ledger: activity ?? null }, o),
+      log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+    });
+    globalThis.__AGENTBOX_HUB_USAGE_PUSHER = pusher;
+    const first = setTimeout(() => void pusher.tick(), 30_000);
+    first.unref();
+    const t = setInterval(() => void pusher.tick(), 5 * 60_000);
+    t.unref();
+  }
+  // Per-box resource buckets (benchmark Phase 2), same db file, own connection.
+  // Fed by the relay's box-status hook below; a failure costs only this.
+  const perf = await openPerfService(HISTORY_DB_PATH).catch((e: unknown) => {
+    process.stdout.write(
+      `agentbox-hub: perf store disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    return undefined;
+  });
+  globalThis.__AGENTBOX_HUB_PERF = perf;
+  perf?.start();
+  // Per-turn throughput and API errors (benchmark Phase 3): the history repo
+  // writes them as it parses; this reads and prunes them.
+  // Only the history repo writes them: no history, no store.
+  const perfTurns = history
+    ? await openPerfTurnsService(HISTORY_DB_PATH).catch((e: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: perf turns disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+        return undefined;
+      })
+    : undefined;
+  globalThis.__AGENTBOX_HUB_PERF_TURNS = perfTurns;
+  perfTurns?.start();
+  openBenchShare(HISTORY_DB_PATH);
+  // Agent memory (Phase 4), same db file, own connection.
+  const memory = history
+    ? await openMemoryService(HISTORY_DB_PATH).catch((e: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: agent memory disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+        return undefined;
+      })
+    : undefined;
+  globalThis.__AGENTBOX_HUB_MEMORY = memory;
+  // The MCP server (Phase 6): boxes reach it through the relay (`mcp.message`,
+  // scoped to the box), hub-credential clients at `POST /api/mcp`.
+  const hubMachineId = tryGetMachineId();
+  let relayForMcp: Pick<RelayServerHandle, 'prompts' | 'subscribers'> | null = null;
+  const mcpServer = createMcpServer({
+    name: 'agentbox',
+    version: process.env.AGENTBOX_CLI_VERSION ?? 'dev',
+    instructions: MCP_INSTRUCTIONS,
+    toolSets: [
+      (() => {
+        const tools = historyMcpTools({
+          history: () => history,
+          memory: () => memory,
+          log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+        });
+        return () => tools;
+      })(),
+      (() => {
+        const tools = skillsMcpTools({
+          store: () => custody,
+          log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+        });
+        return () => tools;
+      })(),
+    ],
+  });
+  const hubMcpScope: McpHubScope = {
+    kind: 'hub',
+    origin: { boxId: null, boxName: 'hub', ...(hubMachineId ? { hostId: hubMachineId } : {}) },
+    approve: (req) =>
+      relayForMcp
+        ? askMcpApproval(relayForMcp.prompts, relayForMcp.subscribers, 'hub', req)
+        : Promise.resolve(false),
+    redact: (bytes) => Promise.resolve(bytes),
+  };
+  globalThis.__AGENTBOX_HUB_MCP = {
+    handle: (message, opts) =>
+      mcpServer.handle(message, { ...hubMcpScope, skillBytes: opts?.skillBytes === true }),
+  };
 
   const daemon = await startRelayDaemon({
     port,
@@ -202,6 +751,13 @@ async function main(): Promise<void> {
     store,
     custody,
     adminToken,
+    ...(llmProxyPort !== undefined ? { llmProxyPort } : {}),
+    ...(history ? { history } : {}),
+    ...(memory ? { memory } : {}),
+    mcp: (scope, message) => mcpServer.handle(message, scope),
+    ...(perf ? { onBoxStatus: (boxId, snapshot) => perf.ingest(boxId, snapshot) } : {}),
+    // A device token is accepted wherever a PC used the shared admin token.
+    ...(devices ? { deviceAuth: relayDeviceAuth(devices) } : {}),
     // Custody carries project seed tars, which dwarf the relay's 1 MiB
     // control-plane body cap. Env-tunable so a control box with unusually large
     // untracked seeds can be raised without a rebuild (`relay.custodyMaxBodyBytes`
@@ -210,6 +766,7 @@ async function main(): Promise<void> {
     // The streaming blob surface's own cap (`relay.custodyMaxBlobBytes`), which
     // governs `carry:` payloads rather than seed tars.
     custodyMaxBlobBytes: positiveIntFromEnv(process.env.AGENTBOX_CUSTODY_MAX_BLOB_BYTES),
+    ...(pcSkillsMaxBytes !== undefined ? { pcSkillsMaxBytes } : {}),
     // A password profile IS the control box: it brokers host actions that need
     // the user's own files (`cp`) out to that machine's relay over
     // `/admin/hostreach/*` instead of running them here, where the box's
@@ -234,6 +791,17 @@ async function main(): Promise<void> {
       if (isLoopbackAddress(req.socket.remoteAddress)) {
         req.headers[PEER_LOOPBACK_HEADER] = '1';
       }
+      // Same strip-then-stamp for the device a Bearer belongs to: the gate
+      // (proxy.ts) cannot open the devices database, so it trusts this header.
+      delete req.headers[SOURCE_IP_HEADER];
+      const xff = req.headers['x-forwarded-for'];
+      req.headers[SOURCE_IP_HEADER] = sourceAddress(
+        req.socket.remoteAddress,
+        Array.isArray(xff) ? xff.join(',') : xff,
+      );
+      delete req.headers[DEVICE_ID_HEADER];
+      const device = devices?.verifyToken(bearerOf(req.headers.authorization));
+      if (device) req.headers[DEVICE_ID_HEADER] = device.id;
       void handle(req, res);
     },
   });
@@ -244,6 +812,22 @@ async function main(): Promise<void> {
   // the /api/events SSE stream. __AGENTBOX_BOX_SOURCE (the Store) is kept for the
   // deferred poll-mode path only.
   globalThis.__AGENTBOX_BOX_SOURCE = daemon.handle.store;
+  relayForMcp = daemon.handle;
+  // Skill proposals from boxes (hub-skills Phase 7): one approval each, in the
+  // same prompt mailbox, under the box that wrote the skill. Published only once
+  // the mailbox exists, so the route answers 503 rather than a `pending` no one
+  // is ever asked about.
+  globalThis.__AGENTBOX_HUB_SKILL_PROPOSALS = createSkillProposals({
+    store: custody,
+    approve: (boxId, req) =>
+      askMcpApproval(daemon.handle.prompts, daemon.handle.subscribers, boxId, req),
+    // The library's current version is unpacked for the diff: custody's cap.
+    libraryMaxBytes:
+      positiveIntFromEnv(process.env.AGENTBOX_CUSTODY_MAX_BLOB_BYTES) ?? 100 * 1024 * 1024,
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+    // The backend is built just below; an approval lands long after.
+    changed: (names) => globalThis.__AGENTBOX_HUB_BACKEND?.skillsChanged(names),
+  });
   // Where this hub's timeline rows go, and where its manager records live. With
   // a control box configured the store (workspaces, tasks, log, managers) is
   // THERE, so the rows this hub produces for its own boxes are forwarded rather
@@ -254,6 +838,21 @@ async function main(): Promise<void> {
   const sink = await configureTimelineSinkFromConfig({ warn });
   const managerRecords = await configureManagerStoreFromConfig({ warn });
   globalThis.__AGENTBOX_HUB_BACKEND = createHubBackend(daemon.handle);
+  // Lab benchmark runs: after the backend, which creates and destroys their boxes.
+  globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED = benchLabEnabled;
+  await openBenchLab(HISTORY_DB_PATH, globalThis.__AGENTBOX_HUB_BACKEND, perf, perfTurns)
+    .then((lab) => {
+      globalThis.__AGENTBOX_HUB_BENCH_LAB = lab;
+      lab.start();
+    })
+    .catch((e: unknown) => {
+      process.stdout.write(
+        `agentbox-hub: lab benchmark disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+      );
+    });
+  if (activity) {
+    startActivityPrSweep({ gh: defaultGhExec, log: warn });
+  }
   if (sink.kind === 'remote') {
     process.stdout.write('agentbox-hub: timeline events forward to the control box\n');
   }
@@ -269,6 +868,51 @@ async function main(): Promise<void> {
   // A pty host outlives the hub, so a crashed one's socket and meta are only
   // ever cleaned up by someone looking — this is that someone.
   startPtyJanitor({ warn });
+  // `accounts.onLimit` (hub settings 3c): a box whose account is at its limit
+  // is offered, or moved to, the next account of its agent.
+  {
+    const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+    const watch = createLimitWatch({
+      onLimit: async () =>
+        ((await loadEffectiveConfig(homedir())).effective.accounts?.onLimit ?? 'ask') as OnLimit,
+      accounts: async () => (await backend.listAccounts()).accounts,
+      runningBoxes: async () => {
+        const own = new Set((await readState()).boxes.map((b) => b.id));
+        return (await backend.getData()).boxes
+          .filter((b) => b.status === 'running')
+          .map((b) => ({
+            owned: own.has(b.id),
+            id: b.id,
+            name: b.name ?? b.id,
+            provider: b.provider,
+            agents: b.agents ?? (b.lastAgent ? [b.lastAgent] : []),
+            ...(b.accounts ? { accounts: b.accounts } : {}),
+          }));
+      },
+      loginSwitchable: (agent) =>
+        (AGENT_SYNC_SPECS.find((x) => x.id === agent)?.sessionFiles?.length ?? 0) > 0,
+      confirm: async (boxId, message, detail) =>
+        (
+          await askPrompt(
+            daemon.handle.prompts,
+            daemon.handle.subscribers,
+            boxId,
+            {
+              kind: 'confirm',
+              message,
+              detail,
+              defaultAnswer: 'n',
+              context: { command: 'switch account' },
+            },
+            { noAutoApprove: true },
+          )
+        ).answer === 'y',
+      switchAccount: (boxId, req) => backend.switchBoxAccount(boxId, req),
+      log: (line) => warn(`account limit: ${line}`),
+    });
+    const t = setInterval(() => void watch.tick().catch(() => undefined), 60_000);
+    t.unref();
+  }
   globalThis.__AGENTBOX_HUB_NOTIFIER = daemon.handle.hubNotifier;
   // Payload-carrying prompt fan-out for the `/api/v1` prompt-stream route (the
   // attach footer). Reaches the relay handle's in-process subscribers/prompts/
@@ -399,6 +1043,8 @@ async function main(): Promise<void> {
 
   const shutdown = (signal: string): void => {
     process.stdout.write(`agentbox-hub: ${signal} — shutting down\n`);
+    history?.stop();
+    materializer?.stop();
     void (worker?.stop() ?? Promise.resolve()).finally(() =>
       daemon.stop().finally(() => process.exit(0)),
     );

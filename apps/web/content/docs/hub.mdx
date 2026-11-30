@@ -30,15 +30,30 @@ a cookie (30 days) and strips it from the address, so from then on a plain
 
 <Figure
   src="/screenshots/hub-dashboard.png"
-  caption="The hub dashboard — boxes grouped by project, with live status and lifecycle controls."
+  caption="The hub dashboard: today's figures, each box's day, live boxes and recent activity, then the box table."
 />
 
 ## What's in it
 
-- **Dashboard** — every box on this machine, grouped by project, with live status
-  (running / paused / stopped / error) and per-box **pause / resume / stop /
-  destroy** controls.
-- **Box detail** — a box's task, agent, branch, host, and timestamps, plus common
+- **Dashboard** — the day at a glance, then every box on this machine. Four
+  figures head it: boxes working now (with the last 12 hours' load), agent-hours
+  today, commits and merged pull requests today, and tokens today. **Your day**
+  draws one lane per box over the last 12 hours: running and paused stretches,
+  pushes and merged pull requests. **Live now** lists the running boxes,
+  **Recent activity** the newest pushes, pull requests and box events,
+  **Shipped this week** the commits per day, and **Needs a hand** the boxes in
+  error and the subscriptions at their limit. The box table under it filters by
+  text, status and project, and shows the boxes in one list or grouped by
+  project. Each row has a menu with **pause / resume / stop / rename /
+  destroy**, and shows what the agent is on: the session's
+  title (when it differs from the box's task, which defaults to it), a **working-on** line (the tool call or step it is running, shown only
+  while the agent is working, waiting on a permission or asking a question) and
+  the session's **tokens**, with a context-fill bar; hover the figure for the
+  input / output / cache / reasoning breakdown, and the cost when the agent
+  records one (opencode, pi). The hub derives these from the transcripts it
+  already collects, so they can be up to a minute behind the agent.
+- **Box detail** — a box's task, agent, branch, host, and timestamps, an **Agent
+  session** card with each agent's working-on line and tokens (and its session title, when that is not already the heading), plus common
   box operations: **Access** (open the box's [web / VNC URL](/docs/web-apps-and-tunnels),
   and, on a local hub running on macOS, an **Apps** row that opens the box in a host
   app — Claude, Codex, VS Code / Cursor, cmux, Herdr, iTerm2, or Finder; the same as
@@ -93,7 +108,16 @@ a cookie (30 days) and strips it from the address, so from then on a plain
   common grammar), with a **Custom…** option where the backend accepts free-form
   values. Docker has no Size row: it sizes with `box.memory` / `box.cpus`. On Daytona
   and E2B the size is fixed when the base image is baked, so choosing a different one
-  rebuilds the base first — the form says so before you commit. When a project has no
+  rebuilds the base first — the form says so before you commit. Providers with
+  datacenters (Hetzner, DigitalOcean, Daytona) also get a **Location** row. It defaults
+  to **Automatic**: the configured or provider-default location, where Hetzner may
+  move the box to another EU location when one is out of capacity. Picking a location
+  pins the box there, and the **Size** list switches to the sizes that location
+  offers (Hetzner's `cx` types are EU-only, so `ash`, `hil` and `sin` list their
+  `cpx` types, the first being the location's default). The form then asks the provider's live catalog whether the
+  chosen size (or the default one) exists in that location, and says so before you
+  create: Hetzner's `cx` types are EU-only, and a Daytona base exists only in the
+  region it was baked in. When a project has no
   `agentbox.yaml` and no default snapshot, a **Run setup wizard** toggle (on by
   default) seeds the agent's first turn to explore the repo and propose an
   `agentbox.yaml`.
@@ -171,9 +195,169 @@ clean URL is what the box's desktop sees (the redirect also sends
 **password-profile** hub — a deployed control box — page routes require a real
 login instead, so the first such click of a session lands on `/signin`.
 
+The sidebar holds **Boxes**, **Approvals**, **Usage** and **Benchmarks**, then **Settings**,
+which opens to its sub-pages: **General** (providers, remote docker hosts, git access and the commit identity for new boxes),
+**Subscriptions**, **Skills**, **Files**, **Devices** and **System**. Under them
+are your projects, with **+** to add one. **⌘B** (Ctrl+B) collapses the sidebar
+to icons, **⌘K** (Ctrl+K) opens a search over boxes, pages and projects, and the
+top bar's sun/moon button switches between light and dark. The menu under your
+name at the bottom of the sidebar picks **Light**, **Dark** or **System** (follow the
+OS, the default). The browser remembers both the sidebar and the theme.
+
+The **Settings → Subscriptions** page (`/settings/subscriptions`) lists the machine's named LLM accounts (logins, setup
+tokens, API keys per agent) as cards grouped by **Anthropic**, **OpenAI Codex** and
+**API keys**. Each card shows the plan tier, the account's email, how many boxes
+run on it, whether it is at its limit, and its tokens over the last 7 days, which
+link to the Usage page's token view filtered to that subscription. A box that borrows another
+agent's login (`--model-auth`) counts under the lender's card.
+
+Under each plan, one meter per limit window the account actually has: a 5-hour
+and a weekly window, weekly only, or a separate weekly window for one model,
+depending on the plan. A Claude login's limits are read from Anthropic's usage
+endpoint with the stored login, at most every 5 minutes and only while a box on
+it runs, so they appear once a box is running; a Codex login's come from the last
+session transcript on it. Each card says how old its figures are, and marks
+them **stale** when no newer read has come in for 10 minutes. An API key has no
+plan limits. At the limit, the card
+turns amber and names its boxes.
+
+The top bar's quota meter shows the two subscriptions in use that are closest to
+a limit, one thin bar per window. Hover or click it for every in-use
+subscription's windows, their resets and a **Manage** link; it reads **Quota**
+when no box uses one. The sidebar's **Subscriptions** item says how many are at
+their limit.
+
+Add a setup token or
+an API key there, remove an account, or **Make default** to have new
+boxes use it (a **Default** badge marks the current one, the global
+`<agent>.account`); a login runs on the machine with
+`agentbox credentials add <agent>/<name> --login`. The create dialog offers an
+**Account** picker for an agent that has named accounts, and the box table
+shows the account a box runs on. On the box page, the agent's account row is a
+selector: pick another account and **Switch**, and the agent resumes its
+conversation there; the box's recent switches are listed under it.
+**Settings → General** sets what happens when an account hits its limit: ask
+(an approval offering the next account) or switch on its own. See
+[several accounts per agent](/docs/run-an-agent#several-accounts-per-agent).
+
+**Settings → General → Git** shows how this hub reaches GitHub. On the hub on
+your own computer, boxes hold no git credential: each push or pull request waits
+for your approval, then runs on that machine with your own git and `gh` login,
+so there is nothing to set up. On a [control box](/docs/deployed-hub#how-the-control-box-reaches-github)
+the card names the account its GitHub token pushes as (or says GitHub rejected
+the token), or, with `hub.gitAuth app`, the GitHub App and the accounts it is
+installed on.
+
+The **Usage** page shows what your agents did side by side and what they
+shipped: agent-hours against wall-clock hours (the speed-up over one agent; an
+hour counts while at least one agent is busy in a turn, never while it waits for
+your next prompt, see [how hours are counted](/docs/cli#usage)), the
+most boxes running at once, merged pull requests, commits, lines and files, a
+Gantt of the busiest days, the biggest sessions, the last 30 days as an activity
+grid (one square per day, a sprint at a glance), the pull requests merged lately
+(named by their GitHub title, or their branch when no workspace timeline saw the
+PR), when your agents work, the providers they ran on and the top boxes and projects. Pick
+a window with **7 days**, **30 days** (the default, the window the tray's header
+pill shows), **This month**, **90 days** or **Year**; days are in your browser's
+time zone. The **Subscription** selector narrows the page to one subscription.
+Both stay in the URL (`/usage?range=90d&subscription=claude/personal`), so a
+link keeps the view it shows. **Export CSV** downloads one
+row per day of the window (hours, peak, tokens, commits, PRs, lines, files, and
+agent-hours per agent and per provider). The page reads the same numbers as
+[`agentbox usage`](/docs/cli#usage).
+
+The header's **Work** / **AI usage** switch flips between that view and the
+token view; the choice is in the URL too, so a reload or a link keeps it.
+**AI usage** (`/usage?view=tokens`) is the token breakdown: totals for a window
+(24 hours to all time), tokens per day stacked by agent, and breakdowns by agent,
+model, subscription, project, box, PC and session. Clicking a row filters the
+page to it. It reads the same numbers as
+[`agentbox usage tokens`](/docs/cli#usage-tokens).
+
+### Benchmarks
+
+The **Benchmarks** page (`/benchmarks`) shows how your boxes perform, measured on this hub
+only, with every figure's sample count beside it (percentiles need 5 samples):
+
+- **Ranking**: the same chart as [agent-box.sh/bench](/docs/benchmark), from this hub's own
+  boxes. One bar per provider, the best first, for **Boot time** (median successful create),
+  **CPU speed** (median work score per box), **I/O speed** (median disk write with fsync, the
+  `O_DIRECT` read on hover) or **Cost** (list price per hour of the provider's busiest size). A
+  metric with no samples yet says so instead of drawing bars. The window buttons apply to it too.
+- **Boot time and failures**: boot time per provider, size and location (the bar is the median,
+  the tick the 90th percentile), the create failure rate per provider with its causes, and start, stop, pause,
+  resume and checkpoint times. **Show as table** lists every create step's timings.
+- **Agent throughput and model API errors**: tokens per second and API errors per agent, model and
+  placement, then, for one model, tokens/s and errors per 100 turns per hour, one line per provider
+  and location. If one placement is slower or errors more at the same hour, the model vendor may be
+  throttling its egress IP. Plan usage limits are counted apart.
+- **Box resources**: one box's last hour, 6 hours or day, minute by minute: the CPU it used, steal
+  and I/O wait, cgroup throttling, pressure stalls, memory and disk. A band above the charts shows
+  what the box was doing (running its boot tasks, a failed task, the agent working, idle), so a
+  building box never reads as a slow one, and minutes with CPU steal, throttling, an I/O stall or
+  memory pressure are shaded. The work score (a fixed sha256 kernel, higher is faster) compares
+  CPUs across machines. `/benchmarks?box=<id>` opens a given box.
+
+The page reads the same numbers as [`agentbox perf`](/docs/cli#performance) and the
+[`/api/v1/perf`](/docs/api#history) routes.
+
+**Share anonymous data**, in the page header, shows whether this hub sends its
+[anonymous benchmark](/docs/benchmark) to agent-box.sh/bench (off by default). It opens a dialog
+that says what is sent and what is not, shows the exact JSON the next run would post, and turns
+sending on or off in the hub machine's global config (`bench.share`). Turning it off can also
+delete what was already sent.
+
+### Sharing your usage on agent-box.sh
+
+A usage share is a public page at `agent-box.sh/s/<id>` that renders the same
+Usage layout from a snapshot of your numbers, with a link preview image built
+from them. The id is random (24 letters and digits), so a share is reached only
+by its link. [`/s/example`](https://agent-box.sh/s/example) shows one made from
+sample data.
+
+To share, click **Share** in the Usage page's header. The dialog shows the link
+the page will get (the site picks its random id when it is published, so the id
+appears after **Share**), a preview of exactly what will be sent (the window and
+subscription the page shows) as **Page**, drawn by the same layout, or as
+**JSON**, the payload itself, and an optional **Name to show**. **Share** posts
+that same object, unchanged, and shows the public URL with a **Copy link**
+button. Below, the dialog lists the
+shares this hub made, each with **Delete**. From a terminal,
+[`agentbox usage share`](/docs/cli#usage-share) does the same. The hub itself
+posts to agent-box.sh: your browser and the CLI only talk to the hub. To test
+against another deployment, set [`share.endpoint`](/docs/configuration#share)
+on the hub's machine.
+
+- **What is sent**: numbers, dates, and agent and provider ids (`claude`,
+  `hetzner`, …): agents at once, agent-hours and wall hours (the card's hours saved is one minus the other), PRs merged, commits,
+  lines and files changed, the daily chart, the activity grid, the three Gantt
+  days and the biggest sessions, each labeled only "claude on hetzner". The only
+  text is the name to show, if you type one (lowercase letters, digits and `-`,
+  up to 39 characters), and the IANA time zone the days are counted in
+  (`Europe/Rome`).
+- **What is not sent**: project, repo, box, branch, pull request and session
+  names, prompts, transcripts, and the subscription view. agent-box.sh accepts
+  only that schema (at most 64 KB, unknown fields refused) and stores the parsed
+  numbers, never the request as sent. It keeps a salted hash of your IP for rate
+  limiting, not the address.
+- **The name to show** is plain text on the page ("shared by marco"). It is not
+  an account: it is not in the URL, not unique and not reserved, so it says
+  nothing about who posted the share.
+- **Deleting**: the site answers each share with a delete secret. The hub keeps
+  it in `~/.agentbox/hub/share.json` (readable only by you) and never hands it to
+  the browser, the CLI or a log. **Delete** in the dialog, or
+  [`agentbox usage share rm <id>`](/docs/cli#usage-share), sends it to the site;
+  the page then answers 404. Without that file a share can't be deleted, so back
+  it up. A share can't be edited after it is posted.
+
+A password-profile hub also has a **Settings → Devices** page (`/settings/devices`): the computers enrolled with
+`agentbox hub login`, each with its own token, plus the codes waiting for your
+approval. A local hub needs no login and shows none. See
+[Using the hub from another computer](/docs/deployed-hub#using-the-hub-from-another-computer).
+
 <Callout type="info" title="Requirements">
-  The hub server needs **Node ≥ 22.5** (the lean relay and the rest of the CLI keep a lower floor).
-  If you're below that, `agentbox hub` prints a clear error — use `agentbox relay` instead.
+  AgentBox, the hub included, needs **Node ≥ 22.12**. On an older Node, `agentbox` stops with a
+  message saying which version to install.
 </Callout>
 
 ## Running it for a team

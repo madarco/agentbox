@@ -10,6 +10,7 @@ export type {
   BoxKind,
   BoxNoticeEvent,
   BoxRegistration,
+  SkillSelection,
   BoxWorktree,
   BridgeActionResultBody,
   BridgePollResponse,
@@ -37,6 +38,7 @@ export type {
 export {
   registrationToBoxRecord,
   normalizeRegistrationAgent,
+  registrationAgents,
   buildSshTarget,
   type RegistrationToRecordOptions,
 } from './registration-to-record.js';
@@ -44,16 +46,31 @@ export { HostActionQueue } from './host-action-queue.js';
 export {
   HostReachQueue,
   DEFAULT_HOST_REACH_TIMEOUT_MS,
+  type HostReachCandidate,
   type HostReachOutcome,
+  type HostReachRoute,
+  type HostReachTried,
   type HostReachUnreachable,
 } from './host-reach.js';
 export { HostReachPoller, type HostReachPollerDeps } from './host-reach-poller.js';
+export {
+  executePcSkillsAction,
+  isPcSkillsMethod,
+  pcSkillsActionId,
+  PC_SKILLS_METHODS,
+  type PcSkillsDeps,
+  type PcSkillsExport,
+  type PcSkillsExportParams,
+  type PcSkillsInstallParams,
+  type PcSkillsMethod,
+} from './pc-skills.js';
 export { SseFrameReader, type SseFrame } from './sse-read.js';
 export {
   cpCacheKey,
   cpCacheKeyInput,
   cpCacheMetaPath,
   cpCachePrefix,
+  cpCachePrefixes,
   cpCacheTarPath,
   describeCacheAge,
   type CpCacheMeta,
@@ -67,6 +84,12 @@ export {
   type CredentialsFanoutDeps,
   type CredentialsHandleResult,
 } from './credentials-fanout.js';
+export {
+  CREDENTIALS_ALIVE_EVENT,
+  CREDENTIALS_DEAD_EVENT,
+  handleCredentialsDead,
+  parseCredentialsDead,
+} from './credentials-dead.js';
 export { type Store, type PromptRow } from './store/store.js';
 export { MemoryStore, type MemoryStoreParts } from './store/memory-store.js';
 export { gateApproval, type ApprovalGate, type GateDeps, type PromptMode } from './permission.js';
@@ -85,6 +108,7 @@ export {
   PORTABLE_CREATE_OPT_KEYS,
   type CreateJobRequest,
   type CreateJobRequestOpts,
+  type CreateJobResult,
   type CreateJobRow,
   type PortableCreateOptKey,
 } from './store/store.js';
@@ -256,6 +280,15 @@ export {
   type ContainerState,
 } from './autopause.js';
 export {
+  EGRESS_CACHE_FILE,
+  FIREWALL_PROVIDERS,
+  selectFirewallBoxes,
+  startEgressWatchLoop,
+  type EgressCache,
+  type EgressWatchDeps,
+  type EgressWatchHandle,
+} from './egress-watch.js';
+export {
   selectBoxesToRenew,
   startCloudKeepaliveLoop,
   type CloudKeepaliveLoopDeps,
@@ -327,6 +360,10 @@ export {
 // manager agent session. Exported as one surface — the hub's workspace backend
 // slice is the only consumer and it needs all three together.
 export * from './workspaces/index.js';
+export * from './checkouts/index.js';
+// The activity ledger (usage dashboard Phase 1): every box's lifecycle, pushes and PRs.
+export * from './activity/index.js';
+export { mergeRegistrationOrigin } from './registration-origin.js';
 export {
   prMergeRepo,
   prMergeTarget,
@@ -340,3 +377,52 @@ export {
   type BoxTimelineContext,
   type GitPushOrigin,
 } from './timeline-hooks.js';
+export {
+  BOX_PROJECT_KEY,
+  HistoryRelay,
+  projectCaptureEnabled,
+  shippedAgents,
+  type HistoryRelayDeps,
+} from './history/history-relay.js';
+export {
+  MATERIALIZED_FILE,
+  readMaterialized,
+  writeMaterialized,
+  type MaterializedEntry,
+  type MaterializedManifest,
+} from './history/materialized.js';
+export { dockerHistorySource, untarSingleFile } from './history/docker-source.js';
+export { collectHostSecrets } from './history/host-secrets.js';
+export { runHistoryRpc } from './history/rpc.js';
+export { askMcpApproval, MCP_APPROVAL_TTL_MS, runMcpRpc } from './mcp-rpc.js';
+export {
+  HOST_SESSIONS_STATUS_FILE,
+  HostSessionWatcher,
+  defaultHostSinkResolver,
+  hostWatchedAgents,
+  httpHistorySink,
+  knownProjectFolders,
+  localHostSource,
+  readHostSessionsStatus,
+  type HostProjectStatus,
+  type HostSessionWatcherDeps,
+  type HostSessionsStatus,
+  type HostSink,
+} from './history/host-watcher.js';
+export {
+  hostProjectDecisions,
+  setHostSessionsEnabled,
+  setHostSessionsProject,
+  type HostDecisions,
+  type HostProjectDecision,
+  type HostProjectMode,
+} from './history/host-settings.js';
+export {
+  SKILL_BLOB_CHUNK_BYTES,
+  boxSkillsRecordPath,
+  parseSkillSelection,
+  resolveBoxSkills,
+  runSkillsRpc,
+  skillContextForRegistration,
+} from './skills-rpc.js';
+export type { BoxSkill, BoxSkillContext, BoxSkillsRecord, SkillsGetResult } from './skills-rpc.js';

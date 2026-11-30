@@ -4,7 +4,7 @@ import {
   recordBoxPushed,
   type BoxPushNotice,
 } from './timeline-hooks.js';
-import { pushedRef, readRefTip } from './workspaces/push-stat.js';
+import { parsePushedTips, pushedRef, readRefTip } from './workspaces/push-stat.js';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -15,17 +15,20 @@ import {
   refreshCloudPreviewUrl,
   resolveHostPath,
 } from './host-actions.js';
-import { canAutoApproveTransfer } from './safe-transfer.js';
+import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
 import { offerBrowserOpen } from './open-link.js';
 import { HostActionQueue } from './host-action-queue.js';
-import { HostReachQueue, type HostReachUnreachable } from './host-reach.js';
-import { cpCachePrefix } from './cp-cache.js';
+import { HostReachQueue, type HostReachTried, type HostReachUnreachable } from './host-reach.js';
+import { hostReachRouteFor } from './checkouts/route.js';
+import { listCheckouts } from './checkouts/store.js';
+import { cpCachePrefixes } from './cp-cache.js';
 import { describeCpCacheEntries, lookupCpCache, serveCpFromCache } from './cp-cache-serve.js';
 import { cpOutboxPrefix, listCpOutbox, parkCpOutbox, removeCpOutboxItem } from './cp-outbox.js';
 import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
-import { buildAgentDescriptors, projectSlugFromOriginUrl } from '@agentbox/sandbox-core';
+import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
+import { mergeRegistrationOrigin } from './registration-origin.js';
 import {
   isScratchBranch,
   landRefspec,
@@ -35,6 +38,8 @@ import {
   resolveRemote,
   sanitizeGitArgs,
   upstreamRef,
+  accountIdProblem,
+  namedAccounts,
 } from '@agentbox/core';
 import {
   checkoutGuards,
@@ -56,7 +61,7 @@ import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './gi
 import { leaseTokenResult } from './lease.js';
 import { gateApproval, type GateDeps, type PromptMode } from './permission.js';
 import { resolveWorktree, hostRepoUnavailableReason } from './worktree.js';
-import { adminGateAllows, timingSafeEqualStr } from './admin-gate.js';
+import { adminGateAllows, timingSafeEqualStr, type RelayDeviceAuth } from './admin-gate.js';
 import {
   handleCustodyBlobRequest,
   handleCustodyRequest,
@@ -65,8 +70,10 @@ import {
 import { handleRemoteBoxesRequest, isRemoteBoxesPath } from './remote-boxes.js';
 import { readCreateJobLog } from './job-log-tail.js';
 import { handleStoreRpcRequest, isStoreRpcPath } from './store/store-rpc-routes.js';
+import { parseSkillSelection, runSkillsRpc, skillContextForRegistration } from './skills-rpc.js';
 import type { CustodyStore } from './custody/store.js';
 import {
+  custodySlugCandidates,
   isValidToolName,
   loadGrantedTools,
   resolveProjectToolsFile,
@@ -85,10 +92,43 @@ import {
   toolRequestsEnabled,
   type ToolRequestRpcParams,
 } from './host-tools.js';
-import { askPrompt, isPromptAnswerBody, PendingPrompts, PromptSubscribers } from './prompts.js';
+import {
+  askPrompt,
+  isPromptAnswerBody,
+  PendingPrompts,
+  PromptSubscribers,
+  type PromptResolution,
+} from './prompts.js';
+import { randomUUID } from 'node:crypto';
 import { BoxRegistry, EventBuffer } from './registry.js';
-import { CREDENTIALS_UPDATED_EVENT, CredentialsFanout } from './credentials-fanout.js';
-import { BoxStatusStore, isValidBoxStatus, normalizeBoxStatus } from './status-store.js';
+import {
+  CREDENTIALS_UPDATED_EVENT,
+  CredentialsFanout,
+  registrationBoxAccount,
+} from './credentials-fanout.js';
+import {
+  CREDENTIALS_ALIVE_EVENT,
+  CREDENTIALS_DEAD_EVENT,
+  handleCredentialsDead,
+} from './credentials-dead.js';
+import type {
+  HistoryIngestSink,
+  HistoryMemorySink,
+  LlmProxyRecord,
+  McpBoxHandler,
+  McpBoxScope,
+  McpBoxSkills,
+} from '@agentbox/core';
+import { HistoryRelay } from './history/history-relay.js';
+import { runHistoryRpc } from './history/rpc.js';
+import { askMcpApproval, runMcpRpc } from './mcp-rpc.js';
+import { MemoryRelay } from './history/memory-relay.js';
+import {
+  BoxStatusStore,
+  isValidBoxStatus,
+  normalizeBoxStatus,
+  type BoxStatusSnapshot,
+} from './status-store.js';
 import { MemoryStore } from './store/memory-store.js';
 import { WriteThroughStore } from './store/write-through-store.js';
 import type { Store } from './store/store.js';
@@ -97,6 +137,7 @@ import { buildCpArgv, cpFlags, normalizeCpParams, type CpMethod } from './cp-rpc
 import type {
   BoxRegistration,
   BoxWorktree,
+  PromptAskEvent,
   BridgeActionResultBody,
   BridgePollResponse,
   BrowserOpenRpcParams,
@@ -178,12 +219,26 @@ export interface RelayServerOptions {
    */
   custodyMaxBlobBytes?: number;
   /**
+   * `skills.maxSkillBytes` of this hub: sizes the one host-reach result that
+   * carries files, a `pcskills.export` (a skill's tarball, base64). Every other
+   * result keeps the default body cap.
+   */
+  pcSkillsMaxBytes?: number;
+  /**
    * Admin bearer that gates `/admin/custody/*` (the ONLY proof accepted — the
    * loopback bypass that covers the other `/admin/*` routes does not apply to
    * custody, since a control box behind Caddy makes every request look
    * loopback). Required for custody to serve; other admin routes are unaffected.
    */
   adminToken?: string;
+  /**
+   * Enrolled devices (the hub's password profile). A verified device token is
+   * accepted everywhere the shared admin token is — host-reach, custody, the
+   * store RPC, the create queue: in Stage 1 every device is the one owner's PC,
+   * and what the token buys over the shared secret is that it is per PC and
+   * revocable. Ignored when no admin token is configured.
+   */
+  deviceAuth?: RelayDeviceAuth;
   /**
    * True on a control box (the hub's password profile). Turns on the
    * `/admin/hostreach/*` surface and makes host actions that need the user's
@@ -208,6 +263,31 @@ export interface RelayServerOptions {
    * `/rpc`, etc. Lets the hub serve Next on the relay's own port.
    */
   uiHandler?: (req: IncomingMessage, res: ServerResponse) => void;
+  /**
+   * The hub's session-history ingest (docs/agent-history-plan.md). Present ⇒
+   * this relay ships docker boxes' transcripts and accepts in-box shippers'
+   * `history.*` RPCs; absent (a relay with no hub) ⇒ both answer `disabled`.
+   */
+  history?: HistoryIngestSink;
+  /**
+   * The hub's agent-memory store (docs/agent-history-plan.md, Phase 4). Absent
+   * ⇒ `history.memory.seed` still answers with this machine's host copy, and
+   * `history.memory.put` answers `disabled`.
+   */
+  memory?: HistoryMemorySink;
+  /**
+   * The hub's MCP server (docs/agent-history-plan.md, Phase 6). Present ⇒ a
+   * box's `agentbox-ctl mcp` reaches it through `mcp.message`, scoped to the
+   * box; absent (a relay with no hub) ⇒ every request answers a JSON-RPC error.
+   */
+  mcp?: McpBoxHandler;
+  /**
+   * Called with every `box-status` snapshot this relay stores (a box's direct
+   * post and the cloud poller's), after it is normalized. The hub's perf store
+   * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
+   * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
+   */
+  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot) => void;
 }
 
 export interface RelayServerHandle {
@@ -255,6 +335,13 @@ export interface RelayServerHandle {
    * that box; a later `/admin/register-box` starts a fresh one.
    */
   stopCloudPoller: (boxId: string) => Promise<void>;
+  /** Session-history shipping, when this relay has a hub sink. */
+  history?: HistoryRelay;
+  /**
+   * The host-mode credential fan-out (null in box mode). The hub's renew joins
+   * its per-(agent, account) chain so a renew and a refresh never push at once.
+   */
+  credentialsFanout?: CredentialsFanout | null;
   close: () => Promise<void>;
 }
 
@@ -270,6 +357,9 @@ const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB hard cap; relay is for control-plan
  * with `relay.custodyMaxBodyBytes`.
  */
 const DEFAULT_CUSTODY_MAX_BODY_BYTES = 32 * 1024 * 1024; // 32 MiB
+/** `skills.maxSkillBytes`'s default. */
+const DEFAULT_PC_SKILLS_MAX_BYTES = 50 * 1024 * 1024;
+
 /** Matches `box.cpMaxBytes` — see the `custodyMaxBlobBytes` option doc. */
 const DEFAULT_CUSTODY_MAX_BLOB_BYTES = 100 * 1024 * 1024; // 100 MiB
 const GIT_RPC_TIMEOUT_MS = 120_000; // git push/pull can be slow on big repos.
@@ -299,13 +389,16 @@ function send(
   }
 }
 
-async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+async function readJsonBody<T>(
+  req: IncomingMessage,
+  maxBytes: number = MAX_BODY_BYTES,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let total = 0;
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => {
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > maxBytes) {
         reject(new Error('request body too large'));
         req.destroy();
         return;
@@ -349,6 +442,21 @@ async function readRawBody(
   });
 }
 
+/**
+ * Which device a host-reach poller runs on: the verified device of its token, or
+ * — for a caller holding the shared admin token, who is trusted anyway — the
+ * machine id it names in `X-Agentbox-Device`.
+ */
+function hostReachDeviceId(
+  req: IncomingMessage,
+  verified: { id: string } | null,
+): string | undefined {
+  if (verified) return verified.id;
+  const claimed = req.headers['x-agentbox-device'];
+  const v = typeof claimed === 'string' ? claimed.trim() : '';
+  return /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : undefined;
+}
+
 function bearerToken(req: IncomingMessage): string {
   const raw = req.headers.authorization;
   if (typeof raw !== 'string') return '';
@@ -383,7 +491,56 @@ function isLoopbackAddress(addr: string | undefined): boolean {
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const log = opts.logger ?? (() => {});
+  const notifyBoxStatus = (boxId: string, snapshot: BoxStatusSnapshot): void => {
+    try {
+      opts.onBoxStatus?.(boxId, snapshot);
+    } catch (e) {
+      log(`box-status hook failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   const registry = new BoxRegistry();
+  const historyRelay =
+    opts.history && (opts.mode ?? 'host') !== 'box'
+      ? new HistoryRelay({ sink: opts.history, listBoxes: () => store.listBoxes(), log })
+      : null;
+  historyRelay?.start();
+  const memoryRelay =
+    (opts.mode ?? 'host') !== 'box'
+      ? new MemoryRelay({
+          ...(opts.memory ? { sink: opts.memory } : {}),
+          ...(historyRelay ? { redact: (b: Uint8Array) => historyRelay.redact(b) } : {}),
+          log,
+        })
+      : null;
+  const historyRpc = (reg: BoxRegistration) => (method: string, params: unknown) =>
+    runHistoryRpc(historyRelay, memoryRelay, reg, method, params);
+  const mcpIdentity = (reg: BoxRegistration): Pick<McpBoxScope, 'repoKey' | 'origin'> =>
+    memoryRelay
+      ? memoryRelay.boxIdentity(reg)
+      : { repoKey: null, origin: { boxId: reg.boxId, boxName: reg.name } };
+  // The library context `skills.get` resolves with, so MCP shows a box only
+  // the skills its bindings let it see.
+  const mcpSkills = (reg: BoxRegistration): McpBoxSkills => {
+    const ctx = skillContextForRegistration(reg);
+    return {
+      boxId: reg.boxId,
+      ...(ctx.projectKey ? { projectKey: ctx.projectKey } : {}),
+      ...(ctx.workspaceId ? { workspaceId: ctx.workspaceId } : {}),
+      ...(reg.skills ? { selection: reg.skills } : {}),
+    };
+  };
+  // `prompts`/`subscribers` are read when a proposal is made, long after setup.
+  const mcpScope = (reg: BoxRegistration) => async (): Promise<McpBoxScope> => ({
+    kind: 'box',
+    boxId: reg.boxId,
+    boxName: reg.name,
+    ...mcpIdentity(reg),
+    approve: (req) => askMcpApproval(prompts, subscribers, reg.boxId, req),
+    redact: (bytes) => (historyRelay ? historyRelay.redact(bytes) : Promise.resolve(bytes)),
+    skills: mcpSkills(reg),
+  });
+  const mcpRpc = (reg: BoxRegistration) => (method: string, params: unknown) =>
+    runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params);
   const events = new EventBuffer();
   const statusStore = new BoxStatusStore();
   const prompts = new PendingPrompts();
@@ -443,13 +600,38 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const hostActions = mode === 'box' ? new HostActionQueue() : null;
   // A control box brokers rather than executes: actions that need the user's own
   // files park here for that machine's relay to drain.
+  // Host-reach confirms a serving PC raised here (see host-reach-prompts.ts):
+  // hub prompt id → the action it belongs to, its poller, and the answer.
+  const reachPrompts = new Map<string, ReachPrompt>();
   const hostReach =
     opts.controlPlane === true
-      ? new HostReachQueue(
-          typeof opts.hostReachTimeoutMs === 'number' && opts.hostReachTimeoutMs > 0
+      ? new HostReachQueue({
+          ...(typeof opts.hostReachTimeoutMs === 'number' && opts.hostReachTimeoutMs > 0
             ? { reachTimeoutMs: opts.hostReachTimeoutMs }
-            : {},
-        )
+            : {}),
+          // An action that ended (answered, gone, timed out) takes its pending
+          // confirm out of the approvals list.
+          // Taken back from a PC that went silent: its confirm (if it raised
+          // one) is withdrawn, so one copy never shows two approval cards.
+          onReoffer: (actionId, previousPoller) => {
+            for (const [id, p] of reachPrompts) {
+              if (p.actionId !== actionId || p.poller !== previousPoller) continue;
+              if (prompts.resolve(id, 'n', true)) {
+                subscribers.broadcast(p.boxId, 'prompt-resolved', { id });
+              }
+              reachPrompts.delete(id);
+            }
+          },
+          onSettle: (actionId) => {
+            for (const [id, p] of reachPrompts) {
+              if (p.actionId !== actionId) continue;
+              if (prompts.resolve(id, 'n', true)) {
+                subscribers.broadcast(p.boxId, 'prompt-resolved', { id });
+              }
+              reachPrompts.delete(id);
+            }
+          },
+        })
       : null;
   // Host-mode handler for refreshed agent credentials (newest-wins backup
   // write + debounced `agentbox credentials propagate` spawn). In box mode the
@@ -459,7 +641,16 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   // token reach custody, so the next hub create seeds a current credential
   // instead of the last one a PC pushed. Absent on a localhost relay (no store).
   const credentialsFanout =
-    mode === 'box' ? null : new CredentialsFanout({ log, custody: opts.custody ?? null });
+    mode === 'box'
+      ? null
+      : new CredentialsFanout({
+          log,
+          custody: opts.custody ?? null,
+          // The registration first: it exists before the box's first credential
+          // post (state.json is written later on a cloud create), and it is the
+          // only record a Store-only box has. Then the PC's own record.
+          boxAccountFor: (boxId, agent) => registrationBoxAccount(store, boxId, agent),
+        });
   if (mode === 'box' && (!opts.bridgeToken || opts.bridgeToken.length === 0)) {
     throw new Error("relay mode='box' requires a non-empty bridgeToken");
   }
@@ -475,6 +666,19 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const leaser = githubAppConfig ? new GitHubAppLeaser(githubAppConfig) : null;
   const custody = opts.custody ?? null;
   const custodyAdminToken = opts.adminToken ?? '';
+  const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
+  /** The enrolled device this request's Bearer belongs to, if any. */
+  const deviceOf = (req: IncomingMessage): { id: string; label: string } | null => {
+    const b = bearerToken(req);
+    return b && deviceAuth ? deviceAuth.verify(b) : null;
+  };
+  /**
+   * The Bearer to hand an admin-gated dispatcher: a verified device token is
+   * swapped for the admin token, so the shared dispatchers (also mounted by the
+   * hosted plane, which has no devices) keep a single comparison.
+   */
+  const adminBearer = (req: IncomingMessage): string =>
+    deviceOf(req) ? custodyAdminToken : bearerToken(req);
   const custodyMaxBodyBytes =
     typeof opts.custodyMaxBodyBytes === 'number' && opts.custodyMaxBodyBytes > 0
       ? opts.custodyMaxBodyBytes
@@ -483,6 +687,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     typeof opts.custodyMaxBlobBytes === 'number' && opts.custodyMaxBlobBytes > 0
       ? opts.custodyMaxBlobBytes
       : DEFAULT_CUSTODY_MAX_BLOB_BYTES;
+  // base64 of a gzipped tarball of at most `skills.maxSkillBytes`: 4/3 of it,
+  // plus room for tar headers, gzip's worst case and the JSON envelope.
+  const pcSkillsResultCap =
+    Math.ceil(
+      ((typeof opts.pcSkillsMaxBytes === 'number' && opts.pcSkillsMaxBytes > 0
+        ? opts.pcSkillsMaxBytes
+        : DEFAULT_PC_SKILLS_MAX_BYTES) *
+        1.01 *
+        4) /
+        3,
+    ) +
+    256 * 1024;
   const uiHandler = opts.uiHandler;
 
   // Host-mode pollers for cloud-tagged boxes; started on /admin/register-box,
@@ -498,7 +714,32 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     return pollers;
   }
 
+  // Every response a device is holding open, by device id. Revocation destroys
+  // them all, whichever route served them — the relay's own streams and every
+  // Next route behind `uiHandler` alike — so a future streaming route cannot
+  // forget to honour it.
+  const openByDevice = new Map<string, Set<ServerResponse>>();
+  const trackDevice = (req: IncomingMessage, res: ServerResponse): void => {
+    const device = deviceOf(req);
+    if (!device) return;
+    let set = openByDevice.get(device.id);
+    if (!set) openByDevice.set(device.id, (set = new Set()));
+    set.add(res);
+    res.on('close', () => {
+      set.delete(res);
+      if (set.size === 0 && openByDevice.get(device.id) === set) openByDevice.delete(device.id);
+    });
+  };
+  deviceAuth?.onRevoked((id) => {
+    const set = openByDevice.get(id);
+    if (!set) return;
+    openByDevice.delete(id);
+    for (const res of set) res.destroy();
+    log(`devices: closed ${String(set.size)} open request(s) of revoked device ${id.slice(0, 8)}`);
+  });
+
   const server = createServer((req, res) => {
+    trackDevice(req, res);
     handle(req, res).catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       log(`relay: handler error: ${msg}`);
@@ -614,7 +855,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         {
           method: req.method ?? 'GET',
           path: url.pathname,
-          bearer: bearerToken(req),
+          bearer: adminBearer(req),
           body: req.method === 'PUT' ? req : undefined,
           maxBytes: custodyMaxBlobBytes,
         },
@@ -652,10 +893,20 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 503, { error: 'host-reach not configured: admin token unset' });
         return;
       }
-      if (!timingSafeEqualStr(bearerToken(req) ?? '', custodyAdminToken)) {
+      const hostReachDevice = deviceOf(req);
+      if (!hostReachDevice && !timingSafeEqualStr(bearerToken(req), custodyAdminToken)) {
         send(res, 401, { error: 'invalid admin token' });
         return;
       }
+      // A result, a decline or a prompt names the poller it comes from: it must
+      // be THIS caller's poller, or one device could settle (or refuse) another
+      // device's routed work by quoting its poller id.
+      const callerDevice = hostReachDeviceId(req, hostReachDevice);
+      const callerOwnsPoller = (poller: unknown): boolean => {
+        if (typeof poller !== 'string' || !callerDevice) return true;
+        const bound = hostReach.deviceOf(poller);
+        return bound === undefined || bound === callerDevice;
+      };
       if (route === 'GET /admin/hostreach/events') {
         // The preferred shape: the machine holds one connection instead of
         // re-asking every 25s, and its presence becomes the connection itself.
@@ -665,6 +916,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         const pollerId = url.searchParams.get('poller') ?? '';
         if (pollerId.length === 0) {
           send(res, 400, { error: 'missing poller query param' });
+          return;
+        }
+        const streamDevice = hostReachDeviceId(req, hostReachDevice);
+        if (streamDevice && !hostReach.identify(pollerId, streamDevice)) {
+          send(res, 403, { error: 'this poller id belongs to another machine' });
           return;
         }
         res.statusCode = 200;
@@ -714,6 +970,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // The polling process's identity, so a restarted relay is offered the
         // work its predecessor accepted but never finished.
         const pollerId = url.searchParams.get('poller') ?? undefined;
+        const pollDevice = hostReachDeviceId(req, hostReachDevice);
+        if (pollerId && pollDevice && !hostReach.identify(pollerId, pollDevice)) {
+          send(res, 403, { error: 'this poller id belongs to another machine' });
+          return;
+        }
         const actions = await hostReach.poll(waitMs, pollerId);
         send(res, 200, { actions });
         return;
@@ -737,15 +998,104 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 204, null);
         return;
       }
+      // A serving PC raises its confirm here so it shows in /api/v1/approvals
+      // (web, tray, any CLI) and can be answered from wherever the owner is.
+      if (route === 'POST /admin/hostreach/prompt') {
+        const body = await readJsonBody<{ id?: string; poller?: string; prompt?: unknown }>(req);
+        const prompt = parseReachPrompt(body?.prompt);
+        if (!body || typeof body.id !== 'string' || typeof body.poller !== 'string' || !prompt) {
+          send(res, 400, { error: 'expected {id, poller, prompt: {message, detail?, ...}}' });
+          return;
+        }
+        const owner = hostReach.ownerOf(body.id);
+        if (!callerOwnsPoller(body.poller) || !owner || owner.pollerId !== body.poller) {
+          send(res, 404, { error: 'no parked action with that id for this machine' });
+          return;
+        }
+        const ev: PromptAskEvent = { id: randomUUID(), ...prompt };
+        const entry: ReachPrompt = {
+          actionId: body.id,
+          boxId: owner.boxId,
+          poller: body.poller,
+          waiters: new Set(),
+        };
+        reachPrompts.set(ev.id, entry);
+        const settle = (r: PromptResolution): void => {
+          entry.resolution = r;
+          for (const w of entry.waiters) w();
+          entry.waiters.clear();
+        };
+        // No auto-approve here: the PC already applied its own policy and chose
+        // to ask; letting this hub's policy answer would skip that decision.
+        void prompts.add(owner.boxId, ev).then(settle);
+        subscribers.broadcast(owner.boxId, 'prompt-ask', ev);
+        send(res, 200, { id: ev.id });
+        return;
+      }
+      if (url.pathname.startsWith('/admin/hostreach/prompt/')) {
+        const rest = url.pathname.slice('/admin/hostreach/prompt/'.length);
+        const [promptId = '', verb] = rest.split('/');
+        const entry = reachPrompts.get(decodeURIComponent(promptId));
+        if (!entry || !callerOwnsPoller(entry.poller)) {
+          send(res, 404, { error: 'no such prompt' });
+          return;
+        }
+        if (req.method === 'POST' && verb === 'cancel') {
+          if (prompts.resolve(promptId, 'n', true)) {
+            subscribers.broadcast(entry.boxId, 'prompt-resolved', { id: promptId });
+          }
+          reachPrompts.delete(promptId);
+          send(res, 204, null);
+          return;
+        }
+        if (req.method === 'GET' && verb === undefined) {
+          const requested = Number.parseInt(url.searchParams.get('wait') ?? '', 10);
+          const waitMs = Number.isFinite(requested)
+            ? Math.min(Math.max(requested, 0), MAX_HOSTREACH_WAIT_MS)
+            : DEFAULT_HOSTREACH_WAIT_MS;
+          if (!entry.resolution) {
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(() => {
+                entry.waiters.delete(wake);
+                resolve();
+              }, waitMs);
+              const wake = (): void => {
+                clearTimeout(timer);
+                resolve();
+              };
+              entry.waiters.add(wake);
+            });
+          }
+          if (!entry.resolution) {
+            send(res, 200, { status: 'pending' });
+            return;
+          }
+          // Kept until its action ends (onSettle) or the PC cancels it: if this
+          // response is lost, the PC's retry must still read the answer.
+          send(res, 200, {
+            status: 'answered',
+            answer: entry.resolution.answer,
+            ...(entry.resolution.cancelled ? { cancelled: true } : {}),
+          });
+          return;
+        }
+        send(res, 404, { error: 'not found' });
+        return;
+      }
       if (route === 'POST /admin/hostreach/decline') {
-        const body = await readJsonBody<{ id?: string; poller?: string }>(req);
+        const body = await readJsonBody<{ id?: string; poller?: string; reason?: string }>(req);
         if (!body || typeof body.id !== 'string' || body.id.length === 0) {
           send(res, 400, { error: 'expected {id}' });
+          return;
+        }
+        if (!callerOwnsPoller(body.poller)) {
+          send(res, 403, { error: 'this poller id belongs to another machine' });
           return;
         }
         const ok = hostReach.decline(
           body.id,
           typeof body.poller === 'string' ? body.poller : undefined,
+          typeof body.reason === 'string' ? body.reason.slice(0, 300) : undefined,
         );
         send(
           res,
@@ -755,14 +1105,60 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         return;
       }
       if (route === 'POST /admin/hostreach/result') {
-        const body = await readJsonBody<BridgeActionResultBody>(req);
+        // The poller names the action and itself in the query, so the hub
+        // checks both BEFORE buffering a body, and sizes the cap by what the
+        // action is: only a `pcskills.export` carries files. Without the query
+        // (an older poller) the default cap applies.
+        const qid = url.searchParams.get('id');
+        const qpoller = url.searchParams.get('poller');
+        let maxBytes = MAX_BODY_BYTES;
+        if (qid) {
+          const owner = hostReach.ownerOf(qid);
+          if (!owner || (qpoller !== null && owner.pollerId !== qpoller)) {
+            send(res, 404, { error: 'no parked action with that id for this machine' });
+            return;
+          }
+          if (!callerOwnsPoller(qpoller ?? undefined)) {
+            send(res, 403, { error: 'this poller id belongs to another machine' });
+            return;
+          }
+          if (hostReach.peek(qid)?.method === 'pcskills.export') maxBytes = pcSkillsResultCap;
+        }
+        let body: BridgeActionResultBody;
+        try {
+          body = await readJsonBody<BridgeActionResultBody>(req, maxBytes);
+        } catch (err) {
+          if (err instanceof Error && err.message === 'request body too large' && qid) {
+            // Settle it as failed: dropping it would leave the hub's request
+            // (and that PC's queue behind it) waiting for an answer that came.
+            hostReach.resolve(
+              qid,
+              {
+                exitCode: 1,
+                stdout: '',
+                stderr: `the result was larger than this hub accepts (${String(maxBytes)} bytes)\n`,
+              },
+              qpoller ?? undefined,
+            );
+            send(res, 413, { error: 'result too large; the action was marked failed' });
+            return;
+          }
+          throw err;
+        }
         if (
           !body ||
           typeof body.id !== 'string' ||
           body.id.length === 0 ||
-          typeof body.exitCode !== 'number'
+          typeof body.exitCode !== 'number' ||
+          (qid !== null && body.id !== qid)
         ) {
-          send(res, 400, { error: 'expected {id, exitCode, stdout, stderr}' });
+          send(res, 400, {
+            error: 'expected {id, exitCode, stdout, stderr} for the id in the query',
+          });
+          return;
+        }
+        if (!callerOwnsPoller(body.poller)) {
+          send(res, 403, { error: 'this poller id belongs to another machine' });
           return;
         }
         const ok = hostReach.resolve(
@@ -802,7 +1198,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           method: req.method ?? 'GET',
           path: url.pathname,
           query: url.searchParams,
-          bearer: bearerToken(req),
+          bearer: adminBearer(req),
           bodyText,
         },
         { custody, adminToken: custodyAdminToken, log },
@@ -824,7 +1220,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         {
           method: req.method ?? 'GET',
           path: url.pathname,
-          bearer: bearerToken(req),
+          bearer: adminBearer(req),
           bodyText,
           query: url.searchParams,
         },
@@ -847,10 +1243,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         {
           method: req.method ?? 'GET',
           path: url.pathname,
-          bearer: bearerToken(req),
+          bearer: adminBearer(req),
           bodyText,
         },
-        { store, adminToken: custodyAdminToken, log },
+        {
+          store,
+          adminToken: custodyAdminToken,
+          log,
+          // Same gate and normalization as a box's own POST, so a hook sees one shape.
+          onSetStatus: (boxId, snapshot) => {
+            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+          },
+        },
       );
       if (storeRpcRes) {
         send(res, storeRpcRes.status, storeRpcRes.body ?? null);
@@ -872,7 +1276,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         return;
       }
       const loopback = isLoopbackAddress(req.socket.remoteAddress);
-      if (!adminGateAllows(loopback, bearerToken(req), custodyAdminToken)) {
+      if (!adminGateAllows(loopback, adminBearer(req), custodyAdminToken)) {
         send(res, 403, { error: 'admin endpoints are loopback-only' });
         return;
       }
@@ -899,6 +1303,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // baked ctl still posts the old named blocks.
         const snapshot = normalizeBoxStatus(body.payload);
         await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
+        notifyBoxStatus(reg.boxId, snapshot);
         // Push it to attached wrappers. The durable file only serves a footer on
         // THIS machine; a box owned by a remote hub has no such file on the
         // user's laptop, so the stream is the only way its footer learns the
@@ -918,6 +1323,21 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           `credentials-updated box=${reg.boxId} accepted=${String(verdict.accepted)} (${verdict.reason})`,
         );
         send(res, 202, { ok: true, accepted: verdict.accepted });
+        return;
+      }
+      // A signed-out login (no secret in it): auth evidence on the box's account.
+      // In box mode it rides the ring to the host poller, like the update above.
+      if (
+        (body.type === CREDENTIALS_DEAD_EVENT || body.type === CREDENTIALS_ALIVE_EVENT) &&
+        mode !== 'box'
+      ) {
+        const verdict = await handleCredentialsDead(opts.history, reg, body.payload, {
+          alive: body.type === CREDENTIALS_ALIVE_EVENT,
+        });
+        log(
+          `${body.type} box=${reg.boxId} recorded=${String(verdict.recorded)} (${verdict.reason})`,
+        );
+        send(res, 202, { ok: true, recorded: verdict.recorded });
         return;
       }
       const ev = await store.appendEvent({
@@ -958,6 +1378,33 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // registered worktree must still get it), and it must never be gated
       // behind askPrompt — a prompt would hang every box's startup reconcile.
       // Same posture as `tool.list`, which is also read-only and unprompted.
+      // Session history: unprompted and not worktree-scoped, like agents.list.
+      if (body.method.startsWith('history.')) {
+        send(res, 200, await historyRpc(reg)(body.method, body.params));
+        return;
+      }
+      // The hub's MCP server, scoped to this box: unprompted reads (a
+      // `memory_propose` asks through the approvals on its own).
+      if (body.method.startsWith('mcp.')) {
+        send(res, 200, await mcpRpc(reg)(body.method, body.params));
+        return;
+      }
+      // The box's share of the skills library: unprompted, box-scoped by its
+      // registration's selection, not worktree-scoped.
+      if (body.method.startsWith('skills.')) {
+        send(
+          res,
+          200,
+          await runSkillsRpc(
+            custody,
+            reg.skills,
+            body.method,
+            body.params,
+            skillContextForRegistration(reg),
+          ),
+        );
+        return;
+      }
       if (body.method === 'agents.list') {
         send(res, 200, {
           exitCode: 0,
@@ -1012,6 +1459,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             controlPlane: opts.controlPlane === true,
             originUrl: reg.originUrl,
             boxAgents: registrationAgents(reg),
+            history: historyRpc(reg),
+            mcp: mcpRpc(reg),
+            skills: (method, params) =>
+              runSkillsRpc(custody, reg.skills, method, params, skillContextForRegistration(reg)),
             log,
           });
           send(res, result.exitCode === 0 ? 200 : 500, result);
@@ -1027,7 +1478,47 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           if (hostOnlyParams?.hostOnly) {
             // Landing the branch in the host's local repo publishes nothing,
             // so the push-confirm gate doesn't apply. Land and return.
+            // Ungated, so a token never rejects here; it only says the hub's
+            // route drove this landing and records it itself.
+            const landHostInitiated = decideHostInitiatedPush({
+              bypassPushGate: true,
+              tokenClaimed: typeof hostOnlyParams.hostInitiated === 'string',
+              consume: () =>
+                hostInitiatedTokens.consume(
+                  hostOnlyParams.hostInitiated,
+                  reg.boxId,
+                  'git.push',
+                  hashRpcParams(hostOnlyParams),
+                ),
+            }).hostInitiated;
             const saveResult = await handleGitSaveToHost(reg, hostOnlyParams);
+            const landTree = resolveWorktree(reg, hostOnlyParams.path ?? '/workspace');
+            const landSrc = landTree ? (landTree.sanctionedBranch ?? landTree.branch) : undefined;
+            const landDest = landSrc ? resolveLandDest(landSrc, hostOnlyParams.as) : undefined;
+            // Landing a branch on itself moves nothing: the box's commits are in
+            // the shared .git already.
+            const landTips =
+              landTree && landDest && landDest !== landSrc
+                ? parsePushedTips(saveResult.stderr ?? '', landDest)
+                : undefined;
+            if (saveResult.exitCode === 0 && landTree && landDest && landTips) {
+              void recordBoxGitPush(
+                {
+                  boxId: reg.boxId,
+                  boxName: reg.name,
+                  hostPath: landTree.hostMainRepo,
+                  branch: landDest,
+                },
+                { hostInitiated: landHostInitiated, hostOnly: true },
+                saveResult,
+                {
+                  repo: landTree.hostMainRepo,
+                  ref: `refs/heads/${landDest}`,
+                  branch: landDest,
+                  ...(landTips.before ? { before: landTips.before } : {}),
+                },
+              );
+            }
             send(res, saveResult.exitCode === 0 ? 200 : 500, saveResult);
             return;
           }
@@ -1208,15 +1699,51 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // binary it names is installed THERE. Executing here read grants from
         // that same deleted directory and would have run the control box's
         // binaries under the user's tool name.
-        const cachePrefix = cpCachePrefix({
-          projectSlug: reg.originUrl
-            ? (projectSlugFromOriginUrl(reg.originUrl) ?? undefined)
-            : undefined,
-          boxId: reg.boxId,
-        });
+        // Captures write under the first prefix; a cached read tries them all.
+        const cachePrefixes = cpCachePrefixes(reg);
+        // Which PCs may serve it (multi-PC Phase 4): the box's origin PC, then
+        // another PC with a checkout of the repo. A PC with a different
+        // checkout, or none, is never offered the action.
+        // Host tools never consult the registry (origin only), so skip the read.
+        const routing = hostReachRouteFor(
+          reg,
+          body.method,
+          body.params,
+          body.method.startsWith('cp.') ? await listCheckouts().catch(() => []) : [],
+        );
+        if (routing.kind === 'refused') {
+          send(res, 500, { exitCode: 64, stdout: '', stderr: `${routing.error}\n` });
+          return;
+        }
         const outcome = await hostReach.request(reg.boxId, body.method, body.params, {
-          cachePrefix,
+          cachePrefix: cachePrefixes[0]!,
+          ...(routing.kind === 'routed'
+            ? {
+                route: {
+                  ...routing.route,
+                  box: {
+                    name: reg.name,
+                    ...(reg.backend ? { backend: reg.backend } : {}),
+                    ...(reg.originMachineId ? { originMachineId: reg.originMachineId } : {}),
+                    ...(reg.agent ? { agent: reg.agent } : {}),
+                    ...(reg.agents ? { agents: reg.agents } : {}),
+                    ...(reg.autoApproveSafeHostActions === false
+                      ? { autoApproveSafeHostActions: false }
+                      : {}),
+                  },
+                },
+              }
+            : {}),
         });
+        const tried = outcome.kind === 'unreachable' ? describeTried(outcome.tried) : '';
+        // The lead names what happened: a machine that answered "no" was there,
+        // so "not connected, start AgentBox" would send the user the wrong way.
+        const reachReason: HostReachUnreachable =
+          outcome.kind === 'unreachable' && outcome.tried?.some((t) => t.reason === 'declined')
+            ? 'declined'
+            : outcome.kind === 'unreachable'
+              ? outcome.reason
+              : 'never-connected';
         if (outcome.kind === 'result') {
           send(res, outcome.result.exitCode === 0 ? 200 : 500, outcome.result);
           return;
@@ -1229,7 +1756,19 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           send(res, 500, {
             exitCode: 69,
             stdout: '',
-            stderr: toolUnreachableMessage(reg.name, outcome.reason),
+            stderr: toolUnreachableMessage(reg.name, reachReason) + tried,
+          });
+          return;
+        }
+        // A download WRITES the box's files into the project it was created
+        // from: only that computer may take it (another clone would have its
+        // working tree overwritten), and there is nothing to cache or park.
+        if (body.method.startsWith('download.')) {
+          send(res, 500, {
+            exitCode: 69,
+            stdout: '',
+            stderr:
+              downloadUnreachableMessage(reg.name, reachReason, reg.originMachineLabel) + tried,
           });
           return;
         }
@@ -1241,7 +1780,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             params: body.params as CpRpcParams | undefined,
             reg,
             custody,
-            cachePrefix,
+            cachePrefixes,
             prompts,
             subscribers,
             log,
@@ -1269,9 +1808,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 500, {
           exitCode: 69,
           stdout: '',
-          stderr: cpUnreachableMessage(body.method as CpMethod, reg.name, outcome.reason, {
-            cacheMiss: body.method === 'cp.fromHost',
-          }),
+          stderr:
+            cpUnreachableMessage(body.method as CpMethod, reg.name, reachReason, {
+              cacheMiss: body.method === 'cp.fromHost',
+            }) + tried,
         });
         return;
       }
@@ -1423,45 +1963,25 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ) {
         const params = body.params as DownloadRpcParams | undefined;
         const kind = parseDownloadKind(body.method);
-        // `download.workspace` lands under the box's project folder (contained by
-        // construction), so it auto-approves under the safe flag. The env/config/
-        // claude kinds land in ~/.agentbox / ~/.claude (outside the project) and
-        // keep prompting.
-        const dlWorkspace = await boxWorkspacePath(reg.boxId);
-        const dlAuto =
-          kind === 'workspace' &&
-          (await canAutoApproveTransfer({
-            enabled: reg.autoApproveSafeHostActions !== false,
-            workspacePath: dlWorkspace,
-            hostPaths: dlWorkspace ? [dlWorkspace] : [],
-            checkSecret: false,
-          }));
-        if (dlAuto) {
-          prompts.noteAutoApprove(
-            reg.boxId,
-            {
-              kind: 'confirm',
-              message: `download (${kind}) from ${reg.name}`,
-              detail: params?.hostPath ?? '(default host location)',
-              context: { command: body.method, argv: params?.hostPath ? [params.hostPath] : [] },
-            },
-            'safe: contained download',
-          );
-        } else {
-          const verdict = await askPrompt(prompts, subscribers, reg.boxId, {
-            kind: 'confirm',
-            message: `Allow download (${kind}) from ${reg.name}?`,
-            detail: params?.hostPath ?? '(default host location)',
-            defaultAnswer: 'n',
-            context: {
-              command: body.method,
-              argv: params?.hostPath ? [params.hostPath] : [],
-            },
-          });
-          if (verdict.answer !== 'y') {
-            send(res, 500, { exitCode: 10, stdout: '', stderr: 'denied by user\n' });
-            return;
-          }
+        // Always asked, even `download.workspace` under
+        // `box.autoApproveSafeHostActions`: it lands in the user's own project and
+        // the box decides what overwrites it. The prompt says so, and where.
+        const verdict = await askPrompt(prompts, subscribers, reg.boxId, {
+          kind: 'confirm',
+          message: `Allow download (${kind}) from ${reg.name}?`,
+          detail:
+            kind === 'workspace'
+              ? workspaceDownloadWarning(await boxWorkspacePath(reg.boxId))
+              : (params?.hostPath ?? '(default host location)'),
+          defaultAnswer: 'n',
+          context: {
+            command: body.method,
+            argv: params?.hostPath ? [params.hostPath] : [],
+          },
+        });
+        if (verdict.answer !== 'y') {
+          send(res, 500, { exitCode: 10, stdout: '', stderr: 'denied by user\n' });
+          return;
         }
         const result = await handleDownloadRpc(reg, kind);
         const status = result.exitCode === 0 ? 200 : 500;
@@ -1599,6 +2119,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           ? Math.trunc(body.projectIndex)
           : undefined;
       const kind = body.kind === 'cloud' ? 'cloud' : 'docker';
+      const existingReg = await store.getBox(body.boxId).catch(() => undefined);
+      const skillSelection = parseSkillSelection(body.skills);
       const reg: BoxRegistration = {
         boxId: body.boxId,
         token: body.token,
@@ -1637,24 +2159,51 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // Default on: only an explicit `false` disables the safe subset, so an
         // older wire body without the field stays relaxed.
         autoApproveSafeHostActions: body.autoApproveSafeHostActions !== false,
+        ...(skillSelection ? { skills: skillSelection } : {}),
+        // Kept from the stored registration when a re-register omits it (like
+        // `repoKey` in `mergeRegistrationOrigin`): the box's MCP history scope
+        // and skill bindings are keyed by it.
         originUrl:
           typeof body.originUrl === 'string' && body.originUrl.length > 0
             ? body.originUrl
-            : undefined,
+            : existingReg?.originUrl,
         publicHost:
           typeof body.publicHost === 'string' && body.publicHost.length > 0
             ? body.publicHost
             : undefined,
+        sandboxClass:
+          typeof body.sandboxClass === 'string' && body.sandboxClass.length > 0
+            ? body.sandboxClass
+            : existingReg?.sandboxClass,
         image: typeof body.image === 'string' && body.image.length > 0 ? body.image : undefined,
         webPort:
           typeof body.webPort === 'number' && Number.isFinite(body.webPort) && body.webPort > 0
             ? Math.trunc(body.webPort)
             : undefined,
-        agent: typeof body.agent === 'string' && body.agent.length > 0 ? body.agent : undefined,
+        // Kept from the stored registration when a re-register omits it (a
+        // start, resume or rehydrate from a record that never learned the
+        // agent): a registration REPLACES the entry, and an agentless one would
+        // strip a service agent's gateway (`agents.list`).
+        agent:
+          typeof body.agent === 'string' && body.agent.length > 0
+            ? body.agent
+            : (existingReg?.agent ?? undefined),
+        // Every agent the box runs. Merged with the stored list, never
+        // replaced: agents are only ever added to a box, and a re-register from
+        // another PC's older record must not drop one the hub added since.
+        agents: mergeAgents(
+          existingReg ? registrationAgents(existingReg) : undefined,
+          sanitizeAgents(body.agents),
+        ),
+        accounts: sanitizeAccounts(body.accounts),
+        // Kept from the stored registration when a re-register omits it, like
+        // `agent`: a relaunch from a record that predates it must not strip it.
+        llmProxy: sanitizeLlmProxy(body.llmProxy) ?? existingReg?.llmProxy,
         projectSlug:
           typeof body.projectSlug === 'string' && body.projectSlug.length > 0
             ? body.projectSlug
             : undefined,
+        ...mergeRegistrationOrigin(body, existingReg),
       };
       await store.registerBox(reg);
       log(
@@ -1685,6 +2234,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                   );
                   continue;
                 }
+                if (ev.type === CREDENTIALS_DEAD_EVENT || ev.type === CREDENTIALS_ALIVE_EVENT) {
+                  const verdict = await handleCredentialsDead(opts.history, reg, ev.payload, {
+                    alive: ev.type === CREDENTIALS_ALIVE_EVENT,
+                  });
+                  log(
+                    `${ev.type} box=${reg.boxId} recorded=${String(verdict.recorded)} (${verdict.reason})`,
+                  );
+                  continue;
+                }
                 await store.appendEvent({
                   boxId: reg.boxId,
                   type: ev.type,
@@ -1697,6 +2255,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
                 void store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
+                notifyBoxStatus(reg.boxId, snapshot);
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);
@@ -1719,7 +2278,23 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
                       controlPlane: opts.controlPlane === true,
                       originUrl: reg.originUrl,
-                      boxAgents: registrationAgents(reg),
+                      // The CURRENT registration, not the one this poller was
+                      // started with: an agent added to a running box
+                      // (`agentbox openclaw <box>`) is a store write, and the
+                      // box's next `agents.list` must already see it.
+                      boxAgents: registrationAgents(
+                        (await store.getBox(reg.boxId).catch(() => undefined)) ?? reg,
+                      ),
+                      history: historyRpc(reg),
+                      mcp: mcpRpc(reg),
+                      skills: (method, params) =>
+                        runSkillsRpc(
+                          custody,
+                          reg.skills,
+                          method,
+                          params,
+                          skillContextForRegistration(reg),
+                        ),
                       log,
                     });
                     await respond(result);
@@ -2090,7 +2665,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     stopCloudPoller: async (boxId) => {
       if (pollers) await pollers.stop(boxId);
     },
+    ...(historyRelay ? { history: historyRelay } : {}),
+    credentialsFanout,
     close: async () => {
+      historyRelay?.stop();
       if (pollers) await pollers.stopAll();
       // Settles every parked copy as unreachable, so an in-flight `cp` fails
       // fast on hub restart instead of hanging until the box's own timeout.
@@ -2569,11 +3147,10 @@ async function parkOutboundCp(args: {
     boxId: reg.boxId,
     boxName: reg.name,
     prefix: cpOutboxPrefix({
-      projectSlug: reg.originUrl
-        ? (projectSlugFromOriginUrl(reg.originUrl) ?? undefined)
-        : undefined,
+      projectSlug: custodySlugCandidates(reg)[0],
       boxId: reg.boxId,
     }),
+    ...(reg.originMachineId ? { forMachineId: reg.originMachineId } : {}),
     maxBytes,
     log,
   });
@@ -2620,7 +3197,40 @@ async function boxWorkspaceExistsHere(boxId: string): Promise<boolean> {
  * that machine) and the binaries they name.
  */
 function isHostReachMethod(method: string): boolean {
-  return method === 'cp.toHost' || method === 'cp.fromHost' || method.startsWith('tool.');
+  return (
+    method === 'cp.toHost' ||
+    method === 'cp.fromHost' ||
+    method.startsWith('tool.') ||
+    // Only the kind a cloud box supports: env/config/claude still fail at once
+    // as unsupported rather than waiting on a PC that would refuse them too.
+    method === 'download.workspace'
+  );
+}
+
+/** What a box is told when the computer its download is for did not take it. */
+export function downloadUnreachableMessage(
+  boxName: string,
+  reason: HostReachUnreachable,
+  originLabel?: string,
+): string {
+  const who = originLabel
+    ? `the computer it was created from (${originLabel})`
+    : 'the computer it was created from';
+  const lead =
+    reason === 'went-away'
+      ? `${who} stopped responding`
+      : reason === 'declined'
+        ? `${who} could not take it (see below)`
+        : `${who} is not connected to this hub`;
+  return [
+    `download could not run: ${lead}.`,
+    '',
+    'A download writes this box into the project it was created from, so only that',
+    'computer takes it: another computer with the same repo would have its own working',
+    'tree overwritten, and there is no cached copy to fall back to.',
+    `Start AgentBox there (\`agentbox relay start\`) and retry, or run it there: agentbox download ${boxName}`,
+    '',
+  ].join('\n');
 }
 
 /**
@@ -2633,7 +3243,9 @@ function toolUnreachableMessage(boxName: string, reason: HostReachUnreachable): 
   const lead =
     reason === 'went-away'
       ? 'the machine that granted these tools stopped responding'
-      : 'the machine that granted these tools is not connected to this hub';
+      : reason === 'declined'
+        ? 'the machine that granted these tools refused to run them (see below)'
+        : 'the machine that granted these tools is not connected to this hub';
   return [
     `host tools are unavailable: ${lead}.`,
     '',
@@ -2643,6 +3255,26 @@ function toolUnreachableMessage(boxName: string, reason: HostReachUnreachable): 
     `Its grants are listed by \`agentbox tools list\` on that machine (box: ${boxName}).`,
     '',
   ].join('\n');
+}
+
+/**
+ * The machines a routed request was offered to and why none answered, so a
+ * box (and its user) sees "laptop declined: no checkout" rather than a bare
+ * "offline". Empty for an unrouted request.
+ */
+export function describeTried(tried: HostReachTried[] | undefined): string {
+  if (!tried || tried.length === 0) return '';
+  const lines = tried.map((t) => {
+    const who = t.label ? `${t.label} (${t.deviceId.slice(0, 8)})` : t.deviceId;
+    const why =
+      t.reason === 'declined'
+        ? `declined${t.detail ? `: ${t.detail}` : ''}`
+        : t.reason === 'went-away'
+          ? 'stopped responding'
+          : 'not connected';
+    return `  ${who}: ${why}`;
+  });
+  return ['Machines tried, in order:', ...lines, ''].join('\n');
 }
 
 function cpUnreachableMessage(
@@ -2655,7 +3287,9 @@ function cpUnreachableMessage(
   const lead =
     reason === 'went-away'
       ? 'the machine holding these files stopped responding part-way through the copy'
-      : 'the machine holding these files is not connected to this hub';
+      : reason === 'declined'
+        ? 'no machine that was asked could serve it: at least one declined (see below for each)'
+        : 'the machine holding these files is not connected to this hub';
   return [
     `cp ${direction} the host could not run: ${lead}.`,
     // Naming BOTH facts matters: "offline" alone reads as "wait and retry",
@@ -2663,8 +3297,13 @@ function cpUnreachableMessage(
     ...(opts.cacheMiss ? ['This hub has no cached copy of those paths either.'] : []),
     '',
     'This hub brokers the copy; it does not hold your project files.',
-    `Start AgentBox on that machine (\`agentbox relay start\`) and retry, or run it there directly:`,
-    `  agentbox cp ${boxName}:<src> <dst>`,
+    reason === 'declined'
+      ? 'Fix what the machines reported below and retry, or run it on one directly:'
+      : `Start AgentBox on that machine (\`agentbox relay start\`) and retry, or run it there directly:`,
+    // Same direction as the box's own request: fromHost copies host -> box.
+    method === 'cp.fromHost'
+      ? `  agentbox cp <src> ${boxName}:<dst>`
+      : `  agentbox cp ${boxName}:<src> <dst>`,
     ...(opts.cacheMiss
       ? [
           'To make a file readable with that machine offline, upload it there once:',
@@ -2687,12 +3326,12 @@ async function serveCachedCp(args: {
   params: CpRpcParams | undefined;
   reg: BoxRegistration;
   custody: CustodyStore | null;
-  cachePrefix: string;
+  cachePrefixes: readonly string[];
   prompts: PendingPrompts;
   subscribers: PromptSubscribers;
   log: (line: string) => void;
 }): Promise<GitRpcResult | null> {
-  const { params, reg, custody, cachePrefix, prompts, subscribers, log } = args;
+  const { params, reg, custody, cachePrefixes, prompts, subscribers, log } = args;
   if (!custody) return null;
   let sources: string[];
   try {
@@ -2703,8 +3342,19 @@ async function serveCachedCp(args: {
   // Keyed by the request as the box spelled it — NOT by a path resolved here.
   // This machine's idea of the box's workspace is the create job's temp clone,
   // so resolving would produce a key the owning machine never writes.
-  const lookup = await lookupCpCache(sources, { custody, cachePrefix });
-  if (lookup.missing.length > 0) return null;
+  // The first prefix holding every source answers: entries captured before
+  // the repo key existed live under the legacy slug.
+  let cachePrefix: string | undefined;
+  let lookup: Awaited<ReturnType<typeof lookupCpCache>> | undefined;
+  for (const prefix of cachePrefixes) {
+    const found = await lookupCpCache(sources, { custody, cachePrefix: prefix });
+    if (found.missing.length === 0) {
+      cachePrefix = prefix;
+      lookup = found;
+      break;
+    }
+  }
+  if (!cachePrefix || !lookup) return null;
 
   const verdict = await askPrompt(prompts, subscribers, reg.boxId, {
     kind: 'confirm',
@@ -2899,3 +3549,92 @@ export async function startRelayServer(opts: RelayServerOptions): Promise<RelayS
 }
 
 export type { BoxRegistration, RelayEvent };
+
+/** A host-reach confirm a serving PC raised on this hub. */
+interface ReachPrompt {
+  actionId: string;
+  boxId: string;
+  poller: string;
+  resolution?: PromptResolution;
+  waiters: Set<() => void>;
+}
+
+/**
+ * The confirm a PC asks the hub to show. Only the fields a confirm card
+ * renders, bounded: it comes from another machine, and it is shown to the user
+ * as a question about their own files.
+ */
+function parseReachPrompt(raw: unknown): Omit<PromptAskEvent, 'id'> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.message !== 'string' || r.message.length === 0) return null;
+  const str = (v: unknown, max: number): string | undefined =>
+    typeof v === 'string' && v.length > 0 ? v.slice(0, max) : undefined;
+  const ctx =
+    r.context && typeof r.context === 'object' ? (r.context as Record<string, unknown>) : undefined;
+  const command = str(ctx?.command, 200);
+  const cwd = str(ctx?.cwd, 4096);
+  const argv = Array.isArray(ctx?.argv)
+    ? (ctx.argv as unknown[])
+        .filter((a): a is string => typeof a === 'string')
+        .slice(0, 64)
+        .map((a) => a.slice(0, 4096))
+    : undefined;
+  const detail = str(r.detail, 8000);
+  return {
+    kind: 'confirm',
+    message: r.message.slice(0, 2000),
+    ...(detail ? { detail } : {}),
+    // Always "no": a confirm about the user's own files defaults to the safe
+    // answer here whatever the PC sent (an Enter must never approve a copy).
+    defaultAnswer: 'n',
+    ...(command || cwd || argv
+      ? {
+          context: {
+            ...(command ? { command } : {}),
+            ...(argv ? { argv } : {}),
+            ...(cwd ? { cwd } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+/** A registration's `accounts`, kept only when it is `{ agent: account-id }`. */
+/** A registration's `llmProxy`, kept only when it is `{ mode: 'forward', upstream: host:port }`. */
+function sanitizeLlmProxy(raw: unknown): LlmProxyRecord | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  return r.mode === 'forward' &&
+    typeof r.upstream === 'string' &&
+    isValidLlmProxyUpstream(r.upstream)
+    ? { mode: 'forward', upstream: r.upstream }
+    : undefined;
+}
+
+function sanitizeAccounts(raw: unknown): Record<string, string> | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [agent, id] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof id === 'string' && accountIdProblem(id) === null) out[agent] = id;
+  }
+  return namedAccounts(out);
+}
+
+/** A registration's `agents`: non-empty ids, `'none'` dropped; undefined when none. */
+function sanitizeAgents(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.filter(
+    (a): a is string => typeof a === 'string' && a.length > 0 && a.length <= 214 && a !== 'none',
+  );
+  return out.length > 0 ? [...new Set(out)] : undefined;
+}
+
+/** The stored list plus any new ids from the body, stored order first. */
+function mergeAgents(
+  stored: readonly string[] | undefined,
+  incoming: readonly string[] | undefined,
+): string[] | undefined {
+  const out = [...new Set([...(stored ?? []), ...(incoming ?? [])])];
+  return out.length > 0 ? out : undefined;
+}

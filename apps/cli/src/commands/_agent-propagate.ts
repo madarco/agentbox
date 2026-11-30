@@ -3,8 +3,10 @@ import type { BoxRecord } from '@agentbox/core';
 import { agentConfigVolume } from '@agentbox/core';
 import {
   agentBoxConfigDir,
+  boxAccount,
   makeStagingDir,
   planPropagateTargets,
+  stagedItemsAreAccountBound,
   propagateStagedSettings,
   readState,
   removeStagingDir,
@@ -96,6 +98,12 @@ export async function runPropagateStep(opts: {
     scope,
     projectRoot: sourceBox.projectRoot,
     excludeVolume,
+    // A set that can carry per-account state (codex's `auth.json` or
+    // `config.toml`) stays within the source box's account; skills, prompts and
+    // plugins reach boxes on every account.
+    ...(stagedItemsAreAccountBound(agent, opts.items)
+      ? { account: boxAccount(sourceBox, agent) }
+      : {}),
   });
   if (plan.dockerVolumes.length === 0 && plan.cloudBoxes.length === 0) {
     log.info('no other target boxes in scope');

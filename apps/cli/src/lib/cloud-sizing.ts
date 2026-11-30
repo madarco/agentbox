@@ -1,12 +1,60 @@
 import { resolveBoxSize, resolveDaytonaClass, type EffectiveConfig } from '@agentbox/config';
 import { resolveProviderDescriptor } from '@agentbox/sandbox-core';
 
+/**
+ * `--size` / `--location`, declared once and added by `agentbox create` and the
+ * agent commands (`claude`, `codex`, `opencode`, `pi`, `openclaw`), so the two
+ * surfaces cannot drift.
+ */
+export const SIZE_OPTION = {
+  flags: '--size <spec>',
+  description:
+    'VM size for cloud providers. Hetzner: server type (e.g. cx33). DigitalOcean: Droplet size slug (e.g. s-4vcpu-8gb). Daytona: cpu-mem-disk GB (e.g. 4-8-20). Vercel: vCPUs (1, 2, 4, 8). E2B: baked at prepare time. Overrides box.size / box.size<Provider>.',
+} as const;
+
+export const LOCATION_OPTION = {
+  flags: '--location <name>',
+  description:
+    'Datacenter/region for the new box, on providers that have one. Hetzner: nbg1, fsn1, hel1, ash, hil, sin (overrides box.hetznerLocation; a --location given here pins the box, while a configured location fails over to another location in the same zone when Hetzner has no capacity). DigitalOcean: nyc3, sfo3, ams3, fra1, ... (overrides box.digitaloceanRegion). Daytona: us, eu, us-east-1 (overrides box.daytonaRegion). Also community providers that declare regions. Ignored, with a warning, on other providers.',
+} as const;
+
+/** `--size` / `--location` as typed (trimmed); a key is absent when not given. */
+export function cloudSizingFlags(opts: { size?: unknown; location?: unknown }): {
+  size?: string;
+  location?: string;
+} {
+  const size = typeof opts.size === 'string' ? opts.size.trim() : '';
+  const location = typeof opts.location === 'string' ? opts.location.trim() : '';
+  return { ...(size ? { size } : {}), ...(location ? { location } : {}) };
+}
+
+/** True when `--location` means something for this provider. */
+export function providerTakesLocation(providerName: string): boolean {
+  if (providerName === 'hetzner' || providerName === 'digitalocean') return true;
+  return (resolveProviderDescriptor(providerName)?.regions?.length ?? 0) > 0;
+}
+
+/** The warning for a `--location` this provider ignores, or null. */
+export function locationIgnoredWarning(
+  providerName: string,
+  location: string | undefined,
+): string | null {
+  if (!location?.trim() || providerTakesLocation(providerName)) return null;
+  return `--location applies to providers with datacenters/regions (hetzner, digitalocean, daytona); ignored for provider ${providerName}`;
+}
+
 /** Per-create overrides from the CLI; each wins over the resolved config value. */
 export interface CloudSizingFlags {
   /** `--size <spec>` */
   size?: string;
   /** `--location <name>` (hetzner / digitalocean) */
   location?: string;
+  /**
+   * Whether `location` is a pin. Defaults to "a location flag was given"; the
+   * queue worker passes it explicitly, since its `location` may be a replayed
+   * configured value rather than a typed flag.
+   */
+  locationPinned?: boolean;
   /** `--inbound <spec>` (hetzner / digitalocean) */
   inbound?: string;
   /**
@@ -30,9 +78,15 @@ export interface CloudSizingFlags {
  *   `box.hetznerLocation`.
  * - **digitalocean**: `location` — region, `--location` flag first, else
  *   `box.digitaloceanRegion`.
+ * - **any provider with a location**: `locationPinned: true` when the location
+ *   came from the `--location` flag rather than config. Hetzner fails over to
+ *   another location on a capacity refusal unless pinned.
  * - **digitalocean**: `project` — the DO Project the box is placed in (name or
  *   UUID), from `box.digitaloceanProject`. Config-only, no flag. Absent = the
  *   account's default project.
+ * - **hetzner, digitalocean, e2b, vercel**: `swap` — `box.swap` (`auto` | `off` |
+ *   a size), config-only, emitted only when not `auto`. Not daytona: a
+ *   container cannot `swapon`.
  * - **any provider declaring `capabilities.inbound`** (hetzner + digitalocean
  *   today): `inbound` — per-box firewall access policy (`locked`/`open`/CIDR
  *   list), `--inbound` flag first, else `box.inbound`.
@@ -45,7 +99,7 @@ export interface CloudSizingFlags {
  *   it can push the deadline forward while the agent is working).
  * - **daytona**: `timeoutMs` (auto-stop inactivity window, same keepalive rail
  *   as e2b), `sandboxClass` (`linux-vm` | `container`) and `location` (region).
- *   `location` carries only an EXPLICIT `box.daytonaRegion` — the class-derived
+ *   `location` carries only an EXPLICIT `--location` or `box.daytonaRegion` — the class-derived
  *   region (`linux-vm` ⇒ `us-east-1`, the only region with VM runners) is left
  *   to the backend, which derives it from the class it actually boots. That's
  *   the class the base snapshot was BAKED as, which is not always the one asked
@@ -78,6 +132,18 @@ export function cloudSizingProviderOptions(
     const project = (cfg.box.digitaloceanProject || '').trim();
     if (project.length > 0) out.project = project;
   }
+  // Swap (`box.swap`), for the providers that make it at boot (cloud-init on
+  // the VPSes, a root exec after create on the microVMs). Only emitted when not
+  // the default; the backend treats absent as `auto`.
+  if (
+    providerName === 'hetzner' ||
+    providerName === 'digitalocean' ||
+    providerName === 'e2b' ||
+    providerName === 'vercel'
+  ) {
+    const swap = (cfg.box.swap || '').trim();
+    if (swap.length > 0 && swap.toLowerCase() !== 'auto') out.swap = swap;
+  }
   // An explicit `--location` for a provider with no per-provider region config
   // key of its own — i.e. a community provider that declares `regions`. The
   // built-in arms above win because they also read their config key; this is the
@@ -94,6 +160,13 @@ export function cloudSizingProviderOptions(
   if (descriptor?.capabilities.inbound) {
     const inbound = (flags.inbound?.trim() || cfg.box.inbound || '').trim();
     if (inbound.length > 0 && !/^lock(ed)?$/i.test(inbound)) out.inbound = inbound;
+  }
+  // A `--location` typed for this create is a pin: a backend that fails over on
+  // a capacity refusal (hetzner) must not move the box. One from config or the
+  // provider default carries no pin, so the backend may place it elsewhere.
+  const pinned = flags.locationPinned ?? (flags.location?.trim() ?? '') !== '';
+  if (typeof out.location === 'string' && (flags.location?.trim() ?? '') !== '' && pinned) {
+    out.locationPinned = true;
   }
   if (providerName === 'vercel') {
     out.timeoutMs = cfg.box.vercelTimeoutMs;
@@ -129,8 +202,9 @@ export function cloudSizingProviderOptions(
     // a linux-vm bake fell back to a container). Pre-deriving `us-east-1` here
     // sent container-base lookups to the one region with no container runners,
     // where the snapshot reads as missing.
+    // A typed `--location` (set above via the declared `regions`) wins over it.
     const region = (cfg.box.daytonaRegion ?? '').trim();
-    if (region.length > 0) out.location = region;
+    if (out.location === undefined && region.length > 0) out.location = region;
   }
   return out;
 }

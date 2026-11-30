@@ -24,7 +24,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { AGENTS_FILE } from '@agentbox/config';
-import type { AgentSyncSpec } from '@agentbox/core';
+import {
+  ACCOUNT_NAME_INFIX,
+  ACCOUNTS_CUSTODY_SEGMENT,
+  LLM_ACCOUNT_KINDS,
+  agentIdProblem,
+  type AgentSyncSpec,
+} from '@agentbox/core';
 
 /**
  * Re-exported, not declared: the path also has to be reachable from
@@ -141,6 +147,27 @@ function credentialProblem(raw: unknown): string | null {
   if (typeof cred.boxAbsPath !== 'string' || !cred.boxAbsPath.startsWith('/')) {
     return '`credential.boxAbsPath` must be an absolute in-box path';
   }
+  // Custody keys the credential by `agents/<id>/<boxRelPath>`, and named LLM
+  // accounts nest under `agents/<id>/accounts/`. So the relative path must stay
+  // inside the agent's dir and must not start in the accounts segment, or the
+  // default credential would collide with (or BE) a named account's.
+  const rel = cred.boxRelPath;
+  if (
+    typeof rel !== 'string' ||
+    rel.length === 0 ||
+    rel.startsWith('/') ||
+    rel.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+  ) {
+    return '`credential.boxRelPath` must be a relative path with no empty, `.` or `..` segments';
+  }
+  if (rel.split('/')[0] === ACCOUNTS_CUSTODY_SEGMENT) {
+    return `\`credential.boxRelPath\` must not start with '${ACCOUNTS_CUSTODY_SEGMENT}/' (reserved for named accounts)`;
+  }
+  // A named account's cloud subpath is `<base>-acct-<id>/`; a base already
+  // carrying the infix could be another agent's account subpath.
+  if (typeof cred.cloudSubpath === 'string' && cred.cloudSubpath.includes(ACCOUNT_NAME_INFIX)) {
+    return `\`credential.cloudSubpath\` must not contain '${ACCOUNT_NAME_INFIX}' (reserved for named accounts)`;
+  }
   // The credential fan-out WRITES here when a box logs in. An empty or relative
   // path drops a temp file in whatever directory the CLI was run from and loses
   // the login silently.
@@ -172,6 +199,79 @@ function credentialProblem(raw: unknown): string | null {
       path.some((k) => typeof k !== 'string' || k.length === 0)
     ) {
       return '`credential.freshness.jsonPath` must be a non-empty array of property names';
+    }
+  }
+  return null;
+}
+
+/**
+ * `accountKinds` is optional; when present it must name known kinds, once each.
+ * A `login` account's secret is the agent's credential file, so `login` without
+ * a `credential` would give every login a secret path nothing reads.
+ */
+export function accountKindsProblem(raw: unknown, hasCredential: boolean): string | null {
+  if (!Array.isArray(raw)) return '`accountKinds` must be an array';
+  const seen = new Set<string>();
+  for (const kind of raw as unknown[]) {
+    if (typeof kind !== 'string' || !(LLM_ACCOUNT_KINDS as readonly string[]).includes(kind)) {
+      return `\`accountKinds\` entries must be one of ${LLM_ACCOUNT_KINDS.join(', ')}`;
+    }
+    if (seen.has(kind)) return `\`accountKinds\` lists '${kind}' twice`;
+    seen.add(kind);
+  }
+  if (seen.has('login') && !hasCredential) {
+    return "`accountKinds` includes 'login' but the agent declares no `credential`";
+  }
+  return null;
+}
+
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+
+/**
+ * `accountEnv` names the env var each PASTED kind authenticates through. Every
+ * pasted kind in `accountKinds` needs one (otherwise a box on that account
+ * would have no way to receive its token), and no other kind may appear.
+ */
+export function accountEnvProblem(rawEnv: unknown, rawKinds: unknown): string | null {
+  const kinds = Array.isArray(rawKinds) ? (rawKinds as unknown[]) : [];
+  const pasted = kinds.filter((k) => k === 'api-key' || k === 'setup-token') as string[];
+  if (rawEnv === undefined) {
+    return pasted.length > 0
+      ? `\`accountEnv\` must name an env var for ${pasted.map((k) => `'${k}'`).join(', ')}`
+      : null;
+  }
+  if (rawEnv === null || typeof rawEnv !== 'object' || Array.isArray(rawEnv)) {
+    return '`accountEnv` must be an object of `{ kind: ENV_VAR }`';
+  }
+  const env = rawEnv as Record<string, unknown>;
+  for (const [kind, name] of Object.entries(env)) {
+    if (!pasted.includes(kind)) {
+      return `\`accountEnv\` names '${kind}', which is not a pasted kind in \`accountKinds\``;
+    }
+    if (typeof name !== 'string' || !ENV_NAME_RE.test(name)) {
+      return `\`accountEnv.${kind}\` must be an env var name (UPPER_SNAKE)`;
+    }
+  }
+  const missing = pasted.filter((k) => env[k] === undefined);
+  if (missing.length > 0) {
+    return `\`accountEnv\` must name an env var for ${missing.map((k) => `'${k}'`).join(', ')}`;
+  }
+  return null;
+}
+
+const HOSTNAME_RE =
+  /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * `llmHosts` are exact lowercase hostnames: the hub's proxy allowlist is built
+ * from them, so a wildcard or a host:port would widen it beyond what the agent
+ * declared.
+ */
+export function llmHostsProblem(raw: unknown): string | null {
+  if (!Array.isArray(raw)) return '`llmHosts` must be an array of hostnames';
+  for (const h of raw as unknown[]) {
+    if (typeof h !== 'string' || !HOSTNAME_RE.test(h)) {
+      return `\`llmHosts\` entries must be plain lowercase hostnames (got ${JSON.stringify(h)})`;
     }
   }
   return null;
@@ -250,6 +350,15 @@ function staticPathsProblem(raw: unknown): string | null {
   return null;
 }
 
+// The value lands on the agent's command line ahead of the user's prompt, so it
+// has to be one flag token; anything else would be read as the prompt or a path.
+function seedPromptFlagProblem(v: unknown): string | null {
+  if (v === undefined) return null;
+  return typeof v === 'string' && /^--?[A-Za-z0-9][A-Za-z0-9-]*$/.test(v)
+    ? null
+    : '`seedPromptFlag` must be a single flag such as `--prompt`';
+}
+
 /** Why a spec was rejected, or null when it is usable. */
 export function agentSpecProblem(raw: unknown): string | null {
   if (raw === null || typeof raw !== 'object') return 'not an object';
@@ -257,12 +366,26 @@ export function agentSpecProblem(raw: unknown): string | null {
   const missing = REQUIRED_SPEC_FIELDS.filter((f) => spec[f] === undefined);
   if (missing.length > 0) return `missing required field(s): ${missing.join(', ')}`;
   if (typeof spec.id !== 'string' || spec.id.length === 0) return '`id` must be a non-empty string';
+  // The id is spliced into host paths (`~/.agentbox/credentials/<id>/`), custody
+  // paths and volume names, so it has to be path-safe.
+  const idProblem = agentIdProblem(spec.id);
+  if (idProblem) return idProblem;
+  // Same reason as `cloudSubpath`: a named account's volume is `<base>-acct-<id>`.
+  if (typeof spec.dockerVolume === 'string' && spec.dockerVolume.includes(ACCOUNT_NAME_INFIX)) {
+    return `\`dockerVolume\` must not contain '${ACCOUNT_NAME_INFIX}' (reserved for named accounts)`;
+  }
   if (!Array.isArray(spec.aliases)) return '`aliases` must be an array';
   const shape =
     installProblem(spec.install) ??
     // Optional field: absent is a legitimate declaration, malformed is not.
     (spec.credential === undefined ? null : credentialProblem(spec.credential)) ??
     (spec.clone === undefined ? null : cloneProblem(spec.clone)) ??
+    (spec.accountKinds === undefined
+      ? null
+      : accountKindsProblem(spec.accountKinds, spec.credential !== undefined)) ??
+    accountEnvProblem(spec.accountEnv, spec.accountKinds) ??
+    (spec.llmHosts === undefined ? null : llmHostsProblem(spec.llmHosts)) ??
+    seedPromptFlagProblem(spec.seedPromptFlag) ??
     staticPathsProblem(spec.staticPaths);
   if (shape !== null) return shape;
   // A spec that isn't JSON-round-trippable cannot reach a box: it travels to

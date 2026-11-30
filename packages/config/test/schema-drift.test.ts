@@ -22,6 +22,10 @@ const VALID: Fixture[] = [
   { name: 'empty', yaml: '' },
   { name: 'box only', yaml: 'box:\n  hostSnapshot: true\n' },
   { name: 'box defaultCheckpoint', yaml: 'box:\n  defaultCheckpoint: warm-1\n' },
+  {
+    name: 'account name with _',
+    yaml: 'claude:\n  account: work_max\ncodex:\n  account: team-2\n',
+  },
   { name: 'checkpoint maxLayers', yaml: 'checkpoint:\n  maxLayers: 3\n' },
   { name: 'engine override', yaml: 'engine:\n  kind: orbstack\n' },
   {
@@ -243,11 +247,18 @@ describe('user-config: parser ↔ JSON schema agreement', () => {
     };
 
     it('has no missing keys', () => {
-      const missing = BUILTIN_KEY_REGISTRY.map((d) => d.key).filter((k) => node(k) === null);
+      const missing = BUILTIN_KEY_REGISTRY.filter((d) => !d.hidden)
+        .map((d) => d.key)
+        .filter((k) => node(k) === null);
       expect(missing).toEqual([]);
     });
 
-    for (const desc of BUILTIN_KEY_REGISTRY.filter((d) => d.type === 'enum')) {
+    it('leaves hidden keys out of the published schema', () => {
+      const shown = BUILTIN_KEY_REGISTRY.filter((d) => d.hidden && node(d.key) !== null);
+      expect(shown.map((d) => d.key)).toEqual([]);
+    });
+
+    for (const desc of BUILTIN_KEY_REGISTRY.filter((d) => d.type === 'enum' && !d.hidden)) {
       it(`${desc.key} enum matches the registry`, () => {
         // A drifted enum is worse than a missing key: the editor rejects a value
         // the parser accepts, with no hint as to which side is wrong.
@@ -266,7 +277,7 @@ describe('user-config: parser ↔ JSON schema agreement', () => {
       });
     }
 
-    for (const desc of BUILTIN_KEY_REGISTRY.filter((d) => d.type === 'enum-list')) {
+    for (const desc of BUILTIN_KEY_REGISTRY.filter((d) => d.type === 'enum-list' && !d.hidden)) {
       it(`${desc.key} enum-list pattern accepts every declared member`, () => {
         // An `enum-list` is a comma-separated SUBSET, so it cannot be a JSON
         // Schema `enum`. The pattern is the only thing standing between the

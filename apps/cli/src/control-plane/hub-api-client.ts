@@ -12,8 +12,9 @@
  */
 import { parseAgentStatusEntry } from '@agentbox/core';
 import { openOnHost } from '@agentbox/sandbox-core';
-import type { AgentId, AgentMode, AgentStatusMap } from '@agentbox/core';
+import type { AgentId, AgentLiveUsageView, AgentMode, AgentStatusMap } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
+import type { UsageShare, UsageStats } from '@agentbox/usage-view';
 
 /**
  * A hub box as the `/api/v1` list/get returns it (the UI view + raw host fields).
@@ -26,12 +27,24 @@ import type { CreateJobRequestOpts } from '@agentbox/relay';
  */
 export interface HubApiBox {
   id: string;
+  /** Named LLM account per agent (`{ claude: 'work' }`); absent = default logins. */
+  accounts?: Record<string, string>;
+  /** Each agent's subscription, `<agent>/<account>` (a borrower under its lender). */
+  subscriptions?: Record<string, string>;
+  /** The kind of each entry of `accounts`, from the hub machine's store. */
+  accountsInfo?: Array<{ agent: string; account: string; kind?: string }>;
+  /** The hub egress proxy the box was created with (llm-accounts Phase 7). */
+  llmProxy?: { mode: 'forward'; upstream: string };
   name?: string;
   /** Cosmetic user label (set via rename); the CLI prefers it over `name`. */
   displayName?: string | null;
   /** The hub's computed primary label (displayName || session title || name). */
   task: string;
   provider: string;
+  /** Size the box was created with, in the provider's grammar (hetzner server type, …). */
+  size?: string;
+  /** Where the box runs (hetzner location, DigitalOcean region, daytona region). */
+  location?: string;
   /** Raw provider runtime state; absent on synthetic in-flight `job:` boxes. */
   state?: 'running' | 'paused' | 'stopped' | 'missing' | 'destroyed';
   /** Normalized lifecycle status (running | paused | stopped | creating | error). */
@@ -53,7 +66,18 @@ export interface HubApiBox {
    * Read it through `hubBoxAgentStatus`, never directly — that helper falls back
    * to the named fields so an older hub still renders.
    */
-  agentStatus?: Record<string, { state?: string; sessionTitle?: string }>;
+  agentStatus?: Record<
+    string,
+    {
+      state?: string;
+      updatedAt?: string;
+      sessionTitle?: string;
+      sessionId?: string;
+      /** Hub-derived working-on line (Phase 3); see `liveActivity` for when it applies. */
+      activity?: string;
+      usage?: AgentLiveUsageView;
+    }
+  >;
   claudeActivity?: string;
   codexActivity?: string;
   opencodeActivity?: string;
@@ -75,13 +99,26 @@ export interface HubApiBox {
   // projectRoot names no local directory (it's a remote hub's own path).
   originUrl?: string | null;
   publicHost?: string;
+  /** Daytona sandbox class; exec/pause/attach branch on it (see `CloudBoxFields.sandboxClass`). */
+  sandboxClass?: string;
   image?: string;
   webPort?: number;
   previewUrls?: Record<number, string>;
   lastAgent?: AgentId;
+  /** Every agent the box was created for, service agents (openclaw) included. */
+  agents?: string[];
   /** Other agents' logins this box borrows as model auth. */
   borrowedCredentials?: string[];
   topology?: string;
+}
+
+/**
+ * A hub row's effective runtime state: the host-only raw `state`, else the
+ * topology-agnostic `status` (the plane view and synthetic `job:` rows carry
+ * only that). Every "is it running" gate on a hub row reads this.
+ */
+export function hubBoxState(b: Pick<HubApiBox, 'state' | 'status'>): string {
+  return b.state ?? b.status;
 }
 
 /**
@@ -103,6 +140,7 @@ export function hubBoxAgentStatus(b: HubApiBox): AgentStatusMap {
         state: body?.state ?? 'unknown',
         sessionRunning: false,
         ...(body?.sessionTitle ? { sessionTitle: body.sessionTitle } : {}),
+        ...(body?.sessionId ? { sessionId: body.sessionId } : {}),
       });
       if (entry) out[agent] = entry;
     }
@@ -152,7 +190,9 @@ export interface HubApiJob {
  * local checkout can honour. A control box drops that second group — and says
  * so, rather than building something quietly different.
  */
-export interface HubApiCreateBoxOpts extends CreateJobRequestOpts {
+export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProxy'> {
+  /** `--llm-proxy`: a mode; the hub resolves the upstream from its own address. */
+  llmProxy?: 'off' | 'forward';
   memory?: string;
   cpus?: string;
   pidsLimit?: string;
@@ -177,6 +217,10 @@ export interface HubApiCreateBoxInput {
   /** Exactly one of projectId / repoUrl. */
   projectId?: string;
   repoUrl?: string;
+  /** `repoUrl`'s key with this machine's ssh aliases expanded (with repoUrl only). */
+  repoKey?: string;
+  /** This PC, as the box's origin machine (with repoUrl only). */
+  requester?: { machineId: string; label?: string; folder?: string };
   agent: AgentId | 'none';
   provider?: string;
   name?: string;
@@ -289,12 +333,14 @@ export interface HubApiCloneInput {
    * in `commands/clone.ts` is what makes it absolute).
    */
   into?: string;
-  includeNodeModules?: boolean;
+  all?: boolean;
   /**
    * `--persistent` / `--no-persistent`. Absent inherits the SOURCE box's
    * persistence; `false` is only ever an explicit opt-out.
    */
   persistent?: boolean;
+  /** Who the clone commits as: the requester's identity (`readProjectGitIdentity`). */
+  gitIdentity?: { name: string; email: string };
 }
 
 /** `POST /api/v1/boxes/:id/clone` — the staged clone plus its create job. */
@@ -467,13 +513,18 @@ export interface HubApiWorkspaceHost {
   /** Project id -> absolute path on that machine. */
   projectRoots: Record<string, string>;
   seenAt: string;
+  /** That machine's hostname, on an entry keyed by its machine id. */
+  label?: string;
 }
 
 export interface HubApiWorkspace {
   id: string;
   name: string;
   projects: HubApiWorkspaceProject[];
-  /** Keyed by hostname; a workspace can be checked out on several machines. */
+  /**
+   * Keyed by machine id (hostname for an entry written before machine ids); a
+   * workspace can be checked out on several machines.
+   */
   hosts: Record<string, HubApiWorkspaceHost>;
   /** The HUB's own folder for it; absent when the hub holds no checkout. */
   root?: string;
@@ -504,11 +555,95 @@ function normalizeWorkspace(ws: HubApiWorkspace): HubApiWorkspace {
 /** `POST /workspaces`: the scan the client ran on its own machine. */
 export interface HubApiWorkspaceAdd {
   host: string;
+  /** This machine's `getMachineId()`: the key its folders are stored under. */
+  machineId?: string;
   root: string;
   name?: string;
   projects: { path: string; name?: string; repoUrl?: string }[];
   /** Refresh this record instead of matching by (host, root) then by repo. */
   id?: string;
+}
+
+/** One machine's checkout of one repo (`GET /checkouts`). */
+export interface HubApiCheckout {
+  repoKey: string;
+  machineId: string;
+  folder: string;
+  label: string;
+  seenAt: string;
+  head?: string;
+}
+
+/** `PUT /checkouts`: this machine's report. */
+/** One named LLM account (`/api/v1/accounts`). */
+export interface HubApiAccount {
+  agent: string;
+  id: string;
+  kind: 'login' | 'setup-token' | 'api-key';
+  identity?: { email?: string; org?: string; plan?: string };
+  hasSecret: boolean;
+  /** The boxes that record this account (running it, or borrowing it). */
+  boxes: string[];
+  /** Plan limits, one window per limit the source reports; absent = no data. */
+  limits?: {
+    windows: Array<{ id: string; label: string; pct: number; resetsAt?: string }>;
+    atLimit: boolean;
+    updatedAt: string;
+    stale?: boolean;
+  };
+  /** Absent from an older hub. */
+  auth?: { state: 'ok' | 'expiring' | 'revoked'; since?: string; box?: string; detail?: string };
+  default?: { global?: boolean; project?: boolean };
+  /** The PC accounts imported into this hub account (a remote hub; llm-accounts Phase 9). */
+  importedFrom?: Array<{ machine: string; machineLabel?: string; id: string }>;
+}
+
+/** One login or key a PC hands a remote hub (`POST /api/v1/accounts/import`). */
+export interface HubApiAccountImportItem {
+  agent: string;
+  /** This PC's own name (`default` for the agent's own login). */
+  id: string;
+  kind: 'login' | 'setup-token' | 'api-key';
+  identity?: { email?: string; org?: string; plan?: string };
+  secret: string;
+  machine: string;
+  machineLabel?: string;
+  force?: boolean;
+}
+
+export interface HubApiAccountImportResult {
+  agent: string;
+  id: string;
+  hubId?: string;
+  action: 'created' | 'merged' | 'updated' | 'kept' | 'renamed' | 'removed' | 'refused';
+  reason: string;
+}
+
+/** Where a new box's account for one agent comes from (`GET /accounts/default`). */
+export interface HubApiAccountDefault {
+  account: string;
+  source: 'project' | 'global' | 'default';
+  project?: string;
+  global?: string;
+}
+
+export interface HubApiAccountList {
+  accounts: HubApiAccount[];
+  agents: Array<{ id: string; kinds: Array<'login' | 'setup-token' | 'api-key'> }>;
+  /** Absent from an older hub, or when the config can't be read (`defaultsError`). */
+  defaults?: Record<string, HubApiAccountDefault>;
+  defaultsError?: string;
+  /** The hub machine's id (its own named logins sit under it in custody). */
+  machine?: string;
+  /** `accounts.json` cannot be trusted (the message names the file); only the `default`s are listed. */
+  storeError?: string;
+}
+
+export interface HubApiCheckoutReport {
+  machineId: string;
+  label: string;
+  entries: { repoKey: string; folder: string; head?: string }[];
+  removed?: { repoKey: string; folder: string }[];
 }
 
 export type HubApiTaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
@@ -580,8 +715,10 @@ export interface HubApiManager {
   cwd: string;
   sessionId?: string;
   title?: string;
-  /** The machine the session runs on: only there can it be attached, resumed or typed into. */
+  /** The machine the session runs on (its hostname label): only there can it be attached, resumed or typed into. */
   host: string;
+  /** That machine's id; absent on a record from before machine ids, which `host` then identifies. */
+  machineId?: string;
   /** Whether the hub that answered is that machine. */
   hostIsHub: boolean;
   pid?: number;
@@ -614,6 +751,7 @@ export interface HubApiManagerDetect {
   cwd: string;
   pid?: number;
   host?: string;
+  machineId?: string;
   managerId?: string;
   tmuxPane?: string;
   tmuxSession?: string;
@@ -679,6 +817,163 @@ export interface HubApiTaskFilter {
   managerId?: string;
 }
 
+/** One row of `GET /api/v1/skills` (mirrors the hub's `SkillSummary`). */
+export interface HubApiSkill {
+  name: string;
+  description: string;
+  /** Tree hash of the current version. */
+  current: string;
+  size: number;
+  files: number;
+  tarballBytes: number;
+  updatedAt: string;
+  source: { host?: string; machineId?: string; path?: string };
+  versions: number;
+  /** Absent from hubs before Phase 5 (reads as an upload). */
+  origin?: HubApiSkillOrigin;
+  policy?: 'auto' | 'manual';
+  /** A newer version waiting for approval: the skill is behind. */
+  pending?: { version: string; uploadedAt: string; size: number; files: number; commit?: string };
+}
+
+export type HubApiSkillOrigin =
+  | { kind: 'upload' }
+  | { kind: 'folder'; linked: true; path: string; host?: string; machineId?: string }
+  | { kind: 'git'; url: string; ref?: string; path?: string; commit: string }
+  | {
+      kind: 'marketplace';
+      marketplace: string;
+      url: string;
+      ref?: string;
+      plugin: string;
+      commit: string;
+    };
+
+export interface HubApiSkillCandidate {
+  name: string;
+  description: string;
+  path: string;
+  size: number;
+  files: number;
+  problems: string[];
+  findings: { rule: string; path: string; line: number }[];
+}
+
+export interface HubApiSkillAddResult {
+  commit: string;
+  candidates: HubApiSkillCandidate[];
+  imported: {
+    name: string;
+    version: string;
+    changed: boolean;
+    held: boolean;
+    skill: HubApiSkill;
+  }[];
+  skipped: { name: string; reason: string }[];
+}
+
+export interface HubApiSkillRefresh {
+  name: string;
+  status: 'up-to-date' | 'pending' | 'applied' | 'blocked' | 'failed' | 'not-refreshable';
+  from?: string;
+  to?: string;
+  commit?: string;
+  reason?: string;
+}
+
+export interface HubApiSkillDiff {
+  name: string;
+  from: string;
+  to: string;
+  files: {
+    path: string;
+    status: 'added' | 'removed' | 'modified';
+    modeOnly?: boolean;
+    binary?: boolean;
+    before?: string;
+    after?: string;
+  }[];
+}
+
+export interface HubApiBoxSkills {
+  boxId: string;
+  recordedAt?: string;
+  skills: { name: string; version: string; current?: string; pending?: string; behind: boolean }[];
+}
+
+export interface HubApiSkillSync {
+  boxId: string;
+  status: 'synced' | 'failed' | 'not-running';
+  detail?: string;
+}
+
+export interface HubApiSkillsListing {
+  /** True once any skill was ever imported, even if all were since discarded. */
+  seeded: boolean;
+  skills: HubApiSkill[];
+  /** Names marked "never sync". Absent from a hub older than the skip. */
+  skipped?: string[];
+}
+
+/** `GET|PUT|DELETE /api/v1/skill-skips[/{name}]`. */
+export interface HubApiSkillSkips {
+  changed?: boolean;
+  skipped: { name: string; at: string }[];
+}
+
+export type HubApiSkillBindingScope = 'global' | 'workspace' | 'project' | 'box';
+export type HubApiSkillBindingMode = 'include' | 'exclude';
+export interface HubApiSkillBindingTarget {
+  scope: HubApiSkillBindingScope;
+  scopeId?: string;
+}
+/** `GET /api/v1/skill-bindings` (mirrors `SkillBindingsDoc` in @agentbox/core). */
+export interface HubApiSkillBindingsDoc {
+  schema: 1;
+  global: Record<string, HubApiSkillBindingMode>;
+  workspace: Record<string, Record<string, HubApiSkillBindingMode>>;
+  project: Record<string, Record<string, HubApiSkillBindingMode>>;
+  box: Record<string, Record<string, HubApiSkillBindingMode>>;
+}
+/** `GET /api/v1/skill-bindings/resolve`. */
+export interface HubApiSkillSetPreview {
+  library: boolean;
+  projectKey?: string;
+  skills: {
+    name: string;
+    description: string;
+    included: boolean;
+    from: HubApiSkillBindingScope | 'default' | 'flags';
+  }[];
+}
+
+/** What `PUT /api/v1/skills/{name}` is told about the tarball it receives. */
+export interface HubApiSkillUploadMeta {
+  sha256: string;
+  description: string;
+  size: number;
+  files: number;
+  source?: { host?: string; machineId?: string; path?: string };
+  /** A linked-folder upload (`agentbox skills import --link`). */
+  linked?: boolean;
+}
+
+/** `POST /api/v1/skills/{name}/propose` metadata (Phase 7). */
+export interface HubApiSkillProposalMeta {
+  box: { id: string; name: string };
+  agent?: string;
+  source?: { host?: string; machineId?: string; path?: string };
+}
+
+export interface HubApiSkillProposal {
+  name: string;
+  /** Tree hash the hub derived from the tarball. */
+  version: string;
+  status: 'pending' | 'unchanged';
+  isNew: boolean;
+  findings: { rule: string; path: string; line: number }[];
+}
+
 export const SUPPORTED_HUB_API_VERSIONS = ['v1'] as const;
 
 export interface HubApiTarget {
@@ -696,6 +991,213 @@ export interface HubApiTarget {
    * session header, which is what gives it a meaning.
    */
   sessionTurn?: string | null;
+}
+
+// ── agent memory (/api/v1/history/memory) ──
+
+export interface HubApiMemoryKey {
+  repoKey: string;
+  agent: string;
+  scope: 'project' | 'global';
+}
+
+export interface HubApiMemoryFile {
+  path: string;
+  version: number;
+  sha256: string;
+  size: number;
+  deleted: boolean;
+  updatedAt: string;
+  origin: {
+    boxId: string | null;
+    boxName: string | null;
+    provider: string | null;
+    hostId: string | null;
+  };
+}
+
+export interface HubApiMemoryQuery {
+  repo: string;
+  agent?: string;
+  scope?: 'project' | 'global';
+}
+
+// ── session history (/api/v1/history) ──
+
+export interface HubApiHistorySession {
+  id: string;
+  key: string;
+  agent: string;
+  boxId: string | null;
+  boxName: string | null;
+  provider: string | null;
+  hostId: string | null;
+  projectRepoUrl: string | null;
+  /**
+   * The subscription the session ran on, `<agent>/<account>` (the lender's for
+   * an agent on a borrowed login); null when the box was unknown.
+   */
+  account?: string | null;
+  parentSessionId: string | null;
+  title: string | null;
+  firstTs: string | null;
+  lastTs: string | null;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HubApiHistoryDetail {
+  session: HubApiHistorySession;
+  files: Array<{ path: string; child: boolean; bytes: number }>;
+  turns: number;
+  tools: Array<{ name: string; count: number }>;
+  firstPrompt: string | null;
+  lastReply: string | null;
+}
+
+export interface HubApiHistoryTurn {
+  index: number;
+  kind: 'turn' | 'tool';
+  role: 'user' | 'assistant' | null;
+  name: string | null;
+  text: string | null;
+  ts: string | null;
+  path: string;
+  at: number;
+}
+
+export interface HubApiHistoryHit {
+  session: {
+    id?: string;
+    key?: string;
+    agent?: string;
+    boxName?: string | null;
+    title?: string | null;
+  };
+  role: 'user' | 'assistant' | null;
+  ts: string | null;
+  snippet: string;
+}
+
+export interface HubApiHistoryFilter {
+  agent?: string;
+  box?: string;
+  project?: string;
+  host?: string;
+  since?: string;
+  q?: string;
+  limit?: number;
+}
+
+// ── usage (/api/v1/usage) ──
+
+/** `POST /api/v1/usage/contributions/sync`'s answer (a failure is an error envelope). */
+export type HubApiUsageSyncResult =
+  | { status: 'pushed'; target: string; days: number; intervals: number; bytes: number }
+  | { status: 'unchanged'; target: string }
+  | { status: 'disabled' | 'no-remote' | 'no-machine-id' };
+
+export interface HubApiUsageStatsQuery {
+  /** A local day, or `<n>d`. */
+  since?: string;
+  until?: string;
+  /** IANA zone. */
+  tz?: string;
+  subscription?: string;
+  range?: '7d' | '30d' | 'month' | '90d' | 'year';
+}
+
+export interface HubApiUsageShareListing {
+  id: string;
+  url: string;
+  endpoint: string;
+  origin: string;
+  createdAt: string;
+}
+
+export interface HubApiUsageShareSettings {
+  /** Null when the hub's share.endpoint is invalid; `endpointError` says why. */
+  endpoint: string | null;
+  endpointError?: string;
+  /** The shares this hub made, newest first (never their delete secrets). */
+  shares: HubApiUsageShareListing[];
+  lastName: string | null;
+}
+
+export interface HubApiUsageSharePreview {
+  share: UsageShare;
+  endpoint: string;
+  bytes: number;
+}
+
+export interface HubApiUsageSharePosted {
+  url: string;
+  id: string;
+  createdAt: string;
+}
+
+export type HubApiUsageDimension =
+  | 'day'
+  | 'agent'
+  | 'account'
+  | 'box'
+  | 'project'
+  | 'host'
+  | 'model'
+  | 'session';
+
+export interface HubApiUsageTotals {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  messages: number;
+  sessions: number;
+}
+
+export interface HubApiUsageGroup extends HubApiUsageTotals {
+  keys: Partial<Record<HubApiUsageDimension, string | null>>;
+  labels: Partial<Record<HubApiUsageDimension, string | null>>;
+}
+
+export interface HubApiUsageReport {
+  by: HubApiUsageDimension[];
+  since: string | null;
+  until: string | null;
+  tzOffset: number;
+  totals: HubApiUsageTotals;
+  groups: HubApiUsageGroup[];
+  truncated: boolean;
+}
+
+export interface HubApiUsageQuery {
+  by?: HubApiUsageDimension[];
+  since?: string;
+  until?: string;
+  tzOffset?: number;
+  agent?: string;
+  account?: string;
+  box?: string;
+  project?: string;
+  host?: string;
+  model?: string;
+  limit?: number;
+}
+
+/** `POST /api/v1/boxes/{id}/account`: what a switch did. */
+export interface BoxAccountSwitchView {
+  boxId: string;
+  agent: string;
+  from: string;
+  to: string;
+  /** `env`: restarted with the token; `file`: the login written into the box's own file. */
+  how: 'env' | 'file';
+  /** False when the box was not running: the switch applies at its next start. */
+  restarted: boolean;
 }
 
 /** An error carrying the `/api/v1` envelope's code + HTTP status (+ optional details). */
@@ -769,7 +1271,7 @@ export class HubApiClient {
     method: string,
     path: string,
     body?: unknown,
-    opts: { timeoutMs?: number } = {},
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<T> {
     const session = await this.sessionHeader();
     // Only with a session: a turn on its own names nobody.
@@ -786,7 +1288,11 @@ export class HubApiClient {
       // Opt-in per call: a half-open socket (a killed hub still holding the
       // connection, a laptop that slept) otherwise hangs a caller forever. A
       // poll loop that must re-check its own wall clock passes one.
-      ...(opts.timeoutMs !== undefined ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+      ...(opts.signal
+        ? { signal: opts.signal }
+        : opts.timeoutMs !== undefined
+          ? { signal: AbortSignal.timeout(opts.timeoutMs) }
+          : {}),
     });
     if (res.status === 204) return undefined as T;
     const text = await res.text();
@@ -872,6 +1378,30 @@ export class HubApiClient {
     const q = new URLSearchParams({ ref });
     if (project !== undefined) q.set('project', project);
     return (await this.request<{ boxes: HubApiBox[] }>('GET', `/boxes?${q.toString()}`)).boxes;
+  }
+
+  /**
+   * Add an agent to an existing box: the owning hub records it and re-registers
+   * the box with its own token (`agentbox openclaw <box>`).
+   */
+  async addBoxAgent(id: string, agent: string): Promise<{ boxId: string; agents: string[] }> {
+    return this.request<{ boxId: string; agents: string[] }>(
+      'POST',
+      `/boxes/${encodeURIComponent(id)}/agent`,
+      { agent },
+    );
+  }
+
+  /** Switch the box's agent to another LLM account (hub settings 3c). */
+  async switchBoxAccount(
+    id: string,
+    body: { account: string; agent?: string },
+  ): Promise<BoxAccountSwitchView> {
+    return this.request<BoxAccountSwitchView>(
+      'POST',
+      `/boxes/${encodeURIComponent(id)}/account`,
+      body,
+    );
   }
 
   /** Lifecycle action on a box. Reverse-adoption lets the hub drive registered-only boxes. */
@@ -1128,6 +1658,396 @@ export class HubApiClient {
     });
   }
 
+  // ── skills library (custody `skills` scope) ──
+
+  listSkills(
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<HubApiSkillsListing> {
+    return this.request<HubApiSkillsListing>('GET', '/skills', undefined, opts);
+  }
+
+  /** Store one version of a skill: a gzip tarball body, metadata in a header. */
+  async uploadSkill(
+    name: string,
+    tarball: Buffer,
+    meta: HubApiSkillUploadMeta,
+  ): Promise<{
+    name: string;
+    version: string;
+    changed: boolean;
+    held?: boolean;
+    skill: HubApiSkill;
+  }> {
+    const res = await this.fetchImpl(`${this.base}/api/v1/skills/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        'Content-Type': 'application/gzip',
+        'X-AgentBox-Skill-Meta': Buffer.from(JSON.stringify(meta), 'utf8').toString('base64'),
+      },
+      body: new Uint8Array(tarball),
+    });
+    return this.parseRaw(res);
+  }
+
+  /**
+   * Fetch a version's tarball (default: current) and the tree hash the hub says
+   * it is. Byte reads are elevated on the hub: send the admin token when this PC
+   * holds it, else this client's own token, which the hub accepts there when it
+   * is an enrolled device's.
+   */
+  async downloadSkill(
+    name: string,
+    version?: string,
+    opts: { adminToken?: string } = {},
+  ): Promise<{ version: string; data: Buffer }> {
+    const q = version ? `?version=${encodeURIComponent(version)}` : '';
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/skills/${encodeURIComponent(name)}/tarball${q}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          'X-Agentbox-Admin-Token': opts.adminToken ?? this.token,
+        },
+      },
+    );
+    if (!res.ok) await this.parseRaw(res);
+    return {
+      version: res.headers.get('x-agentbox-skill-version') ?? '',
+      data: Buffer.from(await res.arrayBuffer()),
+    };
+  }
+
+  /**
+   * Propose a skill read from a box for the library (Phase 7). The hub checks
+   * the tarball itself and parks one approval; nothing is stored until a human
+   * approves it.
+   */
+  async proposeSkill(
+    name: string,
+    tarball: Buffer,
+    meta: HubApiSkillProposalMeta,
+  ): Promise<HubApiSkillProposal> {
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/skills/${encodeURIComponent(name)}/propose`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          'Content-Type': 'application/gzip',
+          'X-AgentBox-Skill-Proposal': Buffer.from(JSON.stringify(meta), 'utf8').toString('base64'),
+        },
+        body: new Uint8Array(tarball),
+      },
+    );
+    return this.parseRaw(res);
+  }
+
+  discardSkill(name: string): Promise<{ name: string; removed: number }> {
+    return this.request('DELETE', `/skills/${encodeURIComponent(name)}`);
+  }
+
+  /** The hub fetches a git repo or a marketplace plugin and imports its skills. */
+  addSkills(body: {
+    git?: { url: string; ref?: string; path?: string };
+    marketplace?: { marketplace: string; url: string; ref?: string; plugin: string };
+    skills?: string[];
+    policy?: 'auto' | 'manual';
+    allowFindings?: boolean;
+    dryRun?: boolean;
+  }): Promise<HubApiSkillAddResult> {
+    return this.request('POST', '/skills', body, { timeoutMs: 300_000 });
+  }
+
+  refreshSkill(name: string, opts: { allowFindings?: boolean } = {}): Promise<HubApiSkillRefresh> {
+    return this.request('POST', `/skills/${encodeURIComponent(name)}/refresh`, opts, {
+      timeoutMs: 300_000,
+    });
+  }
+
+  approveSkill(
+    name: string,
+  ): Promise<{ name: string; from: string; to: string; skill: HubApiSkill }> {
+    return this.request('POST', `/skills/${encodeURIComponent(name)}/approve`, {});
+  }
+
+  setSkillPolicy(name: string, policy: 'auto' | 'manual'): Promise<HubApiSkill> {
+    return this.request('PATCH', `/skills/${encodeURIComponent(name)}`, { policy });
+  }
+
+  /** File content, so elevated like {@link downloadSkill}. */
+  async skillDiff(
+    name: string,
+    opts: { from?: string; to?: string; adminToken?: string } = {},
+  ): Promise<HubApiSkillDiff> {
+    const q = new URLSearchParams();
+    if (opts.from) q.set('from', opts.from);
+    if (opts.to) q.set('to', opts.to);
+    const qs = q.toString();
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/skills/${encodeURIComponent(name)}/diff${qs ? `?${qs}` : ''}`,
+      {
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          'X-Agentbox-Admin-Token': opts.adminToken ?? this.token,
+        },
+      },
+    );
+    return this.parseRaw(res);
+  }
+
+  boxSkills(boxId: string): Promise<HubApiBoxSkills> {
+    return this.request('GET', `/boxes/${encodeURIComponent(boxId)}/skills`);
+  }
+
+  syncBoxSkills(boxId: string): Promise<HubApiSkillSync> {
+    return this.request(
+      'POST',
+      `/boxes/${encodeURIComponent(boxId)}/skills/sync`,
+      {},
+      {
+        timeoutMs: 180_000,
+      },
+    );
+  }
+
+  // ── skipped skills ("never sync") ──
+
+  /** Skip (`true`) or sync again (`false`) one skill by name. */
+  setSkillSkipped(name: string, skip: boolean): Promise<HubApiSkillSkips> {
+    return this.request<HubApiSkillSkips>(
+      skip ? 'PUT' : 'DELETE',
+      `/skill-skips/${encodeURIComponent(name)}`,
+    );
+  }
+
+  // ── skill bindings (Phase 4) ──
+
+  getSkillBindings(): Promise<HubApiSkillBindingsDoc> {
+    return this.request<HubApiSkillBindingsDoc>('GET', '/skill-bindings');
+  }
+
+  /** Merge into one scope (`null` clears); returns that scope after the write. */
+  putSkillBindings(
+    target: HubApiSkillBindingTarget,
+    bindings: Record<string, HubApiSkillBindingMode | null>,
+  ): Promise<HubApiSkillBindingTarget & { bindings: Record<string, HubApiSkillBindingMode> }> {
+    const q = new URLSearchParams({ scope: target.scope });
+    if (target.scopeId) q.set('scopeId', target.scopeId);
+    return this.request('PUT', `/skill-bindings?${q.toString()}`, { bindings });
+  }
+
+  resolveSkillBindings(input: {
+    repo?: string;
+    projectKey?: string;
+    workspaceId?: string;
+    boxId?: string;
+  }): Promise<HubApiSkillSetPreview> {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(input)) if (v) q.set(k, v);
+    return this.request<HubApiSkillSetPreview>('GET', `/skill-bindings/resolve?${q.toString()}`);
+  }
+
+  // ── agent memory ──
+
+  private memoryQs(q: HubApiMemoryQuery, extra: Record<string, string> = {}): string {
+    const p = new URLSearchParams({ repo: q.repo, ...extra });
+    if (q.agent) p.set('agent', q.agent);
+    if (q.scope) p.set('scope', q.scope);
+    return p.toString();
+  }
+
+  async memorySets(): Promise<
+    Array<HubApiMemoryKey & { files: number; versions: number; updatedAt: string }>
+  > {
+    return (
+      await this.request<{
+        sets: Array<HubApiMemoryKey & { files: number; versions: number; updatedAt: string }>;
+      }>('GET', '/history/memory/repos')
+    ).sets;
+  }
+
+  /** The latest version of each path; `includeDeleted` adds tombstones (`deleted: true`). */
+  memoryFiles(
+    q: HubApiMemoryQuery,
+    opts: { includeDeleted?: boolean } = {},
+  ): Promise<HubApiMemoryKey & { files: HubApiMemoryFile[] }> {
+    const extra: Record<string, string> = opts.includeDeleted ? { deleted: '1' } : {};
+    return this.request('GET', `/history/memory?${this.memoryQs(q, extra)}`);
+  }
+
+  async memoryVersions(q: HubApiMemoryQuery, path: string): Promise<HubApiMemoryFile[]> {
+    return (
+      await this.request<{ versions: HubApiMemoryFile[] }>(
+        'GET',
+        `/history/memory/versions?${this.memoryQs(q, { path })}`,
+      )
+    ).versions;
+  }
+
+  async memoryFile(
+    q: HubApiMemoryQuery,
+    path: string,
+    version?: number,
+  ): Promise<{ file: HubApiMemoryFile; bytes: Buffer }> {
+    const r = await this.request<{ file: HubApiMemoryFile; content: string }>(
+      'GET',
+      `/history/memory/file?${this.memoryQs(q, { path, ...(version ? { version: String(version) } : {}) })}`,
+    );
+    return { file: r.file, bytes: Buffer.from(r.content, 'base64') };
+  }
+
+  // ── usage ──
+
+  /**
+   * Push this hub's usage contribution to its configured remote hub now
+   * (usage dashboard Phase 4b). Called on the LOCAL hub.
+   */
+  syncUsageContribution(): Promise<HubApiUsageSyncResult> {
+    return this.request<HubApiUsageSyncResult>('POST', '/usage/contributions/sync');
+  }
+
+  usageStats(q: HubApiUsageStatsQuery = {}): Promise<UsageStats> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') qs.set(k, v);
+    const s = qs.toString();
+    return this.request<UsageStats>('GET', `/usage/stats${s ? `?${s}` : ''}`);
+  }
+
+  usageShareSettings(): Promise<HubApiUsageShareSettings> {
+    return this.request<HubApiUsageShareSettings>('GET', '/usage/share');
+  }
+
+  usageSharePreview(
+    q: HubApiUsageStatsQuery & { name?: string },
+  ): Promise<HubApiUsageSharePreview> {
+    return this.request<HubApiUsageSharePreview>('POST', '/usage/share', { ...q, preview: true });
+  }
+
+  /** Posts the window's public share to the hub's `share.endpoint`; returns the URL. */
+  usageShare(q: HubApiUsageStatsQuery & { name?: string }): Promise<HubApiUsageSharePosted> {
+    return this.request<HubApiUsageSharePosted>('POST', '/usage/share', q);
+  }
+
+  /** Deletes one of the hub's shares on the site that holds it. */
+  usageShareDelete(id: string): Promise<{ id: string; deleted: boolean }> {
+    return this.request('DELETE', `/usage/share/${encodeURIComponent(id)}`);
+  }
+
+  usage(q: HubApiUsageQuery = {}): Promise<HubApiUsageReport> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) {
+      if (v === undefined || v === '') continue;
+      qs.set(k, Array.isArray(v) ? v.join(',') : String(v));
+    }
+    const s = qs.toString();
+    return this.request<HubApiUsageReport>('GET', `/usage${s ? `?${s}` : ''}`);
+  }
+
+  // ── performance (docs/sandbox-benchmark-plan.md, Phase 4) ──
+
+  /**
+   * One of the read-only perf routes: `boot`, `turns`, `throughput`, `boxes`
+   * (under `/perf/`), or a box's timeline with `box`. Shapes are documented in
+   * the hub's OpenAPI; the caller types what it reads.
+   */
+  perf<T>(
+    route: 'boot' | 'turns' | 'throughput' | 'boxes' | { box: string },
+    q: Record<string, string | undefined> = {},
+  ): Promise<T> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') qs.set(k, v);
+    const s = qs.toString();
+    const path =
+      typeof route === 'string' ? `/perf/${route}` : `/boxes/${encodeURIComponent(route.box)}/perf`;
+    return this.request<T>('GET', `${path}${s ? `?${s}` : ''}`);
+  }
+
+  // ── lab benchmark runs (docs/bench-lab-plan.md) ──
+
+  benchLab<T>(
+    method: 'GET' | 'POST',
+    path: '' | `/${string}` | `?${string}`,
+    body?: Record<string, unknown>,
+  ): Promise<T> {
+    return this.request<T>(method, `/bench/lab/runs${path}`, body);
+  }
+
+  benchLabToken<T>(method: 'GET' | 'PUT' | 'DELETE', token?: string): Promise<T> {
+    return this.request<T>(method, '/bench/lab/token', token === undefined ? undefined : { token });
+  }
+
+  benchLabSchedule<T>(body?: { schedule: string; at?: number }): Promise<T> {
+    return body
+      ? this.request<T>('PUT', '/bench/lab/schedule', body)
+      : this.request<T>('GET', '/bench/lab/schedule');
+  }
+
+  // ── session history ──
+
+  async listHistorySessions(f: HubApiHistoryFilter = {}): Promise<HubApiHistorySession[]> {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== '') q.set(k, String(v));
+    const qs = q.toString();
+    return (
+      await this.request<{ sessions: HubApiHistorySession[] }>(
+        'GET',
+        `/history/sessions${qs ? `?${qs}` : ''}`,
+      )
+    ).sessions;
+  }
+
+  historySession(ref: string): Promise<HubApiHistoryDetail> {
+    return this.request<HubApiHistoryDetail>('GET', `/history/sessions/${encodeURIComponent(ref)}`);
+  }
+
+  async historyTurns(ref: string, from: number, to: number): Promise<HubApiHistoryTurn[]> {
+    return (
+      await this.request<{ turns: HubApiHistoryTurn[] }>(
+        'GET',
+        `/history/sessions/${encodeURIComponent(ref)}/turns?from=${String(from)}&to=${String(to)}`,
+      )
+    ).turns;
+  }
+
+  async searchHistory(q: string, limit: number): Promise<HubApiHistoryHit[]> {
+    const qs = new URLSearchParams({ q, limit: String(limit) }).toString();
+    return (await this.request<{ hits: HubApiHistoryHit[] }>('GET', `/history/search?${qs}`)).hits;
+  }
+
+  /** One transcript file of a session, as a byte stream (the caller writes it). */
+  async historyRaw(ref: string, path?: string): Promise<ReadableStream<Uint8Array>> {
+    const qs = path ? `?path=${encodeURIComponent(path)}` : '';
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/history/sessions/${encodeURIComponent(ref)}/raw${qs}`,
+      { headers: { Authorization: `Bearer ${this.token}` } },
+    );
+    if (!res.ok) await this.parseRaw(res);
+    if (!res.body) throw new HubApiError('the hub sent an empty body', 'internal', res.status);
+    return res.body;
+  }
+
+  /** Envelope handling for the raw (non-JSON-body) calls above. */
+  private async parseRaw<T>(res: Response): Promise<T> {
+    const text = await res.text();
+    let parsed: unknown;
+    try {
+      parsed = text.length > 0 ? JSON.parse(text) : {};
+    } catch {
+      throw new HubApiError(`unexpected non-JSON response (${res.status})`, 'internal', res.status);
+    }
+    if (!res.ok) {
+      const err = (parsed as ApiErrorBody).error;
+      throw new HubApiError(
+        err?.message ?? `request failed: ${res.status}`,
+        err?.code ?? 'internal',
+        res.status,
+        err?.details,
+      );
+    }
+    return parsed as T;
+  }
+
   // ── workspace upload / clone (host <-> live box) ──
 
   /**
@@ -1139,7 +2059,7 @@ export class HubApiClient {
    * guard that keeps a remote control box from silently uploading its own
    * workspace instead of yours.
    */
-  uploadBox(id: string, body: { includeNodeModules?: boolean } = {}): Promise<HubApiUploadResult> {
+  uploadBox(id: string, body: { all?: boolean } = {}): Promise<HubApiUploadResult> {
     return this.request<HubApiUploadResult>(
       'POST',
       `/boxes/${encodeURIComponent(id)}/upload`,
@@ -1335,6 +2255,103 @@ export class HubApiClient {
    */
   async addWorkspace(body: HubApiWorkspaceAdd): Promise<HubApiWorkspace> {
     return normalizeWorkspace(await this.request<HubApiWorkspace>('POST', '/workspaces', body));
+  }
+
+  async listCheckouts(
+    filter: { repoKey?: string; machineId?: string } = {},
+  ): Promise<HubApiCheckout[]> {
+    const q = new URLSearchParams();
+    if (filter.repoKey) q.set('repoKey', filter.repoKey);
+    if (filter.machineId) q.set('machineId', filter.machineId);
+    const qs = q.toString();
+    const res = await this.request<{ checkouts: HubApiCheckout[] }>(
+      'GET',
+      `/checkouts${qs ? `?${qs}` : ''}`,
+    );
+    return res.checkouts ?? [];
+  }
+
+  /** The named LLM accounts of the hub's machine (`GET /api/v1/accounts`). Never a secret. */
+  async listAccounts(opts: { project?: string } = {}): Promise<HubApiAccountList> {
+    const q = opts.project ? `?project=${encodeURIComponent(opts.project)}` : '';
+    return this.request<HubApiAccountList>('GET', `/accounts${q}`);
+  }
+
+  /** Store a setup token or API key account (`POST /api/v1/accounts`). */
+  async addPastedAccount(body: {
+    agent: string;
+    id: string;
+    kind: 'setup-token' | 'api-key';
+    token: string;
+    /** A new token for an existing account of the same kind. */
+    replace?: boolean;
+  }): Promise<HubApiAccount> {
+    const res = await this.request<{ account: HubApiAccount }>('POST', '/accounts', body);
+    return res.account;
+  }
+
+  /**
+   * Import this PC's logins and keys into the hub's store (a remote hub owns
+   * its subscriptions). An older hub answers 404 (`not_found`).
+   */
+  async importAccounts(items: HubApiAccountImportItem[]): Promise<HubApiAccountImportResult[]> {
+    const res = await this.request<{ results: HubApiAccountImportResult[] }>(
+      'POST',
+      '/accounts/import',
+      { items },
+    );
+    return res.results ?? [];
+  }
+
+  /** Set (or with `account: null` clear) an agent's default account in one config layer. */
+  async setAccountDefault(body: {
+    agent: string;
+    account: string | null;
+    scope: 'global' | 'project';
+    project?: string;
+  }): Promise<Record<string, HubApiAccountDefault>> {
+    const res = await this.request<{ defaults: Record<string, HubApiAccountDefault> }>(
+      'PUT',
+      '/accounts/default',
+      body,
+    );
+    return res.defaults;
+  }
+
+  /** Fan an account's stored login out to the boxes on it. */
+  async renewAccount(
+    agent: string,
+    id: string,
+  ): Promise<{ pushed: number; failed: number; output: string[] }> {
+    return this.request<{ pushed: number; failed: number; output: string[] }>(
+      'POST',
+      `/accounts/${encodeURIComponent(agent)}/${encodeURIComponent(id)}/renew`,
+    );
+  }
+
+  async removeAccount(
+    agent: string,
+    id: string,
+  ): Promise<{
+    volumeRemoved: boolean;
+    volumeError?: string;
+    defaultsCleared?: string[];
+    defaultsError?: string;
+  }> {
+    return this.request<{
+      ok: true;
+      volumeRemoved: boolean;
+      volumeError?: string;
+      /** The `<agent>.account` settings that named it: `global` or a project folder. */
+      defaultsCleared?: string[];
+      /** Those it could not check (an unreadable config). */
+      defaultsError?: string;
+    }>('DELETE', `/accounts/${encodeURIComponent(agent)}/${encodeURIComponent(id)}`);
+  }
+
+  async reportCheckouts(report: HubApiCheckoutReport): Promise<HubApiCheckout[]> {
+    const res = await this.request<{ checkouts: HubApiCheckout[] }>('PUT', '/checkouts', report);
+    return res.checkouts ?? [];
   }
 
   async removeWorkspace(id: string, opts: { force?: boolean } = {}): Promise<void> {

@@ -41,7 +41,13 @@ import {
   Snapshot,
   type SandboxType,
 } from './sdk.js';
-import { listAllCloudCheckpoints } from '@agentbox/sandbox-cloud';
+import {
+  listAllCloudCheckpoints,
+  parseSwapSpec,
+  runSwapOverExec,
+  swapReactivateCommand,
+  swapSetupCommand,
+} from '@agentbox/sandbox-cloud';
 import { agentSetArg, normalizeAgentSet } from '@agentbox/sandbox-core';
 import { withVercelRetry } from './retry.js';
 import {
@@ -290,6 +296,13 @@ function buildRunCommand(
   };
 }
 
+/** Exec options for the swap step: root, bounded, one try (it is best-effort). */
+export const VERCEL_SWAP_EXEC = {
+  user: 'root',
+  attemptTimeoutMs: 120_000,
+  noRetry: true,
+} as const;
+
 export const vercelBackend: CloudBackend = {
   name: 'vercel',
 
@@ -316,6 +329,8 @@ export const vercelBackend: CloudBackend = {
       );
     }
     const networkPolicy = parseNetworkPolicy(req.networkPolicy);
+    // Validate `box.swap` before anything billable exists.
+    const swap = parseSwapSpec(req.swap);
     // Validate before Sandbox.create: an unsupported vCPU count is a billable
     // 400 round-trip, and the generic `box.size` may hold another provider's
     // spec entirely (e.g. hetzner's `cx33`).
@@ -343,8 +358,19 @@ export const vercelBackend: CloudBackend = {
           ...(networkPolicy ? { networkPolicy } : {}),
           ...creds(),
         });
-        return { sandboxId: sb.name };
+        return { sandboxId: sb.name, landedSize: String(vcpus ?? VERCEL_DEFAULT_VCPUS) };
       },
+    );
+    // A Vercel microVM has ~4 GB and no swap, and the box's own boot tasks (an
+    // `agentbox.yaml` install + build) can exhaust it, as they OOM-killed the
+    // ctl daemon on e2b. `swapon` works in the microVM (measured 2026-11-28),
+    // and there is no cloud-init, so run the shared swap script over exec
+    // before `createCloudProvider` kicks the bootstrap that starts those tasks.
+    await runSwapOverExec(
+      (cmd) => vercelBackend.exec(handle, cmd, VERCEL_SWAP_EXEC),
+      swapSetupCommand(swap),
+      req.onLog ?? (() => {}),
+      'vercel',
     );
     // Agent credentials are seeded by `createCloudProvider`'s unified
     // post-provision step (`seedAgentVolumesIfFresh`) via `uploadFile` + `exec`
@@ -389,6 +415,15 @@ export const vercelBackend: CloudBackend = {
         // resume:true auto-resumes a persistent sandbox from its current snapshot.
         await Sandbox.get({ name: h.sandboxId, resume: true, ...creds() });
       },
+    );
+    // A stop snapshots the filesystem and shuts the VM down, so the swapfile
+    // survives but is no longer active. Re-activate it (with the mode recorded
+    // at create) before the resume bootstrap kick relaunches ctl's tasks.
+    await runSwapOverExec(
+      (cmd) => vercelBackend.exec(h, cmd, VERCEL_SWAP_EXEC),
+      swapReactivateCommand(),
+      () => {},
+      'vercel',
     );
   },
 

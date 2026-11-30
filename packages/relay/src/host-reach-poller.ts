@@ -26,20 +26,37 @@ import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
+import { tryGetMachineId } from '@agentbox/config';
 import { SseFrameReader } from './sse-read.js';
 import type { HostAction, HostActionResult } from './types.js';
+import type { HostReachPromptClient } from './host-reach-prompts.js';
+
+/**
+ * Hand an action back unexecuted. `'not-mine'` (box unknown here) or a reason
+ * the hub reports to the box when no machine serves it ("no checkout here").
+ */
+export type HostReachDecline = 'not-mine' | { decline: string };
 
 export interface HostReachPollerDeps {
   /** Control box base URL (`relay.controlPlaneUrl`). */
   controlPlaneUrl: string;
-  /** Admin bearer — the only credential `/admin/hostreach/*` accepts remotely. */
+  /** Admin bearer, or this PC's device token (`agentbox hub login`). */
   adminToken: string;
+  /**
+   * This machine's id, sent as `X-Agentbox-Device` so the control box knows which
+   * PC a poller is (a device token already says so; the shared admin token does
+   * not). Defaults to `tryGetMachineId()`.
+   */
+  deviceId?: string;
   /**
    * Execute one drained action on this machine. MUST resolve with a result even
    * on failure (a rejection is caught and turned into a non-zero result), or the
    * box on the other end waits forever.
    */
-  execute: (action: HostAction) => Promise<HostActionResult | 'not-mine'>;
+  execute: (
+    action: HostAction,
+    hub: HostReachPromptClient,
+  ) => Promise<HostActionResult | HostReachDecline>;
   /**
    * Land any copies that were parked for this machine while it was offline.
    * Started (never awaited) on first contact and re-checked periodically; it
@@ -159,7 +176,7 @@ export class HostReachPoller {
         }
         if (res.status === 401 || res.status === 403) {
           this.log(
-            'host-reach: control box rejected the admin token — poller stopping (re-run `agentbox hub setup`)',
+            'host-reach: control box rejected the credential of this machine — poller stopping (revoked? run `agentbox hub login`)',
           );
           return;
         }
@@ -242,7 +259,7 @@ export class HostReachPoller {
           method: 'GET',
           path: `${url.pathname}${url.search}`,
           headers: {
-            Authorization: `Bearer ${this.deps.adminToken}`,
+            ...this.identityHeaders(),
             Accept: 'text/event-stream',
           },
         },
@@ -256,7 +273,7 @@ export class HostReachPoller {
           if (status === 401 || status === 403) {
             res.resume();
             this.log(
-              'host-reach: control box rejected the admin token — stopping (re-run `agentbox hub setup`)',
+              'host-reach: control box rejected the credential of this machine — stopping (revoked? run `agentbox hub login`)',
             );
             finish('fatal');
             return;
@@ -360,9 +377,9 @@ export class HostReachPoller {
 
   private async handle(base: string, action: HostAction): Promise<void> {
     this.log(`host-reach: executing ${action.method} for box ${action.boxId}`);
-    let result: HostActionResult | 'not-mine';
+    let result: HostActionResult | HostReachDecline;
     try {
-      result = await this.deps.execute(action);
+      result = await this.deps.execute(action, this.promptClient(base));
     } catch (err) {
       result = {
         exitCode: 1,
@@ -371,20 +388,30 @@ export class HostReachPoller {
       };
     }
     try {
-      if (result === 'not-mine') {
+      if (result === 'not-mine' || 'decline' in result) {
         // Hand it back rather than answering for a box this machine has never
-        // seen: on a hub with two machines the other one may own it.
+        // seen (or has no checkout of): the hub offers it to the next machine,
+        // and reports the reason if none serves it.
         await this.post(`${base}/admin/hostreach/decline`, {
           id: action.id,
           poller: this.pollerId,
+          ...(result !== 'not-mine' ? { reason: result.decline } : {}),
         });
         return;
       }
-      await this.post(`${base}/admin/hostreach/result`, {
-        id: action.id,
-        poller: this.pollerId,
-        ...result,
-      });
+      const resultUrl = `${base}/admin/hostreach/result?id=${encodeURIComponent(action.id)}&poller=${encodeURIComponent(this.pollerId)}`;
+      const res = await this.post(resultUrl, { id: action.id, poller: this.pollerId, ...result });
+      if (res.status === 413) {
+        // The hub marks the action failed itself; this covers an older hub that
+        // only refused the body, so the request never waits on a lost answer.
+        await this.post(resultUrl, {
+          id: action.id,
+          poller: this.pollerId,
+          exitCode: 1,
+          stdout: '',
+          stderr: `${action.method}: the result was too large for the hub\n`,
+        });
+      }
     } catch (err) {
       // The box is still blocked on this action; the control box will time it
       // out as 'went-away' once we stop polling, so it can't hang forever.
@@ -394,12 +421,56 @@ export class HostReachPoller {
     }
   }
 
+  /** This poller's client for the hub's prompt routes. */
+  private promptClient(base: string): HostReachPromptClient {
+    return {
+      raise: async (id, prompt) => {
+        const res = await this.post(`${base}/admin/hostreach/prompt`, {
+          id,
+          poller: this.pollerId,
+          prompt,
+        });
+        // An older hub has no route: the confirm stays local, as before.
+        if (res.status === 404 && !res.text.includes('parked action')) return null;
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(`prompt → ${String(res.status)}: ${res.text.slice(0, 200)}`);
+        }
+        const parsed = JSON.parse(res.text) as { id?: string };
+        return typeof parsed.id === 'string' ? parsed.id : null;
+      },
+      status: async (hubId, waitMs) => {
+        const res = await this.send(
+          `${base}/admin/hostreach/prompt/${encodeURIComponent(hubId)}?wait=${String(waitMs)}`,
+          'GET',
+          undefined,
+          waitMs + 15_000,
+        );
+        // Gone from the hub (it restarted): stop mirroring; the local confirm stands.
+        if (res.status === 404) return { status: 'gone' };
+        if (res.status < 200 || res.status >= 300)
+          throw new Error(`prompt status → ${String(res.status)}`);
+        return JSON.parse(res.text) as Awaited<ReturnType<HostReachPromptClient['status']>>;
+      },
+      cancel: async (hubId) => {
+        await this.post(`${base}/admin/hostreach/prompt/${encodeURIComponent(hubId)}/cancel`, {});
+      },
+    };
+  }
+
   private get(url: string): Promise<JsonResponse> {
     return this.send(url, 'GET', undefined, REQUEST_TIMEOUT_MS);
   }
 
   private post(url: string, body: unknown): Promise<JsonResponse> {
     return this.send(url, 'POST', JSON.stringify(body), RESULT_TIMEOUT_MS);
+  }
+
+  private identityHeaders(): Record<string, string> {
+    const deviceId = this.deps.deviceId ?? tryGetMachineId();
+    return {
+      Authorization: `Bearer ${this.deps.adminToken}`,
+      ...(deviceId ? { 'X-Agentbox-Device': deviceId } : {}),
+    };
   }
 
   private send(
@@ -412,9 +483,7 @@ export class HostReachPoller {
     const isHttps = url.protocol === 'https:';
     const transport = isHttps ? httpsRequest : httpRequest;
     const port = url.port.length > 0 ? Number.parseInt(url.port, 10) : isHttps ? 443 : 80;
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${this.deps.adminToken}`,
-    };
+    const headers: Record<string, string> = this.identityHeaders();
     if (payload !== undefined) {
       headers['Content-Type'] = 'application/json';
       headers['Content-Length'] = Buffer.byteLength(payload).toString();

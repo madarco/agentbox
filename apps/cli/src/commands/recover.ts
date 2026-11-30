@@ -36,6 +36,7 @@ import {
 import { ensureRelay, generateRelayToken, readState, recordBox } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { restoreAgentSessions } from '../agent-sessions.js';
+import { AGENT_SYNC_SPECS, FIREWALL_PROVIDERS } from '@agentbox/sandbox-core';
 import { withFirewallRepair } from '../lib/firewall-repair.js';
 import { resolveBoxOrExit } from '../box-ref.js';
 import { providerForBox } from '../provider/registry.js';
@@ -139,6 +140,27 @@ async function readBoxBranch(box: BoxRecord): Promise<string | undefined> {
 }
 
 /**
+ * The `surface: 'service'` agents whose rendered config exists in the box
+ * (`configRender.file`, e.g. openclaw's `~/.openclaw/openclaw.json`). Best-effort:
+ * an unreachable box reports none.
+ */
+async function readBoxServiceAgents(box: BoxRecord): Promise<string[]> {
+  const found: string[] = [];
+  try {
+    const provider = await providerForBox(box);
+    for (const spec of AGENT_SYNC_SPECS) {
+      const file = spec.caps.surface === 'service' ? spec.configRender?.file : undefined;
+      if (!file) continue;
+      const r = await provider.exec(box, ['test', '-e', file], { user: 'vscode' });
+      if (r.exitCode === 0) found.push(spec.id);
+    }
+  } catch {
+    /* best-effort */
+  }
+  return found;
+}
+
+/**
  * Recover one already-known box: reconnect host-side, relaunch its agent, and
  * (optionally) attach. Returns false on a non-fatal skip (e.g. Hetzner key
  * gone) so `--all` keeps going.
@@ -154,6 +176,25 @@ async function recoverKnownBox(
     return false;
   }
   const provider = await providerForBox(box);
+  // Make sure this machine is on the box firewall BEFORE reconnecting, and say
+  // what happened. Waiting for `reconnect` to fail is not enough to report it:
+  // on a second PC the relay's egress watcher (started with the relay) can add
+  // this machine first, `reconnect` then succeeds, and the user saw nothing.
+  // `detail` is set even when nothing changed (already allowed / pinned / open).
+  if (
+    opts.firewallSync &&
+    FIREWALL_PROVIDERS.has(box.provider ?? '') &&
+    provider.repairReachability
+  ) {
+    try {
+      const r = await provider.repairReachability(box);
+      if (r.detail) (r.changed ? log.success : log.info)(`${box.name}: ${r.detail}`);
+    } catch (err) {
+      log.warn(
+        `${box.name}: firewall check failed (${err instanceof Error ? err.message.split('\n')[0] : String(err)}); trying to reconnect anyway`,
+      );
+    }
+  }
   // Reconnect is an explicit connection-establishment, so a connect failure may
   // be a host IP change that locked the Hetzner firewall — self-heal it (only
   // when the egress actually changed) and retry once.
@@ -271,6 +312,12 @@ async function adoptUnknownBox(
     );
     process.exit(1);
   }
+  // The agent the box was created for is not in the provider listing, and an
+  // agentless record now gets no service units: an adopted openclaw box would
+  // come back without its gateway. A service agent leaves its config file in
+  // the box, so that is what is read.
+  const serviceAgents = await readBoxServiceAgents(record);
+  if (serviceAgents.length > 0) record.agents = serviceAgents;
   const branch = await readBoxBranch(record);
   if (branch) {
     // Best-effort: only the box-visible branch + path are knowable from the

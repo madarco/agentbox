@@ -27,8 +27,24 @@ describe('one builder feeds every hub-routed create', () => {
     for (const parts of senders) {
       const s = src(...parts);
       const builds = s.includes('buildHubCreateOpts(');
-      const forwards = s.includes('opts?: CreateJobRequestOpts');
+      // The built bag's type: `buildHubCreateOpts`' wire shape (llmProxy as a mode).
+      const forwards = s.includes('opts?: HubWireCreateOpts');
       expect(builds || forwards, `${parts.join('/')} hand-rolls its hub opts`).toBe(true);
+    }
+  });
+
+  it("every builder call names the project, so the requester's git identity travels", () => {
+    // Without `projectRoot` the builder sends no identity, and the control box
+    // falls back to its own git config: the hub's, which is nobody's.
+    for (const parts of senders) {
+      const s = src(...parts);
+      const calls = s.split('buildHubCreateOpts({').slice(1);
+      for (const call of calls) {
+        const body = call.slice(0, call.indexOf('flags:'));
+        expect(body, `${parts.join('/')} calls the builder without projectRoot`).toMatch(
+          /projectRoot/,
+        );
+      }
     }
   });
 

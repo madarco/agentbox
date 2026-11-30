@@ -16,6 +16,9 @@ const V1_DIR = join(HERE, '..', 'app', '(dashboard)', 'api', 'v1');
 // These two routes SERVE the API description itself — the spec JSON and the
 // Scalar docs page — rather than being documented API endpoints.
 const SELF_DESCRIBING = new Set(['/openapi.json', '/docs']);
+// Owner-only (docs/bench-lab-plan.md): the lab routes answer 404 unless
+// AGENTBOX_BENCH_LAB=1, and are kept out of the published API on purpose.
+const OWNER_ONLY = (p: string): boolean => p.startsWith('/bench/lab/');
 
 // dir segment -> OpenAPI path segment. `[id]`/`[action]` -> `{id}`/`{action}`;
 // a catch-all `[...path]` -> `{path}`.
@@ -46,7 +49,9 @@ describe('OpenAPI route coverage', () => {
   it('documents every /api/v1 route (except the self-describing spec/docs pages)', () => {
     const spec = buildOpenApi();
     const documented = new Set(Object.keys(spec.paths as Record<string, unknown>));
-    const routes = collectRoutePaths(V1_DIR).filter((p) => !SELF_DESCRIBING.has(p));
+    const routes = collectRoutePaths(V1_DIR).filter(
+      (p) => !SELF_DESCRIBING.has(p) && !OWNER_ONLY(p),
+    );
 
     const missing = routes.filter((p) => !documented.has(p)).sort();
     expect(missing, `undocumented routes in openapi.ts:\n${missing.join('\n')}`).toEqual([]);
@@ -59,5 +64,39 @@ describe('OpenAPI route coverage', () => {
 
     const stale = documented.filter((p) => !routes.has(p)).sort();
     expect(stale, `documented paths with no route file:\n${stale.join('\n')}`).toEqual([]);
+  });
+});
+
+describe('OpenAPI documents the location fields', () => {
+  type Obj = Record<string, unknown>;
+  const at = (o: unknown, ...keys: string[]): Obj =>
+    keys.reduce<Obj>((acc, k) => (acc?.[k] ?? {}) as Obj, o as Obj);
+
+  it('size-check body names every key parseSizeCheck reads', () => {
+    const body = at(
+      buildOpenApi(),
+      'paths',
+      '/providers/{id}/size-check',
+      'post',
+      'requestBody',
+      'content',
+      'application/json',
+      'schema',
+      'properties',
+    );
+    expect(Object.keys(body).sort()).toEqual(['agent', 'location', 'projectId', 'size']);
+  });
+
+  it('the create body opts carry size, location and locationPinned', () => {
+    const opts = at(
+      buildOpenApi(),
+      'components',
+      'schemas',
+      'CreateBox',
+      'properties',
+      'opts',
+      'properties',
+    );
+    for (const k of ['size', 'location', 'locationPinned']) expect(opts, k).toHaveProperty(k);
   });
 });

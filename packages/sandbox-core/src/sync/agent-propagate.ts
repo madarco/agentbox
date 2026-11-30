@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { BoxRecord, SyncTransport } from '@agentbox/core';
 import type { AgentId } from '@agentbox/core';
-import { agentConfigVolume } from '@agentbox/core';
+import { agentConfigVolume, DEFAULT_ACCOUNT_ID, namedAccounts } from '@agentbox/core';
 import { resolveAgentSpec } from './registry.js';
 import { mergeInstalledPlugins, mergeKnownMarketplaces } from './claude-pull.js';
 import { agentBoxDir } from './agent-pull.js';
@@ -34,6 +34,24 @@ export interface StagedItem {
   /** Human label for summaries (`skills/foo`, `config/skills`). */
   label: string;
   kind: 'dir' | 'file';
+}
+
+/**
+ * Whether a staged set can carry per-account state and so must stay within the
+ * source box's account: `agent`'s login file (or a directory above it), or any
+ * FILE at the config root (codex's `config.toml` can pick the auth method). Sets
+ * of nested content (skills, prompts, plugins) go to every box. An agent with
+ * no named accounts is never bound. Pure apart from the registry lookup.
+ */
+export function stagedItemsAreAccountBound(agent: AgentId, items: readonly StagedItem[]): boolean {
+  const spec = resolveAgentSpec(agent);
+  if ((spec.accountKinds ?? []).length === 0) return false;
+  const rel = spec.credential?.boxRelPath;
+  return items.some(
+    (i) =>
+      (i.kind === 'file' && !i.rel.includes('/')) ||
+      (rel !== undefined && (i.rel === rel || rel.startsWith(`${i.rel.replace(/\/+$/, '')}/`))),
+  );
 }
 
 /** A pulled settings set staged host-side, ready to propagate to targets. */
@@ -235,6 +253,10 @@ export interface PropagateBoxLike {
   agents?: string[];
   /** Other agents' logins the box consumes as model auth (`borrowCredentials`). */
   borrowedCredentials?: string[];
+  /** Named LLM account per agent (`BoxRecord.accounts`); absent = `default`. */
+  accounts?: Record<string, string>;
+  /** Docker agents with a per-box credential file (`BoxRecord.credentialFiles`). */
+  credentialFiles?: string[];
 }
 
 export interface PropagatePlan<B extends PropagateBoxLike> {
@@ -254,6 +276,12 @@ export interface PropagatePlan<B extends PropagateBoxLike> {
    * once, under the running set.
    */
   borrowingBoxes: B[];
+  /**
+   * Docker boxes whose credential file is their own (`credentialFiles`), on a
+   * `credential` run only: each gets its file written, never its volume, which
+   * may be another account's after a switch.
+   */
+  dockerBoxFiles: B[];
 }
 
 /**
@@ -283,6 +311,17 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
     scope: 'project' | 'all';
     projectRoot?: string;
     excludeVolume?: string;
+    /**
+     * The LLM account whose login is being fanned out (llm-accounts Phase 4).
+     * When set, only boxes on that account for `agent` are targets — `default`
+     * means boxes whose record names no account. The credential fan-out always
+     * passes one; settings propagation passes one unless the set is known to
+     * carry no per-account state ({@link stagedItemsAreAccountBound}). Absent =
+     * every box.
+     */
+    account?: string;
+    /** A credential fan-out: docker boxes with their own file go to `dockerBoxFiles`. */
+    credential?: boolean;
   },
 ): PropagatePlan<B> {
   const sharedVolume = resolveAgentSpec(opts.agent).dockerVolume;
@@ -294,7 +333,17 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
   const volumes = new Map<string, { boxNames: string[]; shared: boolean }>();
   const cloudBoxes: B[] = [];
   const borrowingBoxes: B[] = [];
+  const dockerBoxFiles: B[] = [];
   for (const box of inScope) {
+    // A credential fan-out carries ONE account's login: a box on another
+    // account for this agent (running it, or borrowing it as model auth) must
+    // never receive it, or its login would be replaced by someone else's.
+    if (
+      opts.account !== undefined &&
+      (namedAccounts(box.accounts)?.[opts.agent] ?? DEFAULT_ACCOUNT_ID) !== opts.account
+    ) {
+      continue;
+    }
     // A box created for a specific agent set must not be handed another agent's
     // credential. This is the fan-out's own gate: it pushes STRAIGHT INTO a
     // cloud box, so without it a resume re-seeds every agent's token and
@@ -310,7 +359,18 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
       cloudBoxes.push(box);
       continue;
     }
-    const volume = isolatedVolumeOf(box, opts.agent) ?? sharedVolume;
+    if (opts.credential && box.credentialFiles?.includes(opts.agent)) {
+      dockerBoxFiles.push(box);
+      continue;
+    }
+    const recorded = isolatedVolumeOf(box, opts.agent);
+    // A box on a NAMED account mounts its account's volume, always recorded at
+    // create. Without that record there is no safe target: the shared volume is
+    // the DEFAULT login's, so falling back to it would hand it this account.
+    if (recorded === undefined && namedAccounts(box.accounts)?.[opts.agent] !== undefined) {
+      continue;
+    }
+    const volume = recorded ?? sharedVolume;
     if (volume === opts.excludeVolume) continue;
     const entry = volumes.get(volume) ?? { boxNames: [], shared: volume === sharedVolume };
     entry.boxNames.push(box.name);
@@ -320,5 +380,6 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
     dockerVolumes: [...volumes.entries()].map(([volume, v]) => ({ volume, ...v })),
     cloudBoxes,
     borrowingBoxes,
+    dockerBoxFiles,
   };
 }

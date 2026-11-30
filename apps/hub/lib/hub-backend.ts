@@ -14,6 +14,7 @@ import {
   isProviderKind,
   listProjectsConfigured,
   loadEffectiveConfig,
+  resolveBoxSize,
   pruneOrphanProjectConfigs,
   recordProjectLastUsed,
   registerProject,
@@ -32,22 +33,40 @@ import {
   LEGACY_AGENT_STATUS_KEYS,
   normalizeAgentStatus,
   normalizeLastAgent,
+  isRefusalError,
   persistentRefusal,
   resolveCreatePersistent,
   type BoxRecord,
   type CloudSandboxSummary,
   type ExecResult,
+  type LlmProxyRecord,
   type PromptAnswer,
   type Provider,
+  registrationFromRecord,
   providerWarning,
+  findAccount,
 } from '@agentbox/core';
 import type { BoxStatus as CtlBoxStatus, StatusReply } from '@agentbox/ctl';
 import { createBoxFactSeams } from './backend/box-facts';
 import { createBoxPrLookup } from './backend/box-prs';
+import { createJobTiming, queueJobTiming } from './backend/job-timing';
+import { createLiveStatus } from './backend/live-status';
 import { createGithubPrSync } from './backend/github-prs';
 import { createManagerBackend } from './backend/managers';
 import { createTimelineBackend, withBoxTimeline } from './backend/timeline';
+import { installActivityBoxContext, withBoxActivity } from './backend/activity';
 import { createWorkspaceBackend } from './backend/workspaces';
+import { lifecycleHistoryFlush } from './backend/history-flush';
+import { refreshUsageAfterFlush } from './backend/usage-stats';
+import { createCheckoutBackend } from './backend/checkouts';
+import { createHostSessionsBackend } from './backend/history-host';
+import { addBoxAgent } from './backend/box-agents';
+import { isSwitchingAccount, switchBoxAccount, withRecordAccounts } from './backend/account-switch';
+import { captureBoxLogin, writeBoxLogin } from './backend/box-login';
+import { restartBoxAgent } from './backend/agent-restart';
+import { createSkillsBackend } from './backend/skills-backend';
+import { createPcSkillsBackend } from './backend/skills-pc';
+import { pcSkillsDeps } from './backend/skills-pc-wiring';
 import type { BackendDeps } from './backend/deps';
 import {
   configureBoxPushStat,
@@ -61,6 +80,7 @@ import {
   queueLogPath,
   readCurrentBranch,
   readJob,
+  registrationAgents,
   registrationToBoxRecord,
   writeQueueLoginCode,
   type BoxRegistration,
@@ -73,7 +93,7 @@ import {
 } from '@agentbox/relay';
 import { collectAsker, answerMapAsker } from './prompts/askers.js';
 import { runCreateGates } from './prompts/create-gates.js';
-import { mergeRemoteProviders } from './boxes/provider-origin.js';
+import { mergeRemoteProviders, withoutLocalDocker } from './boxes/provider-origin.js';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { fetchRemoteProviders, resolveRemoteHub } from './remote-hub.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
@@ -117,6 +137,7 @@ import {
   resolvePerBoxCarry,
   serviceSignInUrl,
   mutateState,
+  recordAgentAdded,
   readPreparedStateRaw,
   readState,
   recordBox,
@@ -129,11 +150,22 @@ import {
   diffFileManifests,
   listProviderDescriptors,
   resolveProviderDescriptor,
+  readAccounts,
+  readAccountSecret,
+  resolveLlmProxyRecord,
+  accountEnvPolicy,
+  findBox as findBoxRecord,
+  recordAccountSwitch,
+  revertAccountSwitch,
+  resolveAgentSpec,
+  controlPlaneDeployPath,
   type FileManifest,
 } from '@agentbox/sandbox-core';
 import { renderCloneIdentity } from './boxes/clone-render.js';
+import { cloneCarryOpts } from './boxes/clone-carry';
 import {
   baseFreshnessFromFingerprints,
+  withSkillsFreshness,
   currentCloudBaseFingerprint,
   listAllCloudCheckpoints,
   listCloudBackendDirs,
@@ -142,6 +174,7 @@ import {
   resolveCloudCheckpoint,
   type BaseStatus,
   type CloudCheckpointInfo,
+  rewriteCloudAgentEnv,
 } from '@agentbox/sandbox-cloud';
 import {
   clearRelayNotice,
@@ -199,8 +232,21 @@ import type {
 } from './boxes/backend-types';
 import { vncUnavailableReason } from './boxes/vnc-link';
 import { hubProfile } from './auth-config';
+import {
+  accountsInfoOf,
+  subscriptionsOf,
+  cliPropagate,
+  createAccountBackend,
+  resolveCreateAccounts,
+  setDefaultCheckpointRefusal,
+} from './backend/accounts';
+import { createLimitsSource } from './backend/account-limits';
+import { createAccountLoginBackend } from './backend/account-login';
 import { custodyIdentityFromRegistration } from './boxes/seed-slug';
+import { createProjectCustodySlugs } from './backend/project-custody';
 import { controlPlaneCreateRequest } from './boxes/control-plane-create';
+import { createGitAccessBackend } from './backend/git-access';
+import { createGitIdentity, createGitIdentityBackend } from './backend/git-identity';
 import { createProjectDir } from './boxes/create-project';
 import { isHubWorkerClone, registrationProjectKey } from './boxes/project-key';
 
@@ -215,12 +261,12 @@ function normalizeAgents(agents: readonly string[] | undefined): string {
     .join(',');
 }
 import type {
+  AgentStatusWire,
   BakeDiff,
   Approval,
   Box,
   BoxStatus,
   BoxTaskSummary,
-  GithubState,
   HubState,
   Project,
   ProviderOption,
@@ -337,14 +383,16 @@ function firstSessionTitle(b: ListedBox): string | undefined {
     .find(([, e]) => e.sessionTitle)?.[1].sessionTitle;
 }
 
-function wireAgentStatus(
-  agents: ListedBox['agentStatus'],
-): Record<string, { state: string; sessionTitle?: string }> {
-  const out: Record<string, { state: string; sessionTitle?: string }> = {};
+function wireAgentStatus(agents: ListedBox['agentStatus']): Record<string, AgentStatusWire> {
+  const out: Record<string, AgentStatusWire> = {};
   for (const [id, entry] of Object.entries(agents)) {
+    // Read loosely: a ctl that predates `sessionId` sends none.
+    const sessionId = (entry as { sessionId?: unknown }).sessionId;
     out[id] = {
       state: entry.state,
+      ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
       ...(entry.sessionTitle ? { sessionTitle: entry.sessionTitle } : {}),
+      ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
     };
   }
   return out;
@@ -367,7 +415,10 @@ function mapStatus(b: ListedBox): BoxStatus {
 function hostLabel(b: ListedBox): string {
   const provider = b.provider ?? 'docker';
   if (provider === 'docker') return 'local · docker';
-  return b.cloud?.backend ? `${provider} · ${b.cloud.backend}` : provider;
+  // Every built-in cloud records its own name as the backend; only a backend
+  // that differs from the provider says anything.
+  const backend = b.cloud?.backend;
+  return backend && backend !== provider ? `${provider} · ${backend}` : provider;
 }
 
 /**
@@ -380,6 +431,30 @@ interface ProjectRegrouping {
   projectId: string;
   repo: string;
   reg: BoxRegistration;
+}
+
+/**
+ * A box whose record never learned its agents (a hub-built box from before
+ * the hub worker passed them) still reports the registration's agent, so `hub
+ * adopt` on another PC keeps it and a service agent's gateway survives.
+ */
+function withRegisteredAgent(
+  box: Box,
+  reg: { agent?: string; agents?: string[] } | undefined,
+): Box {
+  if (box.agents && box.agents.length > 0) return box;
+  const agents = reg ? registrationAgents(reg) : undefined;
+  return agents ? { ...box, agents: [...agents] } : box;
+}
+
+/** The origin-machine fields of the Box payload, from a registration. */
+function originOfRegistration(
+  reg: { originMachineId?: string; originMachineLabel?: string } | undefined,
+): Pick<Box, 'originMachineId' | 'originMachineLabel'> {
+  return {
+    ...(reg?.originMachineId ? { originMachineId: reg.originMachineId } : {}),
+    ...(reg?.originMachineLabel ? { originMachineLabel: reg.originMachineLabel } : {}),
+  };
 }
 
 function mapBox(
@@ -416,6 +491,13 @@ function mapBox(
     lastActivity: createdAt,
     host: hostLabel(b),
     provider: b.provider ?? 'docker',
+    ...((b.cloud?.size ?? b.cloud?.landedSize)
+      ? { size: b.cloud?.size ?? b.cloud?.landedSize }
+      : {}),
+    ...((b.cloud?.landedLocation ?? b.cloud?.location)
+      ? { location: b.cloud?.landedLocation ?? b.cloud?.location }
+      : {}),
+    ...(b.readyAt && Date.parse(b.readyAt) ? { readyAt: Date.parse(b.readyAt) } : {}),
     commits: null,
     filesTouched: null,
     error: status === 'error' ? (firstSessionTitle(b) ?? 'Agent reported an error') : null,
@@ -470,11 +552,18 @@ function mapBox(
     sandboxId: b.cloud?.sandboxId,
     originUrl,
     publicHost: b.cloud?.publicHost,
+    ...(b.cloud?.sandboxClass ? { sandboxClass: b.cloud.sandboxClass } : {}),
     image: b.cloud?.image ?? (b.provider && b.provider !== 'docker' ? b.image : undefined),
     webPort: b.cloud?.webPort,
     previewUrls: b.cloud?.previewUrls,
     lastAgent: b.lastAgent,
+    ...(b.agents && b.agents.length > 0 ? { agents: [...b.agents] } : {}),
     borrowedCredentials: b.borrowedCredentials,
+    ...(b.accounts ? { accounts: { ...b.accounts } } : {}),
+    ...(b.accountSwitches?.length
+      ? { accountSwitches: b.accountSwitches.map((x) => ({ ...x })) }
+      : {}),
+    ...(b.llmProxy ? { llmProxy: { ...b.llmProxy } } : {}),
     topology: b.cloud?.topology,
   };
 }
@@ -596,10 +685,19 @@ function mapRegistrationToBox(reg: BoxRegistration): Box {
     // drivable record for this box from the API alone (Step 4), minus secrets.
     sandboxId: reg.sandboxId,
     originUrl: reg.originUrl,
+    ...(reg.originMachineId ? { originMachineId: reg.originMachineId } : {}),
+    ...(reg.originMachineLabel ? { originMachineLabel: reg.originMachineLabel } : {}),
     publicHost: reg.publicHost,
+    ...(reg.sandboxClass ? { sandboxClass: reg.sandboxClass } : {}),
     image: reg.image,
     webPort: reg.webPort,
     lastAgent: normalizeLastAgent(reg.agent as BoxRecord['lastAgent']),
+    // Every agent, service agents included (this normalised `lastAgent` keeps only TUI ones),
+    // so a PC adopting the box keeps it: without it an adopted openclaw box
+    // looked agentless and its gateway was never started.
+    ...(reg.agent && reg.agent !== 'none' ? { agents: [reg.agent] } : {}),
+    ...(reg.accounts ? { accounts: { ...reg.accounts } } : {}),
+    ...(reg.llmProxy ? { llmProxy: { ...reg.llmProxy } } : {}),
     // A control box only knows a registered box through the plane, so it is by
     // definition a control-plane-topology box.
     topology: 'control-plane',
@@ -631,7 +729,7 @@ async function hostBranchOf(repo: string): Promise<string | null> {
 
 /**
  * The repo's `origin` remote URL, or null. Lets a locally-registered project
- * resolve its custody slug (`seedSlugFor`) the same way a remote registration
+ * resolve its custody slug (`seedSlugsFor`) the same way a remote registration
  * does — so the seed/custody panel works uniformly regardless of source.
  */
 async function hostOriginOf(repo: string): Promise<string | null> {
@@ -1020,6 +1118,7 @@ function listProviders(jobs: QueueJob[]): ProviderOption[] {
       ...(d.sizeHint ? { sizeHint: d.sizeHint } : {}),
       ...(d.sizeAppliesAt ? { sizeAppliesAt: d.sizeAppliesAt } : {}),
       ...(d.regions ? { regions: d.regions } : {}),
+      ...(d.regionHint ? { regionHint: d.regionHint } : {}),
     };
   });
 }
@@ -1029,10 +1128,41 @@ function listProviders(jobs: QueueJob[]): ProviderOption[] {
  * is pure and lives in `boxes/provider-origin`; this is the IO half.
  */
 async function withRemoteProviders(local: ProviderOption[]): Promise<ProviderOption[]> {
+  const arranged = (await localDockerHidden()) ? withoutLocalDocker(local) : local;
   const remote = await fetchRemoteProviders();
-  if (remote === undefined) return local; // no control box — everything is local
+  if (remote === undefined) return arranged; // no control box — everything is local
   const target = await resolveRemoteHub();
-  return mergeRemoteProviders({ local, remote, hubUrl: target?.url });
+  return mergeRemoteProviders({ local: arranged, remote, hubUrl: target?.url });
+}
+
+/**
+ * Whether plain docker is off on this hub — the same rule the CLI applies to
+ * `create` and its provider lists (`dockerProvidersHidden`), plus the case the
+ * CLI never sees: a hub with no docker engine at all, which is every deployed
+ * control box (the hub runs in a container; its engine is the `hub` host).
+ * A control box that is THIS machine (`hub expose`) keeps docker: its engine is
+ * this engine.
+ */
+async function localDockerHidden(): Promise<boolean> {
+  if (!(await binOnPath('docker'))) return true;
+  try {
+    const { effective } = await loadEffectiveConfig(os.homedir());
+    if (effective.hub.mode === 'local') return false;
+    if (effective.hub.mode === 'thin') return true;
+    if (!effective.relay.controlPlaneUrl) return false;
+    return !(await controlBoxIsThisMachine());
+  } catch {
+    return false;
+  }
+}
+
+async function controlBoxIsThisMachine(): Promise<boolean> {
+  try {
+    const raw = readFileSync(controlPlaneDeployPath(), 'utf8');
+    return (JSON.parse(raw) as { provider?: string }).provider === 'local';
+  } catch {
+    return false;
+  }
 }
 
 // ── base-image freshness (opt-in; kept OFF the getData() hot path) ──
@@ -1096,7 +1226,7 @@ async function providerBaseFreshness(id: string): Promise<BaseStatus> {
     }
     freshnessCache.set(id, { at: Date.now(), stored: stored ?? '', live });
   }
-  return baseFreshnessFromFingerprints(stored, live);
+  return withSkillsFreshness(id, baseFreshnessFromFingerprints(stored, live));
 }
 
 /**
@@ -1252,15 +1382,6 @@ function currentUser(): User {
   }
   return { login, name: login };
 }
-
-const LOCAL_GITHUB: GithubState = {
-  available: false,
-  installed: false,
-  appName: 'GitHub App',
-  account: '',
-  installedAt: 0,
-  repos: [],
-};
 
 function mapApproval(p: PendingApproval): Approval {
   return {
@@ -1488,6 +1609,8 @@ async function findOrHydrateBox(id: string, hydrate?: HydrateFn): Promise<BoxRec
   return hydrate ? await hydrate(id) : null;
 }
 
+const SWITCHING_REFUSAL = 'the box is switching accounts; try again when the switch is done';
+
 async function runLifecycle(
   id: string,
   op: (box: BoxRecord, provider: Provider) => Promise<void>,
@@ -1495,7 +1618,10 @@ async function runLifecycle(
 ): Promise<ActionResult> {
   try {
     const box = await findOrHydrateBox(id, hydrate);
-    if (!box) return { ok: false, error: `box ${id} not found` };
+    if (!box) return { ok: false, error: `box ${id} not found`, refused: true };
+    if (isSwitchingAccount(box.id)) {
+      return { ok: false, error: SWITCHING_REFUSAL, refused: true };
+    }
     const provider = await providerForBox(box);
     await op(box, provider);
     return { ok: true };
@@ -1565,7 +1691,7 @@ async function gitOp(
 ): Promise<BoxOpResult> {
   try {
     const rp = await resolveBoxProvider(id, hydrate);
-    if (!rp) return { ok: false, error: `box ${id} not found` };
+    if (!rp) return { ok: false, error: `box ${id} not found`, refused: true };
     const r = await fn(rp.box, rp.provider);
     if (r.exitCode !== 0) {
       // Carry the box command's own exit code so a client can surface a faithful
@@ -1632,7 +1758,10 @@ async function sanctionBranch(box: BoxRecord, branch: string): Promise<void> {
         worktrees,
         autoApproveHostActions: box.autoApproveHostActions,
         autoApproveSafeHostActions: box.autoApproveSafeHostActions,
-        agent: box.agents?.[0] ?? box.lastAgent,
+        // A register REPLACES the registration: every field the record holds
+        // (agents, repo, skills -- a `--no-skills` box must not widen to the
+        // whole library -- accounts) goes with it.
+        ...registrationFromRecord(box),
       });
     } catch (err) {
       // Persisted to state.json, but the running relay still holds the old
@@ -1972,27 +2101,50 @@ async function pruneGeneral(all: boolean, dryRun: boolean): Promise<PruneView> {
  * delete + reap. The filter keeps only sandboxes whose name carries our
  * friendly-name marker, so a co-tenant's sandboxes are never touched.
  */
-async function enumerateCloudOrphans(
-  provider: string,
-): Promise<
-  | { ok: true; backend: import('@agentbox/core').CloudBackend; orphans: CloudSandboxSummary[] }
+async function enumerateCloudOrphans(provider: string): Promise<
+  | {
+      ok: true;
+      backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
+      orphans: CloudSandboxSummary[];
+    }
   | { ok: false; error: string }
 > {
   if (!isRuntimeProviderName(provider)) return { ok: false, error: `unknown provider ${provider}` };
-  const mod = await loadProviderModuleByName(provider);
-  if (mod.ensureCredentials) await mod.ensureCredentials();
-  const backend = mod.backend;
-  if (!backend?.list) {
+  const [listed, state] = await Promise.all([listProviderSandboxes(provider), readState()]);
+  if (!listed) {
     return { ok: false, error: `${provider} backend can't enumerate sandboxes for prune` };
   }
-  const [remote, state] = await Promise.all([backend.list(), readState()]);
   const knownIds = new Set<string>();
   for (const b of state.boxes) {
     if ((b.provider ?? 'docker') === provider && b.cloud?.sandboxId)
       knownIds.add(b.cloud.sandboxId);
   }
-  const orphans = remote.filter((sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0);
-  return { ok: true, backend, orphans };
+  const orphans = listed.list.filter(
+    (sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0,
+  );
+  return { ok: true, backend: listed.backend, orphans };
+}
+
+/**
+ * Every sandbox the provider's backend lists, tracked or not, with a destroy:
+ * prune filters it to orphans, the lab benchmark sweep matches it by box name
+ * (docs/bench-lab-plan.md). Null when the provider cannot enumerate.
+ */
+export async function listProviderSandboxes(provider: string): Promise<{
+  list: CloudSandboxSummary[];
+  destroy(sandboxId: string): Promise<void>;
+  backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
+} | null> {
+  if (!isRuntimeProviderName(provider)) return null;
+  const mod = await loadProviderModuleByName(provider);
+  if (mod.ensureCredentials) await mod.ensureCredentials();
+  const backend = mod.backend;
+  if (!backend?.list) return null;
+  return {
+    list: await backend.list(),
+    destroy: (sandboxId) => backend.destroy({ sandboxId }),
+    backend,
+  };
 }
 
 function orphanView(sb: CloudSandboxSummary): CloudOrphanView {
@@ -2081,6 +2233,13 @@ async function probeOpenTargets(): Promise<OpenTargetsReport | null> {
 }
 
 export function createHubBackend(handle: RelayServerHandle): HubBackend {
+  // Ship a box's last turns before it stops, pauses or goes away (usage
+  // dashboard Phase 4a), then bring the usage stats up to date with them.
+  const flushHistoryBefore = lifecycleHistoryFlush({
+    ...(handle.history ? { relayHistory: handle.history } : {}),
+    afterFlush: refreshUsageAfterFlush,
+    log: (line) => console.warn(`[hub] ${line}`),
+  });
   // Reverse-adoption: drive a box the control box knows only from its Store
   // registration (PC-created / independent) by reconstructing its local record on
   // demand. Threaded into every provider-driven path below.
@@ -2088,6 +2247,13 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
 
   // Domain slices (see lib/backend/). Each gets only the seams it needs, so it
   // is testable without a relay handle and reviewable without this file.
+  // Title, working-on line and tokens per agent, from the shipped history.
+  const liveStatus = createLiveStatus({
+    history: () => globalThis.__AGENTBOX_HUB_HISTORY,
+    notify: () => handle.hubNotifier.notify(),
+  });
+  liveStatus.start();
+
   const backendDeps: BackendDeps = {
     notify: () => handle.hubNotifier.notify(),
     async liveBoxIds() {
@@ -2129,7 +2295,69 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   // `direct` push), and has no provider modules to measure it with — it never
   // creates or drives a box. It runs in THIS process, so hand it the reader.
   configureBoxPushStat(backendDeps.boxPushStat ?? null);
+  installActivityBoxContext(backendDeps, handle.store);
+  const checkouts = createCheckoutBackend(backendDeps);
+  const skills = createSkillsBackend({
+    store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
+    maxTarballBytes: () => globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES,
+    boxIds: async () => [...(await backendDeps.liveBoxIds())],
+    async probeState(id) {
+      const rp = await resolveBoxProvider(id, hydrate);
+      return rp ? rp.provider.probeState(rp.box) : 'missing';
+    },
+    async exec(id, argv) {
+      const rp = await resolveBoxProvider(id, hydrate);
+      if (!rp) throw new Error(`box ${id} not found`);
+      return rp.provider.exec(rp.box, argv, { user: 'vscode' });
+    },
+    log: (m) => console.warn(`[hub] ${m}`),
+  });
+  const pcSkills = createPcSkillsBackend(
+    pcSkillsDeps(handle, {
+      store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
+      maxTarballBytes: () => globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES,
+      skillsChanged: (names) => skills.skillsChanged(names),
+      skillsRepaired: (names) => skills.skillsRepaired(names),
+    }),
+  );
+  // One per hub: it caches each account's last usage-endpoint read.
+  const accountLimits = createLimitsSource({
+    readSecret: (agent, id) => readAccountSecret(agent, id),
+    transcriptLimits: async (subscription) =>
+      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountLimits(subscription)) ?? null,
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  // A box records its account in state.json AND in its relay registration;
+  // a Store-only box has only the latter, and must still block `credentials rm`.
+  const accounts = createAccountBackend({
+    limits: accountLimits,
+    // On the relay's per-(agent, account) chain: a renew never pushes at the
+    // same time as a box's refresh fan-out of that account.
+    runPropagate: (agent, id) =>
+      handle.credentialsFanout
+        ? handle.credentialsFanout.runExclusive(agent, id, () => cliPropagate(agent, id))
+        : cliPropagate(agent, id),
+    // Imports mirror a login into the hub's custody; `rm` drops its copies.
+    custody: () => handle.custody ?? null,
+    authEvidence: async (subscription) =>
+      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountAuth(subscription)) ?? null,
+    // A local box is in both: its state.json record (the richer one) wins.
+    boxes: async () => {
+      const local = (await readState()).boxes;
+      const seen = new Set(local.map((b) => b.id));
+      return [
+        ...local,
+        ...(await handle.store.listBoxes().catch(() => []))
+          .filter((r) => !seen.has(r.boxId))
+          .map((r) => ({ name: r.name, ...(r.accounts ? { accounts: r.accounts } : {}) })),
+      ];
+    },
+  });
+  const accountLogin = createAccountLoginBackend({
+    renew: (agent, id) => accounts.renewAccount(agent, id),
+  });
   const workspaces = createWorkspaceBackend(backendDeps);
+  const custodySlugs = createProjectCustodySlugs();
   const prSync = createGithubPrSync(backendDeps);
   const timeline = createTimelineBackend(backendDeps, { sync: prSync });
   const boxPrs = createBoxPrLookup({ sync: prSync });
@@ -2189,6 +2417,19 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     }
     const mapped = controlPlaneCreateRequest(input, repoUrl);
     if (!mapped.ok) return { ok: false, error: mapped.error };
+    // The hub egress proxy: the client sends a mode, the upstream is THIS
+    // hub's address (llm-accounts Phase 7). No project config here: the mode
+    // falls back to this hub's own global `llm.proxy`.
+    try {
+      const llmProxy = resolveLlmProxyRecord(
+        mapped.request.provider ?? 'docker',
+        (await loadEffectiveConfig(os.homedir())).effective.llm,
+        input.opts?.llmProxy,
+      );
+      if (llmProxy) mapped.request.opts = { ...mapped.request.opts, llmProxy };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
     if (mapped.dropped.length > 0) {
       // Says so out loud rather than building a box that quietly is not what was
       // asked for. Reaches a CLI as a job-log warning; a client that shows no
@@ -2210,6 +2451,14 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     return { ok: true, jobId: id };
   }
   const hub: HubBackend = {
+    ...checkouts,
+    ...skills,
+    ...pcSkills,
+    ...createHostSessionsBackend(),
+    ...accounts,
+    ...accountLogin,
+    ...createGitIdentityBackend(),
+    ...createGitAccessBackend(),
     ...workspaces,
     ...managers,
     ...timeline,
@@ -2283,7 +2532,12 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       // Each registered box needs a project to render under (the dashboard groups
       // strictly by projectId). Add a synthetic one per new project key not
       // already produced by listProjects — sharing the box row's id.
-      const projects = await listProjects(listed);
+      const projects = await Promise.all(
+        (await listProjects(listed)).map(async (p) => ({
+          ...p,
+          custodySlugs: await custodySlugs.local(p),
+        })),
+      );
       const projectIds = new Set(projects.map((p) => p.id));
       // Repo-identity cards for the regrouped local boxes, before the registered
       // ones (same shape, same dedupe by project id).
@@ -2298,6 +2552,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           provider: reg.backend ?? 'cloud',
           createdAt: Date.parse(reg.createdAt ?? reg.registeredAt) || Date.now(),
           ...custodyIdentityFromRegistration(reg),
+          custodySlugs: custodySlugs.registered(reg),
         });
       }
       for (const reg of registered) {
@@ -2313,43 +2568,65 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           createdAt: Date.parse(reg.createdAt ?? reg.registeredAt) || Date.now(),
           // The registration carries the box's git identity — thread it onto the
           // synthetic project so the seed/custody panel can resolve its custody
-          // slug (`seedSlugFor`). Without this, the primary self-hosted control
+          // slug (`seedSlugsFor`). Without this, the primary self-hosted control
           // box (SQLite store, no Postgres source) shows an empty panel even when
           // custody genuinely holds the seed.
           ...custodyIdentityFromRegistration(reg),
+          custodySlugs: custodySlugs.registered(reg),
         });
       }
       // Resolved before mapping because `mapBox` is sync and the git answer is a
       // filesystem probe; the resolver caches per project root, so a fleet of
       // boxes over three projects costs three stats, not one per box.
       const hasGitOf = boxHasGitResolver();
+      // One store read per listing: label + kind for every box's named accounts.
+      const accountFile = await readAccounts().catch(() => null);
       const withTasks = (box: Box): Box => {
         const summary = taskSummaries.byBox.get(box.id);
         const managerId = managerByBox.get(box.id);
         const pr = prOf(box);
+        const accountsInfo = accountsInfoOf(box.accounts, accountFile);
+        const subscriptions = subscriptionsOf(box);
         return {
           ...box,
+          ...(subscriptions ? { subscriptions } : {}),
           ...(summary ? { tasks: summary } : {}),
           ...(managerId ? { managerId } : {}),
           ...(pr ? { pr } : {}),
+          ...(accountsInfo ? { accountsInfo } : {}),
         };
       };
       const listedBoxes = await Promise.all(
         listed.map(async (b) =>
           withTasks(
-            mapBox(b, repoGrouped.get(b.id), regByBoxId.get(b.id)?.originUrl, await hasGitOf(b)),
+            withRegisteredAgent(
+              {
+                ...mapBox(
+                  b,
+                  repoGrouped.get(b.id),
+                  regByBoxId.get(b.id)?.originUrl,
+                  await hasGitOf(b),
+                ),
+                ...originOfRegistration(regByBoxId.get(b.id)),
+              },
+              regByBoxId.get(b.id),
+            ),
           ),
         ),
       );
       return {
         user: currentUser(),
-        github: LOCAL_GITHUB,
         projects: projects.map((p) => {
           const wsId = wsByProject.get(p.id);
           return wsId ? { ...p, workspaceId: wsId } : p;
         }),
         workspaces: workspaceViews,
-        boxes: [...jobBoxes, ...listedBoxes, ...registeredBoxes.map(withTasks)],
+        boxes: [
+          ...jobBoxes,
+          ...(await Promise.all(
+            [...listedBoxes, ...registeredBoxes.map(withTasks)].map((b) => liveStatus.apply(b)),
+          )),
+        ],
         // Block-mode approvals live in-process on the relay handle, not the Store.
         approvals: handle.prompts.all().map(mapApproval),
         providers: await withRemoteProviders(listProviders(jobs)),
@@ -2382,7 +2659,15 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         },
         hydrate,
       ),
-    pause: (id) => runLifecycle(id, (box, provider) => provider.pause(box), hydrate),
+    pause: (id) =>
+      runLifecycle(
+        id,
+        async (box, provider) => {
+          await flushHistoryBefore(box, provider, 'pause');
+          await provider.pause(box);
+        },
+        hydrate,
+      ),
     resume: (id) =>
       runLifecycle(
         id,
@@ -2393,7 +2678,15 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         },
         hydrate,
       ),
-    stop: (id) => runLifecycle(id, (box, provider) => provider.stop(box), hydrate),
+    stop: (id) =>
+      runLifecycle(
+        id,
+        async (box, provider) => {
+          await flushHistoryBefore(box, provider, 'stop');
+          await provider.stop(box);
+        },
+        hydrate,
+      ),
     screen: (id) =>
       runLifecycle(
         id,
@@ -2438,6 +2731,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       // created whose temp clone was cleaned) so `provider.destroy` tears down the
       // REAL cloud resource — not just a state reap.
       const box = await findOrHydrateBox(id, hydrate);
+      if (box && isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
       if (!box) {
         // Nothing under this id to tear down. Reap any dangling Store registration
         // + custody so it stops showing, but report `not found` — we did NOT
@@ -2450,6 +2744,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       }
       try {
         const provider = await providerForBox(box);
+        await flushHistoryBefore(box, provider, 'destroy');
         await provider.destroy(box, { keepSnapshot: opts?.keepSnapshot });
         // Drop the destroyed box's `~/.agentbox/ssh/config` block (regenerate from state).
         await syncAgentboxSshConfig().catch(() => {});
@@ -2656,6 +2951,30 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
         if (gated.cancelled) return { ok: false, error: 'create cancelled' };
+        let accounts: Record<string, string> = {};
+        try {
+          accounts = await resolveCreateAccounts({
+            workspace,
+            ...(input.agent ? { agent: input.agent } : {}),
+            ...(o.accounts ? { accounts: o.accounts } : {}),
+            borrowCredentials: gated.borrowCredentials,
+          });
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+        const gitIdentity = await createGitIdentity(o.gitIdentity);
+        // The hub egress proxy (llm-accounts Phase 7): the mode is the client's
+        // or the project's; port and URL are THIS hub's (global config only).
+        let llmProxy: LlmProxyRecord | undefined;
+        try {
+          llmProxy = resolveLlmProxyRecord(
+            provider,
+            (await loadEffectiveConfig(os.homedir())).effective.llm,
+            o.llmProxy ?? (await loadEffectiveConfig(workspace)).effective.llm.proxy,
+          );
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
         // Declined after a re-review: withdraw the standing approval, or the
         // next create would silently copy what the user just refused.
         if (gated.carryDeclined && !isHubWorkerClone(workspace)) {
@@ -2710,6 +3029,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             envFiles: o.envFiles,
             vnc: o.vnc,
             persistent,
+            ...(o.skills ? { skills: o.skills } : {}),
             resync: o.resync,
             sharedDockerCache: o.sharedDockerCache,
             portless: o.portless,
@@ -2727,6 +3047,12 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             gitPushMode: o.gitPushMode,
             size: o.size,
             location: o.location,
+            // A pin only when the caller says so: a create built by
+            // `buildHubCreateOpts` carries it in providerOptions, the CLI's own
+            // hub create as a field. A bare `location` (web, clone) may fail over.
+            ...(o.locationPinned === true || o.providerOptions?.['locationPinned'] === true
+              ? { locationPinned: true }
+              : {}),
             inbound: o.inbound,
             remoteHost: o.remoteHost,
             // Resolved server-side by the gates above, so a tray/web create
@@ -2735,6 +3061,13 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             // resolution is ours.
             carry: gated.carry as QueueJobCreateOpts['carry'],
             borrowCredentials: gated.borrowCredentials,
+            ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+            ...(llmProxy ? { llmProxy } : {}),
+            // Same precedence as the worker's clones: the requester's, then the
+            // hub default; the folder's own effective git config (repo-local
+            // override included) and the fallback come after, in the provider.
+            // A web or tray create from a folder here sends none.
+            ...(gitIdentity ? { gitIdentity } : {}),
             // Restore only. Not reachable from the wire — `parseCreateBox` does
             // not accept it — so a plain create cannot ask the worker to push an
             // arbitrary directory into a box's agent config dir.
@@ -2809,9 +3142,10 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     },
-    async checkProviderSize(id, size): Promise<ProviderSizeCheck> {
+    async checkProviderSize(id, size, query): Promise<ProviderSizeCheck> {
       const spec = size.trim();
-      if (spec.length === 0) return { rebakeRequired: false };
+      const where = query?.location?.trim() ?? '';
+      if (spec.length === 0 && where.length === 0) return { rebakeRequired: false };
       // Advisory, never fatal: an unknown provider, a plugin that fails to
       // import, or a backend without the hook all mean "nothing to say", and a
       // create form must not be blocked by a question it only asked to be
@@ -2819,8 +3153,31 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       try {
         if (!isRuntimeProviderName(id)) return { rebakeRequired: false };
         const mod = await loadProviderModuleByName(id);
-        const reason = mod.sizeIgnoredReason?.(spec) ?? null;
-        return reason ? { rebakeRequired: true, reason } : { rebakeRequired: false };
+        const reason = spec ? (mod.sizeIgnoredReason?.(spec) ?? null) : null;
+        const out: ProviderSizeCheck = reason
+          ? { rebakeRequired: true, reason }
+          : { rebakeRequired: false };
+        if (where && mod.checkPlacement) {
+          // An empty size is what the create would use: the project's
+          // configured one (global when no project), else the provider's own
+          // default, which the hook applies.
+          const root = query?.projectId ? await resolveProjectPath(query.projectId) : null;
+          const effective =
+            spec ||
+            (await loadEffectiveConfig(root ?? os.homedir())
+              .then((c) => resolveBoxSize(c.effective, id))
+              .catch(() => ''));
+          const verdict = await mod.checkPlacement({
+            size: effective,
+            location: where,
+            ...(query?.agent && query.agent !== 'none' ? { agents: [query.agent] } : {}),
+          });
+          if (verdict) {
+            out.offered = verdict.offered;
+            if (!verdict.offered && verdict.reason) out.offeredReason = verdict.reason;
+          }
+        }
+        return out;
       } catch {
         return { rebakeRequired: false };
       }
@@ -2951,6 +3308,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: cp.request.name,
           agent: cp.request.agent,
           createdAt: cp.createdAt,
+          ...createJobTiming(cp),
         };
       }
       // Surface the worker-written login sub-state (the inbound code rides a
@@ -2976,6 +3334,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         name: job.boxName || undefined,
         agent: job.noAgent ? 'none' : job.agent,
         createdAt: job.createdAt,
+        ...queueJobTiming(job),
       };
     },
     async listJobs() {
@@ -2998,6 +3357,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: j.boxName || undefined,
           agent: j.noAgent ? 'none' : j.agent,
           createdAt: j.createdAt,
+          ...queueJobTiming(j),
         });
       }
       for (const j of cp) {
@@ -3010,6 +3370,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: j.request.name,
           agent: j.request.agent,
           createdAt: j.createdAt,
+          ...createJobTiming(j),
         });
       }
       items.sort((a, b) => ((a.createdAt ?? '') < (b.createdAt ?? '') ? 1 : -1));
@@ -3070,7 +3431,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     gitPull: (id, input = {}) =>
       gitOp(id, (box, provider) => boxGitPull(provider, box, input, hubGitDeps(id)), hydrate),
     gitPushHost: (id, input = {}) =>
-      gitOp(id, (box, provider) => boxGitPushHost(provider, box, input), hydrate),
+      gitOp(id, (box, provider) => boxGitPushHost(provider, box, input, hubGitDeps(id)), hydrate),
     async getGit(id): Promise<GitInfo> {
       try {
         const rp = await resolveBoxProvider(id, hydrate);
@@ -3187,9 +3548,14 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     async createCheckpoint(id, opts): Promise<CheckpointCreateResult> {
       try {
         const rp = await resolveBoxProvider(id, hydrate);
-        if (!rp) return { ok: false, error: `box ${id} not found` };
+        if (!rp) return { ok: false, error: `box ${id} not found`, refused: true };
         const { box, provider } = rp;
         const providerName = box.provider ?? 'docker';
+        // A box on a named LLM account carries that account's login in its
+        // filesystem (cloud) — making it every new box's default would hand the
+        // account to boxes that never chose it (llm-accounts Phase 3).
+        const refusal = opts.setDefault ? setDefaultCheckpointRefusal(box) : null;
+        if (refusal) return { ok: false, error: refusal, refused: true };
         await ensureBoxRunning(provider, box);
         const projectRoot = box.projectRoot ?? (await findProjectRoot(box.workspacePath)).root;
 
@@ -3226,7 +3592,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             };
           }
           if (!provider.checkpoint) {
-            return { ok: false, error: `provider '${providerName}' doesn't support checkpoints` };
+            return {
+              ok: false,
+              error: `provider '${providerName}' doesn't support checkpoints`,
+              refused: true,
+            };
           }
           const name = opts.name ?? `${box.name}-${String(Date.now()).slice(-6)}`;
           // When this becomes the project default, save the box's agent login(s)
@@ -3253,7 +3623,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           if (noticeId) await clearRelayNotice(box.id, noticeId).catch(() => {});
         }
       } catch (err) {
-        return { ok: false, error: errMsg(err) };
+        // A provider that cannot checkpoint (or a box without a project root)
+        // refuses: not a lifecycle failure.
+        return isRefusalError(err)
+          ? { ok: false, error: errMsg(err), refused: true }
+          : { ok: false, error: errMsg(err) };
       }
     },
     async listCheckpoints(opts): Promise<CheckpointListing> {
@@ -3357,6 +3731,65 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       }
     },
 
+    async addBoxAgent(id, agent) {
+      const res = await addBoxAgent(
+        {
+          findBox: (ref) => findOrHydrateBox(ref, hydrate).catch(() => null),
+          recordAgent: (boxId, a) => recordAgentAdded(boxId, a),
+          getRegistration: (boxId) => handle.store.getBox(boxId).catch(() => undefined),
+          register: (reg) => handle.store.registerBox(reg),
+          agentId: (name) => findAgentSpec(name)?.id,
+        },
+        id,
+        agent,
+      );
+      if (res.kind === 'ok') handle.hubNotifier.notify();
+      return res;
+    },
+
+    async switchBoxAccount(id, req) {
+      const res = await switchBoxAccount(
+        {
+          // By id, name or unique prefix, as the CLI passes what the user typed.
+          findBox: async (ref) => {
+            const found = findBoxRecord(ref, await readState());
+            if (found.kind === 'ok') return found.box;
+            return findOrHydrateBox(ref, hydrate).catch(() => null);
+          },
+          agentSpec: (agent) => findAgentSpec(agent),
+          accountKind: async (agent, account) =>
+            findAccount(await readAccounts(), agent, account)?.kind ?? null,
+          accountInject: async (agent, account) =>
+            (await accountEnvPolicy(resolveAgentSpec(agent), account)).inject,
+          boxState: async (box) => (await providerForBox(box)).probeState(box),
+          writeLogin: async (box, agent, account) =>
+            writeBoxLogin(await providerForBox(box), box, agent, account),
+          captureLogin: async (box, agent, account) => {
+            await captureBoxLogin(await providerForBox(box), box, agent, account);
+          },
+          rewriteCloudEnv: async (box) => rewriteCloudAgentEnv(await providerForBox(box), box),
+          restartAgent: async (box, agent) =>
+            restartBoxAgent(await providerForBox(box), box, agent),
+          recordSwitch: (boxId, entry) => recordAccountSwitch(boxId, entry),
+          revertSwitch: (boxId, previous) => revertAccountSwitch(boxId, previous),
+          reregister: async (box) => {
+            const reg = await handle.store.getBox(box.id).catch(() => undefined);
+            if (reg) {
+              await handle.store.registerBox(
+                withRecordAccounts({ ...reg, ...registrationFromRecord(box) }, box),
+              );
+            }
+          },
+          now: () => new Date(),
+          log: (line) => console.log(`[hub] account switch: ${line}`),
+        },
+        id,
+        req,
+      );
+      if (res.kind === 'ok') handle.hubNotifier.notify();
+      return res;
+    },
+
     // ── agent state ──
     async getAgentState(id): Promise<AgentStateResult | null> {
       const box = await findOrHydrateBox(id, hydrate).catch(() => null);
@@ -3415,11 +3848,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           return { ok: false, error: `provider '${provider.name}' does not support log streaming` };
         }
         const spec = opts.daemon
-          ? await provider.buildAttach(box, 'shell', {
-              sessionName: 'daemon-logs',
+          ? // `logs`, not `shell`: a non-TTY stream. Vercel runs it on the SDK
+            // helper instead of `sbx exec -i`, and SSH backends skip the PTY hop.
+            await provider.buildAttach(box, 'logs', {
               user: 'vscode',
               command: `tail -n ${opts.tail} -F ${DAEMON_LOG_PATH}`,
-              noTmux: true,
             })
           : await provider.buildAttach(box, 'logs', {
               service: opts.service ?? '',
@@ -3589,7 +4022,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         const result = await uploadWorkspaceToBox({
           provider: rp.provider,
           box: rp.box,
-          includeNodeModules: opts?.includeNodeModules,
+          all: opts?.all,
           onLog: (line) => {
             console.log(`[hub] ${line}`);
           },
@@ -3627,7 +4060,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           box: rp.box,
           destDir: target.workspaceDir,
           dropAgentScaffolding: false,
-          ...(input?.includeNodeModules ? { includeNodeModules: true } : {}),
+          ...(input?.all ? { all: true } : {}),
           onLog: (line) => {
             console.log(`[hub] ${line}`);
           },
@@ -3669,7 +4102,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           ...(target.agent ? { agent: target.agent } : {}),
           state,
           ...(databases && databases.length > 0 ? { databases } : {}),
-          ...(input?.includeNodeModules ? { includeNodeModules: true } : {}),
+          ...(input?.all ? { all: true } : {}),
         });
         await linkLatest(target.projectRoot, target.bot, target.stamp);
         const pruned = await pruneBackups(target.projectRoot, target.bot, target.keep);
@@ -3876,7 +4309,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           provider: rp.provider,
           box: rp.box,
           destDir: workspace,
-          includeNodeModules: input?.includeNodeModules,
+          all: input?.all,
           ...(boxAgent ? { agent: boxAgent } : {}),
           onLog: (line) => {
             console.log(`[hub] ${line}`);
@@ -3920,9 +4353,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           files: exported.files,
           ...(agent ? { agent } : {}),
           ...(persistent !== undefined ? { persistent } : {}),
-          ...(rp.box.borrowedCredentials?.length
-            ? { borrowedCredentials: [...rp.box.borrowedCredentials] }
-            : {}),
+          sourceBoxId: rp.box.id,
+          carried: cloneCarryOpts(rp.box, provider),
         };
       } catch (err) {
         return { ok: false, error: errMsg(err) };
@@ -3944,7 +4376,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     }
     return res;
   };
-  return withBoxTimeline(hub, {
+  return withBoxTimeline(withBoxActivity(hub, backendDeps), {
     deps: backendDeps,
     stampFor: (ref, wsId) => managers.timelineStamp(ref, wsId),
     boxGone: (boxId) => workspaces.boxGone(boxId),

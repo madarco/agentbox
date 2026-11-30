@@ -12,15 +12,24 @@ export type { AgentLauncher } from './agent.js';
 export { resolveAgentLauncher } from './agent.js';
 export type {
   BoxRecord,
+  AccountSwitchRecord,
   CloudBoxFields,
   DockerBoxFields,
   FindBoxResult,
   GitWorktreeRecord,
+  LlmProxyRecord,
   ProviderName,
   SshTargetRecord,
   StateFile,
+  SkillSelection,
 } from './box-record.js';
-export { dockerField, agentConfigVolume } from './box-record.js';
+export {
+  ACCOUNT_SWITCH_HISTORY,
+  dockerField,
+  agentConfigVolume,
+  primaryAgent,
+  registrationFromRecord,
+} from './box-record.js';
 export {
   PERSISTENT_UNSUPPORTED,
   persistentRefusal,
@@ -75,7 +84,13 @@ export type {
   InboundMode,
   InboundPolicy,
 } from './cloud-backend.js';
-export { AmbiguousBoxError, BoxNotFoundError, UserFacingError } from './errors.js';
+export {
+  AmbiguousBoxError,
+  BoxNotFoundError,
+  isRefusalError,
+  RefusalError,
+  UserFacingError,
+} from './errors.js';
 export { BOX_ID_PREFIX, generateBoxId } from './identity.js';
 export {
   decodeMultiAnswer,
@@ -140,3 +155,81 @@ export {
   scanLoopbackJsonFiles,
   stripJsonComments,
 } from './loopback-endpoints.js';
+export * from './history/index.js';
+export * from './mcp/index.js';
+
+export {
+  SKILL_SKIPS_PATH,
+  SkillSkipsUnreadableError,
+  applySkip,
+  emptySkips,
+  isSkippableName,
+  parseSkips,
+  readSkips,
+  skippedNames,
+} from './skill-skips.js';
+export type { SkillSkip, SkillSkipsDoc } from './skill-skips.js';
+export {
+  SKILL_BINDINGS_PATH,
+  SKILL_BINDING_SCOPES,
+  applyBindingChanges,
+  bindingsAt,
+  emptyBindings,
+  hasWorkspaceBindings,
+  parseBindings,
+  readBindings,
+  resolveBindings,
+  resolveSkillDecisions,
+  resolveSkillNames,
+  scopeIdProblem,
+  withoutSkill,
+} from './skill-bindings.js';
+export type {
+  BindingsStore,
+  ResolvedSkill,
+  SkillBindingContext,
+  SkillBindingMap,
+  SkillBindingMode,
+  SkillBindingScope,
+  SkillBindingsDoc,
+  SkillDecisionSource,
+} from './skill-bindings.js';
+export type { GitIdentity, GitIdentitySource, ResolvedGitIdentity } from './git-identity.js';
+export {
+  GIT_IDENTITY_FALLBACK,
+  GIT_IDENTITY_MAX_LENGTH,
+  gitIdentityFieldProblem,
+  gitIdentitySourceLabel,
+  parseGitIdentity,
+  resolveCreateGitIdentity,
+} from './git-identity.js';
+export type {
+  ClassifyContext,
+  LifecycleErrorCategory,
+  LifecycleStep,
+  StepClock,
+  StepTiming,
+} from './lifecycle-metrics.js';
+export {
+  classifyLifecycleError,
+  createStepClock,
+  isLifecycleErrorCategory,
+  isLifecycleStep,
+  LIFECYCLE_ERROR_CATEGORIES,
+  LIFECYCLE_STEPS,
+} from './lifecycle-metrics.js';
+export type {
+  BoxResources,
+  DiskProbe,
+  PsiPair,
+  ResourceAgentState,
+  ResourceTaskState,
+  WorkScore,
+} from './box-resources.js';
+export {
+  BOX_RESOURCES_VERSION,
+  MAX_SAMPLE_WINDOW_MS,
+  parseBoxResources,
+  RESOURCE_AGENT_STATES,
+  RESOURCE_TASK_STATES,
+} from './box-resources.js';

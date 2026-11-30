@@ -7,10 +7,14 @@
  * `test/_fixtures/agent-cli-surface.json` is what asserts that description of
  * reality is exact, flag for flag.
  */
+import { LLM_PROXY_FLAG_HELP } from '../../lib/llm-proxy-flag.js';
+import { collectSkillNames, SKILL_FLAG_HELP } from '../../lib/skills/selection.js';
 import { Command } from 'commander';
+import { agentAccountKinds } from '@agentbox/core';
 import { ATTACH_IN_HELP, INLINE_HELP, NO_ATTACH_HELP } from '../../commands/_attach-in.js';
 import type { AgentCliSpec } from '@agentbox/cli-kit';
 import { modelAuthHelp } from '../../lib/model-auth-gate.js';
+import { LOCATION_OPTION, SIZE_OPTION } from '../../lib/cloud-sizing.js';
 
 /** Flags shared by the create action and both subcommands. */
 export interface AgentCreateOptions {
@@ -38,6 +42,13 @@ export interface AgentCreateOptions {
   /** `--model-auth <source...>`: which host model-provider logins to seed.
    *  Only present for an agent whose row declares sources. */
   modelAuth?: string[];
+  /** `--skills <names>` (or false for `--no-skills`) and `--skip-skills <names>`. */
+  skills?: string[] | false;
+  skipSkills?: string[];
+  /** `--account <name>` (or `<agent>=<name>` for a borrowed lender): the named
+   *  LLM account the box runs on. Only for an agent whose row declares
+   *  `accountKinds`. */
+  account?: string[];
   /** `--dangerously-with-credentials`: copy a git credential into the box
    *  (git.pushMode=direct); cloud only. Token-vs-SSH is chosen ONLY at the
    *  interactive prompt (TTY required). */
@@ -47,6 +58,8 @@ export interface AgentCreateOptions {
    *  Undefined when neither was passed, which is what lets the agent's registry
    *  surface supply the default. */
   persistent?: boolean;
+  /** `--llm-proxy <off|forward>` (llm-accounts Phase 7). */
+  llmProxy?: string;
   resync?: boolean;
   sharedDockerCache?: boolean;
   portless?: boolean;
@@ -59,6 +72,10 @@ export interface AgentCreateOptions {
   disk?: string;
   /** Sandbox backend: `docker` (default) or a cloud provider. */
   provider?: string;
+  /** `--size <spec>`: cloud VM size (same flag as `agentbox create`). */
+  size?: string;
+  /** `--location <name>`: datacenter/region; a typed one pins the box there. */
+  location?: string;
   fromBranch?: string;
   useBranch?: string;
   viaHub?: boolean;
@@ -172,6 +189,10 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
       'always-on box: never auto-paused, never idle-lapsed, skipped by `agentbox prune`, confirmed before destroy, and started again by the relay after a host reboot. Not available on e2b/vercel (platform session cap). Sets box.persistent for this box.',
     )
     .option('--no-persistent', 'create an expendable box even when box.persistent is set')
+    .option('--llm-proxy <mode>', LLM_PROXY_FLAG_HELP)
+    .option('--skills <names>', SKILL_FLAG_HELP.skills, collectSkillNames)
+    .option('--no-skills', SKILL_FLAG_HELP.noSkills)
+    .option('--skip-skills <names>', SKILL_FLAG_HELP.skipSkills, collectSkillNames)
     .option(
       '--no-resync',
       "do not sync the box with the host on start (default: merge the host's current branch + overlay its uncommitted/untracked changes, keeping the box's version on conflict)",
@@ -194,6 +215,8 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
     .option('--pids-limit <n>', 'max process count (PIDs cgroup); unset = unlimited')
     .option('--disk <size>', 'best-effort writable-layer size (e.g. 10g); no-op on overlay2/macOS')
     .option('--provider <name>', "sandbox backend: 'docker' (default) or 'daytona' for a cloud box")
+    .option(SIZE_OPTION.flags, SIZE_OPTION.description)
+    .option(LOCATION_OPTION.flags, LOCATION_OPTION.description)
     .option(
       '--from-branch <ref>',
       "base the box's per-box branch on this ref (branch / tag / SHA) instead of HEAD. Branch/tag names are fetched from origin first.",
@@ -240,6 +263,16 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
   // whose every value is an error.
   if (a.spec.modelAuth?.sources.length) {
     cmd.option('--model-auth <source...>', modelAuthHelp(a.spec));
+  }
+  if (agentAccountKinds(a.spec).length > 0 || a.spec.modelAuth?.sources.length) {
+    // Repeatable, NOT variadic: a variadic flag would swallow the agent args
+    // after it. `login` reads it through `optsWithGlobals`, because commander
+    // hands a flag the parent also declares to the parent.
+    cmd.option(
+      '--account <name>',
+      `named LLM account the box runs on (see \`agentbox credentials\`; default: ${a.spec.id}.account, else the default login). Use <agent>=<name> for a borrowed --model-auth login; repeatable. Fixed at create.`,
+      collectRepeatable,
+    );
   }
   cmd.description(`Create a sandboxed box and launch ${productName} in a detachable tmux session`);
   return cmd;
@@ -289,5 +322,11 @@ export function buildLoginSubcommand(a: AgentCliSpec): Command {
   // (claude's headless print-URL / `--code` pair) declares those flags first,
   // which is the order `--help` has always printed them in.
   a.runtime.loginCommand?.options?.(cmd);
-  return cmd.option('--interactive', a.text.loginInteractiveHelp);
+  cmd.option('--interactive', a.text.loginInteractiveHelp);
+  return cmd;
+}
+
+/** A commander collector for a repeatable string flag. */
+export function collectRepeatable(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
 }

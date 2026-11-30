@@ -29,6 +29,7 @@ import type {
   CloudSandboxSummary,
   CloudState,
 } from '@agentbox/core';
+import { looksLikeOwnBaseName, parseSwapSpec, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { generateBoxCloudInit } from './cloud-init.js';
 import {
   DigitalOceanApiError,
@@ -37,18 +38,16 @@ import {
   type DigitalOceanDroplet,
   type DigitalOceanDropletStatus,
 } from './client.js';
+import { CREATE_EGRESS_HINT, INBOUND_EGRESS_HINT, REPAIR_EGRESS_HINT } from './egress-ip.js';
 import {
-  CREATE_EGRESS_HINT,
-  INBOUND_EGRESS_HINT,
-  REPAIR_EGRESS_HINT,
-  detectEgressCidr,
-} from './egress-ip.js';
-import {
+  boxFirewallSources,
   createPerBoxFirewall,
+  decodeBoxFirewall,
   deletePerBoxFirewall,
+  DEVICE_TAG_PREFIX,
   findFirewallForDroplet,
-  normalizeSourceCidr,
-  syncFirewallSource,
+  writeBoxFirewall,
+  type BoxFirewallSsh,
 } from './firewall.js';
 import { pollUntil } from './poll.js';
 import {
@@ -65,10 +64,22 @@ import { ensureDigitalOceanBaseSnapshot } from './prepare.js';
 import { mintSshKey } from './ssh-key.js';
 import {
   agentSetArg,
+  createTimeSelf,
   describeInbound,
+  detectDeviceCidrs,
+  withInboundPolicy,
+  type DeviceAllowEntry,
+  deviceEntryNeedsUpdate,
+  detectEgressCidr,
+  firewallBlockedHint,
+  repairOutcome,
+  isControlBoxProcess,
+  localMachineKey,
   normalizeAgentSet,
   parseInboundSpec,
-  resolveInboundSources,
+  selfDeviceEntry,
+  staticInboundSources,
+  upsertDeviceEntry,
 } from '@agentbox/sandbox-core';
 import type { InboundPolicy } from '@agentbox/core';
 import { waitForSsh, sshOptArgs, type SshTargetArgs } from './ssh-cli.js';
@@ -251,38 +262,105 @@ export function preparedImageIdFor(
   return variant?.imageId ?? prepared?.base?.imageId;
 }
 
-async function resolveImageRef(
-  c: DigitalOceanClient,
+/** The name of the prepared snapshot (base or variant) with this id, for messages. */
+function preparedDescriptionFor(
+  prepared: PreparedDigitalOceanState | null,
+  imageId: number,
+): string {
+  const entries = [prepared?.base, ...Object.values(prepared?.variants ?? {})];
+  const hit = entries.find((e) => e?.imageId === imageId);
+  return hit ? `'${hit.description}' (id ${String(imageId)})` : `id ${String(imageId)}`;
+}
+
+export interface ResolveImageRefDeps {
+  readPrepared: () => PreparedDigitalOceanState | null;
+  ensureBase: () => Promise<unknown>;
+}
+
+const defaultResolveDeps: ResolveImageRefDeps = {
+  readPrepared: readPreparedState,
+  ensureBase: ensureDigitalOceanBaseSnapshot,
+};
+
+export async function resolveImageRef(
+  c: Pick<DigitalOceanClient, 'listSnapshots' | 'getImageBySlug' | 'getSnapshot'>,
   req: CloudProvisionRequest,
+  deps: ResolveImageRefDeps = defaultResolveDeps,
 ): Promise<number | string> {
   const ref = req.snapshot ?? req.image;
-  // Read before `ensureDigitalOceanBaseSnapshot()` (which may bake and rewrite
-  // the file) purely to answer "does ref name our base?"; the branch below
-  // re-reads.
-  const refIsOurBase = refNamesPreparedBase(readPreparedState(), req);
+  const preparedBaseFor = async (): Promise<number> => {
+    await deps.ensureBase();
+    const prepared = deps.readPrepared();
+    const imageId = preparedImageIdFor(prepared, req);
+    if (imageId === undefined) {
+      throw new Error(
+        'no DigitalOcean base snapshot found — run `agentbox prepare --provider digitalocean` to bake one.',
+      );
+    }
+    // The prepared record can be as stale as a pin: a bake elsewhere replaced
+    // and deleted the snapshot it names. Say so, rather than let the droplet
+    // create answer "422 invalid image".
+    if (!(await c.getSnapshot(String(imageId)))) {
+      throw new Error(
+        `digitalocean: the prepared snapshot ${preparedDescriptionFor(prepared, imageId)} ` +
+          'no longer exists in this account (a bake on another machine likely replaced it). ' +
+          'Run `agentbox prepare --provider digitalocean` to refresh it.',
+      );
+    }
+    return imageId;
+  };
+  // Read before `ensureBase()` (which may bake and rewrite the file) purely to
+  // answer "does ref name our base?"; `preparedBaseFor` re-reads.
+  const refIsOurBase = refNamesPreparedBase(deps.readPrepared(), req);
   if (
     !ref ||
     ref === DIGITALOCEAN_DEFAULT_BOX_IMAGE_REF ||
     ref === SCAFFOLDING_FALLBACK_IMAGE ||
     refIsOurBase
   ) {
-    await ensureDigitalOceanBaseSnapshot();
-    const imageId = preparedImageIdFor(readPreparedState(), req);
-    if (imageId === undefined) {
-      throw new Error(
-        'no DigitalOcean base snapshot found — run `agentbox prepare --provider digitalocean` to bake one.',
-      );
-    }
-    return imageId;
+    return preparedBaseFor();
   }
   if (/^\d+$/.test(ref)) {
     return Number.parseInt(ref, 10);
   }
-  // Try snapshot-by-name first (checkpoints use that), then fall through to a
-  // DigitalOcean stock image slug (the user passed e.g. `ubuntu-24-04-x64`).
+  // Snapshot-by-name first (checkpoints use that).
   const snap = (await c.listSnapshots()).find((s) => s.name === ref);
   if (snap) return Number.parseInt(snap.id, 10);
-  return ref;
+  if (req.snapshot) {
+    throw new Error(
+      `digitalocean: snapshot '${ref}' not found in this account — it may have been deleted. ` +
+        'Run `agentbox checkpoint list` to see the ones that still exist.',
+    );
+  }
+  // A pinned base name that no longer exists: a bake on another machine (the
+  // control box hub) replaced the base without re-pinning this machine's
+  // config. Sending it on as a slug gets "422 invalid image"; the user meant
+  // "our base", so boot the current one and say how to clear the pin.
+  if (looksLikeOwnBaseName(ref)) {
+    const imageId = await preparedBaseFor();
+    const prepared = deps.readPrepared();
+    const current = [prepared?.base, ...Object.values(prepared?.variants ?? {})].find(
+      (e) => e?.imageId === imageId,
+    )?.description;
+    req.onLog?.(
+      staleBasePinWarning({
+        provider: 'digitalocean',
+        configKey: 'box.imageDigitalocean',
+        pinned: ref,
+        current: current ?? String(imageId),
+        currentId: current ? imageId : undefined,
+      }),
+    );
+    return imageId;
+  }
+  // Last, a DigitalOcean stock image slug (e.g. `ubuntu-24-04-x64`). Check it
+  // exists so a typo fails here, naming the ref, instead of as a bare 422.
+  if (await c.getImageBySlug(ref)) return ref;
+  throw new Error(
+    `digitalocean: image '${ref}' not found — it is neither a snapshot in this account nor a ` +
+      'DigitalOcean image slug. Check `box.imageDigitalocean` / `--image`, or unset it to boot ' +
+      'the prepared base.',
+  );
 }
 
 /**
@@ -294,6 +372,53 @@ interface PerBoxState {
   dir: string;
   identity: string;
   knownHosts: string;
+}
+
+/** Pause before re-reading a box we just wrote (lets a racing write land). */
+const VERIFY_SETTLE_MS = 1_500;
+
+/**
+ * Upsert this machine's entry with read → write → re-read. DigitalOcean has
+ * no conditional update, so two machines repairing one box at once can each
+ * overwrite the other's entry; the re-read catches a lost write and redoes it
+ * (bounded). A droplet or firewall that is gone is nothing to repair.
+ */
+async function ensureSelfOnFirewall(
+  sandboxId: string,
+  policy: InboundPolicy | undefined,
+  cidrs: string[],
+): Promise<{ changed: boolean; detail?: string }> {
+  const c = client();
+  const id = Number.parseInt(sandboxId, 10);
+  const key = localMachineKey();
+  const hub = isControlBoxProcess();
+  let wrote = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const droplet = await c.getDroplet(id);
+    if (!droplet) return { changed: false };
+    const fw = await findFirewallForDroplet(c, id, droplet.tags ?? []);
+    if (!fw) return { changed: false };
+    const current = decodeBoxFirewall(fw, droplet.tags ?? [], staticInboundSources(policy));
+    if (!deviceEntryNeedsUpdate(current.entries, current.staticSources, key, cidrs, hub)) {
+      return repairOutcome({
+        entries: current.entries,
+        staticSources: current.staticSources,
+        key,
+        cidrs,
+        wrote,
+      });
+    }
+    const next: BoxFirewallSsh = {
+      staticSources: current.staticSources,
+      entries: upsertDeviceEntry(current.entries, selfDeviceEntry(cidrs, { key, hub })),
+    };
+    await writeBoxFirewall(c, fw, { id, tags: droplet.tags ?? [] }, next);
+    wrote = true;
+    await new Promise((r) => setTimeout(r, VERIFY_SETTLE_MS));
+  }
+  throw new Error(
+    `digitalocean: this machine's firewall entry on droplet ${sandboxId} kept being overwritten by a concurrent update`,
+  );
 }
 
 function perBoxDir(sandboxId: string): string {
@@ -333,11 +458,45 @@ function buildSshTarget(state: PerBoxState, vpsIp: string, controlPath?: string)
 
 async function ensureTunnel(sandboxId: string, state: PerBoxState, vpsIp: string): Promise<void> {
   if (tunnels.has(sandboxId)) return;
-  await tunnels.open({
-    boxId: sandboxId,
-    vpsHost: vpsIp,
-    vpsUser: VPS_USER,
-    identity: state.identity,
+  try {
+    await tunnels.open({
+      boxId: sandboxId,
+      vpsHost: vpsIp,
+      vpsUser: VPS_USER,
+      identity: state.identity,
+    });
+  } catch (err) {
+    // A firewall that doesn't admit this machine surfaces as an opaque SSH
+    // connect timeout: say which case it is and the fix that works for it.
+    // Best-effort — never mask the original error.
+    const hint = await firewallBlockHintFor(sandboxId).catch(() => null);
+    if (hint) throw new Error(`${(err as Error).message}\n\n${hint}`);
+    throw err;
+  }
+}
+
+/** The CLI box ref for a droplet: its name minus the create-time `agentbox-` / `-<stamp>` wrapping. */
+function boxRefFromDropletName(name: string, sandboxId: string): string {
+  return /^agentbox-(.+)-[0-9a-z]+-[0-9a-z]{6}$/.exec(name)?.[1] ?? sandboxId;
+}
+
+async function firewallBlockHintFor(sandboxId: string): Promise<string | null> {
+  const c = client();
+  const id = Number.parseInt(sandboxId, 10);
+  const droplet = await c.getDroplet(id);
+  if (!droplet) return null;
+  const fw = await findFirewallForDroplet(c, id, droplet.tags ?? []);
+  if (!fw) return null;
+  const decoded = decodeBoxFirewall(fw, droplet.tags ?? [], []);
+  // A FRESH probe: a stale value could hide the very mismatch this explains.
+  const currentEgress = await detectEgressCidr({ overrideHint: REPAIR_EGRESS_HINT });
+  return firewallBlockedHint({
+    provider: 'digitalocean',
+    boxRef: boxRefFromDropletName(droplet.name, sandboxId),
+    entries: decoded.entries,
+    staticSources: decoded.staticSources,
+    key: localMachineKey(),
+    currentEgress,
   });
 }
 
@@ -403,6 +562,8 @@ export const digitaloceanBackend: CloudBackend = {
     // creating any billable resources (firewall, SSH key, droplet). A bad
     // `--size s-99vcpu` / `--location atlantis` fails fast here with a clear
     // message instead of a late, opaque API error after cleanup churn.
+    // Validate `box.swap` before any billable resource exists.
+    const swap = parseSwapSpec(req.swap);
     const size = (req.size && req.size.trim()) || DIGITALOCEAN_DEFAULT_SIZE;
     const region =
       (req.location && req.location.trim()) ||
@@ -443,14 +604,21 @@ export const digitaloceanBackend: CloudBackend = {
     const egressOverride =
       req.env?.AGENTBOX_DIGITALOCEAN_FIREWALL_SOURCE ??
       process.env.AGENTBOX_DIGITALOCEAN_FIREWALL_SOURCE;
-    const hostEgress =
+    // This machine's own device entry (see device-allowlist.ts), pinned when the
+    // source was set by hand; `open` skips it.
+    const self =
       inboundPolicy.mode === 'open'
-        ? null
-        : egressOverride
-          ? normalizeSourceCidr(egressOverride)
-          : await detectEgressCidr({ onLog, overrideHint: CREATE_EGRESS_HINT });
-    const sources = resolveInboundSources(inboundPolicy, hostEgress);
-    progress(`firewall inbound: ${describeInbound(inboundPolicy)} -> ${sources.join(', ')}`);
+        ? { entries: [], extraStatic: [] }
+        : await createTimeSelf(egressOverride, () =>
+            detectDeviceCidrs({ onLog, overrideHint: CREATE_EGRESS_HINT }),
+          );
+    const firewallSsh: BoxFirewallSsh = {
+      staticSources: [...staticInboundSources(inboundPolicy), ...self.extraStatic],
+      entries: self.entries,
+    };
+    progress(
+      `firewall inbound: ${describeInbound(inboundPolicy)} -> ${boxFirewallSources(firewallSsh).join(', ')}`,
+    );
 
     // 3. Mint per-box SSH key into a temp dir keyed by a fresh stamp; we
     // rename it into the sandboxId-keyed dir once the droplet id is known.
@@ -467,15 +635,17 @@ export const digitaloceanBackend: CloudBackend = {
 
     let firewallId: string | null = null;
     let dropletId: number | null = null;
+    let deviceTags: string[] = [];
     try {
       // 4. Firewall — created with the per-box tag BEFORE the droplet, so
       // DigitalOcean auto-applies it the moment the droplet boots.
       const firewall = await createPerBoxFirewall(c, {
         name: `agentbox-${sanitizeTag(req.name)}-${stamp}`,
-        sources,
+        ssh: firewallSsh,
         tag: boxTag,
       });
       firewallId = firewall.id;
+      deviceTags = firewall.deviceTags;
 
       // 5. Cloud-init for the box: vscode user, pubkey, /etc/hosts alias,
       // optional box.env passthrough from req.env. The relay/bridge secrets are
@@ -486,6 +656,7 @@ export const digitaloceanBackend: CloudBackend = {
         sshPubkey: key.publicKey,
         boxName: req.name,
         boxEnv: Object.keys(boxEnv).length > 0 ? boxEnv : undefined,
+        swap,
       });
 
       // 6. Create the droplet (tagged so the firewall applies). Map late DO
@@ -505,7 +676,8 @@ export const digitaloceanBackend: CloudBackend = {
               size,
               image: imageRef,
               user_data: cloudInit,
-              tags: [boxTag, 'agentbox'],
+              // + the device entries (see firewall.ts): the droplet carries them.
+              tags: [boxTag, 'agentbox', ...deviceTags],
               ipv6: false,
             }),
         );
@@ -579,9 +751,15 @@ export const digitaloceanBackend: CloudBackend = {
       // the cloud scaffold's `provisioned …` log line + the box record read
       // these). `plan` is present whenever the size validated against the
       // catalog above.
+      // Where it actually is, for display: the droplet's own region, else the
+      // one asked for with the default applied. Not `location`, which a clone
+      // replays: a default placement must not pin the clone to this region.
+      const landed = droplet.region?.slug || region;
       return plan
         ? {
             sandboxId,
+            landedLocation: landed,
+            landedSize: size,
             inbound: inboundPolicy,
             publicHost: vpsIp,
             resources: {
@@ -590,7 +768,13 @@ export const digitaloceanBackend: CloudBackend = {
               disk: plan.disk,
             },
           }
-        : { sandboxId, inbound: inboundPolicy, publicHost: vpsIp };
+        : {
+            sandboxId,
+            landedLocation: landed,
+            landedSize: size,
+            inbound: inboundPolicy,
+            publicHost: vpsIp,
+          };
     } catch (err) {
       // Cleanup on failure: droplet + firewall + temp ssh dir.
       if (dropletId !== null) {
@@ -607,7 +791,7 @@ export const digitaloceanBackend: CloudBackend = {
       }
       if (firewallId !== null) {
         try {
-          await deletePerBoxFirewall(c, firewallId, { tags: [boxTag] });
+          await deletePerBoxFirewall(c, firewallId, { tags: [boxTag, ...deviceTags] });
         } catch {
           // best-effort
         }
@@ -700,7 +884,8 @@ export const digitaloceanBackend: CloudBackend = {
 
   async setInbound(h: CloudHandle, policy: InboundPolicy): Promise<{ sources: string[] }> {
     // Apply an inbound-access policy to the box's firewall (`agentbox inbound`).
-    // `locked`/`whitelist` re-detect the host egress; `open` skips it.
+    // `locked`/`whitelist` also refresh this machine's entry (unless pinned to a
+    // hand-set source); `open` skips egress detection.
     const c = client();
     const id = Number.parseInt(h.sandboxId, 10);
     const droplet = await getDropletStrict(id);
@@ -708,36 +893,36 @@ export const digitaloceanBackend: CloudBackend = {
     if (!fw) {
       throw new Error(`digitalocean: no per-box firewall found for droplet ${h.sandboxId}`);
     }
-    const hostEgress =
-      policy.mode === 'open' ? null : await detectEgressCidr({ overrideHint: INBOUND_EGRESS_HINT });
-    const sources = resolveInboundSources(policy, hostEgress);
-    await syncFirewallSource(c, fw, sources);
-    return { sources };
+    // The static part becomes exactly the policy's and every source no real
+    // machine owns (`legacy`, an old world-open CIDR) is dropped, so `inbound
+    // locked` really locks; other machines' entries survive.
+    const current = decodeBoxFirewall(fw, droplet.tags ?? [], staticInboundSources(h.inbound));
+    let self: DeviceAllowEntry | undefined;
+    const mine = current.entries.find((e) => e.key === localMachineKey());
+    if (policy.mode !== 'open' && !mine?.pinned) {
+      self = selfDeviceEntry(await detectDeviceCidrs({ overrideHint: INBOUND_EGRESS_HINT }));
+    }
+    const next: BoxFirewallSsh = withInboundPolicy(current, staticInboundSources(policy), self);
+    await writeBoxFirewall(c, fw, { id, tags: droplet.tags ?? [] }, next);
+    return { sources: boxFirewallSources(next) };
   },
 
   async repairReachability(h: CloudHandle): Promise<{ changed: boolean; detail?: string }> {
-    // Self-heal on a connection-establishment failure: if the host's CURRENT
-    // egress IP isn't in the firewall's SSH sources (host moved networks),
-    // re-sync — merging the stored whitelist so we don't narrow an open/
-    // whitelisted box. `open` firewalls are already reachable → no-op.
-    const c = client();
-    const id = Number.parseInt(h.sandboxId, 10);
-    const droplet = await c.getDroplet(id).catch(() => null);
-    if (!droplet) return { changed: false };
+    // Make sure THIS machine's current egress is in the box firewall, adding or
+    // replacing only its own entry — other machines' entries are carried over,
+    // so attaching from a second PC never locks the first one out. Called on a
+    // connection-establishment failure and by the relay's egress watcher on an
+    // IP change. `open` firewalls are already reachable → no-op. API errors
+    // propagate (the watcher must not record a failed read as healed).
     const policy: InboundPolicy = h.inbound ?? { mode: 'locked', sources: [] };
-    if (policy.mode === 'open') return { changed: false };
-    const fw = await findFirewallForDroplet(c, id, droplet.tags ?? []).catch(() => null);
-    if (!fw) return { changed: false };
-    const allowed = fw.inbound_rules.find((r) => r.ports === '22')?.sources.addresses ?? [];
-    if (allowed.includes('0.0.0.0/0')) return { changed: false };
-    const currentEgress = await detectEgressCidr({ overrideHint: REPAIR_EGRESS_HINT });
-    if (allowed.includes(currentEgress)) return { changed: false };
-    const sources = resolveInboundSources(policy, currentEgress);
-    await syncFirewallSource(c, fw, sources);
-    return {
-      changed: true,
-      detail: `firewall updated: SSH now allowed from ${sources.join(', ')} (was ${allowed.join(', ') || '(no rule)'})`,
-    };
+    if (policy.mode === 'open') {
+      return {
+        changed: false,
+        detail: 'firewall: open to the world (inbound open); nothing to add',
+      };
+    }
+    const cidrs = await detectDeviceCidrs({ overrideHint: REPAIR_EGRESS_HINT });
+    return ensureSelfOnFirewall(h.sandboxId, policy, cidrs);
   },
 
   async destroy(h: CloudHandle): Promise<void> {
@@ -754,8 +939,12 @@ export const digitaloceanBackend: CloudBackend = {
         const fw = await findFirewallForDroplet(c, id, droplet.tags);
         firewallId = fw?.id;
         // The firewall carries only the unique per-box tag (never the shared
-        // `agentbox` tag), so this is the safe set to delete alongside it.
-        firewallTags = fw?.tags;
+        // `agentbox` tag) plus its own device tags (box-unique by their
+        // discriminator), so this is the safe set to delete alongside it.
+        // Plus this box's device-entry tags on the droplet (box-unique too).
+        firewallTags = fw
+          ? [...fw.tags, ...droplet.tags.filter((t) => t.startsWith(DEVICE_TAG_PREFIX))]
+          : undefined;
       }
     } catch {
       // ignore — we'll still try to delete the droplet

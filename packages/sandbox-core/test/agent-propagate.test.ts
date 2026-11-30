@@ -8,6 +8,7 @@ import {
   propagateStagedSettings,
   transportSettingsTarget,
   type SettingsTarget,
+  stagedItemsAreAccountBound,
 } from '../src/index.js';
 
 // The three `<agent>StagedItems` mappers moved to their agent packages; their
@@ -40,6 +41,114 @@ describe('planPropagateTargets', () => {
       { volume: 'agentbox-claude-config-c', boxNames: ['docker-iso'], shared: false },
     ]);
     expect(plan.cloudBoxes.map((b) => b.name)).toEqual(['cloud-d', 'cloud-e']);
+  });
+
+  it('a credential run writes a docker box`s own file, never its volume (another account`s after a switch)', () => {
+    const switched = {
+      id: 'w',
+      name: 'switched',
+      provider: 'docker',
+      agentConfigVolumes: { claude: 'agentbox-claude-config' },
+      credentialFiles: ['claude'],
+      accounts: { claude: 'work' },
+    };
+    const work = planPropagateTargets([...boxes, switched], {
+      agent: 'claude',
+      sourceBoxId: 's',
+      scope: 'all',
+      account: 'work',
+      credential: true,
+    });
+    expect(work.dockerBoxFiles.map((b) => b.name)).toEqual(['switched']);
+    expect(work.dockerVolumes).toEqual([]);
+    const def = planPropagateTargets([...boxes, switched], {
+      agent: 'claude',
+      sourceBoxId: 's',
+      scope: 'all',
+      account: 'default',
+      credential: true,
+    });
+    expect(def.dockerBoxFiles).toEqual([]);
+    expect(def.dockerVolumes.flatMap((v) => v.boxNames)).not.toContain('switched');
+    // A settings run (no `credential`) still writes the volume.
+    const settings = planPropagateTargets([switched], {
+      agent: 'claude',
+      sourceBoxId: 's',
+      scope: 'all',
+    });
+    expect(settings.dockerVolumes.map((v) => v.volume)).toEqual(['agentbox-claude-config']);
+  });
+
+  describe('per account (llm-accounts Phase 4)', () => {
+    const extra = [
+      { id: 'w', name: 'cloud-work', provider: 'daytona', accounts: { claude: 'work' } },
+      {
+        id: 'v',
+        name: 'docker-work',
+        agentConfigVolumes: { claude: 'agentbox-claude-config-acct-work' },
+        accounts: { claude: 'work' },
+      },
+      {
+        id: 'p',
+        name: 'pi-borrow',
+        provider: 'daytona',
+        agents: ['pi'],
+        borrowedCredentials: ['claude'],
+        accounts: { claude: 'work' },
+      },
+    ];
+    const names = (plan: ReturnType<typeof planPropagateTargets>) => [
+      ...plan.dockerVolumes.flatMap((v) => v.boxNames),
+      ...plan.cloudBoxes.map((b) => b.name),
+      ...plan.borrowingBoxes.map((b) => b.name),
+    ];
+
+    it('the default login never reaches a box on a named account', () => {
+      const n = names(
+        planPropagateTargets([...boxes, ...extra], {
+          agent: 'claude',
+          sourceBoxId: 's',
+          scope: 'all',
+          account: 'default',
+        }),
+      );
+      expect(n).not.toContain('cloud-work');
+      expect(n).not.toContain('docker-work');
+      expect(n).not.toContain('pi-borrow');
+      expect(n).toContain('cloud-d');
+    });
+
+    it("a named account's login reaches only that account's boxes", () => {
+      const plan = planPropagateTargets([...boxes, ...extra], {
+        agent: 'claude',
+        sourceBoxId: 's',
+        scope: 'all',
+        account: 'work',
+      });
+      expect(names(plan).sort()).toEqual(['cloud-work', 'docker-work', 'pi-borrow']);
+      expect(plan.dockerVolumes.map((v) => v.volume)).toEqual(['agentbox-claude-config-acct-work']);
+    });
+
+    it('a named docker box with no recorded volume is skipped, never the shared volume (#442 review)', () => {
+      const plan = planPropagateTargets(
+        [...boxes, { id: 'n', name: 'docker-work-norecord', accounts: { claude: 'work' } }],
+        { agent: 'claude', sourceBoxId: 's', scope: 'all', account: 'work' },
+      );
+      expect(plan.dockerVolumes.map((v) => v.volume)).not.toContain('agentbox-claude-config');
+      expect(names(plan)).not.toContain('docker-work-norecord');
+    });
+
+    it('no account (settings propagate) reaches every box, named ones included', () => {
+      const n = names(
+        planPropagateTargets([...boxes, ...extra], {
+          agent: 'claude',
+          sourceBoxId: 's',
+          scope: 'all',
+        }),
+      );
+      expect(n).toContain('cloud-work');
+      expect(n).toContain('cloud-d');
+    });
   });
 
   it('scope=project filters by the source projectRoot', () => {
@@ -124,6 +233,21 @@ describe('planPropagateTargets', () => {
       scope: 'all',
     });
     expect(plan.dockerVolumes.map((v) => v.volume)).toEqual(['agentbox-opencode-config-y']);
+  });
+});
+
+describe('stagedItemsAreAccountBound', () => {
+  const file = (rel: string) => ({ rel, label: rel, kind: 'file' as const });
+  const dir = (rel: string) => ({ rel, label: rel, kind: 'dir' as const });
+  it('binds the login and root config files; nested content goes everywhere', () => {
+    expect(stagedItemsAreAccountBound('codex', [file('auth.json')])).toBe(true);
+    expect(stagedItemsAreAccountBound('codex', [file('config.toml')])).toBe(true);
+    expect(stagedItemsAreAccountBound('codex', [dir('prompts')])).toBe(false);
+    expect(
+      stagedItemsAreAccountBound('claude', [dir('skills/foo'), dir('plugins/cache/m/p')]),
+    ).toBe(false);
+    // No named accounts: never bound.
+    expect(stagedItemsAreAccountBound('pi', [file('settings.json')])).toBe(false);
   });
 });
 

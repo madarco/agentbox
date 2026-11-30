@@ -1,6 +1,17 @@
 // The cloud twin of `AgentSyncModule` — what this layer needs from an agent,
 // received rather than imported. See `sync/agent-cloud-module.ts`.
-export { buildCloudBoxRunEnv } from './sync/agent-credentials.js';
+export {
+  buildCloudAgentEnv,
+  buildCloudBoxRunEnv,
+  cloudAccountAuthority,
+} from './sync/agent-credentials.js';
+export { rewriteCloudAgentEnv } from './account-env-refresh.js';
+export {
+  CLOUD_AGENT_ENV_FILE,
+  removeCloudAgentEnvFile,
+  renderAgentEnvFile,
+  writeCloudAgentEnvFile,
+} from './agent-env-file.js';
 
 export {
   agentCloudModule,
@@ -20,11 +31,15 @@ export {
   type CreateCloudProviderOptions,
 } from './cloud-provider.js';
 export {
+  boxLlmProxyPreamble,
   buildCloudAttachInnerCommand,
   startDetachedCloudAgent,
   startDetachedSession,
+  verifyAgentSessionStaysUp,
   verifyDetachedSession,
+  type SessionProbeExec,
   type StartDetachedCloudAgentArgs,
+  type VerifySessionOpts,
 } from './detached-agent.js';
 export { kickCloudBootstrap, type KickCloudBootstrapArgs } from './bootstrap-launch.js';
 export {
@@ -48,6 +63,7 @@ export {
   adminCustodySink,
   applyProjectSeed,
   buildCarrySeed,
+  applyProjectSeedForRepo,
   buildProjectSeed,
   CarrySeedError,
   isCarrySeedError,
@@ -105,10 +121,23 @@ export { makeCloudSync, type CloudSyncOptions } from './sync/cloud-sync.js';
 export { seedDynamicConfig, type SeedDynamicConfigOptions } from './sync/dynamic-sync.js';
 export {
   seedGitIdentity,
+  resolveBoxGitIdentity,
   seedGitCredentials,
   type SeedGitIdentityOptions,
 } from './sync/git-identity.js';
 export { bashScript, quoteShellArg, quoteShellArgv } from './shell.js';
+export {
+  SWAP_MODE_PATH,
+  SWAP_SCRIPT_PATH,
+  parseSwapSpec,
+  swapCloudInit,
+  runSwapOverExec,
+  swapReactivateCommand,
+  swapScript,
+  swapSetupCommand,
+  swapSpecArg,
+  type SwapSpec,
+} from './swap.js';
 export { openWebAppOnVncScreen, type CloudVncBrowserResult } from './vnc-browser.js';
 export {
   makeMockCloudBackend,
@@ -125,6 +154,7 @@ export {
   CLOUD_CHECKPOINTS_ROOT,
   CLOUD_SNAPSHOT_NAME_PREFIX,
   baseFreshnessFromFingerprints,
+  withSkillsFreshness,
   cloudSnapshotName,
   currentCloudBaseFingerprint,
   listAllCloudCheckpoints,
@@ -163,6 +193,10 @@ export {
 // gateway per provider (`host.docker.internal` for docker, `127.0.0.1` for
 // hetzner where the box is the VPS).
 export {
+  ensurePortlessForUrl,
+  livePortlessMode,
+  livePortlessUrl,
+  type PortlessMode,
   detectPortless,
   ensurePortlessProxy,
   installPortless,
@@ -174,6 +208,11 @@ export {
   portlessServiceStatus,
   portlessStartHint,
   portlessDoctorRow,
+  portlessDoctorCheck,
+  portlessRestartHint,
+  portlessBrokenRoutes,
+  routedPortlessUrl,
+  type PortlessRouteState,
   portlessUnalias,
   resetPortlessCache,
   resolvePortlessHostStateDir,
@@ -194,3 +233,4 @@ export {
 // `AgentCloudModule` registry, which only exists here.
 export { stageAllAgentStatic } from './sync/agent-static-all.js';
 export type { AgentStaticStage } from '@agentbox/sandbox-core';
+export { looksLikeOwnBaseName, staleBasePinWarning } from './stale-base-pin.js';

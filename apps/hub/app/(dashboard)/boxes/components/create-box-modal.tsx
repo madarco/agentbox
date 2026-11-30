@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import { defaultAgentFor, defaultProviderFor, usableProvider } from '@/lib/boxes/project-defaults';
+import { sizeAfterLocationChange, sizeChoicesFor } from '@/lib/boxes/region-sizes';
 import { Icons, type Icon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -46,6 +47,8 @@ type Agent = CreateBoxInput['agent'];
 // (vercel's parser throws on anything outside it), so a custom value there could
 // only ever produce a failed create.
 const CUSTOM_SIZE = '__custom__';
+// Same, for the location picker, gated on `regionHint`.
+const CUSTOM_LOCATION = '__custom__';
 
 // Docker is always available; used when the server sent no provider list (the
 // hosted/Postgres path, where host readiness isn't known).
@@ -67,6 +70,14 @@ const BUILTIN_AGENTS: AgentOption[] = [
   { id: 'opencode', label: 'OpenCode' },
   { id: 'pi', label: 'Pi' },
 ];
+
+/** One row of GET /api/v1/skill-bindings/resolve. */
+interface SkillPreviewRow {
+  name: string;
+  description: string;
+  included: boolean;
+  from: 'box' | 'project' | 'workspace' | 'global' | 'default' | 'flags';
+}
 
 // Button + modal to create a box. Pass `project` to lock it (project page /
 // per-project row); pass `projects` for a picker (no fixed project).
@@ -146,6 +157,14 @@ function CreateBoxModal({
   // The agent catalog (GET /api/v1/agents). Null until it lands — the built-ins
   // paint meanwhile so the form doesn't flash an empty picker.
   const [fetchedAgents, setFetchedAgents] = useState<AgentOption[] | null>(null);
+  // Named LLM accounts of this hub's machine (GET /api/v1/accounts), for the
+  // per-agent account picker. Empty until it lands — and on a hub without the
+  // endpoint, where the picker simply never shows.
+  const [namedAccounts, setNamedAccounts] = useState<
+    Array<{ agent: string; id: string; kind: string; hasSecret: boolean }>
+  >([]);
+  // '' = no opinion: the hub resolves `<agent>.account`, else the default login.
+  const [accountChoice, setAccountChoice] = useState('');
   const agents = fetchedAgents ?? BUILTIN_AGENTS;
   // May hold a bare provider id or a `docker:<alias>` remote-docker host spec.
   const [provider, setProvider] = useState<string>('docker');
@@ -192,6 +211,15 @@ function CreateBoxModal({
   // For a provider that fixes resources at bake time (daytona, e2b): whether
   // THIS size would be discarded by a plain create. Null = not asked yet.
   const [sizeRebake, setSizeRebake] = useState<{ required: boolean; reason?: string } | null>(null);
+  // Location. '' = Automatic: no location is sent, so the hub's configured or
+  // the provider's default placement applies and hetzner may fail over within
+  // the zone. A chosen one is sent as a pin. Choices come from the descriptor's
+  // `regions`, never from `regions[0]` as a default.
+  const [location, setLocation] = useState('');
+  const [customLocation, setCustomLocation] = useState('');
+  // The provider's live-catalog answer to "does this size exist there?".
+  // Null = not asked (no location chosen) or nothing to say.
+  const [placement, setPlacement] = useState<{ offered: boolean; reason?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   // Questions the hub says this create needs approved, asked one at a time, and
@@ -312,7 +340,59 @@ function CreateBoxModal({
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const j = (await res.json()) as { accounts?: typeof namedAccounts };
+        if (!cancelled) setNamedAccounts((j.accounts ?? []).filter((a) => a.id !== 'default'));
+      } catch {
+        // Best-effort: without it the box runs on the configured account.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // A choice belongs to one agent: switching agents forgets it.
+  useEffect(() => setAccountChoice(''), [agent]);
+  const agentAccounts = namedAccounts.filter((a) => a.agent === agent && a.hasSecret);
+
   const selected = projects.find((p) => p.id === projectId) ?? project;
+
+  // The library skills a box of this project gets from the hub's skill bindings
+  // (GET /api/v1/skill-bindings/resolve). `skillPicks` stays null until the user
+  // changes a box, so an untouched picker sends nothing and the bindings decide.
+  const [skillPreview, setSkillPreview] = useState<SkillPreviewRow[] | null>(null);
+  const [skillPicks, setSkillPicks] = useState<Record<string, boolean> | null>(null);
+  const skillRepo = selected?.originUrl ?? '';
+  const skillWorkspace = selected?.workspaceId ?? '';
+  useEffect(() => {
+    let cancelled = false;
+    setSkillPreview(null);
+    setSkillPicks(null);
+    void (async () => {
+      try {
+        const q = new URLSearchParams();
+        if (skillRepo) q.set('repo', skillRepo);
+        if (skillWorkspace) q.set('workspaceId', skillWorkspace);
+        const res = await fetch(`/api/v1/skill-bindings/resolve?${q.toString()}`, {
+          credentials: 'same-origin',
+        });
+        if (!res.ok) return;
+        const j = (await res.json()) as { library?: boolean; skills?: SkillPreviewRow[] };
+        if (!cancelled && j.library && j.skills?.length) setSkillPreview(j.skills);
+      } catch {
+        // Best-effort: without it the box gets what the bindings resolve to.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, skillRepo, skillWorkspace]);
+  const skillChecked = (row: SkillPreviewRow): boolean => skillPicks?.[row.name] ?? row.included;
   // The backup Start-from names, or null for a plain create. Everything a
   // restore decides for you branches on this.
   const restoring = (() => {
@@ -368,6 +448,11 @@ function CreateBoxModal({
   const persistentByDefault = agents.find((a) => a.id === agent)?.surface === 'service';
   const persistent = (persistentChoice ?? persistentByDefault) && !persistentCapped;
   const chosenSize = (size === CUSTOM_SIZE ? customSize : size).trim();
+  const chosenLocation = (location === CUSTOM_LOCATION ? customLocation : location).trim();
+  // A region that does not offer the provider's sizes (hetzner's cx line is
+  // EU-only) declares its own list; its first entry is what a create there
+  // with no size gets, so "default" names it.
+  const { choices: sizeChoices, regionDefault } = sizeChoicesFor(providerOption, chosenLocation);
   // An in-flight bake job counts as "bake needed" too — the create must wait on it.
   // Never for a restore: the restore route enqueues its own create job, and this
   // form runs no bake phase for it — so promising a rebuild would be a claim the
@@ -386,7 +471,63 @@ function CreateBoxModal({
     setSize('');
     setCustomSize('');
     setSizeRebake(null);
+    setLocation('');
+    setCustomLocation('');
+    setPlacement(null);
   }, [providerId]);
+
+  // A picked size the new location's list does not carry would only fail the
+  // create: go back to that location's default. A custom value is the user's.
+  // Keyed on the location only: a size change must not undo itself.
+  useEffect(() => {
+    setSize((prev) => sizeAfterLocationChange(prev, sizeChoices, CUSTOM_SIZE));
+  }, [chosenLocation]);
+
+  // Not every size exists in every location (hetzner's cx line is EU-only), so
+  // once a location is chosen ask the hub, which asks the provider's live
+  // catalog. An empty size is checked as the default the create would use.
+  // Advisory and debounced like the bake check above.
+  // A bake-time size (daytona, e2b) is not what the create sends, so the check
+  // asks about the base the create would boot, not about that size.
+  const sizeForPlacement = providerOption?.sizeAppliesAt === 'bake' ? '' : chosenSize;
+  useEffect(() => {
+    // Drop the previous answer at once: it was about another size or location.
+    setPlacement(null);
+    if (chosenLocation.length === 0) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/v1/providers/${encodeURIComponent(providerId)}/size-check`,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({
+                size: sizeForPlacement,
+                location: chosenLocation,
+                ...(agent !== 'none' ? { agent } : {}),
+                ...(projectId ? { projectId } : {}),
+              }),
+            },
+          );
+          if (!res.ok || cancelled) return;
+          const j = (await res.json()) as { offered?: boolean; offeredReason?: string };
+          if (cancelled) return;
+          setPlacement(
+            typeof j.offered === 'boolean' ? { offered: j.offered, reason: j.offeredReason } : null,
+          );
+        } catch {
+          // Advisory only: the create itself reports a refused placement.
+        }
+      })();
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [providerId, sizeForPlacement, chosenLocation, agent, projectId]);
 
   // Daytona and e2b fix CPU/memory when the base is baked and discard anything
   // else at create, so ask the hub whether THIS size needs a re-bake first.
@@ -674,12 +815,33 @@ function CreateBoxModal({
         const opts: {
           persistent?: boolean;
           size?: string;
+          location?: string;
+          locationPinned?: boolean;
           promptAnswers?: PromptAnswer[];
+          accounts?: Record<string, string>;
+          skills?: { none?: boolean; include?: string[]; exclude?: string[] };
         } = {};
+        // Only an explicit pick: silence lets the hub apply `<agent>.account`.
+        // Never with a restore, which hides the picker: the bundle decides.
+        if (accountChoice && agent !== 'none' && !restoring) {
+          opts.accounts = { [agent]: accountChoice };
+        }
         // The user's answers to the preflight questions. Each id is matched
         // against the question the create actually asks, so a stale one is
         // refused rather than applied to a different question.
         if (promptAnswers.length > 0) opts.promptAnswers = promptAnswers;
+        // Only a set the user changed. Unticking alone becomes a skip list, so
+        // the bindings keep deciding everything else (a skill added later still
+        // arrives); ticking one the bindings leave out needs the explicit list,
+        // which wins over every binding. Never with a restore (the bundle decides).
+        if (skillPreview && skillPicks && !restoring) {
+          const chosen = skillPreview.filter(skillChecked).map((r) => r.name);
+          const added = skillPreview.some((r) => skillChecked(r) && !r.included);
+          const dropped = skillPreview.filter((r) => !skillChecked(r) && r.included);
+          if (chosen.length === 0) opts.skills = { none: true };
+          else if (added) opts.skills = { include: chosen };
+          else if (dropped.length > 0) opts.skills = { exclude: dropped.map((r) => r.name) };
+        }
         // Sent only when it differs from what the API would derive on its own.
         // Silence is not `false`: it lets the hub's `box.persistent` decide,
         // and for a service agent it is what keeps the box always-on.
@@ -697,6 +859,12 @@ function CreateBoxModal({
         }
         if (chosenSize.length > 0 && providerOption?.sizeAppliesAt !== 'bake') {
           opts.size = chosenSize;
+        }
+        // A location the user picked is a pin: the box goes there or the create
+        // fails, never a silent failover. Automatic sends nothing.
+        if (chosenLocation.length > 0 && providerOption?.regions?.length) {
+          opts.location = chosenLocation;
+          opts.locationPinned = true;
         }
         return Object.keys(opts).length > 0 ? { opts } : {};
       })(),
@@ -958,6 +1126,18 @@ function CreateBoxModal({
                 </Select>
               </Field>
             )}
+            {!restoring && agent !== 'none' && agentAccounts.length > 0 ? (
+              <Field label="Account">
+                <Select value={accountChoice} onChange={(e) => setAccountChoice(e.target.value)}>
+                  <option value="">Default (or this project&apos;s {agent}.account)</option>
+                  {agentAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.id} ({a.kind})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
             <Field label="Name (optional)">
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="auto" />
             </Field>
@@ -989,7 +1169,7 @@ function CreateBoxModal({
                 SSH (<span className="text-secondary-foreground">agentbox shell</span>).
               </p>
             ) : null}
-            {/* Advanced: size + initial prompt, collapsed to keep the form lean.
+            {/* Advanced: size, location + initial prompt, collapsed to keep the form lean.
                 Same two rows as the tray's Advanced section — keep them in step. */}
             <div className="flex flex-col gap-4">
               <button
@@ -1009,7 +1189,7 @@ function CreateBoxModal({
                       the provider, so a community plugin gets the same picker
                       by declaring `sizes`. Absent for docker, whose knobs are
                       box.memory / box.cpus. */}
-                  {providerOption?.sizes?.length ? (
+                  {providerOption && sizeChoices.length ? (
                     <div className="flex flex-col gap-1.5">
                       <Field label="Size">
                         <Select
@@ -1019,8 +1199,10 @@ function CreateBoxModal({
                             if (e.target.value !== CUSTOM_SIZE) setCustomSize('');
                           }}
                         >
-                          <option value="">Provider default</option>
-                          {providerOption.sizes.map((s) => (
+                          <option value="">
+                            {regionDefault ? `Default here (${regionDefault})` : 'Provider default'}
+                          </option>
+                          {sizeChoices.map((s) => (
                             <option key={s.key} value={s.key}>
                               {s.label}
                             </option>
@@ -1050,6 +1232,92 @@ function CreateBoxModal({
                           .
                         </p>
                       ) : null}
+                    </div>
+                  ) : null}
+                  {/* Location. Descriptor-driven like Size: shown only when the
+                      provider declares `regions`, Custom only with a
+                      `regionHint`. Automatic = send nothing. */}
+                  {providerOption?.regions?.length ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Field label="Location">
+                        <Select
+                          value={location}
+                          onChange={(e) => {
+                            setLocation(e.target.value);
+                            if (e.target.value !== CUSTOM_LOCATION) setCustomLocation('');
+                          }}
+                        >
+                          <option value="">Automatic</option>
+                          {providerOption.regions.map((r) => (
+                            <option key={r.key} value={r.key}>
+                              {r.label}
+                            </option>
+                          ))}
+                          {providerOption.regionHint ? (
+                            <option value={CUSTOM_LOCATION}>Custom…</option>
+                          ) : null}
+                        </Select>
+                      </Field>
+                      {location === CUSTOM_LOCATION ? (
+                        <Input
+                          value={customLocation}
+                          onChange={(e) => setCustomLocation(e.target.value)}
+                          placeholder={providerOption.regionHint}
+                          autoFocus
+                        />
+                      ) : null}
+                      {placement && !placement.offered ? (
+                        <p className="font-mono text-xs text-amber-500">
+                          {placement.reason ?? `Not available in ${chosenLocation}.`}
+                        </p>
+                      ) : placement?.offered ? (
+                        <p className="font-mono text-xs text-secondary-foreground">
+                          {sizeForPlacement
+                            ? `${sizeForPlacement} is available in ${chosenLocation}.`
+                            : `A box can be created in ${chosenLocation}.`}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {/* Library skills, prefilled from the hub's skill bindings for
+                      this project and workspace. */}
+                  {/* A group, not <Field>: that is a <label>, and nesting the
+                      checkboxes' own labels inside it is invalid. */}
+                  {skillPreview && !restoring ? (
+                    <div role="group" aria-label="Skills" className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-secondary-foreground">Skills</span>
+                      <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                        {skillPreview.map((row) => (
+                          <label key={row.name} className="flex items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={skillChecked(row)}
+                              onChange={(e) =>
+                                setSkillPicks((prev) => ({
+                                  ...(prev ?? {}),
+                                  [row.name]: e.target.checked,
+                                }))
+                              }
+                              className="mt-0.5 h-4 w-4 flex-none accent-primary"
+                            />
+                            <span className="flex min-w-0 flex-col gap-0.5">
+                              <span className="text-xs font-medium text-secondary-foreground">
+                                {row.name}
+                                {row.from !== 'default' ? (
+                                  <span className="ml-1.5 font-mono text-muted-foreground">
+                                    ({row.included ? 'on' : 'off'} by {row.from} binding)
+                                  </span>
+                                ) : null}
+                              </span>
+                              {row.description ? (
+                                <span className="truncate font-mono text-xs text-muted-foreground">
+                                  {row.description}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                     </div>
                   ) : null}
                   {agent !== 'none' ? (

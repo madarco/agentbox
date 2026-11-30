@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   preparedImageIdFor,
   refNamesPreparedBase,
+  resolveImageRef,
   resolvedVariantForImage,
 } from '../src/backend.js';
 import type { PreparedDigitalOceanState } from '../src/prepared-state.js';
@@ -108,5 +109,95 @@ describe('resolvedVariantForImage', () => {
     // Absent, not '' -- an unknown id must not be described as the base.
     expect(resolvedVariantForImage(withVariants, 999)).toBeUndefined();
     expect(resolvedVariantForImage(withVariants, 'ubuntu-24-04-x64')).toBeUndefined();
+  });
+});
+
+describe('resolveImageRef', () => {
+  const snapshots = [{ id: '555', name: 'agentbox-ckpt-abc_proj-one' }];
+  const fakeClient = (slugs: string[] = [], liveIds: string[] = ['100', '101']) => ({
+    listSnapshots: vi.fn(async () => snapshots as never),
+    getSnapshot: vi.fn(async (id: string) => (liveIds.includes(id) ? ({ id } as never) : null)),
+    getImageBySlug: vi.fn(async (slug: string) => (slugs.includes(slug) ? { id: 1, slug } : null)),
+  });
+  const deps = { readPrepared: () => withVariants, ensureBase: async () => undefined };
+
+  it('boots the current base for a stale pinned base name, with a warning naming the pin', async () => {
+    // The 422 this exists for: the client's config still pins an older base
+    // that a bake on the control box replaced. That name must never reach the
+    // droplet API as a slug.
+    const c = fakeClient();
+    const logs: string[] = [];
+    const out = await resolveImageRef(
+      c,
+      { name: 'b', image: 'agentbox-base-mwuf2tvw', onLog: (l: string) => logs.push(l) } as never,
+      deps,
+    );
+    expect(out).toBe(100);
+    expect(c.getImageBySlug).not.toHaveBeenCalled();
+    expect(logs.join('\n')).toMatch(/agentbox-base-mwuf2tvw/);
+    expect(logs.join('\n')).toMatch(/config unset box\.imageDigitalocean/);
+    expect(logs.join('\n')).toMatch(/current base 'agentbox-base-abc' \(id 100\) instead/);
+  });
+
+  it('still picks the agent variant when the stale pin resolves to our base', async () => {
+    const out = await resolveImageRef(
+      fakeClient(),
+      { name: 'b', image: 'agentbox-base-old', agents: ['claude'] } as never,
+      deps,
+    );
+    expect(out).toBe(101);
+  });
+
+  it('resolves a checkpoint snapshot by name', async () => {
+    const out = await resolveImageRef(
+      fakeClient(),
+      { name: 'b', snapshot: 'agentbox-ckpt-abc_proj-one' } as never,
+      deps,
+    );
+    expect(out).toBe(555);
+  });
+
+  it('fails naming a missing checkpoint instead of sending it as a slug', async () => {
+    await expect(
+      resolveImageRef(fakeClient(), { name: 'b', snapshot: 'agentbox-ckpt-gone' } as never, deps),
+    ).rejects.toThrow(/snapshot 'agentbox-ckpt-gone' not found/);
+  });
+
+  it('passes a real stock slug through', async () => {
+    const out = await resolveImageRef(
+      fakeClient(['ubuntu-24-04-x64']),
+      { name: 'b', image: 'ubuntu-24-04-x64' } as never,
+      deps,
+    );
+    expect(out).toBe('ubuntu-24-04-x64');
+  });
+
+  it('fails naming an unknown ref that is neither ours nor a slug', async () => {
+    await expect(
+      resolveImageRef(fakeClient(), { name: 'b', image: 'my-typo' } as never, deps),
+    ).rejects.toThrow(/image 'my-typo' not found/);
+  });
+
+  it('fails naming the prepared snapshot when it was deleted too, not with a 422', async () => {
+    // The prepared record can be as stale as the pin (a hub bake replaced and
+    // deleted the base this machine last recorded).
+    await expect(
+      resolveImageRef(fakeClient([], []), { name: 'b', image: 'agentbox-base' } as never, deps),
+    ).rejects.toThrow(/prepared snapshot 'agentbox-base-abc' \(id 100\) no longer exists/);
+  });
+
+  it('names the variant it actually boots in the stale-pin warning', async () => {
+    const logs: string[] = [];
+    await resolveImageRef(
+      fakeClient(),
+      {
+        name: 'b',
+        image: 'agentbox-base-old',
+        agents: ['claude'],
+        onLog: (l: string) => logs.push(l),
+      } as never,
+      deps,
+    );
+    expect(logs.join('\n')).toMatch(/agentbox-claude-def/);
   });
 });

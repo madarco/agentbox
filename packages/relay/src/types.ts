@@ -1,7 +1,15 @@
 // DownloadKind's canonical decision home is `@agentbox/core`'s sync/files.ts;
 // imported here so DownloadRpcParams below can reference it, re-exported below
 // so existing `./types.js` importers stay unchanged.
-import type { DownloadKind, PromptDetail, PromptKind as CorePromptKind } from '@agentbox/core';
+import type {
+  DownloadKind,
+  PromptDetail,
+  PromptKind as CorePromptKind,
+  SkillSelection,
+  LlmProxyRecord,
+} from '@agentbox/core';
+
+export type { SkillSelection };
 
 export const DEFAULT_RELAY_PORT = 8787;
 /**
@@ -99,6 +107,12 @@ export interface BoxRegistration {
    */
   autoApproveSafeHostActions?: boolean;
   /**
+   * Which of the hub's library skills this box gets (`--skills`, `--skip-skills`,
+   * `--no-skills` at create). Absent = every library skill. Resolved against the
+   * library's current versions on each `skills.get`.
+   */
+  skills?: SkillSelection;
+  /**
    * The box repo's origin remote URL (any git URL shape). The hosted control
    * plane resolves owner/repo from THIS registered value when leasing a
    * GitHub-App token (never from box-supplied RPC params). Absent for boxes
@@ -112,6 +126,12 @@ export interface BoxRegistration {
    * Absent for SDK-reached providers (e2b/vercel/daytona) and legacy rows.
    */
   publicHost?: string;
+  /**
+   * Daytona sandbox class (`container` | `linux-vm`), mirrors
+   * `CloudBoxFields.sandboxClass`. A PC adopting the box needs it: exec,
+   * pause and attach branch on it, and no SDK call can read it back.
+   */
+  sandboxClass?: string;
   /** Resolved image/snapshot ref the box booted from (mirrors `CloudBoxFields.image`). */
   image?: string;
   /** In-box WebProxy port (mirrors `CloudBoxFields.webPort`), for `url` reconstruction. */
@@ -119,11 +139,50 @@ export interface BoxRegistration {
   /** Agent the box was created for — an `AgentId` → `BoxRecord.lastAgent`. */
   agent?: string;
   /**
+   * Every agent the box runs (`BoxRecord.agents`), `agent` first. An agent
+   * added to a running box (`agentbox openclaw <box>`) is here, so a
+   * re-registration keeps handing it its service units (`agents.list`).
+   */
+  agents?: string[];
+  /**
+   * Named LLM account per agent (`BoxRecord.accounts`; llm-accounts Phase 3).
+   * Carried so a PC that adopts the box — and the credential fan-out guard —
+   * know it does not run on the default login.
+   */
+  accounts?: Record<string, string>;
+  /**
+   * The hub egress proxy the box was created with (`BoxRecord.llmProxy`;
+   * llm-accounts Phase 7). Carried so a PC that adopts or relaunches the box
+   * starts its agent behind the proxy instead of silently direct.
+   */
+  llmProxy?: LlmProxyRecord;
+  /**
    * Custody `projects/<slug>` key of the box's project (owner__repo). Links a
    * registration to its seed material and secrets without re-deriving the slug
    * from `originUrl` on every consumer.
    */
   projectSlug?: string;
+  /**
+   * The repo key (`repoKey` in `@agentbox/config`) of `originUrl`, computed on
+   * the registering machine with its `~/.ssh/config` aliases expanded. The hub
+   * never re-derives it from an aliased URL.
+   */
+  repoKey?: string;
+  /**
+   * `getMachineId()` of the machine the box's workspace was seeded from. The
+   * FIRST registration's stamp is kept: a later re-register from another PC
+   * (start, resume) does not move it. Absent for hub-built boxes (their clone
+   * is deleted) and for boxes registered before the field existed.
+   */
+  originMachineId?: string;
+  /** Hostname of the origin machine, display only. */
+  originMachineLabel?: string;
+  /**
+   * The folder on the origin machine the box was seeded from (kept with
+   * `originMachineId`). The origin serves host paths from it; a worktree's
+   * `hostMainRepo` cannot say this for a hub-built box (it is the hub's clone).
+   */
+  originFolder?: string;
 }
 
 export interface BoxWorktree {
@@ -206,18 +265,36 @@ export interface RegisterBoxBody {
   autoApproveHostActions?: boolean;
   /** Mirrors `box.autoApproveSafeHostActions` (default true; absent → enabled). */
   autoApproveSafeHostActions?: boolean;
+  /** Library skill selection (see `BoxRegistration.skills`). */
+  skills?: SkillSelection;
   /** The box repo's origin remote URL (for GitHub-App lease repo resolution). */
   originUrl?: string;
   /** Public VM IP/host for direct-SSH providers (PC adoption). */
   publicHost?: string;
+  /** Daytona sandbox class (PC adoption; see `BoxRegistration.sandboxClass`). */
+  sandboxClass?: string;
   /** Resolved image/snapshot ref the box booted from. */
   image?: string;
   /** In-box WebProxy port. */
   webPort?: number;
   /** Agent the box was created for. */
   agent?: string;
+  /** Every agent the box runs (see `BoxRegistration.agents`). */
+  agents?: string[];
+  /** Named LLM account per agent (see `BoxRegistration.accounts`). */
+  accounts?: Record<string, string>;
+  /** The hub egress proxy (see `BoxRegistration.llmProxy`). */
+  llmProxy?: LlmProxyRecord;
   /** Custody `projects/<slug>` key of the box's project. */
   projectSlug?: string;
+  /** Alias-expanded repo key, computed by the registering machine. */
+  repoKey?: string;
+  /** Origin machine id (kept from the first registration). */
+  originMachineId?: string;
+  /** Origin machine hostname, display only. */
+  originMachineLabel?: string;
+  /** Folder on the origin machine the box was seeded from. */
+  originFolder?: string;
 }
 
 /**
@@ -244,6 +321,26 @@ export interface HostAction {
    * never be able to name a custody location.
    */
   cachePrefix?: string;
+  /**
+   * Host-reach only, set by the hub per delivery: the repo this action is about
+   * and the RECEIVING machine's own checkout of it (checkouts registry). The PC
+   * resolves host paths against `folder`, never against the box record's
+   * workspace path, which may be another machine's folder (or `/workspace`).
+   * Absent on an unrouted action (a box from before origin machines existed).
+   */
+  route?: {
+    repoKey?: string;
+    folder?: string;
+    role?: 'origin' | 'has-repo';
+    box?: {
+      name: string;
+      backend?: string;
+      originMachineId?: string;
+      autoApproveSafeHostActions?: boolean;
+      agent?: string;
+      agents?: string[];
+    };
+  };
 }
 
 export interface HostActionResult {

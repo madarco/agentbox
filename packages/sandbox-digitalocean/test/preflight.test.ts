@@ -86,6 +86,16 @@ describe('validateSizeChoice', () => {
     ).not.toThrow();
   });
 
+  it('names a region no size is offered in, before the snapshot check', () => {
+    expect(() =>
+      validateSizeChoice(
+        { size: 's-2vcpu-4gb', region: 'xyz9' },
+        CATALOG,
+        snapshot({ regions: ['fra1'] }),
+      ),
+    ).toThrow(/no size offered in region "xyz9"/);
+  });
+
   it('rejects a region the base snapshot was never replicated to', () => {
     // DigitalOcean answers a cross-region boot with a generic 422 that the
     // create path renders as "no capacity for <size>" -- which sends people

@@ -423,8 +423,13 @@ declares instead of the TUI machinery:
   The host hands them **only to a box that runs the agent** (the box
   registration's `agent`, set by every provider at create and re-register):
   every box asks `agents.list` at daemon start, and a claude box must not run
-  `openclaw onboard`. A registration with no `agent` (an older host) still
-  gets every service agent's units. A unit of the same name in
+  `openclaw onboard`. A registration with no `agent` gets **none**: it is an
+  agentless box (it used to get every service agent's units, which started
+  the openclaw gateway in an agentless box started from another PC). So every
+  re-registration of an existing box (start, resume, rehydrate) sends
+  `primaryAgent(record)`, adoption carries the registration's agent into the
+  record's `agents`, and the hub's Box payload exposes `agents` for `hub adopt`.
+  A unit of the same name in
   `/workspace/agentbox.yaml` **wins**.
 - **`service.urlFields`** — values `<agent> url` prints beside the URL, and
   which of them belong IN it: a daemon generates its own auth token inside the
@@ -526,6 +531,9 @@ name; the render lints for a secret-shaped literal and warns.
    (recipe + `runAs` + any OS `packages` (+ `packagesOptional`) +
    `postInstall`), `sessionName`,
    `dockerVolume`, `staticPaths`, `forwardedEnvKeys`, `caps`,
+   plus `seedPromptFlag` if the binary takes its `-i` seed turn behind a flag
+   rather than as a leading positional (opencode: `--prompt`, because its
+   positional is the project directory; `resolveAgentLauncher` reads it),
    plus `seeds` / `launchFlags` if the agent needs an agentbox-owned file in
    place to work (see step 4), and `settings` (+ `install.alternatesFrom` /
    `tuiEnvFrom`) for anything the user should be able to configure per agent
@@ -547,6 +555,12 @@ name; the render lints for a secret-shaped literal and warns.
    credential watch, no host-backup probe and no entry in the relay fan-out;
    everything else about it is unchanged. Absent is not a placeholder for "not
    wired up yet" — if the agent has a host-side login, declare it.
+
+   **`accountKinds` opts the agent into named LLM accounts** (`login`,
+   `setup-token`, `api-key`) — several logins or keys per agent, picked per box.
+   Absent means the agent keeps its single `default` slot. `login` requires
+   `credential`, since a login account's secret is that file; `agent add`
+   refuses the combination. See [`llm-accounts-plan.md`](./llm-accounts-plan.md).
 
    **`modelAuth` is the other direction: a login the agent CONSUMES.** A service
    agent that speaks to a model provider with the user's Codex login declares
@@ -708,6 +722,15 @@ name; the render lints for a secret-shaped literal and warns.
    box-path constants in `packages/sandbox-core/src/sync/agent-pull.ts`. Easy to
    miss: nothing fails without it, the subcommand is simply absent, so an agent
    added without this step can never sync its box-side config back.
+8. **Session history**, if the hub should keep the agent's transcripts: a
+   `history` block on the row (where the session files are, relative to the
+   config dir; a sqlite store adds a `sqlite` block for the box's row cursor),
+   an `AgentHistoryModule` parser registered from the package's `register…`
+   function, and a capture of the session id into the box's binding log from
+   the agent's hook, plugin or extension (`agentbox-ctl agent-state <id> idle
+   --capture-session` with `{session_id, transcript_path}` on stdin). Without the
+   binding nothing ships: shared volumes pool every box's sessions. See
+   [`agent-history-plan.md`](./agent-history-plan.md).
 
 Step 3 is no longer a 1,300-line clone and step 6 is no longer a wire change —
 see the backlog below, and
@@ -1161,8 +1184,8 @@ Fixed:
 
 - **`caps.activitySource`** is now a LIST (`hooks` / `plugin` / `scraper`) and
   wired — see section 7. Its old single value under-described reality: claude is
-  hooks-primary with a scraper backstop, codex is scraper-primary, opencode is
-  plugin-only.
+  hooks-primary with a scraper backstop, codex is hooks-primary with a
+  pane-title scraper backstop, opencode is plugin-only.
 - **`watch` / `roots`** reach the box (see item 2) but nothing consumes the
   `backup` route yet. Wiring it means routing through `cp.toHost` behind a
   `box.agentFileSync` config, with the trust rule `download.claude` already uses:

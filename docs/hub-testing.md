@@ -95,6 +95,26 @@ ls ~/.agentbox/control-plane 2>/dev/null; ls ~/Library/LaunchAgents | grep -i ag
 
 After `hub unexpose` all four should be back where they started.
 
+### A second PC on the same machine (device enrollment)
+
+`agentbox hub login` needs two "computers". A scratch `$HOME` is enough — it gets its
+own machine id, and with its own `relay.port` its relay never fights the real one:
+
+```sh
+B=$(mktemp -d); mkdir -p "$B/.agentbox"
+printf 'schema: 1\nrelay:\n  port: 8899\n' > "$B/.agentbox/config.yaml"
+cp ~/.agentbox/setup-complete.json "$B/.agentbox/"          # skip the first-run wizard
+HOME=$B agentbox hub login http://127.0.0.1:8787 --no-browser   # prints XXXX-XXXX
+agentbox hub devices approve XXXX-XXXX                       # as the operator (API key + admin token)
+TOKEN=$(jq -r .token "$B/.agentbox/control-plane/device.json")
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/boxes
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8787/admin/hostreach/poll?wait=0&poller=t"
+agentbox hub devices revoke <id>                             # both curls now 401
+```
+
+The device is stored in `~/.agentbox/hub/devices.db` on the hub; pending codes are in
+memory only, so a hub restart drops them (`hub login` says to re-run).
+
 ---
 
 ## 2. Inside an agentbox
@@ -160,13 +180,13 @@ agentbox hub deploy hetzner --domain hub.example.com # your own hostname
 **`--ref` is how you test unreleased code**, and a CLI you built yourself falls back to it
 automatically (a dev version has nothing published to install).
 
-> **A from-source deploy needs swap on the default `cx23`.** `--ref` builds the monorepo on the
-> VPS, and the Next build does not fit in 4 GB with no swap: the kernel OOM-kills the build,
-> compose restarts it, and the box thrashes forever — both cores pegged with almost no network,
-> `sshd` too starved to finish a banner exchange, so it reads like a build that never ends.
-> Add swap before deploying a ref (`fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap
-> /swapfile && swapon /swapfile`, plus an `/etc/fstab` line), or deploy a `--package`, which
-> builds nothing on the box. Seen 2026-09-18 on the §F run.
+> **A from-source deploy gets swap automatically.** `--ref` builds the monorepo on the VPS, and
+> the Next build does not fit in 4 GB with no swap (seen 2026-09-18: the kernel OOM-killed the
+> build, compose restarted it, and the box thrashed with `sshd` too starved to answer). The
+> control-box cloud-init now makes a `/swapfile` before anything else
+> (`docs/cloud-providers.md` §3.5.1). A control box deployed before that change still needs it by
+> hand: `fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile`,
+> plus an `/etc/fstab` line.
 
 ### Lifecycle
 
@@ -423,7 +443,7 @@ Run from a Mac (the PC) against a real Hetzner control box built from source at
   Symptom when you forget: a change that is definitely in the source doesn't show up — e.g.
   `hub status` missing a field the running hub never learned to report.
 - **Every provider "unverified"? Check the hub child's env, not the bakes.** Hub-side base
-  freshness (`/system`, `/settings`) and custody bake adoption both hash the staged `runtime/`
+  freshness (`/settings/system`, `/settings`) and custody bake adoption both hash the staged `runtime/`
   tree, which the hub bundle can't find on its own — `spawnHub` passes `AGENTBOX_RUNTIME_ROOT`
   (and `AGENTBOX_DOCKER_CONTEXT`) for it. If every cloud provider reads "baked · unverified"
   (`baseStatus: unknown`), or a control box re-bakes something custody already holds, confirm

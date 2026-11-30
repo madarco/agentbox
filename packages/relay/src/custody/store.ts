@@ -19,9 +19,11 @@ import { agentIds } from '@agentbox/sandbox-core';
 /**
  * Top-level custody scopes. Anything else is rejected by {@link normalizeCustodyPath}.
  * `prepared` holds each provider's bake record (`<provider>-prepared.json`), so a
- * base baked on either side is visible to both.
+ * base baked on either side is visible to both. `skills` is the hub's skills
+ * library (`skills/<name>/meta.json` + one tarball per version, and the
+ * `skills/.seeded` marker); see docs/hub-skills-plan.md.
  */
-export const CUSTODY_SCOPES = ['agents', 'projects', 'boxes', 'prepared'] as const;
+export const CUSTODY_SCOPES = ['agents', 'projects', 'boxes', 'prepared', 'skills'] as const;
 export type CustodyScope = (typeof CUSTODY_SCOPES)[number];
 
 /** Metadata for one stored entry. `sha256` is the ONLY change signal (never `updatedAt`). */
@@ -78,6 +80,17 @@ export interface CustodyStore {
    * The caller MUST consume or destroy `data`.
    */
   getStream(path: string): Promise<{ entry: CustodyEntry; data: Readable } | null>;
+  /**
+   * Up to `length` bytes from `offset`, plus the entry's total size; null when
+   * absent. Optional: a backend without it is read whole and sliced. Lets a
+   * caller serve a large object in bounded pieces (a skill tarball to a cloud
+   * box, whose bridge caps each answer at 1 MiB) without re-reading it per piece.
+   */
+  readRange?(
+    path: string,
+    offset: number,
+    length: number,
+  ): Promise<{ data: Buffer; size: number } | null>;
 }
 
 /** Thrown by {@link CustodyStore.putStream} when the body exceeds `maxBytes`. */

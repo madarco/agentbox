@@ -15,8 +15,12 @@ import { existsSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import {
   generateBoxId,
+  namedAccounts,
   persistentRefusal,
+  primaryAgent,
+  registrationFromRecord,
   resolveSyncTopology,
+  RefusalError,
   UserFacingError,
 } from '@agentbox/core';
 import type {
@@ -35,6 +39,7 @@ import type {
   GitWorktreeRecord,
   InboundPolicy,
   InspectedBox,
+  LlmProxyRecord,
   Provider,
   ProviderCheckpoint,
   ProviderSync,
@@ -50,7 +55,7 @@ import {
   findAgentSpec,
   makeSyncContext,
   parseInboundSpec,
-  projectSlugFromOriginUrl,
+  projectSlugAtEdge,
   readCliStamp,
   readState,
   recordBox,
@@ -58,8 +63,10 @@ import {
   CarryCopyError,
   withPerBoxCarry,
   borrowedCredentialCarry,
+  agentIds,
+  type RegistrationOrigin,
 } from '@agentbox/sandbox-core';
-import { makeCloudSync } from './sync/cloud-sync.js';
+import { makeCloudSync, namedAccountAgents } from './sync/cloud-sync.js';
 import { createCloudSyncTransport } from './sync/sync-transport.js';
 import {
   buildTmuxConfigShellSnippet,
@@ -68,6 +75,10 @@ import {
   stopBoxPollerOnRelay,
   generateRelayToken,
   generateVncPassword,
+  ensurePortlessForUrl,
+  livePortlessMode,
+  livePortlessUrl,
+  routedPortlessUrl,
   portlessAlias,
   portlessGetUrl,
   portlessUnalias,
@@ -76,9 +87,13 @@ import {
 } from '@agentbox/sandbox-docker';
 import {
   cloudVolumesUsable,
+  accountReconcilePlan,
+  clearPastedAccountCredentials,
   ensureAgentsInstalledForCloud,
   ensureAgentVolumesForCloud,
   reconcileAgentCredentials,
+  buildCloudAgentEnv,
+  cloudAccountAuthority,
 } from './sync/agent-credentials.js';
 import { seedAgentStaticForCreate } from './sync/agent-static.js';
 import {
@@ -96,6 +111,11 @@ import { mergePreviewUrls } from './preview-urls.js';
 import { readExposedServicePorts } from './expose-ports.js';
 import { downloadFromCloudBox, pullCloudDirContents, uploadToCloudBox } from './cloud-cp.js';
 import { kickCloudBootstrap } from './bootstrap-launch.js';
+import {
+  removeCloudAgentEnvFile,
+  writeCloudAgentEnvFile,
+  type AccountEnvAuthority,
+} from './agent-env-file.js';
 import { readGitOriginUrl, registerBoxWithPlane } from './plane-register.js';
 import { pushBoxSshToCustody } from './custody-ssh.js';
 import { adminCustodySink, pushProjectSeedToCustody, SEED_PUSH_MS } from './custody-seed.js';
@@ -299,6 +319,37 @@ async function bootstrapPortlessForCloudBox(
   return { alias: args.boxName, url };
 }
 
+/**
+ * Write a waking box's agent env file: one retry, then a warning, or (when the
+ * file holds a pasted account's token, `required`) an error that fails the
+ * wake. The message names the step and the exec's exit, never the values.
+ */
+export async function writeWakeAgentEnv(
+  boxName: string,
+  write: () => Promise<void>,
+  required: boolean,
+): Promise<void> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await write();
+      return;
+    } catch (err) {
+      last = err;
+    }
+  }
+  const why = last instanceof Error ? last.message : String(last);
+  if (required) {
+    throw new Error(
+      `${boxName}: could not write the agent env holding the box's account token (${why}); start it again`,
+    );
+  }
+  process.stderr.write(
+    `agentbox: WARN: ${boxName}: agent env not rewritten on wake (${why}); ` +
+      'forwarded API keys may be missing on a VPS box\n',
+  );
+}
+
 export function createCloudProvider(
   backend: CloudBackend,
   opts: CreateCloudProviderOptions = {},
@@ -408,7 +459,7 @@ export function createCloudProvider(
       projectIndex: box.projectIndex,
       autoApproveHostActions: box.autoApproveHostActions,
       autoApproveSafeHostActions: box.autoApproveSafeHostActions,
-      agent: box.agents?.[0] ?? box.lastAgent,
+      ...registrationFromRecord(box),
     });
   }
 
@@ -600,6 +651,10 @@ export function createCloudProvider(
     // resume — /workspace already exists. dockerd/VNC are best-effort inside the
     // bootstrap; a dead ctl daemon throws and fails start (matching the previous
     // behavior, where the ctl relaunch was the one un-caught step).
+    // Read from config, the same rule the credential reconcile below follows.
+    const credentialSync = await loadEffectiveConfig(box.workspacePath)
+      .then((c) => c.effective.box.credentialSync)
+      .catch(() => true);
     await kickCloudBootstrap({
       backend,
       handle: h,
@@ -619,14 +674,17 @@ export function createCloudProvider(
       gitPushMode: box.cloud?.gitPushMode,
       hubGitAuth: box.cloud?.hubGitAuth,
       boxHost: deriveCloudBoxHost(box.name, webPreview?.url),
+      credentialSync,
     });
     // Re-register on resume. A control-plane box registers on the plane (with
     // its origin URL, needed for lease minting); a classic-cloud box registers
     // on the host relay so its CloudBoxPoller picks up the fresh preview
     // URL/token. Both best-effort.
+    const fromRecord = registrationFromRecord(box);
     if (box.cloud?.controlPlaneUrl && box.relayToken) {
       const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-      const originUrl = await readGitOriginUrl(box.workspacePath).catch(() => undefined);
+      const originUrl =
+        box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined));
       if (adminToken && originUrl) {
         try {
           await registerBoxWithPlane({
@@ -636,6 +694,8 @@ export function createCloudProvider(
             token: box.relayToken,
             name: box.name,
             originUrl,
+            ...(box.repoKey ? { repoKey: box.repoKey } : {}),
+            workspacePath: box.workspacePath,
             backend: backend.name,
             sandboxId: box.cloud.sandboxId,
             worktrees: [
@@ -653,14 +713,18 @@ export function createCloudProvider(
             projectIndex: box.projectIndex,
             autoApproveHostActions: box.autoApproveHostActions,
             autoApproveSafeHostActions: box.autoApproveSafeHostActions,
+            ...(box.skills ? { skills: box.skills } : {}),
             // Keep the adoption material fresh across resumes. The VM's public
             // IP can change on a stop/start, so prefer the live handle's value
             // over the persisted one.
             publicHost: h.publicHost ?? box.cloud.publicHost,
             image: box.cloud.image,
             webPort: box.cloud.webPort,
-            agent: box.lastAgent,
-            projectSlug: projectSlugFromOriginUrl(originUrl) ?? undefined,
+            agent: primaryAgent(box),
+            ...(fromRecord.agents ? { agents: fromRecord.agents } : {}),
+            ...(box.accounts ? { accounts: box.accounts } : {}),
+            ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
+            projectSlug: (await projectSlugAtEdge(originUrl)) ?? undefined,
           });
         } catch {
           // best-effort
@@ -682,9 +746,12 @@ export function createCloudProvider(
           autoApproveHostActions: box.autoApproveHostActions,
           autoApproveSafeHostActions: box.autoApproveSafeHostActions,
           // Repo identity so a thin client can map this box to a local project
-          // by origin (Step 4 adoption); best-effort.
-          originUrl: await readGitOriginUrl(box.workspacePath).catch(() => undefined),
-          agent: box.agents?.[0] ?? box.lastAgent,
+          // by origin (Step 4 adoption), from the record; a box created before
+          // the record carried it falls back to the host folder's origin.
+          ...fromRecord,
+          ...(box.originUrl
+            ? {}
+            : { originUrl: await readGitOriginUrl(box.workspacePath).catch(() => undefined) }),
         });
       } catch {
         // best-effort
@@ -698,18 +765,55 @@ export function createCloudProvider(
     // into the sandbox env; re-read the config here since the host flag is
     // what the user controls).
     try {
-      const credentialSync = (await loadEffectiveConfig(box.workspacePath)).effective.box
-        .credentialSync;
       if (credentialSync) {
+        // Per account: a named login reconciles against its own secret; a
+        // pasted-kind account (a token, no login file) is left out.
+        const plan = await accountReconcilePlan(box.accounts);
+        const agents = (box.agents ?? agentIds()).filter((a) => !plan.skip.includes(a));
         await reconcileAgentCredentials(backend, h, {
           onLog: () => {},
+          backups: plan.backups,
           // Absent on pre-selection boxes, which correctly means "all".
-          ...(box.agents ? { agents: box.agents } : {}),
+          ...(box.agents || plan.skip.length > 0 ? { agents } : {}),
         });
       }
     } catch {
       // best-effort
     }
+    // `/run` is tmpfs and a VPS stop is a power-off: the agent env file is gone
+    // on every wake. Built from the waking process's env, but each line only
+    // fills a key the sandbox env lacks, so an SDK box keeps its create-time
+    // forwarded keys. Best-effort for those: a box that comes up without them
+    // still runs. NOT for a pasted account's token, which lives only in this
+    // file (never the sandbox env): one retry, then the wake fails, rather than
+    // a box whose agent has no auth at all. Last, so the record, the relay
+    // registration and the reconcile above are done whatever happens here.
+    let envWrite: {
+      agentEnv: Record<string, string>;
+      authority: AccountEnvAuthority;
+      pasted: boolean;
+    };
+    try {
+      const agentEnv = await buildCloudAgentEnv(box.agents, box.accounts ?? {});
+      const authority = await cloudAccountAuthority(box.agents, box.accounts ?? {}, {
+        switched: (box.accountSwitches ?? []).map((x) => x.agent),
+        forwarded: agentEnv,
+      });
+      // Only a named account's own token makes the file required; the host
+      // keys a switched agent forwards are best-effort like the rest.
+      const pasted = await cloudAccountAuthority(box.agents, box.accounts ?? {});
+      envWrite = { agentEnv, authority, pasted: Object.keys(pasted.set).length > 0 };
+    } catch (err) {
+      process.stderr.write(
+        `agentbox: WARN: ${box.name}: agent env not rebuilt on wake (${err instanceof Error ? err.message : String(err)})\n`,
+      );
+      return next;
+    }
+    await writeWakeAgentEnv(
+      box.name,
+      () => writeCloudAgentEnvFile(backend, h, envWrite.agentEnv, envWrite.authority),
+      envWrite.pasted,
+    );
     return next;
   }
 
@@ -727,6 +831,8 @@ export function createCloudProvider(
       const req: CreateBoxRequest = reqRaw.workspacePath
         ? { ...reqRaw, workspacePath: resolve(reqRaw.workspacePath) }
         : reqRaw;
+      const step = req.onStep ?? (() => {});
+      step('preflight');
       // Refuse a workspace that isn't there BEFORE provisioning. Every downstream
       // check treats a missing directory as "not a git repo" (detectGitRepos
       // swallows ENOENT), so the create would boot a real sandbox and only then
@@ -739,12 +845,16 @@ export function createCloudProvider(
       }
       const log = req.onLog ?? (() => {});
       const { id, name, branch } = mintBox(req);
+      step('image');
       const image = opts.provisionImage
         ? await opts.provisionImage(req)
         : (req.image ?? FALLBACK_IMAGE);
       // Per-create overrides threaded through providerOptions (see the CLI's
       // `cloudSizingProviderOptions`). Fall back to the provider's static
       // defaults.
+      // Relay, checkpoint lookup and credential volumes are the provision's own
+      // setup (volumes attach in the same SDK call), so they time with it.
+      step('provision');
       const resources = opts.defaultResources ?? { cpu: 2, memory: 4, disk: 8 };
       const timeoutOverride = req.providerOptions?.['timeoutMs'];
       // `>= 0`, not `> 0`: daytona treats 0 as "disable auto-stop entirely", and
@@ -754,10 +864,12 @@ export function createCloudProvider(
       const timeoutMs =
         typeof timeoutOverride === 'number' && timeoutOverride >= 0 ? timeoutOverride : undefined;
       const networkPolicyOpt = req.providerOptions?.['networkPolicy'];
-      const networkPolicy =
+      const networkPolicy = withLlmProxyHost(
         typeof networkPolicyOpt === 'string' && networkPolicyOpt.trim() !== ''
           ? networkPolicyOpt.trim()
-          : undefined;
+          : undefined,
+        req.llmProxy,
+      );
       // Generic VM-size string, resolved per-provider by the call site
       // (`resolveBoxSize` + `--size` flag). Each backend interprets it natively
       // (hetzner: server type; daytona: cpu-mem-disk GB; vercel: vCPUs);
@@ -771,6 +883,9 @@ export function createCloudProvider(
         typeof locationOpt === 'string' && locationOpt.trim() !== ''
           ? locationOpt.trim()
           : undefined;
+      // Set only when `--location` was typed for this create (see cloud-sizing).
+      const locationPinned =
+        location !== undefined && req.providerOptions?.['locationPinned'] === true;
       // Inbound-access policy for VPS firewalls (`--inbound` / `box.inbound`).
       const inboundOpt = req.providerOptions?.['inbound'];
       const inbound =
@@ -788,6 +903,11 @@ export function createCloudProvider(
       const projectOpt = req.providerOptions?.['project'];
       const project =
         typeof projectOpt === 'string' && projectOpt.trim() !== '' ? projectOpt.trim() : undefined;
+      // Swap (`box.swap`; hetzner, digitalocean, e2b, vercel); the backend parses
+      // and validates it.
+      const swapOpt = req.providerOptions?.['swap'];
+      const swap =
+        typeof swapOpt === 'string' && swapOpt.trim() !== '' ? swapOpt.trim() : undefined;
       // SSH destination whose docker engine runs the box (remote-docker's
       // `docker:<host>` / `--remote-host` / `box.remoteDockerHost`).
       const hostOpt = req.providerOptions?.['remoteHost'];
@@ -856,6 +976,7 @@ export function createCloudProvider(
         // Daytona's linux-vm class accepts volume mounts and never honors them
         // (see ensureAgentVolumesForCloud) — take the per-create upload path.
         volumesUsable: cloudVolumesUsable(sandboxClass),
+        ...(req.accounts ? { accounts: req.accounts } : {}),
       });
 
       // Read the `expose:` service ports up front so port-capped backends
@@ -901,7 +1022,9 @@ export function createCloudProvider(
           resources,
           size,
           location,
+          ...(locationPinned ? { locationPinned } : {}),
           project,
+          swap,
           host,
           inbound,
           ...(extraInboundCidrs && extraInboundCidrs.length > 0 ? { extraInboundCidrs } : {}),
@@ -956,6 +1079,7 @@ export function createCloudProvider(
         if (parts.length > 0) log(`provisioned ${parts.join(' / ')}`);
       }
 
+      step('seed-workspace');
       // Optional in-box clone: when the caller passes a leased, token-bearing
       // URL (the plane / cloud-IDE path), the box clones /workspace itself at
       // bootstrap instead of the host seeding it. The laptop path omits this and
@@ -1028,14 +1152,17 @@ export function createCloudProvider(
           projectRoot: req.projectRoot,
           boxWorkspace: CLOUD_WORKSPACE_DIR,
           onLog: log,
+          ...(req.gitIdentity ? { gitIdentity: req.gitIdentity } : {}),
         });
         // Before any credential seeding: a cloud base is agentless, and only
         // agent sets with a baked derived snapshot arrive with their binary. A
         // missing binary is otherwise silent — tmux launches it, the session
         // dies, and attach reports "no server running".
+        step('install-agents');
         await ensureAgentsInstalledForCloud(backend, handle, {
           agents: agentVolumes.agents,
           onLog: log,
+          ...(req.accounts ? { accounts: req.accounts } : {}),
         });
 
         // A backend whose `prepare` did not bake the host's static agent config
@@ -1048,11 +1175,21 @@ export function createCloudProvider(
           onLog: log,
         });
 
-        const sync = makeCloudSync(backend, handle, { agents: agentVolumes.agents });
+        step('push-credentials');
+        const sync = makeCloudSync(backend, handle, {
+          agents: agentVolumes.agents,
+          ...(req.accounts ? { accounts: req.accounts } : {}),
+        });
         await sync.seedCredentials(syncCtx);
+        // A pasted-kind account authenticates by env only: drop any login file
+        // a checkpoint or install carried in (llm-accounts Phase 3).
+        for (const agent of await clearPastedAccountCredentials(backend, handle, req.accounts)) {
+          log(`${agent}: cleared login file (account authenticates by token)`);
+        }
         await sync.seedAgentConfig(syncCtx);
         await sync.seedGitIdentity(syncCtx);
 
+        step('carry');
         // Copy the env/config files the setup wizard collected (`.env`,
         // `secrets.toml`, `agentbox.yaml`, …) into `/workspace`.
         if (req.envFilesToImport && req.envFilesToImport.length > 0) {
@@ -1075,7 +1212,14 @@ export function createCloudProvider(
         );
         // A borrowed model login lands the same way, 0600 at the lending
         // agent's own path, before the in-box bootstrap starts the supervisor.
-        carryEntries.push(...(await borrowedCredentialCarry(req.borrowCredentials ?? [], log)));
+        carryEntries.push(
+          ...(await borrowedCredentialCarry(
+            req.borrowCredentials ?? [],
+            log,
+            undefined,
+            req.accounts,
+          )),
+        );
         if (carryEntries.length > 0) {
           log(`carry: copying ${String(carryEntries.length)} host path(s) into the box`);
           const result = await sync.applyCarry(syncCtx, carryEntries);
@@ -1103,6 +1247,7 @@ export function createCloudProvider(
           });
         }
 
+        step('bootstrap');
         // Per-box VNC password (default-on, matching Docker). Threaded into the
         // bootstrap below; reused later for the record + preview URLs.
         const vncEnabled = req.vnc?.enabled !== false;
@@ -1151,9 +1296,34 @@ export function createCloudProvider(
           gitPushMode: req.gitPushMode,
           hubGitAuth: req.hubGitAuth,
           boxHost: deriveCloudBoxHost(name, webPreview?.url),
+          credentialSync: !credentialSyncOff,
           onLog: log,
         });
+        // The agents' env (forwarded keys, a named account's token, run-env) in
+        // a 0600 file the launcher sources: a VPS has no sandbox-wide env to
+        // carry it, and the SDK providers get the same values either way, so a
+        // failure is logged rather than failing a create that is otherwise up.
+        const authority = await cloudAccountAuthority(undefined, req.accounts ?? {});
+        try {
+          await writeCloudAgentEnvFile(backend, handle, agentVolumes.env, authority);
+        } catch (err) {
+          // A pasted account's token travels ONLY in this file (never the
+          // sandbox env), so without it the box has no auth at all: fail the
+          // create rather than hand over a box that asks to log in.
+          if (Object.keys(authority.set).length > 0) {
+            throw new Error(
+              `could not write the agent env holding the account's token: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+          log(
+            `WARN: agent env not written (${err instanceof Error ? err.message : String(err)}); ` +
+              'forwarded API keys and a named account token may be missing on a VPS box',
+          );
+          // A stale copy from a checkpoint must not be sourced in its place.
+          await removeCloudAgentEnvFile(backend, handle);
+        }
 
+        step('register');
         // Portless host alias + in-VPS mirror. Default-on for backends whose
         // `previewUrl()` returns a loopback URL (Hetzner); naturally skipped
         // for public-URL backends (Daytona) because the URL doesn't parse as
@@ -1263,11 +1433,15 @@ export function createCloudProvider(
         // to the plane and needs no host poller. Classic-cloud box → register on
         // the host relay so it spawns a CloudBoxPoller for /bridge. Both
         // best-effort: a failed register doesn't break create.
+        let registeredOriginUrl: string | undefined;
+        let registered: RegistrationOrigin = {};
         if (req.controlPlaneUrl) {
           const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
           const originUrl = req.inBoxClone
             ? req.inBoxClone.originUrl
             : await readGitOriginUrl(req.workspacePath).catch(() => undefined);
+          registeredOriginUrl = originUrl;
+          if (req.repoKey) registered = { repoKey: req.repoKey };
           if (!adminToken) {
             log(
               'control-plane URL configured but AGENTBOX_RELAY_ADMIN_TOKEN is unset; ' +
@@ -1287,6 +1461,9 @@ export function createCloudProvider(
                 token: relayToken,
                 name,
                 originUrl,
+                ...(req.inBoxClone ? {} : { workspacePath: req.workspacePath }),
+                ...(req.repoKey ? { repoKey: req.repoKey } : {}),
+                ...(req.requester ? { requester: req.requester } : {}),
                 backend: backend.name,
                 sandboxId: handle.sandboxId,
                 // hostMainRepo is the create-time seed checkout; on a hub
@@ -1309,13 +1486,20 @@ export function createCloudProvider(
                 projectIndex,
                 autoApproveHostActions,
                 autoApproveSafeHostActions,
+                ...(req.skills ? { skills: req.skills } : {}),
                 // Adoption material: everything a PC needs to rebuild this
                 // box's BoxRecord from the registration alone (`hub adopt`).
                 publicHost: handle.publicHost,
+                ...(handle.sandboxClass ? { sandboxClass: handle.sandboxClass } : {}),
                 image,
                 webPort: wp,
-                agent: req.agent,
-                projectSlug: projectSlugFromOriginUrl(originUrl) ?? undefined,
+                // The same agent the host-relay branch below registers: a
+                // queued create passes `agents` and no `agent`, and without it
+                // the box's first boot got no service units (no gateway).
+                agent: primaryAgent({ agents: req.agents, lastAgent: req.agent }),
+                ...(namedAccounts(req.accounts) ? { accounts: namedAccounts(req.accounts) } : {}),
+                ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
+                projectSlug: (await projectSlugAtEdge(originUrl)) ?? undefined,
               });
               // Reverse custody: a PC-created box that just registered on the
               // control box pushes its per-box SSH key up too, so the hub /
@@ -1334,7 +1518,7 @@ export function createCloudProvider(
               // for an in-box clone (no host working tree to capture) and
               // hash-skipped, so an unchanged tree re-uploads nothing.
               if (!req.inBoxClone) {
-                const slug = projectSlugFromOriginUrl(originUrl);
+                const slug = await projectSlugAtEdge(originUrl);
                 if (slug) {
                   const seed = await pushProjectSeedToCustody({
                     // The create/registration flow keeps the internal /admin wire
@@ -1384,7 +1568,10 @@ export function createCloudProvider(
           }
         } else if (relayPreview) {
           try {
-            await registerBoxWithRelay({
+            registeredOriginUrl = req.inBoxClone
+              ? req.inBoxClone.originUrl
+              : await readGitOriginUrl(req.workspacePath).catch(() => undefined);
+            registered = await registerBoxWithRelay({
               boxId: id,
               token: relayToken,
               name,
@@ -1397,12 +1584,18 @@ export function createCloudProvider(
               createdAt: new Date().toISOString(),
               autoApproveHostActions,
               autoApproveSafeHostActions,
+              ...(req.skills ? { skills: req.skills } : {}),
               // Repo identity so a thin client can map this box to a local
               // project by origin (Step 4 adoption); best-effort.
-              originUrl: req.inBoxClone
-                ? req.inBoxClone.originUrl
-                : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
-              agent: req.agents?.[0] ?? req.agent,
+              originUrl: registeredOriginUrl,
+              // An in-box clone has no host folder: nothing here to ask for files.
+              ...(req.inBoxClone ? {} : { workspacePath: req.workspacePath }),
+              ...(req.repoKey ? { repoKey: req.repoKey } : {}),
+              ...(req.requester ? { requester: req.requester } : {}),
+              agent: primaryAgent({ agents: req.agents, lastAgent: req.agent }),
+              ...(req.agents && req.agents.length > 1 ? { agents: [...req.agents] } : {}),
+              ...(namedAccounts(req.accounts) ? { accounts: namedAccounts(req.accounts) } : {}),
+              ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
             });
           } catch (err) {
             log(
@@ -1433,11 +1626,24 @@ export function createCloudProvider(
           ...(req.borrowCredentials && req.borrowCredentials.length > 0
             ? { borrowedCredentials: [...req.borrowCredentials] }
             : {}),
+          ...(namedAccountAgents(req.accounts).length > 0
+            ? {
+                accounts: Object.fromEntries(
+                  namedAccountAgents(req.accounts).map((a) => [a, req.accounts![a]!]),
+                ),
+              }
+            : {}),
+          ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
+          // What the host-relay registration above was keyed by, so every
+          // re-registration (start, resume, rehydrate) sends the same repo.
+          ...(registeredOriginUrl ? { originUrl: registeredOriginUrl } : {}),
+          ...registered,
           relayToken,
           withPlaywright: req.withPlaywright,
           withEnv: req.withEnv,
           autoApproveHostActions: autoApproveHostActions ? true : undefined,
           autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
+          ...(req.skills ? { skills: req.skills } : {}),
           persistent: persistent ? true : undefined,
           carry: carrySummary,
           portlessAlias: portlessAliasName,
@@ -1486,6 +1692,13 @@ export function createCloudProvider(
             // box actually booted from (not from config, which can disagree).
             // pause() branches on it: a VM pauses, a container archives.
             sandboxClass: handle.sandboxClass,
+            // The size this box was ASKED for and the location it LANDED in
+            // (a capacity failover can move it), so a clone gets the same box
+            // rather than the provider default.
+            ...(size ? { size } : {}),
+            ...((handle.location ?? location) ? { location: handle.location ?? location } : {}),
+            ...(handle.landedLocation ? { landedLocation: handle.landedLocation } : {}),
+            ...(handle.landedSize ? { landedSize: handle.landedSize } : {}),
             // Only host-seeded boxes share a fork base with the host, so only
             // they can be resynced back to the host tip on session start (7.5).
             // inBoxClone / plane boxes clone from a leased URL — left unset.
@@ -1673,12 +1886,12 @@ export function createCloudProvider(
       // endpoints.ts:108-117) so `<name>.localhost` shows up uniformly in
       // `agentbox list` / `inspect`. Falls back to the ephemeral preview URL
       // when Portless wasn't enabled or didn't take.
-      const portlessWebUrl =
-        box.portlessAlias !== undefined
-          ? (box.portlessUrl ?? `https://${box.portlessAlias}.localhost`)
-          : undefined;
       const cachedWebUrl = box.cloud?.previewUrls?.[webPort];
-      const webUrl = portlessWebUrl ?? cachedWebUrl;
+      const webUrl =
+        livePortlessUrl(
+          box.portlessAlias,
+          box.portlessAlias !== undefined ? await livePortlessMode() : null,
+        ) ?? cachedWebUrl;
       // Surface each per-service preview URL alongside the main WebProxy.
       // Naming is `service-<port>` because we don't track the YAML name
       // -> port map on the record (avoids extra wire shape just for
@@ -1824,19 +2037,23 @@ export function createCloudProvider(
       // Prefer the stable Portless URL when one was registered (Hetzner gets
       // both; Daytona naturally skips since previewUrl is non-loopback). The
       // `--loopback` flag forces the raw signed/loopback path instead.
-      if (!opts?.loopback) {
-        if (kind === 'web' && box.portlessAlias) {
-          return box.portlessUrl ?? `https://${box.portlessAlias}.localhost`;
-        }
-        if (kind === 'vnc' && box.portlessVncAlias) {
-          return box.portlessVncUrl ?? `https://${box.portlessVncAlias}.localhost`;
-        }
-      }
+      // Only while a host proxy serves the alias — it outlives the proxy, and
+      // the loopback forward / preview URL below works without one.
+      const alias = kind === 'web' ? box.portlessAlias : box.portlessVncAlias;
       // VNC port is fixed by Dockerfile.box (websockify serves noVNC on :6080).
       const port =
         kind === 'vnc'
           ? CLOUD_VNC_PORT
           : (box.cloud?.webPort ?? backend.webProxyPort ?? CLOUD_WEB_PROXY_PORT);
+      // Asked of the live proxy rather than read off the record, whose URL names
+      // the proxy mode at the time it was written.
+      if (!opts?.loopback && alias !== undefined) {
+        // Re-alias onto the current forward: an SSH `-L` port is fresh per start.
+        const url = await routedPortlessUrl(alias, await ensurePortlessForUrl(), {
+          port: async () => parseLoopbackPort((await backend.previewUrl(h, port)).url),
+        });
+        if (url !== undefined) return url;
+      }
       // Always re-resolve through the SDK — cached URLs on the record may be
       // from a previous start whose token has rotated. Prefer signed URLs
       // because the user is about to hand the URL to a browser (no way to
@@ -1936,7 +2153,10 @@ export function createCloudProvider(
         provider: 'cloud',
         hostWorkspace: box.workspacePath,
       });
-      return makeCloudSync(backend, handleFor(box)).extractCredentials(ctx);
+      // A box's named-account agents are skipped: their login is not the default's.
+      return makeCloudSync(backend, handleFor(box), {
+        ...(box.accounts ? { accounts: box.accounts } : {}),
+      }).extractCredentials(ctx);
     },
 
     // stats is provider-optional; cloud backends without a metrics API just
@@ -1985,12 +2205,12 @@ function makeCloudCheckpoint(backend: CloudBackend): ProviderCheckpoint {
   return {
     async create(box: BoxRecord, name: string) {
       if (!backend.createSnapshot) {
-        throw new Error(
+        throw new RefusalError(
           `cloud backend '${backend.name}' doesn't support snapshots — \`agentbox checkpoint\` unavailable`,
         );
       }
       if (!box.projectRoot) {
-        throw new Error(
+        throw new RefusalError(
           `cloud checkpoint requires the box to have a project root (run \`agentbox checkpoint\` from inside the project)`,
         );
       }
@@ -2098,7 +2318,15 @@ export function attachScriptPath(sessionName: string): string {
  */
 export function wrapAttachAsUser(inner: string, user: string | undefined): string {
   if (!user) return inner;
-  return `exec sudo -n -u ${user} -H bash -lc ${shellSingle(inner)}`;
+  // Guarded: a session that already IS the user must not sudo to itself. A
+  // record that lost its class (a box adopted from the hub) reads as one that
+  // lands as root, and a container's sudoers refuses "vscode as vscode". The
+  // inner command rides as `$0` so it is quoted exactly once.
+  const u = shellSingle(user);
+  const guard =
+    `if [ "$(id -un)" = ${u} ]; then exec bash -lc "$0"; ` +
+    `else exec sudo -n -u ${u} -H bash -lc "$0"; fi`;
+  return `exec sh -c ${shellSingle(guard)} ${shellSingle(inner)}`;
 }
 
 export function renderInnerCommand(kind: AttachKind, opts?: BuildAttachOptions): string {
@@ -2186,4 +2414,20 @@ export function emptyCloudStats(provider: string): BoxResourceStats {
     limits: { memoryBytes: null, cpus: null, pidsLimit: null, disk: null },
     warnings: [],
   };
+}
+
+/**
+ * A sandbox network allowlist (vercel's `networkPolicy`) must let the box reach
+ * the hub's LLM proxy, or a `forward` box could reach nothing that matters.
+ * Unset / `allow-all` already does; `deny-all` is left as asked (the box was
+ * meant to be offline). Exported for tests.
+ */
+export function withLlmProxyHost(
+  policy: string | undefined,
+  llmProxy: LlmProxyRecord | undefined,
+): string | undefined {
+  if (!policy || !llmProxy || policy === 'allow-all' || policy === 'deny-all') return policy;
+  const host = llmProxy.upstream.slice(0, llmProxy.upstream.lastIndexOf(':'));
+  const entries = policy.split(',').map((s) => s.trim());
+  return entries.includes(host) ? policy : [...entries, host].join(',');
 }

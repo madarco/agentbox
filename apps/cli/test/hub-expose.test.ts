@@ -7,7 +7,7 @@ import { buildExposedHubEnv, parseEnvFileBody } from '@agentbox/sandbox-core';
 import { assertTunnelOptions, detectLanIp, resolvePublicUrl } from '../src/control-plane/expose.js';
 import { setControlPlaneEnvKey } from '../src/control-plane/env-file.js';
 import { parseTrycloudflareUrl, cloudflaredAsset } from '../src/control-plane/tunnel.js';
-import { launchdPlist, systemdUnit } from '../src/lib/autostart.js';
+import { autostartPath, launchdPlist, systemdUnit } from '../src/lib/autostart.js';
 
 const CREDS = {
   AGENTBOX_RELAY_ADMIN_TOKEN: 'admin-tok',
@@ -29,6 +29,7 @@ describe('buildExposedHubEnv', () => {
     expect(env.AGENTBOX_HUB_PROFILE).toBe('hetzner');
     expect(env.AGENTBOX_HUB_AUTH).toBe('on');
     expect(env.AGENTBOX_HUB_WORKER).toBe('on');
+    expect(env.AGENTBOX_HUB_EXPOSED).toBe('1');
     expect(env.AGENTBOX_HUB_HOST).toBe('0.0.0.0');
     expect(env.AGENTBOX_HUB_PUBLIC_URL).toBe('https://x.trycloudflare.com');
   });
@@ -108,7 +109,7 @@ describe('cloudflaredAsset', () => {
 });
 
 describe('autostart unit bodies', () => {
-  const inv = { execPath: '/usr/bin/node', cliEntry: '/opt/agentbox/index.js' };
+  const inv = { argv: ['/usr/bin/node', '/opt/agentbox/index.js'] };
 
   it('launchd plist runs `hub start` at load and escapes XML', () => {
     const plist = launchdPlist(inv, '/home/me/.agentbox/hub.log');
@@ -116,13 +117,35 @@ describe('autostart unit bodies', () => {
     expect(plist).toContain('<string>hub</string>');
     expect(plist).toContain('<string>start</string>');
     expect(plist).toContain('<key>RunAtLoad</key>');
-    expect(launchdPlist({ execPath: 'a&b', cliEntry: 'x' }, 'log')).toContain('a&amp;b');
+    expect(launchdPlist({ argv: ['a&b', 'x'] }, 'log')).toContain('a&amp;b');
+  });
+
+  it('gives the unit a PATH with the running Node bin dir first', () => {
+    expect(autostartPath('/home/me/.nvm/versions/node/v22/bin/node')).toMatch(
+      /^\/home\/me\/\.nvm\/versions\/node\/v22\/bin:.*\/usr\/bin/,
+    );
+    const withPath = { ...inv, path: '/n/bin:/usr/bin' };
+    expect(launchdPlist(withPath, 'log')).toContain(
+      '<key>PATH</key>\n    <string>/n/bin:/usr/bin</string>',
+    );
+    expect(systemdUnit(withPath)).toContain('Environment="PATH=/n/bin:/usr/bin"');
   });
 
   it('systemd unit runs `hub start` and starts on default.target', () => {
     const unit = systemdUnit(inv);
     expect(unit).toContain('ExecStart=/usr/bin/node /opt/agentbox/index.js hub start --no-open');
     expect(unit).toContain('WantedBy=default.target');
+  });
+
+  it('runs the launcher alone when given one, quoted for systemd', () => {
+    const launcher = { argv: ['/home/my user/.agentbox/bin/agentbox'] };
+    expect(systemdUnit(launcher)).toContain(
+      'ExecStart="/home/my user/.agentbox/bin/agentbox" hub start --no-open',
+    );
+    const plist = launchdPlist(launcher, 'log');
+    expect(plist).toContain(
+      '<array>\n    <string>/home/my user/.agentbox/bin/agentbox</string>\n    <string>hub</string>',
+    );
   });
 });
 

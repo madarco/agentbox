@@ -71,6 +71,7 @@ export {
   errSummary,
   firstLine,
   type ProviderModule,
+  type PlacementCheck,
   type CheckResult,
   type CheckStatus,
   type CredStatusSummary,
@@ -103,6 +104,7 @@ export {
   type ProviderDescriptor,
   type ProviderCapabilities,
   type ProviderCredentialField,
+  type ProviderRegion,
 } from '@agentbox/config';
 export {
   resolveProviderDescriptor,

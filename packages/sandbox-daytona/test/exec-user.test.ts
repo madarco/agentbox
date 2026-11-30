@@ -1,5 +1,9 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BOX_USER, buildDaytonaExec } from '../src/backend.js';
+import { BOX_USER, buildDaytonaExec, dropToUserCommand } from '../src/backend.js';
 
 /**
  * Daytona's SDK has no per-exec user, so `opts.user` is honoured with an
@@ -19,7 +23,7 @@ const CONTAINER = { sandboxClass: 'container' } as const;
  * on the script a shell would actually run.
  */
 function innerScript(cmd: string): string {
-  const m = /^sudo -n -u \S+ -H bash -lc '(.*)'$/s.exec(cmd);
+  const m = /^sh -c '.*?fi' '(.*)'$/s.exec(cmd);
   if (!m) throw new Error(`not a wrapped command: ${cmd}`);
   return m[1]!.replace(/'\\''/g, `'`);
 }
@@ -27,7 +31,9 @@ function innerScript(cmd: string): string {
 describe('buildDaytonaExec — linux-vm drops to the box user', () => {
   it('defaults to the box user', () => {
     const p = buildDaytonaExec('echo hi', VM);
-    expect(p.cmd).toMatch(/^sudo -n -u vscode -H bash -lc /);
+    expect(p.cmd).toMatch(/^sh -c /);
+    expect(p.cmd).toContain('sudo -n -u');
+    expect(p.cmd).toContain('vscode');
     expect(BOX_USER).toBe('vscode');
   });
 
@@ -77,6 +83,34 @@ describe('buildDaytonaExec — cases that must NOT be wrapped', () => {
     // The class is absent on records written before it existed and on the
     // keepalive loop's synthetic handles; the VM side is the one needing the
     // wrap, so undefined must fall there.
-    expect(buildDaytonaExec('echo hi', {}).cmd).toMatch(/^sudo -n -u vscode -H/);
+    expect(buildDaytonaExec('echo hi', {}).cmd).toContain('sudo -n -u');
+  });
+});
+
+describe('dropToUserCommand — never sudo to the user it already is', () => {
+  // The benchmark bug: a container box adopted from the hub lost its class, so
+  // exec wrapped `sudo -u vscode` while already running as vscode, and sudoers
+  // refused "user vscode is not allowed to execute ... as vscode". Run the real
+  // command through a shell, with a stub `sudo` first on PATH that records its
+  // arguments, and check which branch the guard took.
+  const me = userInfo().username;
+  const stubDir = mkdtempSync(join(tmpdir(), 'daytona-sudo-stub-'));
+  writeFileSync(join(stubDir, 'sudo'), '#!/bin/sh\necho "STUB-SUDO $*"\n');
+  chmodSync(join(stubDir, 'sudo'), 0o755);
+  const run = (cmd: string): string =>
+    execFileSync('sh', ['-c', cmd], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${stubDir}:${process.env.PATH ?? ''}` },
+    });
+
+  it('runs the script directly when already the target user', () => {
+    const out = run(dropToUserCommand(me, `echo "as=$(id -un)"; echo "it's ok"`));
+    expect(out).toBe(`as=${me}\nit's ok\n`);
+    expect(out).not.toContain('STUB-SUDO');
+  });
+
+  it('goes through sudo for a different user, passing the script intact', () => {
+    const out = run(dropToUserCommand('someone-else', "echo 'x y'"));
+    expect(out).toBe("STUB-SUDO -n -u someone-else -H bash -lc echo 'x y'\n");
   });
 });

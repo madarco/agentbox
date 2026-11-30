@@ -33,7 +33,7 @@ agentbox pi
 agentbox openclaw
 ```
 
-The agent-agnostic `agentbox attach [box]` reattaches to whichever agent session is running in the box (it prompts when more than one is live). It never auto-starts: when nothing is running it prints a warning and exits non-zero. Each agent command also exposes its own `attach` / `start` / `login` subcommands: per-agent `attach` reattaches _and_ starts a session if none is running (never re-syncs config), `start` (re)starts a session in an existing box (rsyncs host config unless `--no-sync-config`), and `login` runs that agent's auth flow. In a terminal, `login` prints the approval URL and prompts you for the code itself — the agent's own sign-in TUI never takes over your terminal, so it behaves the same in every emulator. Pass `--interactive` to hand the terminal to that TUI instead (needed for login methods the guided prompt can't drive). With no TTY (or `--headless`), `claude login` prints the OAuth approval URL — including a greppable `AGENTBOX_LOGIN_URL=` marker — and you finish with `agentbox claude login --code <CODE>`, so an orchestrating agent can drive the sign-in. See [first-run auth](/docs/run-an-agent#first-run-auth).
+The agent-agnostic `agentbox attach [box]` reattaches to whichever agent session is running in the box (it prompts when more than one is live). It never auto-starts: when nothing is running it prints a warning and exits non-zero. Each agent command also exposes its own `attach` / `start` / `login` subcommands: per-agent `attach` reattaches _and_ starts a session if none is running (never re-syncs config), `start` (re)starts a session in an existing box (rsyncs host config unless `--no-sync-config`), and `login` runs that agent's auth flow. In a terminal, `login` prints the approval URL and prompts you for the code itself — the agent's own sign-in TUI never takes over your terminal, so it behaves the same in every emulator. Pass `--interactive` to hand the terminal to that TUI instead (needed for login methods the guided prompt can't drive). With no TTY (or `--headless`), `claude login` prints the OAuth approval URL — including a greppable `AGENTBOX_LOGIN_URL=` marker — and you finish with `agentbox claude login --code <CODE>`, so an orchestrating agent can drive the sign-in. See [first-run auth](/docs/run-an-agent#first-run-auth). `login` signs in the agent's **default** account and, once the sign-in completes, pushes it to the boxes on `default`; named accounts, setup tokens and API keys live under `agentbox credentials`. Bare on a terminal it is one table screen: **Add an account…** and **What do new boxes here use?** sit above a bordered table of the accounts (NAME, kind, email and plan, status (`ok` / `revoked` / `at limit` / `expiring`), plan meters, default markers, boxes). Arrow keys or `j`/`k` move one highlight across both, Enter picks, Esc or `q` quits, Ctrl-C cancels; picking an account opens its actions (renew or replace its token, use for this project or everywhere, move a box, remove), and the table comes back refreshed after each one; without a terminal it prints the list. The subcommands: `credentials list [--json]`; `credentials add <agent>/<name> --login | --setup-token | --api-key [--replace]` (the name is the account's id: a new one is lowercased and runs of spaces or `-` become `_`, so `claude/Work Max` is stored as `claude/work_max`, and anything else outside letters, digits and `_` is refused; a pasted secret is read from a hidden prompt or stdin, never argv; `--headless` / `--code` drive a login without a terminal; `--replace` pastes a new token over an existing setup token or API key, whose boxes keep it; an existing login is refused, renew it instead); `credentials renew <agent>/<account> [--skip-sign-in]` signs a login in again and pushes it to every box on the account (a box showing "Login expired" works again), or asks a setup token or API key for its new token; `credentials use [<agent>/<account>] [--global] [--clear]` shows or sets the account new boxes get in this project (or everywhere); `credentials rm <agent>/<name>` removes its stored login and config volume (refused while a box still uses the account); `credentials switch <box> <agent>/<name>` moves a box's agent to another account and keeps its conversation (a login is written into the box's own credential file on any provider and Claude keeps running; a token restarts the agent with it). See [switching a box to another account](/docs/run-an-agent#switching-a-box-to-another-account). `agentbox credentials` talks to this machine's own hub (`/api/v1/accounts`), even when a remote control box is configured; `agentbox list` shows each box's account in its SUBSCRIPTION column (`default`, `claude/work`, and `ls --json` carries `subscriptions`) and `agentbox status` lists a box's accounts. Pick the account a new box runs on with `agentbox <agent> --account <name>`, `agentbox create --account <agent>=<name>` (repeatable), or the `<agent>.account` config key (global or per-project, never `agentbox.yaml`); it is recorded on the box at create. See [several accounts per agent](/docs/run-an-agent#several-accounts-per-agent). `--llm-proxy forward|off` on `create` and the agent commands routes the box's model traffic through the hub's egress proxy (default: the `llm.proxy` key; fixed at create). See [route LLM traffic through the hub](/docs/run-an-agent#route-llm-traffic-through-the-hub).
 
 ```bash
 # Create a box and drop into a shell once it's ready
@@ -59,7 +59,9 @@ agentbox fork --agent codex --attach-in background
 agentbox claude -- --model sonnet
 ```
 
-Shared create/agent flags include `-n, --name`, `-w, --workspace <path>`, `--provider <name>`, `--snapshot <ref>` (start from a checkpoint), `--image <ref>`, `--build` (build the base image locally instead of pulling), `-y, --yes`, `--with-env`, `--with-playwright`, `--no-vnc`, `--persistent` / `--no-persistent` (always-on box: never auto-paused, idle-lapsed or pruned, and restarted by the relay after a reboot — on `create` and on every agent command, so `agentbox claude --persistent` is an always-on coding box; see [persistent boxes](/docs/checkpoints-and-pausing#persistent-boxes)), `--portless` / `--no-portless`, `--from-branch <ref>`, `-b, --use-branch <name>`, `--memory`, `--cpus`, `--disk`, `--size <spec>` (cloud VM size — hetzner server type `cx33`, digitalocean Droplet slug `s-4vcpu-8gb`, daytona `4-8-20`, vercel vCPUs `4`), `--location <name>` (hetzner datacenter e.g. `fsn1`, or digitalocean region e.g. `fra1`), `--remote-host <dest>` (remote-docker: the SSH destination whose Docker engine runs the box — same as `--provider docker:<dest>`), `--inbound <spec>` (VPS firewall access: `locked` / `open` / a CIDR list — reach a box from a phone with the laptop off; see [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline)), `--carry-yes` / `--carry <mode>` (`skip` disables carry for this box; `ask` re-opens an approval this project already gave — by default a list you have already approved is carried without asking again), `--via-hub` / `--local` (build a cloud box on a configured control box vs on this machine — cloud creates default to the control box when one is set; your project's config travels with the request, and the few flags that cannot are named rather than dropped, see [deployed hub](/docs/deployed-hub#what-the-control-box-is-told-and-what-stays-home)), and `--dangerously-with-credentials` (copy a git credential into a cloud box so it pushes/pulls with your PC off — an interactive prompt asks token vs SSH; token pushes over HTTPS/unsigned, ssh copies your SSH key and signs. Interactive-only, no CI path; **refused when a control box is configured** — token leasing replaces it there; see [Independent boxes](/docs/sync-and-git#independent-boxes--dangerously-with-credentials)).
+Shared create/agent flags include `-n, --name`, `-w, --workspace <path>`, `--provider <name>`, `--snapshot <ref>` (start from a checkpoint), `--image <ref>`, `--build` (build the base image locally instead of pulling), `-y, --yes`, `--with-env`, `--with-playwright`, `--no-vnc`, `--persistent` / `--no-persistent` (always-on box: never auto-paused, idle-lapsed or pruned, and restarted by the relay after a reboot — on `create` and on every agent command, so `agentbox claude --persistent` is an always-on coding box; see [persistent boxes](/docs/checkpoints-and-pausing#persistent-boxes)), `--portless` / `--no-portless`, `--from-branch <ref>`, `-b, --use-branch <name>`, `--memory`, `--cpus`, `--disk`, `--size <spec>` (cloud VM size — hetzner server type `cx33`, digitalocean Droplet slug `s-4vcpu-8gb`, daytona `4-8-20`, vercel vCPUs `4`), `--location <name>` (hetzner datacenter e.g. `fsn1`, or digitalocean region e.g. `fra1`; a typed `--location` pins a hetzner box there, while a configured one [fails over](/docs/hetzner#when-a-location-has-no-capacity) when the location has no capacity), `--remote-host <dest>` (remote-docker: the SSH destination whose Docker engine runs the box — same as `--provider docker:<dest>`), `--inbound <spec>` (VPS firewall access: `locked` / `open` / a CIDR list — reach a box from a phone with the laptop off; see [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline)), `--carry-yes` / `--carry <mode>` (`skip` disables carry for this box; `ask` re-opens an approval this project already gave — by default a list you have already approved is carried without asking again), `--via-hub` / `--local` (build a cloud box on a configured control box vs on this machine — cloud creates default to the control box when one is set; your project's config travels with the request, and the few flags that cannot are named rather than dropped, see [deployed hub](/docs/deployed-hub#what-the-control-box-is-told-and-what-stays-home)), and `--dangerously-with-credentials` (copy a git credential into a cloud box so it pushes/pulls with your PC off — an interactive prompt asks token vs SSH; token pushes over HTTPS/unsigned, ssh copies your SSH key and signs. Interactive-only, no CI path; **refused when a control box is configured** — token leasing replaces it there; see [Independent boxes](/docs/sync-and-git#independent-boxes--dangerously-with-credentials)).
+
+`--skills <names>`, `--skip-skills <names>` and `--no-skills` pick which of the hub's [library skills](/docs/skills#library-skills-in-boxes) the box gets (only these, all but these, none); without them it gets every one. They are on `create` and every agent command.
 
 `--model-auth <source...>` seeds a box with a model-provider login your host already holds (`none` | `codex`, repeatable or comma-separated). It is on `create`, `pi`, `opencode` and `openclaw` — the agents that can consume a borrowed login — not on `claude` or `codex`, which have their own. On an agent command it defaults to that agent's `<agent>.modelAuth` key (and on `openclaw` asks on a TTY); on `agentbox create` there is no agent to default from, so the flag is the only way in, and the login simply waits at its own path in the box for the first agent you start there. See [share a login you already have](/docs/run-an-agent#share-a-login-you-already-have).
 
@@ -163,6 +165,7 @@ agentbox ls
 agentbox ls -g
 
 # Service + task status from the box's supervisor
+# (a cloud box also shows its size and location: hetzner cx33 / hel1, ...)
 agentbox status 1
 agentbox status 1 --inspect
 
@@ -182,7 +185,7 @@ agentbox logs 1 web -f
 agentbox wait 1
 ```
 
-`list` (alias `ls`) lists boxes in the current project; `-g` spans all projects. `status` shows live service/task state from the in-box `agentbox-ctl` daemon, and `status --inspect` adds detailed box info (volumes, limits, paths). `status --set-name <name>` (and `--clear-name`) **renames** a box — it sets a cosmetic display label shown in `list`, the hub, and the tray. The label is display-only: the container, git branch, and web/VNC URL keep the box's original name, and you can still address the box by either name. Works for every provider and any box state. `top` is a live resource monitor, `logs` tails a service log, and `wait` blocks until autostart units are ready. `logs` runs through the hub (the hub reaches into the box), so it tails a box on a configured [control box](/docs/deployed-hub) the same way it tails a local one; `--daemon` tails the supervisor's own log instead of a service.
+`list` (alias `ls`) lists boxes in the current project; `-g` spans all projects. Under a box whose agent is working, `list` prints the agent's working-on line (`> claude: bash: npm test`), cut to the terminal width; `--json` carries the hub's full `agentStatus` (title, `activity`, `usage`). `status` shows live service/task state from the in-box `agentbox-ctl` daemon, and `status --inspect` adds detailed box info (volumes, limits, paths) plus, from the hub, each agent's session title, working-on line and token usage (total, context fill, the per-kind breakdown, and the cost when recorded); `--inspect --json` adds the same under `agentLive`. `status --set-name <name>` (and `--clear-name`) **renames** a box — it sets a cosmetic display label shown in `list`, the hub, and the tray. The label is display-only: the container, git branch, and web/VNC URL keep the box's original name, and you can still address the box by either name. Works for every provider and any box state. `top` is a live resource monitor, `logs` tails a service log, and `wait` blocks until autostart units are ready. `logs` runs through the hub (the hub reaches into the box), so it tails a box on a configured [control box](/docs/deployed-hub) the same way it tails a local one; `--daemon` tails the supervisor's own log instead of a service.
 
 | Command       | Useful flags                                                   |
 | ------------- | -------------------------------------------------------------- |
@@ -200,6 +203,238 @@ The `agent` group is a scripting surface for the agent's live state: `agent stat
 </Callout>
 
 See [Services & tasks](/docs/services-and-tasks) and [Background & parallel](/docs/background-and-parallel).
+
+## Performance
+
+```bash
+# Boot time and failures by placement, agent tokens/s, and each box's latest minute
+agentbox perf
+agentbox perf --since 30d
+
+# One box: its work score and its latest resource minutes
+agentbox perf --box auth-work
+agentbox perf --box auth-work --since 1h --rows 30 --json
+```
+
+`perf` prints what the hub measured, in boot time (p50, p90) per provider, size and location, and the create failure rate per provider with failures by category and the step they ended on (your own configuration errors, such as a location that does not exist, counted apart); agent throughput per agent, model and placement (tokens/s p10/p50/p90 and API errors by category); and every box that reported resource samples, with what it was doing in its latest minute (`boot`, `failed`, `agent`, `idle`), its CPU (the box's own; `h` marks the host's view on a box without cgroup v2), steal, throttling and memory, its work score, and any stall flagged (`steal`, `throttled`, `io-stall`, `mem-pressure`). Percentiles need 5 samples; below that the table shows the count (`n=3`). `--since` sets every table's window (default 7 days for boot, 24 hours for throughput, 1 hour for boxes; the boxes table reads at most the last day). `--box <ref>` prints that box's latest minutes (`--rows`, default 10, over `--since`, default 15 minutes) and its work score; a destroyed box is reached by its id until [`perf.retentionDays`](/docs/configuration#perf--box-resource-history) drops its samples. `--json` prints the hub's answers as they are (with `--box`, every minute of `--since`; `--rows` shapes only the table). The command exits 1 when the hub answers none of the routes (an older hub, or its perf stores off). It reads the [`/api/v1/perf`](/docs/api#history) routes, like the hub's [Benchmarks page](/docs/hub#benchmarks); `--local` reads this machine's hub.
+
+| Command | Useful flags                                                       |
+| ------- | ------------------------------------------------------------------ |
+| `perf`  | `--box <ref>`, `--since <when>`, `--rows <n>`, `--local`, `--json` |
+
+## Session history
+
+```bash
+# Recorded agent sessions, newest activity first
+agentbox sessions ls
+agentbox sessions ls --box auth-work --since 2026-11-01 -q "migration"
+
+# One session: box, files, tools and a condensed transcript
+agentbox sessions show 3e383de9
+agentbox sessions show 3e383de9 --all
+
+# Full-text search across every recorded turn
+agentbox sessions search flaky test retry
+
+# Download the transcript files byte for byte (main + subagents)
+agentbox sessions download 3e383de9 -o ./transcripts
+
+# Sessions run directly on this PC (opt-in): status, toggle, per-project allow/deny
+agentbox sessions host
+agentbox sessions host on
+agentbox sessions host deny ~/code/private-thing
+agentbox sessions host allow            # the current repo
+```
+
+The hub records the transcript of every claude, codex, pi, opencode and openclaw session your boxes run (and, opt-in, the claude sessions you run on your PCs: see below), attributed to its box, and keeps it after the box is destroyed (see [`history.*`](/docs/configuration#history--session-history) for the opt-out and retention). `sessions` reads that record through the hub's [`/api/v1/history`](/docs/api#history) routes. A session is named by its id, by an id prefix of at least 8 characters, or by `<agent>:<id>`. `show` prints the box, the files (the main transcript plus one per subagent), tool counts and the first 40 transcript rows (`--turns <n>`, or `--all`). `download` writes each file to `<dir>/<sessionId>/<path>`, where `path` is the agent-relative path (`projects/-workspace/<id>.jsonl`, `projects/-workspace/<id>/subagents/…`), so a `diff -r` against the box's `~/.claude/` lines up (codex: `sessions/YYYY/MM/DD/rollout-…jsonl` under `~/.codex/`; pi: `sessions/--workspace--/…jsonl` under `~/.pi/agent/`). An opencode session lives in a sqlite database, so what is recorded and downloaded is `agentbox-history/<id>.jsonl`: one JSON line per session, message and part row, written in the box as the rows settle. An openclaw session is the same shape: `agentbox-history/<id>.jsonl` under `~/.openclaw/`, one line per session-window and transcript-event row (compressed events are decompressed in the box). The bytes are what the box shipped: known secrets were masked before they left the machine, with the length kept. Reads go to the configured hub (a [control box](/docs/deployed-hub) when one is set); `--local` reads this machine's hub instead.
+
+| Command             | Useful flags                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions ls`       | `--agent <id>`, `--box <ref>`, `--project <text>`, `--host <machineId>`, `--since <iso>`, `-q, --query <words>`, `-n, --limit <n>`, `--json` |
+| `sessions show`     | `--turns <n>`, `--all`, `--json`                                                                                                             |
+| `sessions search`   | `-n, --limit <n>`, `--json`                                                                                                                  |
+| `sessions download` | `-o, --out <dir>`, `--json`                                                                                                                  |
+
+| `sessions host` | `[status\|on\|off\|allow\|deny\|inherit] [dir]`, `--json` |
+
+All but `host` take `--local`.
+
+**Host sessions.** `sessions host on` turns on the relay's host-session watcher on this PC: the claude sessions you run outside a box (the CLI and the Claude desktop app, which write the same `~/.claude/projects/` tree) are shipped to the hub like a box's, listed with provider `host` and the PC's machine id in the `PC` column. Only project folders agentbox knows on this PC are read (registered projects and the folders of this PC's boxes), never the whole tree. `deny [dir]` keeps one project out whatever the global toggle, `allow [dir]` ships one even with the toggle off (and registers the folder, which is how you add a project you never made a box for), `inherit` goes back to the global value; `dir` defaults to the current repo. The settings are [`history.hostSessions`](/docs/configuration#history--session-history), global and per project. Sessions go to the configured hub: with a [control box](/docs/deployed-hub) set, this PC ships to it with its own device token (`agentbox hub login`), so several PCs land in one history. `sessions host` (status) shows the toggle, each known project's setting and outcome, and the watcher's last pass: where it shipped, how much, and any error. A hub that refuses the uploads (an older control box, a revoked device token) or cannot be reached is left alone for 10 minutes, shown as `paused`. Only a session whose transcript records the project folder as its working directory is shipped, so a similarly named folder never rides along. The watcher runs in this PC's relay and acts on this machine's config, so `host` works locally and takes no `--local`. claude keeps host transcripts for 30 days, so that is as far back as a first upload reaches.
+
+## Usage
+
+```bash
+# The last 30 days: agent-hours, agents at once, what shipped
+agentbox usage
+
+# The last year, in another time zone; one subscription only
+agentbox usage --since 365d --tz America/New_York
+agentbox usage --subscription claude/work
+
+# The whole UsageStats (daily rows, Gantt lanes, sessions, streaks) as JSON
+agentbox usage --since 7d --json
+```
+
+`usage` prints what your agents did in a window, from the hub's [recorded sessions](#session-history) and its activity ledger, for every box, provider and PC that ships to the hub:
+
+- **Agent-hours**: the time agents were busy, from their transcripts. Each turn counts from its prompt to the agent's last reply or tool call, plus a minute; the time an agent waits for your next prompt never counts, however long. A pause of more than 10 minutes inside a turn (a permission prompt, a hung tool) cuts it. A wakeup you did not type (a background task's notification, a scheduled tick) counts only when the agent stayed busy with it for 30 seconds or more; an acknowledgement, in text or through a tool call, counts nothing. Two sessions in one box at once count once. Sessions on a PC (no box) count as provider `host`.
+- **Wall hours**: the hours with at least one agent busy, not the hours a session was open. **Speed-up** is agent-hours over wall hours. **Hours saved** is agent-hours minus wall hours (never below 0): how much longer the same agent work would have taken one agent at a time. It is machine time against a serial run, not your time. **Peak at once** is the most boxes active at the same moment, with its day.
+- **PRs merged**, **commits** and **lines** added and removed, from the boxes' pushes and pull requests. A `push --host-only` landing counts only when no published push of the same box follows it.
+- **Box-hours**: how long boxes ran, from their lifecycle (created or started to stopped, paused or destroyed).
+
+Days are local days in `--tz`, and `--until` is included; a window may be at most a year. Agent-hours outlive transcript retention: a session's intervals are kept when [`history.retentionDays`](/docs/configuration#history--session-history) deletes its turns. The numbers come from [`GET /api/v1/usage/stats`](/docs/api#history).
+
+**With a remote hub** (a [control box](/docs/hub) set in `relay.controlPlaneUrl`), your local docker boxes and the sessions on this PC stay in this PC's hub. Their transcripts are not uploaded; their metrics are: this PC's hub sends the control box a usage contribution every 5 minutes while something changed, and `agentbox usage` sends one before it reads the control box. The control box adds it to its own numbers, counting a box it also holds only once. What leaves the PC: each agent's active intervals (start, end, agent, provider, box or session id), tokens per day and agent, pushes, commits, lines, files and merged PRs per day and box, and box running time. No transcript text, box names, projects, branches or PR titles, so on the control box a PC's box is listed by its id, and a `--subscription` view leaves contributions out. Turn it off with [`history.contributeUsage: false`](/docs/configuration#history--session-history).
+
+| Flag                             | Meaning                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--since <when>`                 | first day, `YYYY-MM-DD`, or a number of days or weeks ending at `--until` (`7d`, `2w`, `365d`); default `30d` |
+| `--until <day>`                  | last day, `YYYY-MM-DD`; default today                                                                         |
+| `--tz <zone>`                    | IANA time zone the days are in, e.g. `Europe/Rome`; default this machine's                                    |
+| `--subscription <agent/account>` | only sessions and boxes on this subscription                                                                  |
+| `--local`, `--json`              | read this machine's hub; print the whole `UsageStats` JSON                                                    |
+
+### Usage share
+
+```bash
+# Publish the last 30 days on agent-box.sh, print the URL
+agentbox usage share --name marco
+
+# See exactly what would be sent, post nothing
+agentbox usage share --since 7d --dry-run
+
+# The shares this hub made, and deleting one
+agentbox usage share list
+agentbox usage share rm <id>
+```
+
+`usage share` publishes a window's usage as a public page at `agent-box.sh/s/<id>`, with a new random id each time, and prints its URL. The hub builds the share and posts it; only metrics leave it, with the optional name: hours, counts, dates, and agent and provider ids, never a box, project, branch, pull request or session name (see [Sharing your usage](/docs/hub#sharing-your-usage-on-agent-boxsh)). In a terminal it asks before publishing; `-y` skips that.
+
+| Flag                                           | Meaning                                                                                                   |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `--name <text>`                                | a name to show on the page ("shared by ..."): lowercase letters, digits and `-`, up to 39. Not an account |
+| `--since`, `--until`, `--tz`, `--subscription` | the window, as for [`agentbox usage`](#usage); default the last 30 days                                   |
+| `--dry-run`                                    | print the JSON that would be sent and post nothing                                                        |
+| `-y, --yes`                                    | don't ask before publishing                                                                               |
+| `--local`                                      | use this machine's hub                                                                                    |
+
+`usage share list` (`--json`) prints the shares this hub made, newest first. `usage share rm <id>` deletes one on the site with the delete secret the hub kept for it; the page then answers 404. The site refuses more than 10 shares an hour from one address, which comes back as a clear error.
+
+### Usage tokens
+
+```bash
+# Tokens per agent over the last 7 days (the default window)
+agentbox usage tokens
+
+# Per day and agent this month, in this machine's time zone
+agentbox usage tokens --by day,agent --since 30d
+
+# One project's usage by box, or one box by model, over all time
+agentbox usage tokens --by box --project acme/api --since all
+agentbox usage tokens --by model --box auth-work --since all --json
+```
+
+`usage tokens` sums the tokens the [recorded sessions](#session-history) spent, one count per model response: input, output, cache read and cache write, plus how many responses and sessions they came from. It covers every box, provider and PC that ships to the hub, and keeps counting sessions whose transcripts retention already deleted. `--by` groups by up to two of `day`, `agent`, `account` (the subscription, `<agent>/<account>`: the box's [named LLM account](/docs/run-an-agent#several-accounts-per-agent), `default` for the agent's default login; a box that borrows another agent's login with `--model-auth` counts under the lender's; `--account` takes the same form), `box`, `project`, `host` (the PC), `model` and `session`; the last row is the total. `--since`/`--until` take an ISO-8601 time or a duration back from now (`24h`, `7d`, `2w`; `--since all` for no bound) and select on each response's own time. Cost is not computed. The hub web UI's **Usage** page shows the same numbers, and the data comes from [`GET /api/v1/usage`](/docs/api#history).
+
+| Flag                                                              | Meaning                                                                                                                                                          |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--by <dims>`                                                     | up to two of `day`, `agent`, `account`, `box`, `project`, `host`, `model`, `session` (default `agent`)                                                           |
+| `--since <when>`, `--until <when>`                                | window; default `--since 7d`                                                                                                                                     |
+| `--agent`, `--account`, `--box`, `--project`, `--host`, `--model` | filters (`--box` takes an id or a name, `--project` a repo URL or key such as `github.com/acme/api`, matched exactly, or any other text, matched as a substring) |
+| `-n, --limit <n>`                                                 | at most this many groups (default 200); the total row still covers all of them                                                                                   |
+| `--local`, `--json`                                               | read this machine's hub; print the API's JSON                                                                                                                    |
+
+## Agent memory
+
+```bash
+# This repo's memory files on the hub (latest version of each)
+agentbox memory ls
+agentbox memory ls --all-repos
+
+# One file, and its history
+agentbox memory show MEMORY.md
+agentbox memory versions MEMORY.md
+agentbox memory show MEMORY.md --version 2
+
+# Bring the hub's latest into this PC's ~/.claude/projects/<project>/memory/
+agentbox memory pull --dry-run
+agentbox memory pull
+```
+
+The hub keeps claude's auto-memory per repo, with every version. A box's claude writes memory to a
+dir on the box's own disk; when the box starts, `agentbox-ctl` fills that dir with the hub's latest
+set for the box's repo. The copy in the hub machine's own `~/.claude/projects/<project>/memory/`
+(the folder the box was created from) counts as one more writer. A host file is added to the set
+when the hub has not seen it before, or when it has changed since the hub last took it. An unchanged
+host file never replaces a newer version a box wrote. Every change the box's claude makes ships back as a new version within about 15 seconds, and
+again when the box is destroyed. When two boxes edit the same file, the last write wins and
+both versions are kept.
+
+So memory written in one box is in the next box of the same repo, on any provider, and
+survives the box. A project with [`history.capture`](/docs/configuration#history--session-history)
+`false` still gets the host copy at create, but nothing is stored on the hub. Boxes need an image or
+snapshot built with this release.
+
+The repo defaults to the current folder's `origin` (`--repo <url>` picks another; any spelling of
+the URL works). `pull` writes the hub's files into this PC's memory dir for the current git
+toplevel, and refuses outside a git checkout unless `--dir <folder>` names the project. A
+`--repo` that is not that folder's repo is refused unless `--dir` is also given. `pull` first
+prints the plan: files to add, files to update, files the hub has deleted, and files only on
+this PC (always left alone). It then asks before changing anything. Without a terminal it
+refuses unless you pass `-y`. Files it overwrites or deletes are first copied to
+`~/.agentbox/memory-backups/<agent>/<project>/<time>/`. `--prune` deletes only files whose
+latest hub version is a deletion, never files the hub has not seen. `--dry-run` prints the plan
+and stops. The files come from box agents and your PC's claude reads them, so review the plan.
+
+| Command           | Useful flags                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| `memory ls`       | `--all-repos`, `--repo <url>`, `--agent <id>`, `--json`                                         |
+| `memory versions` | `<path>`, `--repo <url>`, `--agent <id>`, `--json`                                              |
+| `memory show`     | `<path>`, `--version <n>`, `--repo <url>`, `--agent <id>`, `--json`                             |
+| `memory pull`     | `--dir <folder>`, `--prune`, `--dry-run`, `-y, --yes`, `--repo <url>`, `--agent <id>`, `--json` |
+
+| `sessions host` | `[status\|on\|off\|allow\|deny\|inherit] [dir]`, `--json` |
+
+All but `host` take `--local`.
+
+**Host sessions.** `sessions host on` turns on the relay's host-session watcher on this PC: the claude sessions you run outside a box (the CLI and the Claude desktop app, which write the same `~/.claude/projects/` tree) are shipped to the hub like a box's, listed with provider `host` and the PC's machine id in the `PC` column. Only project folders agentbox knows on this PC are read (registered projects and the folders of this PC's boxes), never the whole tree. `deny [dir]` keeps one project out whatever the global toggle, `allow [dir]` ships one even with the toggle off (and registers the folder, which is how you add a project you never made a box for), `inherit` goes back to the global value; `dir` defaults to the current repo. The settings are [`history.hostSessions`](/docs/configuration#history--session-history), global and per project. Sessions go to the configured hub: with a [control box](/docs/deployed-hub) set, this PC ships to it with its own device token (`agentbox hub login`), so several PCs land in one history. `sessions host` (status) shows the toggle, each known project's setting and outcome, and the watcher's last pass: where it shipped, how much, and any error. A hub that refuses the uploads (an older control box, a revoked device token) or cannot be reached is left alone for 10 minutes, shown as `paused`. Only a session whose transcript records the project folder as its working directory is shipped, so a similarly named folder never rides along. The watcher runs in this PC's relay and acts on this machine's config, so `host` works locally and takes no `--local`. claude keeps host transcripts for 30 days, so that is as far back as a first upload reaches.
+
+## Past sessions for agents (MCP)
+
+Agents in a box can read the same record. Every box registers an `agentbox` MCP server in its
+agents' own MCP config (claude `~/.claude.json`, codex `~/.codex/config.toml`, opencode
+`~/.config/opencode/opencode.json`; pi has no MCP client). Its tools:
+
+| Tool              | What it does                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `sessions_list`   | Recorded sessions, newest first (`agent`, `box`, `since`, `limit`, `offset`).                         |
+| `sessions_search` | Full-text over prompts and replies, with snippets and session ids.                                    |
+| `session_get`     | One session, condensed (prompts, replies, the tools between them) or `detail: full` for a range.      |
+| `memory_list`     | The repo's agent memory files on the hub.                                                             |
+| `memory_get`      | One memory file (`version` optional).                                                                 |
+| `memory_propose`  | New content for a memory file. It waits in the hub's approvals; nothing is written until you approve. |
+
+The same server also serves the skills library (`skills_list`, `skill_get`, `skills_propose_install`), limited to the skills the box's bindings allow; see [skills](/docs/skills#library-skills-for-agents-mcp).
+
+In a box, every tool is limited to the box's own repository: an agent sees the sessions and memory
+of earlier boxes of the same repo, never another project's. The box never holds the hub token:
+the server is `agentbox-ctl mcp`, which forwards each call through the box's relay channel, and
+the relay authenticates the box and applies its scope. A box built from an image or snapshot that
+predates this needs a rebuild or re-bake to get it.
+
+Outside a box, the hub serves the same tools at `POST /api/mcp` (streamable HTTP, JSON replies)
+with the hub credential, unscoped; pass `repo` to limit a call. For an agent on your PC, register
+`agentbox mcp`, a stdio server that reads the hub credential when it runs (`--local` uses this
+machine's hub when a control box is configured):
+
+```bash
+claude mcp add agentbox -- agentbox mcp
+codex mcp add agentbox -- agentbox mcp
+```
+
+Never put the hub token itself in an agent's MCP config (for example an `Authorization` header on
+an HTTP server): AgentBox copies `~/.claude.json` into boxes. As a safeguard, the copy drops any
+MCP server that carries the hub token or points at a hub's `/api/mcp`.
 
 ## Lifecycle
 
@@ -292,25 +527,25 @@ agentbox services restart 1                # restart every service
 agentbox services restart 1 web            # restart one service
 ```
 
-`download` pulls `/workspace` back into your host workspace, honouring `.gitignore`. It has typed subcommands for agent state: `download env`, `download claude`, `download codex`, `download opencode`, `download pi`, `download openclaw`, `download config`. The agent subcommands work on every provider (docker reads the config volume, cloud reads the live box) and can propagate the pulled items to your other boxes with `--propagate project|all|none` — see [sync and git](/docs/sync-and-git). `download openclaw` is the exception: it pulls only the gateway's agent definitions (its config and state are that box's identity), and takes no `--propagate` — see [OpenClaw](/docs/openclaw#state-sync-and-clones). `cp` copies files or directories in either direction, like `docker cp`. `git` runs git/gh operations against the box from the host through the relay, so push and fetch use your host credentials and the box never sees them.
+`download` pulls `/workspace` back into your host workspace, honouring `.gitignore`. It has typed subcommands for agent state: `download env`, `download claude`, `download codex`, `download opencode`, `download pi`, `download openclaw`, `download config`. The agent subcommands work on every provider (docker reads the config volume, cloud reads the live box) and can propagate the pulled items to your other boxes with `--propagate project|all|none` — see [sync and git](/docs/sync-and-git). `download claude|codex|opencode|pi|openclaw` also proposes skills an agent wrote in the box to the hub's skills library, one approval each (`--no-propose` skips it; see [skills](/docs/skills#skills-written-in-a-box)). `download openclaw` is the exception: it pulls only the gateway's agent definitions (its config and state are that box's identity), and takes no `--propagate` — see [OpenClaw](/docs/openclaw#state-sync-and-clones). `cp` copies files or directories in either direction, like `docker cp`. `git` runs git/gh operations against the box from the host through the relay, so push and fetch use your host credentials and the box never sees them.
 
-`upload` is `download`'s mirror: it pushes the host workspace into a **live** box. A git workspace merges your branch into the box's and overlays your uncommitted/untracked changes; a non-git one gets a plain file overlay. **The box wins every conflict** — a file the box changed is left alone and reported, and no branch is ever reset. `--include-node-modules` pushes `node_modules` too (non-git workspaces only). The push runs on the hub (`POST /boxes/{id}/upload`), which also starts the box if it is paused. Because the hub reads the workspace off its **own** disk, a box owned by a [deployed control box](/docs/deployed-hub) is refused rather than uploaded from the wrong tree — run `agentbox upload` there, or move specific files with `agentbox cp`.
+`upload` is `download`'s mirror: it pushes the host workspace into a **live** box. A git workspace merges your branch into the box's and overlays your uncommitted/untracked changes; a non-git one gets a plain file overlay. **The box wins every conflict** — a file the box changed is left alone and reported, and no branch is ever reset. Untracked [generated dirs](/docs/sync-and-git#generated-dirs) (`node_modules`, `dist`, `build`, `.venv`, ...) are never pushed unless `box.carryAll` is set; `--all` pushes them for one non-git upload. The push runs on the hub (`POST /boxes/{id}/upload`), which also starts the box if it is paused. Because the hub reads the workspace off its **own** disk, a box owned by a [deployed control box](/docs/deployed-hub) is refused rather than uploaded from the wrong tree — run `agentbox upload` there, or move specific files with `agentbox cp`.
 
 `url [box]` opens a box's web app in your browser. It resolves the URL **live** through the hub (`GET /boxes/{id}/web`) rather than reading the box list's recorded `webUrl`, and auto-starts a box that is paused or stopped. On a box running a **service agent** (openclaw) it opens the agent's UI already signed in, with the token in the URL fragment. `--print` writes the bare URL to stdout so it stays pipeable, and puts the sign-in link on stderr; `--loopback` and `--ttl` need provider-level URL computation the hub route does not express, so they take the provider path (and still resolve the sign-in link).
 
-`clone <box>` creates a new box from the source box's current workspace files and its `agentbox.yaml`, with a **fresh agent identity**: the agent's config volume and credential are deliberately not copied, so it onboards from scratch. The export and the create are one call to the hub (`POST /boxes/{id}/clone`), so the clone's workspace dir lands on the machine running the hub — the same machine the new box runs on. That dir is `<project>/.agentbox/bots/<name>/workspace/` when the source box has a project, `~/.agentbox/clones/<name>` when it does not, and `--into <dir>` overrides both. A relative `--into` is resolved against your own working directory before the request goes out, since the hub has no notion of one. `-n/--name`, `-p/--provider` and `-y` behave as on `create`. Persistence is inherited from the source box (cloning an always-on service box gives an always-on clone); `--persistent` / `--no-persistent` override it. `.git` is not exported — the clone is a template; a git-backed second box on the same project is a plain `agentbox create`. There is no `--with-state`; to move a box's full state, use a [checkpoint](/docs/checkpoints-and-pausing). A clone of a **service-agent** box (a bot) runs that same agent, applying the agent's own `clone` rules — files it regenerates are dropped, files naming the bot are rendered through the workspace's `identity` rule-set, and a per-box secrets file is required before the clone will proceed (see [sync and git](/docs/sync-and-git#what-a-spawned-bot-gets-of-its-own)). A clone of a coding-agent box is created without an agent — start one in it with `agentbox claude <clone>`.
+`clone <box>` creates a new box from the source box's current workspace files and its `agentbox.yaml`, with a **fresh agent identity**: the agent's config volume and credential are deliberately not copied, so it onboards from scratch. The export and the create are one call to the hub (`POST /boxes/{id}/clone`), so the clone's workspace dir lands on the machine running the hub — the same machine the new box runs on. That dir is `<project>/.agentbox/bots/<name>/workspace/` when the source box has a project, `~/.agentbox/clones/<name>` when it does not, and `--into <dir>` overrides both. A relative `--into` is resolved against your own working directory before the request goes out, since the hub has no notion of one. `-n/--name`, `-p/--provider` and `-y` behave as on `create`; `--all` keeps the [generated dirs](/docs/sync-and-git#generated-dirs) in the export. Persistence is inherited from the source box (cloning an always-on service box gives an always-on clone); `--persistent` / `--no-persistent` override it. The clone is the same kind of box as its source: it keeps the source's skills selection (`--skills` / `--skip-skills` / `--no-skills`) and box-scope skill bindings, its LLM egress (`--llm-proxy`, on or off), its named accounts and borrowed logins, Playwright and VNC, and, when it stays on the same provider, its resource limits, size, location, inbound firewall policy, sandbox class, shared docker cache and Portless route. It never inherits the source's image or checkpoint, branch, git push mode, ports or agent identity. `.git` is not exported — the clone is a template; a git-backed second box on the same project is a plain `agentbox create`. There is no `--with-state`; to move a box's full state, use a [checkpoint](/docs/checkpoints-and-pausing). A clone of a **service-agent** box (a bot) runs that same agent, applying the agent's own `clone` rules — files it regenerates are dropped, files naming the bot are rendered through the workspace's `identity` rule-set, and a per-box secrets file is required before the clone will proceed (see [sync and git](/docs/sync-and-git#what-a-spawned-bot-gets-of-its-own)). A clone of a coding-agent box is created without an agent — start one in it with `agentbox claude <clone>`.
 
 `cp` takes multiple sources in one call — list several files/dirs (or a shell-expanded wildcard like `./*.log`) before the destination, which must then be a directory (trailing `/`). Wildcards are expanded by your shell, so a box-path glob (`mybox:/workspace/*.log`) only expands when run from inside the box; from the host, glob box contents from inside the box or list the files explicitly.
 
 `cp` drops heavy, regenerable directories by default (`.git`, `node_modules`, `bin`, `obj`, `packages`, `dist`, `.next`, `target`) — keep them with `--no-default-excludes`, or add more with repeatable `--exclude=<glob|name>`. An upload whose size (after excludes) exceeds `box.cpMaxBytes` (default 100 MB) is **blocked** and prints a `du`-style tree of the biggest remaining folders so you can decide what to drop; trim it with `--exclude`, copy the heavy folders one at a time, or pass `--yes` to copy it all anyway. The limit is checked per source.
 
-When `/workspace` is not a git repo, `download` and `upload` select files with an **exclude list** rather than `.gitignore` — the normal mode for a service box, not a fallback, and the output labels it. It drops `.git`, `node_modules`, `media/`, live databases (`*.sqlite*`, `*.db`, `*.db-*`) and every agent's state directory.
+When `/workspace` is not a git repo, `download` and `upload` select files with an **exclude list** rather than `.gitignore` — the normal mode for a service box, not a fallback, and the output labels it. It drops `.git`, `.agentbox`, `media/`, the [generated dirs](/docs/sync-and-git#generated-dirs), live databases (`*.sqlite*`, `*.db`, `*.db-*`) and every agent's state directory.
 
 `download --backup` writes to `<project>/.agentbox/bots/<bot>/<timestamp>/` instead of your working dir, and captures the agent's **state directory with its identity** alongside the workspace — the portable, cross-provider alternative to a checkpoint. `--name <bot>` sets the bot name (default: the box name), `--keep <n>` how many backups to retain (default 3), `--agent <id>` which agent's state to take. It never asks about agent-generated files. See [sync and git](/docs/sync-and-git#back-a-bot-up).
 
 `--restore <bot>` is the other direction: it creates a **new** box seeded from that bot's backup. On a service-agent command (`agentbox openclaw --restore ada`) it also puts the captured state directory back, so the bot keeps its gateway identity, pairings and history — the same bot on a new box, and on a different provider if you pass one. On `agentbox create` it restores the workspace only, because an agentless box has no agent state directory to restore into. `--stamp <t>` picks a backup other than the newest, `--into <dir>` where the restored workspace lives (default `<project>/.agentbox/bots/<bot>/workspace`), and `--force` proceeds when the backed-up box is still running or the destination is not empty. See [sync and git](/docs/sync-and-git#bring-a-bot-back).
 
-Useful flags: `download` takes `--dry-run`, `--no-respect-gitignore` (force exclude-list mode), `--include-node-modules` (keep `node_modules`, in both modes), `--include-agent-files` (take agent-generated files like `AGENTS.md` without being asked), `--with-env`, `--pattern <glob>`; `git push`/`fetch` take `--remote <name>` (default `origin`) and forward extra args like `--force-with-lease`. `git push --host-only` lands the box's branch in your **local** repo without pushing to any remote (nothing is published online) — `--as <branch>` picks the host branch name (default: the box's branch) and `--force` allows a non-fast-forward overwrite. Because nothing leaves the host, `--host-only` skips the push-approval prompt.
+Useful flags: `download` takes `--dry-run`, `--no-respect-gitignore` (force exclude-list mode), `--all` (also take the untracked [generated dirs](/docs/sync-and-git#generated-dirs) skipped by default, such as `node_modules`, `dist`, `build`, `.venv` and `__pycache__`, in both modes; never `.git` or `.agentbox`), `--include-agent-files` (take agent-generated files like `AGENTS.md` without being asked), `--with-env`, `--pattern <glob>`; `git push`/`fetch` take `--remote <name>` (default `origin`) and forward extra args like `--force-with-lease`. `git push --host-only` lands the box's branch in your **local** repo without pushing to any remote (nothing is published online) — `--as <branch>` picks the host branch name (default: the box's branch) and `--force` allows a non-fast-forward overwrite. Because nothing leaves the host, `--host-only` skips the push-approval prompt.
 
 `git branch <box> <name>` forks a fresh `agentbox/<name>` branch (an `agentbox/` prefix is added when missing) from the box's current HEAD — or from `--from <ref>` — and switches the box onto it, handy for reusing a box on a new task. `services <box>` lists the [services](/docs/services-and-tasks) from the box's `agentbox.yaml` with their live state (running / ready / crashed / …); `services restart <box> [name]` restarts one service, or all of them when no name is given. All of these operations are also available on the [hub](/docs/hub) box-detail page and the [REST API](/docs/api).
 
@@ -404,7 +639,7 @@ agentbox prepare -p hetzner --location fsn1        # datacenter for the bake VPS
 agentbox prepare -p hetzner --agents claude        # bake a claude snapshot on top of the base
 ```
 
-`install` is the first-run setup wizard (system check, pick a provider, log in, prepare its base image, offer to make it the default backend for new boxes via [`box.provider`](/docs/configuration#provider), install the host skill). `install cmux` pins a live `agentbox list` panel (all your boxes) to the [cmux](https://cmux.com) sidebar dock — see [cmux integration](/docs/integrations-cmux#the-agentbox-dock-right-sidebar). `install herdr` installs a [Herdr](https://herdr.dev) plugin with a boxes overlay, shortcuts, and Ctrl+click — see [Herdr integration](/docs/integrations-herdr#the-herdr-plugin). `install portless` sets up [Portless](https://portless.sh) properly: it installs the CLI if missing and registers Portless's own OS startup service, so the proxy that serves `https://<box>.localhost` is back after a reboot instead of staying down until you start it by hand. A Portless proxy already holding port 443 that the service did not start is stopped first, so the service can take the port instead of restarting forever beside it; `doctor` flags a service stuck that way as failing, and re-running the command repairs it. It asks for your password once (the service runs HTTPS on port 443 — the same `https://<box>.localhost` URL that works _inside_ a box, which is why that mode is the target), and `--uninstall` removes it again. `install codex` registers the AgentBox [Codex](https://openai.com/index/introducing-codex/) plugin (marketplace + `codex plugin add`) and enables it by default in `~/.codex/config.toml`, so the `/agentbox` skill works in Codex with no manual toggle — it also runs automatically during `install` when Codex is detected. `install app` installs the **AgentBox** macOS menu-bar app into `/Applications` and launches it (a live view of every box with one-click actions); once installed, `agentbox app start|stop|restart|status` controls the running process — bare `agentbox app` starts it, and is a no-op when it is already running (see [Maintenance](#maintenance)). `doctor` diagnoses system and provider readiness — including a per-provider **base freshness** check that warns when an already-baked snapshot is out of date (a CLI upgrade changed a baked file) and should be re-run through `agentbox prepare --provider <name>` — and reports each granted [host tool](/docs/host-tools): is the host binary actually installed? The system group also reports `git` and `gh` (optional — PRs from a box need it). `--json` prints the same report as `{ version, platform, status, groups, portless, controlBox }` for other programs — the menu-bar app's setup wizard reads it — with the Portless facts (`installed`, `proxyRunning`, `serviceInstalled`, `serviceFailing`, `relevant`, which is false on OrbStack) as a top-level block so they are there even while Docker is down. `controlBox` is the second top-level block: with a [control box](/docs/deployed-hub) configured it carries **that machine's** providers and bakes (`url`, `reachable`, and per provider `id`, `hasCredentials`, `configured`, `baseStatus`, `state`) — the groups above only ever describe this machine, while cloud boxes are built from the control box's bakes. It is absent when no control box is configured (or it is this machine), and a control box that cannot be reached is present with `reachable: false` and never changes `status` or the exit code. `prepare` builds base images or snapshots — omit `--provider` for status only; `--agent-setting <agent>.<key>=<value>` (repeatable) overrides one of an agent's own declared settings for this bake — `claude.install=npm` switches how Claude Code is installed, with `npm` as a fallback for cloud egress IPs the native installer's CDN 403s; the matching config key (`claude.install`) persists it. `agentbox config list` shows what each installed agent declares. `--build` forces a local docker build instead of pulling the prebuilt registry base. `--agents <list>` (comma-separated: `claude`, `codex`, `opencode`, `pi`) bakes those agents on top of the base as a separate, additive tier: the base itself carries **no** agent, and each agent set gets its own image layer (docker) or snapshot/template (hetzner, digitalocean, vercel, e2b, daytona), so baking `codex` never invalidates your `claude` one. Omit it and boxes install their agent on first use (~30-60s), which is also the fallback when no matching bake exists — see [Agents](/docs/run-an-agent). For the bake-time-sized providers, `--size <spec>` bakes the box resources into the snapshot/template (daytona `cpu-memory-disk` GB, e2b `cpu-memory` GB) — a changed size re-bakes; `--location <name>` sets the hetzner/digitalocean bake datacenter; `--name` names the daytona snapshot. Each of these bake inputs falls back to its config pin (`box.size<Provider>`, `box.hetznerLocation` / `box.digitaloceanRegion`, `box.daytonaClass`) when the flag is omitted. The bake **always runs on the hub**: with only a local hub that is this machine (a local hub is auto-started if it isn't already up); with a [control box](/docs/deployed-hub) configured a **cloud** bake runs **there** (that is where cloud boxes are built, so a local bake would produce a snapshot nothing boots) and the resulting record is adopted back onto this machine. The bake inputs travel with the request, so `--size`/`--location`/`--name`/`--build` work the same in both modes (a remote bake fills any you omit from the control box's own config). `docker` always bakes on _this_ machine (its base is a local image); `docker:<host>` routes to that host when the control box knows the alias, since the image lands on the shared remote host.
+`install` is the first-run setup wizard (system check, offer [Portless](/docs/web-apps-and-tunnels#same-url-inside--out) for `https://<box>.localhost` URLs — default yes on macOS with Docker Desktop or where Portless is installed, default no elsewhere since only Hetzner, DigitalOcean and remote Docker would use it, and asked again if you then pick one of those — then pick a provider, log in, prepare its base image, offer to make it the default backend for new boxes via [`box.provider`](/docs/configuration#provider), install the host skill). `install cmux` pins a live `agentbox list` panel (all your boxes) to the [cmux](https://cmux.com) sidebar dock — see [cmux integration](/docs/integrations-cmux#the-agentbox-dock-right-sidebar). `install herdr` installs a [Herdr](https://herdr.dev) plugin with a boxes overlay, shortcuts, and Ctrl+click — see [Herdr integration](/docs/integrations-herdr#the-herdr-plugin). `install portless` sets up [Portless](https://portless.sh) properly: it installs the CLI if missing, turns `portless.enabled` on, and registers Portless's own OS startup service, so the proxy that serves `https://<box>.localhost` is back after a reboot instead of staying down until you start it by hand. A Portless proxy already holding port 443 that the service did not start is stopped first, so the service can take the port instead of restarting forever beside it; `doctor` flags a service stuck that way as failing, and re-running the command repairs it. It asks for your password once (the service runs HTTPS on port 443 — the same `https://<box>.localhost` URL that works _inside_ a box, which is why that mode is the target), and `--uninstall` removes it again. `install codex` registers the AgentBox [Codex](https://openai.com/index/introducing-codex/) plugin (marketplace + `codex plugin add`) and enables it by default in `~/.codex/config.toml`, so the `/agentbox` skill works in Codex with no manual toggle — it also runs automatically during `install` when Codex is detected. `install app` installs the **AgentBox** macOS menu-bar app into `/Applications` and launches it (a live view of every box with one-click actions); once installed, `agentbox app start|stop|restart|status` controls the running process — bare `agentbox app` starts it, and is a no-op when it is already running (see [Maintenance](#maintenance)). `doctor` diagnoses system and provider readiness — including a per-provider **base freshness** check that warns when an already-baked snapshot is out of date (a CLI upgrade changed a baked file) and should be re-run through `agentbox prepare --provider <name>` — and reports each granted [host tool](/docs/host-tools): is the host binary actually installed? The system group also reports `git` and `gh` (optional — PRs from a box need it). `--json` prints the same report as `{ version, platform, status, groups, portless, controlBox }` for other programs — the menu-bar app's setup wizard reads it — with the Portless facts (`installed`, `proxyRunning`, `serviceInstalled`, `serviceFailing`, `relevant`, which is false on OrbStack) as a top-level block so they are there even while Docker is down. `controlBox` is the second top-level block: with a [control box](/docs/deployed-hub) configured it carries **that machine's** providers and bakes (`url`, `reachable`, and per provider `id`, `hasCredentials`, `configured`, `baseStatus`, `state`) — the groups above only ever describe this machine, while cloud boxes are built from the control box's bakes. It is absent when no control box is configured (or it is this machine), and a control box that cannot be reached is present with `reachable: false` and never changes `status` or the exit code. `prepare` builds base images or snapshots — omit `--provider` for status only; `--agent-setting <agent>.<key>=<value>` (repeatable) overrides one of an agent's own declared settings for this bake — `claude.install=npm` switches how Claude Code is installed, with `npm` as a fallback for cloud egress IPs the native installer's CDN 403s; the matching config key (`claude.install`) persists it. `agentbox config list` shows what each installed agent declares. `--build` forces a local docker build instead of pulling the prebuilt registry base. `--agents <list>` (comma-separated: `claude`, `codex`, `opencode`, `pi`) bakes those agents on top of the base as a separate, additive tier: the base itself carries **no** agent, and each agent set gets its own image layer (docker) or snapshot/template (hetzner, digitalocean, vercel, e2b, daytona), so baking `codex` never invalidates your `claude` one. Omit it and boxes install their agent on first use (~30-60s), which is also the fallback when no matching bake exists — see [Agents](/docs/run-an-agent). For the bake-time-sized providers, `--size <spec>` bakes the box resources into the snapshot/template (daytona `cpu-memory-disk` GB, e2b `cpu-memory` GB) — a changed size re-bakes; `--location <name>` sets the hetzner/digitalocean bake datacenter; `--name` names the daytona snapshot. Each of these bake inputs falls back to its config pin (`box.size<Provider>`, `box.hetznerLocation` / `box.digitaloceanRegion`, `box.daytonaClass`) when the flag is omitted. The bake **always runs on the hub**: with only a local hub that is this machine (a local hub is auto-started if it isn't already up); with a [control box](/docs/deployed-hub) configured a **cloud** bake runs **there** (that is where cloud boxes are built, so a local bake would produce a snapshot nothing boots) and the resulting record is adopted back onto this machine. The bake inputs travel with the request, so `--size`/`--location`/`--name`/`--build` work the same in both modes (a remote bake fills any you omit from the control box's own config). `docker` always bakes on _this_ machine (its base is a local image); `docker:<host>` routes to that host when the control box knows the alias, since the image lands on the shared remote host.
 
 ```bash
 # Grant host CLIs to your boxes (the host runs them with host credentials)
@@ -617,10 +852,31 @@ agentbox prune --provider hetzner
 agentbox prune --provider remote-docker   # sweeps every engine it knows about
 
 # Background jobs (agentbox claude|codex|opencode|pi -i)
-agentbox queue list                   # your local background -i queue (a control box's create queue is `agentbox hub jobs`)
+agentbox queue list                   # your local background -i queue (a control box's create queue is `agentbox hub jobs`); bare `agentbox queue` does the same
+agentbox queue list --json            # { jobs, maxConcurrent, enabled, skills: { outOfSync, names, unuploadable } | null }
 agentbox queue show <id>
 agentbox queue cancel <id>
 agentbox queue clear --all
+
+# Skills library on the hub (see Skills)
+agentbox skills                        # one table: bulk actions on top, each skill row selectable
+agentbox skills --list [--json]
+agentbox skills --upload <names> | --upload-all [--allow-findings]
+agentbox skills --download <names> | --download-all [--yes]
+agentbox skills --discard <names> --yes
+agentbox skills add <url>[#path][@ref] [--skill <names>] [--policy auto|manual]
+agentbox skills add --marketplace <name|url> --plugin <plugin>
+agentbox skills import <path...> [--link]   # --link: re-upload on every change
+agentbox skills unlink [names...]
+agentbox skills refresh [names...]          # re-fetch git/marketplace skills
+agentbox skills update [names...] | --all [--yes]   # approve pending updates
+agentbox skills update --box <box>          # sync a running box now
+agentbox skills diff <name> [--from <v>] [--to <v>]
+agentbox skills policy <name> auto|manual
+agentbox skills ls --box <box> [--behind]
+agentbox skills enable|disable <names...> [--project [url] | --workspace [ref]] [--clear]
+agentbox skills bindings [--json]       # per-workspace / per-project skill bindings
+agentbox skills skip|unskip <names...>  # never sync a skill (hub <-> PCs and boxes) / sync it again
 
 # Host relay process
 agentbox relay status
@@ -657,7 +913,7 @@ agentbox self-update --skip-plugins      # leave registered provider plugins alo
 agentbox self-update --skip-hub          # leave the deployed control box alone
 ```
 
-`prune` cleans up orphan state records; `--all` also removes orphan docker resources, and `--provider <cloud>` lists untracked cloud sandboxes and offers to delete them (and reaps their control-box registrations). It runs through the hub — a docker/general prune on the local hub, a cloud-provider prune on the configured [control box](/docs/deployed-hub) — and never touches checkpoint images (they are durable project assets, kept even under `--all`). `queue` manages background `-i` jobs. `relay` manages the host relay (`status`, `stop`, `start`, `restart`). `app` controls the macOS menu-bar app (`start`, `status`, `stop`, `restart`) — bare `agentbox app` starts it; install it first with `agentbox install app`. `app log` collects the app's diagnostics for a bug report: it reads the app's macOS unified-log entries (`--last <window>`, `-f` to stream live, `--crashes` for just the crash reports) and lists its crash reports from `~/Library/Logs/DiagnosticReports`; `--open` reveals that folder in Finder, and `--out <file>` writes a single self-contained bundle (versions, log, newest crash report) to attach. The app keeps no log file of its own — these are macOS-native surfaces.
+`prune` cleans up orphan state records; `--all` also removes orphan docker resources, and `--provider <cloud>` lists untracked cloud sandboxes and offers to delete them (and reaps their control-box registrations). It runs through the hub — a docker/general prune on the local hub, a cloud-provider prune on the configured [control box](/docs/deployed-hub) — and never touches checkpoint images (they are durable project assets, kept even under `--all`). `queue` manages background `-i` jobs. `create` (without `--attach`), a queued `-i` run and `queue list` end with one line naming the skills not in sync with the hub, when there are any (see [Skills](/docs/skills); off with `skills.notice: false`). `relay` manages the host relay (`status`, `stop`, `start`, `restart`). `app` controls the macOS menu-bar app (`start`, `status`, `stop`, `restart`) — bare `agentbox app` starts it; install it first with `agentbox install app`. `app log` collects the app's diagnostics for a bug report: it reads the app's macOS unified-log entries (`--last <window>`, `-f` to stream live, `--crashes` for just the crash reports) and lists its crash reports from `~/Library/Logs/DiagnosticReports`; `--open` reveals that folder in Finder, and `--out <file>` writes a single self-contained bundle (versions, log, newest crash report) to attach. The app keeps no log file of its own — these are macOS-native surfaces.
 
 `self-update` updates the CLI, then refreshes everything that depends on it: the host skill files, [registered provider plugins](/docs/build-a-provider), the relay, and the menu-bar app (re-downloaded only when the published build's checksum differs from the installed one). A running menu-bar app is **restarted either way**, so it picks up the new CLI version — it reads that version once at launch, so without the restart it would keep offering the update you just installed. The box image is **checked, not deleted**: it is content-addressed by a hash of its build context, so an update that changes none of those files leaves it in place and costs nothing. When the context _has_ changed, the image rebuilds on the next create, `agentbox doctor` flags it as `base freshness: stale`, and the hub/menu-bar app show a **stale — re-bake** pill; `agentbox prepare --provider docker` re-bakes it up front. If you update the package yourself (`npm update -g @madarco/agentbox`), the next interactive command notices the version change and offers the same refresh with a one-line prompt. Independently, at most once per day, an interactive command kicks off a small background check of the npm registry and prints "a newer agentbox is available — run `agentbox self-update`" when one is; normal CLI calls never hit the network outside that daily probe. Disable the check and the nudge with `agentbox config set update.check false` (see [configuration](/docs/configuration)).
 
@@ -680,9 +936,11 @@ The **same `agentbox hub` group** also sets up and drives a _remote_ hub — a f
 # On success it also pushes your agent logins and shares your local base-image
 # bake records with the control box (and names any provider it must re-bake).
 agentbox hub setup                    # reuse your own gh token (gh is required)
-agentbox hub setup --deploy hetzner   # or digitalocean | local | none (non-interactive)
+agentbox hub setup --deploy hetzner   # or digitalocean | local | none (skips the target prompt)
+agentbox hub setup --deploy hetzner --location hel1 --size cx33   # skip the location/size prompts (-y: defaults)
 agentbox hub deploy hetzner           # deploy a full hub to a new VPS, reusing the setup creds
-agentbox hub deploy digitalocean      # same deploy on a DigitalOcean Droplet (--region / --size)
+agentbox hub deploy hetzner --location ash --size cpx31   # placement (default cx23 in nbg1)
+agentbox hub deploy digitalocean      # same deploy on a DigitalOcean Droplet (--location / --size)
 
 # Which build the control box runs (default: this CLI's own published version)
 agentbox hub deploy hetzner --package nightly   # a different npm spec (version or dist-tag)
@@ -699,6 +957,14 @@ agentbox hub destroy                    # VPS + firewall + this machine's state
 agentbox hub expose                     # flip the local hub into the control box
 agentbox hub expose --tunnel cloudflare # let cloud boxes reach it (or: tailscale)
 agentbox hub unexpose                   # stop; the plain localhost hub returns
+
+# Use an existing hub from another computer: enroll it with its own token
+agentbox hub login https://<your-hub-url>   # prints a code; approve it on the hub's Settings → Devices page
+agentbox hub logout                         # revoke this computer's token and forget it
+agentbox hub devices                        # list enrolled computers
+agentbox hub devices approve <code>         # approve from the setup machine (API key + admin token)
+agentbox hub devices revoke <id>            # a lost laptop: its next request is refused
+agentbox hub devices rename <id> <name>
 
 # Point boxes + the CLI at an already-deployed hub (sets relay.controlPlaneUrl)
 agentbox hub set-url https://<your-hub-url>
@@ -729,7 +995,7 @@ agentbox hub worker --store "$POSTGRES_URL"
 agentbox hub worker --store "$POSTGRES_URL" --once
 ```
 
-The deployed hub is a full hub (Next.js + Postgres/SQLite) that holds the centralized concerns — the git credential your boxes push through, permission state, the box registry/events — so cloud boxes keep pushing and opening PRs with your laptop off. `setup` provisions the hub's git credential (your own `gh` token — `gh` is required and `setup` fails fast with an install hint if it's missing), deploys the hub (a Hetzner VPS at `https://<ip>.sslip.io`, or this machine via `expose`), and wires `relay.controlPlaneUrl`. On Hetzner the VPS installs **`@madarco/agentbox` from npm pinned to your CLI's version** — the package already ships the hub — so the two sides always run the identical build; `--package <spec>` picks a different one, and `--ref`/`--repo` switch to cloning + building the monorepo on the VPS (for unreleased code, and what a self-built CLI falls back to). `agentbox hub status` reports which build a control box is actually running (version, channel, and a nudge when it has drifted from your CLI); `update` moves it to a new build in place, keeping its data volume; `destroy` tears down the VPS, its firewall and this machine's control-plane state, refusing while the hub still has boxes registered unless `--force`. `expose` is the no-VPS alternative — it flips **this** machine's own hub into the control box, optionally behind a cloudflare/tailscale tunnel so cloud boxes can reach it, with a launchd/systemd unit so it survives a reboot; `unexpose` reverses it. `set-url` points boxes at an existing deployment; `boxes`/`approvals`/`jobs` drive + inspect it from the PC; `credentials`/`secrets`/`project`/`custody` seed its custody store; `worker` provisions boxes from the hub's queue. Hetzner clones the repo on the VPS, so you don't need to own it.
+The deployed hub is a full hub (Next.js + Postgres/SQLite) that holds the centralized concerns — the git credential your boxes push through, permission state, the box registry/events — so cloud boxes keep pushing and opening PRs with your laptop off. `setup` provisions the hub's git credential (your own `gh` token — `gh` is required and `setup` fails fast with an install hint if it's missing), deploys the hub (a Hetzner VPS at `https://<ip>.sslip.io`, or this machine via `expose`), and wires `relay.controlPlaneUrl`. On Hetzner the VPS installs **`@madarco/agentbox` from npm pinned to your CLI's version** — the package already ships the hub — so the two sides always run the identical build; `--package <spec>` picks a different one, and `--ref`/`--repo` switch to cloning + building the monorepo on the VPS (for unreleased code, and what a self-built CLI falls back to). `agentbox hub status` reports which build a control box is actually running (version, channel, and a nudge when it has drifted from your CLI); `update` moves it to a new build in place, keeping its data volume; `destroy` tears down the VPS, its firewall and this machine's control-plane state, refusing while the hub still has boxes registered unless `--force`. `expose` is the no-VPS alternative — it flips **this** machine's own hub into the control box, optionally behind a cloudflare/tailscale tunnel so cloud boxes can reach it, with a launchd/systemd unit so it survives a reboot; `unexpose` reverses it. `login` enrolls another computer with its own revocable device token (approved by the owner on the hub's **Settings → Devices** page, or with `hub devices approve` from the operator's machine), so the hub-wide keys in `control-plane.env` never leave the machine that ran `setup`; `logout` and `devices revoke` take a computer off again. `set-url` points boxes at an existing deployment; `boxes`/`approvals`/`jobs` drive + inspect it from the PC; `credentials`/`secrets`/`project`/`custody` seed its custody store; `worker` provisions boxes from the hub's queue. Hetzner clones the repo on the VPS, so you don't need to own it.
 
 <Callout type="warn" title="HEADS UP">`agentbox queue cancel` only cancels *queued* jobs — a job that's already running is not killed; destroy its box (`agentbox destroy <box>`) to stop it. It also only covers the **local** queue: a control box's create queue is listed *and* managed with `agentbox hub jobs` (both read the hub's `/api/v1/jobs`). And `prune --all` removes docker containers, volumes, and snapshots — run `--dry-run` first.</Callout>
 

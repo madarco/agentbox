@@ -17,7 +17,8 @@
  * watches for the running→stopped edge) so a restart only resumes an agent that
  * was actually running when the box went down, not one the user already exited.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { HISTORY_BINDINGS_FILE } from '@agentbox/core';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -87,6 +88,88 @@ export function recordAgentSessionId(agent: string, id: string): void {
   writePointer(pointer.path, `${id}\n`);
 }
 
+/** Written per box at create (docker and every cloud provider). */
+export const BOX_ENV_FILE = '/etc/agentbox/box.env';
+
+/**
+ * This box's id: the process env, else `/etc/agentbox/box.env`. A hook runs
+ * under the agent, whose env is not guaranteed to carry it on every provider
+ * (a cloud tmux launch exports only a few keys), while box.env always does.
+ */
+export function currentBoxId(
+  env: NodeJS.ProcessEnv = process.env,
+  boxEnvFile: string = BOX_ENV_FILE,
+): string {
+  const fromEnv = env.AGENTBOX_BOX_ID?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const m = /^(?:export\s+)?AGENTBOX_BOX_ID=(['"]?)([^'"\n]+)\1\s*$/m.exec(
+      readFileSync(boxEnvFile, 'utf8'),
+    );
+    return m?.[2]?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Where the append-only binding log lives in this box. */
+export const HISTORY_BINDINGS_PATH = join(homedir(), HISTORY_BINDINGS_FILE);
+
+/**
+ * Append `session_id -> this box` to the binding log the history shippers read.
+ *
+ * The pointer above is ONE slot, overwritten by a concurrent `claude -p` and
+ * cleared by its SessionEnd while the TUI session is still live (Phase 0,
+ * docs/agent-history-plan.md). The log is append-only and never cleared, so
+ * every session that passed through a capture hook stays bound. Consecutive
+ * duplicates (every Stop re-captures the same id) are skipped.
+ */
+export function appendHistoryBinding(
+  agent: string,
+  id: string,
+  transcriptPath?: string,
+  path: string = HISTORY_BINDINGS_PATH,
+  boxId: string = currentBoxId(),
+): void {
+  if (!/^[0-9A-Za-z][0-9A-Za-z_-]{7,127}$/.test(id)) return;
+  // Unattributable: a line without its box would be dropped by every shipper.
+  if (!boxId) return;
+  try {
+    if (lastBindingKey(path) === `${boxId}\0${agent}\0${id}`) return;
+    mkdirSync(dirname(path), { recursive: true });
+    const line = JSON.stringify({
+      ts: new Date().toISOString(),
+      boxId,
+      agent,
+      sessionId: id,
+      ...(transcriptPath ? { transcriptPath } : {}),
+    });
+    appendFileSync(path, `${line}\n`, 'utf8');
+  } catch {
+    // Best-effort: a hook must never fail a turn.
+  }
+}
+
+function lastBindingKey(path: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+  const lines = text.trimEnd().split('\n');
+  try {
+    const v = JSON.parse(lines[lines.length - 1] ?? '') as {
+      boxId?: string;
+      agent?: string;
+      sessionId?: string;
+    };
+    return `${v.boxId ?? ''}\0${v.agent ?? ''}\0${v.sessionId ?? ''}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Mark that a presence-only agent has run in this box. No-op for an agent whose
  * pointer carries a real session id, or one with no pointer.
@@ -111,4 +194,32 @@ export function clearAgentSessionPointer(agent: string): void {
     // Best-effort: a stale pointer just means restore may relaunch an already-
     // exited agent — annoying, not harmful.
   }
+}
+
+/**
+ * The id a `session-id` pointer holds, or null (no pointer, presence-only, or
+ * unreadable). How the reporter recovers claude's current session after a
+ * daemon restart, before the next hook fires.
+ */
+export function readAgentSessionId(agent: string): string | null {
+  const pointer = AGENT_SESSION_POINTERS[agent];
+  if (!pointer || pointer.kind !== 'session-id') return null;
+  try {
+    const id = readFileSync(pointer.path, 'utf8').trim();
+    return id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * SessionEnd's clear, made conditional: drop the pointer only while it still
+ * holds the session that ended. On `/new` claude fires SessionEnd (old id) then
+ * SessionStart (new id), and the backgrounded SessionEnd can land second; an
+ * unconditional clear then wiped the pointer the new session had just written.
+ */
+export function clearAgentSessionPointerIf(agent: string, id: string): void {
+  const current = readAgentSessionId(agent);
+  if (current === null || current !== id) return;
+  clearAgentSessionPointer(agent);
 }

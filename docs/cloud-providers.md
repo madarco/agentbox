@@ -33,6 +33,7 @@ build images from a Dockerfile). Three things differ from Hetzner:
   server-create; DO can't, so the per-box firewall is created *first* with a
   unique tag and the droplet is created with that same tag — DO auto-applies it
   at boot, leaving no unprotected window.
+- **Swap** is identical to Hetzner's (same cloud-init fragment); see §3.5.1.
 - **Egress must be explicitly allowed.** A DO firewall with only inbound rules
   blocks *all* outbound traffic, so the per-box firewall ships allow-all
   outbound rules (tcp/udp/icmp → `0.0.0.0/0` + `::/0`) alongside the SSH-only
@@ -47,6 +48,88 @@ build images from a Dockerfile). Three things differ from Hetzner:
   / `--inbound open`, `firewall sync` names its `--source`, `inbound` and the
   connect-failure repair point at those two, and prepare / control-plane deploy
   name nothing because they have no override.
+- **The SSH allowlist is per device, additive (both VPS providers).** A box
+  firewall holds one entry per machine — key, egress CIDRs (the IPv4 `/32`
+  plus the IPv6 `/64` when the host has one; `detectEgressIpv6` is
+  best-effort and never fails a command), and a `seen` time — on top of the
+  static policy part (`open` / whitelist CIDRs). Create writes the creating
+  machine's entry; `repairReachability`, `firewall sync` and `inbound`
+  replace **only the caller's own entry** and carry every other one over, so
+  attaching from a second PC no longer locks the first one out (it used to be
+  "last PC wins"). The list is capped at `DEVICE_ALLOWLIST_CAP` (10): past it
+  the oldest `seen` goes first. An entry written by the control box
+  (`AGENTBOX_HUB_WORKER=on`) is flagged `hub`, and the newest `hub` entry is
+  never evicted (an older one is the same control box under a previous key
+  and ages out normally); a hub create
+  also writes the admin PC CIDR as an `admin` entry. The entries live on the
+  provider so another PC reads them: Hetzner as one tcp/22 rule per device
+  with `description: agentbox-device key=<k> host=<label> seen=<epoch>[ hub][ pinned]`;
+  DigitalOcean (rules have no description, and a firewall takes at most 5
+  tags) as one tcp/22 rule with the union plus **droplet** tags
+  `abdev:<disc>:<key>:<label>:<seen>:<flags h|p|n>:<hex cidrs>`, where `<disc>` is a
+  hash of the box tag so the account-global tag is unique to that box and safe
+  to delete on replace / destroy. The rule is the truth and the tags only
+  say who owns what: an entry keeps only the CIDRs the rule really holds (a
+  tag can outlive its address after a failed `updateFirewall` or a racing
+  PC), and a rule address no tag owns that isn't policy becomes `legacy`,
+  never a permanent static source. A long entry is split across several tags
+  with the same key; a CIDR no tag can carry stays in the rule as static, so
+  no write ever drops an address silently. A box written before this has its
+  non-policy addresses read as one `legacy` entry (`seen: 0`, first to be
+  evicted). **World-open CIDRs (`0.0.0.0/0`, `::/0`) are never a machine**:
+  whatever wrote them (the old `firewall sync --source 0.0.0.0/0` opt-in), a
+  decode moves them to the static part, so an automatic repair still skips
+  such a firewall, and `inbound` (which rebuilds the static part from the
+  policy and drops every source no real machine owns, `legacy` included)
+  really locks it. `firewall sync --source` refuses a world-open CIDR; use
+  `agentbox inbound <box> open`. **Pinned entries:** a source set by hand
+  (`AGENTBOX_<PROVIDER>_FIREWALL_SOURCE` at create, `firewall sync --source`)
+  marks the entry `pinned` (a split-tunnel VPN, say); automatic repairs (the
+  watcher and the connect-failure repair) leave it alone, and only `firewall
+  sync` without `--source` re-detects and unpins it. **`hub` is sticky:** a
+  non-hub writer on the same key (the CLI on a `hub expose` Mac) keeps it, and
+  only the control box finding it missing counts as a change. CIDRs compare by value (`cidrKey`), so an
+  API echoing `2001:db8:1::/64` matches the `2001:db8:1:0::/64` we wrote, and
+  a probe that found no IPv6 is not a change (only the IPv4 set, a new IPv6
+  prefix, or the `hub` flag trigger a rewrite). The update is read → write →
+  re-read (up to 3 tries): neither API has a conditional write, so two PCs
+  repairing one box at once could drop each other's entry, and the re-read
+  catches that. The machine key is `getMachineId()` from `@agentbox/config`
+  (`~/.agentbox/machine-id`, the identity every multi-PC record uses) without
+  its hyphens, 32 hex chars to fit a DO tag field; the hostname is only a
+  label. `localMachineKey()` in `@agentbox/sandbox-core`
+  (`device-allowlist.ts`) is the one place it is derived. Entries written
+  under an earlier key (the pre-release `~/.agentbox/device-key` id) are not
+  migrated: the machine writes a fresh entry and the old one ages out through
+  the cap.
+- **Establish sites self-heal on both providers.** `ensureFirewallReach`
+  (`apps/cli/src/lib/firewall-repair.ts`) runs a `true` over SSH wrapped in
+  `withFirewallRepair` before the real work in `shell` (one-shot and
+  interactive), the cloud attach, and `cp`. A machine that isn't allowed yet,
+  or whose IP changed, is added and the operation retried. It is a no-op for
+  providers without a per-box firewall (the attach used to check
+  `hetzner` only). `logs` goes through the hub, and cloud `status` reads
+  persisted status, so neither opens a connection. `recover` runs the repair
+  up front and always prints the outcome (`detail` is set even when nothing
+  changed: already allowed, pinned or open), so a second PC sees its entry
+  added even when the relay's watcher got there first. When SSH is still
+  blocked, the error (`firewallBlockedHint`, Hetzner and DigitalOcean) names
+  the case: *this machine is not allowed yet* (box from another PC; fix:
+  `firewall sync` or `recover`), *pinned to a hand-set source* (fix:
+  `firewall sync` without `--source`; `recover` won't touch it), or *your IP
+  changed*.
+- **The relay watches the egress IP** (`packages/relay/src/egress-watch.ts`,
+  started by `startRelayDaemon`). On start and every 5 minutes it reads
+  `state.json`; with no running, non-`open` hetzner/digitalocean box it stops
+  there — no probe, no provider call. Otherwise it probes the egress and
+  calls the backend's `repairReachability` for each box whose firewall was
+  not yet verified at this IPv4 egress (`~/.agentbox/egress-ip.json` keeps,
+  per running box, the egress it was last verified at). A box whose repair
+  failed, or that was paused through the change, stays unverified and is
+  repaired on a later tick. The watcher's probe is memoized for 15s so the
+  per-box repairs reuse it. This also
+  heals the box→host direction (a box `git push` over the host's
+  ControlMaster), which no CLI wrapper reaches.
 
 Defaults: size `s-2vcpu-4gb`, region `nyc3`, stock image `ubuntu-24-04-x64`.
 Override per box with `box.sizeDigitalocean` / `AGENTBOX_DIGITALOCEAN_REGION`.
@@ -776,10 +859,12 @@ The `CloudBackend` interface is the same, but the implementation
   fallback) in config. Precedence: `--size` > `box.sizeHetzner` >
   `box.size` > built-in `cx23`. Value is passed through as Hetzner's
   `server_type` (e.g. `cx33`, `cx43`).
-- **Per-box location** — set via `--location <name>` on `agentbox create`, or
+- **Per-box location** — set via `--location <name>` on `agentbox create` and
+  every agent command (`claude`/`codex`/`opencode`/`pi`/`openclaw`, all from the
+  shared `LOCATION_OPTION` in `apps/cli/src/lib/cloud-sizing.ts`), or
   `box.hetznerLocation` in config (default `nbg1`). Precedence: `--location` >
-  `box.hetznerLocation`. `--location` on a non-hetzner provider is warned and
-  ignored. `agentbox prepare --provider hetzner --location <name>` sets the
+  `box.hetznerLocation`. `--location` on a provider without locations is warned
+  and ignored (`locationIgnoredWarning`). `agentbox prepare --provider hetzner --location <name>` sets the
   bake VPS location the same way.
 - **Preflight validation** (`src/preflight.ts`, pure) — before any billable
   resource is created, `validateServerChoice` checks the choice against the
@@ -789,12 +874,40 @@ The `CloudBackend` interface is the same, but the implementation
   `disk_size` → the location offers the type (`prices[].location`). Each failure
   throws a `UserFacingError` with the fix. This runs *before* firewall/SSH-key
   creation, so a bad `--size`/`--location` never bills a half-created box.
+- **Location failover** (`src/failover.ts`) — a create refused for capacity
+  (`resource_unavailable` / `placement_error`, typically `412 error during
+  placement` on cx23/cx33 in nbg1/fsn1) is retried in the next location of the
+  same network zone (`GET /locations` `network_zone`), starting from the
+  configured one. A candidate is skipped only when the type isn't offered there
+  (absent from `server_types[].locations`, or deprecated there; `prices[]` as a
+  fallback). Hetzner's `available` / `recommended` hints only ORDER the rest
+  (available+recommended, then available, then the others), never rule one out:
+  on 2026-11-27 every EU location reported cx33 `available: false` while hel1
+  created it twice, so one real create per offered location is the ground
+  truth. `GET /datacenters` is gone (removed by Hetzner 2026-06; it answers
+  `deprecated_api_endpoint`) and is not used. The zone is never left (latency,
+  price, and cx types are EU-only). The plan needs only `GET /locations`, loaded
+  after the first refusal, so a normal create pays nothing; the availability
+  hints come from the `/server_types` catalog the preflight already fetched. Pin:
+  `cloudSizingProviderOptions` sets `providerOptions.locationPinned` only when
+  `--location` was typed; the queue job carries it as its own
+  `QueueJobCreateOpts.locationPinned` (hub wire: `opts.locationPinned`), never
+  derived from `location`, so a clone's or a remote submitter's resolved
+  location still fails over. The scaffold passes it as
+  `CloudProvisionRequest.locationPinned`, and a pinned create never moves.
+  Nothing is location-bound besides the server: the firewall is project-wide, the key rides cloud-init, snapshots (base and checkpoint) boot in
+  any location, and a refused create makes no server. The landed location goes
+  back as `CloudHandle.location` and the record's `cloud.location` stores it.
+  When all candidates fail, `capacityExhaustedError` lists the locations tried
+  and suggests `--size` / `box.sizeHetzner` (naming a same-vCPU/RAM type, e.g.
+  the cpx sibling, that is reported available where it tried; never switched to
+  automatically) plus other-zone locations offering the type. DigitalOcean has no failover: its snapshots are region-bound.
 - **Provision error mapping** (`mapHetznerProvisionError`) — the create call is
   wrapped so late Hetzner errors become actionable: `resource_limit_exceeded` →
   account-limits explanation + the Hetzner Console Limits page (dedicated `ccx*`
-  types trip this on new accounts); `resource_unavailable` / `placement_error` →
-  "no capacity for `<type>` in `<location>`, try another `--location`". Original
-  messages are preserved; unrecognized codes pass through untouched.
+  types trip this on new accounts). Capacity errors pass through to the
+  failover. Original messages are preserved; unrecognized codes pass through
+  untouched.
 - **Real reported resources** — `provision` reads the actual
   `server.server_type` back from the create response and returns
   `CloudHandle.resources {cpu, memory, disk}`. The cloud scaffold stores this on
@@ -805,9 +918,10 @@ The `CloudBackend` interface is the same, but the implementation
   Private key never leaves the host. Pubkey is injected via cloud-init's
   `users.vscode.ssh_authorized_keys` — explicitly NOT via Hetzner's
   SSH-keys-import API (that would make the key reusable on other VPSes).
-- **Per-box Hetzner Cloud Firewall**, also minted at provision time,
-  rule set = `[{direction: 'in', port: '22', protocol: 'tcp', source_ips: ['<host-egress>/32']}]`.
-  Outbound unrestricted. Source IP is the host's **IPv4** egress, auto-detected
+- **Per-box Hetzner Cloud Firewall**, also minted at provision time: one
+  inbound tcp/22 rule per device entry (`description: agentbox-device key=… seen=…`)
+  plus a static `agentbox: SSH inbound` rule when the policy has sources (see
+  "The SSH allowlist is per device" above). Outbound unrestricted. Source IP is the host's **IPv4** egress, auto-detected
   by probing in sequence over IPv4 only (api4.ipify.org → ipv4.icanhazip.com →
   ifconfig.io; an IPv6 answer is skipped); if none yields an IPv4 address, the
   call **fails loud** rather than silently opening `0.0.0.0/0`. Overrides
@@ -928,6 +1042,72 @@ script the docker provider ships), and the in-box bootstrap
 `docker run --rm hello-world` works inside the box without any
 hetzner-specific code (verified live in Phase-7 smoke).
 
+### 3.5.1 Swap (hetzner + digitalocean, and e2b + vercel over exec)
+
+The stock Ubuntu images both VPS providers boot carry **no swap**, and the
+default `cx23` (3.8 GB) OOM-killed Claude 5-17 minutes into a run (once 5 minutes
+after boot, before it did any work) while `agentbox list` kept saying
+`claude:working`. Every VPS box and every `hub deploy hetzner|digitalocean`
+control box now gets a `/swapfile` **at boot**, from cloud-init:
+
+- **What:** `packages/sandbox-cloud/src/swap.ts` generates a POSIX sh script
+  (`/usr/local/sbin/agentbox-swap`) that both providers' `generateBoxCloudInit`
+  and `controlPlaneCloudInit` install via `write_files` and run from `runcmd`
+  (first in the control box's `runcmd`, so the swap is there before the docker
+  install and a `--ref` hub build). `auto` = min(RAM, 8 GiB), at least 2 GiB,
+  capped at a quarter of the free disk; `vm.swappiness=10`; an `/etc/fstab` line.
+- **Why boot, not the bake:** a swapfile baked into the base snapshot would add
+  its size to every base snapshot and checkpoint, could not be sized to the
+  server type it lands on, and boxes from a snapshot baked before the change would
+  never get it. cloud-init user-data is per create, so every box gets it,
+  whatever snapshot it boots from. The bake VPS (`prepare`) deliberately gets
+  none, so nothing lands in the snapshot.
+- **Lifecycle:** `runcmd` runs once per instance: every create, including a
+  checkpoint restore (a new server from the checkpoint image). Stop/start and
+  reboots keep it through the fstab line. The script is idempotent: a restored
+  checkpoint already holds `/swapfile` and its fstab line, and the script only
+  re-activates it. Swap that is not ours (a provider image that ships some) is
+  left alone and suppresses ours.
+- **Cost on checkpoints:** a checkpoint taken from a running box includes the
+  swapfile's written pages (a disk snapshot can't skip a file). Only pages that
+  were actually swapped out cost anything; a box that never swapped holds only
+  unwritten (zero) extents, which the image compresses away.
+- **Config:** `box.swap` = `auto` (default) | `off` | a size (`4G`, `2048M`;
+  the unit is required). Global or project config, carried to the backend as
+  `providerOptions.swap` by `cloudSizingProviderOptions` (only when not `auto`)
+  and validated by `parseSwapSpec` before any billable resource exists. `off`
+  still runs the script, which removes a swapfile a checkpoint carried. Control
+  boxes always use `auto`. Applies to boxes created after the change; an
+  existing box keeps what it booted with (run `sudo agentbox-swap <spec>` in it,
+  or, on a box older than this change, the manual `fallocate` recipe).
+
+**e2b + vercel (exec, not cloud-init):** neither has cloud-init, so the same
+script is installed and run over a **root exec** by the backend itself:
+`swapSetupCommand(spec)` right after `Sandbox.create` (before
+`createCloudProvider` kicks the bootstrap that starts the box's
+`agentbox.yaml` tasks), and `swapReactivateCommand()` at the end of
+`start`/`resume` (before the resume kick). The mode is recorded in
+`/etc/agentbox/swap-mode`, so a resume re-applies it with no host state; a box
+restored from a checkpoint already holds `/swapfile` and the setup re-activates
+it. Best-effort (`runSwapOverExec` never throws). Measured 2026-11-28:
+
+- **e2b:** a fresh 4 GB box (no swap) running this repo's boot `install` +
+  `build` OOM-killed `agentbox-ctl daemon` at ~32 min (MemAvailable 12 MB,
+  Committed_AS 6.2 GB, load 70); envd's `/health` still answered and
+  `getInfo` said `running`, so it looked like an idle hang. `CONFIG_SWAP=y`
+  (kernel 6.1), and `fallocate` + `mkswap` + `swapon` as root worked.
+- **vercel:** kernel 6.18, 4.2 GB, no swap by default; `swapon` via `sudo -n`
+  returned 0 and `/proc/swaps` listed the file. A stop snapshots the filesystem
+  and shuts the VM down, so the file survives but `start` must re-activate it.
+
+**Other providers (checked, no change):**
+
+| Provider | Swap | Why |
+| --- | --- | --- |
+| daytona | none | A `container`-class sandbox is a container: `swapon` would act on the shared runner kernel (if the runtime allows it at all), and the memory limit is a cgroup the sandbox can't extend. `linux-vm` has a 10 GB disk cap (fixed at bake). Size the box instead (`box.sizeDaytona`). |
+| remote-docker | untouched | The user's own machine. Its swap is the user's business; AgentBox never changes it. |
+| docker | untouched | Docker Desktop / OrbStack's VM (or the Linux host): not ours. |
+
 ### 3.6 Known shape differences vs Daytona
 
 - **No shared volume primitive.** Hetzner Block Volumes are per-server,
@@ -950,11 +1130,14 @@ hetzner-specific code (verified live in Phase-7 smoke).
   via `GET /locations`, persists to `~/.agentbox/secrets.env`.
 - `agentbox hetzner login --status` — masked token + source.
 - `agentbox hetzner firewall sync <box> [--source <cidr>]` —
-  re-detects egress IP, updates the per-box firewall via
-  `setFirewallRules`. The common "I moved networks and ssh times out"
-  recovery.
-- `agentbox hetzner firewall show <box>` — prints current rules + the
-  host's current egress IP, with a `WARN` line on drift.
+  re-detects this machine's egress and adds or replaces its own device
+  entry via `setFirewallRules`, keeping every other machine's. `--source`
+  pins the entry to that CIDR (automatic repairs then leave it alone) and
+  refuses a world-open CIDR. The relay's
+  egress watcher normally does this on its own; this is the manual path.
+- `agentbox hetzner firewall show <box>` — prints current rules with their
+  device labels, this machine's key, and the host's current egress IP, with
+  a `WARN` line on drift.
 
 ## 3b. The Vercel shape
 
@@ -981,11 +1164,19 @@ snapshots and `sandbox.domain(port)` public preview URLs. The shape in brief:
   box, so (like Daytona) the Portless in-box mirror is skipped. Max 4 exposed
   ports; we declare 8080 (WebProxy), 6080 (noVNC), 8788 (relay/ctl bridge), and
   fill the fourth slot from `agentbox.yaml`'s `expose:` ports.
-- **No SSH → custom attach.** `@vercel/sandbox` exposes no stdin/PTY channel, so
-  `buildAttach` is overridden to spawn `attach-helper.js`, which bridges the
-  local terminal to a box-side tmux session via `send-keys`/`capture-pane` over
-  the SDK. (A ttyd/WebSocket terminal is the planned latency upgrade — see the
-  backlog.)
+- **No SSH → two attach transports** (`build-attach.ts`). The interactive PTY
+  drives the host's Vercel `sandbox` CLI (`sbx exec -i`), gated on `sbx` >= 4
+  (`MIN_SBX_MAJOR`) only when that `sbx` runs on Node >= 26 (`BROKEN_NODE_MAJOR`,
+  read from its shebang or PATH `node`); on older Node an outdated `sbx` only
+  warns. sbx 3.x bundles undici 7.26, and under Node 26 that dispatcher makes
+  `fetch` skip content decoding, so every compressed response fails with
+  "Sandbox API request failed … 200 OK". The update hint names the resolved
+  binary and uses `pnpm add -g` for a pnpm global install. The detached `-i` pre-start
+  and `logs` spawn `exec-helper.cjs` instead, which runs the command on the
+  in-process `@vercel/sandbox` SDK (staged at `runtime/vercel/exec-helper.cjs`
+  in the CLI and as `vercel-exec-helper.cjs` in the hub standalone), so a
+  background agent start never depends on the host CLI. The `undici` floor
+  (>= 7.30) keeps the in-process SDK clear of the same Node 26 bug.
 - **Checkpoints store the snapshot id.** Vercel snapshots are id-addressed, so
   the provider overrides `checkpoint` to write the Vercel snapshot id into the
   cloud-checkpoint manifest's `snapshotName` field; restore boots from it.

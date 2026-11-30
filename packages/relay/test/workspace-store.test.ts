@@ -2,16 +2,16 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { hashProjectPath } from '@agentbox/config';
+import { getMachineId, hashProjectPath, repoKey } from '@agentbox/config';
 import { assertTempHome } from '../../../scripts/test-home.js';
 import {
   addWorkspace,
   canonicalWorkspaceRoot,
   findWorkspaceContaining,
   listWorkspaces,
-  normalizeRepoUrl,
   readWorkspace,
   removeWorkspace,
+  repoMatchKey,
   repoProjectKey,
   renameWorkspace,
   scanWorkspaceProjects,
@@ -30,6 +30,8 @@ import {
 const noRegister = { register: async () => {} };
 
 const HERE = hostname();
+/** Where this machine's folders are keyed: its machine id, not its hostname. */
+const ME = { id: getMachineId(), label: HERE };
 
 // The temp HOME is per FILE, so the registry carries over between tests here.
 beforeEach(async () => {
@@ -89,7 +91,7 @@ describe('scanWorkspaceProjects', () => {
   });
 });
 
-describe('normalizeRepoUrl', () => {
+describe('repoKey (through the workspace layer)', () => {
   it('collapses ssh, https and .git spellings of one repo to a single key', () => {
     const key = 'github.com/acme/app';
     for (const url of [
@@ -102,16 +104,44 @@ describe('normalizeRepoUrl', () => {
       'ssh://git@github.com:22/acme/app',
       'https://user:token@github.com/acme/APP.git',
     ]) {
-      expect(normalizeRepoUrl(url), url).toBe(key);
+      expect(repoKey(url), url).toBe(key);
     }
   });
 
   it('keeps different repos apart, and answers undefined for nothing usable', () => {
-    expect(normalizeRepoUrl('git@github.com:acme/other.git')).toBe('github.com/acme/other');
-    expect(normalizeRepoUrl('git@gitlab.com:acme/app.git')).toBe('gitlab.com/acme/app');
-    expect(normalizeRepoUrl('/srv/repos/app.git')).toBe('/srv/repos/app');
-    expect(normalizeRepoUrl('')).toBeUndefined();
-    expect(normalizeRepoUrl(undefined)).toBeUndefined();
+    expect(repoKey('git@github.com:acme/other.git')).toBe('github.com/acme/other');
+    expect(repoKey('git@gitlab.com:acme/app.git')).toBe('gitlab.com/acme/app');
+    expect(repoKey('')).toBeUndefined();
+    expect(repoKey(undefined)).toBeUndefined();
+  });
+
+  it('keeps a local-path project id as it was before repoKey', () => {
+    // Workspace records (and their tasks) already name such projects by the
+    // hash of the lowercased path; the id must not move.
+    expect(repoProjectKey('/srv/Repos/app.git')).toBe(hashProjectPath('/srv/repos/app'));
+  });
+
+  it('keys project ids exactly as the pre-repoKey normaliser did', () => {
+    // These shapes are where repoKey spells a remote differently; a project id
+    // that moved would orphan every task filed under it.
+    for (const [url, old] of [
+      ['user@server:/srv/git/repo.git', 'server//srv/git/repo'],
+      ['https://example.com/o/re%20po.git', 'example.com/o/re%20po'],
+      ['https://github.com/acme/App.GIT', 'github.com/acme/app.git'],
+      ['https://host:/o/r', 'host:/o/r'],
+      ['git@github.com:Acme/App.git', 'github.com/acme/app'],
+    ] as const) {
+      expect(repoMatchKey(url), url).toBe(old);
+      expect(repoProjectKey(url), url).toBe(hashProjectPath(old));
+    }
+  });
+
+  it('still joins a box to a workspace by a local-path remote', () => {
+    const ws = {
+      projects: [{ repoUrl: '/srv/git/App.git' }],
+      hosts: {},
+    };
+    expect(workspaceForBox([ws], { originUrl: '/srv/git/app' })).toBe(ws);
   });
 });
 
@@ -127,15 +157,15 @@ describe('addWorkspace', () => {
     expect(ws.projects.map((p) => p.id)).toEqual(
       ['a', 'b', 'c'].map((n) => hashProjectPath(`github.com/acme/${n}`)),
     );
-    expect(ws.hosts[HERE]?.root).toBe(root);
-    expect(ws.hosts[HERE]?.projectRoots[ws.projects[0]!.id]).toBe(join(root, 'a'));
+    expect(ws.hosts[ME.id]?.root).toBe(root);
+    expect(ws.hosts[ME.id]?.projectRoots[ws.projects[0]!.id]).toBe(join(root, 'a'));
     expect(ws.taskCounter).toBe(0);
   });
 
   it('keys a project with no remote by host and folder', async () => {
     const root = await makeTree();
     const ws = await add(root, scanOf(root, ['a'], false));
-    expect(ws.projects[0]!.id).toBe(workspaceProjectId(HERE, join(root, 'a')));
+    expect(ws.projects[0]!.id).toBe(workspaceProjectId(ME, join(root, 'a')));
     expect(ws.projects[0]!.repoUrl).toBeUndefined();
   });
 
@@ -180,7 +210,7 @@ describe('addWorkspace', () => {
       noRegister,
     );
     expect(theirs.id).toBe(mine.id);
-    expect(theirs.hosts[HERE]?.root).toBe(root);
+    expect(theirs.hosts[ME.id]?.root).toBe(root);
     expect(theirs.hosts['laptop']?.root).toBe('/home/dev/work');
     // `b` is only on this machine, and a scan from another host does not drop it.
     expect(theirs.projects).toHaveLength(2);
@@ -194,16 +224,17 @@ describe('addWorkspace', () => {
     const first = await add(one, scanOf(one, ['a']));
     const second = await add(two, scanOf(two, ['a']));
     expect(second.id).not.toBe(first.id);
-    expect((await readWorkspace(first.id))?.hosts[HERE]?.root).toBe(one);
+    expect((await readWorkspace(first.id))?.hosts[ME.id]?.root).toBe(one);
     expect(await listWorkspaces()).toHaveLength(2);
   });
 
   it('targets the record an id names, whatever its folder', async () => {
     const root = await makeTree();
     const first = await add(root, scanOf(root, ['a']));
-    const moved = await add('/moved', [], { id: first.id });
+    const elsewhere = await makeTree();
+    const moved = await add(elsewhere, [], { id: first.id });
     expect(moved.id).toBe(first.id);
-    expect(moved.hosts[HERE]?.root).toBe('/moved');
+    expect(moved.hosts[ME.id]?.root).toBe(elsewhere);
   });
 
   it('keeps two unrelated folders apart', async () => {
@@ -255,7 +286,7 @@ describe('workspace registry', () => {
   it('the API view drops the counter and answers for the reading host', async () => {
     const root = await makeTree();
     const ws = await add(root, scanOf(root, ['a']));
-    const view = toWorkspaceView(ws, HERE);
+    const view = toWorkspaceView(ws, ME);
     expect(view).not.toHaveProperty('taskCounter');
     expect(view.root).toBe(root);
     // A box and the project registry key by folder, so both ids answer.
@@ -320,7 +351,7 @@ describe('the v1 upgrade', () => {
     await writeFile(workspaceFile(dir), JSON.stringify({ ...v1, root }));
     const read = await readWorkspace(v1.id);
     expect(read?.version).toBe(2);
-    expect(read?.hosts[HERE]?.root).toBe(root);
+    expect(read?.hosts[ME.id]?.root).toBe(root);
     expect((await listWorkspaces()).map((w) => w.id)).toEqual([v1.id]);
   });
 

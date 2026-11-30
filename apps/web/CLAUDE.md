@@ -36,6 +36,49 @@ documentation. Deployed on Vercel as a single Next.js app.
 - `public/` — Next public root: `home.html` (the marketing page) + assets
   (`logo.svg`, favicons, `cover.jpg`, …) + generated `schema/` + `screenshots/`
   (docs figure images).
+- `app/s/**` + `app/api/share` + `lib/share/` — public usage shares
+  (`/s/<id>` with a random 24-character id, `/s/example`, `POST /api/share`,
+  `DELETE /api/share/<id>` with the share's delete secret, the OG image in
+  `lib/share/og.tsx`), rendered by `@agentbox/usage-view`. Stored in Neon
+  Postgres (`DATABASE_URL`, `SHARE_IP_SALT`; schema in `db/schema.mjs`, applied
+  once at setup with `pnpm db:migrate`). `proxy.ts` 404s malformed `/s/` paths
+  before ISR caches them. Tests:
+  `SHARE_TEST_DATABASE_URL=postgres://… pnpm test` against a `postgres:16` container
+  (skipped without it). See `docs/usage-dashboard-plan.md` Phase 5.
+- `app/bench` + `app/api/bench` + `lib/bench/` — the public sandbox benchmark
+  (`/bench`, `POST /api/bench`, `DELETE /api/bench/<submitter>` with the
+  submitter's secret). Schema `BenchSubmission` in `@agentbox/usage-view`
+  (`bench.ts`); tables `BENCH_DDL` in `db/schema.mjs`, same database as shares
+  but its own IP salt, `BENCH_IP_SALT`. **Deploy prerequisites:** set
+  `BENCH_IP_SALT` on Vercel (without it `POST`/`DELETE /api/bench` answer 503),
+  and run `pnpm db:migrate` before deploying (it creates the bench tables and
+  replaces the earlier pre-review shapes; until then `/bench` shows its empty
+  state). Rollup cells are keyed by display values (`displayRow` in
+  `lib/bench/catalog.ts`) and hold every hub's part, so one address counts as
+  one capped hub per cell (`cellData` in `lib/bench/store.ts`). The page is
+  rebuilt once a day from closed days only (no on-demand revalidation by a user post, on
+  purpose); cells under 3 distinct hubs and addresses per day never leave the
+  server (`lib/bench/view.ts`). What it may display is allowlisted in
+  `lib/bench/catalog.ts`; the Cost ranking's list prices are in
+  `lib/bench/prices.ts` (dated, with sources: update both when providers change).
+  The ranking hero is `components/bench-ranking.tsx`.
+  Provider pages `/bench/<provider>` (plus `/users` and `/lab` views;
+  `app/bench/[provider]`, `components/bench/`, `lib/bench/provider.ts`) read the
+  same cached view per source; their capabilities come from `bench-providers.ts`
+  in usage-view, whose generated half is written from `PROVIDERS` by
+  `pnpm gen:bench-providers` (a config test fails when stale). OG/Twitter images
+  per bench route (`lib/bench/og.tsx`), `app/sitemap.ts` and `app/robots.ts`.
+  **Lab runs** (`docs/bench-lab-plan.md` Phase 3): `POST /api/bench/lab` and
+  `DELETE /api/bench/lab/<runId>` (`lib/bench/lab.ts`) take our own hub's
+  scheduled runs (`BenchLabSubmission`), authorized by `BENCH_LAB_TOKEN` (set it
+  on Vercel Production only; `BENCH_LAB_TOKEN_NEXT` is also accepted during a
+  rotation; unset means 503). Stored in `bench_lab_runs`, one row per run,
+  replaced on a re-post: no submitter, no IP hash, never in `bench_rollup`.
+  Pages `/bench` (all), `/bench/users`, `/bench/lab` share `app/bench/bench-page.tsx`;
+  `benchView` thresholds user cells before adding lab cells (Phase 4), and a lab
+  post revalidates `/bench` and `/bench/lab` only. Tests in
+  `test/bench.test.ts` and `test/bench-lab.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
+  Phases 5, 6 and 6b.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).
 - `next.config.mjs` — `createMDX()` + rewrites.
 - [`images.md`](./images.md) — **how to (re)capture every docs figure**: the one
@@ -68,6 +111,10 @@ Latest AgentBox version, shown on both home and docs. Source of truth is
 - `pnpm dev` / `pnpm build` run `scripts/copy-schema.mjs` first (`predev` /
   `prebuild`): copies `agentbox.schema.json` + `user-config.schema.json` into
   `public/schema/`, and writes `lib/version-fallback.json` from the CLI version.
+- `scripts/ensure-usage-view.mjs` (also in `predev` / `prebuild`) builds the
+  workspace `@agentbox/usage-view` package when its `dist` is missing, which is
+  the case on Vercel (it runs only this app's build). Locally turbo's `^build`
+  already built it.
 - `postinstall` runs `fumadocs-mdx` to generate the `.source` types.
 
 ## Deploy (Vercel)

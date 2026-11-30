@@ -1,3 +1,4 @@
+import type { AgentHistorySpec } from '../history/types.js';
 /**
  * `AgentSyncSpec` — the single source of truth for every per-agent datum the
  * sync layer needs: paths, credential locations, forwarded env keys, install
@@ -17,6 +18,7 @@
  */
 
 import type { AgentId } from './agent-kind.js';
+import type { LlmAccountKind } from './llm-accounts.js';
 
 /**
  * Canonical agent id. Re-exported from `@agentbox/core` rather than redeclared:
@@ -180,6 +182,27 @@ export interface AgentCredential {
    * means no credential watch at all.
    */
   freshness?: { jsonPath: readonly string[] };
+  /**
+   * JSON properties that name the login's OWNER (account / org ids). Two blobs
+   * whose values differ at any path both carry are different logins, so a box
+   * that ships one under another account's name is refused instead of
+   * overwriting that account (docs/hot-switch-subscriptions-plan.md). Absent:
+   * no identity check.
+   */
+  identity?: { jsonPaths: readonly (readonly string[])[] };
+  /**
+   * True when a RUNNING agent re-reads this file before every request, so a
+   * login written into it takes effect without a restart (measured for claude).
+   * Absent: a switch to a login restarts the agent.
+   */
+  liveReload?: boolean;
+  /**
+   * True when the agent still saves the file when it is a bind mount: its
+   * rename onto the mount fails (EBUSY) and it falls back to writing in place
+   * (measured for claude). Only such an agent gets a docker per-box credential
+   * file, so only it can switch to another login on docker.
+   */
+  bindMountable?: boolean;
 }
 
 /**
@@ -493,9 +516,8 @@ export interface AgentCapabilities {
   /**
    * Every mechanism that reports this agent's in-box activity. A LIST because
    * the real answer is plural and a single value described it wrongly: Claude is
-   * hooks-primary with a promote-only scraper backstop, Codex declares hooks but
-   * is scraper-primary in practice (its own hooks file calls itself
-   * defense-in-depth), and OpenCode is plugin-only.
+   * hooks-primary with a promote-only scraper backstop, Codex is hooks-primary
+   * with a pane-title scraper backstop, and OpenCode is plugin-only.
    *
    *  - `hooks`   — the agent invokes `agentbox-ctl agent-state` from its own
    *    lifecycle hooks.
@@ -509,6 +531,19 @@ export interface AgentCapabilities {
    * all — a permanently-`unknown` entry in every snapshot is worse than absence.
    */
   activitySource: readonly ('hooks' | 'plugin' | 'scraper')[];
+}
+
+/**
+ * Pane-title cleanup rules (`AgentSyncSpec.paneTitle`). Applied by ctl to the
+ * sanitized `#{pane_title}`: every `strip` pattern is removed in order, the
+ * result is trimmed, and a result equal to a `placeholders` entry (ignoring
+ * case) means "no title".
+ */
+export interface AgentPaneTitleSpec {
+  /** JavaScript regex sources, compiled with the `u` flag. Anchor them yourself. */
+  strip?: readonly string[];
+  /** Titles the agent shows when there is no session title yet. */
+  placeholders?: readonly string[];
 }
 
 /**
@@ -764,6 +799,90 @@ export function modelAuthEnvKey(id: string): string | undefined {
   return id.startsWith('env:') ? id.slice(4) : undefined;
 }
 
+/**
+ * Where an agent reads skills, and how the box-local library is handed to it.
+ * Every injection is per box: none touches a shared docker volume.
+ */
+export interface AgentSkillsSpec {
+  /** User skill dirs on a PC, relative to the home dir (discovery). */
+  dirs: readonly string[];
+  /**
+   * How the box's library ({@link BOX_SKILLS_LIBRARY_DIR}) reaches the agent,
+   * measured per agent in docs/hub-skills-plan.md (Phase 0 and Phase 3). `{dir}`
+   * in an argv is replaced with that path. The injection is unconditional; a
+   * `flag` one's launch creates the dir first ({@link agentLaunchPrelude}),
+   * because pi warns when it is missing.
+   *
+   * - `dir`: ctl symlinks each library skill into this absolute box-local
+   *   directory (created with `sudo -n` when root-owned). Additive to the
+   *   agent's other skill dirs, and applied on every provider by ctl itself.
+   *   claude, codex, opencode (`~/.opencode/skills`: an env/config-layer
+   *   injection would REPLACE a user's own `skills.paths`, measured).
+   * - `flag`: argv appended to the agent's `launchFlags` by
+   *   {@link agentLaunchFlags}. pi (`--skill {dir}`).
+   * - `config`: a config array the agent's OWN boot task merges `{dir}` into
+   *   (nothing generic writes another agent's config format). openclaw
+   *   (`skills.load.extraDirs`).
+   */
+  inject:
+    | { kind: 'dir'; path: string }
+    | { kind: 'flag'; argv: readonly string[] }
+    | { kind: 'config'; jsonPath: readonly string[] };
+}
+
+/**
+ * Where ctl keeps the box's library skills (one directory per skill): box-local,
+ * owned by the box user, never on a shared docker volume.
+ */
+export const BOX_SKILLS_LIBRARY_DIR = '/home/vscode/.local/share/agentbox/skills';
+
+const fillDir = (v: string): string => v.split('{dir}').join(BOX_SKILLS_LIBRARY_DIR);
+
+/**
+ * The argv prepended to every launch: the declared `launchFlags` plus the
+ * library injection when it is a `flag` one.
+ */
+export function agentLaunchFlags(spec: Pick<AgentSyncSpec, 'launchFlags' | 'skills'>): string[] {
+  const inject = spec.skills?.inject;
+  // A plugin agent's spec is snapshotted without validating `skills`; a
+  // malformed one adds nothing rather than failing every launch.
+  const argv: unknown = inject?.kind === 'flag' ? inject.argv : undefined;
+  return [
+    ...(spec.launchFlags ?? []),
+    ...(Array.isArray(argv) ? argv.filter((a) => typeof a === 'string').map(fillDir) : []),
+  ];
+}
+
+/**
+ * Shell run before the agent binary on every launch (ends in `; ` when
+ * non-empty). A `flag` injection names the library dir on the command line, and
+ * pi (>= 0.84) prints a "skill path does not exist" block on every launch when
+ * it is missing, which it is whenever the hub serves no library, ctl's sync has
+ * not run yet, or the box is an older snapshot. So the launch creates it. The
+ * path is a constant with no shell metacharacters, so it is safe unquoted inside
+ * either launcher's quoting.
+ */
+export function agentLaunchPrelude(spec: Pick<AgentSyncSpec, 'skills'>): string {
+  return spec.skills?.inject.kind === 'flag'
+    ? `mkdir -p ${BOX_SKILLS_LIBRARY_DIR} 2>/dev/null; `
+    : '';
+}
+
+/**
+ * The file an agent reads MCP servers from, and the shape of one entry.
+ * `file` is absolute or `~/`-relative (the box user's home); `serversPath` is
+ * the key path of the servers table (`['mcpServers']`, `['mcp_servers']`,
+ * `['mcp']`); the AgentBox entry is written under `[...serversPath, 'agentbox']`.
+ * `entry`: `stdio` = `{type: 'stdio', command, args}` (claude) or the TOML table
+ * `command`/`args` (codex); `opencode` = `{type: 'local', command: [..], enabled}`.
+ */
+export interface AgentMcpSpec {
+  file: string;
+  format: 'json' | 'toml';
+  serversPath: readonly string[];
+  entry: 'stdio' | 'opencode';
+}
+
 export interface AgentSyncSpec {
   id: AgentId;
   /** Alternate spellings that resolve to this spec (reconciles the wire `'claude-code'`). */
@@ -788,6 +907,15 @@ export interface AgentSyncSpec {
   hidden?: boolean;
   /** Default tmux session name. */
   sessionName: string;
+  /**
+   * How to turn the TUI's raw tmux pane title into a session title. Absent means
+   * the title is used as the agent set it.
+   *
+   * Data on the row, shipped to ctl over `agents.list`, because the rules follow
+   * the agent's own version (a new spinner glyph, a new suffix): ctl is baked into
+   * the image, the host's registry is not.
+   */
+  paneTitle?: AgentPaneTitleSpec;
   /** Command name to probe with `command -v` — how we tell "already installed". */
   binary: string;
   /** How to install the binary into a box that lacks it. */
@@ -824,6 +952,54 @@ export interface AgentSyncSpec {
    * other box.
    */
   credential?: AgentCredential;
+  /**
+   * Which kinds of named LLM account this agent supports (`login`,
+   * `setup-token`, `api-key`) — see `llm-accounts.ts`.
+   *
+   * Absent or empty means no named accounts: the agent keeps its one `default`
+   * slot. Registry data rather than a list in shared code, so a plugin agent
+   * gets accounts by declaring them. `login` requires `credential`, because a
+   * login account's secret IS that file.
+   */
+  accountKinds?: readonly LlmAccountKind[];
+  /**
+   * Where this agent's transcripts live, for the hub's session history. Data
+   * only; the parser is the agent module's `AgentHistoryModule`. Absent means
+   * the agent's sessions are not captured.
+   */
+  history?: AgentHistorySpec;
+  /**
+   * The env var each pasted account kind authenticates through (`api-key` →
+   * `ANTHROPIC_API_KEY`). A box on a named account gets that account's value
+   * injected, and EVERY key listed here is suppressed from the host-env spray
+   * for this agent — so a named subscription is never shadowed by the host's
+   * API key (Claude prefers a key over its OAuth login). Required for each
+   * pasted kind in `accountKinds`.
+   */
+  accountEnv?: Readonly<Partial<Record<Exclude<LlmAccountKind, 'login'>, string>>>;
+  /**
+   * The shape a pasted token of each kind must have (a regular expression
+   * source), checked before a box is switched onto it (hub settings 3c): an
+   * agent can ignore a malformed token outright, so a switch would leave the box
+   * logged out with nothing saying why (claude does, measured in 3c Phase 0).
+   */
+  accountTokenPattern?: Readonly<Partial<Record<Exclude<LlmAccountKind, 'login'>, string>>>;
+  /**
+   * Where a session's files sit in the agent's config volume, relative to its
+   * root, with `{id}` for the session id and `*` for one path segment
+   * (claude: `projects/*\/{id}.jsonl`). Copied into another account's volume
+   * when a docker box is switched onto that login (hub settings 3c), so the
+   * agent can resume the session there. Absent: such a switch is refused.
+   */
+  sessionFiles?: readonly string[];
+  /**
+   * The hosts this agent's model traffic goes to — inference, OAuth refresh,
+   * the account calls (llm-accounts Phase 7). With `llm.proxy: forward` these,
+   * and only these, leave through the hub's CONNECT proxy; telemetry and tool
+   * traffic go direct. Plain hostnames (port 443 is implied), measured live in
+   * Phase 0 (c). Absent = the agent's traffic is never proxied.
+   */
+  llmHosts?: readonly string[];
   /** Host env keys forwarded into the box so an env-authed agent finds its creds. */
   forwardedEnvKeys: readonly string[];
   /**
@@ -840,6 +1016,20 @@ export interface AgentSyncSpec {
    */
   seeds?: readonly AgentSeedSpec[];
   /**
+   * How the hub's skills library reaches this agent in a box
+   * (docs/hub-skills-plan.md, Phase 2). Data, so ctl links per agent from the
+   * `agents.list` descriptor and no shared code names an agent. Absent = the
+   * agent gets no library skills (its host-carried ones are unaffected).
+   */
+  skills?: AgentSkillsSpec;
+  /**
+   * Where this agent reads user-scope MCP servers, so ctl can register the
+   * AgentBox MCP server (`agentbox-ctl mcp`) in every box
+   * (docs/agent-history-plan.md, Phase 6). Data, applied by ctl from the
+   * `agents.list` descriptor. Absent = the agent gets no AgentBox MCP server.
+   */
+  mcp?: AgentMcpSpec;
+  /**
    * Extra argv prepended to every launch of this agent's binary, for flags it
    * needs in order to LOAD what `seeds` placed (codex will not read a
    * `hooks.json` without `--enable hooks --dangerously-bypass-hook-trust`).
@@ -848,6 +1038,14 @@ export interface AgentSyncSpec {
    * flags have to precede it.
    */
   launchFlags?: readonly string[];
+  /**
+   * The flag this agent takes its `-i` seed prompt behind (`--prompt` for
+   * opencode). Absent means the prompt is a leading positional, which is what
+   * claude, codex and pi take. opencode needs it because its positional is the
+   * project directory: a positional prompt made it `cd` into
+   * `/workspace/<prompt>` and exit. Read by `resolveAgentLauncher`.
+   */
+  seedPromptFlag?: string;
   /**
    * Environment that pins the agent's in-box terminal renderer, keyed by mode.
    *

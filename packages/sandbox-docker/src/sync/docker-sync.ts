@@ -25,14 +25,35 @@ import type {
   ResyncResult,
   SyncContext,
 } from '@agentbox/core';
-import { dryRunProviderSync, SYNC_DRYRUN_ENV } from '@agentbox/core';
-import { AGENT_SYNC_SPECS, renderCarryEntries } from '@agentbox/sandbox-core';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { execa } from 'execa';
+import {
+  dryRunProviderSync,
+  findAccount,
+  GIT_IDENTITY_FALLBACK,
+  gitIdentitySourceLabel,
+  SYNC_DRYRUN_ENV,
+} from '@agentbox/core';
+import {
+  AGENT_SYNC_SPECS,
+  isRealAgentCredential,
+  readAccounts,
+  readAccountSecret,
+  renderCarryEntries,
+  resolveAgentSpec,
+  shouldAcceptCredentialBlob,
+  shouldAcceptCredentialUpdate,
+  writeAccountSecret,
+} from '@agentbox/sandbox-core';
+import { readDockerVolumeFiles } from './account-login.js';
 import type { AgentSyncSpec } from '@agentbox/sandbox-core';
 import { seedAgentDeclaredFiles, seedLabels } from './agents/seed.js';
 import { requireAgentSyncModule, type AgentVolumeChoice } from './agents/module.js';
 import { syncClaudeCredentials } from './claude-credentials.js';
 import type { AgentsConfigSpec } from './agents/skills.js';
 import { ensureAgentsVolume } from './agents/skills.js';
+import { boxGitConfigScript } from './box-gitconfig.js';
 import { copyCarryPathsToBox, copyHostEnvFilesToBox } from './host-export.js';
 import { resyncWorkspaceFromHost } from './in-box-git.js';
 
@@ -76,6 +97,28 @@ export interface DockerSyncHandle {
 function hostSourceLabel(spec: AgentSyncSpec): string {
   const paths = spec.staticPaths.map((sp) => `~/${sp.hostHomeRel.join('/')}`);
   return paths.length > 0 ? paths.join(' + ') : `~/.${spec.id}`;
+}
+
+/**
+ * How much of a committer identity a host git config file sets itself. Without
+ * `--includes` on purpose: an included file is a host path the box does not
+ * have, so an identity only it holds is absent inside the box.
+ */
+async function hostFileIdentity(file: string): Promise<'full' | 'partial' | 'none'> {
+  const r = await execa(
+    'git',
+    ['config', '--file', file, '--get-regexp', '^user\\.(name|email)$'],
+    {
+      reject: false,
+    },
+  );
+  const keys = new Set(
+    (r.exitCode === 0 ? (r.stdout ?? '') : '')
+      .split('\n')
+      .map((l) => /^(user\.(?:name|email)) +\S/.exec(l)?.[1])
+      .filter(Boolean),
+  );
+  return keys.size === 2 ? 'full' : keys.size === 1 ? 'partial' : 'none';
 }
 
 function requireCreateHandle(handle: DockerSyncHandle, op: string): { image: string } {
@@ -133,6 +176,8 @@ export function makeDockerSync(handle: DockerSyncHandle): ProviderSync {
         // `hostWorkspace` is passed to every agent, not just claude: it is a
         // fact about the box, and an agent that doesn't rewrite host-scoped
         // state simply ignores it.
+        // `choice.account` rides the choice itself: a module seeds a named
+        // account's volume without the host's identity (llm-accounts Phase 3).
         const ensured = await mod.ensureVolume(choice, {
           syncFromHost: true,
           image,
@@ -176,8 +221,21 @@ export function makeDockerSync(handle: DockerSyncHandle): ProviderSync {
       // boxes are read-seed only. Best-effort (never throws).
       const { image } = requireCreateHandle(handle, 'seedCredentials');
       // Nothing to mirror when this box wasn't created for claude.
+      // Named accounts first, for every agent: a named volume syncs against
+      // its account's secret, never the legacy backup (the default login).
+      for (const [agent, choice] of Object.entries(handle.agentSpecs ?? {})) {
+        if (!choice.account) continue;
+        try {
+          const r = await syncNamedAccountCredential(agent, choice, image);
+          if (r) ctx.onLog(r);
+        } catch (err) {
+          ctx.onLog(
+            `${agent} account '${choice.account}': credential sync skipped (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
       const claudeSpec = handle.agentSpecs?.claude;
-      if (!claudeSpec) return;
+      if (!claudeSpec || claudeSpec.account) return;
       const credSync = await syncClaudeCredentials(claudeSpec, {
         image,
         isolate: handle.claudeIsolate ?? false,
@@ -198,10 +256,40 @@ export function makeDockerSync(handle: DockerSyncHandle): ProviderSync {
       return Promise.resolve([]);
     },
 
-    // Docker bind-mounts the host's ~/.gitconfig straight into the box, so there
-    // is nothing to seed. Documented no-op (the cloud body copies it in).
-    seedGitIdentity(): Promise<void> {
-      return Promise.resolve();
+    // Precedence, highest first: the requester's resolved identity (requester,
+    // then hub default); else the building machine's bind-mounted ~/.gitconfig
+    // when it holds a complete one; else the generic agentbox one. All of it is
+    // written into the box-owned global file (box-gitconfig.ts), which is what
+    // lets a request outrank the read-only mount, and is rewritten on every
+    // create so a checkpoint's previous owner never survives. A repo-local
+    // override in the shared .git/config still wins, as on the host.
+    async seedGitIdentity(ctx: SyncContext): Promise<void> {
+      const mountedFile = join(ctx.hostHome, '.gitconfig');
+      const fromMount = existsSync(mountedFile) ? await hostFileIdentity(mountedFile) : 'none';
+      const want =
+        ctx.gitIdentity ??
+        (fromMount === 'full'
+          ? undefined
+          : { ...GIT_IDENTITY_FALLBACK, source: 'fallback' as const });
+      const { script, args } = boxGitConfigScript(want);
+      const r = await execa(
+        'docker',
+        ['exec', '--user', 'vscode', handle.container, 'sh', '-c', script, 'sh', ...args],
+        { reject: false },
+      );
+      if (r.exitCode !== 0) {
+        ctx.onLog(
+          `git: identity config failed (exit ${String(r.exitCode)}): ${(r.stderr || r.stdout).trim()}`,
+        );
+        return;
+      }
+      if (!want) {
+        ctx.onLog("git: committer identity from this machine's bind-mounted ~/.gitconfig");
+        return;
+      }
+      ctx.onLog(
+        `git: configured committer identity ${want.name} <${want.email}> (from ${gitIdentitySourceLabel(want.source)})`,
+      );
     },
 
     async seedEnvFiles(ctx: SyncContext, patterns: string[]): Promise<{ copied: number }> {
@@ -234,4 +322,88 @@ export function makeDockerSync(handle: DockerSyncHandle): ProviderSync {
       });
     },
   };
+}
+
+/**
+ * Mirror a named `login` account's volume with the account store, newest wins
+ * (llm-accounts Phases 3-4), for every agent:
+ *
+ * - the volume holds a real login the store does not have, or a newer one by
+ *   the agent's freshness rule (an agent with none: any change) → store it,
+ *   through `writeAccountSecret` (shape-checked, gated, under the accounts
+ *   lock — the same writer every other path uses). A login of ANOTHER identity
+ *   is never taken into the account.
+ * - otherwise, the volume has no real login, or the store's is newer by the
+ *   freshness rule → seed the volume from the store (over stdin, never a bind
+ *   mount of the secret).
+ *
+ * A pasted-kind account authenticates by env, so its volume holds no login and
+ * nothing is done. Returns a log line, or null when there was nothing to do.
+ */
+async function syncNamedAccountCredential(
+  agent: string,
+  choice: AgentVolumeChoice,
+  image: string,
+): Promise<string | null> {
+  const account = choice.account;
+  const spec = resolveAgentSpec(agent);
+  const cred = spec.credential;
+  if (!account || !cred) return null;
+  const row = findAccount(await readAccounts(), spec.id, account);
+  if (row?.kind !== 'login') return null;
+  const rel = cred.boxRelPath;
+  const inVolume = (await readDockerVolumeFiles(choice.volume, image, [rel]))[rel] ?? null;
+  const volumeReal = inVolume !== null && isRealAgentCredential(spec.id, inVolume);
+  const freshness = cred.freshness?.jsonPath;
+  if (volumeReal) {
+    // Without a freshness rule "newer" cannot be told, and the volume is rarely
+    // the live copy now (each box has its own credential file, kept current by
+    // the fan-out): the volume only fills a store that has no login yet.
+    const r = await writeAccountSecret(spec.id, account, inVolume, {
+      gate: (incoming, existing) =>
+        !freshness && existing !== null
+          ? { accept: false, reason: 'no freshness rule; the stored login stays' }
+          : shouldAcceptCredentialUpdate(spec.id, incoming, existing),
+    });
+    if (r.written) return `extracted box ${agent} credentials to account '${account}'`;
+  }
+  const stored = await readAccountSecret(spec.id, account);
+  if (stored === null || !isRealAgentCredential(spec.id, stored)) return null;
+  if (
+    volumeReal &&
+    !(freshness && shouldAcceptCredentialBlob(freshness, stored, inVolume).accept)
+  ) {
+    return null;
+  }
+  const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+  const res = await execa(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '-i',
+      '--user',
+      '0',
+      '-v',
+      `${choice.volume}:/dst`,
+      image,
+      'sh',
+      '-c',
+      // The path is a positional arg, never spliced into the script.
+      'umask 077; d="/dst/$1"; mkdir -p "/dst/$2" && cat > "$d.agentbox-tmp" && ' +
+        'chown 1000:1000 "$d.agentbox-tmp" && chmod 600 "$d.agentbox-tmp" && mv -f "$d.agentbox-tmp" "$d"',
+      'sh',
+      rel,
+      dir,
+    ],
+    { input: stored, reject: false },
+  );
+  if (res.exitCode !== 0) {
+    throw new Error(
+      `seeding ${choice.volume} failed: ${String(res.stderr ?? '')
+        .trim()
+        .slice(-200)}`,
+    );
+  }
+  return `seeded ${agent} account '${account}' credentials into ${choice.volume}`;
 }

@@ -20,7 +20,7 @@ It's the same `@agentbox/relay` core you already run locally — the relay daemo
 
 Because a laptop-built docker box defeats the point of a control box, once one is configured
 `docker` and `remote-docker` are **gated off** (`hub.mode=auto`): `create --provider
-  docker` is refused, docker drops out of the provider pickers / `doctor` / `prepare`, and any docker
+  docker` is refused, docker drops out of the provider pickers / `doctor` / `prepare` and the hub's provider list (web UI and tray, which list Remote Docker first), and any docker
 boxes you already have show as **inactive** in `agentbox ls` (still there, so you can `destroy`
 them by name). With a control box configured, boxes are built by the control box and **local docker
 on that machine is not supported** — use a cloud provider, or share a real docker engine with the
@@ -62,9 +62,22 @@ Already set up from a previous run? Deploy (or redeploy) the control box directl
 agentbox hub deploy hetzner        # reuses ~/.agentbox/control-plane creds
 ```
 
-This provisions a small VPS, installs the hub over Docker + Caddy, and serves it at **`https://<ip>.sslip.io`** with an automatic Let's Encrypt certificate — no DNS to configure. A persistent volume holds the hub's state (SQLite store, logins, custody, box SSH keys), so the hub and its create queue **survive a VPS reboot**. The deploy also records **your laptop's egress IP** (so a hetzner box the control box creates still allows direct SSH from you), points your CLI at it (`relay.controlPlaneUrl`), and prompts for a web-UI admin email + password.
+### Location and size
 
-<Callout type="info" title="Prefer DigitalOcean? Same deploy, different cloud">`agentbox hub deploy digitalocean` provisions a **DigitalOcean Droplet** instead of a Hetzner VPS — the hub, Docker + Caddy stack, `<ip>.sslip.io` HTTPS, firewall (`:22` locked to your egress, `:80`/`:443` open), persistent state, and every `hub status`/`update`/`destroy` command are identical. Run [`agentbox digitalocean login`](/docs/digitalocean) first, then pick **DigitalOcean** in the `hub setup` deploy prompt or deploy directly. Override the placement with `--region <slug>` (default `nyc3`) and `--size <slug>` (default `s-2vcpu-4gb`); `--ref`/`--repo`/`--package`/`--domain` work the same as Hetzner. A failed Droplet and its firewall keep billing — `agentbox hub destroy` clears them.</Callout>
+After you pick Hetzner or DigitalOcean, `hub setup` asks **where** the control box runs and **how big** it is, from the same lists the create pickers use, with the defaults preselected (Hetzner `cx23` in `nbg1`, DigitalOcean `s-2vcpu-4gb` in `nyc3`). Pick **Custom...** to type any server type or size slug. Flags skip the prompts, and `-y` takes the defaults:
+
+```bash
+agentbox hub setup --deploy hetzner --location hel1 --size cx33
+agentbox hub setup --deploy digitalocean -y            # s-2vcpu-4gb in nyc3, no prompts
+agentbox hub deploy hetzner --location ash --size cpx31
+agentbox hub deploy digitalocean --location fra1 --size s-4vcpu-8gb
+```
+
+Both values are the cloud's own names: a Hetzner location (`nbg1`, `fsn1`, `hel1`, `ash`, `hil`, `sin`) and server type, or a DigitalOcean region and size slug. Hetzner's `cx` types exist only in the EU locations, so the Hetzner size follows the location: the default is `cpx21` in `ash`/`hil` and `cpx22` in `sin`, and the prompt offers that line there. A size the location doesn't offer gets a warning. The defaults are also the floor: the control box runs the hub and Docker, so setup and deploy **warn** on a size smaller than 2 vCPU / 4 GB (a DigitalOcean slug says its shape; on Hetzner, the known smaller types) and on Hetzner's Arm `cax` types, since the hub is deployed for amd64, but do not refuse. With `--deploy hetzner|digitalocean`, setup checks the cloud token before it asks anything; when you pick the cloud in the prompt, it checks right after, before the location and size questions. Locations are case-insensitive (`--location ASH` is `ash`). The chosen location and size are recorded in `~/.agentbox/control-plane/deploy.json`.
+
+This provisions a small VPS, installs the hub over Docker + Caddy, and serves it at **`https://<ip>.sslip.io`** with an automatic Let's Encrypt certificate — no DNS to configure. A persistent volume holds the hub's state (SQLite store, logins, custody, box SSH keys), so the hub and its create queue **survive a VPS reboot**. The deploy also records **your laptop's egress IP** (so a hetzner box the control box creates still allows direct SSH from you), points your CLI at it (`relay.controlPlaneUrl`), and prompts for a web-UI admin email + password. Once the hub is up, setup also **enrolls your laptop as a device** on it, approving the enrollment itself with the keys it just minted, so the hub can reach your laptop like any other computer (the Skills page compares the library with it, `cp` and host tools reach it). `hub update` re-checks this: a laptop already enrolled is left alone, and one you revoked stays revoked (run `agentbox hub login` to enroll it again).
+
+<Callout type="info" title="Prefer DigitalOcean? Same deploy, different cloud">`agentbox hub deploy digitalocean` provisions a **DigitalOcean Droplet** instead of a Hetzner VPS — the hub, Docker + Caddy stack, `<ip>.sslip.io` HTTPS, firewall (`:22` locked to your egress, `:80`/`:443` open), persistent state, and every `hub status`/`update`/`destroy` command are identical. Run [`agentbox digitalocean login`](/docs/digitalocean) first, then pick **DigitalOcean** in the `hub setup` deploy prompt or deploy directly. Override the placement with `--location <slug>` (default `nyc3`; `--region` still works as an alias) and `--size <slug>` (default `s-2vcpu-4gb`); `--ref`/`--repo`/`--package`/`--domain` work the same as Hetzner. A failed Droplet and its firewall keep billing — `agentbox hub destroy` clears them.</Callout>
 
 When it finishes, open `https://<ip>.sslip.io`, sign in with those credentials, and you'll see the dashboard.
 
@@ -125,6 +138,10 @@ The box runs `git push`, the hub pulls the branch out of it as a git bundle, and
   [github.com/settings/tokens](https://github.com/settings/tokens) (or `gh auth logout`), then
   re-run `hub setup`.
 </Callout>
+
+**Settings → General → Git** on the hub shows which account the token pushes as, and says so when
+GitHub rejects it (a revoked or expired token). The hub reads the token when it starts, and
+`hub update` does not send a new one: re-running `hub setup` is the only way to replace it today.
 
 ### Getting a shell on the control box
 
@@ -258,7 +275,7 @@ The control box's resident worker provisions boxes with **your provider credenti
 
 `HCLOUD_TOKEN` · `E2B_API_KEY` · `DAYTONA_API_KEY` / `DAYTONA_JWT_TOKEN` / `DAYTONA_ORGANIZATION_ID` · `VERCEL_TOKEN` / `VERCEL_TEAM_ID` / `VERCEL_PROJECT_ID` · `DIGITALOCEAN_TOKEN` (plus any endpoint/region overrides you set — `HCLOUD_ENDPOINT`, `E2B_DOMAIN`, `DAYTONA_API_URL` / `DAYTONA_TARGET`, `DIGITALOCEAN_API_URL`)
 
-**2. After deploy, in-place (web UI).** The dashboard → **Settings** → the provider's credential form (token/key fields). This writes to the VPS's own `~/.agentbox/secrets.env` and the worker picks it up live — so you can add or rotate a provider on a running control box without redeploying.
+**2. After deploy, in-place (web UI).** The dashboard → **Settings** → the provider's **Credentials** button, which opens a dialog with its token/key fields. This writes to the VPS's own `~/.agentbox/secrets.env` and the worker picks it up live — so you can add or rotate a provider on a running control box without redeploying.
 
 <Callout type="warn" title="Vercel needs a real token">
   Vercel has two auth modes. A **CLI login** (`agentbox vercel login` interactively) keeps the
@@ -296,10 +313,11 @@ Events your laptop produces for its own boxes — a docker box starting, a backg
 
 ## Inspect custody and build state
 
-Two read-only pages in the dashboard answer "what does this control box hold?" and "is it up to date?":
+Pages under **Settings** in the dashboard answer "what does this control box hold?" and "is it up to date?":
 
-- **Custody** lists what the control box holds so a box created from either side is usable from both — agent credentials, project seeds, provider bake records, and per-box SSH keys — grouped by scope with each entry's path, short hash, size, and last-write time. It shows **metadata only**: the value bytes (credentials, `.env` files, keys) never leave the box, the same contract as `agentbox hub custody list`. A localhost hub with no custody shows an explanatory empty state that links to **System & Build** (which answers the same question for a laptop).
-- **System & Build** shows the running hub version + channel, the deploy record, and — the actionable part — each provider's baked base with its fingerprint and a **freshness** verdict, so a `stale` row is exactly when to re-run `agentbox prepare --provider <id>` (or bake from **Settings**). The Docker row also carries the box-image registry, exact pull tag, and stamped fingerprint. Its **Carried into boxes** section answers "what will a box created here actually receive?": the per-agent credentials held in custody (with a link across to **Custody**) alongside the skills this control box itself carries. On a plain localhost hub the same section is titled **Carried from this machine** and lists the agent configs / skills / identity files in your home directory instead.
+- **Files** (`/settings/files`) lists what the hub holds so a box can start without your PC, grouped for people: **Project files** (one section per project, named after the hub project when it can be matched: the seed and secrets from `agentbox hub project push` and files copied with `agentbox cp`), **Agent logins** (one row per agent and account, with the PC a named account came from), the **Skills library** (one row per skill, linking to **Skills**), **Bakes** (one row per provider) and **Box keys** (one row per box: its SSH key and the skills it was served). Every row shows its size and when it was last written. Untracked files are not stored here: they are copied into the box when it is created, straight from the PC. The page is read-only and shows **metadata only**: the bytes (credentials, `.env` files, keys) never leave the hub, the same contract as `agentbox hub custody list`. A localhost hub with no custody shows an explanatory empty state that links to **System** (which answers the same question for a laptop).
+- **Skills** (`/settings/skills`) lists the hub's [skills library](/docs/skills#your-skills-library-on-the-hub) (size, file count, source PC, last update, kept versions): add skills from git or a marketplace, refresh them, set each one's update policy, approve a pending update, edit `SKILL.md`, and discard (see [The Skills page](/docs/skills#the-skills-page)). It compares the library with any enrolled computer whose AgentBox is connected (**Pull to Hub**, **Send to \<computer\>**, **Sync all**); each move is confirmed on that computer too. The update diff and the editor read skill content, which the signed-in owner may do; the API key alone may not. Comparing and moving take the owner too (or the admin token); an enrolled computer's own token can only compare that computer (the menu-bar app's skills row does this), and the deployed server itself is never offered as a computer. Each box's page has a **Skills** section with what the box holds, **Sync now** and a per-box on/off.
+- **System** (`/settings/system`) shows the running hub version + channel, the deploy record, and — the actionable part — each provider's baked base with its fingerprint and a **freshness** verdict, so a `stale` row is exactly when to re-run `agentbox prepare --provider <id>` (or bake from **Settings → General**). The Docker row also carries the box-image registry, exact pull tag, and stamped fingerprint. Its **Carried into boxes** section answers "what will a box created here actually receive?": the per-agent credentials held in custody (with a link across to **Files**) alongside a summary of the [skills library](/docs/skills#your-skills-library-on-the-hub), linking to the **Skills** page. On a plain localhost hub the same section is titled **Carried from this machine** and lists the agent configs / skills / identity files in your home directory instead.
 
 Both are pure REST clients over the hub's [`GET /custody` and `GET /system`](/docs/api) endpoints.
 
@@ -384,6 +402,35 @@ agentbox create --provider e2b --local     # force a local build on this machine
   job **fails with a clear "credentials rejected" message and the box id preserved**, so you can
   attach and re-login.
 </Callout>
+
+### Who the box commits as
+
+A box built on the control box commits as **you**, not as the control box. Every create from the
+CLI sends the project's effective `git config user.name` / `user.email` (a repo-local override
+included, exactly as a commit on your machine would use it), and the box is configured with it.
+The control box's own git config has no identity, so without this every box would fall back to
+`agentbox <agentbox@users.noreply.github.com>`. When the project has no complete identity, the CLI
+warns that the box will commit as the hub's default instead.
+
+A create with no PC behind it (the web UI, the menu-bar app) sends no identity. Those boxes use the
+hub's default: **Settings → General → Git** on the hub, also `GET`/`PUT /api/v1/settings/git-identity`
+(global config keys `git.identity.name` / `git.identity.email` on the control box). This applies to
+every box the hub builds, including one from a project folder on the hub's own machine. The first
+computer to run `agentbox hub login` (or the machine that ran `hub setup`) fills it with its own
+global identity when it is empty, and never replaces one that is set. With neither, a box takes the
+building machine's git config for that folder, then the generic identity above. The create log
+names the source that won (`git: configured committer identity … (from the requesting machine)`).
+Changing the default does not touch existing boxes.
+
+A Docker box mounts the building machine's `~/.gitconfig` read-only, and its global git config is
+a box-owned file (`GIT_CONFIG_GLOBAL`) that includes the mounted one, so its credential helpers and
+aliases still apply. The requester's identity (or the hub default) is written after that include
+and wins over the mounted identity. With neither, a mounted `~/.gitconfig` that sets both
+`user.name` and `user.email` decides; otherwise the box gets the generic identity, so it never
+commits as whoever a checkpoint was taken from. A repo-local identity still wins over all of it.
+
+`agentbox clone` sends your identity the same way, so a clone commits as the person who cloned it,
+not as the source box's owner or the hub default.
 
 ### Base images are baked on the control box too
 
@@ -524,6 +571,10 @@ Creating a cloud box from your laptop pushes the seed automatically. To register
 agentbox hub project push
 ```
 
+The seed is filed under the repo's key (`projects/github.com__owner__repo/`), so every spelling of one origin (ssh or https, any case, an ssh host alias from your `~/.ssh/config`) lands in one place, and a GitHub and a GitLab repo of the same name stay apart. Your laptop expands its own ssh aliases and sends the key with the create, since the control box cannot read your ssh config. Seeds pushed by an older CLI under the old `owner__repo` name are still read, as long as the seed's recorded origin is the same repo; nothing needs re-pushing.
+
+**Upgrade the control box before your laptops.** A new CLI files seeds under the new key, which an older control box does not look for. The other way round is fine: a new control box still reads seeds an older CLI pushed.
+
 Re-pushes are hash-skipped: an unchanged working tree uploads nothing. When the control box creates a box, it overlays the seed onto the fresh clone — the **clone wins** on any conflict, so a file that has since been committed keeps the repo's version, and the job log records how old the seed is.
 
 The seed captures files that are **untracked but not ignored** (`git ls-files --others --exclude-standard`), plus your `.env`/secret files. A **gitignored** path — a database dump under an ignored `backups/`, say — is deliberately not swept up. To send one, list it in your `agentbox.yaml` `carry:` block: approved `carry:` entries travel with the seed, so a control-box-built box gets exactly the files a locally-built one would.
@@ -581,9 +632,15 @@ the control box's admin token on your machine (written by `agentbox hub setup`; 
 <Callout title="Approval is not execution">
   Answering is one thing, running is another. An approved `git push` executes **on the control box**
   with a leased token, so it works with your laptop off. A host action that inherently targets your
-  laptop's filesystem runs **there**: `cp` is brokered back to your machine and approved there (or
-  served from the hub's cache when it is offline — see below), and `download` still needs your
-  laptop up, whoever approves it.
+  laptop's filesystem runs **there**: `cp` is brokered back to your machine (or another computer
+  with the same repo, or served from the hub's cache when none is on — see below), and its approval
+  shows both there and in the hub's approvals. A box's `agentbox-ctl download` is brokered to the
+  computer the box was **created from** only, because it writes the box into that project: another
+  computer with the same repo would have its working tree overwritten, and there is no cached copy.
+  With that computer off, the box is told so. It always asks first, and the approval says it
+  overwrites files in that project (nothing is backed up). A download never copies the box's `.git`:
+  the box's commits reach your project through git (`agentbox git push`, or `--host-only`), and your
+  checkout's git config, HEAD and refs stay yours.
 </Callout>
 
 ## Copying between a box and your files
@@ -618,7 +675,7 @@ agentbox cp ./data/q3.csv hub:      # readable by this project's boxes, laptop o
 
 That writes the same cache entry a live copy would, keyed by the file's path, so a box asking for
 `./data/q3.csv` finds it whether you pre-loaded it or an earlier copy warmed it. Uploads are bounded
-by [`relay.custodyMaxBlobBytes`](/docs/configuration#relay) and appear in the hub's **Custody** page.
+by [`relay.custodyMaxBlobBytes`](/docs/configuration#relay) and appear in the hub's **Settings → Files** page.
 
 [Host tools](/docs/host-tools) travel the same way and for the same reason: the grant is a file on
 your machine and the binary it names is installed there, so `agentbox-ctl tool run jq` executes on
@@ -627,11 +684,75 @@ is told so and nothing runs, because a same-named binary somewhere else is a dif
 Granting is instant too: `agentbox tools add jq` tells every running box and reports which ones took
 it.
 
+### With several computers
+
+When more than one computer is enrolled ([`agentbox hub login`](#using-the-hub-from-another-computer)),
+the hub decides **which** computer serves a copy, in this order:
+
+1. **The computer the box was created from.** It has the files the box was seeded with. A box the
+   control box builds at your laptop's request (`--via-hub`, the default for cloud creates) records
+   your laptop, and the folder you created it from, as that computer.
+2. **Any other connected computer that has the same repo checked out**, most recently seen first.
+   Each computer reports its checkouts to the hub (on `create`, every agent command, `workspace
+add`/`rescan`), keyed by the repo, not the folder, so the same repo at a different path on each
+   machine still counts. The hub hands that computer its **own** folder, and relative paths resolve
+   against it. Such a computer serves only paths **inside** that checkout; anything else it refuses,
+   and the next computer is tried. (The creating computer keeps using the folder the box was created
+   from, even if it has other checkouts of the repo.)
+3. **The hub's cache** (`fromHost` only), as above.
+
+A computer with a different checkout, or none, is never asked. A copy that names a path outside the
+repo (`/Users/you/Downloads/x`, `~/.npmrc`), and every host tool, goes to the creating computer only;
+a copy that mixes such a path with a repo path is refused with a message (copy them separately).
+A box created before this routing existed, with no creating computer recorded and no computer
+reporting its repo, is served as before, by any computer that knows the box. If no
+computer serves it, the box is told which computers were tried and why ("laptop: not connected",
+"desk: declined: its checkout /home/you/app is gone").
+
+A computer that has the repo but never adopted the box can still serve it: it always asks for
+approval (nothing remembered about that box yet), and only once you approve does it adopt the box
+from the hub (the same as `agentbox hub adopt`). A denied copy leaves nothing behind on that
+computer. The computer the box was created from is the exception: it gets the box's usual approval
+rules (a contained copy needs no confirm), adopting the box if it has no record of it. `agentbox
+create` routed through the hub writes that record anyway, as `agentbox claude` and the other agent
+commands do. Output parked for the creating computer (`toHost` while it was offline) is landed by that
+computer only.
+
+The approval for a copy is raised where it runs, and **also in the hub**: it appears in the web UI's
+Approvals, the menu-bar app and `agentbox hub approvals`, and in the serving computer's attach footer.
+Answer it in any of them; the others clear. The copy itself still runs on the computer that has the
+files. Any enrolled computer can answer it, not only the one running the copy: a hub serves one
+person in this release.
+
 How long the hub waits for your machine before falling back is
 [`relay.hostReachTimeoutMs`](/docs/configuration#relay) (60s by default). Your machine long-polls the
 hub while its relay runs, so that is a missed-heartbeat window, not a per-copy timeout: once the copy
 reaches your machine it can sit on your approval for as long as you like. `agentbox hub status` says
 when a control box is configured but this machine is not currently draining for it.
+
+## Using the hub from another computer
+
+The keys `hub setup` writes to `~/.agentbox/control-plane/control-plane.env` are the hub's own: whoever holds them is the hub. Keep them on the machine that deployed it, which setup enrolls as a device for you. **Every other computer enrolls with its own token instead**:
+
+```bash
+agentbox hub login https://<your-hub-url>
+```
+
+It prints a link and a short code (`XXXX-XXXX`) and waits. Open the link — on that computer or any other — and sign in as the owner. The link opens the hub's **Settings → Devices** page (`/settings/devices`) with the **Approve a computer** dialog filled in with the code; check it matches the one on your screen and click **Approve**. Codes are never listed for one-click approval: anyone who can reach the hub can open a code labelled like your laptop, so the code you read on your own screen is the proof. Typing it in works too. The **Waiting** list shows each code's computer name, address and age so you can deny strangers (or **Deny all**); one address can hold at most three waiting codes. The CLI receives a token for this computer only, saves it to `~/.agentbox/control-plane/device.json` (`0600`), points `relay.controlPlaneUrl` at the hub and restarts the local hub so its relay drains your `cp` and host-tool requests with it. From then on every command uses that token. It is never sent to a different hub.
+
+A device is identified by the computer's machine id, so renaming the computer changes nothing. From the machine that ran `agentbox hub setup` (or `hub expose`), `agentbox hub devices approve <code>` approves without a browser: approving needs a signed-in owner session, or the hub API key **together with** the admin token that machine holds. That machine keeps this power after it is enrolled itself: `hub devices approve|revoke|rename` send its API key and admin token, not its device token. The API key alone, which the menu-bar app and other thin clients carry, cannot approve a device, since a device token reads custody. Elsewhere, approve the code on the Devices page.
+
+**Revoking stops a computer's hub access.** Click **Revoke** on the Devices page (or run `agentbox hub devices revoke <id>`): that computer's next request is refused, and every request it holds open — live updates, an attach footer, a log follow, host-reach — is closed at once. `agentbox hub logout` does the same for the computer you are on. The hub-wide keys need no rotation.
+
+A device token can do what a computer needs — the API, the live-update stream, host-reach, reading box SSH keys from custody to attach — but it cannot approve, revoke or rename another device (neither can the API key without the admin token), so a stolen one can neither mint itself a spare nor lock out your other computers before you revoke it. If a code claims to be a computer that is already enrolled but did not come with that computer's token, the Devices page warns you before you approve it.
+
+<Callout type="warn" title="Revoking does not take back what the computer already read">
+  A device token can read box SSH private keys and agent logins from custody — that is how a
+  computer attaches to a box directly. Revoking stops **future** hub access; it does not rotate a
+  box key or an agent login the computer already fetched. For a lost laptop, also recreate the boxes
+  it could reach (or rotate their keys) and sign the agents in again. Automatic key rotation on
+  revoke is not built yet.
+</Callout>
 
 ## The menu-bar app follows your config
 
@@ -655,13 +776,31 @@ Custody is the control box's copy of what a box needs. Two kinds travel by diffe
 - **Agent logins** (Claude / Codex / OpenCode) — the _box's_ logins, so hub-created boxes are signed in. This is what `credentials push` moves.
 
 ```bash
-agentbox hub credentials push        # host agent logins → custody (hub boxes log in)
-agentbox hub credentials pull         # custody → ~/.agentbox backups (e.g. a box refreshed a token)
+agentbox hub credentials push        # this computer's logins and keys → the hub (hub boxes log in)
+agentbox hub credentials pull         # the hub's copies → ~/.agentbox (e.g. a box refreshed a token)
 agentbox hub secrets push [--project]  # a project's .env → custody
 agentbox hub custody list [prefix]   # manifest (paths + hashes; values never leave the box)
 ```
 
-You rarely run `credentials push` by hand: **`agentbox hub setup` pushes your agent logins to the control box on its own** once the deploy is healthy (and reports what went up), so the first hub-created box is never launched signed-out. After that, the push repeats itself **only when a login actually changes** — after `agentbox claude login` refreshes a token, and before _any_ cloud create routed to the hub (`agentbox create`, and `agentbox claude|codex|opencode`). Every push is content-hashed, so an unchanged one sends nothing and stays silent. `credentials push` is still there for the manual case (and its `--force`).
+You rarely run `credentials push` by hand: **`agentbox hub setup` pushes your agent logins to the control box on its own** once the deploy is healthy (and reports what went up), so the first hub-created box is never launched signed-out. After that, the push repeats itself **only when a login actually changes** — after `agentbox claude login` refreshes a token, and before _any_ cloud create routed to the hub (`agentbox create`, and `agentbox claude|codex|opencode`). Every push is content-hashed, so an unchanged one sends nothing and stays silent. A push also never replaces a **newer** login: a hub box that refreshed claude's or codex's token has revoked your computer's older copy, so the control box keeps its own (compared by when each token expires). `credentials push` is still there for the manual case, and its `--force` pushes your copy regardless.
+
+### Subscriptions on a remote hub
+
+On a remote hub a subscription belongs to the **hub**, not to the computer that signed it in. Every push hands the hub this computer's default login, each named login (`agentbox credentials add claude/work --login`) and each setup token or API key, and the hub keeps them in its own account store. Every enrolled computer, the web **Subscriptions** page and the menu-bar app then see the same list, and any of them can create a box on any entry:
+
+```bash
+agentbox credentials                        # the hub's list (--local: this computer's own)
+agentbox claude --account work              # resolved on the hub
+agentbox credentials rm claude/work         # removes it from the hub and from custody
+```
+
+- **One subscription, one account.** Two computers signed in to the same subscription (the same Claude or ChatGPT account, read off the login itself, or the same email) become one hub account, whatever each called it. A named login that is the subscription the hub's own default login already runs on goes into that default.
+- **Same name, different subscription.** It is never overwritten: the second one is added with a suffix (`work_2`), and the push says so. `--account work` from that computer still means its own `work`; from anywhere else, `work` is the first one.
+- **The hub's copy is the live one.** A hub box that renews a login copies it to that account's other boxes, and the hub never takes back an older copy from a computer (whose copy that renewal signed out). Logins are ordered by when their access token expires (Codex's included), so a computer's stale copy never replaces a fresher one. Run `agentbox hub credentials pull` to bring the hub's current logins back to this computer, and `agentbox credentials renew claude/work` to sign in again here and push the new login to every box on it.
+- **A shared setup token or API key has one owner.** When two computers push the same token it becomes one hub account, and after that only the computer whose push last set it can change it by pushing a new one, so an old copy on the other computer never puts the old token back. A token replaced on the hub itself (`agentbox credentials add claude/ci --replace` with the hub configured, or the Subscriptions page) is changed by no push.
+- **Each computer pushes only its own accounts.** A computer signed in with its own device token (`agentbox hub login`) cannot import accounts as another computer; the hub answers `403`.
+- **Removed on the hub stays removed.** After `credentials rm` against the hub, the next automatic push from a computer that still holds the account does not bring it back; `agentbox hub credentials push --force` does.
+- **A create never starts signed out.** A box whose account the hub cannot seed (it does not have it, or has no login for it) fails before anything is cloned or built, with the reason. So does a box the hub starts the agent in itself (a background `-i` run, a web-UI create) on the default account when the hub holds no login for that agent; a box you attach to from your computer can still be signed in from inside. With no account chosen, a create uses the hub's own default (**Make default** on the Subscriptions page), then the default login.
 
 Custody also keeps itself current from the other direction: a Claude refresh **rotates the refresh token**, so the moment a box refreshes, every older copy is dead rather than merely expired. When a hub-created box refreshes its own token, the control box records the new one in custody, and a create never replaces a credential with an older one. That combination is what keeps a box you create hours later from coming up signed-out.
 
@@ -669,7 +808,7 @@ Custody also keeps itself current from the other direction: a Claude refresh **r
 
 - **Boxes never receive a git credential** — a box runs `git push`, the hub pulls the branch out as a git bundle and does the real push with its own token, which stays on the control box. A compromised box can't exfiltrate a token that was never there.
 - The token is repo-scoped, not branch-scoped, so the push gate **auto-approves only `agentbox/*` branches**; any other branch needs your approval.
-- The hub gates its admin and box-creation endpoints on a constant-time admin bearer, fail-closed, and the web UI on an email/password login — set at deploy time.
+- The hub gates its admin and box-creation endpoints on a constant-time admin bearer, fail-closed, and the web UI on an email/password login — set at deploy time. Other computers use per-device tokens from `agentbox hub login`, each revocable on its own.
 
 <Callout type="warn" title="SSH keys leave your PC when a control box is configured">
   For an SSH provider (hetzner / DigitalOcean), a box you create from your PC mints its private key

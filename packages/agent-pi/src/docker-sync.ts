@@ -8,6 +8,7 @@
  * restated; that is what keeps this in step with the cloud stager.
  */
 
+import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
 import type { LoopbackEndpoint } from '@agentbox/core';
 import { spawnSync } from 'node:child_process';
 import { stat } from 'node:fs/promises';
@@ -17,12 +18,15 @@ import { execa } from 'execa';
 import {
   buildTermSafeTmuxExec,
   buildTmuxSessionArgs,
+  dockerEnvByName,
   tmuxSessionEnvArgs,
   CONTAINER_USER,
   createDockerSyncTransport,
   ensureVolume,
   volumeExists,
   stageLoopbackOverlay,
+  localDockerRun,
+  type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { piEndpointFiles } from './endpoints.js';
 import { AgentInstallError, ensureAgentInstalled, resolveAgentSpec } from '@agentbox/sandbox-core';
@@ -275,8 +279,10 @@ export interface StartPiSessionOptions {
  */
 export async function startPiSession(opts: StartPiSessionOptions): Promise<void> {
   const sessionName = opts.sessionName ?? DEFAULT_PI_SESSION;
-  const flags = PI_SPEC.launchFlags ?? [];
-  const cmd = [PI_SPEC.binary, ...flags, ...opts.piArgs].map(shQuote).join(' ');
+  // Declared flags plus the `flag` skills injection (`--skill <library>`).
+  const flags = agentLaunchFlags(PI_SPEC);
+  // `exec` keeps pi the pane's process; the prelude creates the `--skill` dir.
+  const cmd = `${agentLaunchPrelude(PI_SPEC)}exec ${[PI_SPEC.binary, ...flags, ...opts.piArgs].map(shQuote).join(' ')}`;
   const term = process.env['TERM'] ?? 'xterm-256color';
   const envFlags: string[] = ['-e', `TERM=${term}`];
   for (const [k, v] of Object.entries(PI_BOX_RUN_ENV)) envFlags.push('-e', `${k}=${v}`);
@@ -284,11 +290,13 @@ export async function startPiSession(opts: StartPiSessionOptions): Promise<void>
     const v = process.env[k];
     if (typeof v === 'string' && v.length > 0) envFlags.push('-e', `${k}=${v}`);
   }
+  // Secret values by name, off the argv (#437-6).
+  const byName = dockerEnvByName(envFlags);
   const result = await execa(
     'docker',
     [
       'exec',
-      ...envFlags,
+      ...byName.argv,
       '--user',
       CONTAINER_USER,
       opts.container,
@@ -305,7 +313,7 @@ export async function startPiSession(opts: StartPiSessionOptions): Promise<void>
       cmd,
       ...buildTmuxSessionArgs(sessionName),
     ],
-    { reject: false },
+    { reject: false, env: byName.env },
   );
   if (result.exitCode === 0) return;
   const stderr = (result.stderr ?? '').toString();
@@ -389,21 +397,21 @@ export function runInteractivePiLogin(dockerArgv: string[]): { exitCode: number 
  * offer. `-s` (non-empty) plus a `{}` reject is the cheap shape test that
  * matches the registry's `realShape: 'nonempty-json'`.
  */
-export async function volumeHasPiAuth(volume: string, image: string): Promise<boolean> {
-  const res = await execa(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '-v',
-      `${volume}:/dst`,
-      image,
-      'sh',
-      '-c',
-      `test -s /dst/auth.json && [ "$(tr -d ' \\n\\t' < /dst/auth.json)" != '{}' ]`,
-    ],
-    { reject: false },
-  );
+export async function volumeHasPiAuth(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<boolean> {
+  const res = await run([
+    'run',
+    '--rm',
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    `test -s /dst/auth.json && [ "$(tr -d ' \\n\\t' < /dst/auth.json)" != '{}' ]`,
+  ]);
   return res.exitCode === 0;
 }
 

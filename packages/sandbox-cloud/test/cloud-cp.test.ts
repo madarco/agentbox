@@ -1,8 +1,10 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { execa } from 'execa';
+import type { CloudBackend, CloudHandle } from '@agentbox/core';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { downloadFromCloudBox, uploadToCloudBox } from '../src/cloud-cp.js';
+import { downloadFromCloudBox, pullCloudDirContents, uploadToCloudBox } from '../src/cloud-cp.js';
 import { makeMockCloudBackend } from '../src/mock-backend.js';
 
 let workspace: string;
@@ -17,38 +19,106 @@ async function uploadAndGetCmd(boxDst: string): Promise<string> {
   await writeFile(src, '{}');
   const backend = makeMockCloudBackend();
   const handle = await backend.provision({ name: 'b', image: 'i' });
-  await uploadToCloudBox(backend, handle, [src], boxDst);
+  // The mock's exec prints nothing, so the upload rightly reports "did not
+  // land"; this helper only inspects the generated script.
+  await uploadToCloudBox(backend, handle, [src], boxDst).catch(() => undefined);
   const execCall = backend.calls.find((c) => c.method === 'exec');
   return String(execCall!.args[1]);
 }
 
 describe('uploadToCloudBox parent-chain chown', () => {
-  it('walks parent dirs up to $HOME when the dest is under /home/vscode', async () => {
+  it('chowns the landed path, and walks parents only strictly under $HOME', async () => {
     const cmd = await uploadAndGetCmd('/home/vscode/.codex/sessions/2026/06/26/');
-    // The landed subtree is chowned recursively, then the parent chain.
-    expect(cmd).toContain(
-      `chown -R "$(id -un):$(id -gn)" /home/vscode/.codex/sessions/2026/06/26/rollout.jsonl`,
+    expect(cmd).toContain('chown -R "$(id -un):$(id -gn)" "$final"');
+    // The walk is guarded by a case on the FINAL path: strictly under home
+    // only (never `/home/vscode` itself, whose dirname would be `/home`).
+    expect(cmd).toContain('case "$final" in /home/vscode/*)');
+    expect(cmd).toContain('while [ "$p" != /home/vscode ]');
+  });
+});
+
+/**
+ * A stand-in box on THIS machine: uploadFile/downloadFile copy, exec runs the
+ * generated script for real. What the script does to files is the point.
+ */
+function localBackend() {
+  return {
+    name: 'local',
+    uploadFile: async (_h: unknown, local: string, remote: string) => {
+      await copyFile(local, remote);
+    },
+    downloadFile: async (_h: unknown, remote: string, local: string) => {
+      await copyFile(remote, local);
+    },
+    exec: async (_h: unknown, cmd: string) => {
+      const r = await execa('bash', ['-c', cmd], { reject: false });
+      return { exitCode: r.exitCode ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+    },
+  } as unknown as CloudBackend;
+}
+
+describe('uploadToCloudBox fails loudly when the copy did not land', () => {
+  it('rejects an exec that exits 0 without the landed marker', async () => {
+    // The Daytona benchmark bug: `cp` said OK while nothing was written. An
+    // exec that never ran the box-side script must not read as success.
+    const src = join(workspace, 'f.txt');
+    await writeFile(src, 'x');
+    const backend = makeMockCloudBackend();
+    const handle = await backend.provision({ name: 'b', image: 'i' });
+    await expect(uploadToCloudBox(backend, handle, [src], '/tmp/x')).rejects.toThrow(
+      /did not land/,
     );
-    expect(cmd).toContain('while [ "$parent" != /home/vscode ]');
-    expect(cmd).toContain('parent=$(dirname /home/vscode/.codex/sessions/2026/06/26/rollout.jsonl)');
+  });
+});
+
+describe('cloud cp never touches a file beside the destination (Hetzner sign-off of #426)', () => {
+  it('`cp fromHost ./README.md .` from a subfolder lands in the subfolder and keeps the box README', async () => {
+    const box = join(workspace, 'box');
+    await mkdir(join(box, 's7'), { recursive: true });
+    await writeFile(join(box, 'README.md'), "the box's own README");
+    await writeFile(join(box, '.env'), 'SECRET=box');
+    const pc = join(workspace, 'pc');
+    await mkdir(pc);
+    await writeFile(join(pc, 'README.md'), "the PC's README");
+    // The destination exactly as the old ctl sent it: `.` resolved, no slash.
+    const r = await uploadToCloudBox(
+      localBackend(),
+      {} as CloudHandle,
+      [join(pc, 'README.md')],
+      join(box, 's7'),
+    );
+    expect(r.finalPath).toBe(join(box, 's7', 'README.md'));
+    expect(await readFile(join(box, 's7', 'README.md'), 'utf8')).toBe("the PC's README");
+    expect(await readFile(join(box, 'README.md'), 'utf8')).toBe("the box's own README");
+    expect(await readFile(join(box, '.env'), 'utf8')).toBe('SECRET=box');
   });
 
-  it('omits the parent walk for system paths (/etc/*)', async () => {
-    const cmd = await uploadAndGetCmd('/etc/agentbox/');
-    expect(cmd).not.toContain('while [ "$parent"');
-    expect(cmd).toContain('leave parent ownership untouched');
+  it('a rename upload does not clobber a file of the source name next to the target', async () => {
+    const box = join(workspace, 'box2');
+    await mkdir(box, { recursive: true });
+    await writeFile(join(box, 'data.csv'), 'keep me');
+    const src = join(workspace, 'data.csv');
+    await writeFile(src, 'incoming');
+    await uploadToCloudBox(localBackend(), {} as CloudHandle, [src], join(box, 'renamed.csv'));
+    expect(await readFile(join(box, 'renamed.csv'), 'utf8')).toBe('incoming');
+    expect(await readFile(join(box, 'data.csv'), 'utf8')).toBe('keep me');
   });
 
-  it('omits the parent walk for /workspace paths', async () => {
-    const cmd = await uploadAndGetCmd('/workspace/sub/');
-    expect(cmd).not.toContain('while [ "$parent"');
-  });
-
-  it('omits the parent walk when the dest lands exactly at $HOME (no /home chown)', async () => {
-    // boxDst without trailing slash → finalPath === /home/vscode. The walk must
-    // NOT run, else `dirname` would be `/home` and could reassign it.
-    const cmd = await uploadAndGetCmd('/home/vscode');
-    expect(cmd).not.toContain('while [ "$parent"');
+  it('a rename download does not clobber a host file of the source name', async () => {
+    const box = join(workspace, 'box3');
+    await mkdir(box, { recursive: true });
+    await writeFile(join(box, 'out.txt'), 'from the box');
+    const host = join(workspace, 'host3');
+    await mkdir(host);
+    await writeFile(join(host, 'out.txt'), 'host file to keep');
+    await downloadFromCloudBox(
+      localBackend(),
+      {} as CloudHandle,
+      [join(box, 'out.txt')],
+      join(host, 'copy.txt'),
+    );
+    expect(await readFile(join(host, 'copy.txt'), 'utf8')).toBe('from the box');
+    expect(await readFile(join(host, 'out.txt'), 'utf8')).toBe('host file to keep');
   });
 });
 
@@ -59,6 +129,11 @@ describe('cloud cp multi-source', () => {
     await writeFile(a, 'a');
     await writeFile(b, 'b');
     const backend = makeMockCloudBackend();
+    const mockExec = backend.exec.bind(backend);
+    backend.exec = async (...args) => {
+      await mockExec(...args);
+      return { exitCode: 0, stdout: '__AGENTBOX_CP_FINAL__=/workspace/dest/x', stderr: '' };
+    };
     const handle = await backend.provision({ name: 'b', image: 'i' });
     const r = await uploadToCloudBox(backend, handle, [a, b], '/workspace/dest/');
     expect(r.finalPath).toBe('/workspace/dest/');
@@ -74,9 +149,9 @@ describe('cloud cp multi-source', () => {
     await writeFile(b, 'b');
     const backend = makeMockCloudBackend();
     const handle = await backend.provision({ name: 'b', image: 'i' });
-    await expect(
-      uploadToCloudBox(backend, handle, [a, b], '/workspace/dest'),
-    ).rejects.toThrow(/destination is not a directory/);
+    await expect(uploadToCloudBox(backend, handle, [a, b], '/workspace/dest')).rejects.toThrow(
+      /destination is not a directory/,
+    );
   });
 
   it('rejects multiple download sources when the host dest is not a directory', async () => {
@@ -87,5 +162,29 @@ describe('cloud cp multi-source', () => {
     await expect(
       downloadFromCloudBox(backend, handle, ['/workspace/a', '/workspace/b'], dst),
     ).rejects.toThrow(/destination is not a directory/);
+  });
+});
+
+describe('the workspace download never unpacks a .git (#432, owner decision)', () => {
+  it("leaves the destination's .git untouched, and still lands the files", async () => {
+    const box = join(workspace, 'box-ws');
+    await mkdir(join(box, '.git'), { recursive: true });
+    await mkdir(join(box, 'nested', '.git'), { recursive: true });
+    await writeFile(join(box, '.git', 'HEAD'), 'ref: refs/heads/agentbox/box\n');
+    await writeFile(join(box, '.git', 'config'), '[core]\n\tshallow = true\n');
+    await writeFile(join(box, 'nested', '.git', 'HEAD'), 'box nested\n');
+    await writeFile(join(box, 'app.ts'), 'from the box');
+    const host = join(workspace, 'host-project');
+    await mkdir(join(host, '.git'), { recursive: true });
+    await writeFile(join(host, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    await writeFile(join(host, '.git', 'config'), '[remote "origin"]\n');
+    await writeFile(join(host, 'app.ts'), 'old');
+
+    await pullCloudDirContents(localBackend(), {} as CloudHandle, box, host);
+
+    expect(await readFile(join(host, 'app.ts'), 'utf8')).toBe('from the box');
+    expect(await readFile(join(host, '.git', 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
+    expect(await readFile(join(host, '.git', 'config'), 'utf8')).toBe('[remote "origin"]\n');
+    await expect(readFile(join(host, 'nested', '.git', 'HEAD'), 'utf8')).rejects.toThrow();
   });
 });

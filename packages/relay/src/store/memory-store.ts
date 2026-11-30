@@ -2,7 +2,7 @@ import { BoxRegistry, EventBuffer } from '../registry.js';
 import { BoxStatusStore } from '../status-store.js';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
-import type { CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
 
 export interface MemoryStoreParts {
   registry?: BoxRegistry;
@@ -159,11 +159,7 @@ export class MemoryStore implements Store {
     return Promise.resolve({ ...job });
   }
 
-  completeCreateJob(
-    id: string,
-    status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
-  ): Promise<void> {
+  completeCreateJob(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void> {
     const job = this.createJobs.get(id);
     if (job) {
       job.status = status;

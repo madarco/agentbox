@@ -3,11 +3,14 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BoxState, ResyncResult } from '@agentbox/core';
 import {
+  ACCOUNT_NAME_INFIX,
   agentConfigVolume,
   AmbiguousBoxError,
   BoxNotFoundError,
   buildNoVncUrl,
   normalizeAgentStatus,
+  registrationFromRecord,
+  sharedProjectsVolume,
 } from '@agentbox/core';
 import type { AgentActivityState, AgentQuestionPayload, AgentStatusMap } from '@agentbox/core';
 import type { BoxStatus } from '@agentbox/ctl';
@@ -55,7 +58,14 @@ import { setUpBoxSshd } from './ssh.js';
 import { WEB_CONTAINER_PORT } from './web.js';
 import { AGENT_SYNC_SPECS, syncAgentboxSshConfig } from '@agentbox/sandbox-core';
 import { agentSyncModule, type AgentSessionInfo } from './sync/agents/module.js';
-import { detectPortless, portlessAlias, portlessGetUrl, portlessUnalias } from './portless.js';
+import {
+  detectPortless,
+  portlessAlias,
+  portlessGetUrl,
+  livePortlessMode,
+  livePortlessUrl,
+  portlessUnalias,
+} from './portless.js';
 import { getBoxEndpoints, type BoxEndpoint, type BoxEndpoints } from './endpoints.js';
 import {
   ensureRelay,
@@ -189,11 +199,19 @@ async function agentSession(id: string, container: string): Promise<AgentSession
  * outside the built-in three has its per-box volume cleaned up instead of
  * leaking (and, before the volume map, being invisible here entirely).
  */
-function boxAgentConfigVolumes(box: BoxRecord): { agent: string; volume?: string }[] {
+export function boxAgentConfigVolumes(box: BoxRecord): { agent: string; volume?: string }[] {
   return AGENT_SYNC_SPECS.map((spec) => ({
     agent: spec.id,
     volume: agentConfigVolume(box, spec.id),
-  })).filter((e) => e.volume !== undefined && e.volume !== agentSpecById(e.agent)?.dockerVolume);
+  })).filter(
+    (e) =>
+      e.volume !== undefined &&
+      e.volume !== agentSpecById(e.agent)?.dockerVolume &&
+      // A named LLM account's volume is the ACCOUNT's live login and history,
+      // shared by every box on it — not this box's. Only `agentbox credentials rm`
+      // removes it (same rule as `prune`).
+      !e.volume.includes(ACCOUNT_NAME_INFIX),
+  );
 }
 
 function agentSpecById(id: string): { dockerVolume: string } | undefined {
@@ -217,20 +235,16 @@ export async function listBoxes(): Promise<ListedBox[]> {
       if (b.provider && b.provider !== 'docker') {
         const persisted = await readBoxStatus(b);
         const webPort = b.cloud?.webPort ?? 0;
-        // Prefer the stable Portless URL when one was registered (Hetzner
-        // gets it by default; Daytona naturally skips because its URL isn't
-        // loopback). Falls back to the ephemeral `127.0.0.1:<random>`
-        // preview URL when Portless isn't in play.
-        const portlessWebUrl =
-          b.portlessAlias !== undefined
-            ? (b.portlessUrl ?? `https://${b.portlessAlias}.localhost`)
-            : undefined;
+        // The Portless alias (Hetzner/DO get one; Daytona's URL isn't loopback)
+        // only while a proxy serves it, at the URL it serves now; otherwise the
+        // `127.0.0.1:<random>` preview URL. Probe, never start: this is a list.
+        const mode =
+          b.portlessAlias !== undefined || b.portlessVncAlias !== undefined
+            ? await livePortlessMode()
+            : null;
         const cachedWebUrl = webPort > 0 ? b.cloud?.previewUrls?.[webPort] : undefined;
-        const webUrl = portlessWebUrl ?? cachedWebUrl;
-        const portlessVncBase =
-          b.portlessVncAlias !== undefined
-            ? (b.portlessVncUrl ?? `https://${b.portlessVncAlias}.localhost`)
-            : undefined;
+        const webUrl = livePortlessUrl(b.portlessAlias, mode) ?? cachedWebUrl;
+        const portlessVncBase = livePortlessUrl(b.portlessVncAlias, mode);
         // Only Portless yields a URL stable enough to persist in a listing. A
         // cloud provider's own preview URL is either header-authed or a signed
         // URL that expires within the hour, so daytona/vercel/e2b report the
@@ -547,7 +561,7 @@ export async function startBox(idOrName: string): Promise<StartedBox> {
         worktrees: box.gitWorktrees,
         autoApproveHostActions: box.autoApproveHostActions,
         autoApproveSafeHostActions: box.autoApproveSafeHostActions,
-        agent: box.agents?.[0] ?? box.lastAgent,
+        ...registrationFromRecord(box),
       });
     } catch {
       // best-effort
@@ -918,6 +932,9 @@ export async function pruneBoxes(opts: PruneOptions = {}): Promise<PruneResult> 
       // box references it. From the registry, so a new agent is covered without
       // an edit here.
       ...AGENT_SYNC_SPECS.map((spec) => spec.dockerVolume),
+      // Session transcripts shared by every account's boxes (claude --resume
+      // across accounts): user history, never an orphan.
+      ...AGENT_SYNC_SPECS.map((spec) => sharedProjectsVolume(spec.dockerVolume)),
       // The shared agents-config volume — holds the cross-agent ~/.agents skills.
       SHARED_AGENTS_VOLUME,
       // Shared across boxes: downloaded IDE extensions. Same reasoning.
@@ -947,7 +964,13 @@ export async function pruneBoxes(opts: PruneOptions = {}): Promise<PruneResult> 
       ...manifestPinnedImages,
     ]);
     orphanContainers = liveContainers.filter((c) => !expectedContainers.has(c));
-    orphanVolumes = liveVolumes.filter((v) => !expectedVolumes.has(v));
+    // A named LLM account's config volume is not an orphan when no box uses
+    // it: it is the account's live login (llm-accounts Phase 3), removed only
+    // by `agentbox credentials rm`. `agent add` refuses the infix in a base volume
+    // name, so it identifies these exactly.
+    orphanVolumes = liveVolumes.filter(
+      (v) => !expectedVolumes.has(v) && !v.includes(ACCOUNT_NAME_INFIX),
+    );
     orphanSnapshots = liveSnapshotDirs.filter((d) => !expectedSnapshots.has(d));
     orphanBoxDirs = liveBoxDirs.filter((d) => !expectedBoxDirs.has(d));
     orphanCheckpointImages = liveCheckpointImages.filter((t) => !expectedCheckpointImages.has(t));

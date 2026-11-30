@@ -200,6 +200,32 @@ All seven phases are built (2026-09-21):
 - **Tray**: the tray's `feat/e2e-testability` branch builds a second bundle (`make e2e-app` → `AgentBoxE2E.app`, own bundle id and process name), adds accessibility identifiers (`agentbox.box.<name>`, …), honours `$HOME` for the setup marker, and decodes golden hub payloads in `HubFixtureTests`. The driver is `e2e/tray-driver` (AX + CGEvent, scoped by PID). The menu's AX tree is readable while closed, so lookups never touch the screen; it is opened for a screenshot only when the user has been idle for a minute.
 - **Gate**: `/release-notes` step 0 refuses a stable tag without a green run of the released commit.
 
+## Fixes for bugs the suite found
+
+### Vercel: the detached agent start fails on Node 26 (fix/vercel-sdk-detached-start)
+
+Cause: the detached start and `logs` shelled out to the host's `sbx`. `sbx` 3.x bundles undici 7.26, and under Node 26 a userland undici < 7.27 dispatcher makes the built-in `fetch` skip content decoding, so `sbx exec` fails on a compressed 200 ("Sandbox API request failed").
+
+Plan:
+
+1. `packages/sandbox-vercel/src/exec-helper.ts`, a CJS bundle like E2B's `attach-helper.cjs`: connects with the in-process `@vercel/sandbox` SDK, runs one command as `vscode`, streams stdout/stderr, exits with its code. Credentials ride the child env, never argv.
+2. `buildVercelAttach` returns the helper argv for `detached` and `logs`. `sbx exec -i` stays only for the interactive PTY.
+3. `detectSbx` parses the version and flags anything below major 4 as outdated. The interactive attach refuses an outdated `sbx` only when it runs on Node 26+ (it still works on older Node, so there it warns), naming the resolved binary and its package manager in the update command; `agentbox vercel login` offers to update it, like it offers the install. `installSbx` installs `sandbox@latest`.
+4. Raise the `undici` floor to 7.30 so the in-process SDK is safe on Node 26 in the workspace lock as well as in npm installs.
+5. Stage the helper in the CLI runtime (`runtime/vercel/exec-helper.cjs`) and the hub standalone.
+
+Done when a `vercel` create with `-i` starts the claude session on Node 26 with `sbx` 3.x on PATH. Unit tests cover the version gate and the attach argv.
+
+### Fix: opencode `-i` launch (`fix/opencode-prompt-launch`)
+
+`agentbox opencode -i "<prompt>"` died on every cloud and silently on docker: the shared launcher passed the prompt as the first positional, which opencode reads as its project directory.
+
+1. **Seed prompt as registry data.** `AgentSyncSpec.seedPromptFlag` names the flag an agent takes its seed turn behind; absent means a leading positional. opencode declares `--prompt`, emitted as `--prompt=<msg>` so a prompt starting with `-` is not parsed as flags; claude, codex and pi stay positional (checked against each CLI's `--help`: `claude [prompt]`, `codex [PROMPT]`, `pi [messages...]`, `opencode [project]` + `--prompt`). `resolveAgentLauncher(kind, spec)` reads it, so a plugin agent can declare one too. `buildPromptArgs` and the hub worker pass the spec.
+2. **Docker verifies the session.** The queued docker start runs the cloud path's stay-up probe (`verifyAgentSessionStaysUp`, refactored onto an exec callback), so an agent that exits at launch fails the job instead of reporting `done`. Stay-up only: no pane auth scan, since docker checks the login before create and the scan's markers also match the agent's own output.
+3. **Credential push under a credential volume.** `pushCredentialToBox` treats a failed `chown`/`chmod` as success when the file resolves under `BOX_CREDS_DIR` (Daytona's virtiofs refuses both even for root), and its error carries stdout as well as stderr.
+
+Done: `agentbox opencode -i "say hi" --provider daytona` and the same on docker start a session that runs the turn; unit tests cover the launcher per agent.
+
 ## Open questions
 
 - **Clean-Mac install test.** A macOS VM (Tart locally, or Daytona's use.computer Macs) would test the tray's first-run wizard and login item on a machine that has never seen AgentBox. Needs a one-hour PoC of each before choosing; not needed for Phases 1–7.

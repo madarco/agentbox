@@ -1,7 +1,16 @@
 import { spawn } from 'node:child_process';
 import type { RelayClient } from './relay-client.js';
-import { clearAgentSessionPointer, markAgentActive } from './session-pointer.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { sessionByTitleResolver } from './session-by-title.js';
+import { cleanPaneTitle, type PaneTitleRules } from './pane-title.js';
+import {
+  clearAgentSessionPointer,
+  markAgentActive,
+  readAgentSessionId,
+} from './session-pointer.js';
 import type { Supervisor } from './supervisor.js';
+import type { ResourceSampler, SampleContext } from './resource-sampler.js';
 import { probeAgentSession } from './tmux.js';
 import {
   BOX_STATUS_EVENT,
@@ -21,7 +30,35 @@ export interface WatchedAgentSession {
   agent: AgentId;
   /** tmux session name to probe (`tmux has-session -t <name>`). */
   sessionName: string;
+  /** Cleanup rules for the probed pane title, from the host's registry row. */
+  paneTitle?: PaneTitleRules;
 }
+
+/**
+ * Picks the session on screen when the agent's own report can go stale: given
+ * the cleaned pane title and the reported id, answers the id to publish.
+ */
+export type SessionResolver = (
+  paneTitle: string | null,
+  reported: string | undefined,
+) => string | undefined;
+
+/**
+ * Per-agent resolvers, ctl-internal like the scrapers. Only opencode needs one:
+ * its TUI switches sessions without any plugin event, while claude, codex and pi
+ * report the switch. Its titles are the `session` table of its sqlite db.
+ */
+const SESSION_RESOLVERS: Readonly<Record<string, SessionResolver>> = {
+  opencode: sessionByTitleResolver({
+    agent: 'opencode',
+    db: join(homedir(), '.local', 'share', 'opencode', 'opencode.db'),
+    table: 'session',
+    idColumn: 'id',
+    titleColumn: 'title',
+    updatedColumn: 'time_updated',
+    parentColumn: 'parent_id',
+  }),
+};
 
 /**
  * The list compiled into this binary. Used until (and unless) the host answers
@@ -41,6 +78,8 @@ interface AgentRuntimeState {
   updatedAt: string | null;
   plan?: AgentPlanPayload;
   question?: AgentQuestionPayload;
+  /** The agent's current session id, as its hooks/plugin last reported it. */
+  sessionId?: string;
   /** Whether the first-activity pointer write has already fired. */
   marked: boolean;
 }
@@ -56,6 +95,10 @@ export interface StatusReporterOptions {
   debounceMs?: number;
   /** Liveness heartbeat so the host file stays fresh while idle. Default 15000ms. */
   periodicMs?: number;
+  /** Override the per-agent session resolvers (tests). */
+  sessionResolvers?: Readonly<Record<string, SessionResolver>>;
+  /** The resource sampler whose sample rides each snapshot; absent = no `resources`. */
+  sampler?: ResourceSampler;
 }
 
 /**
@@ -76,6 +119,8 @@ export class StatusReporter {
   private readonly debounceMs: number;
   private readonly periodicMs: number;
   private sessions: readonly WatchedAgentSession[];
+  private readonly sessionResolvers: Readonly<Record<string, SessionResolver>>;
+  private readonly sampler: ResourceSampler | undefined;
   private readonly agents = new Map<AgentId, AgentRuntimeState>();
   /** Last-seen tmux liveness per agent, for the running->stopped edge. */
   private readonly lastRunning = new Map<AgentId, boolean>();
@@ -90,9 +135,12 @@ export class StatusReporter {
     this.sessions = opts.sessions ?? BAKED_AGENT_SESSIONS;
     this.debounceMs = opts.debounceMs ?? 300;
     this.periodicMs = opts.periodicMs ?? 15_000;
+    this.sessionResolvers = opts.sessionResolvers ?? SESSION_RESOLVERS;
+    this.sampler = opts.sampler;
   }
 
   start(): void {
+    this.sampler?.prime();
     this.supervisor.on('change', this.onChange);
     this.periodicTimer = setInterval(() => void this.push(), this.periodicMs);
     this.periodicTimer.unref();
@@ -158,11 +206,29 @@ export class StatusReporter {
       plan?: AgentPlanPayload;
       question?: AgentQuestionPayload;
       clearPending?: boolean;
+      /** The session the report came from; becomes the current one. */
+      sessionId?: string;
+      /** A session that ended; forgotten only while it is still the current one. */
+      endSessionId?: string;
     },
   ): void {
     const cur = this.agentState(agent);
+    // Session bookkeeping first: a swallowed state (below) still names the
+    // session it came from.
+    let sessionChanged = false;
+    if (payload?.endSessionId && cur.sessionId === payload.endSessionId) {
+      cur.sessionId = undefined;
+      sessionChanged = true;
+    }
+    if (payload?.sessionId && payload.sessionId !== cur.sessionId) {
+      cur.sessionId = payload.sessionId;
+      sessionChanged = true;
+    }
     const sticky = cur.state === 'end-plan' || cur.state === 'question';
-    if (state === 'working' && sticky && !payload?.clearPending) return;
+    if (state === 'working' && sticky && !payload?.clearPending) {
+      if (sessionChanged) this.schedulePush();
+      return;
+    }
 
     cur.state = state;
     cur.updatedAt = new Date().toISOString();
@@ -199,6 +265,18 @@ export class StatusReporter {
     cur.updatedAt = new Date().toISOString();
     this.schedulePush();
     return true;
+  }
+
+  /**
+   * Each agent's last reported state, for the in-box `status` op. In-memory
+   * only: no tmux probe, so it is cheap enough for a launch check to poll.
+   */
+  agentStates(): Record<AgentId, { state: AgentActivityState; updatedAt: string | null }> {
+    const out: Record<AgentId, { state: AgentActivityState; updatedAt: string | null }> = {};
+    for (const [agent, cur] of this.agents) {
+      out[agent] = { state: cur.state, updatedAt: cur.updatedAt };
+    }
+    return out;
   }
 
   /** Forced immediate push (used on shutdown). */
@@ -254,6 +332,7 @@ export class StatusReporter {
 
     const ports = await collectPorts(this.supervisor);
     const agents = await this.agentStatusMap();
+    const resources = this.sampleResources(agents);
 
     return {
       schema: BOX_STATUS_SCHEMA,
@@ -267,7 +346,22 @@ export class StatusReporter {
       // The legacy mirror, DERIVED — see BoxStatus.claude for why it is still
       // written. Never assemble these by hand.
       ...legacyAgentStatusFields(agents),
+      ...(resources ? { resources } : {}),
     };
+  }
+
+  /** Best-effort: a sampler failure costs the snapshot its `resources`, never the push. */
+  private sampleResources(agents: AgentStatusMap): BoxStatus['resources'] {
+    if (!this.sampler) return undefined;
+    try {
+      const ctx = {
+        ...resourceContext(this.supervisor.bootState(), agents),
+        ...(this.supervisor.serviceTrouble() ? { serviceTrouble: true } : {}),
+      };
+      return this.sampler.sample(ctx) ?? undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -280,7 +374,7 @@ export class StatusReporter {
    */
   private async agentStatusMap(): Promise<AgentStatusMap> {
     const out: AgentStatusMap = {};
-    for (const { agent, sessionName } of this.sessions) {
+    for (const { agent, sessionName, paneTitle } of this.sessions) {
       const probe = await probeAgentSession(sessionName);
 
       // Clear the per-box session pointer/marker when an agent's tmux session
@@ -290,17 +384,22 @@ export class StatusReporter {
       // `false`, so a just-restored agent (rising edge) is never cleared.
       if (this.lastRunning.get(agent) && !probe.running) {
         clearAgentSessionPointer(agent);
+        const ended = this.agents.get(agent);
+        if (ended) ended.sessionId = undefined;
       }
       this.lastRunning.set(agent, probe.running);
 
       const cur = this.agents.get(agent);
       if (!probe.running && (!cur || cur.state === 'unknown')) continue;
 
+      const title = probe.title ? cleanPaneTitle(probe.title, paneTitle) : null;
+      const sessionId = this.currentSessionId(agent, cur?.sessionId, title, probe.running);
       const entry: AgentStatusEntry = {
         state: cur?.state ?? 'unknown',
         updatedAt: cur?.updatedAt ?? null,
         sessionRunning: probe.running,
-        ...(probe.title ? { sessionTitle: probe.title } : {}),
+        ...(title ? { sessionTitle: title } : {}),
+        ...(sessionId ? { sessionId } : {}),
         ...(cur?.plan ? { plan: cur.plan } : {}),
         ...(cur?.question ? { question: cur.question } : {}),
       };
@@ -308,6 +407,43 @@ export class StatusReporter {
     }
     return out;
   }
+
+  /**
+   * The session id to publish: the agent's own report, else (after a daemon
+   * restart, before the next hook) its resume pointer, then refined by the
+   * agent's resolver when it has one. Best-effort: a resolver failure keeps the
+   * reported id.
+   */
+  private currentSessionId(
+    agent: AgentId,
+    reported: string | undefined,
+    title: string | null,
+    running: boolean,
+  ): string | undefined {
+    const base = reported ?? readAgentSessionId(agent) ?? undefined;
+    const resolve = this.sessionResolvers[agent];
+    if (!resolve || !running) return base;
+    try {
+      return resolve(title, base) ?? base;
+    } catch {
+      return base;
+    }
+  }
+}
+
+/**
+ * What the box is doing beside a resource sample: the supervisor's own answer
+ * (`Supervisor.bootState`, which knows the dependency graph) and whether an
+ * agent is working. `agent` is `none` when no agent session is running.
+ */
+export function resourceContext(
+  tasks: SampleContext['tasks'],
+  agents: AgentStatusMap,
+): SampleContext {
+  const entries = Object.values(agents);
+  const working = entries.some((a) => a?.state === 'working' || a?.state === 'compacting');
+  const running = entries.some((a) => a?.sessionRunning);
+  return { tasks, agent: working ? 'working' : running ? 'idle' : 'none' };
 }
 
 /**

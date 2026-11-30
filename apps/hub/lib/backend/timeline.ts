@@ -3,20 +3,19 @@
 // are only ever true NOW — a box working a task, a PR waiting to be merged —
 // which are built at read time and never stored.
 import { stat } from 'node:fs/promises';
-import { hostname as osHostname } from 'node:os';
 import {
   findManager,
   parseShortstat,
-  pushedRef,
-  pushLineStat,
-  readRefTip,
   listWorkspaces,
   readReconciledManagers,
   readReconciledTasks,
   readTasks,
   readTimeline,
   readWorkspace,
+  resolveWorkspaceDir,
+  timelineFile,
   appendTimelineEvent,
+  pushLinesOnly,
   timelineSink,
   sortTasksByOrder,
   stampFields,
@@ -25,17 +24,24 @@ import {
   type TimelineEvent,
   type TimelineEventInput,
   type TimelinePr,
-  type PushLineStat,
-  type PushStatInput,
   type TimelineStamp,
   type WorkTask,
 } from '@agentbox/relay';
 import { inBackground } from './background';
-import { reconcileContext, type BackendDeps, type DiffStat, type TimelineBoxFact } from './deps';
+import type { MachineRef } from '@agentbox/config';
+import {
+  hubMachine,
+  reconcileContext,
+  type BackendDeps,
+  type DiffStat,
+  type TimelineBoxFact,
+} from './deps';
 import { createGithubPrSync, type GithubPrSync } from './github-prs';
+import { measurePushResult, type PushTarget } from './push-measure';
 import { assignLanes, jobIdOfKey } from './timeline-lanes';
 import type {
   HubBackend,
+  PrDetail,
   TimelineBackend,
   TimelineItem,
   TimelineLiveItem,
@@ -379,21 +385,90 @@ function orNullAfter<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
   });
 }
 
-/** This hub's own hostname: a workspace's folders are keyed by it. */
-function hostOf(deps: BackendDeps): string {
-  return (deps.hostname ?? osHostname)();
+/** This hub's own machine: a workspace's folders are keyed by it. */
+function hostOf(deps: BackendDeps): MachineRef {
+  return hubMachine(deps);
+}
+
+/** A PR as one log knows it: lowercased `owner/name#number` → title and line counts. */
+export interface PrDetailRow {
+  title?: string;
+  additions?: number;
+  deletions?: number;
+}
+
+/**
+ * One timeline (newest first, as `readTimeline` returns it): the newest title wins,
+ * and line counts come from the newest row that has them (the merge, once the sync
+ * measured it). Keys are lowercased: GitHub's `owner/name` and the ledger's may
+ * differ in case.
+ */
+export function indexPrDetails(events: readonly TimelineEvent[]): Map<string, PrDetailRow> {
+  const out = new Map<string, PrDetailRow>();
+  for (const ev of events) {
+    const pr = ev.pr;
+    if (!pr) continue;
+    const key = `${pr.repo}#${String(pr.number)}`.toLowerCase();
+    const d = out.get(key) ?? {};
+    if (d.title === undefined && pr.title) d.title = pr.title;
+    if (d.additions === undefined && pr.additions !== undefined) d.additions = pr.additions;
+    if (d.deletions === undefined && pr.deletions !== undefined) d.deletions = pr.deletions;
+    out.set(key, d);
+  }
+  return out;
+}
+
+/** Several workspaces' indexes into one: a PR named by any of them, earlier ones first. */
+export function mergePrDetails(logs: readonly Map<string, PrDetailRow>[]): Map<string, PrDetail> {
+  const all = new Map<string, PrDetailRow>();
+  for (const log of logs) {
+    for (const [key, row] of log) {
+      const d = all.get(key) ?? {};
+      d.title ??= row.title;
+      d.additions ??= row.additions;
+      d.deletions ??= row.deletions;
+      all.set(key, d);
+    }
+  }
+  const out = new Map<string, PrDetail>();
+  for (const [key, d] of all) {
+    if (!d.title) continue;
+    out.set(key, {
+      title: d.title,
+      ...(d.additions !== undefined ? { additions: d.additions } : {}),
+      ...(d.deletions !== undefined ? { deletions: d.deletions } : {}),
+    });
+  }
+  return out;
 }
 
 export function createTimelineBackend(
   deps: BackendDeps,
   opts: TimelineBackendOptions = {},
 ): TimelineBackend {
-  const localHost = (): string => hostOf(deps);
+  const localHost = (): MachineRef => hostOf(deps);
   const sync = opts.sync ?? createGithubPrSync(deps);
   const now = opts.now ?? Date.now;
   const diffTimeout = opts.diffTimeoutMs ?? DIFF_TIMEOUT_MS;
   /** The exec promise, not its result: overlapping reads share one exec. */
   const diffCache = new Map<string, { at: number; value: Promise<DiffStat | null> }>();
+  /** Per workspace, its PR details, kept while `timeline.jsonl` keeps its mtime and size. */
+  const prDetailCache = new Map<string, { stamp: string; prs: Map<string, PrDetailRow> }>();
+
+  async function prDetailsOfWorkspace(wsId: string): Promise<Map<string, PrDetailRow>> {
+    const dir = await resolveWorkspaceDir(wsId).catch(() => null);
+    const st = dir ? await stat(timelineFile(dir)).catch(() => null) : null;
+    if (!st) {
+      prDetailCache.delete(wsId);
+      return new Map();
+    }
+    const stamp = `${String(st.mtimeMs)}:${String(st.size)}`;
+    const hit = prDetailCache.get(wsId);
+    if (hit?.stamp === stamp) return hit.prs;
+    const prs = indexPrDetails(await readTimeline(wsId).catch(() => []));
+    prDetailCache.set(wsId, { stamp, prs });
+    return prs;
+  }
 
   function diffOf(box: TimelineBoxFact): Promise<DiffStat | null> {
     if (!deps.boxDiffStat || box.state !== 'running') return Promise.resolve(null);
@@ -464,6 +539,14 @@ export function createTimelineBackend(
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
+    },
+
+    async prDetails(): Promise<Map<string, PrDetail>> {
+      const workspaces = await listWorkspaces().catch(() => []);
+      const seen = new Set(workspaces.map((ws) => ws.id));
+      for (const id of prDetailCache.keys()) if (!seen.has(id)) prDetailCache.delete(id);
+      const logs = await Promise.all(workspaces.map((ws) => prDetailsOfWorkspace(ws.id)));
+      return mergePrDetails(logs);
     },
 
     async getTimeline(wsId: string, q: TimelineQuery = {}): Promise<TimelineResponse | null> {
@@ -581,17 +664,6 @@ export async function stampInWorkspace(
   return rec?.workspaceId === wsId ? stamp : HUMAN;
 }
 
-/** Where one push's +/- lines are read from; see `pushStatBefore`. */
-type PushStatSource = { kind: 'host'; input: PushStatInput } | { kind: 'box'; boxId: string };
-
-/** How a push route addresses the host ref it moves. */
-interface PushTarget {
-  remote?: string;
-  hostOnly?: boolean;
-  /** `push-host --as`: the local branch it lands on. */
-  as?: string;
-}
-
 export interface BoxTimelineSeams {
   deps: BackendDeps;
   /** A manager's stamp (turn + prompt), only when it is a manager of `wsId`. */
@@ -614,50 +686,13 @@ export interface BoxTimelineSeams {
  */
 export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBackend {
   const { deps } = seams;
-  const localHost = (): string => hostOf(deps);
+  const localHost = (): MachineRef => hostOf(deps);
 
   /** The box's persisted record; nothing when no workspace exists to log it in. */
   async function factOf(id: string): Promise<TimelineBoxFact | undefined> {
     if (!deps.boxFact || id.startsWith('job:')) return undefined;
     if ((await listWorkspaces()).length === 0) return undefined;
     return deps.boxFact(id);
-  }
-
-  /**
-   * Where a push's +/- lines come from. The host repo when this hub holds it —
-   * the ref's tip has to be read before the push moves it — else the box itself,
-   * which is the only reader a control box has: its record of a box points at
-   * the create job's temp clone, deleted long before the push.
-   */
-  async function pushStatBefore(
-    fact: TimelineBoxFact | undefined,
-    push: PushTarget,
-  ): Promise<PushStatSource | undefined> {
-    const boxBranch = fact?.branches[0];
-    if (!fact || !boxBranch) return undefined;
-    if (await hostRepoHere(fact)) {
-      const branch = push.hostOnly && push.as ? push.as : boxBranch;
-      const ref = pushedRef(branch, push);
-      const before = await readRefTip(fact.projectRoot, ref);
-      return {
-        kind: 'host',
-        input: { repo: fact.projectRoot, ref, branch, ...(before ? { before } : {}) },
-      };
-    }
-    return deps.boxPushStat ? { kind: 'box', boxId: fact.id } : undefined;
-  }
-
-  /** A folder on THIS machine, still there. A fact with no host names one here (Phase 1's rule). */
-  async function hostRepoHere(fact: TimelineBoxFact): Promise<boolean> {
-    if (fact.host && fact.host !== localHost()) return false;
-    if (!fact.projectRoot) return false;
-    return (await stat(fact.projectRoot).catch(() => null)) !== null;
-  }
-
-  function pushDiff(src: PushStatSource): Promise<PushLineStat | undefined> {
-    return src.kind === 'host'
-      ? pushLineStat(src.input)
-      : (deps.boxPushStat?.(src.boxId) ?? Promise.resolve(undefined));
   }
 
   /** Did the destroy leave the box gone? A record this hub still has says no. */
@@ -674,16 +709,13 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
     op: () => Promise<R>,
     { push, branchSwitch = false }: { push?: PushTarget; branchSwitch?: boolean } = {},
   ): Promise<R> {
-    // A destroyed box has no record left to name it by, a push moves the ref
-    // its diff is measured from, and a branch switch replaces the branch it
-    // switches away from, so all three are read first. A push still reads the
-    // fact again afterwards: the op may have hydrated the box from its Store
-    // registration, and then the row is logged without a diff.
-    const early = type === 'box.destroyed' || push !== undefined || branchSwitch;
+    // A destroyed box has no record left to name it by, and a branch switch
+    // replaces the branch it switches away from, so both are read first. A push
+    // is measured afterwards from what git printed (see `measurePushResult`).
+    const early = type === 'box.destroyed' || branchSwitch;
     const before = early ? await factOf(id).catch(() => undefined) : undefined;
     // Kept apart from `before`: a record can be updated in place by the op.
     const previous = before?.branches[0];
-    const pushStat = push ? await pushStatBefore(before, push).catch(() => undefined) : undefined;
     const res = await op();
     // A destroy that answered `not found`, or one whose record is gone afterwards,
     // means the box IS gone, and its tasks and managers must let go of it either
@@ -706,13 +738,17 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
       const [stamp, base, diff] = await Promise.all([
         stampInWorkspace(meta, ws.id, seams.stampFor),
         boxEventBase(fact, ws.id),
-        pushStat ? pushDiff(pushStat).catch(() => undefined) : undefined,
+        push
+          ? measurePushResult(deps, fact, push, res as { stdout?: string; stderr?: string }).then(
+              (m) => m.diff,
+            )
+          : undefined,
       ]);
       await timelineSink().record(ws.id, {
         type,
         ...stampFields(stamp),
         ...base,
-        ...(diff ?? {}),
+        ...(pushLinesOnly(diff) ?? {}),
         ...(after && previous ? { base: previous } : {}),
       });
       deps.notify();

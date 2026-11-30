@@ -116,6 +116,103 @@ describe('box-create flow', () => {
     expect(job?.result?.error).toMatch(/credentials were rejected/);
   });
 
+  it('records the steps the create marked, and the failing step category', async () => {
+    const store = new MemoryStore();
+    for (const id of ['ok', 'bad']) {
+      await store.enqueueCreateJob({
+        id,
+        status: 'queued',
+        request: { repoUrl: 'x', provider: 'hetzner' },
+        createdAt: new Date().toISOString(),
+      });
+    }
+    await drainOneCreateJob(
+      store,
+      async (_req, _id, onStep) => {
+        onStep?.('clone-repo');
+        onStep?.('provision');
+        return { boxId: 'b1' };
+      },
+      'w1',
+    );
+    await drainOneCreateJob(
+      store,
+      async (_req, _id, onStep) => {
+        onStep?.('clone-repo');
+        onStep?.('provision');
+        throw new Error('hetzner 412 resource_unavailable: error during placement');
+      },
+      'w1',
+    );
+    const ok = await store.getCreateJob('ok');
+    expect(ok?.result?.steps?.map((s) => [s.step, s.ok])).toEqual([
+      ['clone-repo', true],
+      ['provision', true],
+    ]);
+    expect(ok?.result?.errorCategory).toBeUndefined();
+    const bad = await store.getCreateJob('bad');
+    expect(bad?.result?.steps?.map((s) => [s.step, s.ok])).toEqual([
+      ['clone-repo', true],
+      ['provision', false],
+    ]);
+    expect(bad?.result?.errorCategory).toBe('capacity');
+  });
+
+  it('an agent-start failure is categorized against the agent step', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j3',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b', agent: 'claude', prompt: 'p' },
+      createdAt: new Date().toISOString(),
+    });
+    await drainOneCreateJob(
+      store,
+      async (_req, _id, onStep) => {
+        onStep?.('agent-start');
+        return { boxId: 'b', agentStartError: 'claude: API Error: 401 · Please run /login' };
+      },
+      'w1',
+    );
+    const job = await store.getCreateJob('j3');
+    expect(job?.result?.errorCategory).toBe('agent-login');
+    expect(job?.result?.steps).toEqual([
+      { step: 'agent-start', ms: expect.any(Number), ok: false },
+    ]);
+  });
+
+  it('a throw before any step still ends on a failed step', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j4',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b' },
+      createdAt: new Date().toISOString(),
+    });
+    await drainOneCreateJob(store, () => Promise.reject(new Error('boom')), 'w1');
+    const job = await store.getCreateJob('j4');
+    expect(job?.result?.steps).toEqual([{ step: 'preflight', ms: expect.any(Number), ok: false }]);
+  });
+
+  it('a store that throws while completing is not retried as a create failure', async () => {
+    const store = new MemoryStore();
+    await store.enqueueCreateJob({
+      id: 'j5',
+      status: 'queued',
+      request: { repoUrl: 'x', provider: 'e2b' },
+      createdAt: new Date().toISOString(),
+    });
+    const calls: unknown[] = [];
+    store.completeCreateJob = async (...args: unknown[]) => {
+      calls.push(args);
+      throw new Error('db down');
+    };
+    await expect(
+      drainOneCreateJob(store, () => Promise.resolve({ boxId: 'b5' }), 'w1'),
+    ).rejects.toThrow('db down');
+    expect(calls).toHaveLength(1);
+  });
+
   it('drains nothing when the queue is empty', async () => {
     const store = new MemoryStore();
     expect(await drainOneCreateJob(store, () => Promise.resolve({ boxId: 'x' }), 'w1')).toBeNull();
@@ -163,6 +260,26 @@ describe('makeControlPlaneCreateBox', () => {
     expect(lines.some((l) => l.includes('cloning'))).toBe(true);
   });
 
+  it('a preflight refusal fails the job before anything is leased or cloned (#528 review)', async () => {
+    const leased: string[] = [];
+    const { deps, created } = harness({
+      preflight: () => Promise.reject(new Error("no claude account 'x' on this hub")),
+      leaseRemoteUrl: (u) => {
+        leased.push(u);
+        return Promise.resolve(u);
+      },
+    });
+    await expect(makeControlPlaneCreateBox(deps)(request, 'job-p')).rejects.toThrow(/no claude/);
+    expect(leased).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  it("hands the preflight's result to createBox, so the work is done once", async () => {
+    const { deps, created } = harness({ preflight: () => Promise.resolve({ claude: 'work' }) });
+    await makeControlPlaneCreateBox(deps)(request, 'job-q');
+    expect(created[0]!.preflight).toEqual({ claude: 'work' });
+  });
+
   it('falls back to the worker-wide log when no per-job logger exists', async () => {
     const shared: string[] = [];
     const { deps } = harness({ log: (l) => shared.push(l) });
@@ -174,6 +291,29 @@ describe('makeControlPlaneCreateBox', () => {
     const { deps, created } = harness();
     await makeControlPlaneCreateBox(deps)({ ...request, startAgent: true }, 'job-9');
     expect(created[0]?.startAgent).toBe(true);
+  });
+
+  it("hands the requester's repo key to the seed fetch and the provider", async () => {
+    const seen: Array<string | undefined> = [];
+    const { deps, created } = harness({
+      fetchSeedMaterial: (_url, _dest, repoKey) => {
+        seen.push(repoKey);
+        return Promise.resolve(null);
+      },
+    });
+    await makeControlPlaneCreateBox(deps)(
+      { ...request, repoKey: 'github.com/acme/widgets' },
+      'job-11',
+    );
+    expect(seen).toEqual(['github.com/acme/widgets']);
+    expect(created[0]?.repoKey).toBe('github.com/acme/widgets');
+  });
+
+  it('hands the requesting PC to the provider as the box origin (sign-off of #426)', async () => {
+    const { deps, created } = harness();
+    const requester = { machineId: 'pc-a', label: 'laptop', folder: '/Users/a/widgets' };
+    await makeControlPlaneCreateBox(deps)({ ...request, requester }, 'job-12');
+    expect(created[0]?.requester).toEqual(requester);
   });
 
   it('cleans up the per-job clone even when the create throws', async () => {

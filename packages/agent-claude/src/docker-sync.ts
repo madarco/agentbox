@@ -6,23 +6,42 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { execa } from 'execa';
 import { agentSettingsFor } from '@agentbox/config';
 import type { AgentSettings, LoopbackEndpoint } from '@agentbox/core';
-import { DOCKER_HOST_ALIAS, findLoopbackEndpoints, LIVE_DATABASE_EXCLUDES } from '@agentbox/core';
+import {
+  ACCOUNT_NAME_INFIX,
+  DOCKER_HOST_ALIAS,
+  findAccount,
+  sharedProjectsVolume,
+  LIVE_DATABASE_EXCLUDES,
+  requireAgentCredential,
+} from '@agentbox/core';
 import {
   agentTuiEnv,
   ensureAgentInstalled,
   AgentInstallError,
+  accountEnvClears,
+  applyAccountEnv,
+  decodePastedSecret,
+  NO_ACCOUNT_ENV,
+  readAccounts,
+  readAccountSecret,
   resolveAgentSpec,
+  type AccountEnvPolicy,
 } from '@agentbox/sandbox-core';
-import {
-  addProjectAlias,
-  claudeSettingsEndpointPaths,
-  filterHostHooks,
-  setInstallMethodNative,
-  trustWorkspace,
-} from './hooks-filter.js';
+import { hubSecretsOnHost, accountStateJqDelete } from './hooks-filter.js';
 import { referencedPluginVersionKeys } from '@agentbox/sandbox-core';
+import { maybeFilterTo } from './claude-json-filter.js';
+import { defaultBoxClaudeJson } from './claude-json-defaults.js';
 export type { PullClaudeResult } from '@agentbox/sandbox-core';
-import { detectEngine, orbstackVolumePath } from '@agentbox/sandbox-docker';
+import {
+  detectEngine,
+  hostRsyncStep,
+  orbstackVolumePath,
+  boxAccountForContainer,
+  sessionAccountPolicy,
+  withSessionLlmProxy,
+  localDockerRun,
+  type DockerRun,
+} from '@agentbox/sandbox-docker';
 import { encodeClaudeProjectsKey } from '@agentbox/sandbox-core';
 // The host-side unsyncable-symlink pre-scan moved to the shared sync layer
 // (also used by the ~/.agents skills seed); re-exported for existing importers
@@ -31,6 +50,7 @@ import { findUnsyncableSymlinks } from '@agentbox/sandbox-core';
 import {
   buildTermSafeTmuxExec,
   buildTmuxSessionArgs,
+  dockerEnvByName,
   CONTAINER_USER,
   ensureVolume,
   volumeExists,
@@ -88,6 +108,12 @@ export interface EnsureClaudeVolumeOptions {
    * trust state, and history match what the host has for this project.
    */
   hostWorkspace?: string;
+  /**
+   * A NAMED LLM account's volume (docs/llm-accounts-plan.md). The host's
+   * `.credentials.json` is not copied (it is the owner's real login) and the
+   * `_claude.json` seed drops the host's account state (`stripAccountState`).
+   */
+  account?: string;
 }
 
 export interface EnsureClaudeVolumeResult {
@@ -95,6 +121,16 @@ export interface EnsureClaudeVolumeResult {
   created: boolean;
   /** True when the rsync helper actually ran (syncFromHost was true AND host ~/.claude existed). */
   synced: boolean;
+  /**
+   * True when the host had no `~/.claude` and the volume got the pre-onboarded
+   * default `_claude.json` ({@link defaultBoxClaudeJson}).
+   */
+  onboardingSeeded?: boolean;
+  /**
+   * True when an existing `_claude.json` in the volume lacked
+   * `hasCompletedOnboarding` and got it set (host had no `~/.claude`).
+   */
+  onboardingPatched?: boolean;
   /**
    * Number of hook entries dropped during sync because their `command` pointed
    * at a host path (under `$HOME/`) that wouldn't exist inside the container.
@@ -152,6 +188,62 @@ async function volumeHasClaudeJson(volume: string, image: string): Promise<boole
 }
 
 /**
+ * Shell step for a volume helper (volume at `/dst`, running as root): set
+ * `hasCompletedOnboarding: true` in an existing `_claude.json` that lacks it,
+ * leaving every other key alone. A merge, not a rewrite, so it doesn't break
+ * the write-once rule (see {@link volumeHasClaudeJson}). It repairs volumes a
+ * box already wrote while stuck on the first-run theme picker, and host
+ * `~/.claude.json` files that never finished onboarding. Prints `patched` when
+ * it changed the file. Unparseable JSON is left as is.
+ */
+const ENSURE_ONBOARDED_STEP =
+  'f=/dst/_claude.json; ' +
+  'if [ -f "$f" ] && ! jq -e ".hasCompletedOnboarding == true" "$f" >/dev/null 2>&1; then ' +
+  't=$(mktemp /dst/.claude-json.XXXXXX) && jq ".hasCompletedOnboarding = true" "$f" > "$t" && ' +
+  'chown 1000:1000 "$t" && mv "$t" "$f" && echo patched; rm -f "$t"; fi';
+
+/**
+ * For a host with no `~/.claude`: make sure the volume's `_claude.json` is
+ * pre-onboarded. With none there, write {@link defaultBoxClaudeJson} with a
+ * hard link (`ln` fails if the file exists, so a concurrent writer is never
+ * replaced); with one there, only {@link ENSURE_ONBOARDED_STEP} runs.
+ */
+export async function seedDefaultClaudeJson(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<'seeded' | 'patched' | 'unchanged'> {
+  const json = JSON.stringify(defaultBoxClaudeJson(CONTAINER_WORKSPACE), null, 2);
+  const res = await run(
+    [
+      'run',
+      '--rm',
+      '-i',
+      '--user',
+      '0',
+      '-v',
+      `${volume}:/dst`,
+      image,
+      'sh',
+      '-c',
+      'chown 1000:1000 /dst; ' +
+        'if [ ! -e /dst/_claude.json ]; then ' +
+        't=$(mktemp /dst/.claude-json.XXXXXX) && cat > "$t" && chown 1000:1000 "$t" && ' +
+        'ln "$t" /dst/_claude.json 2>/dev/null && echo seeded; rm -f "$t"; fi; ' +
+        ENSURE_ONBOARDED_STEP,
+    ],
+    { input: json },
+  );
+  if (res.exitCode !== 0) {
+    throw new Error(
+      `seeding the default _claude.json into ${volume} failed (exit ${String(res.exitCode)}): ${res.stderr}`,
+    );
+  }
+  const out = res.stdout;
+  return out.includes('seeded') ? 'seeded' : out.includes('patched') ? 'patched' : 'unchanged';
+}
+
+/**
  * Ensure the named volume exists, then (when {@link EnsureClaudeVolumeOptions.syncFromHost}
  * is true and the host has a `~/.claude` directory) rsync host -> volume via a throwaway
  * helper container. The host is treated as the authoritative source for config:
@@ -172,6 +264,83 @@ export async function ensureClaudeVolume(
   spec: ClaudeConfigSpec,
   opts: EnsureClaudeVolumeOptions,
 ): Promise<EnsureClaudeVolumeResult> {
+  const result = await ensureClaudeVolumeSeeded(spec, opts);
+  if (usesSharedProjects(spec.volume)) await migrateProjectsToShared(spec.volume, opts.image);
+  return result;
+}
+
+/** The volume every account's boxes keep `~/.claude/projects` (sessions) in. */
+export const CLAUDE_PROJECTS_VOLUME = sharedProjectsVolume(SHARED_CLAUDE_VOLUME);
+
+/**
+ * Whether a box on `volume` mounts {@link CLAUDE_PROJECTS_VOLUME} over its
+ * `~/.claude/projects`: the shared default volume and every named account's,
+ * so `claude --resume` finds a session started on another account. An
+ * `--isolate-claude-config` box keeps its own, which is the point of it.
+ */
+export function usesSharedProjects(volume: string): boolean {
+  return (
+    volume === SHARED_CLAUDE_VOLUME ||
+    volume.startsWith(`${SHARED_CLAUDE_VOLUME}${ACCOUNT_NAME_INFIX}`)
+  );
+}
+
+/**
+ * Copy the sessions a config volume holds in its own `projects/` into
+ * {@link CLAUDE_PROJECTS_VOLUME}, on EVERY create rather than once: a box
+ * created before the shared volume existed still mounts only the config volume
+ * and keeps writing (and appending to) its own `projects/` until it is
+ * recreated, and those sessions must keep reaching `--resume`.
+ *
+ * `rsync --update`: a missing file is copied, a file newer at the source (an
+ * appended transcript) replaces the shared copy, and a shared copy that is
+ * newer (a session continued in a new box) is never overwritten. rsync writes
+ * each file to a temp name and renames it, so an interrupted copy leaves no
+ * partial transcript behind. The old dir is left in place (a rollback finds
+ * it). The volume is handed to the box user every time, since docker creates a
+ * missing one root-owned. A failure throws: the box would mount a volume claude
+ * cannot write.
+ */
+export async function migrateProjectsToShared(volume: string, image: string): Promise<void> {
+  const script =
+    'if [ -d /src/projects ]; then ' +
+    // Not `memory/`: the host memory rekey writes the shared volume's own, and
+    // a config volume's is a stale copy of some other repo's (one key for all).
+    "rsync -a --update --chown=1000:1000 --exclude='/*/memory/' /src/projects/ /dst/ || exit 1; fi; " +
+    'chown 1000:1000 /dst';
+  const res = await execa(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--user',
+      '0',
+      '-v',
+      `${volume}:/src:ro`,
+      '-v',
+      `${CLAUDE_PROJECTS_VOLUME}:/dst`,
+      image,
+      'sh',
+      '-c',
+      script,
+    ],
+    { reject: false },
+  );
+  if (res.exitCode !== 0) {
+    throw new Error(
+      `preparing ${CLAUDE_PROJECTS_VOLUME} from ${volume} failed: ${
+        String(res.stderr ?? '')
+          .trim()
+          .slice(-300) || `exit ${String(res.exitCode)}`
+      }`,
+    );
+  }
+}
+
+async function ensureClaudeVolumeSeeded(
+  spec: ClaudeConfigSpec,
+  opts: EnsureClaudeVolumeOptions,
+): Promise<EnsureClaudeVolumeResult> {
   const existed = await volumeExists(spec.volume);
   await ensureVolume(spec.volume);
   const created = !existed;
@@ -179,7 +348,18 @@ export async function ensureClaudeVolume(
   if (!opts.syncFromHost) return { created, synced: false };
 
   const hostClaude = join(homedir(), '.claude');
-  if (!(await pathExists(hostClaude))) return { created, synced: false };
+  if (!(await pathExists(hostClaude))) {
+    // Nothing to sync, but claude must still not boot into its first-run
+    // theme picker (an `-i` turn would never start). Credentials keep coming
+    // from their own paths; this only seeds the onboarding state, write-once.
+    const seeded = await seedDefaultClaudeJson(spec.volume, opts.image);
+    return {
+      created,
+      synced: false,
+      onboardingSeeded: seeded === 'seeded',
+      onboardingPatched: seeded === 'patched',
+    };
+  }
 
   // rsync (not cp -a) so repeat syncs skip unchanged files. rsync is installed in
   // the box image (Dockerfile.box). Trailing slash on /src-claude/ means
@@ -243,16 +423,24 @@ export async function ensureClaudeVolume(
   let installMethodFixed = false;
   let aliasedProjectKey = false;
   let workspaceTrusted = false;
+  let accountStateStripped = false;
   let loopbackEndpoints: LoopbackEndpoint[] = [];
   try {
     const settingsResult = await maybeFilterTo(
       join(hostClaude, 'settings.json'),
       join(filterDir, 'settings.json'),
       hostHome,
-      { loopback: { host: DOCKER_HOST_ALIAS, source: '~/.claude/settings.json' } },
+      {
+        loopback: { host: DOCKER_HOST_ALIAS, source: '~/.claude/settings.json' },
+        // The owner's auth must not ride the host's settings into a named
+        // account's volume: `env.ANTHROPIC_API_KEY` there wins in `-p` mode.
+        stripAuthSettings: opts.account !== undefined,
+      },
     );
     filteredHookCount += settingsResult.removedHooks;
     loopbackEndpoints = settingsResult.loopbackEndpoints;
+    // Counts as an overlay change so the stripped settings are what is copied.
+    if (settingsResult.accountStateStripped) accountStateStripped = true;
     if (!seedClaudeJson) {
       // The volume already has a `_claude.json`; write-once leaves it intact
       // (see seedClaudeJson). No host overlay is generated for it — the
@@ -268,30 +456,21 @@ export async function ensureClaudeVolume(
             ? { from: opts.hostWorkspace, to: CONTAINER_WORKSPACE }
             : undefined,
           trustWorkspacePath: CONTAINER_WORKSPACE,
+          stripAccountState: opts.account !== undefined,
+          stripHubMcp: hubSecretsOnHost(hostHome),
         },
       );
       filteredHookCount += jsonResult.removedHooks;
+      if (jsonResult.accountStateStripped) accountStateStripped = true;
       installMethodFixed = jsonResult.installMethodFixed;
       aliasedProjectKey = jsonResult.aliasedProjectKey;
       workspaceTrusted = jsonResult.workspaceTrusted;
     } else {
-      // Host has no ~/.claude.json. Write a minimal _claude.json directly to
-      // the filter dir so the in-box claude still gets installMethod=native
-      // (skips the integrity warning) and a pre-trusted /workspace (skips the
-      // trust dialog — and avoids the Claude Code bug where an untrusted
-      // workspace yields `400 role 'system' is not supported on this model`).
+      // Host has no ~/.claude.json: the same pre-onboarded default the cloud
+      // path writes.
       await writeFile(
         join(filterDir, '_claude.json'),
-        JSON.stringify(
-          {
-            installMethod: 'native',
-            autoUpdates: false,
-            autoUpdatesProtectedForNative: true,
-            projects: { [CONTAINER_WORKSPACE]: { hasTrustDialogAccepted: true } },
-          },
-          null,
-          2,
-        ),
+        JSON.stringify(defaultBoxClaudeJson(CONTAINER_WORKSPACE), null, 2),
       );
       installMethodFixed = true;
       workspaceTrusted = true;
@@ -301,6 +480,7 @@ export async function ensureClaudeVolume(
       installMethodFixed ||
       aliasedProjectKey ||
       workspaceTrusted ||
+      accountStateStripped ||
       loopbackEndpoints.length > 0
     ) {
       args.push('-v', `${filterDir}:/src-filter:ro`);
@@ -332,17 +512,33 @@ export async function ensureClaudeVolume(
       ...LIVE_DATABASE_EXCLUDES.map((p) => `--exclude=${p}`),
     ];
     for (const rel of brokenSymlinks) rsyncExcludes.push(`--exclude=/${rel}`);
-    const rsyncFlags = `-a --copy-unsafe-links ${rsyncExcludes.join(' ')}`;
+    // The host's login belongs to the owner's default account, never a named one.
+    if (opts.account !== undefined) {
+      rsyncExcludes.push(
+        `--exclude=/${requireAgentCredential(resolveAgentSpec('claude')).boxRelPath}`,
+      );
+    }
+    const rsyncFlags = `--copy-unsafe-links ${rsyncExcludes.join(' ')}`;
     // Rekey the host project's memory/ -> /dst/projects/-workspace/memory.
+    // Only boxes from images baked before Phase 4 of docs/agent-history-plan.md
+    // read this dir: newer ones write memory to a per-box dir
+    // (`autoMemoryDirectory`) that ctl seeds from the hub. Drop this once those
+    // images are gone (backlog).
     // The key is [A-Za-z0-9-] only (encodeClaudeProjectsKey), so it's shell-safe
     // to interpolate. Empty snippet when no workspace or the helper finds no
     // host memory dir (the `[ -d ... ]` guard).
+    // A volume whose `projects/` the shared projects volume hides gets it in
+    // the shared volume instead (mounted at /dst-projects), where its boxes read.
     const memoryKey = opts.hostWorkspace ? encodeClaudeProjectsKey(opts.hostWorkspace) : null;
+    const sharedProjects = usesSharedProjects(spec.volume);
+    const projectsRoot = sharedProjects ? '/dst-projects' : '/dst/projects';
+    if (memoryKey && sharedProjects) args.push('-v', `${CLAUDE_PROJECTS_VOLUME}:/dst-projects`);
     const memoryRekeyStep = memoryKey
       ? ` && { [ -d "/src-claude/projects/${memoryKey}/memory" ] && ` +
-        `mkdir -p /dst/projects/-workspace && ` +
-        `rm -rf /dst/projects/-workspace/memory && ` +
-        `cp -a "/src-claude/projects/${memoryKey}/memory" /dst/projects/-workspace/memory; true; }`
+        `mkdir -p ${projectsRoot}/-workspace && ` +
+        `rm -rf ${projectsRoot}/-workspace/memory && ` +
+        `cp -a "/src-claude/projects/${memoryKey}/memory" ${projectsRoot}/-workspace/memory && ` +
+        `chown -R 1000:1000 ${projectsRoot}/-workspace; true; }`
       : '';
     args.push(
       opts.image,
@@ -381,7 +577,7 @@ export async function ensureClaudeVolume(
       '{ [ ! -f /dst/.agentbox-cleaned-nm-v1 ] && ' +
         'find /dst -name node_modules -type d -prune -exec rm -rf {} + && ' +
         'touch /dst/.agentbox-cleaned-nm-v1; true; }' +
-        ` && rsync ${rsyncFlags} /src-claude/ /dst/` +
+        ` && ${hostRsyncStep(`${rsyncFlags} /src-claude/ /dst/`)}` +
         ' && { [ -f /src-claude-json ] && cp -a /src-claude-json /dst/_claude.json; true; }' +
         ' && { [ -f /src-filter/settings.json ] && cp -a /src-filter/settings.json /dst/settings.json; true; }' +
         ' && { [ -f /src-filter/_claude.json ] && cp -a /src-filter/_claude.json /dst/_claude.json; true; }' +
@@ -389,6 +585,10 @@ export async function ensureClaudeVolume(
         'find /dst/plugins -maxdepth 1 -type f -name "*.json" ' +
         '-exec sed -i "s|$HOST_HOME/.claude/plugins/|/home/vscode/.claude/plugins/|g" {} +; true; }' +
         memoryRekeyStep +
+        // After every copy: whatever `_claude.json` the volume ends up with
+        // (host file, earlier box's, default) must not boot claude into the
+        // theme picker. Its output goes to stderr so stdout stays clean.
+        ` && { ${ENSURE_ONBOARDED_STEP}; } >&2` +
         ' && chown -R 1000:1000 /dst',
     );
     await execa('docker', args);
@@ -414,83 +614,6 @@ export async function ensureClaudeVolume(
  * one change was made. Tolerant of missing or garbage JSON — silently returns
  * zero changes in those cases (sync proceeds with the raw rsync'd file).
  */
-async function maybeFilterTo(
-  src: string,
-  dest: string,
-  hostHome: string,
-  opts: {
-    setInstallMethodNative?: boolean;
-    aliasProject?: { from: string; to: string };
-    trustWorkspacePath?: string;
-    /** Rewrite host-loopback `env.*_BASE_URL` values to `host` (#403). */
-    loopback?: { host: string; source: string };
-  } = {},
-): Promise<{
-  removedHooks: number;
-  installMethodFixed: boolean;
-  aliasedProjectKey: boolean;
-  workspaceTrusted: boolean;
-  loopbackEndpoints: LoopbackEndpoint[];
-}> {
-  const zero = {
-    removedHooks: 0,
-    installMethodFixed: false,
-    aliasedProjectKey: false,
-    workspaceTrusted: false,
-    loopbackEndpoints: [],
-  };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(await readFile(src, 'utf8'));
-  } catch {
-    return zero;
-  }
-  const filtered = filterHostHooks(parsed, hostHome);
-  let working: unknown = filtered.data;
-  let installFixed = false;
-  if (opts.setInstallMethodNative) {
-    const r = setInstallMethodNative(working);
-    working = r.data;
-    installFixed = r.applied;
-  }
-  let aliased = false;
-  if (opts.aliasProject) {
-    const r = addProjectAlias(working, opts.aliasProject.from, opts.aliasProject.to);
-    working = r.data;
-    aliased = r.aliased;
-  }
-  let trusted = false;
-  if (opts.trustWorkspacePath) {
-    const r = trustWorkspace(working, opts.trustWorkspacePath);
-    working = r.data;
-    trusted = r.trusted;
-  }
-  const loopbackEndpoints = opts.loopback
-    ? findLoopbackEndpoints(working, {
-        paths: claudeSettingsEndpointPaths(working),
-        source: opts.loopback.source,
-        rewriteHost: opts.loopback.host,
-      })
-    : [];
-  if (
-    filtered.removedCommands.length === 0 &&
-    !installFixed &&
-    !aliased &&
-    !trusted &&
-    loopbackEndpoints.length === 0
-  ) {
-    return zero;
-  }
-  await writeFile(dest, JSON.stringify(working, null, 2));
-  return {
-    removedHooks: filtered.removedCommands.length,
-    installMethodFixed: installFixed,
-    aliasedProjectKey: aliased,
-    workspaceTrusted: trusted,
-    loopbackEndpoints,
-  };
-}
-
 export interface ClaudeMountResult {
   /** Docker -v spec strings to append to runBox(extraVolumes). */
   extraVolumes: string[];
@@ -529,7 +652,12 @@ export function buildClaudeMounts(
     if (typeof v === 'string' && v.length > 0) env[k] = v;
   }
   return {
-    extraVolumes: [`${spec.volume}:${CONTAINER_CLAUDE_DIR}`],
+    extraVolumes: [
+      `${spec.volume}:${CONTAINER_CLAUDE_DIR}`,
+      ...(usesSharedProjects(spec.volume)
+        ? [`${CLAUDE_PROJECTS_VOLUME}:${CONTAINER_CLAUDE_DIR}/projects`]
+        : []),
+    ],
     env,
     volumeName: spec.volume,
   };
@@ -928,7 +1056,13 @@ export async function ensureClaudeInstalled(
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<EnsureClaudeInstalledResult> {
   try {
-    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'claude', opts);
+    // The box's account decides which login an install seeds (never the
+    // owner's default into a box on a named account).
+    const account = await boxAccountForContainer('claude', container);
+    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'claude', {
+      ...opts,
+      ...(account ? { account } : {}),
+    });
   } catch (err) {
     if (err instanceof AgentInstallError) throw new ClaudeSessionError(err.message);
     throw err;
@@ -960,12 +1094,25 @@ async function resolveClaudeSettings(
  * setting existed, or one whose `claude.tui` has since changed, would keep the
  * old renderer forever. Same reasoning as {@link CLAUDE_FORWARDED_ENV_KEYS}.
  */
-export function claudeSessionEnvFlags(settings: AgentSettings, env: NodeJS.ProcessEnv): string[] {
+export function claudeSessionEnvFlags(
+  settings: AgentSettings,
+  env: NodeJS.ProcessEnv,
+  accountPolicy: AccountEnvPolicy = NO_ACCOUNT_ENV,
+): string[] {
   const flags: string[] = ['-e', `TERM=${env['TERM'] ?? 'xterm-256color'}`];
+  const forwarded: Record<string, string> = {};
   for (const k of FORWARDED_ENV_KEYS) {
     const v = env[k];
-    if (typeof v === 'string' && v.length > 0) flags.push('-e', `${k}=${v}`);
+    if (typeof v === 'string' && v.length > 0) forwarded[k] = v;
   }
+  // A box on a named account gets exactly that account's auth, never the
+  // host's key re-forwarded on top of it (llm-accounts Phase 3).
+  for (const [k, v] of Object.entries(applyAccountEnv(forwarded, accountPolicy))) {
+    flags.push('-e', `${k}=${v}`);
+  }
+  // Leaving a suppressed key out does not remove it from a container created
+  // on another account (hub settings 3c switches in place): blank it.
+  for (const k of accountEnvClears(accountPolicy)) flags.push('-e', `${k}=`);
   // `docker exec` inherits the container environment, so setting only the
   // variable the current mode wants is not enough: a container that already
   // carries the other one would run with two contradictory overrides, and
@@ -1022,16 +1169,24 @@ function shQuote(arg: string): string {
  */
 export async function startClaudeSession(opts: StartClaudeSessionOptions): Promise<void> {
   const sessionName = opts.sessionName ?? DEFAULT_CLAUDE_SESSION;
-  const cmd = ['claude', ...opts.claudeArgs].map(shQuote).join(' ');
+  const cmd = await withSessionLlmProxy(
+    'claude',
+    opts.container,
+    ['claude', ...opts.claudeArgs].map(shQuote).join(' '),
+  );
   const envFlags = claudeSessionEnvFlags(
     await resolveClaudeSettings(opts.agentSettings, opts.workspacePath),
     process.env,
+    await sessionAccountPolicy('claude', opts.container),
   );
+  // Values by name, off the argv: they include API keys and a pasted
+  // account's token (#437-6).
+  const byName = dockerEnvByName(envFlags);
   const result = await execa(
     'docker',
     [
       'exec',
-      ...envFlags,
+      ...byName.argv,
       '--user',
       CONTAINER_USER,
       opts.container,
@@ -1043,7 +1198,7 @@ export async function startClaudeSession(opts: StartClaudeSessionOptions): Promi
       cmd,
       ...buildTmuxSessionArgs(sessionName),
     ],
-    { reject: false },
+    { reject: false, env: byName.env },
   );
   if (result.exitCode === 0) return;
   const stderr = (result.stderr ?? '').toString();
@@ -1235,14 +1390,19 @@ export interface WarmUpClaudeResult {
 export async function warmUpClaudeCredentials(
   volume: string,
   image: string,
-  opts: { onProgress?: (line: string) => void; attempts?: number } = {},
+  opts: {
+    onProgress?: (line: string) => void;
+    attempts?: number;
+    /** Where docker runs (a control box's engine); default this machine's. */
+    run?: DockerRun;
+  } = {},
 ): Promise<WarmUpClaudeResult> {
   const MAX_ATTEMPTS = Math.max(1, opts.attempts ?? 6);
   const SLEEP_MS = 5000;
+  const run = opts.run ?? localDockerRun;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     opts.onProgress?.(`checking credentials... ${attempt}/${MAX_ATTEMPTS}`);
-    const res = await execa(
-      'docker',
+    const res = await run(
       [
         'run',
         '--rm',
@@ -1258,11 +1418,11 @@ export async function warmUpClaudeCredentials(
         '-p',
         'ok',
       ],
-      { reject: false, timeout: 60_000 },
+      { timeoutMs: 60_000 },
     );
     // `claude -p` can exit 0 while printing an API error as the turn's text,
     // so success needs a clean exit AND no error signature in the output.
-    const out = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
+    const out = `${res.stdout}\n${res.stderr}`;
     const apiError = /API Error|is not supported on this model|"type":\s*"error"/i.test(out);
     if (res.exitCode === 0 && !apiError) return { warmed: true, attempts: attempt };
     if (attempt < MAX_ATTEMPTS) await delay(SLEEP_MS);
@@ -1342,4 +1502,75 @@ export async function claudeSessionInfo(
     if (Number.isFinite(secs) && secs > 0) startedAt = new Date(secs * 1000).toISOString();
   }
   return { running: true, sessionName: name, startedAt };
+}
+
+/**
+ * Drop the account state from a volume's EXISTING `_claude.json` before a
+ * named account signs in again. The seed in {@link ensureClaudeVolume} is
+ * write-once, so without this a re-login keeps the previous login's cached
+ * profile, and a fresh `profileFetchedAt` keeps it on display (Phase 0, (a)).
+ */
+export async function resetVolumeAccountState(
+  volume: string,
+  image: string,
+  opts: { profileOnly?: boolean } = {},
+): Promise<'reset' | 'removed' | 'absent'> {
+  // A file jq cannot parse (corrupt, truncated) is removed instead of failing
+  // every re-login of the account: the caller seeds a fresh one.
+  const script =
+    'f=/dst/_claude.json; [ -f "$f" ] || { echo RESET=absent; exit 0; }; ' +
+    // Only a file jq cannot PARSE is removed; a failed write (full disk)
+    // fails the reset and keeps the file.
+    'if ! jq -e . "$f" >/dev/null 2>&1; then rm -f "$f" && echo RESET=removed; exit 0; fi; ' +
+    `jq '${accountStateJqDelete(opts)}' "$f" > "$f.tmp" && mv "$f.tmp" "$f" && chown 1000:1000 "$f" && echo RESET=reset`;
+  const res = await execa('docker', [
+    'run',
+    '--rm',
+    '--user',
+    '0',
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    script,
+  ]);
+  const m = /RESET=(reset|removed|absent)/.exec(res.stdout ?? '');
+  return (m?.[1] as 'reset' | 'removed' | 'absent' | undefined) ?? 'reset';
+}
+
+/**
+ * Claude Code records "use this API key" answers by the key's LAST 20
+ * characters (`customApiKeyResponses.approved`). Phase 0 (a′) — the TUI's
+ * default answer is No, after which it silently ignores the key.
+ */
+export const API_KEY_APPROVAL_SUFFIX = 20;
+
+/**
+ * When `account` is an `api-key` account, pre-approve its key in the volume's
+ * `_claude.json` so the in-box TUI never asks and never falls back. Returns
+ * true when an approval was written. The suffix travels on stdin, never argv.
+ */
+export async function approveAccountApiKey(
+  volume: string,
+  account: string,
+  image: string,
+): Promise<boolean> {
+  const row = findAccount(await readAccounts(), 'claude', account);
+  if (row?.kind !== 'api-key') return false;
+  const secret = await readAccountSecret('claude', account);
+  const pasted = secret ? decodePastedSecret(secret) : null;
+  if (pasted?.kind !== 'api-key') return false;
+  const suffix = pasted.token.slice(-API_KEY_APPROVAL_SUFFIX);
+  const script =
+    'K=$(cat); f=/dst/_claude.json; [ -f "$f" ] || echo "{}" > "$f"; ' +
+    'jq --arg k "$K" \'.customApiKeyResponses.approved = (((.customApiKeyResponses.approved // []) + [$k]) | unique) ' +
+    '| .customApiKeyResponses.rejected = ((.customApiKeyResponses.rejected // []) - [$k])\' "$f" > "$f.tmp" ' +
+    '&& mv "$f.tmp" "$f" && chown 1000:1000 "$f"';
+  const res = await execa(
+    'docker',
+    ['run', '--rm', '-i', '--user', '0', '-v', `${volume}:/dst`, image, 'sh', '-c', script],
+    { input: suffix, reject: false },
+  );
+  return res.exitCode === 0;
 }

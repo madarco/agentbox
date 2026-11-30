@@ -26,9 +26,10 @@
  */
 
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { SyncTransport } from '@agentbox/core';
+import type { AgentCredential, AgentSyncSpec, SyncTransport } from '@agentbox/core';
 import { AGENT_SYNC_SPECS, resolveAgentSpec } from '../registry.js';
 import type { AgentId } from '@agentbox/core';
 
@@ -61,6 +62,19 @@ const CLAUDE_HOST_BACKUP = resolveAgentSpec('claude').credential?.hostBackup ?? 
  * (never throws — matches the pre-registry `if (agent === 'claude')` switch).
  */
 export function isRealAgentCredential(agent: CredentialAgentKind, text: string): boolean {
+  const spec = AGENT_SYNC_SPECS.find((s) => s.id === agent);
+  return isRealCredentialShape(spec?.credential?.realShape, text);
+}
+
+/**
+ * {@link isRealAgentCredential} for a caller that already holds the spec (and
+ * may hold one the global registry does not have). An absent shape falls back
+ * to the non-empty JSON object check.
+ */
+export function isRealCredentialShape(
+  realShape: AgentCredential['realShape'] | undefined,
+  text: string,
+): boolean {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -68,8 +82,7 @@ export function isRealAgentCredential(agent: CredentialAgentKind, text: string):
     return false;
   }
   if (typeof parsed !== 'object' || parsed === null) return false;
-  const spec = AGENT_SYNC_SPECS.find((s) => s.id === agent);
-  if (spec?.credential?.realShape === 'claude-oauth') {
+  if (realShape === 'claude-oauth') {
     const rt = (parsed as { claudeAiOauth?: { refreshToken?: unknown } }).claudeAiOauth
       ?.refreshToken;
     return typeof rt === 'string' && rt.length > 0;
@@ -101,6 +114,11 @@ export interface ExtractCredentialsOptions {
   onLog?: (line: string) => void;
   /** Override host backup paths per agent (tests). Defaults to the registry `hostBackup`. */
   backups?: Partial<Record<AgentId, string>>;
+  /**
+   * Agents to leave alone: those on a NAMED LLM account, whose in-box login is
+   * not the default's and must never be written over the legacy backup.
+   */
+  skip?: readonly string[];
 }
 
 /**
@@ -123,6 +141,7 @@ export async function extractCredentials(
   const log = opts.onLog ?? (() => {});
   const extracted: AgentId[] = [];
   for (const spec of AGENT_SYNC_SPECS) {
+    if (opts.skip?.includes(spec.id)) continue;
     // No credential declared → nothing on the box to read and nowhere on the
     // host to put it. Skipped before the `readText`, so a credential-less agent
     // costs no round-trip per box.
@@ -207,10 +226,91 @@ export function jsonNumberAt(text: string, path: readonly string[]): number | nu
   }
 }
 
+function jsonStringAt(text: string, path: readonly string[]): string | null {
+  try {
+    let cur: unknown = JSON.parse(text);
+    for (const key of path) {
+      if (!cur || typeof cur !== 'object') return null;
+      cur = (cur as Record<string, unknown>)[key];
+    }
+    return typeof cur === 'string' && cur.length > 0 ? cur : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when two blobs of `agent` name different owners: a declared identity
+ * path both carry holds different values. A path either blob lacks proves
+ * nothing (an older agent version, a hand-written file), so it never refuses.
+ */
+export function credentialIdentityMismatch(
+  agent: CredentialAgentKind,
+  a: string,
+  b: string,
+): boolean {
+  return credentialIdentityMatch(resolveAgentSpec(agent), a, b) === false;
+}
+
+/**
+ * Whether two blobs of the agent `spec` name the SAME owner: true when at least
+ * one declared identity path is present in both and every path present in both
+ * agrees; false on any disagreement; undefined when no declared path is present
+ * in both (nothing to compare). Takes the spec, not an id, so a test or a
+ * plugin spec outside the registry works. Pure.
+ */
+export function credentialIdentityMatch(
+  spec: Pick<AgentSyncSpec, 'credential'>,
+  a: string,
+  b: string,
+): boolean | undefined {
+  let compared = false;
+  for (const path of spec.credential?.identity?.jsonPaths ?? []) {
+    const x = jsonStringAt(a, path);
+    const y = jsonStringAt(b, path);
+    if (x === null || y === null) continue;
+    if (x !== y) return false;
+    compared = true;
+  }
+  return compared ? true : undefined;
+}
+
 /** The agent's declared freshness value for a blob, or null when it declares none. */
 export function credentialFreshness(agent: CredentialAgentKind, text: string): number | null {
   const path = resolveAgentSpec(agent).credential?.freshness?.jsonPath;
   return path ? jsonNumberAt(text, path) : null;
+}
+
+/** The `exp` claim of a JWT, in ms epoch, or null. Decoded, never verified. */
+function jwtExpMs(token: unknown): number | null {
+  if (typeof token !== 'string') return null;
+  const payload = token.split('.')[1];
+  if (!payload) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as unknown;
+    const exp = (claims as { exp?: unknown } | null)?.exp;
+    return typeof exp === 'number' && Number.isFinite(exp) ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * When a credential blob's access token expires (ms epoch), or null when it
+ * can't be told: the agent's declared freshness field, else the `exp` of an
+ * OAuth access-token JWT stored as `tokens.access_token` (the auth.json shape
+ * that declares no freshness field). Ordering only — two copies of a login
+ * compare by it, the later one is the one a refresh produced.
+ */
+export function credentialExpiry(agent: CredentialAgentKind, text: string): number | null {
+  const declared = credentialFreshness(agent, text);
+  if (declared !== null) return declared;
+  try {
+    const parsed = JSON.parse(text) as { tokens?: { access_token?: unknown } } | null;
+    return jwtExpMs(parsed?.tokens?.access_token);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -229,14 +329,48 @@ export function oauthRefreshExpiresAt(text: string): number | null {
  * opencode auth files carry no ordering field: accept whenever the content
  * differs (last-writer-wins). Identical content is always a no-op.
  */
+/** `shouldAcceptCredentialUpdate`'s reason for a blob owned by another login. */
+export const IDENTITY_MISMATCH = 'identity mismatch';
+
 export function shouldAcceptCredentialUpdate(
   agent: CredentialAgentKind,
   incoming: string,
   existing: string | null,
 ): { accept: boolean; reason: string } {
+  // Another login under this account's name: a box that switched accounts
+  // while a refresh of its old login was in flight, or a post that raced the
+  // switch. Newer or not, it must never replace this account's login.
+  if (existing !== null && credentialIdentityMismatch(agent, incoming, existing)) {
+    return { accept: false, reason: IDENTITY_MISMATCH };
+  }
+  const path = resolveAgentSpec(agent).credential?.freshness?.jsonPath;
+  // No freshness field (codex's auth.json): order by the access token's JWT
+  // `exp` when both carry one. A refresh rotates the refresh token, so an
+  // older copy that merely differs is dead: content-changed would take it
+  // over the live one (the custody seed, a stale box's post).
+  if (!path && existing !== null && existing !== incoming) {
+    const mine = credentialExpiry(agent, incoming);
+    const theirs = credentialExpiry(agent, existing);
+    if (mine !== null && theirs !== null) {
+      return mine > theirs
+        ? { accept: true, reason: 'newer access token' }
+        : { accept: false, reason: 'not newer than backup' };
+    }
+  }
+  return shouldAcceptCredentialBlob(path, incoming, existing);
+}
+
+/**
+ * {@link shouldAcceptCredentialUpdate} for a caller that already holds the
+ * spec's `credential.freshness.jsonPath` (or a spec the global registry lacks).
+ */
+export function shouldAcceptCredentialBlob(
+  path: readonly string[] | undefined,
+  incoming: string,
+  existing: string | null,
+): { accept: boolean; reason: string } {
   if (existing === null) return { accept: true, reason: 'no existing backup' };
   if (existing === incoming) return { accept: false, reason: 'unchanged' };
-  const path = resolveAgentSpec(agent).credential?.freshness?.jsonPath;
   if (path) {
     const field = path.join('.');
     const incomingExp = jsonNumberAt(incoming, path);
@@ -368,6 +502,16 @@ export async function resolveHostCredentialFile(
   return { path: best.path, text: best.text };
 }
 
+/**
+ * Write `content` as the box's own copy of `agent`'s credential.
+ *
+ * Staged next to the file and renamed ONTO the path, never written through it:
+ * the bake symlinks the path into the cloud credentials mount, which on
+ * Daytona is the account's subpath of a volume other boxes share, so writing
+ * through the link would move every box on that account (a login switch) or
+ * hand them one box's copy. Renaming replaces the link with a box-local file,
+ * the same thing claude's own refresh does (docs/hot-switch-subscriptions-plan.md).
+ */
 export async function pushCredentialToBox(
   transport: SyncTransport,
   agent: CredentialAgentKind,
@@ -383,6 +527,8 @@ export async function pushCredentialToBox(
     );
   }
   const dir = abs.slice(0, abs.lastIndexOf('/'));
+  // Unique per push: two writers (a switch and a fan-out) must not share a stage.
+  const staged = `${abs}.agentbox-push-${randomBytes(4).toString('hex')}`;
   const stage = await mkdtemp(join(tmpdir(), 'agentbox-cred-push-'));
   try {
     const tmp = join(stage, 'credential');
@@ -391,15 +537,21 @@ export async function pushCredentialToBox(
     if (mk.exitCode !== 0) {
       throw new Error(`mkdir ${dir} in box failed: ${mk.stderr.trim()}`);
     }
-    await transport.pushFile(tmp, abs);
-    const normalize = `chown "$(id -un):" '${abs}' && chmod 600 '${abs}'`;
-    const norm = await transport.exec([
+    await transport.pushFile(tmp, staged);
+    const normalize = `chown "$(id -un):" '${staged}' && chmod 600 '${staged}'`;
+    const place = await transport.exec([
       'sh',
       '-c',
-      `{ ${normalize}; } 2>/dev/null || sudo sh -c "${normalize.replaceAll('"', '\\"')}"`,
+      `{ { ${normalize}; } 2>/dev/null || sudo sh -c "${normalize.replaceAll('"', '\\"')}"; } && mv -fT '${staged}' '${abs}'`,
     ]);
-    if (norm.exitCode !== 0) {
-      throw new Error(`chown/chmod of ${abs} in box failed: ${norm.stderr.trim()}`);
+    if (place.exitCode !== 0) {
+      // Some transports (Daytona) return the combined output as stdout.
+      const out = [place.stderr, place.stdout]
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .join('\n');
+      await transport.exec(['rm', '-f', staged]).catch(() => undefined);
+      throw new Error(`placing ${abs} in box failed: ${out}`);
     }
   } finally {
     await rm(stage, { recursive: true, force: true });

@@ -9,6 +9,7 @@ import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
 import { digitaloceanBackend, DIGITALOCEAN_DEFAULT_BOX_IMAGE_REF } from './backend.js';
+import { checkDigitalOceanPlacement } from './placement-check.js';
 import { prepareDigitalOceanProvider } from './prepare.js';
 import {
   currentDigitalOceanBaseFingerprintLive,
@@ -37,6 +38,7 @@ export const providerModule: ProviderModule = {
   setCredentials: setDigitalOceanCredentials,
   currentBaseFingerprintLive: () => currentDigitalOceanBaseFingerprintLive(),
   currentBaseFileHashes: () => currentDigitalOceanBaseFileHashes(),
+  checkPlacement: (q) => checkDigitalOceanPlacement(q),
   doctorChecks,
 };
 
@@ -44,6 +46,8 @@ export { digitaloceanBackend, DIGITALOCEAN_DEFAULT_BOX_IMAGE_REF };
 // Exported so the descriptor's declared default `size` can be asserted against
 // the value the backend really falls back to (apps/cli/test/provider-sizes.test.ts).
 export { DIGITALOCEAN_DEFAULT_SIZE } from './backend.js';
+export { controlPlanePlacementWarnings } from './placement-rules.js';
+export { checkDigitalOceanPlacement, digitaloceanPlacementVerdict } from './placement-check.js';
 export { ensureDigitalOceanEnvLoaded } from './env-loader.js';
 export {
   ensureDigitalOceanCredentials,
@@ -71,6 +75,8 @@ export {
   type ControlPlaneCloudInitOptions,
 } from './cloud-init.js';
 export {
+  CONTROL_PLANE_DEFAULT_REGION,
+  CONTROL_PLANE_DEFAULT_SIZE,
   deployControlPlaneToDigitalOcean,
   updateControlPlaneOnDigitalOcean,
   destroyControlPlaneOnDigitalOcean,
@@ -150,7 +156,18 @@ export {
   firewallNeedsSync,
   normalizeSourceCidr,
   sshInboundRules,
-  syncFirewallSource,
+  boxFirewallSources,
+  decodeBoxFirewall,
+  decodeDeviceTag,
+  encodeBoxDevices,
+  boxTagOf,
+  DEVICE_TAG_PREFIX,
+  type DropletTagsRef,
+  encodeDeviceTag,
+  firewallDiscriminator,
+  sshSourcesOf,
+  writeBoxFirewall,
+  type BoxFirewallSsh,
   type CreateFirewallOptions,
 } from './firewall.js';
 export { withDigitalOceanRetry, isAttemptTimeout, isRetriable } from './retry.js';

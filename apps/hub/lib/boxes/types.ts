@@ -51,6 +51,43 @@ export interface BoxPr {
   state: 'open' | 'ready' | 'merged' | 'closed';
 }
 
+/**
+ * Token usage of an agent's current session (docs/agent-live-status-plan.md,
+ * Phase 3), derived hub-side from the shipped transcript. Absent means "no
+ * data", never zero.
+ */
+export interface AgentLiveUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning?: number;
+  /** Size of the last request's context (not for pi). */
+  contextTokens?: number;
+  contextWindow?: number;
+  /** Only when the agent records a cost (opencode, pi). */
+  costUsd?: number;
+  /** ISO time of the newest counted value. */
+  updatedAt: string;
+}
+
+/** One agent's entry in `Box.agentStatus`. */
+export interface AgentStatusWire {
+  state: string;
+  /** ISO time of the agent's last state report (every hook report, same state or not). */
+  updatedAt?: string;
+  /**
+   * The current session's title: the transcript's (AI title, rename, session
+   * name) once the hub has it, else the agent's cleaned pane title.
+   */
+  sessionTitle?: string;
+  /** Opaque id of the session the agent is in now (box-side). */
+  sessionId?: string;
+  /** What the agent is doing: one line, at most 120 chars, redacted. */
+  activity?: string;
+  usage?: AgentLiveUsage;
+}
+
 export interface Box {
   id: string;
   projectId: string;
@@ -68,6 +105,24 @@ export interface Box {
   // Sandbox provider (docker | daytona | hetzner | vercel | e2b). Drives which
   // host "open in" targets are offered for this box on the detail page.
   provider: string;
+  /**
+   * The size the box was created with, in the provider's own grammar (hetzner
+   * server type, DigitalOcean size slug, daytona `cpu-mem-disk`, vercel vCPUs).
+   * Absent = not recorded (docker, or created with the provider default before
+   * a size was passed).
+   */
+  size?: string;
+  /**
+   * Where the box runs, as the provider names it (hetzner location, DigitalOcean
+   * region, daytona region). The LANDED location: hetzner can fail over from the
+   * one asked for. Absent = the provider has no location, or not recorded.
+   */
+  location?: string;
+  /**
+   * Epoch ms the create finished, agent start included; `readyAt - createdAt`
+   * is the boot time (benchmark Phase 1). Absent on boxes created before it.
+   */
+  readyAt?: number;
   // null when the metric has no host-side source yet (rendered as "—").
   commits: number | null;
   filesTouched: number | null;
@@ -130,7 +185,7 @@ export interface Box {
   // the macOS tray decodes the three title keys BY NAME and a client older than
   // this build reads nothing else. An agent outside the built-in three appears
   // only here.
-  agentStatus?: Record<string, { state: string; sessionTitle?: string }>;
+  agentStatus?: Record<string, AgentStatusWire>;
   claudeSessionTitle?: string;
   codexSessionTitle?: string;
   opencodeSessionTitle?: string;
@@ -154,8 +209,17 @@ export interface Box {
   // with no local `projectRoot`, and for ANY box seen through a REMOTE hub, whose
   // `projectRoot` is the control box's path and so can't match this laptop's.
   originUrl?: string | null;
+  // The machine the box was created from (multi-PC host-reach goes there first),
+  // from its registration: `getMachineId()` of that PC and its hostname.
+  // Absent for a box built on the hub with no requesting PC, or registered
+  // before origins were recorded.
+  originMachineId?: string;
+  originMachineLabel?: string;
   // Public IP/host of the box's VM (direct-SSH providers: hetzner/digitalocean).
   publicHost?: string;
+  // Daytona sandbox class (`container` | `linux-vm`). A PC adopting the box
+  // needs it: exec, pause and attach branch on it and no SDK call reads it back.
+  sandboxClass?: string;
   // Resolved base image / snapshot ref the sandbox booted from.
   image?: string;
   // In-box WebProxy port (cloud boxes bind a non-privileged port).
@@ -164,8 +228,53 @@ export interface Box {
   previewUrls?: Record<number, string>;
   // The agent the box was created for → BoxRecord.lastAgent.
   lastAgent?: AgentId;
+  // The agents the box was created for, service agents included (openclaw is
+  // dropped from a registration's normalised `lastAgent`). What `hub adopt` re-registers the box with.
+  agents?: string[];
   /** Other agents' logins this box borrows as model auth (`--model-auth`). Read-only. */
   borrowedCredentials?: string[];
+  /**
+   * Named LLM account per agent (`{ claude: 'work' }`), raw from the record or
+   * registration; absent = every agent on its default login. Read-only.
+   * (llm-accounts Phase 3; labels/kinds arrive with Phase 5's `accounts` list.)
+   */
+  accounts?: Record<string, string>;
+  /**
+   * The kind of each entry of `accounts`, from the hub machine's account
+   * store (`[{ agent, account, kind? }]`). An account the store does not
+   * have keeps only its id. Read-only. (llm-accounts Phase 5.)
+   */
+  accountsInfo?: Array<{
+    agent: string;
+    account: string;
+    kind?: 'login' | 'setup-token' | 'api-key';
+  }>;
+  /**
+   * The subscription each of the box's agents runs on, `<agent>/<account>`
+   * (`{ claude: 'claude/work', openclaw: 'codex/default' }`; a borrower counts
+   * under its lender). Derived from `accounts` + `borrowedCredentials` with no
+   * extra read, so `agentbox ls` can show it. Read-only. (credentials-tui Phase 1.)
+   */
+  subscriptions?: Record<string, string>;
+  /**
+   * The box's account switches, newest last, at most 10 (hub settings 3c):
+   * `how` is `env` (restarted with the token) or `file` (the login written into
+   * the box's own credential file); `reason` is `manual` or `limit`. Read-only.
+   */
+  accountSwitches?: Array<{
+    at: string;
+    agent: string;
+    from: string;
+    to: string;
+    how: 'env' | 'file';
+    reason: 'manual' | 'limit';
+  }>;
+  /**
+   * The hub egress proxy this box's agents use (`{ mode: 'forward', upstream }`,
+   * `upstream` = the hub proxy's `host:port` as the box dials it); absent = LLM
+   * traffic goes direct. Fixed at create. Read-only. (llm-accounts Phase 7.)
+   */
+  llmProxy?: { mode: 'forward'; upstream: string };
   // Sync federation shape ('cloud' | 'control-plane'); a hub-created box is
   // 'control-plane'. Absent for docker.
   topology?: string;
@@ -210,6 +319,13 @@ export interface Project {
    */
   projectSlug?: string | null;
   /**
+   * Every custody `projects/<slug>` key this project's files may sit under,
+   * best first (repo key alias-expanded where the folder is, origin-derived,
+   * registered, legacy `owner__repo`). Clients join custody on these rather
+   * than re-deriving repo keys. Empty when the project has no git identity.
+   */
+  custodySlugs?: string[];
+  /**
    * What the last create for this project picked — the pre-selection a create
    * picker should open on. Advisory, never a contract: `lastProvider` may be a
    * `docker:<alias>` host spec and either may name a provider/agent this host no
@@ -220,24 +336,6 @@ export interface Project {
   lastAgent?: string | null;
   /** Epoch ms of that create (`createdAt` is epoch ms too). */
   lastUsedAt?: number | null;
-}
-
-export interface Repo {
-  id: string;
-  full: string;
-  private: boolean;
-  lang: string;
-  pushedAt: number;
-}
-
-export interface GithubState {
-  // false on localhost — the GitHub App is a hosted-hub concern, not a laptop one.
-  available: boolean;
-  installed: boolean;
-  appName: string;
-  account: string;
-  installedAt: number;
-  repos: Repo[];
 }
 
 export interface User {
@@ -281,6 +379,14 @@ export interface ProviderSizeCheck {
   rebakeRequired: boolean;
   /** Why, in the provider's own words. Present only when `rebakeRequired`. */
   reason?: string;
+  /**
+   * Only when a `location` was asked about and the provider has a live catalog
+   * (hetzner, digitalocean, daytona): whether a box of this size (empty = the
+   * configured default) can be created there. Absent = nothing to say.
+   */
+  offered?: boolean;
+  /** Why not, and what is offered there instead. Present only when `offered` is false. */
+  offeredReason?: string;
 }
 
 export interface ProviderOption {
@@ -340,7 +446,23 @@ export interface ProviderOption {
    * `{ size, force: true }` first. Absent/'create' = it rides the create.
    */
   sizeAppliesAt?: 'create' | 'bake';
-  regions?: readonly { key: string; label: string }[];
+  /**
+   * Locations to offer in a create picker, most common first. Each key is a
+   * literal `--location` value for THIS backend. Absent = no location knob. The
+   * picker's default is "send no location" (configured/provider placement),
+   * never `regions[0]`.
+   */
+  regions?: readonly {
+    key: string;
+    label: string;
+    /**
+     * Sizes to offer when this region is chosen, replacing `sizes` (hetzner's
+     * cx line is EU-only). The first is the region's default size.
+     */
+    sizes?: readonly { key: string; label: string }[];
+  }[];
+  /** Placeholder for a free-text location. Its PRESENCE says `regions` is an open list. */
+  regionHint?: string;
   // Whether the provider has credentials on this host (docker: always true). A
   // cloud provider can have credentials but not yet be `configured` (baked).
   hasCredentials?: boolean;
@@ -424,7 +546,6 @@ export interface AgentOption {
 
 export interface HubState {
   user: User;
-  github: GithubState;
   projects: Project[];
   /** Registered workspaces. Empty on the hosted/Postgres path (host state only). */
   workspaces: WorkspaceView[];

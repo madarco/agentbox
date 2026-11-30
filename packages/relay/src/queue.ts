@@ -1,3 +1,10 @@
+import type {
+  LifecycleErrorCategory,
+  LlmProxyRecord,
+  ResolvedGitIdentity,
+  SkillSelection,
+  StepTiming,
+} from '@agentbox/core';
 import { recordCreateJobTimeline } from './timeline-hooks.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -148,6 +155,10 @@ export interface QueueJob {
   pid?: number;
   /** Free-form context attached on terminal status flips. */
   reason?: string;
+  /** `reason`'s category (docs/sandbox-benchmark-plan.md, Phase 1); set on `failed`. */
+  errorCategory?: LifecycleErrorCategory;
+  /** Per-step timings, in order, written on done/failed (Phase 1). */
+  steps?: StepTiming[];
   /** Exit code of the worker process (only set on done/failed). */
   exitCode?: number;
   /**
@@ -234,6 +245,14 @@ export interface QueueJobCreateOpts {
   persistent?: boolean;
   /** Other agents' host logins to seed as model auth (`--model-auth`; service agents). */
   borrowCredentials?: string[];
+  /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
+  skills?: SkillSelection;
+  /** Named LLM account per agent (`--account`), resolved before enqueue. */
+  accounts?: Record<string, string>;
+  /** The hub egress proxy (`--llm-proxy`), resolved before enqueue. */
+  llmProxy?: LlmProxyRecord;
+  /** Committer identity resolved before enqueue (request, else the hub default). */
+  gitIdentity?: ResolvedGitIdentity;
   /** `--no-resync` → false; resync the box with the host on (checkpoint) create. */
   resync?: boolean;
   sharedDockerCache?: boolean;
@@ -272,6 +291,13 @@ export interface QueueJobCreateOpts {
   size?: string;
   /** `--location`: datacenter/region (hetzner / digitalocean). */
   location?: string;
+  /**
+   * True when `location` was typed for this create (`--location`), so a
+   * backend that fails over on a capacity refusal (hetzner) must not move the
+   * box. Absent = a configured/derived location (a clone's, a web create's)
+   * that may fail over.
+   */
+  locationPinned?: boolean;
   /** `--inbound`: VPS firewall access policy (locked | open | CIDR list). */
   inbound?: string;
   /** `--remote-host`: SSH destination whose docker engine runs a remote-docker box. */

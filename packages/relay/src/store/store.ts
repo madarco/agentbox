@@ -1,3 +1,10 @@
+import type {
+  GitIdentity,
+  LifecycleErrorCategory,
+  LlmProxyRecord,
+  SkillSelection,
+  StepTiming,
+} from '@agentbox/core';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, PromptAskEvent, RelayEvent } from '../types.js';
 
@@ -32,6 +39,19 @@ export interface PromptRow {
 export interface CreateJobRequest {
   /** Repo origin URL the new box's workspace is cloned from (via a leased token). */
   repoUrl: string;
+  /**
+   * `repoUrl`'s repo key as the REQUESTING machine computed it, its
+   * `~/.ssh/config` aliases expanded. The PC filed the seed under this key's
+   * slug and the box registers with it; the worker cannot recompute it.
+   */
+  repoKey?: string;
+  /**
+   * The PC that asked for the box (its machine id, label and checkout), so the
+   * box registers with that PC as its origin machine rather than none: the
+   * worker builds from a throwaway clone. The hub takes `machineId` from the
+   * caller's verified device token when there is one.
+   */
+  requester?: { machineId: string; label?: string; folder?: string };
   /** Cloud provider to create the box on (e.g. 'e2b', 'vercel', 'daytona', 'hetzner'). */
   provider: string;
   /** Base branch to fork the box's `agentbox/<name>` branch from (default: repo HEAD). */
@@ -91,6 +111,8 @@ export const PORTABLE_CREATE_OPT_KEYS = [
   'build',
   'credentialSync',
   'borrowCredentials',
+  'skills',
+  'accounts',
   'size',
   'location',
   'inbound',
@@ -98,6 +120,7 @@ export const PORTABLE_CREATE_OPT_KEYS = [
   'sessionName',
   'imageRegistry',
   'providerOptions',
+  'gitIdentity',
 ] as const;
 
 export type PortableCreateOptKey = (typeof PORTABLE_CREATE_OPT_KEYS)[number];
@@ -126,6 +149,19 @@ export interface CreateJobRequestOpts {
    * rather than whatever the VPS happens to hold.
    */
   borrowCredentials?: string[];
+  /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). Portable. */
+  skills?: SkillSelection;
+  /**
+   * Named LLM account per agent, resolved by the hub at enqueue against its own
+   * account store (llm-accounts Phase 3). Becomes `CreateBoxRequest.accounts`.
+   */
+  accounts?: Record<string, string>;
+  /**
+   * The hub egress proxy, resolved by the hub at enqueue against its own
+   * address (llm-accounts Phase 7). Becomes `CreateBoxRequest.llmProxy`. Not a
+   * portable key: a client sends a mode, never an upstream.
+   */
+  llmProxy?: LlmProxyRecord;
   /**
    * VM size and location for a cloud box (`--size`/`--location`, or the
    * project's `box.size<Provider>` / `box.<provider>Location`).
@@ -160,6 +196,27 @@ export interface CreateJobRequestOpts {
    * client, since one of them opens a firewall.
    */
   providerOptions?: Record<string, string | number | boolean>;
+  /**
+   * The requester's effective committer identity (`git -C <project> config
+   * user.name/user.email`). The worker's own git config is the hub machine's,
+   * which is nobody's: without this every hub-built box commits as the generic
+   * agentbox identity. Absent = the hub's `git.identity*` default, then the
+   * worker machine's config.
+   */
+  gitIdentity?: GitIdentity;
+}
+
+/**
+ * A finished create job's outcome. Stored as one JSON value, so the Phase 1
+ * fields (docs/sandbox-benchmark-plan.md) need no column.
+ */
+export interface CreateJobResult {
+  boxId?: string;
+  error?: string;
+  /** `error`'s category. */
+  errorCategory?: LifecycleErrorCategory;
+  /** Per-step timings, in order. */
+  steps?: StepTiming[];
 }
 
 /** A durable box-creation job (the hosted plane's create queue). */
@@ -168,7 +225,7 @@ export interface CreateJobRow {
   status: 'queued' | 'running' | 'done' | 'failed';
   request: CreateJobRequest;
   /** Set when done/failed. */
-  result?: { boxId?: string; error?: string };
+  result?: CreateJobResult;
   /** Worker id that claimed it (running). */
   claimedBy?: string;
   createdAt: string;
@@ -262,11 +319,7 @@ export interface Store {
   }): Promise<CreateJobRow[]>;
   /** Atomically claim the oldest queued job (→ running), or null when none. */
   claimNextCreateJob?(workerId: string): Promise<CreateJobRow | null>;
-  completeCreateJob?(
-    id: string,
-    status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
-  ): Promise<void>;
+  completeCreateJob?(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void>;
 
   // --- retention (durable stores only; the laptop's memory is process-lifetime).
   // A resident control box runs forever, so answered prompts + finished jobs must

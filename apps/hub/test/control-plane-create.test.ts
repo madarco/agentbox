@@ -20,6 +20,24 @@ describe('controlPlaneCreateRequest', () => {
     });
   });
 
+  it("carries the requester's repo key so the worker finds the seed it pushed", () => {
+    const m = controlPlaneCreateRequest(
+      { provider: 'e2b', repoKey: 'github.com/acme/widgets' },
+      REPO,
+    );
+    expect(m.ok && m.request.repoKey).toBe('github.com/acme/widgets');
+  });
+
+  it('carries the requesting PC so the box records an origin machine', () => {
+    const requester = {
+      machineId: '0b9d6c3e-5f0a-4c1e-9d2b-7a8e6f4c3b21',
+      label: 'laptop',
+      folder: '/Users/a/w',
+    };
+    const m = controlPlaneCreateRequest({ provider: 'hetzner', requester }, REPO);
+    expect(m.ok && m.request.requester).toEqual(requester);
+  });
+
   it('carries name, base branch and seed prompt', () => {
     const m = controlPlaneCreateRequest(
       {
@@ -209,6 +227,35 @@ describe('the box shape the submitting machine resolved', () => {
     expect(m.request.opts).not.toHaveProperty('size');
     expect(m.request.opts).not.toHaveProperty('location');
   });
+
+  it('carries a web/tray pin to the worker in providerOptions', () => {
+    // The web dialog sends `locationPinned` as a field; the worker reads the
+    // pin from providerOptions only. Dropping it let a chosen location fail over.
+    const m = controlPlaneCreateRequest(
+      {
+        provider: 'hetzner',
+        opts: { location: 'hel1', locationPinned: true, providerOptions: { swap: 'off' } },
+      },
+      REPO,
+    );
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    expect(m.request.opts).toMatchObject({
+      location: 'hel1',
+      providerOptions: { swap: 'off', locationPinned: true },
+    });
+    expect(m.dropped).not.toContain('locationPinned');
+  });
+
+  it('does not pin without a location', () => {
+    const m = controlPlaneCreateRequest(
+      { provider: 'hetzner', opts: { locationPinned: true } },
+      REPO,
+    );
+    expect(m.ok).toBe(true);
+    if (!m.ok) return;
+    expect(m.request.opts?.providerOptions).toBeUndefined();
+  });
 });
 
 describe('the portable key list is the mapping', () => {
@@ -226,6 +273,8 @@ describe('the portable key list is the mapping', () => {
     build: true,
     credentialSync: false,
     borrowCredentials: ['codex'],
+    skills: { exclude: ['unslop'] },
+    accounts: { claude: 'work' },
     size: 'cx33',
     location: 'nbg1',
     inbound: 'locked',
@@ -233,6 +282,7 @@ describe('the portable key list is the mapping', () => {
     sessionName: 'work',
     imageRegistry: 'ghcr.io/acme',
     providerOptions: { timeoutMs: 2_700_000 },
+    gitIdentity: { name: 'Ada Lovelace', email: 'ada@example.com' },
   };
 
   it('carries every portable key, and the list names them all', () => {

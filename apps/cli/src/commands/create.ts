@@ -1,4 +1,5 @@
 import { intro, log, outro } from '@clack/prompts';
+import { LLM_PROXY_FLAG_HELP, edgeLlmProxyMode, parseLlmProxyFlag } from '../lib/llm-proxy-flag.js';
 import {
   bumpProjectGcCounter,
   findProjectRoot,
@@ -12,13 +13,15 @@ import {
   resolveDefaultCheckpoint,
   type UserConfig,
 } from '@agentbox/config';
-import { persistentRefusal } from '@agentbox/core';
+import { persistentRefusal, type SkillSelection } from '@agentbox/core';
 import { detectEngine, listBoxes, type BoxRecord } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { spawnSync } from 'node:child_process';
 import { runCarryGate, runQueuedCarryGate } from '../lib/carry-gate.js';
 import { runToolsGate } from '../lib/tools-gate.js';
 import { boxModelAuthHelp, resolveBoxModelAuth } from '../lib/model-auth-gate.js';
+import { agentSourceIds, parseAccountFlags, resolveBoxAccounts } from '@agentbox/sandbox-core';
+import { collectRepeatable } from '../agents/command/options.js';
 import { directGitModeRefusal, resolveGitCredsCarry } from '../lib/git-creds-gate.js';
 import { FromBranchError, UseBranchError, resolveBranchSelection } from '../lib/from-branch.js';
 import { buildHubCreateOpts } from '../lib/hub-create-opts.js';
@@ -38,14 +41,25 @@ import {
 import { evaluateBaseFreshness, warnCheckpointAgentMismatch } from '../checkpoint-lookup.js';
 import { runPrepare } from './prepare.js';
 import { agentCommandEntry } from '../agents/commands.js';
-import { syncAgentCredentialsIfChanged } from './control-plane.js';
+import { resolveHubApiTarget, syncAgentCredentialsIfChanged } from './control-plane.js';
+import { adoptCreatedHubBox } from './_cloud-agent-via-hub.js';
+import { HubApiClient } from '../control-plane/hub-api-client.js';
 import {
   resolveCreateTarget,
   pushCreateSeed,
+  hubCreateIdentity,
   type CreateTarget,
 } from '../control-plane/create-target.js';
 import { streamJobToCompletion } from '../control-plane/job-stream.js';
 import { withHubClient, withHubClientQuiet } from '../control-plane/with-hub.js';
+import { reportCheckoutInBackground } from '../lib/checkouts-report.js';
+import {
+  collectSkillNames,
+  SKILL_FLAG_HELP,
+  skillSelectionFromFlags,
+} from '../lib/skills/selection.js';
+import { autoSeedSkills } from '../lib/skills/auto-seed.js';
+import { checkSkillsDrift, printSkillsNotice, type SkillsDrift } from '../lib/skills/drift.js';
 import { workspaceHub } from '../lib/workspace-ref.js';
 import { readCurrentBranch } from '@agentbox/relay';
 import {
@@ -64,6 +78,7 @@ import {
   type RestoreRequest,
 } from './_restore.js';
 import { registerCurrentSession } from '../lib/host-session.js';
+import { LOCATION_OPTION, SIZE_OPTION, locationIgnoredWarning } from '../lib/cloud-sizing.js';
 
 interface CreateOptions {
   workspace: string;
@@ -92,6 +107,8 @@ interface CreateOptions {
   vnc?: boolean; // commander: --no-vnc => false; default true (undefined treated as true)
   /** --persistent / --no-persistent: always-on box (config box.persistent). */
   persistent?: boolean;
+  /** `--llm-proxy <off|forward>` (llm-accounts Phase 7). */
+  llmProxy?: string;
   resync?: boolean; // commander: --no-resync => false; default true (config box.resyncOnStart)
   sharedDockerCache?: boolean;
   portless?: boolean; // commander: --portless / --no-portless => true / false / undefined
@@ -103,7 +120,7 @@ interface CreateOptions {
   bundleDepth?: number;
   /** --size <spec>: VM size for cloud providers. Hetzner: server type (cx33); Daytona: cpu-mem-disk GB (4-8-20); Vercel: vCPUs (4). */
   size?: string;
-  /** --location <name>: Hetzner datacenter (nbg1, fsn1, hel1, ash). Hetzner-only. */
+  /** --location <name>: datacenter/region (hetzner, digitalocean, plugin providers with regions). */
   location?: string;
   /** --inbound <spec>: VPS firewall access policy (locked | open | CIDR list). Hetzner/DigitalOcean-only. */
   inbound?: string;
@@ -130,6 +147,11 @@ interface CreateOptions {
   dangerouslyWithCredentials?: boolean;
   /** --model-auth <source...>: host model-provider logins to seed into the box. */
   modelAuth?: string[];
+  /** `--skills <names>` (or false for `--no-skills`) and `--skip-skills <names>`. */
+  skills?: string[] | false;
+  skipSkills?: string[];
+  /** --account <agent=name...>: the named LLM account per agent. */
+  account?: string[];
   /** --via-hub: force enqueue the create on the control box instead of building locally. */
   viaHub?: boolean;
   /** --local: force a local build even when a control box would take a cloud create by default. */
@@ -225,6 +247,9 @@ async function runCreateViaHubApi(
   borrowCredentials: string[],
   cmdLog: ReturnType<typeof openCommandLog>,
   cfg: EffectiveConfig,
+  /** `--account`, already resolved and validated on this machine. */
+  accounts: Record<string, string> = {},
+  skillsDrift: Promise<SkillsDrift | null> = Promise.resolve(null),
 ): Promise<void> {
   // A stale login on the control box means the box comes up signed out — refresh
   // custody from the host backup first (hash-compared, silent + best-effort).
@@ -257,6 +282,7 @@ async function runCreateViaHubApi(
   // went with the seed above.
   const { opts: remoteOpts, warnings } = buildHubCreateOpts({
     providerName,
+    projectRoot,
     ...(remoteHost ? { remoteHost } : {}),
     cfg,
     flags: {
@@ -285,6 +311,11 @@ async function runCreateViaHubApi(
     resolved: {
       ...(opts.persistent !== undefined ? { persistent: opts.persistent } : {}),
       ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
+      ...skillsOpt(opts),
+      ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+      ...(edgeLlmProxyMode(opts.llmProxy, cfg)
+        ? { llmProxy: edgeLlmProxyMode(opts.llmProxy, cfg) }
+        : {}),
     },
   });
   for (const w of warnings) log.warn(w);
@@ -313,6 +344,8 @@ async function runCreateViaHubApi(
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
       repoUrl: target.repoUrl,
+      // The key this machine filed the seed under (its ssh aliases expanded).
+      ...(await hubCreateIdentity(target.repoUrl, projectRoot)),
       provider: providerSpecFor(providerName, remoteHost),
       agent: 'none',
       name: opts.name?.trim() || undefined,
@@ -353,7 +386,31 @@ async function runCreateViaHubApi(
   // them. A decision the provider made on the control box is worth exactly as
   // much as one made locally.
   for (const w of cmdLog.warnings()) log.warn(w);
-  outro(`box ready: ${outcome.job?.boxId ?? '(id pending)'}`);
+  // Write the local record, as `agentbox <agent>` does: this machine created the
+  // box, so attach / cp / host-reach must treat it as its own, not a stranger
+  // whose first copy asks and then adopts it. Best-effort: the box exists.
+  const boxId = outcome.job?.boxId;
+  if (boxId) {
+    try {
+      const apiTarget = await resolveHubApiTarget(opts.url, { quiet: true });
+      if (apiTarget) {
+        await adoptCreatedHubBox({
+          client: new HubApiClient(apiTarget),
+          apiTarget,
+          custodyAdminToken: target.custody.adminToken,
+          boxId,
+          cwd: projectRoot,
+          log: (line) => cmdLog.write(line),
+        });
+      }
+    } catch (err) {
+      log.warn(
+        `box ${boxId} is up, but its local record could not be written (${err instanceof Error ? err.message : String(err)}); run \`agentbox hub adopt ${boxId}\``,
+      );
+    }
+  }
+  printSkillsNotice(await skillsDrift);
+  outro(`box ready: ${boxId ?? '(id pending)'}`);
   cmdLog.close();
   process.exit(0);
 }
@@ -402,6 +459,10 @@ export const createCommand = new Command('create')
     'always-on box: never auto-paused, never idle-lapsed, skipped by `agentbox prune`, confirmed before destroy, and started again by the relay after a host reboot. Not available on e2b/vercel (platform session cap). Sets box.persistent for this box.',
   )
   .option('--no-persistent', 'create an expendable box even when box.persistent is set')
+  .option('--llm-proxy <mode>', LLM_PROXY_FLAG_HELP)
+  .option('--skills <names>', SKILL_FLAG_HELP.skills, collectSkillNames)
+  .option('--no-skills', SKILL_FLAG_HELP.noSkills)
+  .option('--skip-skills <names>', SKILL_FLAG_HELP.skipSkills, collectSkillNames)
   .option(
     '--no-resync',
     "when starting from a checkpoint, do not merge the host's current branch + overlay its uncommitted/untracked changes (default: do, keeping the box's version on conflict)",
@@ -422,14 +483,8 @@ export const createCommand = new Command('create')
     '--disk <size>',
     'best-effort container writable-layer size (e.g. 10g); no-op on overlay2/macOS',
   )
-  .option(
-    '--size <spec>',
-    'VM size for cloud providers. Hetzner: server type (e.g. cx33). DigitalOcean: Droplet size slug (e.g. s-4vcpu-8gb). Daytona: cpu-mem-disk GB (e.g. 4-8-20). Vercel: vCPUs (1, 2, 4, 8). E2B: baked at prepare time. Overrides box.size / box.size<Provider>.',
-  )
-  .option(
-    '--location <name>',
-    'Datacenter/region for the new box. Hetzner: nbg1, fsn1, hel1, ash (overrides box.hetznerLocation). DigitalOcean: nyc3, sfo3, ams3, fra1 (overrides box.digitaloceanRegion). Hetzner/DigitalOcean-only.',
-  )
+  .option(SIZE_OPTION.flags, SIZE_OPTION.description)
+  .option(LOCATION_OPTION.flags, LOCATION_OPTION.description)
   .option(
     '--inbound <spec>',
     'Inbound-access policy for the VPS firewall. `locked` (default, host egress IP only), `open` (0.0.0.0/0, key-only — reach the box from a phone with the laptop off), or a CIDR list (e.g. 203.0.113.5/32). Overrides box.inbound. Hetzner/DigitalOcean-only.',
@@ -483,6 +538,11 @@ export const createCommand = new Command('create')
   )
   .option('--url <url>', 'control-plane URL for --via-hub (default: relay.controlPlaneUrl)')
   .option('--model-auth <source...>', boxModelAuthHelp())
+  .option(
+    '--account <agent=name>',
+    "named LLM account per agent, e.g. --account claude=work (repeatable; default: each agent's <agent>.account, else its default login). Fixed at create; see `agentbox credentials`.",
+    collectRepeatable,
+  )
   .option(
     '--restore <bot>',
     "recreate a bot from its backup under <project>/.agentbox/bots/<bot>/. The box runs on a copy of the backed-up workspace; the agent's state dir is NOT restored here (see `agentbox <agent> --restore` for that)",
@@ -545,6 +605,30 @@ export const createCommand = new Command('create')
     } catch {
       /* best-effort project registration */
     }
+    // And tell the configured hub this machine has the repo checked out here
+    // (the checkouts registry another PC's box may be routed to later).
+    // Bookkeeping: quiet, and never awaited on the create's critical path.
+    reportCheckoutInBackground(projectRoot);
+    // The first create against a hub whose skills library was never seeded
+    // uploads this PC's skills. Awaited, unlike the checkout report above: it
+    // costs a round trip only while this PC has skills and has not seen the hub
+    // seeded (a local memo); otherwise it returns without touching the network.
+    const seedScan = await autoSeedSkills({
+      announce: (line) => {
+        log.info(line);
+        cmdLog.write(`skills seed: ${line}`);
+      },
+      debug: (line) => cmdLog.write(line),
+    });
+    // Started by each path once it knows it won't attach, and printed when the
+    // box is ready, so the round trip overlaps the create instead of adding to it.
+    const startSkillsDrift = (): Promise<SkillsDrift | null> =>
+      checkSkillsDrift({
+        url: opts.url,
+        ...(seedScan ? { local: seedScan } : {}),
+        cwd: opts.workspace,
+        debug: (line) => cmdLog.write(line),
+      });
     // `providerName` stays a bare name — it keys the per-provider config
     // (box.image<P>, box.defaultCheckpoint<P>) and lands on the box record; the
     // engine rides alongside it in `remoteHost`.
@@ -629,8 +713,26 @@ export const createCommand = new Command('create')
     // still meaningful — it lands at the lender's own path and is recorded on the
     // box, so an agent added later imports it at its first start seam.
     let borrowCredentials: string[] = [];
+    let accounts: Record<string, string> = {};
     try {
+      // A typo in `--llm-proxy` fails here, before anything is built.
+      parseLlmProxyFlag(opts.llmProxy);
       borrowCredentials = resolveBoxModelAuth(opts.modelAuth);
+      // Named LLM accounts. An agentless box carries no agent but its borrowed
+      // lenders, so only a lender can be given one: docker cannot mount an
+      // account's volume for an agent added later, and an install there would
+      // seed the wrong login. `--account claude=…` here is refused with the
+      // reason; use `agentbox claude --account …` instead.
+      const flags = parseAccountFlags(opts.account);
+      const lenders = agentSourceIds(borrowCredentials);
+      const r = await resolveBoxAccounts({
+        agents: lenders,
+        flags,
+        config: cfg,
+        loginOnly: lenders,
+      });
+      for (const w of r.warnings) log.warn(w);
+      accounts = r.accounts;
     } catch (err) {
       log.error(err instanceof Error ? err.message : String(err));
       cmdLog.close();
@@ -672,6 +774,9 @@ export const createCommand = new Command('create')
         borrowCredentials,
         cmdLog,
         cfg.effective,
+        accounts,
+        // The control-box path never attaches.
+        startSkillsDrift(),
       );
       return;
     }
@@ -694,11 +799,8 @@ export const createCommand = new Command('create')
       undefined,
       (m: string) => log.warn(m),
     );
-    if (opts.location && providerName !== 'hetzner' && providerName !== 'digitalocean') {
-      log.warn(
-        `--location applies to hetzner/digitalocean only; ignored for provider ${providerName}`,
-      );
-    }
+    const locationWarning = locationIgnoredWarning(providerName, opts.location);
+    if (locationWarning) log.warn(locationWarning);
     if (opts.inbound && providerName !== 'hetzner' && providerName !== 'digitalocean') {
       log.warn(
         `--inbound applies to hetzner/digitalocean only; ignored for provider ${providerName}`,
@@ -861,6 +963,8 @@ export const createCommand = new Command('create')
     // Cloud + switch-to-claude: provision the cloud box now, then attach
     // claude via the cloud SSH path once the box is ready.
     const attachClaudeAfter = wiz.action === 'switch-to-claude' && !isDocker;
+    const skillsDrift =
+      opts.attach || attachClaudeAfter ? Promise.resolve(null) : startSkillsDrift();
 
     const useSnapshot = resolveUseSnapshot(opts, cfg.effective.box.hostSnapshot);
 
@@ -945,6 +1049,7 @@ export const createCommand = new Command('create')
           envFiles: wiz.envFilesToImport,
           vnc: cfg.effective.box.vnc,
           persistent: cfg.effective.box.persistent,
+          ...skillsOpt(opts),
           resync: opts.resync,
           sharedDockerCache: cfg.effective.box.dockerCacheShared,
           portless: portlessEnabled,
@@ -955,6 +1060,7 @@ export const createCommand = new Command('create')
           bundleDepth: cfg.effective.box.bundleDepth,
           size: opts.size,
           location: opts.location,
+          ...(opts.location?.trim() ? { locationPinned: true } : {}),
           inbound: opts.inbound,
           useBranch,
           build: opts.build,
@@ -963,6 +1069,10 @@ export const createCommand = new Command('create')
           gitPushMode: cfg.effective.git.pushMode,
           remoteHost,
           ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
+          ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+          ...(edgeLlmProxyMode(opts.llmProxy, cfg.effective)
+            ? { llmProxy: edgeLlmProxyMode(opts.llmProxy, cfg.effective) }
+            : {}),
           // The resolved list, for a worker on THIS machine to read the approved
           // host files with. NOTE: the hub re-resolves `agentbox.yaml`'s block
           // server-side and its answer wins over this echo, so entries that only
@@ -1072,6 +1182,7 @@ export const createCommand = new Command('create')
     // they stay on screen — this is the last moment before the box is handed
     // over or attached to.
     for (const w of cmdLog.warnings()) log.warn(w);
+    printSkillsNotice(await skillsDrift);
 
     outro('done');
 
@@ -1094,3 +1205,9 @@ export const createCommand = new Command('create')
     }
     cmdLog.close();
   });
+
+/** `{ skills }` for a create request when a skill flag was given, else `{}`. */
+function skillsOpt(opts: CreateOptions): { skills?: SkillSelection } {
+  const skills = skillSelectionFromFlags(opts);
+  return skills ? { skills } : {};
+}

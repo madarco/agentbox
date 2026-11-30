@@ -358,6 +358,46 @@ describe('relay server', () => {
  * its Promise — these tests verify the answer + denial paths end-to-end
  * without leaving the test runner hung.
  */
+describe('relay box-status hook', () => {
+  it('hands every stored box-status snapshot to onBoxStatus, and survives a throwing hook', async () => {
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const home = await mkdtemp(join(tmpdir(), 'relay-hook-'));
+    const originalHome = process.env['HOME'];
+    process.env['HOME'] = home;
+    const seen: Array<{ boxId: string; resources: unknown }> = [];
+    let fail = false;
+    const handle = await startRelayServer({
+      port: 0,
+      host: '127.0.0.1',
+      onBoxStatus: (boxId, snapshot) => {
+        if (fail) throw new Error('boom');
+        seen.push({ boxId, resources: snapshot.resources });
+      },
+    });
+    try {
+      await register(handle, 'hook-box', 'tk-hook', 'hook-box');
+      const post = (resources: unknown) =>
+        fetchJson(handle, 'POST', '/events', {
+          token: 'tk-hook',
+          body: {
+            type: 'box-status',
+            payload: { schema: 1, boxId: 'hook-box', services: [], tasks: [], resources },
+          },
+        });
+      expect((await post({ v: 1, t: 1 })).status).toBe(202);
+      expect(seen).toEqual([{ boxId: 'hook-box', resources: { v: 1, t: 1 } }]);
+      fail = true;
+      expect((await post({ v: 1, t: 2 })).status).toBe(202);
+    } finally {
+      await handle.close();
+      process.env['HOME'] = originalHome;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('relay prompt flow', () => {
   let handle: RelayServerHandle;
 
@@ -657,7 +697,7 @@ exit 0
     // `alias=real;alias=real`; anything unmapped resolves to itself.
     const sshScript = `#!/usr/bin/env bash
 if [ -n "\${STUB_SSH_FAIL-}" ]; then exit 1; fi
-dest="$2"
+dest="\${@: -1}" # last arg: ssh -G -- <dest>
 mapped="$dest"
 IFS=';' read -ra entries <<< "\${STUB_SSH_MAP-}"
 for e in "\${entries[@]}"; do

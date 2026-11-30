@@ -23,27 +23,46 @@
  * after a host re-auth.
  */
 
+import type { AccountEnvAuthority } from '../agent-env-file.js';
 import {
+  accountEnvClears,
+  accountEnvPolicy,
   AGENT_SYNC_SPECS,
+  applyAccountEnv,
+  clearAccountCredential,
   ensureAgentInstalled,
+  readAccounts,
+  stageSingleFileTarball,
+  STATE_DIR,
   extractCredentials,
   isRealAgentCredential,
   pushCredentialToBox,
   readCredentialBackup,
   resolveAgentSpec,
   runDockerCredentialRefresh,
+  shouldAcceptCredentialBlob,
   shouldAcceptCredentialUpdate,
+  credentialIdentityMismatch,
   writeCredentialBackup,
   SEED_MARKER,
   type StageResult,
 } from '@agentbox/sandbox-core';
-import type {
-  AgentId,
-  CloudBackend,
-  CloudHandle,
-  CloudVolumeMount,
-  SyncTransport,
+import {
+  accountCloudSubpath,
+  accountSecretPath,
+  namedAccounts,
+  DEFAULT_ACCOUNT_ID,
+  findAccount,
+  isDefaultAccount,
+  type AgentId,
+  type CloudBackend,
+  type CloudHandle,
+  type CloudVolumeMount,
+  type SyncTransport,
 } from '@agentbox/core';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { agentCloudModule } from './agent-cloud-module.js';
 import { createCloudSyncTransport } from './sync-transport.js';
 
@@ -182,10 +201,17 @@ export async function ensureAgentVolumesForCloud(
      * already filter on it.
      */
     agents?: readonly string[];
+    /**
+     * Named LLM account per agent (llm-accounts Phase 3). Such an agent mounts
+     * its account's SIBLING subpath (`accountCloudSubpath`) and its forwarded
+     * env follows the account.
+     */
+    accounts?: Readonly<Record<string, string>>;
   } = {},
 ): Promise<EnsureAgentVolumesResult> {
   const log = opts.onLog ?? (() => {});
   const wanted = opts.agents ? new Set<string>(opts.agents) : undefined;
+  const accounts = opts.accounts ?? {};
   const all = agentSpecs();
   const specs = wanted ? all.filter((s) => wanted.has(s.kind)) : all;
   const allAgents = specs.map((s) => s.kind);
@@ -199,7 +225,7 @@ export async function ensureAgentVolumesForCloud(
     log(
       `cloud backend '${backend.name}' cannot mount volumes for this sandbox class — agent credentials seeded per-create only`,
     );
-    return { mounts: [], env: buildForwardedEnv(allAgents), agents: allAgents };
+    return { mounts: [], env: await buildForwardedEnv(allAgents, accounts), agents: allAgents };
   }
   if (typeof backend.ensureVolume !== 'function') {
     // Non-volume backends (e2b, vercel, hetzner) still get credentials seeded
@@ -210,7 +236,7 @@ export async function ensureAgentVolumesForCloud(
     log(
       `cloud backend '${backend.name}' has no volume primitive — agent credentials seeded per-create only`,
     );
-    return { mounts: [], env: buildForwardedEnv(allAgents), agents: allAgents };
+    return { mounts: [], env: await buildForwardedEnv(allAgents, accounts), agents: allAgents };
   }
 
   let volumeId: string;
@@ -220,17 +246,28 @@ export async function ensureAgentVolumesForCloud(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     log(`ensureVolume(${CREDENTIALS_VOLUME}) failed (skipping credentials seed): ${msg}`);
-    return { mounts: [], env: buildForwardedEnv([]), agents: [] };
+    return { mounts: [], env: await buildForwardedEnv([], accounts), agents: [] };
   }
 
   // `flatMap`, not `map`: an agent with no declared credential gets no mount at
   // all rather than a mount at `undefined`.
   const mounts: CloudVolumeMount[] = specs.flatMap((spec) =>
     spec.credentialsMountPath !== undefined && spec.credentialsSubpath !== undefined
-      ? [{ volumeId, mountPath: spec.credentialsMountPath, subpath: spec.credentialsSubpath }]
+      ? [
+          {
+            volumeId,
+            mountPath: spec.credentialsMountPath,
+            // A named account's own sibling subpath: never the default's, and
+            // never nested inside it (a default box mounts all of `claude/`).
+            subpath: accountCloudSubpath(
+              spec.credentialsSubpath,
+              accounts[spec.kind] ?? DEFAULT_ACCOUNT_ID,
+            ),
+          },
+        ]
       : [],
   );
-  return { mounts, env: buildForwardedEnv(allAgents), agents: allAgents };
+  return { mounts, env: await buildForwardedEnv(allAgents, accounts), agents: allAgents };
 }
 
 /**
@@ -250,7 +287,66 @@ export function buildCloudBoxRunEnv(agents: readonly CloudAgentKind[]): Record<s
   return env;
 }
 
-function buildForwardedEnv(agents: CloudAgentKind[]): Record<string, string> {
+/**
+ * The account keys a cloud box's env file sets or unsets over the sandbox env:
+ * each agent on a named account gets its token (a pasted account) and loses
+ * the other `accountEnv` keys. An agent on its default account adds nothing,
+ * unless it was switched there (hub settings 3c, `switched`): the sandbox env
+ * may still hold the token it was created with, so its account keys become
+ * what the host forwards now (`forwarded`) and the rest are unset.
+ */
+export async function cloudAccountAuthority(
+  agents: readonly string[] | undefined,
+  accounts: Readonly<Record<string, string>> = {},
+  opts: { switched?: readonly string[]; forwarded?: Readonly<Record<string, string>> } = {},
+): Promise<AccountEnvAuthority> {
+  const out: AccountEnvAuthority = { set: {}, unset: [] };
+  const unset = (k: string): void => {
+    if (!out.unset.includes(k)) out.unset.push(k);
+  };
+  const named = new Set<string>();
+  for (const [agent, account] of Object.entries(accounts)) {
+    if (agents && !agents.includes(agent)) continue;
+    if (!account || isDefaultAccount(account)) continue;
+    named.add(agent);
+    const policy = await accountEnvPolicy(resolveAgentSpec(agent), account);
+    Object.assign(out.set, policy.inject);
+    for (const k of accountEnvClears(policy)) unset(k);
+  }
+  for (const agent of opts.switched ?? []) {
+    if (named.has(agent) || (agents && !agents.includes(agent))) continue;
+    for (const k of Object.values(resolveAgentSpec(agent).accountEnv ?? {})) {
+      if (typeof k !== 'string' || k in out.set) continue;
+      const v = opts.forwarded?.[k];
+      if (v) out.set[k] = v;
+      else unset(k);
+    }
+  }
+  return out;
+}
+
+/**
+ * The full env a box's agents run with: run-env, the host's forwarded keys and
+ * any named account's own auth. The same map create hands `provision`, rebuilt
+ * from the box record (`agents`, `accounts`) wherever a box is woken, since a
+ * VPS only gets it through the 0600 agent env file. Absent `agents` = every
+ * agent, as for a pre-selection box.
+ */
+export async function buildCloudAgentEnv(
+  agents: readonly string[] | undefined,
+  accounts: Readonly<Record<string, string>> = {},
+): Promise<Record<string, string>> {
+  const wanted = agents ? new Set<string>(agents) : undefined;
+  const kinds = agentSpecs()
+    .filter((s) => !wanted || wanted.has(s.kind))
+    .map((s) => s.kind);
+  return buildForwardedEnv(kinds, accounts);
+}
+
+async function buildForwardedEnv(
+  agents: CloudAgentKind[],
+  accounts: Readonly<Record<string, string>>,
+): Promise<Record<string, string>> {
   const env: Record<string, string> = buildCloudBoxRunEnv(agents);
   // Forward provider API keys from the host process env into the sandbox.
   // For agents authenticated via env-var (ANTHROPIC_API_KEY etc.) rather
@@ -268,7 +364,22 @@ function buildForwardedEnv(agents: CloudAgentKind[]): Record<string, string> {
     const v = process.env[k];
     if (typeof v === 'string' && v.length > 0) env[k] = v;
   }
-  return env;
+  // A named account gets exactly its own auth: the host's keys for that agent
+  // are dropped (llm-accounts Phase 3). A pasted account's token is NOT added
+  // here: this map becomes the sandbox's create env, which the provider's
+  // console and API show. The token reaches the agent only through the 0600
+  // agent env file (`cloudAccountAuthority` → `writeCloudAgentEnvFile`), which
+  // every launcher sources.
+  let out = env;
+  for (const agent of agents) {
+    const account = accounts[agent];
+    if (!account || isDefaultAccount(account)) continue;
+    const suppress = Object.values(resolveAgentSpec(agent).accountEnv ?? {}).filter(
+      (k): k is string => typeof k === 'string',
+    );
+    out = applyAccountEnv(out, { inject: {}, suppress });
+  }
+  return out;
 }
 
 export interface SeedAgentVolumesOptions {
@@ -288,6 +399,8 @@ export interface SeedAgentVolumesOptions {
    */
   force?: boolean;
   onLog?: (line: string) => void;
+  /** Named LLM account per agent: its secret is staged instead of the legacy backup. */
+  accounts?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -310,7 +423,9 @@ export async function seedAgentVolumesIfFresh(
   const log = opts.onLog ?? (() => {});
   const all = agentSpecs();
   const wanted = new Set<CloudAgentKind>(opts.agents ?? all.map((s) => s.kind));
-  const specs = all.filter((s) => wanted.has(s.kind));
+  const specs = await Promise.all(
+    all.filter((s) => wanted.has(s.kind)).map((s) => withAccountStager(s, opts.accounts, log)),
+  );
   // Best-effort per agent: one agent's seed failure (transient SDK error,
   // missing host creds for that agent) must never sink `agentbox create`.
   // Matches the prior vercel/hetzner custom pushers, which caught + warned.
@@ -429,6 +544,26 @@ async function seedCredentialsOne(
   if (hasVolume && !opts.force) {
     const probe = await backend.exec(handle, `test -f ${credentialsMountPath}/${SEED_MARKER}`);
     if (probe.exitCode === 0) {
+      // A NAMED login's subpath was seeded by an earlier box and may hold an
+      // older login than the store (a re-login since, a refresh from another
+      // provider). Reconcile newest-wins with the account's own copy instead of
+      // trusting the marker; the default keeps the marker (its fan-out and the
+      // wake reconcile cover it).
+      const account = opts.accounts?.[spec.kind];
+      if (account && !isDefaultAccount(account)) {
+        const plan = await accountReconcilePlan({ [spec.kind]: account });
+        if (plan.backups[spec.kind]) {
+          await reconcileAgentCredentials(backend, handle, {
+            agents: [spec.kind],
+            backups: plan.backups,
+            onLog: (l) => log(`${spec.kind}: ${l}`),
+          });
+          log(
+            `${spec.kind}: account '${account}' already seeded — reconciled with its stored login`,
+          );
+          return;
+        }
+      }
       log(`${spec.kind}: credentials already seeded — mounting only`);
       return;
     }
@@ -559,16 +694,47 @@ export function agentSpecsForCloud(): Array<{
 export async function ensureAgentsInstalledForCloud(
   backend: CloudBackend,
   handle: CloudHandle,
-  opts: { agents?: readonly string[]; onLog?: (line: string) => void } = {},
+  opts: {
+    agents?: readonly string[];
+    onLog?: (line: string) => void;
+    /** Named LLM account per agent: an install seeds that account's login, never the default's. */
+    accounts?: Readonly<Record<string, string>>;
+  } = {},
 ): Promise<void> {
   const agents = opts.agents ?? [];
   if (agents.length === 0) return;
   const transport = createCloudSyncTransport({ backend, handle });
   for (const agent of agents) {
+    const account = opts.accounts?.[agent];
     await ensureAgentInstalled(transport, agent, {
       ...(opts.onLog ? { onProgress: opts.onLog } : {}),
+      ...(account && !isDefaultAccount(account) ? { account } : {}),
     });
   }
+}
+
+/**
+ * A pasted-kind account's box must hold no login file at all — a checkpoint or
+ * an earlier install can have carried the owner's — or the agent would use it
+ * instead of the account's token. Idempotent; runs after the credential seed.
+ */
+export async function clearPastedAccountCredentials(
+  backend: CloudBackend,
+  handle: CloudHandle,
+  accounts: Readonly<Record<string, string>> | undefined,
+): Promise<string[]> {
+  const cleared: string[] = [];
+  const named = namedAccounts(accounts) ?? {};
+  if (Object.keys(named).length === 0) return cleared;
+  const file = await readAccounts();
+  const transport = createCloudSyncTransport({ backend, handle });
+  for (const [agent, account] of Object.entries(named)) {
+    const spec = resolveAgentSpec(agent);
+    if (findAccount(file, spec.id, account)?.kind === 'login') continue;
+    await clearAccountCredential(transport, spec);
+    cleared.push(agent);
+  }
+  return cleared;
 }
 
 /**
@@ -594,10 +760,16 @@ export async function extractCloudAgentCredentials(
     onLog?: (line: string) => void;
     /** Override host backup paths per agent (tests). Defaults to the ~/.agentbox constants. */
     backups?: Partial<Record<CloudAgentKind, string>>;
+    /** Agents on a named account: their login is never extracted over the default's. */
+    skip?: readonly string[];
   } = {},
 ): Promise<CloudAgentKind[]> {
   const transport = createCloudSyncTransport({ backend, handle });
-  return extractCredentials(transport, { onLog: opts.onLog, backups: opts.backups });
+  return extractCredentials(transport, {
+    onLog: opts.onLog,
+    backups: opts.backups,
+    ...(opts.skip ? { skip: opts.skip } : {}),
+  });
 }
 
 /**
@@ -663,6 +835,22 @@ export async function reconcileAgentCredentialsViaTransport(
         log(`captured ${spec.id} credential from box (no host backup)`);
         continue;
       }
+      // The box holds another login than its account's. It never replaces the
+      // account's copy. When the account's copy is the newer one, the account
+      // changed while the box was down (a switch, or a re-login of the account),
+      // so it goes in. Otherwise a person signed a newer login in inside the
+      // box, which it keeps.
+      if (boxReal && hostReal && credentialIdentityMismatch(spec.id, boxText, hostText)) {
+        if (
+          shouldAcceptCredentialBlob(spec.credential.freshness?.jsonPath, hostText, boxText).accept
+        ) {
+          await pushCredentialToBox(transport, spec.id, hostText);
+          log(`box held another ${spec.id} login; put its account's newer one in`);
+        } else {
+          log(`box holds another, newer ${spec.id} login than its account's; left as it is`);
+        }
+        continue;
+      }
       // Box->host capture needs an ORDERING to be safe, or a resumed box's
       // older blob overwrites a newer host backup. Gated on the agent declaring
       // one (`credential.freshness`) rather than on it being claude — the same
@@ -686,4 +874,70 @@ export async function reconcileAgentCredentialsViaTransport(
       );
     }
   }
+}
+
+/**
+ * The spec to seed for an agent on a NAMED account: stage the account's own
+ * secret (a `login`), or nothing at all (a pasted kind authenticates by env, so
+ * its credential slot must stay empty). The default account keeps the agent's
+ * own stager — today's legacy backup.
+ */
+async function withAccountStager(
+  spec: AgentSpec,
+  accounts: Readonly<Record<string, string>> | undefined,
+  log: (line: string) => void,
+): Promise<AgentSpec> {
+  const account = accounts?.[spec.kind];
+  if (!account || isDefaultAccount(account)) return spec;
+  const registry = resolveAgentSpec(spec.kind);
+  const cred = registry.credential;
+  const row = findAccount(await readAccounts(), registry.id, account);
+  if (!cred || row?.kind !== 'login') {
+    log(`${spec.kind}: account '${account}' authenticates by env; no credential file to seed`);
+    const rest: AgentSpec = { ...spec };
+    delete rest.stageCredentials;
+    return rest;
+  }
+  const secret = accountSecretPath(registry, account, STATE_DIR);
+  return {
+    ...spec,
+    stageCredentials: () =>
+      secret && existsSync(secret)
+        ? stageSingleFileTarball(`${spec.kind}-acct-creds`, secret, cred.boxRelPath)
+        : Promise.resolve({ tarballPath: null, cleanup: () => Promise.resolve(), warnings: [] }),
+  };
+}
+
+/**
+ * How a box's named accounts change the newest-wins reconcile (llm-accounts
+ * Phase 4): a named LOGIN reconciles against its account's own secret (both
+ * directions, like the default), and a pasted kind is left out entirely — its
+ * secret is a token, never a login file to place or read back.
+ */
+export async function accountReconcilePlan(
+  accounts: Readonly<Record<string, string>> | undefined,
+): Promise<{ backups: Record<string, string>; skip: string[] }> {
+  const backups: Record<string, string> = {};
+  const skip: string[] = [];
+  const named = namedAccounts(accounts) ?? {};
+  if (Object.keys(named).length === 0) return { backups, skip };
+  const file = await readAccounts().catch(() => null);
+  for (const [agent, account] of Object.entries(named)) {
+    // Per agent and never throwing: one odd record (an agent since removed, a
+    // store that cannot be read) must not stop the DEFAULT agents' reconcile.
+    try {
+      const spec = resolveAgentSpec(agent);
+      const path = accountSecretPath(spec, account, STATE_DIR);
+      if (file && path && findAccount(file, spec.id, account)?.kind === 'login') {
+        // A first capture may create the account dir: owner-only, like the store's.
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+        backups[agent] = path;
+      } else {
+        skip.push(agent);
+      }
+    } catch {
+      skip.push(agent);
+    }
+  }
+  return { backups, skip };
 }

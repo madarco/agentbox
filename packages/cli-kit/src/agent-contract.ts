@@ -20,7 +20,12 @@
  */
 import type { AttachOpenIn, EffectiveConfig, UserConfig } from '@agentbox/config';
 import type { AgentId, ResolvedCarryEntry } from '@agentbox/core';
-import type { BoxRecord, CreateBoxOptions } from '@agentbox/sandbox-docker';
+import type {
+  AccountIdentityReader,
+  BoxRecord,
+  CreateBoxOptions,
+  DockerRun,
+} from '@agentbox/sandbox-docker';
 import type { Command } from 'commander';
 import type { AgentLoginBinding } from './agent-login-bindings.js';
 import type { ResolvedTeleport } from './teleport-types.js';
@@ -95,6 +100,18 @@ export interface AgentLoginHost {
   syncCredentialsIfChanged(): Promise<void>;
   /** Map a lifecycle error to a message + exit code. Never returns. */
   fail(err: unknown): never;
+  /**
+   * After a NAMED account's login succeeded against `volume`: store it in the
+   * host account store and report the outcome. Throws when nothing usable was
+   * captured.
+   */
+  captureAccountLogin(o: { account: { id: string }; volume: string; image: string }): Promise<void>;
+  /**
+   * After a NAMED account's login did NOT complete: remove `volume` when the
+   * store has no row for the account (a first login), so no orphan volume is
+   * left. Best-effort, never throws. Optional for older hosts.
+   */
+  dropOrphanAccountVolume?(o: { account: { id: string }; volume: string }): Promise<void>;
 }
 
 export interface AgentRuntime {
@@ -119,7 +136,18 @@ export interface AgentRuntime {
    */
   ensureVolume(
     target: { volume: string },
-    o: { syncFromHost: boolean; image: string; hostWorkspace?: string },
+    o: {
+      syncFromHost: boolean;
+      image: string;
+      hostWorkspace?: string;
+      /**
+       * A NAMED LLM account's volume: seed the host's config but never the
+       * host's identity — not its credential file (the owner's real login; a
+       * copy is one more holder for a refresh to revoke) and not any cached
+       * account profile (claude's `oauthAccount`), which would mislabel it.
+       */
+      account?: string;
+    },
   ): Promise<unknown>;
   buildAttachArgv(container: string, sessionName: string | undefined): string[];
 
@@ -182,13 +210,67 @@ export interface AgentRuntime {
   hostConfigNotices?(): Promise<string[]>;
   /** The `<agent> login` subcommand's sign-in: guided under a pty, or the
    *  agent's own TUI when forced / unavailable. */
-  signIn(image: string, extraArgs: string[], o: { passthrough?: boolean }): Promise<SignInResult>;
+  signIn(
+    image: string,
+    extraArgs: string[],
+    o: {
+      passthrough?: boolean;
+      /**
+       * Sign in against this volume instead of `sharedVolume` — a named LLM
+       * account's. The login must then leave the shared volume, the legacy
+       * host backup and custody alone: the caller captures the result into
+       * the account store.
+       */
+      volume?: string;
+    },
+  ): Promise<SignInResult>;
+  /**
+   * How to read a display identity (email, org, plan) off a captured login.
+   * Absent = the account list shows none. Display only, never a decision.
+   */
+  accountIdentity?: AccountIdentityReader;
+  /**
+   * True when this runtime honours `ensureVolume({ account })` and
+   * `signIn({ volume })`, so a named login lands in the account's own volume.
+   * `agentbox credentials add <agent>/<name> --login` refuses a `login` account without it.
+   */
+  supportsAccountLogin?: boolean;
+  /**
+   * Seed a sign-in volume on an engine this machine's config does not reach
+   * (a control box's, where the hub signs in): only the first-run state the
+   * agent's login and its warm-up need (claude's pre-onboarded
+   * `_claude.json`, where it then writes who signed in). Absent = nothing.
+   */
+  seedLoginVolume?(volume: string, image: string, docker: DockerRun): Promise<void>;
   /** Guided-login binding — used by `agentbox <agent> login` machinery. */
   loginBinding(o: {
     image: string;
     extraArgs?: string[];
+    /** Sign in against this volume (a named account's) instead of `sharedVolume`. */
+    volume?: string;
     writeLog?: (line: string) => void;
+    /**
+     * Where the binding's own docker checks (verify, warm-up) run: a control
+     * box's engine for a hub sign-in there. Default: this machine's docker.
+     */
+    docker?: DockerRun;
   }): AgentLoginBinding;
+  /**
+   * Before a named account's volume is signed in again: drop what the previous
+   * login left there that the new one must not inherit (claude's cached
+   * profile). Absent = nothing to drop.
+   */
+  resetAccountVolume?(
+    volume: string,
+    image: string,
+    o?: {
+      /**
+       * Only the cached profile (claude's `oauthAccount`): for a volume every
+       * default box mounts live, whose API-key answers must stay.
+       */
+      profileOnly?: boolean;
+    },
+  ): Promise<void>;
   /**
    * Whether `<agent> login` needs a terminal. `always` for a flow that prompts
    * (opencode's provider picker); `interactive-only` when the guided flow needs

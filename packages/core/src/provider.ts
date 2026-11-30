@@ -6,13 +6,16 @@
  * `provider` discriminator (or, for `create`, from config/flags) and calls it.
  */
 
-import type { BoxRecord, ProviderName, SshTargetRecord } from './box-record.js';
+import type { LlmProxyRecord } from './box-record.js';
+import type { BoxRecord, ProviderName, SkillSelection, SshTargetRecord } from './box-record.js';
 import type { InboundPolicy } from './cloud-backend.js';
 import type { BoxEndpoints } from './endpoints.js';
 import type { ReplaceRule } from './replace.js';
+import type { ResolvedGitIdentity } from './git-identity.js';
 import type { BoxResourceStats } from './types.js';
 import type { SyncTransport } from './sync/transport.js';
 import type { ProviderSync } from './sync/provider-sync.js';
+import type { LifecycleStep } from './lifecycle-metrics.js';
 import type { AgentId } from './sync/agent-kind.js';
 import type { AgentSettings } from './sync/agent-spec.js';
 
@@ -112,6 +115,19 @@ export interface CreateBoxRequest {
   workspacePath: string;
   name?: string;
   /**
+   * The repo key to register the box under, when the machine running the
+   * create cannot compute it itself: a control box building from a PC's
+   * request, whose ssh aliases it does not have. Otherwise the registration
+   * derives it from the workspace's origin.
+   */
+  repoKey?: string;
+  /**
+   * The PC this box is being built FOR, when the machine running the create
+   * (a control box's worker, building from a throwaway clone) is not it.
+   * Registered as the box's origin machine, so host-reach goes to that PC.
+   */
+  requester?: { machineId: string; label?: string; folder?: string };
+  /**
    * What to derive the default name from when `name` is absent and
    * `workspacePath` is not a meaningful identity — specifically a control box's
    * per-job clone (`/tmp/agentbox-hub-worker-<jobId>`), a directory deleted the
@@ -150,6 +166,24 @@ export interface CreateBoxRequest {
    * `resolveBorrowedCredentials`; an id the agent does not declare is refused.
    */
   borrowCredentials?: string[];
+  /**
+   * Named LLM account per agent (`{ claude: 'work' }`), resolved and validated
+   * by the caller against the host account store. Absent / an agent left out =
+   * that agent's `default` account. Recorded as `BoxRecord.accounts`.
+   */
+  accounts?: Record<string, string>;
+  /**
+   * Route the box's LLM traffic through the hub's CONNECT proxy (Phase 7),
+   * resolved by the caller. Recorded as `BoxRecord.llmProxy`.
+   */
+  llmProxy?: LlmProxyRecord;
+  /**
+   * Committer identity for the box, resolved by the caller when the machine
+   * building the box is not the user's (a hub create: the requester's identity,
+   * else the hub default). Absent = the provider reads the building machine's
+   * own `git config`, then falls back to a generic agentbox identity.
+   */
+  gitIdentity?: ResolvedGitIdentity;
   /** Override the base image / snapshot. */
   image?: string;
   /**
@@ -170,6 +204,11 @@ export interface CreateBoxRequest {
    * (the queue worker's config-override path) still gets the right answer.
    */
   persistent?: boolean;
+  /**
+   * Which of the hub's library skills this box gets (`--skills`, `--skip-skills`,
+   * `--no-skills`). Absent = all. Recorded on the box and its registration.
+   */
+  skills?: SkillSelection;
   withPlaywright?: boolean;
   withEnv?: boolean;
   /** Workspace-relative host file paths to seed into /workspace at create. */
@@ -262,6 +301,13 @@ export interface CreateBoxRequest {
   /** Provider-specific knobs (docker: sharedCache/portless; daytona: resources/region). */
   providerOptions?: Record<string, unknown>;
   onLog?: (line: string) => void;
+  /**
+   * A create step began (docs/sandbox-benchmark-plan.md, Phase 1), named from
+   * `LIFECYCLE_STEPS`. The caller owns the clock (`createStepClock`): each call
+   * closes the previous step as ok, and the caller's catch closes the open one
+   * as failed, so a provider marks phases and never needs a try/catch for it.
+   */
+  onStep?: (step: LifecycleStep) => void;
 }
 
 export interface CreatedBox {

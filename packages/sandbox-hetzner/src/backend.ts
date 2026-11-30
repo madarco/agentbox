@@ -35,6 +35,7 @@ import type {
   CloudSandboxSummary,
   CloudState,
 } from '@agentbox/core';
+import { looksLikeOwnBaseName, parseSwapSpec, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { generateBoxCloudInit } from './cloud-init.js';
 import {
   HetznerApiError,
@@ -51,24 +52,45 @@ import {
   detectEgressCidr,
 } from './egress-ip.js';
 import {
+  boxFirewallSources,
   createPerBoxFirewall,
+  decodeBoxFirewall,
   deletePerBoxFirewall,
-  firewallNeedsSync,
   normalizeSourceCidr,
-  syncFirewallSource,
+  sshSourcesOf,
+  writeBoxFirewall,
+  type BoxFirewallSsh,
 } from './firewall.js';
 import { hetznerLabelValue, hetznerResourceName } from './naming.js';
 import { pollUntil } from './poll.js';
 import { mapHetznerProvisionError, validateServerChoice } from './preflight.js';
-import { preparedEntryFor, readPreparedState } from './prepared-state.js';
+import { defaultServerTypeFor } from './placement-rules.js';
+import { createWithLocationFailover, fetchLocations, planLocations } from './failover.js';
+import {
+  preparedEntryFor,
+  readPreparedState,
+  type PreparedHetznerState,
+} from './prepared-state.js';
 import { ensureHetznerBaseSnapshot } from './prepare.js';
 import { mintSshKey } from './ssh-key.js';
 import {
+  ADMIN_DEVICE_KEY,
   agentSetArg,
+  createTimeSelf,
+  withInboundPolicy,
   describeInbound,
+  detectDeviceCidrs,
+  deviceEntryNeedsUpdate,
+  firewallBlockedHint,
+  repairOutcome,
+  isControlBoxProcess,
+  localMachineKey,
   normalizeAgentSet,
   parseInboundSpec,
-  resolveInboundSources,
+  selfDeviceEntry,
+  staticInboundSources,
+  upsertDeviceEntry,
+  type DeviceAllowEntry,
 } from '@agentbox/sandbox-core';
 import type { InboundPolicy } from '@agentbox/core';
 import { waitForSsh, sshOptArgs, type SshTargetArgs } from './ssh-cli.js';
@@ -164,7 +186,7 @@ async function getServerStrict(id: number): Promise<HetznerServer> {
 
 /** Lookup an image by description ("snapshot name" in user-facing terms). */
 async function findImageByDescription(
-  c: HetznerClient,
+  c: Pick<HetznerClient, 'listImages'>,
   description: string,
 ): Promise<HetznerImage | null> {
   const all = await c.listImages({ type: 'snapshot' });
@@ -179,20 +201,69 @@ async function findImageByDescription(
  *   - any other string → treated as a snapshot description (checkpoint name)
  *     and looked up via the API.
  */
-async function resolveImageId(
-  c: HetznerClient,
+/**
+ * The server type + location a create asks Hetzner for. The location is
+ * lowercased (Hetzner names are; `ASH` would match no rule). With no size, the
+ * location's own default: cx23 is EU-only, so a box in ash/hil/sin with the
+ * flat default failed the preflight below.
+ */
+export function serverChoiceFor(req: { size?: string; location?: string }): {
+  serverType: string;
+  location: string;
+} {
+  const location = req.location?.trim().toLowerCase() || HETZNER_DEFAULT_LOCATION;
+  return { serverType: req.size?.trim() || defaultServerTypeFor(location), location };
+}
+
+export interface ResolveImageIdDeps {
+  readPrepared: () => PreparedHetznerState;
+  ensureBase: () => Promise<unknown>;
+}
+
+const defaultResolveDeps: ResolveImageIdDeps = {
+  readPrepared: readPreparedState,
+  ensureBase: ensureHetznerBaseSnapshot,
+};
+
+export async function resolveImageId(
+  c: Pick<HetznerClient, 'listImages' | 'getImage'>,
   req: CloudProvisionRequest,
+  deps: ResolveImageIdDeps = defaultResolveDeps,
 ): Promise<number | string> {
   const ref = req.snapshot ?? req.image;
+  const preparedBaseFor = async (): Promise<number> => {
+    await deps.ensureBase();
+    const state = deps.readPrepared();
+    // Prefer the derived snapshot baked for exactly this agent set — it already
+    // carries the agent, so the box skips the per-box install. Falling back to
+    // the agentless base is not a failure: `ensureAgentInstalled` puts the agent
+    // in at first use, which is also what an un-re-prepared older base does.
+    const entry = preparedEntryFor(state, agentSetArg(normalizeAgentSet(req.agents))) ?? state.base;
+    if (!entry) {
+      throw new Error(
+        'no Hetzner base snapshot found — run `agentbox prepare --provider hetzner` to bake one.',
+      );
+    }
+    // The prepared record can be as stale as a pin: a bake elsewhere replaced
+    // and deleted the snapshot it names. Say so instead of an opaque create error.
+    if (!(await c.getImage(entry.imageId))) {
+      throw new Error(
+        `hetzner: the prepared snapshot '${entry.description}' (id ${String(entry.imageId)}) no ` +
+          'longer exists in this project (a bake on another machine likely replaced it). ' +
+          'Run `agentbox prepare --provider hetzner` to refresh it.',
+      );
+    }
+    return entry.imageId;
+  };
   // `box.imageHetzner` is pinned to the base's own description by every bake, so
   // by the time we get here `ref` usually NAMES OUR OWN BASE rather than being
   // the sentinel. Treat that as "no explicit choice": otherwise the pin silently
   // defeats variant selection and every box boots the agentless base. A ref
   // naming anything else (a checkpoint, a stock slug, an explicit --image) is a
   // real choice and wins.
-  // Read before `ensureHetznerBaseSnapshot()` (which may bake and rewrite the
-  // file) purely to answer "does ref name our base?"; the branch below re-reads.
-  const pinned = preparedEntryFor(readPreparedState(), '');
+  // Read before `ensureBase()` (which may bake and rewrite the file) purely to
+  // answer "does ref name our base?"; `preparedBaseFor` re-reads.
+  const pinned = preparedEntryFor(deps.readPrepared(), '');
   const refIsOurBase =
     !req.snapshot &&
     pinned !== undefined &&
@@ -203,29 +274,47 @@ async function resolveImageId(
     ref === SCAFFOLDING_FALLBACK_IMAGE ||
     refIsOurBase
   ) {
-    await ensureHetznerBaseSnapshot();
-    const state = readPreparedState();
-    // Prefer the derived snapshot baked for exactly this agent set — it already
-    // carries the agent, so the box skips the per-box install. Falling back to
-    // the agentless base is not a failure: `ensureAgentInstalled` puts the agent
-    // in at first use, which is also what an un-re-prepared older base does.
-    const variant = preparedEntryFor(state, agentSetArg(normalizeAgentSet(req.agents)));
-    if (variant) return variant.imageId;
-    if (!state.base) {
-      throw new Error(
-        'no Hetzner base snapshot found — run `agentbox prepare --provider hetzner` to bake one.',
-      );
-    }
-    return state.base.imageId;
+    return preparedBaseFor();
   }
   if (/^\d+$/.test(ref)) {
     return Number.parseInt(ref, 10);
   }
-  // Try snapshot-by-description first (checkpoints use that), then fall through
-  // to Hetzner stock images (the user passed e.g. `ubuntu-24.04`).
+  // Snapshot-by-description first (checkpoints use that).
   const snap = await findImageByDescription(c, ref);
   if (snap) return snap.id;
-  return ref;
+  if (req.snapshot) {
+    throw new Error(
+      `hetzner: snapshot '${ref}' not found in this project — it may have been deleted. ` +
+        'Run `agentbox checkpoint list` to see the ones that still exist.',
+    );
+  }
+  // A pinned base name that no longer exists: a bake on another machine (the
+  // control box hub) replaced the base without re-pinning this machine's
+  // config. The user meant "our base", so boot the current one.
+  if (looksLikeOwnBaseName(ref)) {
+    const imageId = await preparedBaseFor();
+    const state = deps.readPrepared();
+    const current =
+      [state.base, ...Object.values(state.variants ?? {})].find((e) => e?.imageId === imageId)
+        ?.description ?? String(imageId);
+    req.onLog?.(
+      staleBasePinWarning({
+        provider: 'hetzner',
+        configKey: 'box.imageHetzner',
+        pinned: ref,
+        current,
+      }),
+    );
+    return imageId;
+  }
+  // Last, a Hetzner stock image by name (e.g. `ubuntu-24.04`). Check it exists
+  // so a typo fails here, naming the ref, instead of as an opaque create error.
+  // Deprecated images are still bootable, but the listing hides them by default.
+  if ((await c.listImages({ name: ref, include_deprecated: true })).length > 0) return ref;
+  throw new Error(
+    `hetzner: image '${ref}' not found — it is neither a snapshot in this project nor a Hetzner ` +
+      'image name. Check `box.imageHetzner` / `--image`, or unset it to boot the prepared base.',
+  );
 }
 
 /**
@@ -278,23 +367,24 @@ function buildSshTarget(state: PerBoxState, vpsIp: string, controlPath?: string)
 }
 
 /**
- * The per-box firewall's current SSH source vs the host's live egress IP. Best-
- * effort and called ONLY on a connection-failure path (the open-failed hint and
- * `recover`'s auto-sync), never on the happy path — `egressIpCached` keeps the
- * probe from storming across retries. Returns null when there's no firewall or
- * we can't determine the state.
+ * The per-box firewall as the per-device allowlist (static policy part + one
+ * entry per machine). Read on demand: on a connection failure, a repair, an
+ * inbound change — never on the happy path. Null when the server or its
+ * firewall is gone.
  */
-interface FirewallEgressStatus {
+interface BoxFirewallState {
   firewallId: number;
-  /** All CIDRs the firewall currently allows for inbound SSH (`source_ips`). */
+  ssh: BoxFirewallSsh;
+  /** Every SSH source the firewall admits right now. */
   allowedSources: string[];
-  /** The host's current egress IP as a `/32` CIDR. */
-  currentEgress: string;
   /** Friendly box ref for the `firewall sync` hint (the `agentbox.box` label). */
   boxRef: string;
 }
 
-async function firewallEgressStatus(sandboxId: string): Promise<FirewallEgressStatus | null> {
+async function readBoxFirewall(
+  sandboxId: string,
+  policy: InboundPolicy | undefined,
+): Promise<BoxFirewallState | null> {
   const id = Number.parseInt(sandboxId, 10);
   if (!Number.isFinite(id)) return null;
   const server = await client().getServer(id);
@@ -302,20 +392,70 @@ async function firewallEgressStatus(sandboxId: string): Promise<FirewallEgressSt
   const firewallId = Number.parseInt(server.labels['agentbox.firewall'] ?? '', 10);
   if (!Number.isFinite(firewallId)) return null;
   const firewall = await client().getFirewall(firewallId);
-  const sshRule = firewall?.rules.find((r) => r.direction === 'in' && r.port === '22');
-  const allowedSources = sshRule?.source_ips ?? [];
-  // A FRESH probe (not cached): this runs only on a connection-failure path, and
-  // a stale value could read the new IP as "unchanged" and skip the heal — the
-  // very mismatch we exist to catch. The poller already de-dupes its recover
-  // calls and `recover --all` is sequential, so fresh probing here won't storm.
-  const currentEgress = await detectEgressCidr({ overrideHint: REPAIR_EGRESS_HINT });
+  if (!firewall) return null;
   return {
     firewallId,
-    allowedSources,
-    currentEgress,
+    ssh: decodeBoxFirewall(firewall.rules, staticInboundSources(policy)),
+    allowedSources: sshSourcesOf(firewall.rules),
     // `||`, not `??`: a name with nothing label-legal in it sanitizes to ''.
     boxRef: server.labels['agentbox.box'] || sandboxId,
   };
+}
+
+/**
+ * This machine's entry for an `inbound` change: none for `open`, the existing
+ * one untouched when it is pinned to a hand-set source, else a fresh detect.
+ */
+async function inboundSelf(
+  entries: readonly DeviceAllowEntry[],
+  policy: InboundPolicy,
+): Promise<DeviceAllowEntry | undefined> {
+  if (policy.mode === 'open') return undefined;
+  const mine = entries.find((e) => e.key === localMachineKey());
+  if (mine?.pinned) return undefined;
+  return selfDeviceEntry(await detectDeviceCidrs({ overrideHint: INBOUND_EGRESS_HINT }));
+}
+
+/** Pause before re-reading a firewall we just wrote (lets a racing write land). */
+const VERIFY_SETTLE_MS = 1_500;
+
+/**
+ * Upsert this machine's entry with read → write → re-read. Hetzner has no
+ * conditional update, so two machines repairing one box at once can each
+ * overwrite the other's entry; the re-read catches a lost write and redoes
+ * it (bounded). Null firewall (server/firewall gone) is nothing to repair.
+ */
+async function ensureSelfOnFirewall(
+  sandboxId: string,
+  policy: InboundPolicy | undefined,
+  cidrs: string[],
+): Promise<{ changed: boolean; detail?: string }> {
+  const key = localMachineKey();
+  const hub = isControlBoxProcess();
+  let wrote = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const fw = await readBoxFirewall(sandboxId, policy);
+    if (!fw) return { changed: false };
+    if (!deviceEntryNeedsUpdate(fw.ssh.entries, fw.ssh.staticSources, key, cidrs, hub)) {
+      return repairOutcome({
+        entries: fw.ssh.entries,
+        staticSources: fw.ssh.staticSources,
+        key,
+        cidrs,
+        wrote,
+      });
+    }
+    const next: BoxFirewallSsh = {
+      staticSources: fw.ssh.staticSources,
+      entries: upsertDeviceEntry(fw.ssh.entries, selfDeviceEntry(cidrs, { key, hub })),
+    };
+    await writeBoxFirewall(client(), fw.firewallId, next);
+    wrote = true;
+    await new Promise((r) => setTimeout(r, VERIFY_SETTLE_MS));
+  }
+  throw new Error(
+    `hetzner: this machine's firewall entry on server ${sandboxId} kept being overwritten by a concurrent update`,
+  );
 }
 
 async function ensureTunnel(sandboxId: string, state: PerBoxState, vpsIp: string): Promise<void> {
@@ -332,16 +472,24 @@ async function ensureTunnel(sandboxId: string, state: PerBoxState, vpsIp: string
     // an opaque SSH connect timeout. Best-effort: detect the mismatch and enrich
     // the error with the fix. Never let the diagnostic mask the original error
     // on a match (box is just down) or a probe failure.
-    const s = await firewallEgressStatus(sandboxId).catch(() => null);
-    if (s && firewallNeedsSync(s.allowedSources, s.currentEgress)) {
-      throw new Error(
-        `${(err as Error).message}\n\n` +
-          `hetzner: SSH is blocked by the box firewall — it allows ${s.allowedSources.join(', ') || '(no rule)'} ` +
-          `but your egress IP is now ${s.currentEgress}. Your IP changed; run:\n` +
-          `  agentbox hetzner firewall sync ${s.boxRef}\n` +
-          `(or \`agentbox recover ${s.boxRef}\`, which auto-syncs).`,
-      );
-    }
+    // A FRESH probe, not a cached one: a stale value could read the new IP as
+    // "unchanged" and hide the very mismatch this diagnostic exists for.
+    const s = await readBoxFirewall(sandboxId, undefined).catch(() => null);
+    const currentEgress = s
+      ? await detectEgressCidr({ overrideHint: REPAIR_EGRESS_HINT }).catch(() => null)
+      : null;
+    const hint =
+      s && currentEgress
+        ? firewallBlockedHint({
+            provider: 'hetzner',
+            boxRef: s.boxRef,
+            entries: s.ssh.entries,
+            staticSources: s.ssh.staticSources,
+            key: localMachineKey(),
+            currentEgress,
+          })
+        : null;
+    if (hint) throw new Error(`${(err as Error).message}\n\n${hint}`);
     throw err;
   }
 }
@@ -408,15 +556,19 @@ export const hetznerBackend: CloudBackend = {
     // BEFORE creating any billable resources (firewall, SSH key, server). A bad
     // `--size cax31` / `--size cx99` / `--location atlantis` fails fast here with
     // a clear message instead of a late, opaque API error after cleanup churn.
-    const serverType = (req.size && req.size.trim()) || HETZNER_DEFAULT_SERVER_TYPE;
-    const location = (req.location && req.location.trim()) || HETZNER_DEFAULT_LOCATION;
-    const choice = { serverType, location };
+    // Validate `box.swap` before any billable resource exists.
+    const swap = parseSwapSpec(req.swap);
+    const choice = serverChoiceFor(req);
+    const { serverType, location } = choice;
     // The base image's disk_size gates the min server disk. We only have it for
     // numeric snapshot refs; stock string refs (e.g. `ubuntu-24.04`) skip the
     // disk check (image null).
     const image = typeof imageRef === 'number' ? await c.getImage(imageRef) : null;
     const catalog = await c.listServerTypes();
     validateServerChoice(choice, catalog, image);
+    // A `--location` typed for this create pins it; a configured or default one
+    // fails over within its network zone on a capacity refusal (failover.ts).
+    const pinned = req.locationPinned === true;
 
     // 2. Resolve the inbound-access policy (`--inbound` / `box.inbound`) into
     // the firewall's source CIDRs. `locked`/`whitelist` need the host egress IP
@@ -424,27 +576,31 @@ export const hetznerBackend: CloudBackend = {
     const inboundPolicy = parseInboundSpec(req.inbound);
     const egressOverride =
       req.env?.AGENTBOX_HETZNER_FIREWALL_SOURCE ?? process.env.AGENTBOX_HETZNER_FIREWALL_SOURCE;
-    const hostEgress =
-      inboundPolicy.mode === 'open'
-        ? null
-        : egressOverride
-          ? normalizeSourceCidr(egressOverride)
-          : await detectEgressCidr({ onLog, overrideHint: CREATE_EGRESS_HINT });
-    const sources = resolveInboundSources(inboundPolicy, hostEgress);
-    // Control-plane-topology creates: the control box locks the box to its own
-    // egress IP; add the admin-supplied PC egress CIDR(s) so direct PC→box SSH
-    // still works. Skipped when `open` (already 0.0.0.0/0). Deduped.
-    if (
-      inboundPolicy.mode !== 'open' &&
-      req.extraInboundCidrs &&
-      req.extraInboundCidrs.length > 0
-    ) {
-      for (const cidr of req.extraInboundCidrs) {
-        const normalized = normalizeSourceCidr(cidr);
-        if (!sources.includes(normalized)) sources.push(normalized);
+    const entries: DeviceAllowEntry[] = [];
+    const extraStatic: string[] = [];
+    if (inboundPolicy.mode !== 'open') {
+      // This machine's own entry (pinned when the source was set by hand). On a
+      // control box it carries `hub`, so a PC adding itself later can never
+      // evict the hub's reach to its own box.
+      const self = await createTimeSelf(egressOverride, () =>
+        detectDeviceCidrs({ onLog, overrideHint: CREATE_EGRESS_HINT }),
+      );
+      entries.push(...self.entries);
+      extraStatic.push(...self.extraStatic);
+      // Control-plane-topology creates: the admin PC's CIDR(s) so direct PC→box
+      // SSH works before that PC has written its own entry.
+      const admin = (req.extraInboundCidrs ?? []).map(normalizeSourceCidr);
+      if (admin.length > 0) {
+        entries.push({ key: ADMIN_DEVICE_KEY, cidrs: admin, seen: entries[0]?.seen ?? 0 });
       }
     }
-    progress(`firewall inbound: ${describeInbound(inboundPolicy)} -> ${sources.join(', ')}`);
+    const firewallSsh: BoxFirewallSsh = {
+      staticSources: [...staticInboundSources(inboundPolicy), ...extraStatic],
+      entries,
+    };
+    progress(
+      `firewall inbound: ${describeInbound(inboundPolicy)} -> ${boxFirewallSources(firewallSsh).join(', ')}`,
+    );
 
     // 3. Mint per-box SSH key into a temp dir keyed by a fresh uuid; we
     // rename it to `~/.agentbox/hetzner/boxes/<sandboxId>/ssh/` once the
@@ -470,7 +626,7 @@ export const hetznerBackend: CloudBackend = {
       // 4. Firewall.
       const firewall = await createPerBoxFirewall(c, {
         name: resourceName,
-        sources,
+        ssh: firewallSsh,
         labels: {
           'agentbox.box': boxLabel,
           'agentbox.role': 'box',
@@ -488,37 +644,52 @@ export const hetznerBackend: CloudBackend = {
         sshPubkey: key.publicKey,
         boxName: req.name,
         boxEnv: Object.keys(boxEnv).length > 0 ? boxEnv : undefined,
+        swap,
       });
 
-      // 6. Create the server. Map late Hetzner provision errors (account limit,
-      // out-of-capacity) to actionable guidance while preserving the original.
-      progress(
-        `creating VPS '${req.name}' from image ${String(imageRef)} (${serverType} / ${location})`,
-      );
-      let created;
-      try {
-        created = await withHetznerRetry(
-          { method: 'createServer', retryOnAmbiguous: false, attemptTimeoutMs: 120_000 },
-          () =>
-            c.createServer({
-              name: resourceName,
-              server_type: serverType,
-              image: imageRef,
-              location,
-              user_data: cloudInit,
-              firewalls: [{ firewall: firewall.id }],
-              labels: {
-                'agentbox.managed': 'true',
-                'agentbox.role': 'box',
-                'agentbox.box': boxLabel,
-                'agentbox.firewall': String(firewall.id),
-              },
-              start_after_create: true,
-            }),
-        );
-      } catch (createErr) {
-        throw mapHetznerProvisionError(createErr, choice);
-      }
+      // 6. Create the server, failing over to the next location on a capacity
+      // refusal. A refused create makes no server, and the firewall, key and
+      // image are not location-bound, so each attempt only changes `location`.
+      // Other late errors (account limit) map to actionable guidance.
+      const { result: created, location: landed } = await createWithLocationFailover({
+        serverType,
+        location,
+        pinned,
+        loadPlan: async () => {
+          const locations = await fetchLocations(c);
+          const plan = planLocations({ serverType, location, pinned, catalog, locations });
+          return { plan, locations };
+        },
+        catalog,
+        onLog,
+        mapError: (err) => mapHetznerProvisionError(err),
+        attempt: (loc) => {
+          progress(
+            `creating VPS '${req.name}' from image ${String(imageRef)} (${serverType} / ${loc})`,
+          );
+          return withHetznerRetry(
+            { method: 'createServer', retryOnAmbiguous: false, attemptTimeoutMs: 120_000 },
+            () =>
+              c.createServer({
+                name: resourceName,
+                server_type: serverType,
+                image: imageRef,
+                location: loc,
+                user_data: cloudInit,
+                firewalls: [{ firewall: firewall.id }],
+                labels: {
+                  'agentbox.managed': 'true',
+                  'agentbox.role': 'box',
+                  'agentbox.box': boxLabel,
+                  'agentbox.firewall': String(firewall.id),
+                },
+                start_after_create: true,
+              }),
+          );
+        },
+      });
+      if (landed !== location)
+        progress(`landed in ${landed} (no ${serverType} capacity in ${location})`);
       serverId = created.server.id;
       const provisioned = created.server.server_type;
       const vpsIp = created.server.public_net.ipv4?.ip;
@@ -569,6 +740,8 @@ export const hetznerBackend: CloudBackend = {
         sandboxId,
         inbound: inboundPolicy,
         publicHost: vpsIp,
+        location: landed,
+        landedSize: provisioned.name,
         resources: {
           cpu: provisioned.cores,
           memory: provisioned.memory,
@@ -828,41 +1001,40 @@ export const hetznerBackend: CloudBackend = {
   },
 
   async repairReachability(h): Promise<{ changed: boolean; detail?: string }> {
-    // Re-sync the per-box firewall to the host's CURRENT egress IP, but only
-    // when it actually changed — the host laptop moved networks and the
-    // firewall is now blocking us. Called by the CLI ONLY on a connection-
-    // establishment failure (`recover`, the initial attach connect), never on a
-    // mid-session drop. A `0.0.0.0/0` firewall (explicit dynamic-IP opt-in) is
-    // already open, so it's a no-op.
+    // Make sure THIS machine's current egress is in the box firewall, adding or
+    // replacing only its own entry — every other machine's entry is carried
+    // over, so attaching from a second PC never locks the first one out.
+    // Called on a connection-establishment failure (`recover`, the initial
+    // attach connect) and by the relay's egress watcher on an IP change, never
+    // on a mid-session drop. An `open` box is already reachable: no-op. API
+    // errors propagate (the watcher must not record a failed read as healed).
     const policy: InboundPolicy = h.inbound ?? { mode: 'locked', sources: [] };
-    if (policy.mode === 'open') return { changed: false };
-    const s = await firewallEgressStatus(h.sandboxId).catch(() => null);
-    if (!s || !firewallNeedsSync(s.allowedSources, s.currentEgress)) return { changed: false };
-    // Merge the stored whitelist with the refreshed egress so a drift heal
-    // never narrows a whitelisted box down to just the host IP.
-    const sources = resolveInboundSources(policy, s.currentEgress);
-    await syncFirewallSource(client(), s.firewallId, sources);
-    return {
-      changed: true,
-      detail: `firewall updated: SSH now allowed from ${sources.join(', ')} (was ${s.allowedSources.join(', ') || '(no rule)'})`,
-    };
+    if (policy.mode === 'open') {
+      return {
+        changed: false,
+        detail: 'firewall: open to the world (inbound open); nothing to add',
+      };
+    }
+    const cidrs = await detectDeviceCidrs({ overrideHint: REPAIR_EGRESS_HINT });
+    return ensureSelfOnFirewall(h.sandboxId, policy, cidrs);
   },
 
   async setInbound(h: CloudHandle, policy: InboundPolicy): Promise<{ sources: string[] }> {
     // Apply an inbound-access policy to the box's firewall (`agentbox inbound`).
-    // `locked`/`whitelist` re-detect the host egress; `open` skips it.
-    const id = Number.parseInt(h.sandboxId, 10);
-    const server = await client().getServer(id);
-    if (!server) throw new Error(`hetzner: server ${h.sandboxId} not found`);
-    const firewallId = Number.parseInt(server.labels['agentbox.firewall'] ?? '', 10);
-    if (!Number.isFinite(firewallId)) {
-      throw new Error(`hetzner: no per-box firewall recorded for server ${h.sandboxId}`);
-    }
-    const hostEgress =
-      policy.mode === 'open' ? null : await detectEgressCidr({ overrideHint: INBOUND_EGRESS_HINT });
-    const sources = resolveInboundSources(policy, hostEgress);
-    await syncFirewallSource(client(), firewallId, sources);
-    return { sources };
+    // The static part becomes exactly the policy's and every source no real
+    // machine owns (`legacy`, a world-open CIDR an old firewall carried) is
+    // dropped, so `inbound locked` really locks; other machines' entries
+    // survive. `locked`/`whitelist` also refresh this machine's entry (unless
+    // it is pinned to a hand-set source); `open` skips egress detection.
+    const fw = await readBoxFirewall(h.sandboxId, h.inbound);
+    if (!fw) throw new Error(`hetzner: no per-box firewall found for server ${h.sandboxId}`);
+    const next: BoxFirewallSsh = withInboundPolicy(
+      fw.ssh,
+      staticInboundSources(policy),
+      await inboundSelf(fw.ssh.entries, policy),
+    );
+    await writeBoxFirewall(client(), fw.firewallId, next);
+    return { sources: boxFirewallSources(next) };
   },
 
   async startInBoxPortless(h, opts): Promise<void> {

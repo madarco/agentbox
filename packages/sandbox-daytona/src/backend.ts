@@ -22,8 +22,10 @@ import type {
 import { resolveDockerfileContext } from './dockerfile-context.js';
 import { ensureDaytonaEnvLoaded } from './env-loader.js';
 import { preparedEntryFor, readPreparedDaytonaState } from './prepared-state.js';
-import { agentSetArg, normalizeAgentSet } from '@agentbox/sandbox-core';
+import { agentSetArg, normalizeAgentSet, type PlacementCheck } from '@agentbox/sandbox-core';
+import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { waitForSnapshotActive } from './snapshot-wait.js';
+import { daytonaPlacementVerdict } from './placement-check.js';
 import { withDaytonaRetry } from './retry.js';
 
 /**
@@ -147,9 +149,26 @@ export function buildDaytonaExec(
     prelude.push(`export ${k}=${shq(v)}`);
   }
   const inner = [...prelude, cmd].join('\n');
+  return { cmd: dropToUserCommand(user, inner) };
+}
+
+/**
+ * Run `inner` under `bash -lc` as `user`, via `sudo` only when the shell is not
+ * already that user. A handle with no recorded class is treated as a VM (see
+ * above), and a container that already execs as `vscode` is not in its sudoers
+ * as "vscode may run as vscode": an unconditional `sudo -u vscode` there fails
+ * with "user vscode is not allowed to execute ... as vscode". The guard makes a
+ * missing class harmless. `inner` rides as `$0` so it is quoted exactly once;
+ * the outer `sh -c` keeps this one argv whether or not the toolbox runs the
+ * command through a shell.
+ */
+export function dropToUserCommand(user: string, inner: string): string {
   // `-n` so a sudoers misconfiguration fails loudly instead of hanging on a
   // password prompt; `-H` so HOME is the target user's.
-  return { cmd: `sudo -n -u ${user} -H bash -lc ${shq(inner)}` };
+  const guard =
+    `if [ "$(id -un)" = ${shq(user)} ]; then exec bash -lc "$0"; ` +
+    `else exec sudo -n -u ${shq(user)} -H bash -lc "$0"; fi`;
+  return `sh -c ${shq(guard)} ${shq(inner)}`;
 }
 
 export function getClient(target = ''): Daytona {
@@ -307,6 +326,37 @@ export function sizeOverQuotaMessage(
   );
 }
 
+/**
+ * True when `req.image` names one of our own base snapshots (`agentbox-base-*`)
+ * that is not the current prepared base AND no longer exists in Daytona. A
+ * bake on another machine (the control box hub) replaces the base without
+ * re-pinning this machine's `box.imageDaytona`. An older base that still
+ * exists is left alone: booting it is a real choice.
+ */
+export async function isStaleBasePin(
+  req: Pick<CloudProvisionRequest, 'snapshot' | 'image'>,
+  prepared: { base?: { imageRef: string } } | null | undefined,
+  snapshotExists: (name: string) => Promise<boolean>,
+): Promise<boolean> {
+  if (req.snapshot !== undefined) return false;
+  const current = prepared?.base?.imageRef;
+  if (!current || !req.image || req.image === current) return false;
+  if (!looksLikeOwnBaseName(req.image)) return false;
+  return !(await snapshotExists(req.image));
+}
+
+async function daytonaSnapshotExists(name: string): Promise<boolean> {
+  try {
+    await getClient().snapshot.get(name);
+    return true;
+  } catch (err) {
+    // Only a definite "not found" counts as gone; any other failure keeps the
+    // pin as the user's choice so a blip can't silently swap their image.
+    if (err instanceof DaytonaNotFoundError) return false;
+    return true;
+  }
+}
+
 export const daytonaBackend: CloudBackend = {
   name: 'daytona',
 
@@ -340,7 +390,21 @@ export const daytonaBackend: CloudBackend = {
         }
         const resources = sizeResources ?? req.resources;
         const prepared = readPreparedDaytonaState();
-        const baseRef = req.snapshot ?? req.image;
+        // A pinned base name that no longer exists (a bake on another machine
+        // replaced it) would otherwise fall through to being pulled as a Docker
+        // image. Treat it as "our base", like the current base's own name.
+        const stalePin = await isStaleBasePin(req, prepared, daytonaSnapshotExists);
+        if (stalePin && prepared?.base) {
+          req.onLog?.(
+            staleBasePinWarning({
+              provider: 'daytona',
+              configKey: 'box.imageDaytona',
+              pinned: req.image ?? '',
+              current: prepared.base.imageRef,
+            }),
+          );
+        }
+        const baseRef = stalePin ? prepared?.base?.imageRef : (req.snapshot ?? req.image);
         // Resolve WHICH prepared snapshot this box boots before anything reads
         // its properties. `box.imageDaytona` is pinned to the base's own NAME by
         // every bake and adopt, so by the time we get here `req.image` normally
@@ -349,7 +413,8 @@ export const daytonaBackend: CloudBackend = {
         // selection. A ref naming anything else is a real choice and wins.
         const refIsOurBase =
           req.snapshot === undefined &&
-          (!req.image ||
+          (stalePin ||
+            !req.image ||
             req.image === DEFAULT_BOX_IMAGE_REF ||
             req.image === prepared?.base?.imageRef);
         // Falling back to the agentless base is not a failure:
@@ -488,6 +553,28 @@ export const daytonaBackend: CloudBackend = {
             );
           }
         }
+        // An explicit region (`--location` / `box.daytonaRegion`) can disagree
+        // with the snapshot: a linux-vm base runs only in us-east-1, and a
+        // snapshot lists the regions it was built in (`regionIds`; a container
+        // base baked against the account default reported ["us"] from every
+        // client, measured 2026-11-28). Refuse here with the fix rather than
+        // let the create fail as "snapshot missing" or "no runners".
+        if (snapshotName && req.location && req.location.length > 0) {
+          const regionIds =
+            sandboxClass === 'linux-vm' ? undefined : await snapshotRegionIds(client, snapshotName);
+          const verdict = daytonaPlacementVerdict({
+            region,
+            snapshot: snapshotName,
+            sandboxClass,
+            regionIds,
+          });
+          if (!verdict.offered) {
+            throw new Error(
+              `${verdict.reason ?? `The daytona base cannot boot in '${region}'.`} ` +
+                'Or create without --location.',
+            );
+          }
+        }
         // The image path builds a Dockerfile through Daytona's declarative
         // builder, which is CONTAINER-ONLY. Falling through to it when the user
         // asked for a VM would hand them a container box that silently can't
@@ -514,9 +601,16 @@ export const daytonaBackend: CloudBackend = {
         // `box.daytonaClass` disagrees with the snapshot would otherwise have us
         // persist a lie, and `pause()` would then pick the wrong call.
         const bootedClass = sandboxClass;
+        // The region it runs in, for display: the sandbox's own `target`, else
+        // the client's region. An empty `region` (container, account default) is
+        // resolved only by the sandbox. `landedLocation`, not `location`: a clone
+        // must not replay a derived region through the explicit-region checks.
+        const target = (sandbox as { target?: unknown }).target;
+        const landed = typeof target === 'string' && target.length > 0 ? target : region;
         return {
           sandboxId: sandbox.id,
           ...(bootedClass ? { sandboxClass: bootedClass } : {}),
+          ...(landed ? { landedLocation: landed } : {}),
         };
       },
       { retryOnAmbiguous: false, attemptTimeoutMs: 900_000 },
@@ -939,3 +1033,42 @@ export const daytonaBackend: CloudBackend = {
     });
   },
 };
+
+/** The regions a snapshot was built in, or undefined when unknown. */
+async function snapshotRegionIds(client: Daytona, name: string): Promise<unknown> {
+  return client.snapshot
+    .get(name)
+    .then((snap) => (snap as { regionIds?: unknown }).regionIds)
+    .catch(() => undefined);
+}
+
+/**
+ * `ProviderModule.checkPlacement` for daytona: can the prepared base boot in
+ * `location`? Null without a prepared base or a credential, or on a failed
+ * lookup.
+ */
+export async function checkDaytonaPlacement(q: {
+  size?: string;
+  location: string;
+  agents?: string[];
+}): Promise<PlacementCheck | null> {
+  const region = q.location.trim();
+  const prepared = readPreparedDaytonaState();
+  // The snapshot the create would boot: the agent's variant, else the base.
+  const entry =
+    preparedEntryFor(prepared, agentSetArg(normalizeAgentSet(q.agents))) ??
+    preparedEntryFor(prepared, '');
+  const snapshot = entry?.imageRef ?? prepared?.base?.imageRef;
+  if (!region || !snapshot) return null;
+  try {
+    const sandboxClass = entry?.extras?.class ?? prepared?.extras?.class ?? 'container';
+    // The same region-targeted client the create looks the snapshot up with.
+    const regionIds =
+      sandboxClass === 'linux-vm'
+        ? undefined
+        : await snapshotRegionIds(getClient(region), snapshot);
+    return daytonaPlacementVerdict({ region, snapshot, sandboxClass, regionIds });
+  } catch {
+    return null;
+  }
+}

@@ -51,6 +51,13 @@ export const claudeSpec: AgentSyncSpec = {
   aliases: ['claude-code'],
   wireId: 'claude-code',
   sessionName: 'claude',
+  // Measured on 2.1.325 (docs/agent-live-status-plan.md, Phase 0): a status
+  // glyph prefix (`✳ ` when idle, a spinner while working), and `Claude Code`
+  // right after `/new`, before the session has a title.
+  paneTitle: {
+    strip: ['^[^\\p{L}\\p{N}]+\\s+'],
+    placeholders: ['Claude Code'],
+  },
   binary: 'claude',
   // Anthropic's native installer is the canonical path (code.claude.com/docs/en/setup)
   // and drops the binary at ~/.local/bin/claude, which is what the host's
@@ -129,6 +136,31 @@ export const claudeSpec: AgentSyncSpec = {
       ],
     },
   ],
+  // Session history (docs/agent-history-plan.md). The session id is the file
+  // stem; subagent transcripts are children of their parent's session.
+  history: {
+    transcripts: [
+      {
+        root: 'projects/<projectKey>',
+        format: 'jsonl',
+        mode: 'append',
+        sessionFiles: ['<sessionId>.jsonl', '<sessionId>/subagents/*.jsonl'],
+        // On a PC, `~/.claude/projects/<the cwd with every non-alphanumeric as ->`.
+        hostKey: 'dashed-path',
+      },
+    ],
+    // Auto-memory: a MEMORY.md index plus one markdown file per fact. The box
+    // dir is set by `autoMemoryDirectory` in the baked managed settings, so it
+    // is per box even on the shared docker volume.
+    memory: [
+      {
+        boxDir: '/home/vscode/.local/share/agentbox/memory/claude',
+        hostRoot: 'projects/<projectKey>/memory',
+        scope: 'project',
+        hostKey: 'dashed-path',
+      },
+    ],
+  },
   credential: {
     boxRelPath: '.credentials.json',
     boxAbsPath: `${CLAUDE_BOX_DIR}/.credentials.json`,
@@ -140,7 +172,34 @@ export const claudeSpec: AgentSyncSpec = {
     // (verified live), and the refresh ROTATES the refresh token — so an older
     // blob is dead, not merely stale, and must never overwrite a newer one.
     freshness: { jsonPath: ['claudeAiOauth', 'expiresAt'] },
+    identity: {
+      jsonPaths: [
+        ['claudeAiOauth', 'accountUuid'],
+        ['claudeAiOauth', 'organizationUuid'],
+      ],
+    },
+    // A running claude reads the file before every request (measured in
+    // docs/hot-switch-subscriptions-plan.md), so a login switch needs no restart.
+    liveReload: true,
+    bindMountable: true,
   },
+  // Named LLM accounts (docs/llm-accounts-plan.md). `setup-token` is the long-lived
+  // `claude setup-token` kind: it never refreshes, so it never revokes the other
+  // holders of the account the way a login refresh does.
+  accountKinds: ['login', 'setup-token', 'api-key'],
+  accountEnv: { 'api-key': 'ANTHROPIC_API_KEY', 'setup-token': 'CLAUDE_CODE_OAUTH_TOKEN' },
+  // A setup token is an OAuth token: claude ignores one too short to be real
+  // (3c Phase 0: a 49-character one read as "Not logged in").
+  // A session's transcript and its subagent dir, under the cwd key
+  // (`-workspace`); 3c Phase 0 resumed one copied into another volume.
+  sessionFiles: ['projects/*/{id}.jsonl', 'projects/*/{id}'],
+  accountTokenPattern: {
+    'setup-token': '^sk-ant-oat01-[A-Za-z0-9_-]{60,}$',
+    'api-key': '^sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{40,}$',
+  },
+  // Inference + account calls, OAuth refresh, claude.ai MCP connectors, login
+  // (measured in llm-accounts Phase 0 (c); `claude.ai` from code).
+  llmHosts: ['api.anthropic.com', 'platform.claude.com', 'mcp-proxy.anthropic.com', 'claude.ai'],
   forwardedEnvKeys: [
     'ANTHROPIC_API_KEY',
     'CLAUDE_CODE_OAUTH_TOKEN',
@@ -187,6 +246,16 @@ export const claudeSpec: AgentSyncSpec = {
       // Deliberately NOT affectsBake: it is launch env, and folding it would
       // re-bake a whole base image for a renderer flip.
     },
+
+    {
+      key: 'account',
+      type: 'string',
+      default: 'default',
+      description:
+        "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
+      // Not affectsBake and not launch env: the account is resolved at create
+      // (resolveAgentAccount), recorded on the box, and never read again.
+    },
   ],
   // The box-ONLY wizard skill: deliberately never written to the host's
   // ~/.claude. Claude also gets it at install time via SEED_SETUP_SKILL, but
@@ -200,6 +269,17 @@ export const claudeSpec: AgentSyncSpec = {
       label: 'the /agentbox-setup skill',
     },
   ],
+  // AgentBox MCP server (docs/agent-history-plan.md, Phase 6): user scope in
+  // ~/.claude.json (the symlink to the volume's _claude.json), written by ctl.
+  mcp: { file: '~/.claude.json', format: 'json', serversPath: ['mcpServers'], entry: 'stdio' },
+  // The hub's skills library: claude reads `<managed>/.claude/skills` from its
+  // managed-settings dir with no flag and no name prefix (measured, Phase 0), and
+  // `/etc/claude-code` is in the container layer / VM disk, never the shared
+  // config volume, so each box gets only its own selection.
+  skills: {
+    dirs: ['.claude/skills'],
+    inject: { kind: 'dir', path: '/etc/claude-code/.claude/skills' },
+  },
   caps: { resume: true, teleport: 'full', activitySource: ['hooks', 'scraper'] },
   // Box->host. Claude's unit is a CHILD of a category dir, plus a 2-level
   // plugin cache, plus two registry JSONs merged additively with a

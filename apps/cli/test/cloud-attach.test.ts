@@ -33,7 +33,7 @@ describe('buildCloudAttachInnerCommand', () => {
     // cloud attach is never blank), then `exec`s the binary so it keeps PID 2.
     const cmd = buildCloudAttachInnerCommand('claude');
     expect(cmd).toBe(
-      `bash -lc 'printf "  agentbox: starting claude (first paint may take a few seconds)...\\r\\n"; exec claude'`,
+      `bash -lc 'printf "  agentbox: starting claude (first paint may take a few seconds)...\\r\\n"; if [ -r /run/agentbox/agent.env ]; then set -a; . /run/agentbox/agent.env; set +a; fi; exec claude'`,
     );
     expect(buildCloudAttachInnerCommand('codex', [])).toContain('exec codex');
   });
@@ -93,6 +93,16 @@ describe('buildCloudAttachInnerCommand', () => {
     const args = ['-p', 'say "$HOME"', '--dry-run'];
     const cmd = buildCloudAttachInnerCommand('claude', args);
     expect(decodeArgs(cmd)).toEqual(args);
+  });
+
+  it('creates the --skill dir before execing pi, and nothing extra for other agents', () => {
+    // pi >= 0.84 warns "skill path does not exist" on every launch otherwise;
+    // this also covers a box restored from a snapshot older than ctl's sync.
+    const mk = 'mkdir -p /home/vscode/.local/share/agentbox/skills 2>/dev/null; ';
+    const pi = buildCloudAttachInnerCommand('pi');
+    expect(pi).toContain(mk);
+    expect(pi.indexOf(mk)).toBeLessThan(pi.indexOf('exec pi'));
+    expect(buildCloudAttachInnerCommand('codex')).not.toContain('mkdir -p');
   });
 
   it("prepends the agent's declared launchFlags, before its own args", () => {

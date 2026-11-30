@@ -184,6 +184,26 @@ export interface CloudBoxFields {
    */
   sandboxClass?: string;
   /**
+   * The `--size` / `box.size<P>` this box was created with, as the provider
+   * reads it (hetzner server type, daytona `cpu-mem-disk`, …). Recorded so a
+   * clone asks for the same size. Absent → the provider default.
+   */
+  size?: string;
+  /** The `--location` this box was created in. Absent → the provider default. */
+  location?: string;
+  /**
+   * Where the provider reported the box runs, recorded for display (status, the
+   * Box payload). Unlike `location` it is set on a default placement too, and a
+   * clone never replays it.
+   */
+  landedLocation?: string;
+  /**
+   * The size the provider gave the box, the default included (benchmark Phase
+   * 4). Like `landedLocation`, for display and the perf ledger; a clone replays
+   * `size`, never this.
+   */
+  landedSize?: string;
+  /**
    * True when this box's `/workspace` was seeded from the host checkout (the
    * laptop `create` path), i.e. it has a real fork base shared with the host.
    * Left unset for `inBoxClone` / plane boxes (they clone in-box from a leased
@@ -294,6 +314,31 @@ export interface GitWorktreeRecord {
   relPathFromWorkspace: string;
 }
 
+/** A box's choice of the hub's library skills, from its create flags. */
+export interface SkillSelection {
+  /** `--no-skills`: none at all. */
+  none?: boolean;
+  /** `--skills`: only these (names). */
+  include?: string[];
+  /** `--skip-skills`: all but these (names). */
+  exclude?: string[];
+}
+
+/** One account switch of a box's agent (hub settings Phase 3c). */
+export interface AccountSwitchRecord {
+  at: string; // ISO-8601
+  agent: string;
+  from: string;
+  to: string;
+  /** `env`: the agent restarted with the new token in its env; `file`: the account's login was written into the box's own credential file. */
+  how: 'env' | 'file';
+  /** `manual`: a person asked; `limit`: the old account was at its limit. */
+  reason: 'manual' | 'limit';
+}
+
+/** How many switches a box keeps in `accountSwitches`. */
+export const ACCOUNT_SWITCH_HISTORY = 10;
+
 export interface BoxRecord {
   id: string;
   name: string;
@@ -377,6 +422,12 @@ export interface BoxRecord {
    * `relay` rehydrate re-registers with the same policy.
    */
   autoApproveSafeHostActions?: boolean;
+  /**
+   * Which of the hub's library skills this box gets (`--skills`, `--skip-skills`,
+   * `--no-skills` at create). Absent = every library skill. Forwarded to the
+   * relay's registration, which resolves it on each `skills.get`.
+   */
+  skills?: SkillSelection;
   /**
    * Resolved `box.persistent` at create time (`--persistent`). A persistent box
    * is always-on: autopause never pauses it, the cloud keepalive never lets it
@@ -493,7 +544,58 @@ export interface BoxRecord {
    * clone can borrow the same set. One-way: never a source for extraction.
    */
   borrowedCredentials?: string[];
+  /**
+   * The box repo's `origin` URL and its repo key, as registered at create.
+   * Durable because every later registration (start, resume, a relay or hub
+   * restart's rehydrate) replaces the relay's entry, and the box's MCP scope
+   * and skill bindings are keyed by them. Read from the record, never from a
+   * live `git remote get-url`: a docker box mounts the repo's `.git` read-write
+   * and could repoint `origin`. Absent on a box with no origin, and on boxes
+   * created before this field.
+   */
+  originUrl?: string;
+  repoKey?: string;
+  /**
+   * The origin-machine stamp registered at create (the PC the box was seeded
+   * from, and its folder): host-reach routes the box's host actions there.
+   * Durable for the same reason as `originUrl`.
+   */
+  originMachineId?: string;
+  originMachineLabel?: string;
+  originFolder?: string;
+  /**
+   * The NAMED LLM account each agent runs on, chosen at create
+   * (docs/llm-accounts-plan.md, Phase 3). An agent absent here runs on its
+   * `default` account. Every later seam — mounts, the launch env, the
+   * credential fan-out — reads this, never current config.
+   */
+  accounts?: Record<string, string>;
+  /**
+   * The box's account switches, newest last, at most `ACCOUNT_SWITCH_HISTORY`
+   * (hub settings Phase 3c). `accounts` is the current state; this is what the
+   * box page shows as its history.
+   */
+  accountSwitches?: AccountSwitchRecord[];
+  /**
+   * Docker: the agents whose credential file is this box's own (a host file
+   * bind-mounted over `credential.boxAbsPath`), not the shared config volume's.
+   * Only these can switch to another login, by writing that file
+   * (docs/hot-switch-subscriptions-plan.md). Absent on boxes created before it.
+   */
+  credentialFiles?: string[];
+  /**
+   * The hub egress proxy this box's agents use (llm-accounts Phase 7),
+   * resolved at create: `upstream` is the `host:port` of the hub's CONNECT
+   * proxy as the box dials it. Absent = LLM traffic goes direct.
+   */
+  llmProxy?: LlmProxyRecord;
   createdAt: string; // ISO-8601
+  /**
+   * When the create finished, agent start included (ISO-8601). `readyAt -
+   * createdAt` is the box's boot time (docs/sandbox-benchmark-plan.md, Phase 1).
+   * Absent on boxes created before it and on a create that failed.
+   */
+  readyAt?: string;
 }
 
 /**
@@ -533,6 +635,13 @@ export function agentConfigVolume(box: BoxRecord, agent: string): string | undef
   return undefined;
 }
 
+/** `BoxRecord.llmProxy`. */
+export interface LlmProxyRecord {
+  mode: 'forward';
+  /** `host:port` of the hub's CONNECT proxy, as the box reaches it. */
+  upstream: string;
+}
+
 export interface StateFile {
   version: 1;
   boxes: BoxRecord[];
@@ -542,3 +651,75 @@ export type FindBoxResult =
   | { kind: 'ok'; box: BoxRecord }
   | { kind: 'none' }
   | { kind: 'ambiguous'; matches: BoxRecord[] };
+
+/**
+ * The agent a box is registered under: the first agent it was created for,
+ * else the last one that ran. EVERY registration of an existing box (start,
+ * resume, rehydrate, branch sanction) must send this, because the relay hands
+ * a `surface: 'service'` agent's units (openclaw's gateway) only to a box whose
+ * registration names that agent, and a re-registration without one replaces
+ * the entry: the box then looks agentless and its service is never started.
+ */
+export function primaryAgent(box: {
+  agents?: readonly string[];
+  lastAgent?: string;
+}): string | undefined {
+  const first = box.agents?.find((a) => a.length > 0 && a !== 'none');
+  return first ?? box.lastAgent;
+}
+
+/**
+ * The fields every re-registration of an existing box (start, resume, a relay
+ * or hub restart's rehydrate, a branch sanction) sends from its record. A
+ * registration REPLACES the relay's entry, so a field left out here is lost:
+ *  - `agents`: every agent the box runs (claude plus an added openclaw, whose
+ *    gateway `agents.list` hands only to a box that names it);
+ *  - the repo identity and origin stamp: the MCP history scope, skill
+ *    bindings and host-reach routing are keyed by them;
+ *  - skills, accounts and the egress proxy: the box's create-time choices.
+ */
+export function registrationFromRecord(
+  box: Pick<
+    BoxRecord,
+    | 'agents'
+    | 'lastAgent'
+    | 'originUrl'
+    | 'repoKey'
+    | 'originMachineId'
+    | 'originMachineLabel'
+    | 'originFolder'
+    | 'skills'
+    | 'accounts'
+    | 'llmProxy'
+  >,
+): {
+  agent?: string;
+  agents?: string[];
+  originUrl?: string;
+  repoKey?: string;
+  originMachineId?: string;
+  originMachineLabel?: string;
+  originFolder?: string;
+  skills?: BoxRecord['skills'];
+  accounts?: Record<string, string>;
+  llmProxy?: BoxRecord['llmProxy'];
+} {
+  const agents = box.agents?.filter((a) => a.length > 0 && a !== 'none') ?? [];
+  const agent = primaryAgent(box);
+  return {
+    ...(agent ? { agent } : {}),
+    ...(agents.length > 0 ? { agents } : {}),
+    ...(box.originUrl ? { originUrl: box.originUrl } : {}),
+    ...(box.repoKey ? { repoKey: box.repoKey } : {}),
+    ...(box.originMachineId
+      ? {
+          originMachineId: box.originMachineId,
+          ...(box.originMachineLabel ? { originMachineLabel: box.originMachineLabel } : {}),
+          ...(box.originFolder ? { originFolder: box.originFolder } : {}),
+        }
+      : {}),
+    ...(box.skills ? { skills: box.skills } : {}),
+    ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),
+    ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
+  };
+}

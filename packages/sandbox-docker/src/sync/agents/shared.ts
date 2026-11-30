@@ -11,6 +11,8 @@
  * depend on `@agentbox/agent-claude` for a tmux flag.
  */
 
+import { RSYNC_VANISHED_EXIT } from '@agentbox/sandbox-core';
+
 /** The unprivileged user a box's work runs as. */
 export const CONTAINER_USER = 'vscode';
 
@@ -97,6 +99,44 @@ function tmuxConfigSubcommands(sessionName: string): readonly (readonly string[]
  * and why each setting is set the way it is.
  */
 /**
+ * Move every `-e KEY=VALUE` with a value off a docker argv: it becomes `-e KEY`
+ * and the value goes in `env`, which docker reads for a name-only `-e` from
+ * its own environment. An argv is readable by every user on the host (`ps`),
+ * and the values here include API keys and a pasted account's token (#437-6).
+ * An empty `KEY=` stays as is: it blanks a key and carries nothing. Only keys
+ * that name a secret move: anything else (`DOCKER_HOST`, `PATH`, `HOME`) would
+ * reconfigure the host's docker client if it rode its env. Only the docker
+ * flags before `stopAt` (the image / container) are touched. Pure.
+ */
+const SECRET_ENV_KEY = /(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)/i;
+
+export function dockerEnvByName(
+  argv: readonly string[],
+  stopAt?: string,
+): { argv: string[]; env: Record<string, string> } {
+  const out: string[] = [];
+  const env: Record<string, string> = {};
+  let i = 0;
+  for (; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (stopAt !== undefined && a === stopAt) break;
+    const next = argv[i + 1];
+    if (a === '-e' && next !== undefined) {
+      const eq = next.indexOf('=');
+      if (eq > 0 && eq < next.length - 1 && SECRET_ENV_KEY.test(next.slice(0, eq))) {
+        const key = next.slice(0, eq);
+        env[key] = next.slice(eq + 1);
+        out.push('-e', key);
+        i++;
+        continue;
+      }
+    }
+    out.push(a);
+  }
+  return { argv: [...out, ...argv.slice(i)], env };
+}
+
+/**
  * `tmux new-session -e K=V` pairs for an agent's `boxRunEnv`. Needed because a
  * new session inherits the tmux SERVER's environment, so `docker exec -e` alone
  * does not reach it once another agent's session started the server.
@@ -153,4 +193,26 @@ function shellSingleQuoteIfNeeded(s: string): string {
 export function buildShellArgv(container: string): string[] {
   const term = process.env['TERM'] ?? 'xterm-256color';
   return ['exec', '-it', '-e', `TERM=${term}`, '--user', CONTAINER_USER, container, 'bash', '-l'];
+}
+
+/**
+ * One `sh -c` step that rsyncs from a LIVE host bind mount into a volume.
+ *
+ * The source belongs to an agent that may be running right now: the Codex
+ * desktop app recreates unix sockets under `~/.codex` constantly, so a file
+ * rsync listed can be gone by the time it reads it. That is exit 24, harmless
+ * for a config copy, but chained with `&&` it aborted the helper (and `codex
+ * login` / create with it) and skipped the purge + chown steps after it. 24
+ * counts as success here; any other failure still exits the script with
+ * rsync's own code.
+ *
+ * `--no-specials` must come after `-a`, which would otherwise turn it back on.
+ * It keeps sockets and FIFOs out of the volume: nothing in the box can connect
+ * to the host end of one.
+ */
+export function hostRsyncStep(args: string): string {
+  return (
+    `{ rsync -a --no-specials ${args} || ` +
+    `{ rc=$?; [ "$rc" -eq ${String(RSYNC_VANISHED_EXIT)} ] || exit "$rc"; }; }`
+  );
 }

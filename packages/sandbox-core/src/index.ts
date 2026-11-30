@@ -9,7 +9,12 @@ export {
   recordBox,
   clearBoxPortlessWebAlias,
   recordBoxSsh,
+  recordAccountSwitch,
+  setBoxAccount,
+  revertAccountSwitch,
+  recordAgentAdded,
   recordLastAgent,
+  recordBoxReady,
   removeBoxRecord,
   reserveProjectIndex,
   resolveBoxRef,
@@ -39,11 +44,24 @@ export {
   type SshTarget,
 } from './ssh-config.js';
 export {
+  EXPOSED_HUB_ENV,
   EXPOSED_HUB_PROFILE,
   buildExposedHubEnv,
   parseEnvFileBody,
   scrubControlPlaneHubEnv,
 } from './hub-expose.js';
+export {
+  applyDeviceCredentialEnv,
+  deviceCredentialPath,
+  deviceTokenFor,
+  hubBearerFor,
+  isDeviceToken,
+  normalizeHubUrl,
+  readDeviceCredential,
+  removeDeviceCredential,
+  writeDeviceCredential,
+  type DeviceCredential,
+} from './hub-device.js';
 export {
   resolveCloudSshTarget,
   ensureCloudSshAlias,
@@ -79,17 +97,47 @@ export {
   normalizeInboundCidr,
   parseInboundSpec,
   resolveInboundSources,
+  staticInboundSources,
   describeInbound,
 } from './inbound.js';
 export {
   detectEgressIp,
   detectEgressCidr,
+  detectEgressIpv6,
+  cidrKey,
+  expandIpv6,
   getOverIpv4,
+  getOverIpv6,
+  ipv6Prefix64,
   isIpv4,
   type DetectEgressIpOptions,
   type EgressProbeGet,
   type ProbeResponse,
 } from './egress-ip.js';
+export {
+  ADMIN_DEVICE_KEY,
+  DEVICE_ALLOWLIST_CAP,
+  FIREWALL_PROVIDERS,
+  firewallBlockedHint,
+  repairOutcome,
+  LEGACY_DEVICE_KEY,
+  ipv4Cidrs,
+  localMachineLabel,
+  allowedSourcesOf,
+  createTimeSelf,
+  detectDeviceCidrs,
+  deviceEntryNeedsUpdate,
+  isControlBoxProcess,
+  isOpenCidr,
+  legacyEntryFor,
+  normalizeDecoded,
+  withInboundPolicy,
+  localMachineKey,
+  sanitizeDeviceKey,
+  selfDeviceEntry,
+  upsertDeviceEntry,
+  type DeviceAllowEntry,
+} from './device-allowlist.js';
 export {
   claudeSettingsPath,
   claudeSshEntryFor,
@@ -106,6 +154,7 @@ export {
   boxGitPull,
   boxGitPush,
   boxGitPushHost,
+  hostOnlyRpcParams,
   boxLogsArgv,
   boxLogsRaw,
   boxRestartService,
@@ -125,9 +174,18 @@ export {
   type CheckStatus,
   type CredSetResult,
   type CredStatusSummary,
+  type PlacementCheck,
   type ProviderModule,
 } from './doctor.js';
-export { maskSecret, secretsEnvPath, writeManagedSecrets } from './secrets.js';
+export {
+  benchLabEnabled,
+  maskSecret,
+  parseEnvFile,
+  readSecretsEnvValue,
+  resetBenchLabFlagCache,
+  secretsEnvPath,
+  writeManagedSecrets,
+} from './secrets.js';
 export {
   publishManagedCredentials,
   setCredentialPublisher,
@@ -220,6 +278,18 @@ export {
   resolveModelAuthIngest,
   resolveModelAuthSources,
 } from './borrowed-credentials.js';
+export {
+  LLM_SPLIT_PROXY_PORT,
+  LLM_SPLIT_PROXY_SCRIPT,
+  isValidLlmProxyUpstream,
+  llmProxyLaunchPreamble,
+  resolveLlmProxyRecord,
+  allAgentLlmHosts,
+  llmProxyCredential,
+  llmProxyListenerEnabled,
+  LLM_PROXY_HMAC_LABEL,
+  type LlmProxyConfig,
+} from './llm-split-proxy.js';
 export * from './sync/index.js';
 export * from './sync/agent-pull-module.js';
 export {
@@ -256,13 +326,23 @@ export {
 } from './runtime-root.js';
 
 export { BOX_IMAGE_REGISTRY, registryRefForSha } from './box-registry.js';
+export { checkoutEntriesFor } from './checkout-entries.js';
 export {
   boxNameBasisFromOriginUrl,
   deriveRepoLabel,
+  CP_WORKER_CLONE_PREFIX,
   HUB_WORKER_CLONE_PREFIX,
+  isEphemeralWorkerClone,
   isHubWorkerClone,
+  custodySlugCandidates,
+  legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
+  projectSlugAtEdge,
   projectSlugFromOriginUrl,
+  registrationOrigin,
+  repoKeyAtEdge,
+  type RegistrationOrigin,
+  type RequesterOrigin,
 } from './project-slug.js';
 
 // ── Create-time host-boundary gates ──
@@ -317,3 +397,142 @@ export {
   writePtyMeta,
 } from './pty-session.js';
 export type { PtySessionMeta } from './pty-session.js';
+export {
+  ACCOUNTS_FILE,
+  AccountsFileError,
+  accountProblem,
+  accountsFileProblem,
+  readAccountsChecked,
+  purgeAgentAccounts,
+  storedAccountIds,
+  defaultLoginPaths,
+  decodePastedSecret,
+  encodePastedSecret,
+  findLegacyAccountSlots,
+  pastedSecretProblem,
+  resolveLoginAccount,
+  readAccounts,
+  readAccountSecret,
+  removeAccount,
+  upsertAccount,
+  writeAccountSecret,
+  withAccountsLock,
+} from './llm-accounts.js';
+export type {
+  AccountSecretGate,
+  AccountStoreOptions,
+  LoginAccountRequest,
+  PastedAccountSecret,
+  WriteAccountSecretResult,
+} from './llm-accounts.js';
+// The skills library's PC-side modules (discovery, normalization, secret scan)
+// and the skills digest cloud bases fold into their fingerprint.
+export {
+  LOCAL_SKILL_DIRS,
+  SKILL_NAME_RE,
+  discoverLocalSkills,
+  readLocalSkill,
+} from './skills/discover.js';
+export type { LocalSkill } from './skills/discover.js';
+export { parseSkillFrontmatter } from './skills/frontmatter.js';
+export type { SkillFrontmatter } from './skills/frontmatter.js';
+export { isSecretFileName, scanSkillFiles, shannonEntropy } from './skills/scan.js';
+export type { SecretFinding } from './skills/scan.js';
+export {
+  readSkillTree,
+  SkillTooLargeError,
+  treeHash,
+  type SkillHashCache,
+  type SkillHashEntry,
+} from './skills/tree.js';
+export { assertSafePath, readTar, SkillTarError, writeTar } from './skills/tar.js';
+export { SKILL_PROPOSAL_LIMITS } from './skills/proposal-limits.js';
+export {
+  agentSkillDirs,
+  agentsForSkillDirs,
+  compareSkills,
+  isOutOfSync,
+  skillDirOfPath,
+} from './skills/compare.js';
+export type {
+  AgentSkillDirs,
+  CompareHub,
+  CompareLocal,
+  CompareRow,
+  SkillRowStatus,
+} from './skills/compare.js';
+export {
+  AGENTS_SKILLS_DIR,
+  agentsSkillDir,
+  installCheck,
+  installSkillFiles,
+  linkDirsForAgents,
+  pcSkillsInventory,
+  readPcSkill,
+  toPcSkill,
+  uploadBlocker,
+} from './skills/pc.js';
+export type { InstallCheck, InstallOutcome, PcSkill, PcSkillsInventory } from './skills/pc.js';
+export type { TarFile } from './skills/tar.js';
+export type { SkillFile, SkillTree } from './skills/tree.js';
+export {
+  linkSkill,
+  readSkillLinks,
+  skillLinksPath,
+  unlinkSkills,
+  writeSkillLinks,
+} from './skills/links.js';
+export type { SkillLink } from './skills/links.js';
+export {
+  authoredTreeHash,
+  bakeSkillsStamp,
+  isLibraryEligible,
+  localSkillsDigest,
+  resetSkillsDigestMemo,
+  skillsDigest,
+  skillsMatchForSkip,
+  skillsStaleness,
+} from './skills/digest.js';
+export type { SkillsStamp } from './skills/digest.js';
+export {
+  accountEnvClears,
+  accountEnvPolicy,
+  accountSuppressKeys,
+  applyAccountEnv,
+  boxAccount,
+  accountDefaults,
+  boxesOnAccount,
+  NO_ACCOUNT_ENV,
+  parseAccountFlags,
+  resolveBoxAccounts,
+  type AccountDefault,
+  type AccountEnvPolicy,
+  type ResolvedBoxAccounts,
+} from './account-selection.js';
+export {
+  accountLoginDir,
+  accountLoginRootDir,
+  isAccountLoginCancelled,
+  isAccountLoginWorker,
+  sameLoginIdentity,
+  type AccountLoginIdentity,
+  isAccountLoginId,
+  isTerminalLoginPhase,
+  listAccountLoginSessions,
+  loginWorkerAlive,
+  readAccountLoginRenew,
+  readAccountLoginRequest,
+  readAccountLoginState,
+  removeAccountLoginSession,
+  takeAccountLoginCode,
+  writeAccountLoginCancel,
+  writeAccountLoginCode,
+  writeAccountLoginRenew,
+  writeAccountLoginRequest,
+  writeAccountLoginState,
+  type AccountLoginMode,
+  type AccountLoginRenewState,
+  type AccountLoginRequest,
+  type AccountLoginWorkerPhase,
+  type AccountLoginWorkerState,
+} from './account-login-session.js';

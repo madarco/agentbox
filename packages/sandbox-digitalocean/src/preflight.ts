@@ -39,7 +39,7 @@ function suggestSizes(catalog: DigitalOceanSize[], limit = 6): string[] {
  * Validate a size + region choice against the live catalog and the base
  * snapshot, throwing a `UserFacingError` with a fix on the first problem.
  * Checks, in order: size exists → is available → disk fits the snapshot →
- * the snapshot exists in the region → region offers the size.
+ * the region offers any size → the snapshot exists in the region → region offers the size.
  *
  * `snapshot` is null when the box boots from a DigitalOcean stock image slug
  * (a plain string like `ubuntu-24-04-x64`, not a numeric snapshot id) — the
@@ -81,6 +81,19 @@ export function validateSizeChoice(
       `DigitalOcean size "${size}" has a ${String(plan.disk)} GB disk, but the base ` +
         `snapshot needs at least ${String(snapshot.min_disk_size)} GB.\n` +
         'Choose a larger size (bigger plans have bigger disks).',
+    );
+  }
+
+  // A region no size is offered in right now. The sizes catalog lists only
+  // where a size is offered today, so a sold-out region and a typo look the
+  // same: say both, and let it classify as capacity. Checked before the
+  // snapshot's regions, which would otherwise blame the snapshot.
+  const known = new Set(catalog.flatMap((s) => s.regions));
+  if (known.size > 0 && !known.has(region)) {
+    throw new UserFacingError(
+      `DigitalOcean has no size offered in region "${region}" right now (a region that does not exist looks the same). ` +
+        `Regions with sizes: ${[...known].sort().join(', ')}.\n` +
+        'Pick one with `--location <slug>` or `agentbox config set box.digitaloceanRegion <slug>`.',
     );
   }
 

@@ -6,13 +6,26 @@ import { execa } from 'execa';
 import {
   buildTermSafeTmuxExec,
   buildTmuxSessionArgs,
+  dockerEnvByName,
   CONTAINER_USER,
+  hostRsyncStep,
   ensureVolume,
   volumeExists,
   createDockerSyncTransport,
+  boxAccountForContainer,
+  sessionForwardEnv,
+  withSessionLlmProxy,
+  localDockerRun,
+  type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { ensureAgentInstalled, AgentInstallError, resolveAgentSpec } from '@agentbox/sandbox-core';
-import { agentPushExcludes, DOCKER_HOST_ALIAS, type LoopbackEndpoint } from '@agentbox/core';
+import {
+  agentPushExcludes,
+  DOCKER_HOST_ALIAS,
+  requireAgentCredential,
+  type LoopbackEndpoint,
+  agentLaunchFlags,
+} from '@agentbox/core';
 import {
   mergeCodexConfigForBox,
   sanitizeCodexConfigForBox,
@@ -64,12 +77,76 @@ export function volumeExcludeFlags(): string {
 
 /**
  * Purge what an OLDER sync already copied in. Same list as the excludes, minus
- * the anchored/carve-in patterns that are not removable paths.
+ * the anchored/carve-in patterns. Anchored ones are skipped on purpose even
+ * when they name a plain root path (`/ipc`): those are runtime sockets and
+ * locks, and this volume is shared by every codex box, so a running box's
+ * in-box codex may own a live copy right now.
  */
 export function volumePurgeCommand(): string {
   const derived = CODEX_SPEC_PATH ? agentPushExcludes(CODEX_SPEC, CODEX_SPEC_PATH, 'volume') : [];
   const paths = derived.filter((p) => p !== '.tmp' && !p.startsWith('/')).map((p) => `/dst/${p}`);
   return `rm -rf ${paths.join(' ')}`;
+}
+
+/**
+ * The helper-container script that copies the host `~/.codex` (bind-mounted
+ * read-only at `/src`) into the codex-config volume at `/dst`.
+ *
+ * `hasAgents`: the host uses the shared `~/.agents` dir, so `skills` is
+ * excluded and purged (see {@link ensureCodexVolume}).
+ */
+export function buildCodexVolumeSyncScript(
+  hasAgents: boolean,
+  opts: { namedAccount?: boolean } = {},
+): string {
+  const skillsExclude = hasAgents ? ' --exclude=skills' : '';
+  // A named LLM account's volume never gets the host's login: it is the
+  // owner's default account, and one more copy is one more holder a refresh
+  // can revoke (llm-accounts Phase 0).
+  const credentialExclude = opts.namedAccount
+    ? ` --exclude=/${requireAgentCredential(resolveAgentSpec('codex')).boxRelPath}`
+    : '';
+  const skillsPurge = hasAgents
+    ? ' && { [ -d /dst/skills ] && find /dst/skills -mindepth 1 -maxdepth 1 ! -name .system -exec rm -rf {} + || true; }'
+    : '';
+  // --exclude=hooks.json: the AgentBox activity hooks file is box-owned
+  // (placed from codex's `seeds` declaration); never let the host copy clobber it.
+  // --exclude=/config.toml (anchored — plugin repos legitimately contain
+  // files named config.toml): box config is owned by
+  // reconcileVolumeCodexConfig (sanitize + merge), never rsynced — copying
+  // the host file here would wipe box-side `codex plugin add`/`mcp add`
+  // state before the merge could read it.
+  // The `.tmp/marketplaces` includes come FIRST (rsync filter rules are
+  // first-match-wins): git-marketplace snapshots must reach the box or
+  // in-box `codex plugin` breaks; `/.tmp/*` then drops `.tmp`'s other
+  // children (the heavy desktop-app payloads) and the unanchored `.tmp`
+  // still blocks nested `.tmp` dirs elsewhere.
+  // The session-state DBs / indexes are excluded so a teleported session
+  // resumes at /workspace (Codex reads the cwd from state_*.sqlite's threads
+  // index, which it backfills from the box's rollouts) and the host's
+  // cross-project Codex history doesn't leak into the box.
+  // The trailing `rm -rf` purges anything a PREVIOUS sync (before these
+  // excludes) already copied into the shared volume — rsync without
+  // --delete only adds/updates. The globs are no-ops with `-f` when absent,
+  // and never touch box-owned `sessions/` (the teleported rollouts) or
+  // `hooks.json`. `.tmp` gets a selective purge that keeps `marketplaces/`.
+  // Heavy host-only artifacts are also excluded (mirrors the codex spec in
+  // sandbox-core's registry): `packages` (macOS standalone release binaries —
+  // the in-box codex is npm-installed), `plugins/.plugin-appserver` (the
+  // platform-specific plugin app-server runtime), `computer-use` (the macOS
+  // `Codex Computer Use.app` bundle), `archived_sessions` (host history), and
+  // the regenerable caches (`tmp`, `cache`, `vendor_imports`, `sqlite`,
+  // `models_cache.json`). Without these the shared volume balloons to
+  // ~1.5 GB and every create's rsync crawls.
+  return (
+    hostRsyncStep(
+      `${volumeIncludeFlags(CODEX_SPEC_PATH)} ${volumeExcludeFlags()}${skillsExclude}${credentialExclude} /src/ /dst/`,
+    ) +
+    ` && ${volumePurgeCommand()}` +
+    ' && { [ -d /dst/.tmp ] && find /dst/.tmp -mindepth 1 -maxdepth 1 ! -name marketplaces -exec rm -rf {} + || true; }' +
+    skillsPurge +
+    ' && chown -R 1000:1000 /dst'
+  );
 }
 
 export const SHARED_CODEX_VOLUME = resolveAgentSpec('codex').dockerVolume;
@@ -196,6 +273,8 @@ export interface EnsureCodexVolumeOptions {
   syncFromHost: boolean;
   /** Image used by the throwaway sync helper container (the box image). */
   image: string;
+  /** A NAMED LLM account's volume: never copy the host's `auth.json` into it. */
+  account?: string;
 }
 
 export interface EnsureCodexVolumeResult {
@@ -260,10 +339,6 @@ export async function ensureCodexVolume(
     //   ~/.codex/skills — sync them as-is (no exclude, no purge) so they reach
     //   the box (the box has no ~/.agents volume to fall back on).
     const hasAgents = await pathExists(join(homedir(), '.agents'));
-    const skillsExclude = hasAgents ? ' --exclude=skills' : '';
-    const skillsPurge = hasAgents
-      ? ' && { [ -d /dst/skills ] && find /dst/skills -mindepth 1 -maxdepth 1 ! -name .system -exec rm -rf {} + || true; }'
-      : '';
     await execa('docker', [
       'run',
       '--rm',
@@ -276,42 +351,7 @@ export async function ensureCodexVolume(
       opts.image,
       'sh',
       '-c',
-      // --exclude=hooks.json: the AgentBox activity hooks file is box-owned
-      // (placed from codex's `seeds` declaration); never let the host copy clobber it.
-      // --exclude=/config.toml (anchored — plugin repos legitimately contain
-      // files named config.toml): box config is owned by
-      // reconcileVolumeCodexConfig (sanitize + merge), never rsynced — copying
-      // the host file here would wipe box-side `codex plugin add`/`mcp add`
-      // state before the merge could read it.
-      // The `.tmp/marketplaces` includes come FIRST (rsync filter rules are
-      // first-match-wins): git-marketplace snapshots must reach the box or
-      // in-box `codex plugin` breaks; `/.tmp/*` then drops `.tmp`'s other
-      // children (the heavy desktop-app payloads) and the unanchored `.tmp`
-      // still blocks nested `.tmp` dirs elsewhere.
-      // The session-state DBs / indexes are excluded so a teleported session
-      // resumes at /workspace (Codex reads the cwd from state_*.sqlite's threads
-      // index, which it backfills from the box's rollouts) and the host's
-      // cross-project Codex history doesn't leak into the box.
-      // The trailing `rm -rf` purges anything a PREVIOUS sync (before these
-      // excludes) already copied into the shared volume — rsync without
-      // --delete only adds/updates. The globs are no-ops with `-f` when absent,
-      // and never touch box-owned `sessions/` (the teleported rollouts) or
-      // `hooks.json`. `.tmp` gets a selective purge that keeps `marketplaces/`.
-      // Heavy host-only artifacts are also excluded (mirrors the codex spec in
-      // sandbox-core's registry): `packages` (macOS standalone release binaries —
-      // the in-box codex is npm-installed), `plugins/.plugin-appserver` (the
-      // platform-specific plugin app-server runtime), `computer-use` (the macOS
-      // `Codex Computer Use.app` bundle), `archived_sessions` (host history), and
-      // the regenerable caches (`tmp`, `cache`, `vendor_imports`, `sqlite`,
-      // `models_cache.json`). Without these the shared volume balloons to
-      // ~1.5 GB and every create's rsync crawls.
-      `rsync -a ${volumeIncludeFlags(CODEX_SPEC_PATH)} ${volumeExcludeFlags()}` +
-        skillsExclude +
-        ' /src/ /dst/' +
-        ` && ${volumePurgeCommand()}` +
-        ' && { [ -d /dst/.tmp ] && find /dst/.tmp -mindepth 1 -maxdepth 1 ! -name marketplaces -exec rm -rf {} + || true; }' +
-        skillsPurge +
-        ' && chown -R 1000:1000 /dst',
+      buildCodexVolumeSyncScript(hasAgents, { namedAccount: opts.account !== undefined }),
     ]);
     const { loopbackEndpoints } = await reconcileVolumeCodexConfig(spec.volume, opts.image);
     return { created, synced: true, loopbackEndpoints };
@@ -563,7 +603,13 @@ export async function ensureCodexInstalled(
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<EnsureCodexInstalledResult> {
   try {
-    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'codex', opts);
+    // The box's account decides which login an install seeds (never the
+    // owner's default into a box on a named account).
+    const account = await boxAccountForContainer('codex', container);
+    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'codex', {
+      ...opts,
+      ...(account ? { account } : {}),
+    });
   } catch (err) {
     // Rewrap so the CLI's existing `instanceof CodexSessionError` catch sites
     // keep working — this function's contract is unchanged.
@@ -591,19 +637,32 @@ export interface StartCodexSessionOptions {
 
 export async function startCodexSession(opts: StartCodexSessionOptions): Promise<void> {
   const sessionName = opts.sessionName ?? DEFAULT_CODEX_SESSION;
-  const flags = resolveAgentSpec('codex').launchFlags ?? [];
-  const cmd = ['codex', ...flags, ...opts.codexArgs].map(shQuote).join(' ');
+  const flags = agentLaunchFlags(resolveAgentSpec('codex'));
+  const cmd = await withSessionLlmProxy(
+    'codex',
+    opts.container,
+    ['codex', ...flags, ...opts.codexArgs].map(shQuote).join(' '),
+  );
   const term = process.env['TERM'] ?? 'xterm-256color';
   const envFlags: string[] = ['-e', `TERM=${term}`];
+  const hostForwarded: Record<string, string> = {};
   for (const k of CODEX_FORWARDED_ENV_KEYS) {
     const v = process.env[k];
-    if (typeof v === 'string' && v.length > 0) envFlags.push('-e', `${k}=${v}`);
+    if (typeof v === 'string' && v.length > 0) hostForwarded[k] = v;
   }
+  // A box on a named account must not get the host's key back at exec time.
+  for (const [k, v] of Object.entries(
+    await sessionForwardEnv('codex', opts.container, hostForwarded),
+  )) {
+    envFlags.push('-e', `${k}=${v}`);
+  }
+  // Values by name, off the argv: they include API keys (#437-6).
+  const byName = dockerEnvByName(envFlags);
   const result = await execa(
     'docker',
     [
       'exec',
-      ...envFlags,
+      ...byName.argv,
       '--user',
       CONTAINER_USER,
       opts.container,
@@ -615,7 +674,7 @@ export async function startCodexSession(opts: StartCodexSessionOptions): Promise
       cmd,
       ...buildTmuxSessionArgs(sessionName),
     ],
-    { reject: false },
+    { reject: false, env: byName.env },
   );
   if (result.exitCode === 0) return;
   const stderr = (result.stderr ?? '').toString();
@@ -705,12 +764,21 @@ export function runInteractiveCodexLogin(dockerArgv: string[]): { exitCode: numb
  * the first-run sign-in offer when an earlier box / `agentbox codex login`
  * already authenticated.
  */
-export async function volumeHasCodexAuth(volume: string, image: string): Promise<boolean> {
-  const res = await execa(
-    'docker',
-    ['run', '--rm', '-v', `${volume}:/dst`, image, 'sh', '-c', 'test -e /dst/auth.json'],
-    { reject: false },
-  );
+export async function volumeHasCodexAuth(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<boolean> {
+  const res = await run([
+    'run',
+    '--rm',
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    'test -e /dst/auth.json',
+  ]);
   return res.exitCode === 0;
 }
 

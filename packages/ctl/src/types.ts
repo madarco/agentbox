@@ -48,6 +48,8 @@ export interface StatusReply {
   services: ServiceStatus[];
   tasks: TaskStatus[];
   ports: BoxStatusPort[];
+  /** Each agent's last reported state (absent from an older daemon). */
+  agents?: Record<string, { state: AgentActivityState; updatedAt: string | null }>;
 }
 
 export interface WaitReadyArgs {
@@ -101,6 +103,7 @@ export type {
   AgentStatusMap,
 } from '@agentbox/core';
 export { AGENT_ACTIVITY_STATES } from '@agentbox/core';
+import type { BoxResources } from '@agentbox/core';
 
 export interface BoxStatusServiceEntry {
   name: string;
@@ -194,6 +197,13 @@ export interface BoxStatus {
   claude?: AgentStatusEntry;
   codex?: AgentStatusEntry;
   opencode?: AgentStatusEntry;
+  /**
+   * The in-box resource sample (docs/sandbox-benchmark-plan.md, Phase 2):
+   * CPU, steal, cgroup throttling, PSI, disk, load and memory over the last
+   * window, with the supervisor's task state beside it. Additive (schema stays
+   * 1); absent before the first window and from a ctl that predates it.
+   */
+  resources?: BoxResources;
 }
 
 export const BOX_STATUS_SCHEMA = 1 as const;
@@ -209,6 +219,21 @@ export const BOX_STATUS_EVENT = 'box-status';
  */
 export const CREDENTIALS_UPDATED_EVENT = 'credentials-updated';
 
+/**
+ * Relay event type: a watched agent login turned into its signed-out shape
+ * (claude's wiped tokens). Payload `{ schema: 1, agent, wipedAt }`, never the
+ * file's contents. Mirrored in `packages/relay/src/credentials-dead.ts`.
+ */
+export const CREDENTIALS_DEAD_EVENT = 'credentials-dead';
+
+/**
+ * Relay event type: a watched agent login holds a real login, sent after a
+ * reported wipe and on the watcher's first real read (a ctl restart forgets
+ * what it reported). Payload `{ schema: 1, agent, at }` (`at` = the file's
+ * mtime). A redundant one changes nothing hub-side.
+ */
+export const CREDENTIALS_ALIVE_EVENT = 'credentials-alive';
+
 export type CtlRequest =
   | { op: 'status' }
   | { op: 'task-status' }
@@ -218,7 +243,7 @@ export type CtlRequest =
   | { op: 'restart'; service: string }
   | { op: 'stop'; service: string }
   | { op: 'start'; service: string }
-  | { op: 'reload' }
+  | { op: 'reload'; refreshAgents?: boolean }
   | { op: 'ping' }
   | { op: 'agent-session'; sessionName?: string }
   | {
@@ -248,6 +273,10 @@ export type CtlRequest =
        * `clearPending` marks the legitimate post-tool transition out.
        */
       clearPending?: boolean;
+      /** The agent's current session id, from a `--capture-session` hook payload. */
+      sessionId?: string;
+      /** A session that ended (SessionEnd); forgotten only if it is still the current one. */
+      endSessionId?: string;
     };
 
 export type CtlResponse = { ok: true; data: unknown } | { ok: false; error: string };

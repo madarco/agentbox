@@ -23,7 +23,6 @@ import {
   startBox,
   startShellSession,
   stopBox,
-  syncClaudeCredentials,
   unpauseBox,
   type ListedBox,
 } from '@agentbox/sandbox-docker';
@@ -76,9 +75,9 @@ import {
   NEW_BOX_LABEL,
   type SidebarBox,
 } from '../dashboard/sidebar.js';
-import { buildCloudAttachInnerCommand } from './_cloud-attach.js';
+import { boxLlmProxyPreamble, buildCloudAttachInnerCommand } from './_cloud-attach.js';
 import { handleLifecycleError } from './_errors.js';
-import { claudeRuntime } from '@agentbox/agent-claude/cli';
+import { claudeRuntime, syncBoxClaudeCredentials } from '@agentbox/agent-claude/cli';
 import { codexRuntime } from '@agentbox/agent-codex/cli';
 
 interface DashboardOptions {
@@ -367,7 +366,16 @@ export const dashboardCommand = new Command('dashboard')
         // `bash -l` for shell — login shell so /etc/profile.d/agentbox.sh
         // exports AGENTBOX_BOX_* env. For agents, the base64 launcher
         // (extraArgs is always [] from the dashboard — no `--` passthrough).
-        const innerCommand = which === 'shell' ? 'bash -l' : buildCloudAttachInnerCommand(which);
+        // A `forward` box's agent starts behind the LLM split proxy here too.
+        const innerCommand =
+          which === 'shell'
+            ? 'bash -l'
+            : buildCloudAttachInnerCommand(
+                which,
+                [],
+                undefined,
+                boxLlmProxyPreamble(record, which),
+              );
         const spec = await provider.buildAttach(record, kind, {
           sessionName,
           command: innerCommand,
@@ -422,11 +430,8 @@ export const dashboardCommand = new Command('dashboard')
           volume: box.claudeConfigVolume,
         });
         // Mirror the in-box OAuth credentials with the host backup.
-        const claudeVolume = box.claudeConfigVolume ?? SHARED_CLAUDE_VOLUME;
-        await syncClaudeCredentials(
-          { volume: claudeVolume },
-          { image: box.image, isolate: claudeVolume !== SHARED_CLAUDE_VOLUME },
-        );
+        // Per account: a named box never gets the default login (Phase 3).
+        await syncBoxClaudeCredentials(box, box.claudeConfigVolume ?? SHARED_CLAUDE_VOLUME);
         const claudeCfg = await loadEffectiveConfig(box.workspacePath);
         await ingestModelAuth(box, 'claude');
         await startClaudeSession({

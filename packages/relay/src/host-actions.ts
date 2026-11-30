@@ -23,11 +23,17 @@ import {
   type BoxPushNotice,
   type BoxTimelineContext,
 } from './timeline-hooks.js';
-import { pushedRef, readRefTip, type PushStatInput } from './workspaces/push-stat.js';
+import {
+  parsePushedTips,
+  pushedRef,
+  readRefTip,
+  type PushedTips,
+  type PushStatInput,
+} from './workspaces/push-stat.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   isResolvedBranch,
@@ -50,6 +56,7 @@ import {
   isSupportedApiVersion,
   pluginForProvider,
   readState,
+  detectGitRepos,
 } from '@agentbox/sandbox-core';
 import {
   checkoutGuards,
@@ -92,7 +99,7 @@ import {
   runGrantedTool,
   toolRequestsEnabled,
 } from './host-tools.js';
-import { canAutoApproveTransfer } from './safe-transfer.js';
+import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
 import { recordAgents } from './registration-to-record.js';
 import { offerBrowserOpen } from './open-link.js';
 import type {
@@ -105,8 +112,35 @@ import type {
 } from './types.js';
 
 export interface CloudActionExecutorDeps {
+  /**
+   * Session-history RPCs (`history.*`) for this box, bound to its registration.
+   * Absent on a path that cannot ingest (the multi-PC host-reach executor).
+   */
+  history?: (method: string, params: unknown) => Promise<HostActionResult>;
+  /** The hub's MCP server (`mcp.message`) for this box, bound to its registration. */
+  mcp?: (method: string, params: unknown) => Promise<HostActionResult>;
+  /**
+   * The box's share of the skills library (`skills.*`), bound to its
+   * registration's selection. Absent on a path with no library: the box then
+   * keeps whatever skills it already has.
+   */
+  skills?: (method: string, params: unknown) => Promise<HostActionResult>;
   /** From BoxRegistration.backend (e.g. 'daytona'). */
   backendName: string;
+  /**
+   * The host folder relative host paths resolve against, when it is not the
+   * box record's `workspacePath`: a host-reach action names THIS machine's own
+   * checkout of the box's repo (`HostAction.route.folder`, from the checkouts
+   * registry), which is the only correct base on a PC that did not create the
+   * box (its record may say `/workspace`, or another machine's path).
+   */
+  hostFolder?: string;
+  /**
+   * Run once the copy is approved and before it executes: a PC serving a box it
+   * has no record of adopts it here (record + SSH keys), so a denied copy leaves
+   * nothing behind. Returns an error message to stop the copy, null to go on.
+   */
+  prepareBox?: () => Promise<string | null>;
   /** From BoxRegistration.boxId. Used to look up the BoxRecord in ~/.agentbox/state.json. */
   boxId: string;
   /** Friendly box name — used in confirm-prompt messages. Falls back to boxId. */
@@ -133,7 +167,7 @@ export interface CloudActionExecutorDeps {
   /**
    * The agents the box was created for (`BoxRegistration.agent` / the
    * BoxRecord's `agents`). Gates which `surface: 'service'` agents' units
-   * `agents.list` hands the box; undefined ships every agent's (legacy rows).
+   * `agents.list` hands the box; undefined means none (an agentless box).
    */
   boxAgents?: readonly string[];
   /**
@@ -393,18 +427,44 @@ export async function executeCloudAction(
       stderr: '',
     };
   }
+  if (action.method.startsWith('history.')) {
+    if (deps.history) return deps.history(action.method, action.params);
+    return {
+      exitCode: 0,
+      stdout: JSON.stringify(
+        action.method === 'history.config'
+          ? { enabled: false, reason: 'not ingested on this path', agents: [], credentialFiles: [] }
+          : { ok: false, code: 'disabled', message: 'not ingested on this path' },
+      ),
+      stderr: '',
+    };
+  }
+  if (action.method.startsWith('mcp.')) {
+    if (deps.mcp) return deps.mcp(action.method, action.params);
+    return { exitCode: 64, stdout: '', stderr: 'AgentBox MCP is not served on this path\n' };
+  }
+  if (action.method.startsWith('skills.')) {
+    if (deps.skills) return deps.skills(action.method, action.params);
+    return { exitCode: 0, stdout: JSON.stringify({ library: false, skills: [] }), stderr: '' };
+  }
   if (action.method === 'git.push' || action.method === 'git.fetch') {
     const push: GitPushTrace = { hostInitiated: false };
     return runGitRpc(action, deps, push).then((result) => {
       if (action.method === 'git.push' && result.exitCode === 0) {
         const hostOnly = Boolean((action.params as GitRpcParams | undefined)?.hostOnly);
+        // A landing that moved nothing landed nothing; one that did is on its
+        // destination branch, as on docker.
         void cloudTimelineContext(deps).then((ctx) =>
-          ctx
+          ctx && !(hostOnly && push.unmoved)
             ? recordBoxGitPush(
-                ctx,
+                hostOnly && push.stat ? { ...ctx, branch: push.stat.branch } : ctx,
                 { hostInitiated: push.hostInitiated, hostOnly },
                 result,
                 push.stat,
+                {
+                  ...(push.tips?.before ? { boxBefore: push.tips.before } : {}),
+                  ...(push.unmoved ? { unmoved: true } : {}),
+                },
               )
             : undefined,
         );
@@ -621,7 +681,7 @@ async function runToolRpc(
   const params = (action.params ?? {}) as Record<string, unknown>;
   const containerPath = typeof params['path'] === 'string' ? params['path'] : '/workspace';
   const lookup = await lookupCloudBox(deps.boxId);
-  const cwd = lookup.workspacePath;
+  const cwd = deps.hostFolder ?? lookup.workspacePath;
 
   if (action.method === 'tool.list') {
     const grants = await loadGrantedTools(cwd);
@@ -823,10 +883,11 @@ export async function cacheCpSources(
   action: HostAction,
   prefix: string,
   deps: CpCacheCaptureDeps,
+  hostFolder?: string,
 ): Promise<void> {
   try {
     const { sources } = normalizeCpParams('cp.fromHost', action.params as CpRpcParams | undefined);
-    const workspacePath = await boxWorkspacePath(action.boxId);
+    const workspacePath = hostFolder ?? (await boxWorkspacePath(action.boxId));
     for (const src of sources) {
       // Tar the resolved file; key it by what the box asked for, which is the
       // only spelling the control box can reproduce when it later looks it up.
@@ -958,6 +1019,21 @@ async function loadCloudCp(): Promise<CloudCpModule> {
   }
 }
 
+/**
+ * The host folder a cp/download resolves against, and the box record if this
+ * machine has one. No record is fine when the caller names the folder (a PC
+ * serving a box it has not adopted yet; it adopts only once approved);
+ * otherwise the record is the only base there is.
+ */
+async function hostReachBase(
+  deps: CloudActionExecutorDeps,
+): Promise<{ record: BoxLookup | null; base: string }> {
+  const record = deps.hostFolder
+    ? await lookupCloudBox(deps.boxId).catch(() => null)
+    : await lookupCloudBox(deps.boxId);
+  return { record, base: deps.hostFolder ?? record?.workspacePath ?? '' };
+}
+
 async function runCpRpc(
   action: HostAction,
   deps: CloudActionExecutorDeps,
@@ -986,7 +1062,24 @@ async function runCpRpc(
   // Resolve host paths against THIS box's workspace so a relative path doesn't
   // land under the relay daemon's CWD (which belongs to whichever project
   // started the relay), and so the consent prompt shows the real destination.
-  const lookup = await lookupCloudBox(deps.boxId);
+  const { base } = await hostReachBase(deps);
+  const lookup = { workspacePath: base };
+  const hostSide = method === 'cp.toHost' ? [norm.dest] : norm.sources;
+  const needsFolder = hostSide.some((p) => !p.startsWith('/') && !p.startsWith('~'));
+  const folderHere = lookup.workspacePath.length > 0 && existsSync(lookup.workspacePath);
+  if (needsFolder && !folderHere) {
+    // A relative host path needs the project folder, and spawning with a cwd
+    // that does not exist fails as a bare ENOENT, which the box saw as an empty
+    // exit 1. Say what is missing instead. (Absolute paths need no folder.)
+    return {
+      exitCode: 69,
+      stdout: '',
+      stderr:
+        `cp could not run on this machine: the project folder ${lookup.workspacePath || '(none)'} ` +
+        `does not exist here. Clone the repo on this machine (and run \`agentbox workspace add\` ` +
+        `so the hub knows where it is), or copy from the machine that has it.\n`,
+    };
+  }
   const boxName = deps.boxName ?? deps.boxId;
   const {
     argv: cpArgs,
@@ -1043,15 +1136,25 @@ async function runCpRpc(
   // excludes, the size guard, and provider routing are honored identically to a
   // host-typed `agentbox cp` (the old direct-primitive path silently dropped
   // them). cwd = the box workspace makes project-config lookup box-correct.
+  if (deps.prepareBox) {
+    const stop = await deps.prepareBox();
+    if (stop) return { exitCode: 69, stdout: '', stderr: `${stop}\n` };
+  }
   const argv = [process.execPath, entry, ...cpArgs];
   const result = await execa(argv[0]!, argv.slice(1), {
     reject: false,
-    cwd: lookup.workspacePath,
+    cwd: folderHere ? lookup.workspacePath : homedir(),
   });
+  const stderr = result.stderr ?? '';
   return {
     exitCode: result.exitCode ?? 1,
     stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
+    // A failure with nothing on stderr (a spawn error, a signal) still owes the
+    // box a reason.
+    stderr:
+      result.failed && stderr.trim().length === 0
+        ? `cp failed on this machine: ${result.shortMessage ?? result.message ?? 'unknown error'}\n`
+        : stderr,
   };
 }
 
@@ -1150,7 +1253,21 @@ async function runDownloadRpc(
       stderr: `download.${kind} is not yet supported for cloud boxes (only download.workspace is)\n`,
     };
   }
-  const lookup = await lookupCloudBox(deps.boxId);
+  // A host-reach download names THIS machine's checkout (`hostFolder`); a box
+  // it has not adopted yet has no record, and is adopted only once approved.
+  // Only that path insists the folder exists: a plain download recreates a
+  // moved project folder, as it always has.
+  const { record, base } = await hostReachBase(deps);
+  if (deps.hostFolder !== undefined && !existsSync(base)) {
+    return {
+      exitCode: 69,
+      stdout: '',
+      stderr:
+        `download could not run on this machine: the project folder ${base || '(none)'} does not ` +
+        `exist here (a download lands in the project the box was created from).\n`,
+    };
+  }
+  const lookup = { workspacePath: base };
   // params.hostPath is reserved in the wire shape; v1 lands /workspace under
   // box.workspacePath (the host project root), matching docker's default. A
   // relative override resolves against the box workspace, not the relay's CWD.
@@ -1158,30 +1275,14 @@ async function runDownloadRpc(
     typeof params.hostPath === 'string' && params.hostPath.length > 0
       ? resolveHostPath(lookup.workspacePath, params.hostPath)
       : lookup.workspacePath;
-  // Auto-approve when the destination stays inside the box project folder
-  // (the default does); an escaping override still prompts.
-  const dlAuto = await canAutoApproveTransfer({
-    enabled: deps.autoApproveSafeHostActions !== false,
-    workspacePath: lookup.workspacePath,
-    hostPaths: [hostDst],
-    checkSecret: false,
-  });
-  if (dlAuto) {
-    deps.prompts?.noteAutoApprove(
-      deps.boxId,
-      {
-        kind: 'confirm',
-        message: `download (${kind}) from ${deps.boxName ?? deps.boxId}`,
-        detail: params.hostPath ?? '(default host location)',
-        context: { command: action.method, argv: params.hostPath ? [params.hostPath] : [] },
-      },
-      'safe: contained download',
-    );
-  } else if (deps.prompts && deps.subscribers) {
+  // Always asked, even under `box.autoApproveSafeHostActions`: the landing is
+  // the user's own project, and the box decides what overwrites it. Being
+  // "contained in the project folder" is exactly what makes it destructive.
+  if (deps.prompts && deps.subscribers) {
     const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
       kind: 'confirm',
       message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
-      detail: params.hostPath ?? '(default host location)',
+      detail: workspaceDownloadWarning(hostDst),
       defaultAnswer: 'n',
       context: {
         command: action.method,
@@ -1191,9 +1292,31 @@ async function runDownloadRpc(
     if (verdict.answer !== 'y') {
       return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
     }
+  } else {
+    return {
+      exitCode: 10,
+      stdout: '',
+      stderr: 'download needs an approval and this relay has no one to ask\n',
+    };
+  }
+  if (deps.prepareBox) {
+    const stop = await deps.prepareBox();
+    if (stop) return { exitCode: 69, stdout: '', stderr: `${stop}\n` };
+  }
+  let resolved = record;
+  if (!resolved) {
+    try {
+      resolved = await lookupCloudBox(deps.boxId);
+    } catch (err) {
+      return {
+        exitCode: 69,
+        stdout: '',
+        stderr: `download could not run on this machine: ${err instanceof Error ? err.message : String(err)}\n`,
+      };
+    }
   }
   const backend = await resolveCloudBackend(deps.backendName);
-  const handle: CloudHandle = cloudHandleOf(lookup);
+  const handle: CloudHandle = cloudHandleOf(resolved);
   const cp = await loadCloudCp();
   try {
     const result = await cp.pullCloudDirContents(backend, handle, '/workspace', hostDst);
@@ -1306,6 +1429,55 @@ interface GitPushTrace {
   hostInitiated: boolean;
   /** Where the push's +/- lines can be read; set only for a real host checkout. */
   stat?: PushStatInput;
+  /** What git printed it moved; the box measures from `before` when there is no `stat`. */
+  tips?: PushedTips;
+  /** Git printed no ref update, so the push moved nothing. */
+  unmoved?: boolean;
+}
+
+/**
+ * Which repo a cloud box's git RPC acts on: the in-box checkout to bundle from
+ * and the host folder to fetch into / push from.
+ *
+ * `probe` is the box's own `git rev-parse --show-toplevel` for the path it sent
+ * (null when it sent `/workspace`), so nothing in it is trusted on its own: a
+ * nested repo is accepted only when it is ONE level under `/workspace` and the
+ * host has it as a seeded repo (`hostNested`, from `detectGitRepos` of the box's
+ * host folder: a real `.git` directory). Otherwise a box could `git init
+ * /workspace/vendor/x` and have the host push, with host credentials, to
+ * whatever that folder's origin is.
+ *
+ * A path that is not a repo at all (`$HOME`) falls back to `/workspace`, as it
+ * always has; a repo OUTSIDE `/workspace` is refused rather than quietly pushing
+ * the root branch in its place.
+ */
+export function resolveCloudGitTarget(args: {
+  probe: { exitCode: number; top: string } | null;
+  workspacePath: string;
+  hostNested: readonly string[];
+}): { ok: true; containerPath: string; hostRepoDir: string } | { ok: false; error: string } {
+  const root = { ok: true as const, containerPath: '/workspace', hostRepoDir: args.workspacePath };
+  if (!args.probe || args.probe.exitCode !== 0) return root;
+  const top = posix.normalize(args.probe.top).replace(/\/+$/, '');
+  if (top === '/workspace') return root;
+  if (!top.startsWith('/workspace/')) {
+    return {
+      ok: false,
+      error: `git runs on the box's repos under /workspace; ${top || 'this path'} is outside it`,
+    };
+  }
+  const rel = top.slice('/workspace/'.length);
+  if (rel.includes('/') || !args.hostNested.includes(rel)) {
+    return {
+      ok: false,
+      error:
+        `${top} is not a repo this box was seeded with from a host checkout` +
+        (args.workspacePath ? ` (${args.workspacePath})` : '') +
+        `, so its branch has nowhere safe to go. Push it from inside the box with its own credentials, ` +
+        `or run it from the machine that created the box.`,
+    };
+  }
+  return { ok: true, containerPath: top, hostRepoDir: join(args.workspacePath, rel) };
 }
 
 async function runGitRpc(
@@ -1323,14 +1495,34 @@ async function runGitRpc(
   // that path won't be a git repo and `git rev-parse` would fail. Fall back
   // to /workspace whenever the supplied path can't resolve a git dir — the
   // per-box branch only ever lives at /workspace anyway.
-  let containerPath = params.path ?? '/workspace';
-  if (containerPath !== '/workspace') {
-    const probe = await backend.exec(
+  //
+  // Resolve to the repo's TOPLEVEL: a nested repo (`/workspace/web` with its
+  // own `.git`) must fetch into and push from its own host folder, not the root
+  // one, or its branch lands in the wrong repository (box-sources A10). The
+  // path and the toplevel are the BOX's answers, so a nested repo is accepted
+  // only when the host has it as a seeded repo (see resolveCloudGitTarget).
+  const requestedPath = params.path ?? '/workspace';
+  let probe: { exitCode: number; top: string } | null = null;
+  if (requestedPath !== '/workspace') {
+    const r = await backend.exec(
       handle,
-      `git -C ${shellQuote(containerPath)} rev-parse --git-dir`,
+      `git -C ${shellQuote(requestedPath)} rev-parse --show-toplevel`,
     );
-    if (probe.exitCode !== 0) containerPath = '/workspace';
+    probe = { exitCode: r.exitCode, top: (r.stdout ?? '').trim() };
   }
+  const hostNested =
+    probe && lookup.workspacePath.length > 0 && existsSync(lookup.workspacePath)
+      ? (await detectGitRepos(lookup.workspacePath))
+          .filter((r) => r.kind === 'nested')
+          .map((r) => r.relPathFromWorkspace)
+      : [];
+  const target = resolveCloudGitTarget({
+    probe,
+    workspacePath: lookup.workspacePath,
+    hostNested,
+  });
+  if (!target.ok) return { exitCode: 64, stdout: '', stderr: `${target.error}\n` };
+  const { containerPath, hostRepoDir } = target;
 
   // 1. Resolve the box's current branch (the per-box `agentbox/<name>`).
   const branchProbe = await backend.exec(
@@ -1354,17 +1546,30 @@ async function runGitRpc(
     // Unlike push/fetch, this one has nowhere to go without a real checkout —
     // its whole purpose is to leave the branch in the host's repo. A scratch
     // repo we delete would be a no-op dressed up as a success.
-    if (lookup.workspacePath.length === 0 || !existsSync(lookup.workspacePath)) {
+    if (hostRepoDir.length === 0 || !existsSync(hostRepoDir)) {
       return {
         exitCode: 64,
         stdout: '',
         stderr:
           `--host-only is unavailable for box ${deps.boxId}: this host has no working copy of the project ` +
-          `(${lookup.workspacePath || '<unset>'} does not exist). Boxes created by a control box have no host ` +
+          `(${hostRepoDir || '<unset>'} does not exist). Boxes created by a control box have no host ` +
           `checkout — push to the remote instead, or adopt the box on a machine that has one.\n`,
       };
     }
     const dest = resolveLandDest(branch, params.as);
+    // Ungated, so a token never rejects here; it only tells the ledger the hub's
+    // route drove this landing and records it.
+    trace.hostInitiated = decideHostInitiatedPush({
+      bypassPushGate: true,
+      tokenClaimed: typeof params.hostInitiated === 'string',
+      consume: () =>
+        deps.hostInitiatedTokens?.consume(
+          params.hostInitiated,
+          deps.boxId,
+          'git.push',
+          hashRpcParams(params),
+        ) ?? false,
+    }).hostInitiated;
     const stageSave = await mkdtemp(join(tmpdir(), 'agentbox-git-save-'));
     const hostBundleSave = join(stageSave, 'op.bundle');
     const remoteBundleSave = '/tmp/agentbox-rpc-save.bundle';
@@ -1382,11 +1587,9 @@ async function runGitRpc(
       }
       await backend.downloadFile(handle, remoteBundleSave, hostBundleSave);
       const refspec = landRefspec(branch, dest, params.force);
-      const landed = await execa(
-        'git',
-        ['-C', lookup.workspacePath, 'fetch', hostBundleSave, refspec],
-        { reject: false },
-      );
+      const landed = await execa('git', ['-C', hostRepoDir, 'fetch', hostBundleSave, refspec], {
+        reject: false,
+      });
       if ((landed.exitCode ?? 1) !== 0) {
         return {
           exitCode: landed.exitCode ?? 1,
@@ -1394,9 +1597,21 @@ async function runGitRpc(
           stderr: `host git fetch from bundle failed: ${landed.stderr ?? ''}`,
         };
       }
+      const tips = parsePushedTips(landed.stderr ?? '', dest);
+      if (tips) {
+        trace.tips = tips;
+        trace.stat = {
+          repo: hostRepoDir,
+          ref: `refs/heads/${dest}`,
+          branch: dest,
+          ...(tips.before ? { before: tips.before } : {}),
+        };
+      } else {
+        trace.unmoved = true;
+      }
       return {
         exitCode: 0,
-        stdout: `branch ${dest} available in ${lookup.workspacePath}\n${landed.stdout ?? ''}`,
+        stdout: `branch ${dest} available in ${hostRepoDir}\n${landed.stdout ?? ''}`,
         stderr: landed.stderr ?? '',
       };
     } finally {
@@ -1532,7 +1747,7 @@ async function runGitRpc(
   const remoteName = resolveRemote(params.remote);
   let repo: HostGitRepo;
   try {
-    repo = await resolveHostGitRepo(lookup.workspacePath, deps, remoteName);
+    repo = await resolveHostGitRepo(hostRepoDir, deps, remoteName);
   } catch (err) {
     return {
       exitCode: 64,
@@ -1597,6 +1812,12 @@ async function runGitRpc(
       argv.push(...sanitizeGitArgs(params.args));
       const push = await execa('git', argv, { reject: false });
       let pushStderr = push.stderr ?? '';
+      // A scratch repo has no old tip to read, but git says what it moved; the
+      // box measures from that instead of from its default branch.
+      if ((push.exitCode ?? 1) === 0) {
+        trace.tips = parsePushedTips(pushStderr, branch);
+        if (!trace.tips) trace.unmoved = true;
+      }
       // After a successful push, sync the box's view of origin to match what
       // a normal local `git push -u` would have left behind: write the pushed
       // tip into the box's `refs/remotes/origin/<branch>` and set the branch

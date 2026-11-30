@@ -122,6 +122,257 @@ $ agentbox claude
 
 Setting `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` (Claude) or `OPENAI_API_KEY` (Codex) on the host forwards it into the box and skips the sign-in offer. Host `~/.claude` stays the source of truth — every `create` / `claude` syncs it in, so skills, plugins, MCP, and login flow into the next box. Cloud providers capture the login to `~/.agentbox` and push it in on create — see [hetzner](/docs/hetzner), [daytona](/docs/daytona), and [vercel](/docs/vercel).
 
+## Several accounts per agent
+
+Claude and Codex can keep more than one login: a personal and a work
+subscription, a long-lived token for CI, or an API key. The plain
+`agentbox <agent> login` signs in the **default** account. Everything else lives
+under `agentbox credentials`. Run it bare in a terminal for a table of every
+account with its status, plan meters and boxes, under two actions (**Add an
+account…**, **What do new boxes here use?**). Move with the arrow keys (or
+`j`/`k`) and press Enter on an account to renew it, make it the default, move a
+box onto it or remove it; Esc or `q` quits. Each action is also a subcommand:
+
+```bash
+agentbox credentials add claude/work --login                  # a second subscription login
+agentbox credentials add codex/work --login
+agentbox credentials add claude/ci --setup-token              # paste a `claude setup-token` token
+agentbox credentials add claude/overflow --api-key            # paste an API key
+```
+
+A named login signs in against its own config volume, separate from the default
+one. Your host's login and its cached profile are never copied into it, so each
+account shows its own email and plan. A setup token or API key is read from a
+hidden prompt, or from stdin without a terminal (`… --setup-token < token.txt`).
+It is never read from the command line, which would leave it in your shell
+history. A pipe that sends the token and never closes is fine: the read ends
+once a full line has arrived and the pipe goes quiet.
+
+`default` is always the agent's own login, so a setup token or API key needs a
+name (`credentials add claude/ci --setup-token`). To have new boxes use it, make
+it the default with `agentbox credentials use claude/ci --global`.
+
+An account has one **name**, which is also how you refer to it (`claude/work`).
+A new name is lowercased and runs of spaces or `-` become `_`: `credentials add
+"claude/Work Max"` (or typing "Work Max" in the menu) stores `claude/work_max`,
+and says so before it saves. Anything else outside letters, digits and `_` is
+refused (`claude/bad.name`). Older names with a `-` keep working.
+
+Prefer a **setup token** for an account that several boxes use at the same time.
+A subscription login renews itself, and each renewal signs out every other copy
+of that login until AgentBox hands them the new one. A setup token never renews.
+
+```bash
+agentbox credentials                  # the menu (on a terminal), else the list
+agentbox credentials list --json      # name, kind, email/plan, status, limits, default, boxes
+agentbox credentials rm claude/work   # its stored login and config volume (not while a box uses it)
+```
+
+The STATUS column reads `revoked` when a box's agent had the account's login
+refused (Claude's "Login expired · Please run /login" after another box's
+renewal signed it out, or a revoked setup token or API key) and has not had a
+real reply since, nor has the stored login been renewed. Each box counts on its
+own: another box working on the same account does not clear it, and the status
+names the box that is still failing. It reads `at limit` when a
+plan window is full, and `expiring` for a setup token in the last 30 days of its
+year. A revoked login comes back with one command:
+
+```bash
+agentbox credentials renew claude/default   # sign in again, then push the login to every box on it
+agentbox credentials renew claude/work --skip-sign-in   # the stored login is fine; only a box lost it
+```
+
+Without a terminal, `renew` (like `add --login`) prints the sign-in URL; finish
+with `agentbox credentials renew claude/work --code <CODE>`, which then pushes
+the login out.
+
+You can also sign in from the hub itself, with no terminal on the PC. On
+**Settings → Subscriptions**, a revoked account shows a **Revoked** badge and
+the box where it was seen failing. **Renew** opens a dialog: open the page it
+shows and approve, then paste the code back (claude) or enter the one-time code
+on the device page (codex). The new login replaces the stored one and is pushed
+to every box on the account. **Sign in with a new account** (at the top of the
+page) works the same way for a new account: pick the agent and a name, and the
+same sign-in dialog follows. **Add a setup token or API key** opens a dialog to
+paste one under a name. The sign-in runs on the hub's machine, so on a remote control box it
+signs in that box's own store. A control box's hub runs in a container with no
+docker of its own, so there the sign-in container runs on the box's own docker
+engine (the `hub` host its deploy registers; `agentbox hub update` registers it
+again if it is missing). The first sign-in for an agent there adds that agent to
+the box image on the engine, which takes a minute or two. The tray uses the same `/api/v1/accounts/{agent}/{id}/login`
+routes (see [the API reference](/docs/api)).
+
+Accounts are stored on this machine, in `~/.agentbox/accounts.json`, with each
+secret 0600 under `~/.agentbox/credentials/`. The `default` row appears as soon
+as the agent is signed in on this machine, including a login only the agent's
+own file holds (`~/.claude/.credentials.json`) that no box has backed up yet. If
+`accounts.json` is damaged, the list, `credentials list --json` (`storeError`)
+and the Subscriptions page name the file. Only the default logins are shown,
+and every change is refused until you fix the file or move it aside. The hub's **Settings → Subscriptions** page shows
+the same list, each card named by the account with its login's email and plan,
+and lets you add a login, setup token or API key, renew a login, remove one, and pick the default.
+
+With a [remote hub](/docs/deployed-hub) the subscriptions belong to the **hub**,
+not to the computer that signed them in: every computer, the web UI and the
+menu-bar app see one list, and any of them can create a box on any entry. See
+[subscriptions on a remote hub](/docs/deployed-hub#subscriptions-on-a-remote-hub).
+`agentbox credentials` then shows and changes the hub's list; `agentbox
+credentials --local` shows this computer's own store, which its docker boxes use.
+
+### Choosing the account a box runs on
+
+```bash
+agentbox claude --account work                 # this box only
+agentbox create --account claude=work          # repeatable: --account codex=work
+agentbox credentials use claude/work           # default for this project
+agentbox credentials use claude/work --global  # default everywhere
+agentbox credentials use                       # per agent: what a new box here gets, and why
+agentbox credentials use claude --clear        # drop this project's setting
+```
+
+`credentials use` writes the `<agent>.account` config key (refusing an account
+that does not exist), so `agentbox config set claude.account work` still works.
+With a remote hub it still writes this computer's config (that is what a create
+from here sends), and checks the name against the hub's list.
+The global default can also be picked with **Make default** on the hub's
+Subscriptions page. `agentbox list` shows each box's account in the SUBSCRIPTION
+column (`default`, or `claude/work`).
+
+`--account` wins over the project setting, which wins over the global one; with
+none, the box uses the default account. A repo's `agentbox.yaml` cannot choose
+an account: it is your choice which subscription a project bills, so a value
+there is ignored with a warning. The account is fixed when the box is created
+and recorded on it, so changing the setting later does not move existing boxes;
+[switch the box](#switching-a-box-to-another-account) to move it.
+
+A box on a named account gets exactly that account's auth:
+
+- A **login** account runs on its own config volume (docker) or its own slice of
+  the credentials volume (Daytona), seeded with your host's settings, skills and
+  plugins but never your host's login, profile or `settings.json` API key.
+  On docker, Claude's conversations are kept apart from the login: every
+  account's boxes share one `agentbox-claude-projects` volume, so
+  `claude --resume` in a box on `claude/work` finds a session started on
+  `default`. Each new box copies in the sessions that boxes created before the
+  upgrade still write to their own volume; `--isolate-claude-config` boxes keep
+  their own.
+- A **setup token** or **API key** account reaches the agent as
+  `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` (codex: `OPENAI_API_KEY`), and
+  an API-key account is pre-approved so Claude never asks whether to use it.
+  It never appears on a `docker` command line. On a cloud box it is kept out of
+  the sandbox's create env (which the provider's console shows) and written only
+  to the box's 0600 agent env file.
+- The host's own `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` and
+  `OPENAI_API_KEY` are **not** forwarded into it, so they cannot take over.
+
+A borrowed `--model-auth codex` login uses `codex.account` the same way (it has
+to be a login account).
+
+When a box renews an account's login, AgentBox copies the new token to that
+account's other boxes (and to your control box, if you have one), never to
+boxes on another account. Signing a login in again does the same:
+`agentbox <agent> login` pushes the new default login to the boxes on
+`default`, and `agentbox credentials renew` to the boxes on that account. Each renewal still signs the other copies out until
+they receive it, so give an account that several cloud boxes use at once a
+setup token: it never renews.
+
+### Switching a box to another account
+
+```bash
+agentbox credentials switch my-box claude/ci      # a setup token or API key
+agentbox credentials switch my-box claude/work    # a login
+```
+
+The box page in the hub has the same choice: an account selector on the agent's
+row in **Details**, with the box's last switches under it. Either way the agent
+keeps its conversation on the new account:
+
+- To a **login**, on any provider: the account's login is written into the
+  box's own copy of the credential file, and nothing is rebuilt. Claude reads
+  that file before every request, so it keeps running and its next turn uses
+  the new account. Other boxes on either account are not touched. A docker box
+  can switch while running, paused or stopped. A cloud box must be running.
+  Codex can't switch to a login on docker yet. On a cloud box it is restarted,
+  since it isn't known to re-read its file.
+- To a **setup token** or **API key**, on any provider: the agent's session
+  restarts with that token set and the other auth variable cleared, and resumes
+  the same conversation. A token that does not have the agent's shape is
+  refused before anything changes (Claude ignores a malformed setup token and
+  reads as logged out). Leaving a token for a login restarts the agent too,
+  since the token's variable has to go.
+- A docker box created before boxes had their own credential file can only go
+  back to the login it was created with (a restart). For any other login,
+  destroy it and create it again.
+
+Before the switch, AgentBox keeps a renewal the box made of the old account's
+login, so that account's other boxes don't lose it. If the agent was renewing
+the old login at the moment of the switch, that renewal can land in the box
+afterwards. AgentBox spots it (the login names its own account), stores it for
+the old account, and puts the new account's login back, so the switch holds.
+Any other login you sign in inside the box stays in that box only. A cloud box
+that was stopped while its account changed gets the account's login when it
+resumes, unless the box holds a newer one. A box that is not running records a
+token switch and uses it at its next start. Usage is counted under the account
+the box records. Claude's `/status` can show the old account's name until its
+next profile refresh; requests use the new login.
+
+When an account hits its plan limit, the hub can do this for you. The
+`accounts.onLimit` key (global, or **Settings → General** in the hub) is `ask`
+by default: an approval offers to move each running box on that account to the
+next account of the same agent that is not at its limit, and you answer it in
+the web, the tray or the CLI. With `switch` the hub moves the box on its own.
+Each box is asked once per limit window.
+
+```bash
+agentbox config set accounts.onLimit switch --global
+```
+
+## Route LLM traffic through the hub
+
+With `llm.proxy: forward`, a box's model traffic leaves from the **hub's** IP instead
+of the box's own. The rest of the box's traffic still goes direct: package installs,
+git, telemetry. This is useful when an account should always be seen from one address,
+or when the box's network shouldn't talk to model providers directly.
+
+```bash
+agentbox config set llm.proxy forward             # turn the hub's proxy on (global), and on for every new box
+agentbox hub restart                              # the proxy listener starts with the hub
+agentbox claude --llm-proxy forward               # or per box (needs the proxy on, above)
+```
+
+Only the hosts each agent declares are proxied: Claude's `api.anthropic.com`,
+`platform.claude.com`, `mcp-proxy.anthropic.com` and `claude.ai`, and Codex's
+`chatgpt.com`, `ab.chatgpt.com`, `auth.openai.com` and `api.openai.com`. Inside the
+box, a small proxy on `127.0.0.1` sends those hosts to the hub and everything else
+direct. Only the agent process is pointed at it, through `HTTPS_PROXY`; an existing
+`NO_PROXY` is kept. Agents that declare no model hosts (`opencode`, `pi`) are not
+proxied, even in a `forward` box.
+
+The hub's side is an HTTP CONNECT proxy on `llm.proxyPort` (default `8790`). It runs
+only once this machine opted in, with `llm.proxy: forward` in the **global** config or
+`llm.proxyUrl` set; until then a `forward` create is refused. `llm.proxyPort` and
+`llm.proxyUrl` are read from the global config only, since they are this machine's
+address. It never decrypts and only tunnels to those model hosts on port 443.
+
+Each box authenticates with a **proxy-only credential**: its box id plus an HMAC of its
+relay token. The relay token itself, which is the box's identity for git pushes, host
+tools and file copies, is never sent to the proxy. **The leg from a box to the hub's
+proxy is unencrypted TCP**, so that scoped credential can be read by anyone on the
+path. It can only be used to reach these model hosts through the hub, for that box.
+The model traffic inside the tunnel is still end-to-end TLS between the agent and
+the provider.
+
+- **Docker boxes** reach it at `host.docker.internal:<llm.proxyPort>`. No setup.
+- **Cloud and remote-docker boxes** need `llm.proxyUrl`, the `host:port` where the
+  hub's proxy port is reachable from the internet. A create with `forward` and no
+  `llm.proxyUrl` is refused. A Cloudflare tunnel carries no raw TCP, so it can't be
+  used for this. On Vercel, the proxy host is added to a `networkPolicy` allowlist
+  automatically.
+
+The setting is **fixed at create** and shown as `llmProxy` on the box in the API. It
+fails closed: if the hub can't be reached, the agent's call fails with an error naming
+the hub instead of going out directly.
+
 ## Share a login you already have
 
 Some agents can run on a model-provider login another agent holds, so you do not
@@ -240,7 +491,11 @@ demo                 agentbox-agent-demo@0.1.0 (agent API v1)
 
 A path works too, for a package you are developing: `agentbox agent add ./my-agent`.
 `agentbox agent remove <package>` unregisters it (it does not uninstall the npm
-package).
+package). When its agents have named accounts, it asks whether to delete them
+too (rows, secrets and their docker volumes); it refuses while a box still uses
+one. `--purge-accounts` or
+`--keep-accounts` answers without a prompt; kept accounts are hidden until the
+package is added again.
 
 An agent package exports one thing — an `agentSpec` describing where its config
 lives on the host and in the box, how to install it, and what it can do:
@@ -256,14 +511,17 @@ export const agentSpec = {
   install: { kind: 'npm', package: 'demo-cli' },
   dockerVolume: 'agentbox-demo-config',
   staticPaths: [{ hostHomeRel: ['.demo'], boxDir: '/home/vscode/.demo' }],
-  credential: {
-    /* where its login lives, on the box and in the host backup */
-  },
+  credential: {/* where its login lives, on the box and in the host backup */},
   forwardedEnvKeys: [],
   boxRunEnv: {},
   caps: { resume: false, teleport: 'stub', activitySource: [] },
 };
 ```
+
+`-i "<prompt>"` passes the prompt to your binary as its first positional argument. If your CLI
+takes the first user turn behind a flag instead, declare it as `seedPromptFlag` (for example
+`seedPromptFlag: '--prompt'`, which is what opencode uses, since its positional argument is the
+project directory).
 
 A complete, working example ships in the repo at
 [`examples/agentbox-agent-example`](https://github.com/madarco/agentbox/tree/main/examples/agentbox-agent-example)

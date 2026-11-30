@@ -20,7 +20,9 @@ export {
   buildTmuxConfigShellSnippet,
   buildTmuxSessionArgs,
   tmuxSessionEnvArgs,
+  dockerEnvByName,
   CONTAINER_USER,
+  hostRsyncStep,
   TERM_FALLBACK_SNIPPET,
 } from './sync/agents/shared.js';
 
@@ -119,6 +121,7 @@ export {
   registryRefForSha,
   ensureImage,
   buildDerivedAgentImage,
+  derivedAgentDockerfile,
   variantImageRef,
   classifyDockerBaseFreshness,
   evaluateDockerBaseFreshness,
@@ -297,6 +300,12 @@ export {
   type RefreshResult,
 } from './sync/host-export.js';
 export {
+  ensurePortlessForUrl,
+  livePortlessMode,
+  livePortlessUrl,
+  portlessCmd,
+  rememberPortlessBin,
+  type PortlessMode,
   detectPortless,
   ensurePortlessProxy,
   installPortless,
@@ -312,6 +321,11 @@ export {
   portlessServiceStatus,
   portlessStartHint,
   portlessDoctorRow,
+  portlessDoctorCheck,
+  portlessRestartHint,
+  portlessBrokenRoutes,
+  routedPortlessUrl,
+  type PortlessRouteState,
   PORTLESS_PROXY_PORT,
   resetPortlessCache,
   resolvePortlessHostStateDir,
@@ -422,3 +436,31 @@ export {
   openAgentConfigTarget,
   type AgentConfigTarget,
 } from './sync/agents/config-target.js';
+export {
+  captureVolumeLogin,
+  dockerVolumeFileReader,
+  dropOrphanAccountVolume,
+  mergeAccountIdentity,
+  readDockerVolumeFiles,
+  type AccountIdentityReader,
+  type CaptureVolumeLoginOptions,
+  type CaptureVolumeLoginResult,
+  type VolumeFileReader,
+} from './sync/account-login.js';
+export {
+  boxAccountForContainer,
+  sessionAccountPolicy,
+  sessionForwardEnv,
+  withSessionLlmProxy,
+} from './sync/account-session-env.js';
+export {
+  boxCredentialFile,
+  boxCredentialMount,
+  writeBoxCredentialFile,
+} from './box-credentials.js';
+export {
+  localDockerRun,
+  type DockerRun,
+  type DockerRunOptions,
+  type DockerRunResult,
+} from './docker-run.js';

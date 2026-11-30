@@ -1,5 +1,16 @@
-import type { Store } from '@agentbox/relay';
+import type { ActivityStore, Store } from '@agentbox/relay';
 import type { HubBackend } from './lib/boxes/backend-types';
+import type { DeviceService } from './lib/backend/devices';
+import type { HistoryService } from './lib/backend/history';
+import type { MemoryService } from './lib/backend/history-memory';
+import type { PerfService } from './lib/backend/perf';
+import type { PerfTurnsService } from './lib/backend/perf-turns';
+import type { BenchShareService } from './lib/backend/bench-share';
+import type { LabService } from './lib/backend/bench-lab';
+import type { LabSender } from './lib/backend/bench-lab-send';
+import type { SkillProposals } from './lib/backend/skill-proposals';
+import type { ShareStore } from './lib/backend/usage-share';
+import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
 
 declare global {
   // Set by the custom server (server.ts) after the relay daemon is constructed,
@@ -7,6 +18,73 @@ declare global {
   // approvals/prompts view in a later phase).
   // eslint-disable-next-line no-var
   var __AGENTBOX_BOX_SOURCE: Store | undefined;
+
+  // Enrolled devices + the enrollment codes (multi-PC Phase 1b). Set by the custom
+  // server on a password profile only; the `/api/v1/devices` routes answer 503
+  // without it. Never constructed inside Next: the repo is `node:sqlite`.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_DEVICES: DeviceService | undefined;
+
+  // Session history ingest (docs/agent-history-plan.md). Built by the custom
+  // server on `node:sqlite`; the /api/v1/history routes reach it through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_HISTORY: HistoryService | undefined;
+
+  // The activity ledger (usage dashboard Phase 1), opened by the custom server;
+  // `/api/v1/activity` reads it through here, since Next bundles its own copy
+  // of `@agentbox/relay` and would not see the server's installed ledger.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_ACTIVITY: ActivityStore | undefined;
+
+  // Per-box resource buckets (benchmark Phase 2), fed by the relay's box-status
+  // hook; `/api/v1/boxes/{id}/perf` reads them through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_PERF: PerfService | undefined;
+  // Per-turn agent throughput and model API errors (benchmark Phase 3);
+  // `/api/v1/perf/turns` and the box perf route read them through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_PERF_TURNS: PerfTurnsService | undefined;
+  // The opt-in anonymous benchmark sender (benchmark Phase 5);
+  // `/api/v1/perf/share/*` reach it through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_SHARE: BenchShareService | undefined;
+  // Lab benchmark runs (docs/bench-lab-plan.md); `/api/v1/bench/lab/*` reach it here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB: LabService | undefined;
+  // The owner-only lab switch (AGENTBOX_BENCH_LAB), set by the server whether or
+  // not the lab store opened, so the routes 404 on a user's hub either way.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB_ENABLED: (() => boolean) | undefined;
+  // The lab run sender (docs/bench-lab-plan.md, Phase 3).
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB_SEND: LabSender | undefined;
+
+  // The usage shares this hub made (share.json). One per process: the share routes
+  // may be bundled with separate copies of the store module.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_SHARE_STORE: ShareStore | undefined;
+
+  // Other machines' usage contributions (usage dashboard Phase 4b), and this PC's
+  // pusher to its configured remote hub. Both set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_USAGE_CONTRIBUTIONS: ContributionStore | undefined;
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_USAGE_PUSHER: ContributionPusher | undefined;
+
+  // Agent memory versions (docs/agent-history-plan.md, Phase 4), in history.db.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MEMORY: MemoryService | undefined;
+  // The MCP server for hub-credential callers (`POST /api/mcp`), set by the
+  // custom server; boxes reach the same server through the relay.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP:
+    | { handle(message: unknown, opts?: { skillBytes?: boolean }): Promise<unknown> }
+    | undefined;
+
+  // Skill proposals from boxes (docs/hub-skills-plan.md, Phase 7), set by the
+  // custom server: it holds the relay's prompt mailbox the approval waits in.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_SKILL_PROPOSALS: SkillProposals | undefined;
 
   // Host-facing backend (box list + lifecycle). Set by the custom server; Next's
   // source.ts / actions.ts reach the Node/docker toolchain only through this, so

@@ -2,22 +2,25 @@ import { log } from '@clack/prompts';
 import { LEGACY_AGENT_STATUS_KEYS, type AgentStatusEntry } from '@agentbox/core';
 import { execa } from 'execa';
 import { findProjectRoot, loadEffectiveConfig } from '@agentbox/config';
+import { repoMatchKey } from '@agentbox/relay';
 import { deriveRepoLabel, isHubWorkerClone, serviceAgentForBox } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { boxLabel } from '../box-label.js';
 import { hyperlink } from '../hyperlink.js';
-import { hubBoxAgentStatus } from '../control-plane/hub-api-client.js';
+import { hubBoxAgentStatus, hubBoxState } from '../control-plane/hub-api-client.js';
+import { clip } from '../lib/sessions-format.js';
 import type { HubApiBox } from '../control-plane/hub-api-client.js';
 import { cacheAge, fetchBoxListing, type BoxListing } from '../control-plane/hub-list.js';
+import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
 import {
   dockerProvidersHidden,
   dockerHiddenReason,
   dockerHiddenListHint,
   isDockerProvider,
+  remoteHubConfigured,
 } from '../control-plane/remote-hub.js';
-import { normalizeOriginUrl } from '../control-plane/hub-adopt.js';
 import { withWatchOptions, watchRender, type WatchableOptions } from '../watch.js';
 import type { AgentId } from '@agentbox/core';
 
@@ -212,6 +215,50 @@ function agentSummary(b: HubApiBox): string {
     else if (entry.sessionTitle) agents.push(agent);
   }
   return agents.length > 0 ? agents.join(', ') : '-';
+}
+
+/**
+ * The SUBSCRIPTION column: the account each agent runs on, `default` for an
+ * agent on its own default login, else `<agent>/<account>` (a borrower shows
+ * its lender's, e.g. `codex/default`). Read off the Box payload alone (the hub's
+ * `subscriptions`, or `accounts` from an older hub): no request per box.
+ */
+export function subscriptionSummary(
+  b: Pick<HubApiBox, 'subscriptions' | 'accounts' | 'agents' | 'lastAgent'>,
+): string {
+  const subs =
+    b.subscriptions ??
+    Object.fromEntries(
+      (b.agents?.length ? b.agents : b.lastAgent ? [b.lastAgent] : []).map((a) => [
+        a,
+        `${a}/${b.accounts?.[a] ?? 'default'}`,
+      ]),
+    );
+  const cells = [
+    ...new Set(
+      Object.entries(subs).map(([agent, sub]) => (sub === `${agent}/default` ? 'default' : sub)),
+    ),
+  ];
+  return cells.length > 0 ? cells.join(', ') : '-';
+}
+
+/**
+ * The working-on line under a box row: one per agent that is `working` and has
+ * a hub-derived activity, cut to the terminal width. Only `working`, narrower
+ * than the hub web's rule on purpose: `ls` is a glance at what is running, and a
+ * box waiting on you already says so in the AGENT column.
+ */
+export function workingOnLines(b: HubApiBox, width: number): string[] {
+  if (effectiveState(b) !== 'running' || !b.agentStatus) return [];
+  const out: string[] = [];
+  for (const [agent] of sortedAgentStatus(b)) {
+    const raw = b.agentStatus[agent];
+    if (raw?.state !== 'working' || !raw.activity) continue;
+    // One column short of the width, so a full line never wraps on terminals
+    // that wrap at the last column.
+    out.push(`   ${clip(`> ${agent}: ${raw.activity}`, Math.max(8, width - 4))}`);
+  }
+  return out;
 }
 
 /**
@@ -412,7 +459,7 @@ function stateCell(b: HubApiBox): string {
  * plane box reading `running` in STATE yet `-`/`[running]` in the agent slot.
  */
 function effectiveState(b: HubApiBox): string {
-  return b.state ?? b.status;
+  return hubBoxState(b);
 }
 
 /**
@@ -438,7 +485,17 @@ function renderTable(
   hub?: HubLinkTarget,
 ): string {
   const color = !!stream.isTTY && !process.env.NO_COLOR;
-  const header = ['N', 'NAME', 'STATE', 'AGENT', 'SHELLS', 'PROVIDER', 'URL', 'WORKSPACE'];
+  const header = [
+    'N',
+    'NAME',
+    'STATE',
+    'AGENT',
+    'SUBSCRIPTION',
+    'SHELLS',
+    'PROVIDER',
+    'URL',
+    'WORKSPACE',
+  ];
   const wsCol = header.length - 1;
   const lead: Cell[][] = boxes.map((b) => [
     plain(typeof b.projectIndex === 'number' ? String(b.projectIndex) : ''),
@@ -446,6 +503,7 @@ function renderTable(
     plain(stateCell(b)),
     // One column for every agent (claude / codex / opencode) — see agentSummary.
     plain(agentSummary(b)),
+    plain(subscriptionSummary(b)),
     // Live shell-session count from the hub payload; `-` for none (or a
     // non-docker box, which carries no shell count).
     plain(b.shellCount && b.shellCount > 0 ? String(b.shellCount) : '-'),
@@ -493,12 +551,15 @@ function renderTable(
   };
 
   const table = all
-    .map((row) =>
-      row
+    .flatMap((row, idx) => {
+      const line = row
         .map((cell, i) => padCell(cell ?? plain(''), i))
         .join('  ')
-        .trimEnd(),
-    )
+        .trimEnd();
+      const box = idx > 0 ? boxes[idx - 1] : undefined;
+      const sub = box ? workingOnLines(box, term) : [];
+      return [line, ...sub.map((l) => (color ? colorize(l, 'dim') : l))];
+    })
     .join('\n');
   // Only when it applies: a legend on every listing is noise for the common
   // all-expendable fleet.
@@ -539,7 +600,8 @@ export function boxInProject(
   const originMatches =
     ctx.origin !== undefined &&
     b.originUrl != null &&
-    normalizeOriginUrl(b.originUrl) === normalizeOriginUrl(ctx.origin);
+    repoMatchKey(b.originUrl) !== undefined &&
+    repoMatchKey(b.originUrl) === repoMatchKey(ctx.origin);
   return originMatches && (b.projectRoot == null || ctx.projectRootForeign);
 }
 
@@ -578,19 +640,28 @@ async function readCwdOriginUrl(root: string): Promise<string | undefined> {
 /** The staleness footer for a listing served from the offline cache. */
 function staleNote(listing: BoxListing): string {
   if (listing.stale !== true) return '';
+  if (listing.reason === 'unauthorized') {
+    return `\n${hubUnauthorizedHint(listing.hubUrl, 'remote')}`;
+  }
   if (listing.reason === 'no-token') {
-    return '\ncontrol box configured but no API key — hub boxes not shown. Run `agentbox hub setup`, or set AGENTBOX_HUB_API_KEY.';
+    return '\ncontrol box configured but no API key — hub boxes not shown. Run `agentbox hub login`, or set AGENTBOX_HUB_API_KEY.';
   }
   return listing.fetchedAt !== undefined
     ? `\nhub unreachable — showing boxes as of ${cacheAge(listing.fetchedAt)}`
     : '\nhub unreachable — no cached boxes to show';
 }
 
+/** The listing the last {@link buildListText} rendered, for the exit code. */
+let lastListing: BoxListing | undefined;
+
 async function buildListText(all: boolean, live: boolean): Promise<string> {
   const { boxes, projectRoot, scoped, listing } = await scopedBoxes(all, live);
   // Docker off under a remote hub (Step 12): mark (don't drop) docker boxes as
   // inactive when docker is gated here, plus a footer note naming the key + reason.
-  const muted = await mutedDockerBoxes(boxes);
+  const muted = await mutedDockerBoxes(boxes, listing);
+  lastListing = listing;
+  // Refused, not empty: "no boxes — run agentbox create" would be a lie here.
+  if (listing.reason === 'unauthorized') return staleNote(listing).trimStart();
   const note = staleNote(listing) + dockerHiddenNote(muted.ids.size, muted.reason, muted.hint);
   if (boxes.length === 0) {
     if (scoped) {
@@ -613,16 +684,49 @@ async function buildListText(all: boolean, live: boolean): Promise<string> {
  */
 async function mutedDockerBoxes(
   boxes: HubApiBox[],
+  listing: Pick<BoxListing, 'target'>,
 ): Promise<{ ids: Set<string>; reason: string | null; hint: string }> {
   const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
   if (!cfg || !dockerProvidersHidden(cfg.effective))
     return { ids: new Set(), reason: null, hint: '' };
-  const ids = new Set(boxes.filter((b) => isDockerProvider(b.provider)).map((b) => b.id));
+  const ownsLocal = listingOwnsLocalDocker(listing, remoteHubConfigured(cfg.effective));
+  const ids = new Set(
+    boxes.filter((b) => mutedUnderControlBox(b.provider, ownsLocal)).map((b) => b.id),
+  );
+  if (ids.size === 0) return { ids, reason: null, hint: '' };
   return {
     ids,
     reason: dockerHiddenReason(cfg.effective),
     hint: dockerHiddenListHint(cfg.effective),
   };
+}
+
+/**
+ * Whether the docker boxes in this listing are THIS machine's own (what the
+ * "inactive" tag is for: a local docker box left behind under a control box).
+ * A listing from a remote control box holds only boxes that control box drives
+ * (its own engine, `docker:hub`, or an engine shared with it), so tagging them
+ * "inactive, not supported alongside a control box" told another PC the exact
+ * opposite of the truth. A cache with no live target came from the control box
+ * whenever one is configured.
+ */
+export function listingOwnsLocalDocker(
+  listing: Pick<BoxListing, 'target'>,
+  controlBoxConfigured: boolean,
+): boolean {
+  if (listing.target) return listing.target.mode === 'local';
+  return !controlBoxConfigured;
+}
+
+/**
+ * A box `ls` tags "inactive" under a control box. Plain `docker` is always a
+ * laptop-local engine, whoever lists it. A `remote-docker` box (docker:hub
+ * included) in the control box's listing runs on an engine the control box
+ * drives, so it is live; in this machine's own listing it is a leftover.
+ */
+export function mutedUnderControlBox(provider: string, listingOwnsLocal: boolean): boolean {
+  if (provider === 'docker') return true;
+  return listingOwnsLocal && isDockerProvider(provider);
 }
 
 /** Footer note when docker boxes are shown inactive, naming the reason + what to do. */
@@ -688,9 +792,16 @@ export const listCommand = withWatchOptions(
     return;
   }
   if (opts.json) {
-    const { boxes } = await scopedBoxes(all, live);
+    const { boxes, listing } = await scopedBoxes(all, live);
     process.stdout.write(JSON.stringify(boxes, null, 2) + '\n');
+    if (listing.reason === 'unauthorized') {
+      process.stderr.write(`${hubUnauthorizedHint(listing.hubUrl, 'remote')}\n`);
+      process.exitCode = 1;
+    }
     return;
   }
   process.stdout.write((await buildListText(all, live)) + '\n');
+  // A hub that refused this computer is a failure, not an empty list: scripts
+  // (and the tray) must see a non-zero exit, not "no boxes".
+  if (lastListing?.reason === 'unauthorized') process.exitCode = 1;
 });

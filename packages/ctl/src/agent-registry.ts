@@ -1,6 +1,8 @@
+import { parseAgentMcpSpec, type AgentMcpSpec } from '@agentbox/core';
 import { postRpcAwait } from './relay-rpc.js';
 import { agentUnitsFromWire, type AgentUnits } from './agent-units.js';
 import { WATCHED_CREDENTIALS, type WatchedCredential } from './credentials-watcher.js';
+import { parsePaneTitleRules } from './pane-title.js';
 import { BAKED_AGENT_SESSIONS, type WatchedAgentSession } from './status-reporter.js';
 
 /**
@@ -50,10 +52,13 @@ interface WireAgent {
   id?: unknown;
   watch?: unknown;
   sessionName?: unknown;
+  paneTitle?: unknown;
   activitySource?: unknown;
   surface?: unknown;
   service?: unknown;
   configRender?: unknown;
+  skills?: unknown;
+  mcp?: unknown;
 }
 
 /**
@@ -105,7 +110,16 @@ export interface AgentDescriptors {
    * stops calling a service agent's overlay block an unknown top-level key.
    */
   renders: readonly AgentRenderDescriptor[];
+  /**
+   * Absolute box-local dirs to link the hub's library skills into, one per agent
+   * that declares a `dir` injection (`AgentSyncSpec.skills`). Deduplicated.
+   */
+  skillDirs: readonly string[];
+  /** Where to register the AgentBox MCP server, one per agent that declares it. */
+  mcpTargets: readonly AgentMcpTarget[];
 }
+
+export type AgentMcpTarget = AgentMcpSpec & { agent: string };
 
 /**
  * Narrow the wire payload, dropping anything malformed rather than throwing.
@@ -132,6 +146,8 @@ export function parseAgentDescriptors(
   const sessions: WatchedAgentSession[] = [];
   const units: AgentUnits[] = [];
   const renders: AgentRenderDescriptor[] = [];
+  const skillDirs = new Set<string>();
+  const mcpTargets: AgentMcpTarget[] = [];
   const warn = onWarn ?? ((m: string) => process.stderr.write(`agentbox-ctl: ${m}\n`));
   for (const raw of agents as WireAgent[]) {
     const id = typeof raw?.id === 'string' ? raw.id : null;
@@ -145,6 +161,20 @@ export function parseAgentDescriptors(
     }
     const render = parseRenderDescriptor(id, raw.configRender);
     if (render) renders.push(render);
+    const inject = (raw.skills as { inject?: { kind?: unknown; path?: unknown } } | undefined)
+      ?.inject;
+    // Absolute paths only: a relative or `..`-bearing one is malformed, and ctl
+    // must never be talked into linking skills somewhere unexpected.
+    if (
+      inject?.kind === 'dir' &&
+      typeof inject.path === 'string' &&
+      inject.path.startsWith('/') &&
+      !inject.path.split('/').includes('..')
+    ) {
+      skillDirs.add(inject.path);
+    }
+    const mcp = parseAgentMcpSpec(raw.mcp);
+    if (mcp) mcpTargets.push({ ...mcp, agent: id });
 
     // An agent is probed for activity only if it says it reports any. A row with
     // no `activitySource` has no hooks, no plugin and no scraper, so probing its
@@ -156,7 +186,10 @@ export function parseAgentDescriptors(
       (Array.isArray(raw.activitySource) && raw.activitySource.length > 0);
     if (reports) {
       const sessionName = typeof raw.sessionName === 'string' ? raw.sessionName : '';
-      if (sessionName.length > 0) sessions.push({ agent: id, sessionName });
+      if (sessionName.length > 0) {
+        const paneTitle = parsePaneTitleRules(raw.paneTitle);
+        sessions.push({ agent: id, sessionName, ...(paneTitle ? { paneTitle } : {}) });
+      }
     }
 
     const watches = Array.isArray(raw.watch) ? (raw.watch as WireWatch[]) : [];
@@ -175,7 +208,7 @@ export function parseAgentDescriptors(
   // empty on their own (a host whose agents all opt out of activity), but not
   // when the credentials were unusable too.
   if (files.length === 0) return null;
-  return { files, sessions, units, renders };
+  return { files, sessions, units, renders, skillDirs: [...skillDirs], mcpTargets };
 }
 
 /**
@@ -212,6 +245,8 @@ export async function fetchWatchList(): Promise<
     // never a stale guess.
     units: [],
     renders: [],
+    skillDirs: [],
+    mcpTargets: [],
   } satisfies AgentDescriptors;
   try {
     const timeout = new Promise<'timeout'>((resolve) => {
@@ -231,11 +266,55 @@ export async function fetchWatchList(): Promise<
       sessions: parsed.sessions.length > 0 ? parsed.sessions : baked.sessions,
       units: parsed.units,
       renders: parsed.renders,
+      skillDirs: parsed.skillDirs,
+      mcpTargets: parsed.mcpTargets,
       source: 'host',
     };
   } catch {
     return { ...baked, source: 'baked' };
   }
+}
+
+/**
+ * Backoff for the first `agents.list` of a daemon's life: about five minutes in
+ * all. A box can come up before its hub knows it (a hub-built cloud box launches
+ * ctl, THEN registers), and its one early answer is "unknown box". A box that
+ * gave up there would run without its service agent's units until a restart.
+ */
+export const AGENTS_LIST_RETRY_DELAYS_MS: readonly number[] = [
+  2_000, 4_000, 8_000, 15_000, 30_000, 30_000, 30_000, 30_000, 30_000, 30_000, 30_000, 30_000,
+];
+
+/**
+ * {@link fetchWatchList} until the host answers, sleeping `delaysMs` between
+ * attempts; the last non-host answer when every attempt failed. `onRetry` is for
+ * the log line, `stopped` lets a shutting-down daemon give up early.
+ */
+export async function fetchWatchListWithRetry(
+  opts: {
+    fetch?: typeof fetchWatchList;
+    delaysMs?: readonly number[];
+    sleep?: (ms: number) => Promise<void>;
+    onRetry?: (source: string, delayMs: number) => void;
+    stopped?: () => boolean;
+  } = {},
+): Promise<Awaited<ReturnType<typeof fetchWatchList>>> {
+  const fetchOnce = opts.fetch ?? fetchWatchList;
+  const delays = opts.delaysMs ?? AGENTS_LIST_RETRY_DELAYS_MS;
+  const sleep =
+    opts.sleep ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms).unref();
+      }));
+  let res = await fetchOnce();
+  for (const delay of delays) {
+    if (res.source === 'host' || opts.stopped?.()) return res;
+    opts.onRetry?.(res.source, delay);
+    await sleep(delay);
+    res = await fetchOnce();
+  }
+  return res;
 }
 
 /**

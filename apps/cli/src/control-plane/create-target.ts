@@ -17,8 +17,9 @@
  * prerequisite, matching the old flag. The DEFAULT path falls back to local (with
  * a surfaced reason) rather than failing.
  */
-import type { EffectiveConfig } from '@agentbox/config';
-import { DEFAULT_ENV_PATTERNS, projectSlugFromOriginUrl } from '@agentbox/sandbox-core';
+import { getMachineLabel, tryGetMachineId, type EffectiveConfig } from '@agentbox/config';
+import { DEFAULT_ENV_PATTERNS, projectSlugAtEdge, repoKeyAtEdge } from '@agentbox/sandbox-core';
+import { realpath } from 'node:fs/promises';
 import {
   adminCustodySink,
   CarrySeedError,
@@ -103,12 +104,12 @@ export async function resolveCreateTarget(input: CreateTargetInput): Promise<Cre
     if (forceHub) {
       return {
         where: 'error',
-        message: 'no control-box admin token (run `agentbox hub setup`)',
+        message: 'no control-box credential (run `agentbox hub login`)',
       };
     }
     return {
       where: 'local',
-      fellBackReason: 'no control-box admin token (run `agentbox hub setup`)',
+      fellBackReason: 'no control-box credential (run `agentbox hub login`)',
     };
   }
   return { where: 'remote', repoUrl, custody };
@@ -122,7 +123,7 @@ export async function resolveCreateTarget(input: CreateTargetInput): Promise<Cre
  * — a failed untracked/env push must never fail the create (the box still comes
  * up, just without the overlay) — but NOT for approved `carry:` entries, which
  * throw: a box missing files the user was shown and said yes to is worse than no
- * box. The slug matches what the worker reads (`projectSlugFromOriginUrl`).
+ * box. The slug is the alias-expanded key's, the first one the worker tries.
  */
 export async function pushCreateSeed(args: {
   custody: { url: string; adminToken: string };
@@ -138,7 +139,7 @@ export async function pushCreateSeed(args: {
   carry?: CarrySeedSource[];
   onLog: (line: string) => void;
 }): Promise<void> {
-  const slug = projectSlugFromOriginUrl(args.repoUrl);
+  const slug = await projectSlugAtEdge(args.repoUrl);
   if (!slug) {
     args.onLog(
       'seed: could not derive a project slug from the origin URL — skipping the seed push',
@@ -185,4 +186,28 @@ export async function pushCreateSeed(args: {
       `seed: push failed (continuing without it): ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+}
+
+/**
+ * Who is asking, for a hub create body: `repoKey` (this machine's ssh aliases
+ * expanded; the scope {@link pushCreateSeed} filed the seed under, which the
+ * control box cannot compute) and `requester` (this machine's id, label and
+ * checkout), so the box registers with THIS PC as its origin machine and its
+ * host-reach copies come here first. The worker builds from a throwaway clone
+ * and would otherwise record no origin at all.
+ */
+export async function hubCreateIdentity(
+  repoUrl: string,
+  projectRoot: string,
+): Promise<{
+  repoKey?: string;
+  requester?: { machineId: string; label: string; folder: string };
+}> {
+  const repoKey = await repoKeyAtEdge(repoUrl);
+  const machineId = tryGetMachineId();
+  const folder = await realpath(projectRoot).catch(() => projectRoot);
+  return {
+    ...(repoKey ? { repoKey } : {}),
+    ...(machineId ? { requester: { machineId, label: getMachineLabel(), folder } } : {}),
+  };
 }

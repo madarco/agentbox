@@ -113,14 +113,34 @@ describe('cloudSizingProviderOptions', () => {
     expect(cloudSizingProviderOptions('vercel', cfg, { size: '  ' })).toMatchObject({ size: '2' });
   });
 
-  it('lets the --location flag win over box.hetznerLocation, hetzner only', () => {
+  it('lets the --location flag win over box.hetznerLocation and box.daytonaRegion', () => {
     const cfg = makeCfg();
     expect(cloudSizingProviderOptions('hetzner', cfg, { location: ' fsn1 ' })).toEqual({
       location: 'fsn1',
+      locationPinned: true,
     });
-    // --location is a hetzner/digitalocean flag; daytona's region comes from
-    // box.daytonaRegion, not from the flag.
-    expect(cloudSizingProviderOptions('daytona', cfg, { location: 'fsn1' })).toEqual(DAYTONA_BASE);
+    // Daytona declares regions, so a typed --location reaches it as a pin and
+    // wins over box.daytonaRegion.
+    expect(cloudSizingProviderOptions('daytona', cfg, { location: 'eu' })).toEqual({
+      ...DAYTONA_BASE,
+      location: 'eu',
+      locationPinned: true,
+    });
+    expect(
+      cloudSizingProviderOptions('daytona', makeCfg({ daytonaRegion: 'us' }), { location: 'eu' }),
+    ).toMatchObject({ location: 'eu' });
+  });
+
+  it('pins only a --location flag, never a configured location', () => {
+    // box.hetznerLocation is config: hetzner may fail over from it.
+    expect(cloudSizingProviderOptions('hetzner', makeCfg())).not.toHaveProperty('locationPinned');
+    expect(cloudSizingProviderOptions('hetzner', makeCfg(), { location: '  ' })).not.toHaveProperty(
+      'locationPinned',
+    );
+    // A flag on a provider without locations is ignored, so nothing is pinned.
+    expect(
+      cloudSizingProviderOptions('vercel', makeCfg(), { location: 'fsn1' }),
+    ).not.toHaveProperty('locationPinned');
   });
 
   it('threads only an explicitly pinned daytona region, never the class-derived one', () => {
@@ -193,6 +213,30 @@ describe('digitalocean project', () => {
     const cfg = makeCfg({ digitaloceanProject: 'client-x' });
     for (const p of ['hetzner', 'daytona', 'vercel', 'e2b', 'docker']) {
       expect(cloudSizingProviderOptions(p, cfg).project).toBeUndefined();
+    }
+  });
+});
+
+describe('box.swap', () => {
+  it('passes a non-default value to the providers that make swap', () => {
+    for (const p of ['hetzner', 'digitalocean', 'e2b', 'vercel']) {
+      expect(cloudSizingProviderOptions(p, makeCfg({ swap: 'off' })).swap).toBe('off');
+      expect(cloudSizingProviderOptions(p, makeCfg({ swap: '4G' })).swap).toBe('4G');
+    }
+  });
+
+  // auto is the backend default, so it rides as nothing.
+  it('emits nothing for auto or unset', () => {
+    expect(cloudSizingProviderOptions('hetzner', makeCfg({ swap: 'auto' })).swap).toBeUndefined();
+    expect(cloudSizingProviderOptions('hetzner', makeCfg({ swap: '' })).swap).toBeUndefined();
+  });
+
+  // Daytona is a container: swapon cannot work there.
+  it('is ignored by the providers with no swap', () => {
+    for (const p of ['daytona', 'docker', 'remote-docker']) {
+      expect(
+        cloudSizingProviderOptions(p, makeCfg({ swap: 'off', remoteDockerHost: 'me@host' })).swap,
+      ).toBeUndefined();
     }
   });
 });

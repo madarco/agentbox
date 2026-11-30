@@ -10,6 +10,7 @@ export type {
   SyncExecOptions,
   SyncExecResult,
 } from './transport.js';
+export { PullTooLargeError } from './transport.js';
 export type { AgentId, AgentMode, QueueAgentKind } from './agent-kind.js';
 export type {
   AgentCapabilities,
@@ -26,6 +27,9 @@ export type {
   AgentPullSpec,
   AgentPushTarget,
   AgentSeedSpec,
+  AgentSkillsSpec,
+  AgentMcpSpec,
+  AgentPaneTitleSpec,
   AgentServiceExpose,
   AgentServiceReadyWhen,
   AgentServiceSpec,
@@ -54,6 +58,9 @@ export {
   SETUP_GUIDE_PATH,
   IDENTITY_RULE_SET,
   IDENTITY_RULES_SENTINEL,
+  BOX_SKILLS_LIBRARY_DIR,
+  agentLaunchFlags,
+  agentLaunchPrelude,
 } from './agent-spec.js';
 export type {
   AgentActivityState,
@@ -78,6 +85,36 @@ export {
   toQueueKind,
   normalizeLastAgent,
 } from './agent-kind.js';
+export type {
+  AccountsFile,
+  LegacyAccountSlot,
+  LlmAccount,
+  LlmAccountIdentity,
+  LlmAccountKind,
+  MigrateAccountsOptions,
+} from './llm-accounts.js';
+export {
+  ACCOUNT_NAME_INFIX,
+  ACCOUNTS_CUSTODY_SEGMENT,
+  DEFAULT_ACCOUNT_ID,
+  LLM_ACCOUNT_KINDS,
+  accountCloudSubpath,
+  sharedProjectsVolume,
+  cleanIdentityField,
+  IDENTITY_FIELD_MAX,
+  accountConfigVolume,
+  accountCustodyPath,
+  accountIdProblem,
+  normalizeAccountName,
+  accountKindProblem,
+  accountSecretPath,
+  agentAccountKinds,
+  agentIdProblem,
+  findAccount,
+  isDefaultAccount,
+  migrateAccountsFile,
+  namedAccounts,
+} from './llm-accounts.js';
 export type { ConflictVerdict, ConflictPolicy, Reconciler } from './reconciler.js';
 export type {
   WorkspaceResyncPorts,
@@ -106,3 +143,14 @@ export {
   pushRefspecTarget,
   pushDestructiveReason,
 } from './git-refs.js';
+export type { AgentLiveUsageView } from './live-status-view.js';
+export {
+  contextFillPct,
+  formatCostUsd,
+  formatTokenCount,
+  isLiveActivityState,
+  liveActivity,
+  usageBreakdown,
+  usageSummary,
+  usageTotal,
+} from './live-status-view.js';

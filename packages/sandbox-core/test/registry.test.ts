@@ -116,6 +116,7 @@ describe('agent sync registry', () => {
       '.personality_migration',
       'shell_snapshots',
       'session_index.jsonl',
+      'agentbox-history',
       'models_cache.json',
       'installation_id',
       'version.json',
@@ -123,6 +124,11 @@ describe('agent sync registry', () => {
       'plugins/.plugin-appserver',
       'computer-use',
       'archived_sessions',
+      '/app-server-daemon',
+      '/app-server-control',
+      '/ipc',
+      '/process_manager',
+      '/thread-writer-locks',
       'auth.json',
     ]);
 
@@ -166,7 +172,8 @@ describe('agent sync registry', () => {
     ]);
     // opencode data tree. `auth.json` and the `opencode.db` triple are gone
     // from the list — both are derived now — and `snapshot` is the entry the
-    // docker copy of this list had been missing.
+    // docker copy of this list had been missing. `agentbox-history` is the
+    // box-written output of the history row cursor.
     expect(resolveAgentSpec('opencode').staticPaths[0]?.exclude).toEqual([
       'storage',
       'log',
@@ -176,6 +183,7 @@ describe('agent sync registry', () => {
       'repos',
       'snapshot',
       'config',
+      'agentbox-history',
     ]);
   });
 

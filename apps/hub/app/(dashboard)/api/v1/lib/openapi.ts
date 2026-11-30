@@ -3,11 +3,173 @@
 // verification checklist asserts every route appears here. Served verbatim at
 // GET /api/v1/openapi.json; GET /api/v1/docs renders it with Scalar.
 
+/** `ACTIVITY_TYPES` from `@agentbox/relay`, spelled out: this file imports nothing (a test pins the two equal). */
+export const ACTIVITY_EVENT_TYPES = [
+  'box.created',
+  'box.ready',
+  'box.failed',
+  'box.started',
+  'box.stopped',
+  'box.paused',
+  'box.resumed',
+  'box.destroyed',
+  'box.checkpointed',
+  'box.op-failed',
+  'git.push',
+  'pr.opened',
+  'pr.ready',
+  'pr.merged',
+  'pr.closed',
+];
+
+/** The token sums of `GET /usage` (totals and each group). */
+/** The step names a create or lifecycle op records (core's LIFECYCLE_STEPS). */
+export const LIFECYCLE_STEP_NAMES = [
+  'preflight',
+  'image',
+  'prepare-workspace',
+  'provision',
+  'seed-workspace',
+  'install-agents',
+  'push-credentials',
+  'carry',
+  'bootstrap',
+  'register',
+  'clone-repo',
+  'agent-login',
+  'agent-relogin',
+  'agent-start',
+  'restore',
+  'finalize',
+  'start',
+  'stop',
+  'pause',
+  'resume',
+  'checkpoint',
+  'push',
+];
+
+/** core's LIFECYCLE_ERROR_CATEGORIES. */
+export const LIFECYCLE_ERROR_CATEGORY_NAMES = [
+  'capacity',
+  'config',
+  'quota',
+  'auth',
+  'network',
+  'timeout',
+  'image',
+  'provider-5xx',
+  'agent-login',
+  'oom',
+  'unknown',
+];
+
+/** A create step's timing (benchmark Phase 1). */
+const STEP_TIMINGS = {
+  type: 'array',
+  description: "Per-step timings, in order; a failed create ends with its failing step's ok false.",
+  items: {
+    type: 'object',
+    properties: {
+      step: { type: 'string', enum: LIFECYCLE_STEP_NAMES },
+      ms: { type: 'integer' },
+      ok: { type: 'boolean' },
+    },
+    required: ['step', 'ms', 'ok'],
+  },
+};
+
+/** The timing fields both job shapes carry (benchmark Phase 1). */
+const JOB_TIMING_PROPERTIES = {
+  startedAt: { type: 'string' },
+  finishedAt: { type: 'string' },
+  steps: STEP_TIMINGS,
+  errorCategory: {
+    type: 'string',
+    enum: LIFECYCLE_ERROR_CATEGORY_NAMES,
+    description: "A failed job's error category, beside the free-text error.",
+  },
+};
+
+const USAGE_TOTALS = {
+  inputTokens: { type: 'integer' },
+  outputTokens: { type: 'integer' },
+  cacheReadTokens: { type: 'integer' },
+  cacheWriteTokens: { type: 'integer' },
+  totalTokens: { type: 'integer' },
+  messages: { type: 'integer', description: 'Model responses counted.' },
+  sessions: { type: 'integer' },
+};
+
+/** `defaults` on GET /accounts and GET/PUT /accounts/default. */
+const ACCOUNT_DEFAULTS_SCHEMA = {
+  type: 'object',
+  description:
+    "Per agent, the account a new box gets with no `--account` and where that comes from: the project's `<agent>.account` (only with `?project=`), else the global one, else `default` (the agent's own login).",
+  additionalProperties: {
+    type: 'object',
+    properties: {
+      account: { type: 'string' },
+      source: { type: 'string', enum: ['project', 'global', 'default'] },
+      project: {
+        type: 'string',
+        description: 'The project setting, when set.',
+      },
+      global: {
+        type: 'string',
+        description: 'The global setting, when set.',
+      },
+    },
+    required: ['account', 'source'],
+  },
+};
+
 const errorResponse = {
   description: 'Error',
   content: {
     'application/json': {
       schema: { $ref: '#/components/schemas/Error' },
+    },
+  },
+};
+
+const hostSessionsViewSchema = {
+  type: 'object',
+  properties: {
+    enabled: { type: 'boolean', description: 'The global `history.hostSessions`.' },
+    projects: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          folder: { type: 'string' },
+          repoUrl: { type: 'string' },
+          mode: { type: 'string', enum: ['allow', 'deny', 'inherit'] },
+          allowed: { type: 'boolean' },
+          reason: {
+            type: 'string',
+            enum: ['project', 'global', 'history.capture off', 'config unreadable', 'off'],
+          },
+        },
+      },
+    },
+    status: {
+      type: ['object', 'null'],
+      properties: {
+        enabled: { type: 'boolean' },
+        target: { type: ['string', 'null'], description: '`local`, a hub URL, or null.' },
+        hostId: { type: ['string', 'null'] },
+        lastPassAt: { type: ['string', 'null'] },
+        projects: { type: 'array', items: { type: 'object' } },
+        sessions: { type: 'integer' },
+        bytesShipped: { type: 'integer' },
+        errors: { type: 'array', items: { type: 'string' } },
+        backoffUntil: {
+          type: 'string',
+          description:
+            'Present while the hub refused frames (or was unreachable): nothing ships until this time.',
+        },
+      },
     },
   },
 };
@@ -147,7 +309,7 @@ export function buildOpenApi(): Record<string, unknown> {
       title: 'AgentBox Hub API',
       version: '1.0.0',
       description:
-        'Launch and manage AgentBox sandboxes ("boxes") programmatically. Every endpoint except /health, /openapi.json and /docs requires an Authorization: Bearer <hub token> header (the token the hub prints on boot, also at ~/.agentbox/hub/token). Errors always return { error: { code, message, details? } }.',
+        'Launch and manage AgentBox sandboxes ("boxes") programmatically. Every endpoint except /health, /openapi.json, /docs and the two device-enrollment calls (/devices/code, /devices/token) requires an Authorization: Bearer header: the local hub token (~/.agentbox/hub/token), the API key of a deployed hub, or a device token from `agentbox hub login`. Errors always return { error: { code, message, details? } }.',
     },
     servers: [{ url: '/api/v1' }],
     security: [{ bearerAuth: [] }],
@@ -166,6 +328,11 @@ export function buildOpenApi(): Record<string, unknown> {
         description: 'Coding agents this hub can start, and host setup for each.',
       },
       { name: 'Hosts', description: 'Remote-docker host aliases (name -> SSH connection).' },
+      {
+        name: 'Devices',
+        description:
+          'PCs enrolled on a deployed or exposed hub with `agentbox hub login`, each holding its own revocable token.',
+      },
       { name: 'Approvals', description: 'Pending host-action approvals.' },
       { name: 'Jobs', description: 'Async create/bake job status and log streams.' },
       {
@@ -179,6 +346,26 @@ export function buildOpenApi(): Record<string, unknown> {
       {
         name: 'Custody',
         description: 'What the control box holds in custody (metadata only — never values).',
+      },
+      {
+        name: 'Skills',
+        description:
+          'The skills library: skills seeded from a PC or uploaded with `agentbox skills`, stored in the custody `skills` scope, one tarball per version.',
+      },
+      {
+        name: 'Accounts',
+        description:
+          'Named LLM accounts (several logins, setup tokens or API keys per agent) of the machine whose store this hub owns. Never a secret.',
+      },
+      {
+        name: 'Checkouts',
+        description:
+          'Which machine has which repo checked out where, keyed by machine id and repo key.',
+      },
+      {
+        name: 'History',
+        description:
+          'Agent session history: transcript ingest from the edges, and the sessions, transcripts and search read from it.',
       },
       {
         name: 'Workspaces',
@@ -557,6 +744,110 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/boxes/{id}/account': {
+        post: {
+          tags: ['Boxes'],
+          summary: "Switch the box's agent to another LLM account",
+          description:
+            "A setup token or API key: the box record moves and the agent's session restarts with that token set and the other auth var cleared, resuming its conversation (every provider; a cloud box gets its agent env file rewritten first). The stored token's shape is checked first. A login (every provider): the account's stored login is written into the box's own credential file and nothing is rebuilt. Claude reads that file before every request, so it keeps running; leaving a setup token or API key, or an agent without that behaviour, restarts the agent. A docker box takes a login in any state but must have been created with its own credential file (409 otherwise); a cloud box must be running (409). A box that is not running is recorded only and takes the account at its next start. Backs `agentbox credentials switch`.",
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['account'],
+                  properties: {
+                    account: {
+                      type: 'string',
+                      description: 'The target account id (`default` for the default login).',
+                    },
+                    agent: { type: 'string', description: "Default: the box's agent." },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'What the switch did',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      boxId: { type: 'string' },
+                      agent: { type: 'string' },
+                      from: { type: 'string' },
+                      to: { type: 'string' },
+                      how: { type: 'string', enum: ['env', 'file'] },
+                      restarted: {
+                        type: 'boolean',
+                        description:
+                          'Whether the agent was restarted. False with `how: file`: the login is already in effect. False with `how: env`: the box was not running and the account applies at its next start.',
+                      },
+                    },
+                    required: ['boxId', 'agent', 'from', 'to', 'how', 'restarted'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '500': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/boxes/{id}/perf': {
+        get: {
+          tags: ['Boxes'],
+          summary: "Get the box's per-minute resource buckets",
+          description:
+            "The in-box sampler's resource history (benchmark Phase 2): one bucket per UTC minute, oldest first, folded from the `resources` sample ctl adds to every `box-status` (about every 15 s). Rates and gauges come as `{min, avg, max}` over the minute, counters (`cpuMs`, `thr`, `thrMs`, `disk`) as sums, and `tasks`/`agent` count the samples per state, so a reader can keep only minutes where the box was idle (`tasks.idle == n`) and compare like with like. `busy`/`steal`/`iow` are `/proc/stat` percentages of every visible CPU (a container sees the host's); `use` is the box's own cgroup CPU as % of one CPU, the `docker stats` scale. `cpus` is the cgroup quota when set (`cpuSrc: quota`), else nproc. `disk.dev` is the workspace device, or null when it could not be mapped and the numbers are whole-disk totals. `scores` is every work score the box reported (sha256 over 256 MiB, single thread, score = 256000 / ms), whatever the window. Buckets are kept for `perf.retentionDays` (default 7); a destroyed box's stay readable until then. Benchmark Phase 3 adds, when the hub's history store is on: `agentShare` on each bucket (the share of the minute the agent was working, waiting on the model inside a turn's generation, on tools, or idle), `throughput` (the box's agent turns aggregated as on `GET /perf/turns`) and `turns` (its latest 200 turns in the window: model, output tokens, duration, tokens/s, TTFT; no session or text).",
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default one hour ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+              description:
+                'Turns with fewer output tokens are left out of the tokens/s percentiles.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Minute buckets and work scores',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/BoxPerf' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/boxes/{id}/agent': {
         get: {
           tags: ['Boxes'],
@@ -571,6 +862,45 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': { schema: { $ref: '#/components/schemas/AgentState' } },
               },
             },
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        post: {
+          tags: ['Boxes'],
+          summary: 'Add an agent to an existing box',
+          description:
+            "Records the agent on the hub's box record and re-registers the box with its own token, so the box's `agents.list` hands it that agent's units (a service agent such as `openclaw`). The box's ctl then picks them up with `agentbox-ctl reload --agents`. Backs `agentbox openclaw <box>`.",
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['agent'],
+                  properties: { agent: { type: 'string' } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The box id and its agents',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      boxId: { type: 'string' },
+                      agents: { type: 'array', items: { type: 'string' } },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
             '401': errorResponse,
             '404': errorResponse,
             '503': errorResponse,
@@ -718,9 +1048,10 @@ export function buildOpenApi(): Record<string, unknown> {
                       description:
                         "Whose state to capture (default: the box's own recorded agent).",
                     },
-                    includeNodeModules: {
+                    all: {
                       type: 'boolean',
-                      description: 'Carry node_modules into the workspace half as well.',
+                      description:
+                        'Keep the generated dirs (node_modules, dist, build, .venv, ...) in the workspace half.',
                     },
                   },
                 },
@@ -779,9 +1110,10 @@ export function buildOpenApi(): Record<string, unknown> {
                 schema: {
                   type: 'object',
                   properties: {
-                    includeNodeModules: {
+                    all: {
                       type: 'boolean',
-                      description: 'Push node_modules too (non-git workspaces only).',
+                      description:
+                        'Push the generated dirs (node_modules, dist, build, .venv, ...) too; non-git workspaces only (a git workspace reads `box.carryAll`).',
                     },
                   },
                 },
@@ -840,11 +1172,20 @@ export function buildOpenApi(): Record<string, unknown> {
                       description:
                         "Dir for the clone's workspace ON THE HUB'S MACHINE (default `~/.agentbox/clones/<name>`, in the hub user's home); must be absent or empty. MUST BE ABSOLUTE — a working directory is client state that does not travel over an API, so a relative path is rejected with `invalid_request` rather than resolved against whatever directory the hub daemon was started in. `agentbox clone --into` resolves it against your cwd before sending.",
                     },
-                    includeNodeModules: { type: 'boolean' },
+                    all: {
+                      type: 'boolean',
+                      description:
+                        'Keep the generated dirs (node_modules, dist, build, .venv, ...) in the exported workspace.',
+                    },
                     persistent: {
                       type: 'boolean',
                       description:
                         "Always-on clone. OMIT to inherit the source box's persistence (a clone of a service box is always-on too); `false` is an explicit opt-out. `true` against e2b/vercel is refused with `conflict` — their platform session cap makes an always-on box impossible.",
+                    },
+                    gitIdentity: {
+                      $ref: '#/components/schemas/GitIdentity',
+                      description:
+                        "Who the clone commits as: the requester's `user.name` / `user.email` (the CLI sends its project's effective identity). Same rules as `opts.gitIdentity` on POST /boxes. Absent = this hub's default (GET /settings/git-identity), then the clone folder's git config. Never the source box's identity.",
                     },
                   },
                 },
@@ -965,6 +1306,2323 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/settings/git-identity': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'The committer identity for boxes built with no PC behind them',
+          description:
+            "`git.identity.name` / `git.identity.email` from this machine's global config: the identity a box gets when its create carries no `opts.gitIdentity` (a web-UI or tray create). `identity` is null when unset (or only half set); such a box then takes the hub machine's own git config, else a generic agentbox identity.",
+          responses: {
+            '200': {
+              description: 'The default identity',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitIdentitySetting' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        put: {
+          tags: ['Accounts'],
+          summary: 'Set the committer identity for boxes built with no PC behind them',
+          description:
+            'Writes both keys, or clears both with `identity: null`. With `ifUnset: true` an identity already set is kept and the answer carries `unchanged: true` (the CLI offers its identity this way when it logs in to a hub). Existing boxes are not touched.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['identity'],
+                  properties: {
+                    identity: {
+                      oneOf: [{ $ref: '#/components/schemas/GitIdentity' }, { type: 'null' }],
+                    },
+                    ifUnset: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The identity now in force',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitIdentitySetting' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-access': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'How this hub reaches GitHub',
+          description:
+            "`local`: the hub runs on the user's PC; boxes hold no git credential and the relay runs `git push` / `gh` on this machine with the user's own login, after approval (`login` is that machine's `gh` login, when it has one). `gh`: a control box with `hub.gitAuth=gh`, holding the GitHub token `hub setup` copied from the PC; `login` is the account it resolves to, `tokenRejected` means GitHub answered 401. `app`: a control box holding a GitHub App key, leasing 1-hour single-repo tokens to boxes; `app` names it and where it is installed (or `error` says its key is missing). The mode follows `hub.gitAuth` exactly. On a `gh` hub, `app` (id only) is present when an App is configured too, because the create worker clones through it. Lookups are cached for minutes and best-effort (`error` says why a detail is missing). The token is never returned.",
+          responses: {
+            '200': {
+              description: 'The git access in force',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccess' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/accounts/policy': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'What the hub does when an account hits its limit',
+          description:
+            "`accounts.onLimit` from this machine's global config: `ask` (default) raises an approval offering the next account of the same agent that is not at its limit; `switch` moves the box on its own.",
+          responses: {
+            '200': {
+              description: 'The policy',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/AccountPolicy' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        put: {
+          tags: ['Accounts'],
+          summary: 'Set what the hub does when an account hits its limit',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/AccountPolicy' } },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The policy',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/AccountPolicy' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/accounts': {
+        get: {
+          tags: ['Accounts'],
+          summary: "List this machine's LLM accounts",
+          description:
+            "The named LLM accounts of the machine whose store this hub owns (`~/.agentbox/accounts.json`), plus the agents that can hold them and each agent's default for new boxes. A remote control box lists its own store, which holds the logins and keys PCs imported into it (`POST /accounts/import`). Never a secret.",
+          parameters: [
+            {
+              name: 'project',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                "An absolute project folder on this machine: `defaults` and each account's `default` then include that project's `<agent>.account`. An unknown folder is ignored.",
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Accounts',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      accounts: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            agent: { type: 'string' },
+                            id: {
+                              type: 'string',
+                              description:
+                                "The account's name: `default` or a named one (lowercase letters, digits, `_`; older names may hold inner dashes).",
+                            },
+                            kind: { type: 'string', enum: ['login', 'setup-token', 'api-key'] },
+                            identity: {
+                              type: 'object',
+                              properties: {
+                                email: { type: 'string' },
+                                org: { type: 'string' },
+                                plan: { type: 'string' },
+                              },
+                              description: 'Read off the login. Display only.',
+                            },
+                            hasSecret: {
+                              type: 'boolean',
+                              description: 'Whether a secret is stored (it is never returned).',
+                            },
+                            boxes: {
+                              type: 'array',
+                              items: { type: 'string' },
+                              description:
+                                "Names of the boxes whose usage counts under this account: running it (the default account included), or borrowing it as another agent's model auth.",
+                            },
+                            limits: {
+                              type: 'object',
+                              description:
+                                'Plan limits: one window per limit the source reports, never a fixed set (a plan may have a 5-hour and a weekly window, weekly only, or a separate per-model weekly one). Claude: the OAuth usage endpoint, read with the stored login at most every 5 minutes and only while a box on the account runs; codex: the newest `rate_limits` a session transcript on the account carried. Absent = no data, never 0%.',
+                              properties: {
+                                windows: {
+                                  type: 'array',
+                                  items: {
+                                    type: 'object',
+                                    properties: {
+                                      id: { type: 'string' },
+                                      label: {
+                                        type: 'string',
+                                        description: '`5-hour`, `Weekly`, `Weekly, Fable`, …',
+                                      },
+                                      pct: {
+                                        type: 'number',
+                                        description: 'Percent used; 100 or more is at the limit.',
+                                      },
+                                      resetsAt: { type: 'string', format: 'date-time' },
+                                      windowMinutes: { type: 'integer' },
+                                    },
+                                    required: ['id', 'label', 'pct'],
+                                  },
+                                },
+                                atLimit: { type: 'boolean' },
+                                updatedAt: {
+                                  type: 'string',
+                                  format: 'date-time',
+                                  description: 'When the source reported these values.',
+                                },
+                                stale: {
+                                  type: 'boolean',
+                                  description:
+                                    'No newer read for 10 minutes (the usage endpoint failing, or no codex session since): the last known values. A window is dropped once it has reset, or a full window length after its read when the source gave no reset time.',
+                                },
+                                source: { type: 'string', enum: ['usage-api', 'transcript'] },
+                              },
+                              required: ['windows', 'atLimit', 'updatedAt', 'source'],
+                            },
+                            auth: {
+                              type: 'object',
+                              description:
+                                "Whether the credential works, from what the boxes saw. `revoked`: a box on this account had its credential refused (claude's `authentication_failed` transcript line, for a login, setup token or API key alike) and neither a real reply in that same box nor a new stored secret since; another box's reply does not clear it. Renew it. `expiring`: a setup token in the last 30 days of its one-year life. `ok`: no evidence against it.",
+                              properties: {
+                                state: { type: 'string', enum: ['ok', 'expiring', 'revoked'] },
+                                since: {
+                                  type: 'string',
+                                  format: 'date-time',
+                                  description: 'The refusal, or the setup token expiry.',
+                                },
+                                box: {
+                                  type: 'string',
+                                  description:
+                                    'The box still failing (the newest, when several are).',
+                                },
+                                detail: {
+                                  type: 'string',
+                                  description: "The agent's error code (`authentication_failed`).",
+                                },
+                              },
+                              required: ['state'],
+                            },
+                            default: {
+                              type: 'object',
+                              description:
+                                "Present when this account is the agent's default for new boxes: `global` (the global `<agent>.account`, or `default` when unset), `project` (the project's, with `?project=`).",
+                              properties: {
+                                global: { type: 'boolean', enum: [true] },
+                                project: { type: 'boolean', enum: [true] },
+                              },
+                            },
+                            importedFrom: {
+                              type: 'array',
+                              description:
+                                "The PC accounts imported into this hub account (a remote hub owns its subscriptions): each PC machine id, its label, and the PC's own name for it. Absent when nothing was imported.",
+                              items: {
+                                type: 'object',
+                                properties: {
+                                  machine: { type: 'string' },
+                                  machineLabel: { type: 'string' },
+                                  id: { type: 'string' },
+                                },
+                                required: ['machine', 'id'],
+                              },
+                            },
+                          },
+                          required: ['agent', 'id', 'kind', 'hasSecret', 'boxes', 'auth'],
+                        },
+                      },
+                      agents: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            kinds: {
+                              type: 'array',
+                              items: { type: 'string', enum: ['login', 'setup-token', 'api-key'] },
+                            },
+                          },
+                        },
+                      },
+                      machine: {
+                        type: 'string',
+                        description:
+                          "This hub machine's id. Custody holds a named account's login under `agents/<agent>/accounts/<machine>/<id>/`, so a client joins those entries to these accounts only when the machine matches.",
+                      },
+                      defaults: ACCOUNT_DEFAULTS_SCHEMA,
+                      defaultsError: {
+                        type: 'string',
+                        description:
+                          'Set instead of `defaults` (and no account carries `default`) when the hub cannot read the config.',
+                      },
+                      storeError: {
+                        type: 'string',
+                        description:
+                          "Set when the machine's `accounts.json` exists but cannot be trusted (not JSON, an unknown version). The message names the file; only the `default` accounts are listed, and every add or remove is refused until the file is fixed or moved aside.",
+                      },
+                    },
+                    required: ['accounts', 'agents'],
+                  },
+                },
+              },
+            },
+            '401': errorResponse,
+          },
+        },
+        post: {
+          tags: ['Accounts'],
+          summary: 'Add a setup token or API key account',
+          description:
+            'Store a pasteable account (`api-key` / `setup-token`). A `login` is interactive and runs on the machine (`agentbox credentials add <agent>/<id> --login`), so it is refused here. With `replace: true` the token goes over an existing account of the same kind (a rotated or expiring setup token); the boxes on it stay on it. `409` when the id exists and `replace` is not set, or the existing account is of another kind; `404` for `replace` on no account. The token is never echoed back.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    agent: { type: 'string' },
+                    id: {
+                      type: 'string',
+                      description:
+                        'The name. A new one is normalized (lowercased, runs of spaces or `-` become `_`: "Work Max" is stored as `work_max`); anything else outside letters, digits and `_` is a 400. An existing name is matched as is.',
+                    },
+                    kind: { type: 'string', enum: ['api-key', 'setup-token'] },
+                    token: { type: 'string', writeOnly: true },
+                    replace: {
+                      type: 'boolean',
+                      description:
+                        'A new token for an existing account of the same kind (backs `credentials add --replace` and renewing a pasted kind)',
+                    },
+                  },
+                  required: ['agent', 'id', 'kind', 'token'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'The stored account (no secret)' },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+      },
+      '/accounts/import': {
+        post: {
+          tags: ['Accounts'],
+          summary: "Import a PC's logins and keys into this hub",
+          description:
+            "On a remote hub a subscription belongs to the hub: every PC sees and creates on the same list. A PC sends each of its logins and keys; the hub decides per item. A login of the same identity (email) as a hub login merges into it; the item's earlier import (same `machine` + `id`) updates that account; an id taken by another subscription gets a suffixed id (`second_2`), and a create from that PC naming its own id still resolves to it. A login's secret is newest-wins (an older copy is `kept`, never written over a refreshed one). `default` goes into the hub's own default login. An account removed on the hub answers `removed` until the item is sent with `force`. The secret is never echoed back.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    items: {
+                      type: 'array',
+                      maxItems: 64,
+                      items: {
+                        type: 'object',
+                        properties: {
+                          agent: { type: 'string' },
+                          id: {
+                            type: 'string',
+                            description: "The PC's own name (`default` for the agent's own login)",
+                          },
+                          kind: { type: 'string', enum: ['login', 'setup-token', 'api-key'] },
+                          identity: {
+                            type: 'object',
+                            properties: {
+                              email: { type: 'string' },
+                              org: { type: 'string' },
+                              plan: { type: 'string' },
+                            },
+                          },
+                          secret: {
+                            type: 'string',
+                            writeOnly: true,
+                            description:
+                              'The login file, or the `{kind, token}` encoding of a pasted kind',
+                          },
+                          machine: { type: 'string', description: "The PC's machine id" },
+                          machineLabel: { type: 'string' },
+                          force: {
+                            type: 'boolean',
+                            description: 'Bring back an account removed on the hub',
+                          },
+                        },
+                        required: ['agent', 'id', 'kind', 'secret', 'machine'],
+                      },
+                    },
+                  },
+                  required: ['items'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: '`{ results: [{agent, id, hubId?, action, reason}] }`, one per item',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      results: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            agent: { type: 'string' },
+                            id: { type: 'string' },
+                            hubId: { type: 'string' },
+                            action: {
+                              type: 'string',
+                              enum: [
+                                'created',
+                                'merged',
+                                'updated',
+                                'kept',
+                                'renamed',
+                                'removed',
+                                'refused',
+                              ],
+                            },
+                            reason: { type: 'string' },
+                          },
+                          required: ['agent', 'id', 'action', 'reason'],
+                        },
+                      },
+                    },
+                    required: ['results'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+          },
+        },
+      },
+      '/accounts/default': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'The default account per agent',
+          description:
+            'Per agent, the account a new box gets and where that comes from (backs `agentbox credentials use`). Without `project` only the global setting counts.',
+          parameters: [
+            {
+              name: 'project',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'An absolute project folder on this machine.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: '`{ defaults }`',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      defaults: ACCOUNT_DEFAULTS_SCHEMA,
+                    },
+                    required: ['defaults'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+          },
+        },
+        put: {
+          tags: ['Accounts'],
+          summary: 'Set or clear the default account of an agent',
+          description:
+            "Writes `<agent>.account` in this machine's global config (`scope: 'global'`, the default) or in a project's config (`scope: 'project'` with `project`, an absolute folder). `account: null` clears that layer's setting. The account must exist in the store (`default` always does). Answers the new `defaults` (of that project, for a project write). Backs `agentbox credentials use`, the web Subscriptions page's Make default, and the tray.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    agent: { type: 'string' },
+                    account: { type: 'string', nullable: true },
+                    scope: { type: 'string', enum: ['global', 'project'] },
+                    project: { type: 'string' },
+                  },
+                  required: ['agent', 'account'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: '`{ defaults }`' },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+      },
+      '/accounts/{agent}/{id}/renew': {
+        parameters: [
+          { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        post: {
+          tags: ['Accounts'],
+          summary: "Fan an account's login out to its boxes",
+          description:
+            "Pushes the account's stored login into every box on it: docker config volumes, and each running cloud box over its transport (a stopped one is reconciled on resume). Run after signing the login in again (`agentbox credentials renew`, which signs in on the machine first). A setup token or API key is refused (400): remove it and add the new one.",
+          responses: {
+            '200': {
+              description: '`{ pushed, failed, output: string[] }` (one output line per target)',
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+      },
+      '/accounts/{agent}/{id}/login': {
+        parameters: [
+          { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        post: {
+          tags: ['Accounts'],
+          summary: 'Sign an account in from the hub',
+          description:
+            "Starts the agent's own login on the hub's machine (a throwaway container held by a detached worker) and answers the session once it shows the page to open, or still `starting` after ~20 s (poll GET). claude: open `url`, then post the code the browser shows to `…/login/code`. codex: open `url` and enter `userCode`; nothing to post. A new name adds the account (normalized like `POST /accounts`); an existing login is renewed. Once stored, the login is fanned out to the account's boxes (`…/renew`) and the session ends `done` with `renew: { pushed, failed, output }`. One sign-in per account: a second start answers the one in flight.",
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    mode: { type: 'string', enum: ['add', 'renew'] },
+                    replace: {
+                      type: 'boolean',
+                      description:
+                        'Store the login even when the browser signed in another identity than the account holds (otherwise the session ends `error` with `mismatch`).',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description:
+                '`{ session, agent, account, mode, state, url?, userCode?, input?, lastError?, error?, mismatch?, identity?, renew?, startedAt, updatedAt }`; `state` is `starting | awaiting-code | awaiting-approval | exchanging | pushing | done | error`',
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+        get: {
+          tags: ['Accounts'],
+          summary: "The account's newest hub sign-in",
+          parameters: [
+            { name: 'session', in: 'query', required: false, schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'the session (see POST)' },
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['Accounts'],
+          summary: 'Cancel the sign-in in flight',
+          parameters: [
+            {
+              name: 'session',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: "Only this sign-in (another client's stays).",
+            },
+          ],
+          responses: {
+            '200': { description: 'the session, `error: cancelled`' },
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+      },
+      '/accounts/{agent}/{id}/login/code': {
+        parameters: [
+          { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        post: {
+          tags: ['Accounts'],
+          summary: 'Finish a hub sign-in with the browser code',
+          description:
+            'Hands the code to the sign-in waiting for it (`state: awaiting-code`). Answers once it is taken (`pushing` / `done`), refused (`awaiting-code` with `lastError`: post a fresh one) or failed (`error`). The code is never logged or echoed; 409 when the sign-in is not waiting for one.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { code: { type: 'string' }, session: { type: 'string' } },
+                  required: ['code'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'the session (see `POST …/login`)' },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+      },
+      '/accounts/{agent}/{id}': {
+        parameters: [
+          { name: 'agent', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        ],
+        delete: {
+          tags: ['Accounts'],
+          summary: 'Remove a named account',
+          description:
+            "Removes the stored secret and the account's docker config volume. Refused (409) while a box records the account; the `default` account cannot be removed.",
+          responses: {
+            '200': {
+              description:
+                '`{ ok: true, volumeRemoved, volumeError?, defaultsCleared? }`: `defaultsCleared` lists the `<agent>.account` settings that named the account and were dropped (`global`, or a project folder).',
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+      },
+      '/checkouts': {
+        get: {
+          tags: ['Checkouts'],
+          summary: 'List the checkouts registry',
+          description:
+            'Which machine has which repo checked out where, keyed by machine id and repo key, newest report first. Two machines with the same repo at different folders are two rows under one `repoKey`. Filled by `PUT /checkouts` (the CLI reports on create, workspace add/rescan and manager registration) and by projects registered on the hub itself. Rows not reported for 90 days are dropped. Empty on the hosted control plane.',
+          parameters: [
+            {
+              name: 'repoKey',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Only checkouts of this repo (e.g. `github.com/acme/web`).',
+            },
+            {
+              name: 'machineId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+              description: "Only one machine's checkouts.",
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Checkouts',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      checkouts: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/Checkout' },
+                      },
+                    },
+                    required: ['checkouts'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+          },
+        },
+        put: {
+          tags: ['Checkouts'],
+          summary: "Report a machine's checkouts",
+          description:
+            "A machine reports the folders it has, keyed by the repo key it computed itself (ssh aliases expanded on that machine; the hub accepts the key as sent and never re-derives one). Idempotent: the last report per (repoKey, machineId, folder) wins. `removed` drops checkouts the machine no longer finds on disk; a report only ever touches the reporter's own rows. A report without a `machineId` is refused (400).",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    machineId: {
+                      type: 'string',
+                      format: 'uuid',
+                      description: "The reporter's `~/.agentbox/machine-id`.",
+                    },
+                    label: {
+                      type: 'string',
+                      description: "The reporter's hostname (display only).",
+                    },
+                    entries: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          repoKey: { type: 'string' },
+                          folder: {
+                            type: 'string',
+                            description: 'Absolute, realpath\u2019d folder.',
+                          },
+                          head: {
+                            type: 'string',
+                            description: 'Checked-out branch, informational.',
+                          },
+                        },
+                        required: ['repoKey', 'folder'],
+                      },
+                    },
+                    removed: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: { repoKey: { type: 'string' }, folder: { type: 'string' } },
+                        required: ['repoKey', 'folder'],
+                      },
+                    },
+                  },
+                  required: ['machineId', 'label', 'entries'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The rows this report wrote',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      checkouts: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/Checkout' },
+                      },
+                    },
+                    required: ['checkouts'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/sessions': {
+        get: {
+          tags: ['History'],
+          summary: 'List recorded sessions',
+          description:
+            'Agent sessions the hub recorded, newest activity first. Filters are ANDed. `q` is plain words that must all appear in one turn (never query syntax).',
+          parameters: [
+            {
+              name: 'agent',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Only this agent (e.g. `claude`).',
+            },
+            {
+              name: 'box',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Only this box: its id or name.',
+            },
+            {
+              name: 'project',
+              in: 'query',
+              schema: { type: 'string' },
+              description: "Substring of the project's repo URL.",
+            },
+            {
+              name: 'host',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Only sessions shipped by this machine id.',
+            },
+            {
+              name: 'since',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Last activity at or after this ISO-8601 time.',
+            },
+            {
+              name: 'q',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Words that must all appear in one of the session turns.',
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Default 50, max 500.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Sessions',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      sessions: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            key: { type: 'string' },
+                            agent: { type: 'string' },
+                            boxId: { type: 'string', nullable: true },
+                            boxName: { type: 'string', nullable: true },
+                            provider: { type: 'string', nullable: true },
+                            hostId: { type: 'string', nullable: true },
+                            projectRepoUrl: { type: 'string', nullable: true },
+                            account: {
+                              type: 'string',
+                              nullable: true,
+                              description:
+                                "The subscription the session ran on, as `<agent>/<account>` (`claude/default`); a session of an agent running on another agent's login (`--model-auth`) names the lender's. Null when the box was unknown (host sessions, a box this hub never recorded).",
+                            },
+                            parentSessionId: { type: 'string', nullable: true },
+                            title: { type: 'string', nullable: true },
+                            firstTs: { type: 'string', nullable: true },
+                            lastTs: { type: 'string', nullable: true },
+                            turns: { type: 'integer' },
+                            inputTokens: { type: 'integer' },
+                            outputTokens: { type: 'integer' },
+                            createdAt: { type: 'string', format: 'date-time' },
+                            updatedAt: { type: 'string', format: 'date-time' },
+                          },
+                        },
+                      },
+                    },
+                    required: ['sessions'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/sessions/{ref}': {
+        get: {
+          tags: ['History'],
+          summary: 'One session, condensed',
+          description:
+            'The session row, its files (the main transcript plus one per subagent, with byte sizes), the turn count, tool-name counts, and the first user prompt and last assistant reply. 409 with `details.candidates` when a prefix is ambiguous.',
+          parameters: [
+            {
+              name: 'ref',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+              description: 'Session id, an id prefix of 8+ characters, or `<agent>:<id>`.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'The session',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      session: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string' },
+                          key: { type: 'string' },
+                          agent: { type: 'string' },
+                          boxId: { type: 'string', nullable: true },
+                          boxName: { type: 'string', nullable: true },
+                          provider: { type: 'string', nullable: true },
+                          hostId: { type: 'string', nullable: true },
+                          projectRepoUrl: { type: 'string', nullable: true },
+                          account: {
+                            type: 'string',
+                            nullable: true,
+                            description:
+                              "The subscription the session ran on, as `<agent>/<account>` (`claude/default`); a session of an agent running on another agent's login (`--model-auth`) names the lender's. Null when the box was unknown (host sessions, a box this hub never recorded).",
+                          },
+                          parentSessionId: { type: 'string', nullable: true },
+                          title: { type: 'string', nullable: true },
+                          firstTs: { type: 'string', nullable: true },
+                          lastTs: { type: 'string', nullable: true },
+                          turns: { type: 'integer' },
+                          inputTokens: { type: 'integer' },
+                          outputTokens: { type: 'integer' },
+                          createdAt: { type: 'string', format: 'date-time' },
+                          updatedAt: { type: 'string', format: 'date-time' },
+                        },
+                      },
+                      files: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            path: { type: 'string' },
+                            child: { type: 'boolean' },
+                            bytes: { type: 'integer' },
+                          },
+                        },
+                      },
+                      turns: { type: 'integer' },
+                      tools: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: { name: { type: 'string' }, count: { type: 'integer' } },
+                        },
+                      },
+                      firstPrompt: { type: 'string', nullable: true },
+                      lastReply: { type: 'string', nullable: true },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/sessions/{ref}/turns': {
+        get: {
+          tags: ['History'],
+          summary: "A session's transcript rows",
+          description:
+            'Turn and tool rows in session order (subagent rows interleaved by time), `from` to `to` inclusive, at most 1000 per call.',
+          parameters: [
+            {
+              name: 'ref',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+              description: 'Session id, an id prefix of 8+ characters, or `<agent>:<id>`.',
+            },
+            {
+              name: 'from',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'First row index (default 0).',
+            },
+            {
+              name: 'to',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Last row index, inclusive (default from+199).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Rows',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      turns: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            index: { type: 'integer' },
+                            kind: { type: 'string', enum: ['turn', 'tool'] },
+                            role: { type: 'string', nullable: true },
+                            name: { type: 'string', nullable: true },
+                            text: { type: 'string', nullable: true },
+                            ts: { type: 'string', nullable: true },
+                            path: { type: 'string' },
+                            at: { type: 'integer' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/sessions/{ref}/raw': {
+        get: {
+          tags: ['History'],
+          summary: 'Download one transcript file',
+          description:
+            'One file of the session, streamed and byte-identical to what the edge shipped (secrets masked at the edge, length kept). Default: the main transcript; `path` picks one of the detail route `files`. The `x-agentbox-history-path` header names the file.',
+          parameters: [
+            {
+              name: 'ref',
+              in: 'path',
+              required: true,
+              schema: { type: 'string' },
+              description: 'Session id, an id prefix of 8+ characters, or `<agent>:<id>`.',
+            },
+            {
+              name: 'path',
+              in: 'query',
+              schema: { type: 'string' },
+              description: "A file path from the session's `files` list.",
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'The file bytes',
+              content: { 'application/x-ndjson': { schema: { type: 'string', format: 'binary' } } },
+            },
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/search': {
+        get: {
+          tags: ['History'],
+          summary: 'Full-text search over turns',
+          description:
+            'Turns containing all the words in `q`, best first, each with a snippet (matches in [brackets]) and its session.',
+          parameters: [
+            {
+              name: 'q',
+              in: 'query',
+              required: true,
+              schema: { type: 'string' },
+              description: 'Plain words; no query syntax.',
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Default 20, max 200.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Hits',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      hits: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            session: { type: 'object' },
+                            role: { type: 'string', nullable: true },
+                            ts: { type: 'string', nullable: true },
+                            snippet: { type: 'string' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/activity': {
+        get: {
+          tags: ['History'],
+          summary: 'Activity ledger',
+          description:
+            'Box lifecycle (created, ready, failed, started, stopped, paused, resumed, destroyed), pushes (commits, files changed, lines added and removed) and PR states for every box this hub owns, in a workspace or not, oldest first. Rows imported from workspace timelines carry `source: backfill` and no provider or account.',
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'ISO-8601, or a duration back from now (`30m`, `24h`, `7d`, `2w`).',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Exclusive end, same forms as `since`.',
+            },
+            {
+              name: 'type',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Comma-separated event types, e.g. `box.paused,box.resumed`.',
+            },
+            { name: 'box', in: 'query', schema: { type: 'string' }, description: 'Box id.' },
+            {
+              name: 'order',
+              in: 'query',
+              schema: { type: 'string', enum: ['asc', 'desc'] },
+              description:
+                '`asc` (default) keeps the oldest `limit` events of the window, `desc` the newest. Either way they are returned oldest first.',
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Rows returned; default 1000, max 50000.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Events in the window',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      since: { type: 'string', nullable: true },
+                      until: { type: 'string', nullable: true },
+                      truncated: {
+                        type: 'boolean',
+                        description: 'The window held at least `limit` events.',
+                      },
+                      events: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            type: { type: 'string', enum: ACTIVITY_EVENT_TYPES },
+                            at: { type: 'string' },
+                            actor: { type: 'string' },
+                            boxId: { type: 'string' },
+                            boxName: { type: 'string' },
+                            provider: { type: 'string' },
+                            agent: { type: 'string' },
+                            account: { type: 'string' },
+                            repoUrl: { type: 'string' },
+                            projectKey: { type: 'string' },
+                            workspaceId: { type: 'string' },
+                            managerId: { type: 'string' },
+                            jobId: { type: 'string' },
+                            branch: { type: 'string' },
+                            commits: { type: 'integer' },
+                            filesChanged: { type: 'integer' },
+                            additions: { type: 'integer' },
+                            deletions: { type: 'integer' },
+                            hostOnly: { type: 'boolean' },
+                            size: { type: 'string' },
+                            location: {
+                              type: 'string',
+                              description: 'The location asked for; docker boxes record local.',
+                            },
+                            landedLocation: { type: 'string' },
+                            durationMs: { type: 'integer' },
+                            steps: STEP_TIMINGS,
+                            errorCategory: {
+                              type: 'string',
+                              enum: LIFECYCLE_ERROR_CATEGORY_NAMES,
+                            },
+                            op: {
+                              type: 'string',
+                              enum: ['start', 'stop', 'pause', 'resume', 'checkpoint', 'push'],
+                            },
+                            pr: {
+                              type: 'object',
+                              properties: {
+                                repo: { type: 'string' },
+                                number: { type: 'integer' },
+                                url: { type: 'string' },
+                              },
+                            },
+                            source: { type: 'string', enum: ['live', 'backfill'] },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/usage/contributions': {
+        post: {
+          tags: ['History'],
+          summary: "Store a PC's usage contribution",
+          description:
+            "A PC's usage metrics for this hub's `/usage/stats` (usage dashboard Phase 4b), sent by a PC's hub configured with this hub as its control box. Body: `UsageContribution` from `@agentbox/usage-view` (`v`, `machineId`, `window`, `tz`, `intervals`, `tokens`, `shipped`, `boxes`, `boxRuns`): ids, enums, dates and numbers only, parsed strict. It replaces what that machine sent for the same days. `/usage/stats` merges it with this hub's rows (intervals unioned; a box this hub holds itself counted once), except under `subscription`.",
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          responses: {
+            '200': {
+              description: 'What is now stored for that machine (counts).',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': {
+              description:
+                'Not a valid contribution (unknown key, free text, bad id, window over 400 days).',
+            },
+            '409': { description: 'This hub already holds contributions from 64 machines.' },
+            '413': { description: 'Body over 8 MB.' },
+          },
+        },
+        get: {
+          tags: ['History'],
+          summary: 'Machines that sent usage contributions',
+          description:
+            '`{ machines: [{ machineId, receivedAt, window, tz, intervals, tokenRows, shippedRows, boxes, boxRuns }] }`, counts only.',
+          responses: {
+            '200': {
+              description: 'The machines.',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+          },
+        },
+      },
+      '/usage/contributions/sync': {
+        post: {
+          tags: ['History'],
+          summary: "Push this PC's usage contribution now",
+          description:
+            "On a PC's hub: send this PC's contribution to its configured control box now: the last 35 days (the year on a first push, or after a time-zone change), skipped when unchanged; `?full=1` sends the year whatever changed. A device token may only send its own machine id. `agentbox usage` calls it before reading a remote hub. `status`: `pushed` (with `target`, `days`, `intervals`, `bytes`), `unchanged`, `disabled` (`history.contributeUsage` is false), `no-remote` or `no-machine-id`.",
+          responses: {
+            '200': {
+              description: 'What happened.',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '503': { description: 'The control box refused the push or could not be reached.' },
+          },
+        },
+      },
+      '/usage/stats': {
+        get: {
+          tags: ['History'],
+          summary: 'Usage dashboard stats',
+          description:
+            "The usage dashboard's `UsageStats` for a window (the shape `@agentbox/usage-view` defines). Agent-hours, wall hours, speed-up and peak at once come from the recorded sessions' busy intervals: each turn counts from its prompt to its last reply or tool call, plus one minute, and a pause over 10 minutes inside it cuts it. The wait for the next prompt never counts, and a turn started by an automated wakeup (a task notification, a scheduled tick) counts only when it stays busy for 30 seconds or more. A session with no box counts as provider `host`. Commits, lines, files, merged PRs and box-hours come from the activity ledger; a host-only landing counts only when no published push of the same box follows it. Intervals outlive transcript retention. Cached for a minute per window, zone and subscription.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              schema: { type: 'string' },
+              description:
+                'First local day (`YYYY-MM-DD`), or a number of days or weeks ending at `until` (`7d`, `2w`, `365d`). Default `30d`.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Last local day, inclusive (`YYYY-MM-DD`). Default today.',
+            },
+            {
+              name: 'tz',
+              in: 'query',
+              schema: { type: 'string' },
+              description:
+                'IANA time zone the days are bucketed in (`Europe/Rome`), correct across DST. Default `UTC`.',
+            },
+            {
+              name: 'range',
+              in: 'query',
+              schema: { type: 'string', enum: ['7d', '30d', 'month', '90d', 'year'] },
+              description: "The page's range label. Default from the window's length.",
+            },
+            {
+              name: 'subscription',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Only sessions and boxes on this subscription, `<agent>/<account>`.',
+            },
+          ],
+          responses: {
+            '200': {
+              description:
+                'The UsageStats: `range`, `hero`, `kpis`, `daily`, `wall`, `streaks`, `gantt`, `sessions`, `punchcard`, `providers`, `feed`, `boxes`, `projects`, `subscriptions`.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      version: { type: 'integer' },
+                      generatedAt: { type: 'string' },
+                      range: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string', enum: ['7d', '30d', 'month', '90d', 'year'] },
+                          since: { type: 'string' },
+                          until: { type: 'string' },
+                          today: { type: 'string' },
+                          tz: { type: 'string' },
+                        },
+                      },
+                      hero: {
+                        type: 'object',
+                        properties: {
+                          agentHours: { type: 'number' },
+                          wallHours: { type: 'number' },
+                          speedup: { type: 'number' },
+                          peakAtOnce: { type: 'integer' },
+                          peakDate: { type: 'string', nullable: true },
+                          prsMerged: { type: 'integer' },
+                          commits: { type: 'integer' },
+                          additions: { type: 'integer' },
+                          deletions: { type: 'integer' },
+                          files: { type: 'integer' },
+                          boxes: { type: 'integer' },
+                        },
+                      },
+                      kpis: { type: 'object' },
+                      daily: { type: 'array', items: { type: 'object' } },
+                      wall: { type: 'array', items: { type: 'object' } },
+                      streaks: { type: 'object' },
+                      gantt: { type: 'array', items: { type: 'object' } },
+                      sessions: { type: 'array', items: { type: 'object' } },
+                      punchcard: {
+                        type: 'array',
+                        items: { type: 'array', items: { type: 'number' } },
+                      },
+                      providers: { type: 'array', items: { type: 'object' } },
+                      feed: { type: 'array', items: { type: 'object' } },
+                      boxes: { type: 'array', items: { type: 'object' } },
+                      projects: { type: 'array', items: { type: 'object' } },
+                      subscriptions: { type: 'array', items: { type: 'object' } },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/usage/share': {
+        get: {
+          tags: ['History'],
+          summary: 'Usage shares',
+          description:
+            'The site a usage share is posted to (`share.endpoint`), the shares this hub made (newest first, on any site) and the display name of the last one. An invalid `share.endpoint` gives `endpoint: null` and `endpointError`, and the shares are still listed. Delete secrets are never returned.',
+          responses: {
+            '200': {
+              description: 'Endpoint, past shares and the last name',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      endpoint: { type: 'string', nullable: true },
+                      endpointError: { type: 'string' },
+                      shares: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            id: { type: 'string' },
+                            url: { type: 'string' },
+                            endpoint: { type: 'string' },
+                            origin: { type: 'string' },
+                            createdAt: { type: 'string', format: 'date-time' },
+                          },
+                        },
+                      },
+                      lastName: { type: 'string', nullable: true },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        post: {
+          tags: ['History'],
+          summary: 'Share usage publicly',
+          description:
+            "Builds the public `UsageShare` of a window (metrics, dates, agent/provider ids, the IANA time zone the days are in, plus an optional display name; no box, project, branch, PR or session names) and posts it to `share.endpoint` (default `https://agent-box.sh/api/share`) from the hub. With `share` (a preview's `share`, its `name` set) the hub posts that object as it is after checking it against the share schema (an invalid one is a 400), and `name` is ignored: the preview the caller showed is what goes out. The site answers with a random id (the page is `/s/<id>`) and a delete secret, which the hub keeps in `~/.agentbox/hub/share.json` (0600) and never returns. The name is plain text on the page, not an identity: never in the URL, never unique. With `preview: true` nothing is posted and the share is returned.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    name: { type: 'string', pattern: '^[a-z0-9-]{1,39}$' },
+                    preview: { type: 'boolean' },
+                    since: { type: 'string' },
+                    until: { type: 'string' },
+                    tz: { type: 'string' },
+                    range: { type: 'string', enum: ['7d', '30d', 'month', '90d', 'year'] },
+                    subscription: { type: 'string' },
+                    share: {
+                      type: 'object',
+                      description:
+                        'A `UsageShare` from a preview, its `name` set: posted as it is once it passes the share schema.',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Preview: `{ share, endpoint, bytes }`, nothing posted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '201': {
+              description: 'Posted: `{ url, id, createdAt }`',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      url: { type: 'string' },
+                      id: { type: 'string' },
+                      createdAt: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '413': errorResponse,
+            '429': errorResponse,
+            '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/usage/share/{id}': {
+        delete: {
+          tags: ['History'],
+          summary: 'Delete a usage share',
+          description:
+            "Deletes one of this hub's shares on the site that holds it, with the delete secret kept in `share.json`, then forgets it. `deleted: false` when the site no longer had it (it is forgotten too). A share the site refuses to delete (wrong secret) or a site that cannot be reached leaves the record in place.",
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: '`{ id, deleted }`',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { id: { type: 'string' }, deleted: { type: 'boolean' } },
+                  },
+                },
+              },
+            },
+            '404': errorResponse,
+            '409': errorResponse,
+            '429': errorResponse,
+            '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/boot': {
+        get: {
+          tags: ['History'],
+          summary: 'Boot time and create failure rates',
+          description:
+            "Boot time per provider, size and location, create failure rates per provider, and lifecycle op timings per provider (benchmark Phase 4), from the activity ledger's `box.ready`, `box.failed` and lifecycle rows. `groups` covers the creates that came up: `totalMs` is job start to ready minus any browser re-login (a human's wait), `steps` the per-step timings. `failures` is per provider, not per placement, since a failed create often never got a size or location: `steps` there counts the step each failed create ended on. `failureRate` leaves out `config` failures (a size or location that does not exist, an invalid `agentbox.yaml`: the user's own configuration, counted in `configFailed`). `size` is the one asked for, else the provider default it resolved to (recorded from Phase 4 on). `location` is where the box landed (docker `local`), null for rows written before Phase 1. Every percentile is null below `minSamples` (5) samples; every aggregate carries its count `n`. The `provider` filter applies to the window's newest 50 000 rows (`truncated`). No box, project or error text is returned.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 7 days ago.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'provider',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Only this provider (`docker`, `hetzner`, ...).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Boot groups and op timings',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfBoot' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/throughput': {
+        get: {
+          tags: ['History'],
+          summary: 'Throughput and API error rate by placement, per hour',
+          description:
+            "One model's agent throughput and API error rate per clock hour, one series per provider and location (benchmark Phase 4): the same model at the same hour side by side, which is the evidence for a model vendor throttling an egress IP. `tpsP50` is null in an hour with fewer than `minSamples` measured turns; `errorRate` is errors per 100 turns without `plan-limit` (the subscription's own usage limit, counted in `planLimit`); an error from a session that never named a model belongs to no series. With no `model`, the window's most used model is picked; `models` lists the window's models by turns. From the same per-turn rows as `GET /perf/turns`, kept for `perf.retentionDays`.",
+          parameters: [
+            {
+              name: 'model',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: "Default the window's most used model.",
+            },
+            { name: 'agent', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 24 hours ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Hourly series per placement',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfThroughput' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/boxes': {
+        get: {
+          tags: ['History'],
+          summary: 'Boxes with resource samples, latest minute and stalls',
+          description:
+            'Every box that reported resource samples in the window (at most 24 hours before `until`; the box timeline route reads longer ones), most recent first (benchmark Phase 4): its latest minute (`cpus`, own CPU `use` as % of one CPU, `steal`, `throttled` as % of cgroup periods, PSI `some`, memory used %), what it was doing then (`activity`: `boot` while supervisor tasks run, `failed`, `agent` working, `idle`), the stalls flagged that minute (`flags`: `steal` >= 10%, `throttled` >= 20%, `io-stall` PSI io >= 20, `mem-pressure` PSI memory >= 10), `minutes`, `stalledMinutes` (minutes with any flag) and `flagged` (minutes per flag) over the window, and the latest work score. `name`, `provider` and `state` are null for a box the hub no longer lists.',
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default an hour ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Box summaries',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfBoxes' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/turns': {
+        get: {
+          tags: ['History'],
+          summary: 'Agent throughput and model API errors',
+          description:
+            "Per-turn throughput and API error events, derived by the hub from the transcripts it ingests (benchmark Phase 3), aggregated per agent, model, provider and location over the window (on each turn's start). `tps` is output tokens per second of generation (request sent to last token), over the turns with at least `minTokens` output tokens; `ttftMs` is the time to first token where the agent records it (codex only). `errors` counts API errors by category: `plan-limit` (the subscription's usage limit) is kept apart from `rate-limit` (throttling), `overloaded`, `server-error`, `connection`, `timeout`, `auth`, `invalid-request` and `unknown`; `fatalErrors` are the ones that ended a turn, the rest were retried. Placement is the box's at write time (docker `local`, host sessions provider `host`). Kept for `perf.retentionDays` (default 7). No session, prompt or path is returned.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 24 hours ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            { name: 'agent', in: 'query', required: false, schema: { type: 'string' } },
+            { name: 'model', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'provider',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: '`docker`, `hetzner`, ..., or `host` for sessions run on a PC.',
+            },
+            { name: 'location', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+              description:
+                'Turns with fewer output tokens are counted but left out of the percentiles (they measure the wait for the first token, not generation).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Throughput groups',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfTurns' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/ranking': {
+        get: {
+          tags: ['History'],
+          summary: 'Benchmark ranking from this hub',
+          description:
+            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. No box name or id.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 7 days ago.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'The ranking',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share/preview': {
+        get: {
+          tags: ['History'],
+          summary: 'Preview the anonymous benchmark submission',
+          description:
+            "Read-only (benchmark Phase 5). `share` is the hub machine's global `bench.share` (`off` by default); `endpoint` is `bench.endpoint` (default `https://agent-box.sh/api/bench`), null with `endpointError` when invalid. `submissions` is the exact JSON a run now would post, one `BenchSubmission` per month of data (schema in `@agentbox/usage-view` `bench.ts`): per complete UTC day, counts and fixed-edge histograms of boot time per step, create failures by category, tokens/s, time to first token, model API errors and resource pressure, keyed by provider, size, location, agent, model and a work-score bucket, plus a random submitter id per month. Never box, project, repo, branch, session, host or user names, ids or paths. `sentDays` are days the endpoint already holds unchanged (left out). Posts and saves nothing: a month never sent shows a fresh `submitter`, and the first send mints the real one.",
+          responses: {
+            '200': {
+              description: 'The preview',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share/send': {
+        post: {
+          tags: ['History'],
+          summary: 'Send the benchmark submission now',
+          description:
+            'Runs the daily submission now. `{force: true}` resends days the endpoint already holds unchanged; the site de-duplicates them per submitter and day. Returns `{posted: [{month, days, stored, unchanged}], skipped}`. 409 while `bench.share` is off; 429 with `Retry-After` when the site rate limits; 502 when it refuses, is not configured or cannot be reached (a submitter id the site refuses is dropped and a new one minted for the next run).',
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { force: { type: 'boolean' } } },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'What was posted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '429': errorResponse,
+            '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share': {
+        put: {
+          tags: ['History'],
+          summary: 'Turn the anonymous benchmark on or off',
+          description:
+            "Writes `bench.share` (`on` or `off`) to the hub machine's global config, as `agentbox config set bench.share on --global` does. The sender reads it on every hourly tick, so no restart is needed. Turning it off sends nothing more; what was already sent stays until `DELETE /perf/share`. Returns `{share}`.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['share'],
+                  properties: { share: { type: 'string', enum: ['on', 'off'] } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The setting now in force',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '500': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['History'],
+          summary: 'Delete every benchmark submission this hub made',
+          description:
+            'Deletes, on the site that holds them, every submission this hub sent (each monthly submitter id with its own secret, kept on the hub), and stops resending any day before today. Returns `{deleted, failed}`; a failed id is kept to retry.',
+          responses: {
+            '200': {
+              description: 'What was deleted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/usage': {
+        get: {
+          tags: ['History'],
+          summary: 'Token usage',
+          description:
+            'Tokens from the recorded sessions (every agent, box and PC that ships to this hub), summed per model response and grouped by up to two dimensions. Usage rows outlive transcript retention. Cost is not computed.',
+          parameters: [
+            {
+              name: 'by',
+              in: 'query',
+              schema: { type: 'string' },
+              description:
+                'Comma-separated, at most two of: day, agent, account, box, project, host, model, session. Omit for totals only.',
+            },
+            {
+              name: 'since',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'ISO-8601, or a duration back from now (`30m`, `24h`, `7d`, `2w`).',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Exclusive end, same forms as `since`.',
+            },
+            {
+              name: 'tzOffset',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Minutes east of UTC that `day` buckets in (default 0).',
+            },
+            { name: 'agent', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'account',
+              in: 'query',
+              schema: { type: 'string' },
+              description:
+                "A subscription as `<agent>/<account>` (`claude/personal`); a bare account id matches that id of any agent. A box that borrows another agent's login (`--model-auth`) counts under the lender's subscription, and the `account` dimension's keys use the same `<agent>/<account>` form.",
+            },
+            {
+              name: 'box',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Box id or name.',
+            },
+            {
+              name: 'project',
+              in: 'query',
+              schema: { type: 'string' },
+              description:
+                'A repo URL or `host/owner/repo` key matches that repo exactly (ssh and https alike); other text is a substring of the repo URL.',
+            },
+            { name: 'host', in: 'query', schema: { type: 'string' }, description: 'Machine id.' },
+            { name: 'model', in: 'query', schema: { type: 'string' } },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Groups returned; default 200, max 1000.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Totals and groups',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      by: { type: 'array', items: { type: 'string' } },
+                      since: { type: 'string', nullable: true },
+                      until: { type: 'string', nullable: true },
+                      tzOffset: { type: 'integer' },
+                      totals: { type: 'object', properties: USAGE_TOTALS },
+                      groups: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            keys: {
+                              type: 'object',
+                              description: 'One entry per `by` dimension; null = unknown.',
+                              additionalProperties: { type: 'string', nullable: true },
+                            },
+                            labels: {
+                              type: 'object',
+                              description: 'Box name for `box`, title for `session`.',
+                              additionalProperties: { type: 'string', nullable: true },
+                            },
+                            ...USAGE_TOTALS,
+                          },
+                        },
+                      },
+                      truncated: { type: 'boolean' },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/memory': {
+        get: {
+          tags: ['History'],
+          summary: 'Live memory files of a repo',
+          description:
+            "The latest version of every memory file the hub holds for one repo's agent; tombstoned (deleted) paths are left out unless `deleted=1`. Boxes seed from this set and ship each change back as a new version (per-file last-writer-wins, every version kept).",
+          parameters: [
+            {
+              name: 'repo',
+              in: 'query',
+              required: true,
+              schema: { type: 'string' },
+              description:
+                'A git remote URL in any spelling (ssh, https, scp form) or its repo key (`github.com/owner/repo`, `local:<machine>:<path>`).',
+            },
+            {
+              name: 'agent',
+              in: 'query',
+              schema: { type: 'string' },
+              description: 'Default `claude`.',
+            },
+            {
+              name: 'scope',
+              in: 'query',
+              schema: { type: 'string', enum: ['project', 'global'] },
+              description: 'Default `project`.',
+            },
+            ,
+            {
+              name: 'deleted',
+              in: 'query',
+              schema: { type: 'string', enum: ['1', 'true'] },
+              description: 'Also list tombstoned paths (`deleted: true`).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'OK',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      files: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            path: { type: 'string' },
+                            version: { type: 'integer' },
+                            sha256: { type: 'string' },
+                            size: { type: 'integer' },
+                            deleted: { type: 'boolean' },
+                            updatedAt: { type: 'string' },
+                            origin: {
+                              type: 'object',
+                              properties: {
+                                boxId: { type: 'string', nullable: true },
+                                boxName: { type: 'string', nullable: true },
+                                provider: { type: 'string', nullable: true },
+                                hostId: { type: 'string', nullable: true },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/memory/repos': {
+        get: {
+          tags: ['History'],
+          summary: 'Repos with memory',
+          description: 'Every (repo, agent, scope) the hub holds memory for, newest write first.',
+          responses: {
+            '200': {
+              description: 'OK',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      sets: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            repoKey: { type: 'string' },
+                            agent: { type: 'string' },
+                            scope: { type: 'string' },
+                            files: { type: 'integer' },
+                            versions: { type: 'integer' },
+                            updatedAt: { type: 'string' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/memory/versions': {
+        get: {
+          tags: ['History'],
+          summary: 'Every version of a memory file',
+          description:
+            'Oldest first, tombstones included, each with the box (or host import) that wrote it.',
+          parameters: [
+            ...[
+              {
+                name: 'repo',
+                in: 'query',
+                required: true,
+                schema: { type: 'string' },
+                description:
+                  'A git remote URL in any spelling (ssh, https, scp form) or its repo key (`github.com/owner/repo`, `local:<machine>:<path>`).',
+              },
+              {
+                name: 'agent',
+                in: 'query',
+                schema: { type: 'string' },
+                description: 'Default `claude`.',
+              },
+              {
+                name: 'scope',
+                in: 'query',
+                schema: { type: 'string', enum: ['project', 'global'] },
+                description: 'Default `project`.',
+              },
+            ],
+            {
+              name: 'path',
+              in: 'query',
+              required: true,
+              schema: { type: 'string' },
+              description: 'Memory file path relative to the agent memory dir (e.g. `MEMORY.md`).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'OK',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      versions: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            path: { type: 'string' },
+                            version: { type: 'integer' },
+                            sha256: { type: 'string' },
+                            size: { type: 'integer' },
+                            deleted: { type: 'boolean' },
+                            updatedAt: { type: 'string' },
+                            origin: {
+                              type: 'object',
+                              properties: {
+                                boxId: { type: 'string', nullable: true },
+                                boxName: { type: 'string', nullable: true },
+                                provider: { type: 'string', nullable: true },
+                                hostId: { type: 'string', nullable: true },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/memory/file': {
+        get: {
+          tags: ['History'],
+          summary: 'One version of a memory file',
+          description:
+            'Default: the latest. `content` is base64 of the stored bytes (redacted at the edge).',
+          parameters: [
+            ...[
+              {
+                name: 'repo',
+                in: 'query',
+                required: true,
+                schema: { type: 'string' },
+                description:
+                  'A git remote URL in any spelling (ssh, https, scp form) or its repo key (`github.com/owner/repo`, `local:<machine>:<path>`).',
+              },
+              {
+                name: 'agent',
+                in: 'query',
+                schema: { type: 'string' },
+                description: 'Default `claude`.',
+              },
+              {
+                name: 'scope',
+                in: 'query',
+                schema: { type: 'string', enum: ['project', 'global'] },
+                description: 'Default `project`.',
+              },
+            ],
+            {
+              name: 'path',
+              in: 'query',
+              required: true,
+              schema: { type: 'string' },
+              description: 'Memory file path relative to the agent memory dir (e.g. `MEMORY.md`).',
+            },
+            {
+              name: 'version',
+              in: 'query',
+              schema: { type: 'integer' },
+              description: 'Default: the latest live version.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'OK',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      file: {
+                        type: 'object',
+                        properties: {
+                          path: { type: 'string' },
+                          version: { type: 'integer' },
+                          sha256: { type: 'string' },
+                          size: { type: 'integer' },
+                          deleted: { type: 'boolean' },
+                          updatedAt: { type: 'string' },
+                          origin: {
+                            type: 'object',
+                            properties: {
+                              boxId: { type: 'string', nullable: true },
+                              boxName: { type: 'string', nullable: true },
+                              provider: { type: 'string', nullable: true },
+                              hostId: { type: 'string', nullable: true },
+                            },
+                          },
+                        },
+                      },
+                      content: { type: 'string', description: 'base64' },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/history/host': {
+        get: {
+          tags: ['History'],
+          summary: 'Host-session watcher',
+          description:
+            "This hub machine's host-session watcher (agent-history Phase 5): the global toggle (`history.hostSessions`), every project folder agentbox knows here with its own setting (`allow`/`deny`/`inherit`) and outcome, and the watcher's last pass (`status`, null when it never ran).",
+          responses: {
+            '200': {
+              description: 'OK',
+              content: { 'application/json': { schema: hostSessionsViewSchema } },
+            },
+          },
+        },
+        put: {
+          tags: ['History'],
+          summary: 'Toggle host sessions',
+          description:
+            "Turn the watcher on or off (`enabled`, the global key), and/or allow, deny or reset one project folder (`project`). Writes this hub machine's config; the watcher applies it on its next pass. Refused (403) for a device-token caller: only the hub owner decides what this machine ships. Answers the updated view.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    enabled: { type: 'boolean' },
+                    project: {
+                      type: 'object',
+                      properties: {
+                        folder: { type: 'string', description: 'Absolute path.' },
+                        mode: { type: 'string', enum: ['allow', 'deny', 'inherit'] },
+                      },
+                      required: ['folder', 'mode'],
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'OK',
+              content: { 'application/json': { schema: hostSessionsViewSchema } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '403': errorResponse,
+          },
+        },
+      },
+      '/history/chunks': {
+        post: {
+          tags: ['History'],
+          summary: 'Ingest one transcript frame',
+          description:
+            "One slice of an agent transcript file, shipped by a relay or an in-box shipper. Accepted only at the offset the hub holds for `(origin.boxId, agent, path)`, with `sha256Prefix` equal to the hash it recorded; otherwise the answer is `ok: false, code: offset_mismatch` carrying the hub's `offset` and `sha256`, and the shipper resumes from there (or re-ships from 0 with `reset: true` when its file was rewritten). `data` is base64 of bytes already redacted at the edge; hashes cover the raw file. The hub's own relay calls the same ingest in-process. Always 200 for a well-formed frame, whatever the outcome.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    origin: {
+                      type: 'object',
+                      description:
+                        "A box session names `boxId`. A session run directly on a PC (`kind: host`) names `hostId` instead; a device-token caller's `hostId` is replaced with its verified device id.",
+                      properties: {
+                        kind: { type: 'string', enum: ['box', 'host'] },
+                        boxId: { type: 'string' },
+                        boxName: { type: 'string' },
+                        provider: { type: 'string' },
+                        hostId: { type: 'string' },
+                        projectRepoUrl: { type: 'string' },
+                      },
+                    },
+                    agent: { type: 'string', description: 'Agent id, e.g. `claude`.' },
+                    path: {
+                      type: 'string',
+                      description:
+                        'Relative to the agent config dir, e.g. `projects/-workspace/<sessionId>.jsonl`. No empty or `..` segments.',
+                    },
+                    offset: { type: 'integer', minimum: 0 },
+                    sha256Prefix: {
+                      type: 'string',
+                      description: 'sha256 hex of raw bytes [0, offset); empty at 0.',
+                    },
+                    sha256: {
+                      type: 'string',
+                      description: 'sha256 hex of raw bytes [0, offset + length).',
+                    },
+                    data: {
+                      type: 'string',
+                      format: 'byte',
+                      description: 'base64, at most 8 MiB decoded.',
+                    },
+                    reset: {
+                      type: 'boolean',
+                      description: 'The file was rewritten: start a new generation at 0.',
+                    },
+                  },
+                  required: ['origin', 'agent', 'path', 'offset', 'sha256Prefix', 'sha256', 'data'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The ingest result',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      ok: { type: 'boolean' },
+                      offset: { type: 'integer' },
+                      sha256: { type: 'string' },
+                      code: {
+                        type: 'string',
+                        enum: ['offset_mismatch', 'disabled', 'invalid', 'unavailable'],
+                      },
+                      message: { type: 'string' },
+                    },
+                    required: ['ok'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/workspaces': {
         get: {
           tags: ['Workspaces'],
@@ -1006,7 +3664,14 @@ export function buildOpenApi(): Record<string, unknown> {
                   properties: {
                     host: {
                       type: 'string',
-                      description: '`os.hostname()` of the machine the folders are on.',
+                      description:
+                        'Hostname of the machine the folders are on (its display label).',
+                    },
+                    machineId: {
+                      type: 'string',
+                      format: 'uuid',
+                      description:
+                        "That machine's `~/.agentbox/machine-id`: its identity. `host` is only its label. Optional for clients that predate machine ids.",
                     },
                     root: { type: 'string', description: 'Absolute folder path on `host`.' },
                     name: {
@@ -1680,7 +4345,14 @@ export function buildOpenApi(): Record<string, unknown> {
                     },
                     host: {
                       type: 'string',
-                      description: 'Hostname of the machine the session runs on.',
+                      description:
+                        'Hostname of the machine the session runs on (its display label).',
+                    },
+                    machineId: {
+                      type: 'string',
+                      format: 'uuid',
+                      description:
+                        "That machine's `~/.agentbox/machine-id`: its identity. `host` is only its label. Optional for clients that predate machine ids.",
                     },
                     managerId: { type: 'string', pattern: '^[0-9a-f]{16}$' },
                     tmuxPane: {
@@ -2275,7 +4947,14 @@ export function buildOpenApi(): Record<string, unknown> {
                     },
                     host: {
                       type: 'string',
-                      description: 'os.hostname() of the machine the session runs on.',
+                      description:
+                        'Hostname of the machine the session runs on (its display label).',
+                    },
+                    machineId: {
+                      type: 'string',
+                      format: 'uuid',
+                      description:
+                        "That machine's `~/.agentbox/machine-id`: its identity. `host` is only its label. Optional for clients that predate machine ids.",
                     },
                     cwd: { type: 'string', description: 'Absolute folder on that machine.' },
                     tmuxSession: {
@@ -2829,9 +5508,9 @@ export function buildOpenApi(): Record<string, unknown> {
       '/providers/{id}/size-check': {
         post: {
           tags: ['Providers'],
-          summary: 'Would a box created at this size actually get it?',
+          summary: 'Would a box created at this size (and location) actually get it?',
           description:
-            'Most backends apply a size per create and answer false. Daytona and e2b fix CPU/memory when the base is baked and discard anything else, so they answer true with the reason to show. Lets a create form re-bake only when the size really differs from the baked one. Advisory: an unresolvable provider or a backend with no opinion answers false.',
+            "Most backends apply a size per create and answer false. Daytona and e2b fix CPU/memory when the base is baked and discard anything else, so they answer true with the reason to show. Lets a create form re-bake only when the size really differs from the baked one. With a `location`, also asks the provider's live catalog whether that size exists there (hetzner server types, DigitalOcean sizes, the regions a daytona base snapshot is in) and answers `offered`; an empty size means the configured default, which is the case worth catching (hetzner's default cx23 is EU-only). Advisory: an unresolvable provider or a backend with no opinion answers false and omits `offered`.",
           parameters: [
             {
               name: 'id',
@@ -2852,10 +5531,24 @@ export function buildOpenApi(): Record<string, unknown> {
                     size: {
                       type: 'string',
                       description:
-                        'A literal --size value for this provider (e.g. cx43, 4, 4-8-10). Opaque here — the provider parses it.',
+                        'A literal --size value for this provider (e.g. cx43, 4, 4-8-10). Opaque here — the provider parses it. Optional when `location` is given (empty = the configured default size).',
+                    },
+                    location: {
+                      type: 'string',
+                      description:
+                        'A literal --location value for this provider (e.g. hel1, fra1, eu). One of size / location is required.',
+                    },
+                    agent: {
+                      type: 'string',
+                      description:
+                        "The create's agent (e.g. claude). With a location, picks the snapshot the create would boot (the agent's baked variant, else the base), whose regions and disk are checked. Absent or `none` = the base.",
+                    },
+                    projectId: {
+                      type: 'string',
+                      description:
+                        "The create's project (GET /projects id). With an empty size, the project's configured size is the one checked, as the create would use it. Absent = this hub's global config.",
                     },
                   },
-                  required: ['size'],
                 },
               },
             },
@@ -2876,6 +5569,16 @@ export function buildOpenApi(): Record<string, unknown> {
                       reason: {
                         type: 'string',
                         description: "Why, in the provider's own words. Only when rebakeRequired.",
+                      },
+                      offered: {
+                        type: 'boolean',
+                        description:
+                          'Only when a location was asked about and the provider has a live catalog: whether a box of this size can be created there. Absent = nothing to say.',
+                      },
+                      offeredReason: {
+                        type: 'string',
+                        description:
+                          'Why not, and what is offered there instead. Only when offered is false.',
                       },
                     },
                     required: ['rebakeRequired'],
@@ -2952,6 +5655,321 @@ export function buildOpenApi(): Record<string, unknown> {
             '400': errorResponse,
             '401': errorResponse,
             '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices': {
+        get: {
+          tags: ['Devices'],
+          summary: 'List enrolled devices',
+          description:
+            "Revoked devices included. `current` is the caller's own device id when it called with a device token.",
+          responses: {
+            '200': {
+              description: 'Devices',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      devices: { type: 'array', items: { $ref: '#/components/schemas/Device' } },
+                      current: { type: ['string', 'null'] },
+                    },
+                    required: ['devices', 'current'],
+                  },
+                },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/code': {
+        post: {
+          tags: ['Devices'],
+          summary: 'Start enrolling a device',
+          description:
+            'Unauthenticated: the PC has no credential yet. Returns a `userCode` the owner approves at `verificationPath` in the web UI, and a secret `deviceCode` the PC polls `/devices/token` with every `interval` seconds until `expiresIn`. At most 3 codes can wait per source address (50 overall); the owner can clear the list.',
+          security: [],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    deviceId: { type: 'string', description: "The PC's machine id" },
+                    label: { type: 'string', description: 'Display name, usually the hostname' },
+                    currentToken: {
+                      type: 'string',
+                      description:
+                        "A re-login's current device token: marks the code `proven` (it comes from that computer)",
+                    },
+                  },
+                  required: ['deviceId'],
+                },
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Code opened',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      deviceCode: { type: 'string' },
+                      userCode: { type: 'string', description: 'XXXX-XXXX' },
+                      verificationPath: { type: 'string' },
+                      expiresIn: { type: 'number' },
+                      interval: { type: 'number' },
+                    },
+                    required: [
+                      'deviceCode',
+                      'userCode',
+                      'verificationPath',
+                      'expiresIn',
+                      'interval',
+                    ],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '429': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/token': {
+        post: {
+          tags: ['Devices'],
+          summary: 'Poll for the device token',
+          description:
+            'Unauthenticated: the `deviceCode` is the proof. 400 with code `authorization_pending` until the owner decides, then the token exactly once; `access_denied` or `expired_token` end the poll.',
+          security: [],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { deviceCode: { type: 'string' } },
+                  required: ['deviceCode'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Approved',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      token: { type: 'string' },
+                      device: { $ref: '#/components/schemas/Device' },
+                    },
+                    required: ['token', 'device'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/pending': {
+        get: {
+          tags: ['Devices'],
+          summary: 'List enrollment codes waiting for approval',
+          responses: {
+            '200': {
+              description: 'Pending codes',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      pending: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            userCode: { type: 'string' },
+                            deviceId: { type: 'string' },
+                            label: { type: 'string' },
+                            createdAt: { type: 'string', format: 'date-time' },
+                            expiresAt: { type: 'string', format: 'date-time' },
+                            reenroll: {
+                              type: 'boolean',
+                              description: 'Approving replaces the token of an enrolled device',
+                            },
+                            proven: {
+                              type: 'boolean',
+                              description: "The request carried that device's current token",
+                            },
+                            sourceIp: {
+                              type: 'string',
+                              description: 'Address the code was opened from (empty when unknown)',
+                            },
+                          },
+                          required: [
+                            'userCode',
+                            'deviceId',
+                            'label',
+                            'createdAt',
+                            'expiresAt',
+                            'reenroll',
+                            'proven',
+                            'sourceIp',
+                          ],
+                        },
+                      },
+                    },
+                    required: ['pending'],
+                  },
+                },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['Devices'],
+          summary: 'Deny every waiting enrollment code',
+          description:
+            'Owner only: the owner (a signed-in session, or the API key together with the admin token in `X-Agentbox-Admin-Token`; the API key alone gets 403). The way out of a flood of unsolicited codes; their polls get `access_denied`.',
+          responses: {
+            '200': {
+              description: 'Denied',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { denied: { type: 'number' } },
+                    required: ['denied'],
+                  },
+                },
+              },
+            },
+            '401': errorResponse,
+            '403': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/approve': {
+        post: {
+          tags: ['Devices'],
+          summary: 'Approve an enrollment code',
+          description:
+            'Owner only: the owner (a signed-in session, or the API key together with the admin token in `X-Agentbox-Admin-Token`; the API key alone gets 403). A device token gets 403: a stolen laptop must not mint a spare, and a device token reads custody, so the API key alone must not mint one either.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { userCode: { type: 'string' } },
+                  required: ['userCode'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Approved',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { device: { $ref: '#/components/schemas/Device' } },
+                    required: ['device'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '403': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/deny': {
+        post: {
+          tags: ['Devices'],
+          summary: 'Deny an enrollment code',
+          description: 'Owner only, like approve. The polling PC gets `access_denied`.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { userCode: { type: 'string' } },
+                  required: ['userCode'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Denied' },
+            '400': errorResponse,
+            '401': errorResponse,
+            '403': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/{id}': {
+        patch: {
+          tags: ['Devices'],
+          summary: 'Rename a device',
+          description:
+            'The owner may rename any device (the owner (a signed-in session, or the API key together with the admin token in `X-Agentbox-Admin-Token`; the API key alone gets 403)); a device token only itself.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { label: { type: 'string' } },
+                  required: ['label'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': { description: 'Renamed' },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/devices/{id}/revoke': {
+        post: {
+          tags: ['Devices'],
+          summary: 'Revoke a device',
+          description:
+            "Immediate: the device's next request is a 401, and any stream it holds open is closed. Idempotent. The owner may revoke any device (the owner (a signed-in session, or the API key together with the admin token in `X-Agentbox-Admin-Token`; the API key alone gets 403)); a device token may revoke only itself (403 otherwise).",
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': { description: 'Revoked' },
+            '401': errorResponse,
+            '404': errorResponse,
             '503': errorResponse,
           },
         },
@@ -3394,7 +6412,7 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Custody'],
           summary: 'List the custody manifest (metadata only)',
           description:
-            'What the hub holds so a box created from either side is usable from both: agent credentials, project seeds, provider bake records, and per-box SSH keys. Returns paths, hashes, sizes and mtimes ONLY — value bytes never leave the box (same contract as `agentbox hub custody list`). Optional `?prefix=` scopes the listing to a custody scope (`agents` | `projects` | `prepared` | `boxes`) or a `scope/subject`.',
+            'What the hub holds so a box created from either side is usable from both: agent credentials, project seeds, provider bake records, and per-box SSH keys. Returns paths, hashes, sizes and mtimes ONLY — value bytes never leave the box (same contract as `agentbox hub custody list`). Optional `?prefix=` scopes the listing to a custody scope (`agents` | `projects` | `prepared` | `boxes` | `skills`) or a `scope/subject`.',
           parameters: [
             {
               name: 'prefix',
@@ -3532,6 +6550,741 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/boxes/{id}/skills': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Box id',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: 'Library skills on a box',
+          description:
+            'The set this hub last served the box: `{boxId, recordedAt?, skills: [{name, version, current?, pending?, behind}]}`. `behind` = the box holds something other than current (it slept through an update or its sync failed).',
+          responses: {
+            '200': {
+              description: 'The box skills',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/boxes/{id}/skills/sync': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Box id',
+          },
+        ],
+        post: {
+          tags: ['Skills'],
+          summary: "Sync a box's skills now",
+          description:
+            "Runs `agentbox-ctl skills sync` in the box over the provider's exec. Answers `{boxId, status: synced|failed|not-running, detail?}`; a box that is not running is not woken. Backs `agentbox skills update --box`.",
+          responses: {
+            '200': {
+              description: 'The outcome',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skills': {
+        get: {
+          tags: ['Skills'],
+          summary: 'List the skills library',
+          description:
+            'One row per stored skill (description, current version = tree hash, size, file count, source PC, updated, version count). `seeded` is true once any skill was ever imported and stays true after the last one is discarded, so the automatic first seed from a PC runs only once per hub. Backs `agentbox skills --list`.',
+          responses: {
+            '200': {
+              description: 'The library',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillsListing' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        post: {
+          tags: ['Skills'],
+          summary: 'Add skills from a git repo or a marketplace plugin',
+          description:
+            "The HUB fetches the source. Body: `{git: {url, ref?, path?}}` (url: https, ssh, git@host:path or owner/repo; `file:///` only from loopback on a local hub) or `{marketplace: {marketplace, url, ref?, plugin}}` (the marketplace repo; only the plugin's skills are imported), plus `skills?` (names; default every skill found), `policy?` (`auto`|`manual`; default `manual` for both sources), `allowFindings?`, `dryRun?`. Each skill goes through the PC upload's normalization, size cap and secret scan. Answers `{commit, candidates, imported, skipped}`. Backs `agentbox skills add`.",
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          responses: {
+            '200': {
+              description: 'Added',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skills/{name}': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+            description: 'Skill name (the Agent Skills `name`). `agentbox-*` is reserved.',
+          },
+        ],
+        put: {
+          tags: ['Skills'],
+          summary: 'Store a version of a skill',
+          description:
+            "Raw gzip tarball body of the normalized skill tree. Metadata rides the `X-AgentBox-Skill-Meta` header as base64 JSON: `{sha256, description, size, files, source?: {host, machineId, path}}`, where `sha256` is the tree hash the PC computed (the version id). Under the skill's `auto` policy the version becomes current and running boxes behind on it sync; under `manual` it waits as `pending`. `linked: true` in the metadata marks a PC's linked-folder upload. The newest 5 versions are kept, never dropping current or pending. The body is received whole and checked before anything is stored: a length other than `Content-Length` or a tarball that does not unpack to the tree `sha256` names is refused 400, one over the hub custody blob cap (`AGENTBOX_CUSTODY_MAX_BLOB_BYTES`, default 100 MiB) or over 100 MiB unpacked 413. A skipped name (`/skill-skips`) is refused with 409. The first import ever marks the library seeded. Backs `agentbox skills --upload` and the automatic first seed.",
+          parameters: [
+            {
+              name: 'X-AgentBox-Skill-Meta',
+              in: 'header',
+              required: true,
+              schema: { type: 'string' },
+              description: 'base64-encoded JSON metadata (see description)',
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } },
+          },
+          responses: {
+            '200': {
+              description: 'Stored',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillImport' } },
+              },
+            },
+            '400': errorResponse,
+            '409': errorResponse,
+            '413': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        patch: {
+          tags: ['Skills'],
+          summary: "Set a skill's update policy",
+          description:
+            'Body `{policy: "auto"|"manual"}`. `auto`: a new version becomes current and running boxes sync. `manual`: it waits as `pending` until approved.',
+          responses: {
+            '200': {
+              description: 'The skill row',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['Skills'],
+          summary: 'Discard a skill',
+          description:
+            'Deletes the skill and every stored version. The library stays marked seeded. Backs `agentbox skills --discard`.',
+          responses: {
+            '200': {
+              description: 'Discarded',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { name: { type: 'string' }, removed: { type: 'integer' } },
+                    required: ['name', 'removed'],
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+      },
+      '/skills/{name}/refresh': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name',
+          },
+        ],
+        post: {
+          tags: ['Skills'],
+          summary: 'Re-fetch a git or marketplace skill',
+          description:
+            "The hub fetches the skill's upstream. A changed tree lands as `pending` under the `manual` policy (the git/marketplace default: the skill is behind until approved) or becomes current under `auto`, which syncs the running boxes behind on it. Body: `{allowFindings?}`. Answers `{name, status: up-to-date|pending|applied|blocked|failed|not-refreshable, from?, to?, commit?, reason?}`. Backs `agentbox skills refresh`.",
+          responses: {
+            '200': {
+              description: 'The outcome',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skills/{name}/approve': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name',
+          },
+        ],
+        post: {
+          tags: ['Skills'],
+          summary: 'Apply a pending update',
+          description:
+            'The pending version becomes current and every running box behind on the skill runs `agentbox-ctl skills sync`. Answers `{name, from, to, skill}`. `400` when nothing is pending. Optional body `{version}`: the version the caller reviewed; a pending version that moved since answers `409 conflict` instead of approving something unseen. Backs `agentbox skills update` and the web Review update.',
+          responses: {
+            '200': {
+              description: 'Applied',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+      },
+      '/skills/{name}/diff': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name',
+          },
+          {
+            name: 'from',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Version (default: current, or the one before it)',
+          },
+          {
+            name: 'to',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Version (default: pending, else current)',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: 'Diff two versions of a skill',
+          description:
+            "Answers `{name, from, to, files: [{path, status: added|removed|modified, modeOnly?, binary?, before?, after?}], findings: [{rule, path, line}]}`; text bodies over 256 KiB and binary files are named without content. `findings` is the hub's secret scan of the `to` tree. Takes the same read as the tarball (a signed-in session may). Backs `agentbox skills diff` and the web pending-update view.",
+          responses: {
+            '200': {
+              description: 'The diff',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+      },
+      '/skills/{name}/skill-md': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: "Read a version's SKILL.md",
+          description:
+            'Answers `{name, version, content, files: [{path, size, mode}]}` for `?version=` (default: current). Takes the same read as `/diff` (admin token, an enrolled device token, loopback on a local hub, or a signed-in owner session). Backs the web SKILL.md editor.',
+          parameters: [
+            {
+              name: 'version',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Version (7 to 64 hex; default: current)',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'SKILL.md and the file list',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+          },
+        },
+        put: {
+          tags: ['Skills'],
+          summary: 'Save SKILL.md as a new version',
+          description:
+            "Body `{content, base?, allowFindings?}`. The hub copies the `base` version's other files, swaps SKILL.md, checks the frontmatter (name matches, description present) and the secret scan, and stores the tree as a new `upload` version that becomes current; running boxes holding the skill sync. A `base` other than the current version is refused with `409 conflict` (the skill moved since the editor opened it), checked under the skill's lock. Without `base` the skill must not exist yet: a new skill with SKILL.md only. Answers the import result plus `findings`.",
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          responses: {
+            '200': {
+              description: 'Stored',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '404': errorResponse,
+          },
+        },
+      },
+      '/skill-status': {
+        get: {
+          tags: ['Skills'],
+          summary: 'Pending skill updates and boxes behind',
+          description:
+            "Answers `{pending: [{name, version}], boxes: [{boxId, behind: [name]}]}`: the skills with a version waiting for approval, and the live boxes holding something other than the library's current version. Metadata only; one call for a badge. Approve with `POST /skills/{name}/approve`, bring a box level with `POST /boxes/{id}/skills/sync`.",
+          responses: {
+            '200': {
+              description: 'The overview',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+          },
+        },
+      },
+      '/skill-machines': {
+        get: {
+          tags: ['Skills'],
+          summary: 'Machines to compare the skills library with',
+          description:
+            "The hub's own machine (unless it is a deployed server) and the enrolled devices, each with `online` (its relay is connected now). `defaultId` is the one the skills page opens on.",
+          responses: {
+            '200': {
+              description: 'The machines',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      machines: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/SkillMachine' },
+                      },
+                      defaultId: { type: 'string', nullable: true },
+                    },
+                    required: ['machines', 'defaultId'],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/skill-machines/{id}/compare': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Machine id (`GET /skill-machines`)',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: 'Compare the skills library with a machine',
+          description:
+            "Asks that machine's relay for the skills in its agent skill dirs (with tree hashes) and lines them up with the library by name: `same`, `differs` (`newer` says which side changed last), `local-only`, `hub-only`, or `skipped` for a name marked never-sync (`/skill-skips`; never counted in `outOfSync`). When the machine can't be asked (offline, failed), `error` says why and every library skill is listed as `unknown`. `agents` names the agents whose PC skill dirs the skill came from; delivery to boxes is unaffected. Nothing about the machine is stored. It names the machine's paths and secret-scan hits, so it needs the owner (a session or the admin token), or the device token of that same machine: an enrolled computer may compare itself, never another one.",
+          responses: {
+            '200': {
+              description: 'The comparison',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillCompare' } },
+              },
+            },
+            '403': {
+              description:
+                "Not the owner session or admin token, nor that machine's own device token",
+            },
+            '404': { description: 'No such machine' },
+          },
+        },
+      },
+      '/skill-machines/{id}/pull': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Machine id (`GET /skill-machines`)',
+          },
+        ],
+        post: {
+          tags: ['Skills'],
+          summary: 'Pull skills from a machine into the library',
+          description:
+            'Reads each named skill off that machine (an enrolled device confirms on its side first, mirrored to `/approvals`) and imports it, as `agentbox skills` uploads. A skill with secret-scan findings is refused unless `allowFindings`. A skipped name (`/skill-skips`) refuses the whole request with 409. Needs the owner: a session or the admin token (a device token is refused). A device that does not answer within 3 min fails that skill and the rest of the batch.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    names: { type: 'array', items: { type: 'string' } },
+                    allowFindings: { type: 'boolean' },
+                  },
+                  required: ['names'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description:
+                'One result per name: `{name, status: imported|unchanged|held, version}` or `{name, status: failed, reason}`',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '409': errorResponse,
+            '403': {
+              description: 'Not the owner session or admin token (a device token is refused)',
+            },
+          },
+        },
+      },
+      '/skill-machines/{id}/send': {
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Machine id (`GET /skill-machines`)',
+          },
+        ],
+        post: {
+          tags: ['Skills'],
+          summary: 'Send library skills to a machine',
+          description:
+            "Installs each named skill's current version at `~/.agents/skills/<name>` on that machine (plus a link for an agent that does not read that dir), after a confirm on an enrolled device. The machine re-derives the tree hash before writing. A different local copy is replaced only with `overwrite`. A skipped name (`/skill-skips`) refuses the whole request with 409. Needs the owner: a session or the admin token (a device token is refused). A device that does not answer within 3 min fails that skill and the rest of the batch. A local copy that cannot be read is never replaced.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    names: { type: 'array', items: { type: 'string' } },
+                    overwrite: { type: 'boolean' },
+                  },
+                  required: ['names'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description:
+                'One result per name: `{name, status: installed|replaced|unchanged, dir, links?, kept?}`, `{name, status: skipped, reason}` or `{name, status: failed, reason}`',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '409': errorResponse,
+            '403': {
+              description: 'Not the owner session or admin token (a device token is refused)',
+            },
+          },
+        },
+      },
+      '/skills/{name}/tarball': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name',
+          },
+          {
+            name: 'version',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Tree hash of a stored version (default: current)',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: 'Download a version of a skill',
+          description:
+            'Streams the gzip tarball. `X-AgentBox-Skill-Version` carries the tree hash; the CLI re-derives it from the extracted files before installing. ELEVATED like custody byte reads: the admin token or an enrolled device token in `X-Agentbox-Admin-Token` (a local hub: loopback), or a signed-in owner session (skill content only; custody itself keeps the stricter rule); the API key alone gets `401`. Backs `agentbox skills --download`. A skipped skill (`/skill-skips`) answers 409.',
+          responses: {
+            '200': {
+              description: 'The tarball',
+              content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+          },
+        },
+      },
+      '/skills/{name}/propose': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name (must match the SKILL.md frontmatter)',
+          },
+        ],
+        post: {
+          tags: ['Skills'],
+          summary: 'Propose a skill written in a box for the library',
+          description:
+            "Body: the skill's gzip tarball. `X-AgentBox-Skill-Proposal`: base64 JSON `{ box: {id, name}, agent?, source?: {host?, machineId?, path?} }`. The hub reads the tarball itself (tree hash, frontmatter, secret scan) and parks ONE approval (default no, 24 h) under the box's id in `/api/v1/approvals`; nothing is stored until it is approved. `unchanged` = the library's current version is already this tree. Backs the propose step of `agentbox download <agent>`.",
+          responses: {
+            '200': {
+              description: 'Proposal state',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      name: { type: 'string' },
+                      version: { type: 'string', description: 'Tree hash the hub derived' },
+                      status: { type: 'string', enum: ['pending', 'unchanged'] },
+                      isNew: { type: 'boolean' },
+                      findings: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            rule: { type: 'string' },
+                            path: { type: 'string' },
+                            line: { type: 'integer' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            '400': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skill-skips': {
+        get: {
+          tags: ['Skills'],
+          summary: 'List skipped skills',
+          description:
+            'Skills marked "never sync" on the skills page (the Sync column) or with `agentbox skills skip`: `{skipped: [{name, at}]}`. Keyed by name, so a skill only on a PC can be listed. A skipped skill is not delivered to boxes (whatever the bindings or create flags say), not imported from a PC (first seed, upload, pull) and not sent to one. Stored on this hub next to the library.',
+          responses: {
+            '200': {
+              description: 'The skipped names',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillSkips' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skill-skips/{name}': {
+        parameters: [
+          {
+            name: 'name',
+            in: 'path',
+            required: true,
+            schema: { type: 'string' },
+            description: 'Skill name (need not be in the library)',
+          },
+        ],
+        put: {
+          tags: ['Skills'],
+          summary: 'Skip a skill (never sync it)',
+          description:
+            'Marks the name never-sync. Running boxes that hold it sync now and drop it. Deletes nothing from the library or any PC. Answers `{changed, skipped}`. Backs `agentbox skills skip`.',
+          responses: {
+            '200': {
+              description: 'The list after the write',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillSkips' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['Skills'],
+          summary: 'Sync a skipped skill again',
+          description:
+            'Clears the skip. New boxes get the skill again, and every box that pulled from this hub syncs now. Answers `{changed, skipped}`. Backs `agentbox skills unskip`.',
+          responses: {
+            '200': {
+              description: 'The list after the write',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillSkips' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skill-bindings': {
+        parameters: [
+          {
+            name: 'scope',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', enum: ['global', 'workspace', 'project', 'box'] },
+            description: 'Scope to read or write (GET without it returns every scope)',
+          },
+          {
+            name: 'scopeId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description:
+              'workspace: 16-hex workspace id; project: repo key (e.g. `github.com/owner/repo`); box: box id; global: none',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: 'Read skill bindings',
+          description:
+            'Which library skills each scope includes or excludes. Without `scope`: the whole document `{schema, global, workspace, project, box}`, each a `{<skill>: include|exclude}` map (keyed by scope id below global). With `scope`: `{scope, scopeId?, bindings}`. Resolution per skill, most specific first: create flags > box > project > workspace > global; a skill bound nowhere is in every box. Backs `agentbox skills bindings`.',
+          responses: {
+            '200': {
+              description: 'Bindings',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        put: {
+          tags: ['Skills'],
+          summary: 'Change skill bindings in one scope',
+          description:
+            "Merges `{bindings: {<skill>: 'include' | 'exclude' | null}}` into the scope named by `?scope&scopeId`; `null` clears a binding so the skill inherits from the next scope down. Returns `{scope, scopeId?, bindings}` after the write. A running box applies the change at its next skills sync. Backs `agentbox skills enable|disable`.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    bindings: {
+                      type: 'object',
+                      additionalProperties: {
+                        type: 'string',
+                        enum: ['include', 'exclude'],
+                        nullable: true,
+                      },
+                    },
+                  },
+                  required: ['bindings'],
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The scope after the write',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/skill-bindings/resolve': {
+        parameters: [
+          {
+            name: 'repo',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Git remote URL of the project (keyed on the hub)',
+          },
+          {
+            name: 'projectKey',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Repo key computed by the caller (wins over `repo`)',
+          },
+          {
+            name: 'workspaceId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Workspace id',
+          },
+          {
+            name: 'boxId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+            description: 'Box id, for box bindings',
+          },
+        ],
+        get: {
+          tags: ['Skills'],
+          summary: 'Preview the skill set of a box',
+          description:
+            "The library skills a box in this project/workspace would get from the bindings alone (before create flags): `{library, projectKey?, skills: [{name, description, included, from}]}`, `from` = `box | project | workspace | global | default`. `library: false` = never seeded. Backs the create modal's Skills picker.",
+          responses: {
+            '200': {
+              description: 'Preview',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/system': {
         get: {
           tags: ['System'],
@@ -3553,10 +7306,28 @@ export function buildOpenApi(): Record<string, unknown> {
         bearerAuth: {
           type: 'http',
           scheme: 'bearer',
-          description: 'The hub token (Authorization: Bearer <token>).',
+          description:
+            'The hub token (local hub), the API key `AGENTBOX_HUB_API_KEY` (deployed hub), or the token of a device enrolled with `agentbox hub login`.',
         },
       },
       schemas: {
+        Checkout: {
+          type: 'object',
+          description: 'One machine\u2019s checkout of one repo.',
+          properties: {
+            repoKey: {
+              type: 'string',
+              description:
+                'Machine-independent repo identity: `host/path`, lowercased, without scheme, user, port or `.git` (`github.com/acme/web`); `local:<machineId>:<path>` for a local-path remote.',
+            },
+            machineId: { type: 'string', format: 'uuid' },
+            folder: { type: 'string', description: 'Absolute folder on that machine.' },
+            label: { type: 'string', description: 'The machine\u2019s hostname, display only.' },
+            seenAt: { type: 'string', format: 'date-time', description: 'Last report.' },
+            head: { type: 'string', description: 'Checked-out branch at the last report.' },
+          },
+          required: ['repoKey', 'machineId', 'folder', 'label', 'seenAt'],
+        },
         Health: {
           type: 'object',
           properties: {
@@ -3565,6 +7336,19 @@ export function buildOpenApi(): Record<string, unknown> {
             profile: { type: 'string' },
           },
           required: ['ok', 'apiVersion'],
+        },
+        Device: {
+          type: 'object',
+          description: 'A PC enrolled with `agentbox hub login`; `id` is its machine id.',
+          properties: {
+            id: { type: 'string' },
+            label: { type: 'string' },
+            createdAt: { type: 'string', format: 'date-time' },
+            lastSeenAt: { type: ['string', 'null'], format: 'date-time' },
+            revokedAt: { type: ['string', 'null'], format: 'date-time' },
+            userId: { type: ['string', 'null'], description: 'Reserved for team hubs; null' },
+          },
+          required: ['id', 'label', 'createdAt', 'lastSeenAt', 'revokedAt', 'userId'],
         },
         CustodyEntry: {
           type: 'object',
@@ -3611,6 +7395,145 @@ export function buildOpenApi(): Record<string, unknown> {
               required: ['data'],
             },
           ],
+        },
+        SkillSummary: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            description: { type: 'string' },
+            current: { type: 'string', description: 'Tree hash of the current version' },
+            size: { type: 'integer', description: 'Unpacked bytes' },
+            files: { type: 'integer' },
+            tarballBytes: { type: 'integer' },
+            updatedAt: { type: 'string' },
+            source: {
+              type: 'object',
+              properties: {
+                host: { type: 'string' },
+                machineId: { type: 'string' },
+                path: { type: 'string' },
+              },
+            },
+            versions: { type: 'integer', description: 'Stored versions (max 5)' },
+            broken: {
+              type: 'string',
+              description:
+                "Why the current version's stored tarball is unusable (stored cut short before imports were verified). Boxes can't install it; a re-upload of the skill replaces it.",
+            },
+          },
+          required: ['name', 'description', 'current', 'size', 'files', 'updatedAt', 'versions'],
+        },
+        SkillMachine: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: "The machine's id (`~/.agentbox/machine-id`)" },
+            label: { type: 'string' },
+            self: { type: 'boolean', description: "The hub's own machine" },
+            online: { type: 'boolean' },
+          },
+          required: ['id', 'label', 'self', 'online'],
+        },
+        SkillCompare: {
+          type: 'object',
+          properties: {
+            machine: { $ref: '#/components/schemas/SkillMachine' },
+            error: { type: 'string', description: 'Why the machine side is missing' },
+            outOfSync: { type: 'integer', description: 'Rows not in sync; never a skipped one' },
+            skipped: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Every skipped name (`/skill-skips`)',
+            },
+            rows: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  description: { type: 'string' },
+                  status: {
+                    type: 'string',
+                    enum: ['same', 'differs', 'local-only', 'hub-only', 'skipped', 'unknown'],
+                  },
+                  newer: { type: 'string', enum: ['local', 'hub'] },
+                  agents: { type: 'array', items: { type: 'string' } },
+                  hub: {
+                    type: 'object',
+                    properties: {
+                      current: { type: 'string' },
+                      updatedAt: { type: 'string' },
+                      pending: { type: 'boolean' },
+                      broken: {
+                        type: 'string',
+                        description: 'The stored copy is unusable; a Pull replaces it',
+                      },
+                    },
+                  },
+                  pc: {
+                    type: 'object',
+                    properties: {
+                      treeSha: { type: 'string' },
+                      dirs: {
+                        type: 'array',
+                        items: { type: 'string' },
+                        description: 'Home-relative skill dirs holding it',
+                      },
+                      path: { type: 'string' },
+                      size: { type: 'integer' },
+                      files: { type: 'integer' },
+                      problems: { type: 'array', items: { type: 'string' } },
+                      findings: { type: 'array', items: { type: 'object' } },
+                      conflicting: { type: 'boolean' },
+                    },
+                  },
+                },
+                required: ['name', 'description', 'status', 'agents'],
+              },
+            },
+          },
+          required: ['machine', 'rows', 'outOfSync'],
+        },
+        SkillSkips: {
+          type: 'object',
+          properties: {
+            changed: { type: 'boolean', description: 'On a write: whether it changed anything' },
+            skipped: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { name: { type: 'string' }, at: { type: 'string' } },
+                required: ['name', 'at'],
+              },
+            },
+          },
+          required: ['skipped'],
+        },
+        SkillsListing: {
+          type: 'object',
+          properties: {
+            seeded: { type: 'boolean' },
+            skills: { type: 'array', items: { $ref: '#/components/schemas/SkillSummary' } },
+            skipped: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'Names marked "never sync" (`/skill-skips`), including ones the library does not hold. The automatic first seed leaves them out.',
+            },
+          },
+          required: ['seeded', 'skills', 'skipped'],
+        },
+        SkillImport: {
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            version: { type: 'string' },
+            changed: {
+              type: 'boolean',
+              description: 'false when this version was already current',
+            },
+            skill: { $ref: '#/components/schemas/SkillSummary' },
+          },
+          required: ['name', 'version', 'changed', 'skill'],
         },
         Custody: {
           type: 'object',
@@ -3784,6 +7707,21 @@ export function buildOpenApi(): Record<string, unknown> {
             createdAt: { type: 'number' },
             lastActivity: { type: 'number' },
             host: { type: 'string' },
+            size: {
+              type: 'string',
+              description:
+                "The size the box was created with, in the provider's own grammar (hetzner server type, DigitalOcean size slug, daytona cpu-mem-disk, vercel vCPUs). Absent when not recorded (docker, or a box created with the provider default).",
+            },
+            location: {
+              type: 'string',
+              description:
+                'Where the box runs, as the provider names it (hetzner location, DigitalOcean region, daytona region). The landed location: hetzner can fail over from the one asked for. Absent when the provider has no location or it was not recorded.',
+            },
+            readyAt: {
+              type: 'number',
+              description:
+                'Epoch ms the create finished, agent start included; readyAt - createdAt is the boot time. Absent on boxes created before it was recorded.',
+            },
             commits: { type: ['number', 'null'] },
             filesTouched: { type: ['number', 'null'] },
             error: { type: ['string', 'null'] },
@@ -3850,12 +7788,47 @@ export function buildOpenApi(): Record<string, unknown> {
             agentStatus: {
               type: 'object',
               description:
-                "Every agent reporting in this box, keyed by agent id. The source of truth; the named fields below are its projection over the three built-ins, kept for older clients. An agent outside those three appears only here. Each value is { state, sessionTitle? }, where state is 'working | idle | waiting | end-plan | question | compacting | error | unknown'.",
+                "Every agent reporting in this box, keyed by agent id. The source of truth; the named fields below are its projection over the three built-ins, kept for older clients. An agent outside those three appears only here. Each value is { state, updatedAt?, sessionTitle?, sessionId?, activity?, usage? }, where state is 'working | idle | waiting | end-plan | question | compacting | error | unknown'. sessionTitle, activity and usage are derived hub-side from the current session's shipped transcript and may lag by a ship interval; absent means no data, never zero.",
               additionalProperties: {
                 type: 'object',
                 properties: {
                   state: { type: 'string' },
-                  sessionTitle: { type: 'string' },
+                  updatedAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    description: "Time of the agent's last state report.",
+                  },
+                  sessionTitle: {
+                    type: 'string',
+                    description:
+                      "The current session's title: the transcript's (AI title, rename, session name, else the first prompt) once the hub has it, else the agent's pane title.",
+                  },
+                  sessionId: {
+                    type: 'string',
+                    description: 'Opaque id of the session the agent is in now.',
+                  },
+                  activity: {
+                    type: 'string',
+                    description:
+                      'What the agent is working on: one line, at most 120 chars, redacted (an in-progress todo, else the last tool call or progress note).',
+                  },
+                  usage: {
+                    type: 'object',
+                    description:
+                      "Token usage of the current session. costUsd only where the agent records a cost (opencode, pi); contextTokens is the last request's context size (not for pi), contextWindow the model's window when the agent records it.",
+                    properties: {
+                      input: { type: 'number' },
+                      output: { type: 'number' },
+                      cacheRead: { type: 'number' },
+                      cacheWrite: { type: 'number' },
+                      reasoning: { type: 'number' },
+                      contextTokens: { type: 'number' },
+                      contextWindow: { type: 'number' },
+                      costUsd: { type: 'number' },
+                      updatedAt: { type: 'string', format: 'date-time' },
+                    },
+                    required: ['input', 'output', 'cacheRead', 'cacheWrite', 'updatedAt'],
+                  },
                 },
               },
             },
@@ -3883,6 +7856,15 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 "Box repo's origin remote URL. Lets project-scoped `ls` match a box to the cwd repo by identity when its projectRoot is a remote hub's path. Populated for any registered box, docker included.",
             },
+            originMachineId: {
+              type: 'string',
+              description:
+                'The machine the box was created from (its `~/.agentbox/machine-id`, the device id), from the registration. Host-reach copies go there first. Absent for a box built on the hub with no requesting computer, or registered before origins were recorded.',
+            },
+            originMachineLabel: {
+              type: 'string',
+              description: "That machine's hostname, display only.",
+            },
             publicHost: {
               type: 'string',
               description:
@@ -3905,6 +7887,59 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'string',
               enum: ['claude', 'codex', 'opencode', 'pi'],
               description: 'The agent the box was created for.',
+            },
+            accounts: {
+              type: 'object',
+              additionalProperties: { type: 'string' },
+              description:
+                'Named LLM account per agent, e.g. `{ "claude": "work" }` (`agentbox <agent> --account`). Chosen at create, changed by a switch (`POST /boxes/{id}/account`). Absent = every agent on its default login. Kinds are in `accountsInfo`.',
+            },
+            accountSwitches: {
+              type: 'array',
+              description:
+                "The box's account switches, newest last, at most 10. `how`: `env` (the agent restarted with the token) or `file` (the login was written into the box's own credential file). `reason`: `manual` or `limit` (`accounts.onLimit`).",
+              items: {
+                type: 'object',
+                properties: {
+                  at: { type: 'string', format: 'date-time' },
+                  agent: { type: 'string' },
+                  from: { type: 'string' },
+                  to: { type: 'string' },
+                  how: { type: 'string', enum: ['env', 'file'] },
+                  reason: { type: 'string', enum: ['manual', 'limit'] },
+                },
+                required: ['at', 'agent', 'from', 'to', 'how', 'reason'],
+              },
+            },
+            subscriptions: {
+              type: 'object',
+              additionalProperties: { type: 'string' },
+              description:
+                'The subscription each of the box\'s agents runs on, `<agent>/<account>` (e.g. `{ "claude": "claude/work", "openclaw": "codex/default" }`; an agent on a borrowed login counts under its lender). Derived from `accounts` and the borrowed logins.',
+            },
+            accountsInfo: {
+              type: 'array',
+              description:
+                "The kind of each entry of `accounts`, from the hub machine's account store. An account the store does not have keeps only its id.",
+              items: {
+                type: 'object',
+                properties: {
+                  agent: { type: 'string' },
+                  account: { type: 'string' },
+                  kind: { type: 'string', enum: ['login', 'setup-token', 'api-key'] },
+                },
+                required: ['agent', 'account'],
+              },
+            },
+            llmProxy: {
+              type: 'object',
+              description:
+                "The hub egress proxy this box's agents use (`--llm-proxy forward` / `llm.proxy`, fixed at create): each agent's model hosts leave through the hub's CONNECT proxy at `upstream` (`host:port` as the box dials it). Absent = LLM traffic goes direct.",
+              properties: {
+                mode: { type: 'string', enum: ['forward'] },
+                upstream: { type: 'string' },
+              },
+              required: ['mode', 'upstream'],
             },
             persistent: {
               type: 'boolean',
@@ -3944,6 +7979,11 @@ export function buildOpenApi(): Record<string, unknown> {
               description: 'Project id -> absolute path on that machine.',
             },
             seenAt: { type: 'string' },
+            label: {
+              type: 'string',
+              description:
+                "That machine's hostname, for display. Present on an entry keyed by machine id.",
+            },
           },
           required: ['root', 'projectRoots', 'seenAt'],
         },
@@ -3961,7 +8001,8 @@ export function buildOpenApi(): Record<string, unknown> {
             hosts: {
               type: 'object',
               additionalProperties: { $ref: '#/components/schemas/WorkspaceHost' },
-              description: 'Keyed by `os.hostname()` of the machine holding the folders.',
+              description:
+                "Keyed by the machine id of the machine holding the folders (an entry written before machine ids is keyed by its hostname and has no `label`). Each entry's `label` is that machine's hostname.",
             },
             root: {
               type: 'string',
@@ -4247,7 +8288,13 @@ export function buildOpenApi(): Record<string, unknown> {
             host: {
               type: 'string',
               description:
-                'os.hostname() of the machine the session runs on. Every process op (start, resume, attach, stop, sessions, message) only works on a hub running there; anywhere else it answers 409 `wrong_host` with `details.host` naming this machine, and the client retries against the hub on it.',
+                'Hostname of the machine the session runs on: a display label. Every process op (start, resume, attach, stop, sessions, message) only works on a hub running there; anywhere else it answers 409 `wrong_host` with `details.host` (the label) and `details.machineId` naming that machine, and the client retries against the hub on it.',
+            },
+            machineId: {
+              type: 'string',
+              format: 'uuid',
+              description:
+                'The id of that machine (`~/.agentbox/machine-id`): what decides where the session runs. Absent on a record from before machine ids, which `host` then identifies until the machine re-stamps it.',
             },
             hostIsHub: {
               type: 'boolean',
@@ -4376,6 +8423,12 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'string',
               nullable: true,
               description: 'Custody projects/<slug> key (hosted source only)',
+            },
+            custodySlugs: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                "Every custody `projects/<slug>` key this project's files may sit under, best first: the repo key's slug (ssh aliases expanded where the folder is), the origin's, the registered one, the legacy `owner__repo`. Join custody entries to projects on these.",
             },
             lastProvider: {
               type: 'string',
@@ -4590,6 +8643,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 lastError: { type: 'string' },
               },
             },
+            ...JOB_TIMING_PROPERTIES,
           },
           required: ['id', 'status'],
         },
@@ -4605,8 +8659,488 @@ export function buildOpenApi(): Record<string, unknown> {
             name: { type: 'string' },
             agent: { type: 'string' },
             createdAt: { type: 'string' },
+            ...JOB_TIMING_PROPERTIES,
           },
           required: ['id', 'status'],
+        },
+        GitIdentity: {
+          type: 'object',
+          required: ['name', 'email'],
+          properties: {
+            name: { type: 'string', maxLength: 256 },
+            email: { type: 'string', maxLength: 256 },
+          },
+        },
+        GitIdentitySetting: {
+          type: 'object',
+          required: ['identity'],
+          properties: {
+            identity: {
+              oneOf: [{ $ref: '#/components/schemas/GitIdentity' }, { type: 'null' }],
+            },
+            unchanged: { type: 'boolean', enum: [true] },
+          },
+        },
+        GitAccess: {
+          type: 'object',
+          required: ['mode', 'host'],
+          properties: {
+            mode: { type: 'string', enum: ['local', 'gh', 'app'] },
+            host: { type: 'string', description: '`github.com` unless `GH_HOST` is set.' },
+            login: { type: 'string' },
+            tokenPresent: { type: 'boolean', description: '`gh` mode only.' },
+            tokenRejected: { type: 'boolean', enum: [true], description: '`gh` mode only.' },
+            app: {
+              type: 'object',
+              required: ['id'],
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                slug: { type: 'string' },
+                url: { type: 'string' },
+                owner: { type: 'string' },
+                installations: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['account', 'repositories'],
+                    properties: {
+                      account: { type: 'string' },
+                      repositories: { type: 'string', enum: ['all', 'selected'] },
+                    },
+                  },
+                },
+              },
+            },
+            error: { type: 'string' },
+          },
+        },
+        AccountPolicy: {
+          type: 'object',
+          required: ['onLimit'],
+          properties: { onLimit: { type: 'string', enum: ['ask', 'switch'] } },
+        },
+        BoxPerf: {
+          type: 'object',
+          required: ['boxId', 'since', 'until', 'retentionDays', 'buckets', 'scores'],
+          properties: {
+            boxId: { type: 'string' },
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            buckets: { type: 'array', items: { $ref: '#/components/schemas/PerfBucket' } },
+            minTokens: { type: 'integer' },
+            throughput: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/PerfTurnGroup' },
+            },
+            turns: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['minute', 'agent', 'model', 'outputTokens', 'durationMs', 'tps'],
+                properties: {
+                  minute: { type: 'string', format: 'date-time' },
+                  agent: { type: 'string' },
+                  model: { type: 'string', nullable: true },
+                  outputTokens: { type: 'integer' },
+                  durationMs: { type: 'integer' },
+                  tps: { type: 'number' },
+                  ttftMs: { type: 'integer' },
+                },
+              },
+            },
+            scores: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['at', 'score', 'ms'],
+                properties: {
+                  at: { type: 'string', format: 'date-time' },
+                  score: { type: 'number', description: '256000 / ms' },
+                  ms: { type: 'number' },
+                },
+              },
+            },
+          },
+        },
+        PerfSpread: {
+          type: 'object',
+          required: ['n', 'p50', 'p90'],
+          properties: {
+            n: { type: 'integer' },
+            p50: { type: 'number', nullable: true, description: 'Null below `minSamples`.' },
+            p90: { type: 'number', nullable: true },
+          },
+        },
+        PerfBoot: {
+          type: 'object',
+          required: ['since', 'until', 'minSamples', 'groups', 'failures', 'ops', 'truncated'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            minSamples: { type: 'integer' },
+            truncated: {
+              type: 'boolean',
+              description: 'The window held more than 50 000 rows; the newest were used.',
+            },
+            groups: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  size: { type: 'string', nullable: true },
+                  location: { type: 'string', nullable: true },
+                  ready: { type: 'integer' },
+                  totalMs: { $ref: '#/components/schemas/PerfSpread' },
+                  steps: {
+                    type: 'array',
+                    items: {
+                      allOf: [
+                        { $ref: '#/components/schemas/PerfSpread' },
+                        { type: 'object', properties: { step: { type: 'string' } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            failures: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  ready: { type: 'integer' },
+                  failed: { type: 'integer', description: 'Every category but `config`.' },
+                  configFailed: { type: 'integer' },
+                  failureRate: { type: 'number', nullable: true },
+                  errors: { type: 'object', additionalProperties: { type: 'integer' } },
+                  steps: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'The step each failed create ended on.',
+                  },
+                },
+              },
+            },
+            ops: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  op: {
+                    type: 'string',
+                    enum: ['start', 'stop', 'pause', 'resume', 'checkpoint', 'push'],
+                  },
+                  ok: { type: 'integer' },
+                  failed: { type: 'integer' },
+                  errors: { type: 'object', additionalProperties: { type: 'integer' } },
+                  ms: { $ref: '#/components/schemas/PerfSpread' },
+                },
+              },
+            },
+          },
+        },
+        PerfThroughput: {
+          type: 'object',
+          required: [
+            'since',
+            'until',
+            'model',
+            'models',
+            'bucketMs',
+            'minTokens',
+            'minSamples',
+            'series',
+          ],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            model: { type: 'string', nullable: true },
+            models: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { model: { type: 'string' }, turns: { type: 'integer' } },
+              },
+            },
+            bucketMs: { type: 'integer' },
+            minTokens: { type: 'integer' },
+            minSamples: { type: 'integer' },
+            series: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string', nullable: true },
+                  location: { type: 'string', nullable: true },
+                  turns: { type: 'integer' },
+                  measured: { type: 'integer' },
+                  tps: { $ref: '#/components/schemas/PerfSpread' },
+                  errors: { type: 'integer' },
+                  points: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        t: { type: 'string', format: 'date-time' },
+                        turns: { type: 'integer' },
+                        measured: { type: 'integer' },
+                        tpsP50: { type: 'number', nullable: true },
+                        errors: { type: 'integer' },
+                        planLimit: { type: 'integer' },
+                        errorRate: { type: 'number', nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        PerfBoxes: {
+          type: 'object',
+          required: ['since', 'until', 'retentionDays', 'clamped', 'boxes'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            clamped: {
+              type: 'boolean',
+              description:
+                'The window asked for was longer than 24 hours; `since` is where it was cut.',
+            },
+            boxes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  name: { type: 'string', nullable: true },
+                  provider: { type: 'string', nullable: true },
+                  state: { type: 'string', nullable: true },
+                  minute: { type: 'string', format: 'date-time' },
+                  n: { type: 'integer' },
+                  cpus: { type: 'number' },
+                  use: {
+                    type: 'number',
+                    description:
+                      "The box's own cgroup CPU, % of one CPU; absent without cgroup v2.",
+                  },
+                  busy: {
+                    type: 'number',
+                    description:
+                      '`/proc/stat` busy, % of every visible CPU (a container sees the host).',
+                  },
+                  steal: { type: 'number' },
+                  throttled: { type: 'number' },
+                  psi: {
+                    type: 'object',
+                    properties: {
+                      cpu: { type: 'number' },
+                      io: { type: 'number' },
+                      mem: { type: 'number' },
+                    },
+                  },
+                  memUsed: { type: 'number' },
+                  activity: { type: 'string', enum: ['boot', 'failed', 'agent', 'idle'] },
+                  flags: {
+                    type: 'array',
+                    items: {
+                      type: 'string',
+                      enum: ['steal', 'throttled', 'io-stall', 'mem-pressure'],
+                    },
+                  },
+                  minutes: { type: 'integer', description: 'Minutes with samples in the window.' },
+                  stalledMinutes: {
+                    type: 'integer',
+                    description: 'Minutes in the window with any flag.',
+                  },
+                  flagged: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'Minutes in the window per flag.',
+                  },
+                  score: {
+                    type: 'object',
+                    properties: {
+                      score: { type: 'number' },
+                      at: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        PerfTurns: {
+          type: 'object',
+          required: ['since', 'until', 'retentionDays', 'minTokens', 'groups'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            minTokens: { type: 'integer' },
+            groups: { type: 'array', items: { $ref: '#/components/schemas/PerfTurnGroup' } },
+          },
+        },
+        PerfTurnGroup: {
+          type: 'object',
+          required: [
+            'agent',
+            'model',
+            'provider',
+            'location',
+            'turns',
+            'measured',
+            'outputTokens',
+            'tps',
+            'ttftMs',
+            'errors',
+            'fatalErrors',
+          ],
+          properties: {
+            agent: { type: 'string' },
+            model: { type: 'string', nullable: true },
+            provider: { type: 'string', nullable: true },
+            location: { type: 'string', nullable: true },
+            turns: { type: 'integer', description: 'Every turn in the window.' },
+            measured: { type: 'integer', description: 'Turns with at least `minTokens` output.' },
+            outputTokens: { type: 'integer' },
+            tps: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                p10: { type: 'number' },
+                p50: { type: 'number' },
+                p90: { type: 'number' },
+              },
+            },
+            ttftMs: {
+              type: 'object',
+              nullable: true,
+              properties: { p50: { type: 'integer' }, n: { type: 'integer' } },
+            },
+            errors: {
+              type: 'object',
+              description: 'API errors per category.',
+              additionalProperties: { type: 'integer' },
+            },
+            fatalErrors: { type: 'integer' },
+          },
+        },
+        PerfMinMaxAvg: {
+          type: 'object',
+          required: ['min', 'avg', 'max'],
+          properties: { min: { type: 'number' }, avg: { type: 'number' }, max: { type: 'number' } },
+        },
+        PerfBucket: {
+          type: 'object',
+          required: [
+            'minute',
+            'n',
+            'dtMs',
+            'cpus',
+            'cpuSrc',
+            'busy',
+            'steal',
+            'iow',
+            'cpuMs',
+            'load1',
+            'tasks',
+            'agent',
+            'costUs',
+          ],
+          properties: {
+            minute: {
+              type: 'string',
+              format: 'date-time',
+              description: 'Start of the UTC minute.',
+            },
+            n: { type: 'integer', description: 'Samples folded in.' },
+            dtMs: { type: 'integer', description: 'Sum of the sample windows, ms.' },
+            cpus: { type: 'number' },
+            cpuSrc: { type: 'string', enum: ['quota', 'nproc'] },
+            busy: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            steal: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            iow: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            use: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            cpuMs: { type: 'integer', description: 'CPU ms the box used in the minute.' },
+            periods: { type: 'integer', description: 'cgroup CPU quota periods (`nr_periods`).' },
+            thr: {
+              type: 'integer',
+              description:
+                'cgroup periods throttled (`nr_throttled`). `thr / periods` is the share of quota periods the box was throttled in: the stall signal to compare across boxes.',
+            },
+            thrMs: {
+              type: 'integer',
+              description:
+                'cgroup `throttled_usec` in ms. NOT wall time: the kernel adds the throttled time of each CPU run queue, so it sums across every CPU the cgroup ran on and can exceed `dtMs`. Compare `thr / periods` instead.',
+            },
+            psi: {
+              type: 'object',
+              description:
+                'PSI avg10 per resource (`cpu`, `io`, `mem`), each `{some, full}`; absent where the kernel has none (E2B).',
+              additionalProperties: {
+                type: 'object',
+                properties: {
+                  some: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+                  full: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+                },
+              },
+            },
+            disk: {
+              type: 'object',
+              properties: {
+                dev: { type: 'string', nullable: true },
+                rB: { type: 'integer' },
+                wB: { type: 'integer' },
+                rOps: { type: 'integer' },
+                wOps: { type: 'integer' },
+              },
+            },
+            load1: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            memAvailMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            memTotalMiB: { type: 'integer' },
+            memSrc: {
+              type: 'string',
+              enum: ['cgroup', 'meminfo'],
+              description:
+                "`cgroup` under a cgroup memory limit: total = `memory.max`, available = total minus (`memory.current` - `inactive_file`), the `docker stats` formula, swap from `memory.swap.*`. `meminfo` otherwise (a VM, or a container with no limit, where the numbers are the host's).",
+            },
+            swapUsedMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            swapTotalMiB: { type: 'integer' },
+            tasks: {
+              type: 'object',
+              description: 'Samples per supervisor state: `boot`, `idle`, `failed`.',
+              additionalProperties: { type: 'integer' },
+            },
+            agent: {
+              type: 'object',
+              description: 'Samples per agent state: `working`, `idle`, `none`.',
+              additionalProperties: { type: 'integer' },
+            },
+            scoreSamples: {
+              type: 'integer',
+              description: 'Samples whose window had the work score running.',
+            },
+            costUs: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            agentShare: {
+              type: 'object',
+              description:
+                'Share of the minute (0-1) the agent was working, waiting on the model (inside a turn generation), on tools (working minus model), or idle. Benchmark Phase 3; absent without agent samples.',
+              properties: {
+                working: { type: 'number' },
+                model: { type: 'number' },
+                tools: { type: 'number' },
+                idle: { type: 'number' },
+              },
+            },
+          },
         },
         AgentState: {
           type: 'object',
@@ -4837,6 +9371,43 @@ export function buildOpenApi(): Record<string, unknown> {
                   description:
                     "Other agents' host logins to seed as this box's model auth (`--model-auth`; service agents). Normally decided by the `model-auth` prompt instead.",
                 },
+                accounts: {
+                  type: 'object',
+                  additionalProperties: { type: 'string' },
+                  description:
+                    'Named LLM account per agent (`{ "claude": "work" }`), the API twin of `--account`. Resolved against THIS hub machine\'s account store; an agent left out uses its `<agent>.account` config, else its default login. A borrowed model-auth lender\'s account must be a login.',
+                },
+                gitIdentity: {
+                  type: 'object',
+                  required: ['name', 'email'],
+                  properties: {
+                    name: { type: 'string', maxLength: 256 },
+                    email: { type: 'string', maxLength: 256 },
+                  },
+                  description:
+                    "The committer identity the box gets (`user.name` / `user.email`), normally the requesting project's effective `git config` (the CLI fills it on every hub-routed create). Both strings, non-empty, at most 256 characters, no newlines or control characters. Absent = this hub's default (GET /settings/git-identity), then the hub machine's own git config, then a generic agentbox identity. Docker boxes keep a bind-mounted `~/.gitconfig` identity when the building machine has one.",
+                },
+                llmProxy: {
+                  type: 'string',
+                  enum: ['off', 'forward'],
+                  description:
+                    "The API twin of `--llm-proxy`: route the box's LLM traffic through this hub's egress proxy. Absent = the project's / hub's `llm.proxy`. The upstream is this hub's own (`host.docker.internal:<llm.proxyPort>` for docker, `llm.proxyUrl` otherwise); a cloud create without `llm.proxyUrl` is refused.",
+                },
+                size: {
+                  type: 'string',
+                  description:
+                    "The API twin of `--size`: a literal size for THIS provider (a key of GET /providers `sizes`, or of the chosen region's `regions[].sizes`, or a custom value where `sizeHint` exists). Absent = the project's configured size, else the provider default, which on hetzner follows the location (cx23 in the EU, cpx21 in ash/hil, cpx22 in sin).",
+                },
+                location: {
+                  type: 'string',
+                  description:
+                    'The API twin of `--location`: a literal location for THIS provider (a key of GET /providers `regions`, or a custom value where `regionHint` exists). Absent = the configured or provider-default placement.',
+                },
+                locationPinned: {
+                  type: 'boolean',
+                  description:
+                    'With `location`: the user chose it, so the box goes there or the create fails. Hetzner otherwise fails over to another location in the same network zone when one has no capacity. Ignored without `location`. On the control-plane route it travels as `providerOptions.locationPinned`.',
+                },
               },
             },
             provider: {
@@ -4985,11 +9556,31 @@ export function buildOpenApi(): Record<string, unknown> {
             },
             regions: {
               type: 'array',
+              description:
+                'Locations to offer in a create picker, most common first. Each key is a literal --location value for THIS backend (hetzner location, DigitalOcean region slug, Daytona region); there is no cross-provider grammar. Absent = the provider has no location knob. A picker defaults to sending no location (the configured or provider placement, failover allowed), never to regions[0]; a chosen one goes as opts.location with opts.locationPinned: true.',
               items: {
                 type: 'object',
-                properties: { key: { type: 'string' }, label: { type: 'string' } },
+                properties: {
+                  key: { type: 'string' },
+                  label: { type: 'string' },
+                  sizes: {
+                    type: 'array',
+                    description:
+                      "Sizes to offer when this region is chosen, replacing the provider's `sizes` (hetzner's cx line is EU-only, so ash/hil/sin list cpx types). The first entry is the region's default size: a create there with no size gets it. Absent = the provider's `sizes` and default apply.",
+                    items: {
+                      type: 'object',
+                      properties: { key: { type: 'string' }, label: { type: 'string' } },
+                      required: ['key', 'label'],
+                    },
+                  },
+                },
                 required: ['key', 'label'],
               },
+            },
+            regionHint: {
+              type: 'string',
+              description:
+                'Placeholder for a free-text location. Its PRESENCE is what says `regions` is an open list — offer a custom-value field only when there is a hint for it.',
             },
             hasCredentials: {
               type: 'boolean',

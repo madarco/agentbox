@@ -16,7 +16,7 @@
  *     submit on. No adopt/attach here; it's fire-and-forget.
  */
 import type { BoxRecord } from '@agentbox/sandbox-docker';
-import type { CreateJobRequestOpts } from '@agentbox/relay';
+import type { HubWireCreateOpts } from '../lib/hub-create-opts.js';
 import { readGitOriginUrl, type CarrySeedSource } from '@agentbox/sandbox-cloud';
 import {
   resolveCustodyTarget,
@@ -27,7 +27,7 @@ import { adoptHubBox } from '../control-plane/hub-adopt.js';
 import { providerSpecFor } from '../provider/spec.js';
 import { HubApiClient } from '../control-plane/hub-api-client.js';
 import { streamJobToCompletion } from '../control-plane/job-stream.js';
-import { pushCreateSeed } from '../control-plane/create-target.js';
+import { hubCreateIdentity, pushCreateSeed } from '../control-plane/create-target.js';
 import { CustodyClient } from '../control-plane/custody-client.js';
 import { makeProgressReporter } from '@agentbox/cli-kit';
 import type { AgentId } from '@agentbox/core';
@@ -108,7 +108,7 @@ export interface CloudAgentViaHubArgs {
    * option left out is not "use the project's", it is "use the provider's
    * default". A project pinned to `cx33` silently got the default size.
    */
-  opts?: CreateJobRequestOpts;
+  opts?: HubWireCreateOpts;
   /**
    * Model-auth sources the caller's gate already resolved (`--model-auth`).
    *
@@ -119,6 +119,8 @@ export interface CloudAgentViaHubArgs {
    * USER's login rather than whatever the control box itself holds.
    */
   borrowCredentials?: string[];
+  /** Named LLM account per agent (`--account`), resolved by the caller. */
+  accounts?: Record<string, string>;
   /**
    * Approved `carry:` entries, from the gate the caller already ran. Pushed to
    * custody with the rest of the seed so the hub worker can apply them.
@@ -156,14 +158,16 @@ function withoutTimestamp(line: string): string {
  * the right answer for what the caller never asked about.
  */
 function hubOpts(
-  opts: CreateJobRequestOpts | undefined,
+  opts: HubWireCreateOpts | undefined,
   persistent: boolean | undefined,
   borrowCredentials: readonly string[] | undefined,
-): { opts?: CreateJobRequestOpts } {
-  const merged: CreateJobRequestOpts = {
+  accounts?: Readonly<Record<string, string>>,
+): { opts?: HubWireCreateOpts } {
+  const merged: HubWireCreateOpts = {
     ...(opts ?? {}),
     ...(persistent !== undefined ? { persistent } : {}),
     ...(borrowCredentials?.length ? { borrowCredentials: [...borrowCredentials] } : {}),
+    ...(accounts && Object.keys(accounts).length > 0 ? { accounts: { ...accounts } } : {}),
   };
   return Object.keys(merged).length > 0 ? { opts: merged } : {};
 }
@@ -201,6 +205,7 @@ export async function createCloudBoxViaHubAndAdopt(
     fromBranch,
     persistent,
     borrowCredentials,
+    accounts,
     urlFlag,
     carry,
     opts: boxOpts,
@@ -236,6 +241,8 @@ export async function createCloudBoxViaHubAndAdopt(
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
     repoUrl,
+    // The key this machine filed the seed under (its ssh aliases expanded).
+    ...(await hubCreateIdentity(repoUrl, projectRoot)),
     provider: providerSpecFor(providerName, remoteHost),
     agent,
     name: name?.trim() || undefined,
@@ -243,7 +250,7 @@ export async function createCloudBoxViaHubAndAdopt(
     // no checkout: without it the box (and its timeline row) takes the repo's
     // default branch rather than the branch this machine is on.
     fromBranch: fromBranch?.trim() || (await readCurrentBranch(projectRoot)),
-    ...hubOpts(boxOpts, persistent, borrowCredentials),
+    ...hubOpts(boxOpts, persistent, borrowCredentials, accounts),
     // COLD create: the worker builds the box without starting the agent — this PC
     // adopts it and the agent launches on attach.
     startAgent: false,
@@ -265,13 +272,39 @@ export async function createCloudBoxViaHubAndAdopt(
   const boxId = res.job?.boxId;
   if (!boxId) throw new Error('the control box created the box but returned no id to adopt');
 
-  // Materialize the just-created box locally. Resolve it server-side via
-  // `GET /api/v1/boxes?ref=` (Step 4) rather than the admin store, then adopt.
-  // Require the EXACT id — never fall back to the first of an ambiguous/mismatched
-  // match set, or an adopt + SSH-config could target the wrong box.
-  const box = (await client.resolveBox(boxId)).find((b) => b.id === boxId);
+  return adoptCreatedHubBox({
+    client,
+    apiTarget,
+    custodyAdminToken: custody.adminToken,
+    boxId,
+    cwd: projectRoot,
+    log: onLog ?? ((): void => {}),
+  });
+}
+
+/**
+ * Materialize a box the control box just created as a local record on THIS
+ * machine, the one that asked for it — so attach, `cp` and the host-reach relay
+ * know it as theirs instead of meeting it as a stranger (which made its first
+ * copy ask and then adopt its own box). Shared by `agentbox <agent>` and
+ * `agentbox create` routed through the hub.
+ */
+export async function adoptCreatedHubBox(args: {
+  client: HubApiClient;
+  apiTarget: { url: string; apiKey: string };
+  custodyAdminToken: string;
+  boxId: string;
+  /** The project folder the box was created from, so the record links to it. */
+  cwd: string;
+  log: (line: string) => void;
+}): Promise<BoxRecord> {
+  // Resolve it server-side via `GET /api/v1/boxes?ref=` (Step 4) rather than the
+  // admin store, then adopt. Require the EXACT id — never fall back to the first
+  // of an ambiguous/mismatched match set, or an adopt + SSH-config could target
+  // the wrong box.
+  const box = (await args.client.resolveBox(args.boxId)).find((b) => b.id === args.boxId);
   if (!box) {
-    throw new Error(`the control box created box ${boxId} but it is not resolvable to adopt`);
+    throw new Error(`the control box created box ${args.boxId} but it is not resolvable to adopt`);
   }
   // SSH-key pull rides the hub's /api/v1 custody now (Step 10): the API key passes
   // the proxy gate and the admin token is the elevated credential a control box's
@@ -280,12 +313,13 @@ export async function createCloudBoxViaHubAndAdopt(
   const adopted = await adoptHubBox({
     box,
     custody: new CustodyClient({
-      url: apiTarget.url,
-      apiKey: apiTarget.apiKey,
-      adminToken: custody.adminToken,
+      url: args.apiTarget.url,
+      apiKey: args.apiTarget.apiKey,
+      adminToken: args.custodyAdminToken,
     }),
-    controlPlaneUrl: apiTarget.url,
-    log: onLog ?? ((): void => {}),
+    controlPlaneUrl: args.apiTarget.url,
+    cwd: args.cwd,
+    log: args.log,
   });
   return adopted.record;
 }
@@ -324,6 +358,7 @@ export async function enqueueAgentJobViaHub(
     fromBranch,
     persistent,
     borrowCredentials,
+    accounts,
     prompt,
     agentArgs,
     urlFlag,
@@ -356,6 +391,8 @@ export async function enqueueAgentJobViaHub(
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
     repoUrl,
+    // The key this machine filed the seed under (its ssh aliases expanded).
+    ...(await hubCreateIdentity(repoUrl, projectRoot)),
     provider: providerSpecFor(providerName, remoteHost),
     agent,
     name: name?.trim() || undefined,
@@ -363,7 +400,7 @@ export async function enqueueAgentJobViaHub(
     // no checkout: without it the box (and its timeline row) takes the repo's
     // default branch rather than the branch this machine is on.
     fromBranch: fromBranch?.trim() || (await readCurrentBranch(projectRoot)),
-    ...hubOpts(boxOpts, persistent, borrowCredentials),
+    ...hubOpts(boxOpts, persistent, borrowCredentials, accounts),
     // The seed prompt tells the worker to start the agent detached in-box; the
     // processed argv (skip-permissions etc.) rides `agentArgs` end-to-end.
     prompt,

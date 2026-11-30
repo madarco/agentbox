@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 export interface HookFilterResult<T = unknown> {
   data: T;
   removedCommands: string[];
@@ -243,4 +246,154 @@ export function claudeSettingsEndpointPaths(data: unknown): string[][] {
   return Object.keys(env)
     .filter((k) => k.endsWith('_BASE_URL'))
     .map((k) => ['env', k]);
+}
+
+/**
+ * Top-level `~/.claude.json` keys that describe WHICH account a config belongs
+ * to rather than how the user configured Claude Code (Phase 0, (a) and (a′)):
+ * the cached profile, the account-derived caches not keyed by account or org,
+ * and the stored answer to "use this API key?". A named account's volume is
+ * seeded from the host's file without them, so the first turn fetches the
+ * account's own profile instead of showing the owner's.
+ */
+export const ACCOUNT_STATE_KEYS: readonly string[] = [
+  'oauthAccount',
+  // A Console API key Claude Code stored for the host login: the owner's secret.
+  'primaryApiKey',
+  'customApiKeyResponses',
+  'modelAccessCache',
+  'orgModelDefaultCache',
+  'additionalModelOptionsCache',
+  'additionalModelCostsCache',
+  'cachedExtraUsageDisabledReason',
+];
+
+/**
+ * The jq program that drops {@link ACCOUNT_STATE_KEYS}. Keys are plain
+ * identifiers. `profileOnly`: just the cached profile (`oauthAccount`), for a
+ * volume that keeps its own API-key answers (the shared default one).
+ */
+export function accountStateJqDelete(opts: { profileOnly?: boolean } = {}): string {
+  const keys = opts.profileOnly ? ['oauthAccount'] : ACCOUNT_STATE_KEYS;
+  return `del(${keys.map((k) => `.${k}`).join(', ')})`;
+}
+
+/** Drop {@link ACCOUNT_STATE_KEYS}. Pure; `stripped` is false when none were present. */
+export function stripAccountState<T = unknown>(data: T): { data: T; stripped: boolean } {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    return { data, stripped: false };
+  }
+  const rec = data as Record<string, unknown>;
+  if (!ACCOUNT_STATE_KEYS.some((k) => k in rec)) return { data, stripped: false };
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) if (!ACCOUNT_STATE_KEYS.includes(k)) out[k] = v;
+  return { data: out as T, stripped: true };
+}
+
+/**
+ * `settings.json` `env` keys that carry a credential. A named account's volume
+ * must not inherit the owner's: Claude prefers an API key over its OAuth login
+ * (Phase 0 (a′)), so the account would run and bill on the owner.
+ */
+export const AUTH_SETTINGS_ENV_KEYS: readonly string[] = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+];
+
+/** Drop {@link AUTH_SETTINGS_ENV_KEYS} from `env` and `apiKeyHelper`. Pure. */
+export function stripAuthSettings<T = unknown>(data: T): { data: T; stripped: boolean } {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    return { data, stripped: false };
+  }
+  const rec = { ...(data as Record<string, unknown>) };
+  let stripped = false;
+  if ('apiKeyHelper' in rec) {
+    delete rec.apiKeyHelper;
+    stripped = true;
+  }
+  const env = rec.env;
+  if (env && typeof env === 'object' && !Array.isArray(env)) {
+    const next = { ...(env as Record<string, unknown>) };
+    for (const k of AUTH_SETTINGS_ENV_KEYS) {
+      if (k in next) {
+        delete next[k];
+        stripped = true;
+      }
+    }
+    rec.env = next;
+  }
+  return stripped ? { data: rec as T, stripped: true } : { data, stripped: false };
+}
+
+/** A hub's MCP endpoint, in any MCP server's `url`. */
+const HUB_MCP_URL = /\/api\/mcp(?:[/?#]|$)/;
+
+/**
+ * Drop MCP servers that would hand a box the hub's credential
+ * (docs/agent-history-plan.md, Phase 6): any `mcpServers` entry, top-level or
+ * under `projects[*]`, whose definition contains one of `secrets` (the hub
+ * token, the hub API key) or whose `url` is a hub's `/api/mcp`. A box reaches
+ * the hub's MCP tools through its own relay (`agentbox-ctl mcp`), scoped to
+ * its repo; a copied host entry would be the unscoped admin credential.
+ */
+export function stripHubMcpServers<T = unknown>(
+  data: T,
+  secrets: readonly string[],
+): { data: T; removed: string[] } {
+  const removed: string[] = [];
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { data, removed };
+  const usable = secrets.filter((s) => s.length >= 8);
+  const leaks = (def: unknown): boolean => {
+    const text = JSON.stringify(def) ?? '';
+    if (usable.some((s) => text.includes(s))) return true;
+    const url = (def as { url?: unknown } | null)?.url;
+    return typeof url === 'string' && HUB_MCP_URL.test(url);
+  };
+  const clean = (servers: unknown, where: string): unknown => {
+    if (servers === null || typeof servers !== 'object' || Array.isArray(servers)) return servers;
+    const out: Record<string, unknown> = {};
+    for (const [name, def] of Object.entries(servers as Record<string, unknown>)) {
+      if (leaks(def)) removed.push(`${where}${name}`);
+      else out[name] = def;
+    }
+    return out;
+  };
+  const root = { ...(data as Record<string, unknown>) };
+  if ('mcpServers' in root) root.mcpServers = clean(root.mcpServers, '');
+  const projects = root.projects;
+  if (projects !== null && typeof projects === 'object' && !Array.isArray(projects)) {
+    const next: Record<string, unknown> = {};
+    for (const [key, proj] of Object.entries(projects as Record<string, unknown>)) {
+      if (
+        proj !== null &&
+        typeof proj === 'object' &&
+        !Array.isArray(proj) &&
+        'mcpServers' in proj
+      ) {
+        const p = proj as Record<string, unknown>;
+        next[key] = { ...p, mcpServers: clean(p.mcpServers, `${key}:`) };
+      } else {
+        next[key] = proj;
+      }
+    }
+    root.projects = next;
+  }
+  return removed.length > 0 ? { data: root as T, removed } : { data, removed };
+}
+
+/** The hub credentials on this machine that must never ride a copied MCP config. */
+export function hubSecretsOnHost(hostHome: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const out: string[] = [];
+  try {
+    const t = readFileSync(join(hostHome, '.agentbox', 'hub', 'token'), 'utf8').trim();
+    if (t) out.push(t);
+  } catch {
+    /* no local hub */
+  }
+  for (const k of ['AGENTBOX_HUB_TOKEN', 'AGENTBOX_HUB_API_KEY', 'AGENTBOX_RELAY_ADMIN_TOKEN']) {
+    const v = env[k]?.trim();
+    if (v) out.push(v);
+  }
+  return out;
 }

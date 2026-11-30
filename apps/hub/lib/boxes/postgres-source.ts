@@ -5,6 +5,7 @@ import { LEGACY_AGENT_STATUS_KEYS, normalizeAgentStatus } from '@agentbox/core';
 import type { AgentStatusEntry, AgentStatusMap } from '@agentbox/core';
 import { repoNameFromRegistration } from './project-name';
 import { lastUsedFromRegistrations, type LastUsedRegistration } from './project-defaults';
+import { seedSlugsFor } from './seed-slug';
 import type { Approval, Box, BoxStatus, HubState, Project } from './types';
 
 /*
@@ -31,6 +32,7 @@ interface Registration {
   // Adoption / reconstruction fields (non-secret) carried on the registration.
   sandboxId?: string;
   publicHost?: string;
+  sandboxClass?: string;
   image?: string;
   webPort?: number;
   agent?: string;
@@ -112,7 +114,11 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
     agentStatus: Object.fromEntries(
       ordered.map(([id, a]) => [
         id,
-        { state: a.state, ...(a.sessionTitle ? { sessionTitle: a.sessionTitle } : {}) },
+        {
+          state: a.state,
+          ...(a.sessionTitle ? { sessionTitle: a.sessionTitle } : {}),
+          ...(a.sessionId ? { sessionId: a.sessionId } : {}),
+        },
       ]),
     ),
     claudeActivity: map.claude?.state,
@@ -147,6 +153,7 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
     sandboxId: r.sandboxId,
     originUrl: r.originUrl,
     publicHost: r.publicHost,
+    ...(r.sandboxClass ? { sandboxClass: r.sandboxClass } : {}),
     image: r.image,
     webPort: r.webPort,
     lastAgent:
@@ -160,7 +167,13 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
 function deriveProjects(regs: Registration[]): Project[] {
   const byKey = new Map<
     string,
-    { key: string; name: string; createdAt: number; originUrl?: string; projectSlug?: string }
+    {
+      key: string;
+      name: string;
+      createdAt: number;
+      originUrl?: string;
+      projectSlug?: string;
+    }
   >();
   // This surface has no local project registry to read the create defaults from,
   // so they come from the registrations themselves — newest per project wins.
@@ -197,6 +210,7 @@ function deriveProjects(regs: Registration[]): Project[] {
       createdAt: p.createdAt,
       originUrl: p.originUrl ?? null,
       projectSlug: p.projectSlug ?? null,
+      custodySlugs: seedSlugsFor(p),
       ...lastUsedFromRegistrations(regsByKey.get(p.key) ?? []),
     }))
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -261,14 +275,6 @@ export async function getPostgresDashboardData(): Promise<Omit<HubState, 'authMo
     // Workspaces (and their tasks) are host-machine state: the hosted DB view
     // holds none, and an empty list is the honest answer, not a missing field.
     workspaces: [],
-    github: {
-      available: false,
-      installed: false,
-      appName: 'GitHub App',
-      account: '',
-      installedAt: 0,
-      repos: [],
-    },
     projects: deriveProjects(regs),
     boxes: regs.map((r) => mapBox(r, statusByBox.get(r.boxId))),
     approvals,

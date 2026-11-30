@@ -7,12 +7,16 @@ import { execa } from 'execa';
 import {
   buildTermSafeTmuxExec,
   buildTmuxSessionArgs,
+  dockerEnvByName,
   tmuxSessionEnvArgs,
   CONTAINER_USER,
   ensureVolume,
+  hostRsyncStep,
   volumeExists,
   createDockerSyncTransport,
   stageLoopbackOverlay,
+  localDockerRun,
+  type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { opencodeEndpointFiles } from './endpoints.js';
 import { ensureAgentInstalled, resolveAgentSpec, AgentInstallError } from '@agentbox/sandbox-core';
@@ -174,10 +178,10 @@ export async function ensureOpencodeVolume(
       // was missing `snapshot`). `'volume'`, not `'snapshot'`: the volume is
       // this box's credential store, so `auth.json` must land in it. The SQLite
       // session store is dropped by the shared live-database deny.
-      steps.push(`rsync -a ${dataVolumeExcludeFlags()} /src-data/ /dst/`);
+      steps.push(hostRsyncStep(`${dataVolumeExcludeFlags()} /src-data/ /dst/`));
     }
     if (hasConfig) {
-      steps.push('mkdir -p /dst/config && rsync -a /src-config/ /dst/config/');
+      steps.push(`mkdir -p /dst/config && ${hostRsyncStep('/src-config/ /dst/config/')}`);
       if (overlay.dir) steps.push('cp -R /src-endpoints/. /dst/');
     }
     if (hasState) {
@@ -186,8 +190,7 @@ export async function ensureOpencodeVolume(
       // model picked inside the box (which persists in this volume). `locks` is a
       // runtime lock dir — host-local, never synced.
       steps.push(
-        'mkdir -p /dst/.state/opencode &&' +
-          ' rsync -a --update --exclude=locks /src-state/ /dst/.state/opencode/',
+        `mkdir -p /dst/.state/opencode && ${hostRsyncStep('--update --exclude=locks /src-state/ /dst/.state/opencode/')}`,
       );
     }
     steps.push('chown -R 1000:1000 /dst');
@@ -329,11 +332,13 @@ export async function startOpencodeSession(opts: StartOpencodeSessionOptions): P
     const v = process.env[k];
     if (typeof v === 'string' && v.length > 0) envFlags.push('-e', `${k}=${v}`);
   }
+  // Secret values by name, off the argv (#437-6).
+  const byName = dockerEnvByName(envFlags);
   const result = await execa(
     'docker',
     [
       'exec',
-      ...envFlags,
+      ...byName.argv,
       '--user',
       CONTAINER_USER,
       opts.container,
@@ -350,7 +355,7 @@ export async function startOpencodeSession(opts: StartOpencodeSessionOptions): P
       cmd,
       ...buildTmuxSessionArgs(sessionName),
     ],
-    { reject: false },
+    { reject: false, env: byName.env },
   );
   if (result.exitCode === 0) return;
   const stderr = (result.stderr ?? '').toString();
@@ -441,12 +446,21 @@ export function runInteractiveOpencodeLogin(dockerArgv: string[]): { exitCode: n
  * data-dir root). Used to skip the first-run sign-in offer when an earlier box
  * / `agentbox opencode login` already authenticated.
  */
-export async function volumeHasOpencodeAuth(volume: string, image: string): Promise<boolean> {
-  const res = await execa(
-    'docker',
-    ['run', '--rm', '-v', `${volume}:/dst`, image, 'sh', '-c', 'test -e /dst/auth.json'],
-    { reject: false },
-  );
+export async function volumeHasOpencodeAuth(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<boolean> {
+  const res = await run([
+    'run',
+    '--rm',
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    'test -e /dst/auth.json',
+  ]);
   return res.exitCode === 0;
 }
 

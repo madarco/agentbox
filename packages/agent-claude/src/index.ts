@@ -15,12 +15,18 @@ import {
   type AgentSyncModule,
 } from '@agentbox/sandbox-docker';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
+import { registerAgentHistoryModule } from '@agentbox/core';
+import { claudeHistoryModule } from './history.js';
+import { claudePlanLimits } from './limits.js';
 import { registerAgentPullModule, pullClaudeExtrasViaTransport } from '@agentbox/sandbox-core';
 import { hostClaudeAccessTokenExpired } from './cli/host-cred-guards.js';
 import { registerAgentCloudModule, type AgentCloudModule } from '@agentbox/sandbox-cloud';
 import { stageClaudeCredentialsForUpload, stageClaudeStaticForUpload } from './host-stage.js';
 import { seedClaudeJsonAtCreate } from './cloud-json-overlay.js';
+import { scrubCloudClaudeForAccount } from './cloud-account-scrub.js';
+import { isDefaultAccount } from '@agentbox/core';
 import {
+  approveAccountApiKey,
   buildClaudeMounts,
   claudeSessionInfo,
   ensureClaudeVolume,
@@ -46,6 +52,16 @@ function ensureNotes(
   if (r.aliasedProjectKey && hostWorkspace) {
     notes.push(`aliased project state for ${hostWorkspace} -> /workspace in synced .claude.json`);
   }
+  if (r.onboardingSeeded) {
+    notes.push(
+      'seeded a pre-onboarded _claude.json (no host ~/.claude; skips the first-run screens)',
+    );
+  }
+  if (r.onboardingPatched) {
+    notes.push(
+      'marked onboarding complete in the volume .claude.json (skips the first-run screens)',
+    );
+  }
   if (r.workspaceTrusted) {
     notes.push('pre-trusted /workspace in synced .claude.json (skips the trust dialog)');
   }
@@ -62,11 +78,21 @@ export const claudeSyncModule: AgentSyncModule = {
       syncFromHost: opts.syncFromHost,
       image: opts.image,
       hostWorkspace: opts.hostWorkspace,
+      ...(spec.account === undefined ? {} : { account: spec.account }),
     });
+    // An API-key account's volume answers the TUI's "use this API key?" with
+    // yes up front (Phase 0 (a′)): otherwise the default answer is No and the
+    // box silently runs without the key.
+    const approved = spec.account
+      ? await approveAccountApiKey(spec.volume, spec.account, opts.image)
+      : false;
     return {
       created: r.created,
       synced: r.synced,
       notes: [
+        ...(approved
+          ? [`pre-approved account '${spec.account ?? ''}' API key in ${spec.volume}`]
+          : []),
         ...ensureNotes(r, opts.hostWorkspace),
         ...(await loopbackEndpointNotes('claude', r.loopbackEndpoints ?? [])),
       ],
@@ -118,7 +144,15 @@ export const claudeCloudModule: AgentCloudModule = {
   // always run: after the declared seeds land, before dynamic config. It used
   // to be called by name from `cloud-sync.ts`; `afterDeclaredSeeds` exists so
   // moving it here did not move it in the sequence.
-  afterDeclaredSeeds: (backend, handle, opts) => seedClaudeJsonAtCreate(backend, handle, opts),
+  afterDeclaredSeeds: async (backend, handle, opts) => {
+    await seedClaudeJsonAtCreate(backend, handle, opts);
+    // A named account: strip the owner's identity the snapshot and overlay
+    // carried in (docker strips at volume seed; cloud has no volume to strip).
+    const account = opts.accounts?.['claude'];
+    if (account && !isDefaultAccount(account)) {
+      await scrubCloudClaudeForAccount(backend, handle, account, opts.onLog ?? (() => {}));
+    }
+  },
   // Claude's staging filters host-path hooks, coerces the install method,
   // aliases the project key and pre-trusts the workspace — more than a copy of
   // its declared paths, so it supplies its own.
@@ -146,11 +180,19 @@ export function registerClaudeAgent(): void {
   });
   registerAgentSyncModule(claudeSyncModule);
   registerAgentCloudModule(claudeCloudModule);
+  registerAgentHistoryModule({ ...claudeHistoryModule, planLimits: claudePlanLimits });
 }
 
 export * from './docker-sync.js';
 export * from './host-stage.js';
 export * from './hooks-filter.js';
 export * from './cloud-json-overlay.js';
+export { claudeHistoryModule, claudeLineRecords } from './history.js';
+export {
+  CLAUDE_USAGE_URL,
+  claudePlanLimits,
+  claudeUsageToken,
+  claudeUsageWindows,
+} from './limits.js';
 
 export { claudeStagedItems } from './staged-items.js';

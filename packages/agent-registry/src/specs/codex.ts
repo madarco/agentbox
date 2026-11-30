@@ -21,6 +21,12 @@ export const codexSpec: AgentSyncSpec = {
   id: 'codex',
   aliases: [],
   sessionName: 'codex',
+  // Measured on 0.172.0: a spinner glyph or `[ ! ] Action Required |` prefix,
+  // and a ` | <cwd>` suffix. A session with no name yet shows only the cwd.
+  paneTitle: {
+    strip: ['^\\[ ! \\] Action Required \\|\\s*', '^[^\\p{L}\\p{N}\\[]+\\s+', '\\s+\\|\\s+[^|]*$'],
+    placeholders: ['workspace', 'codex'],
+  },
   binary: 'codex',
   // `bubblewrap` is Codex's command-sandbox backend; without it on PATH Codex
   // falls back to a bundled copy and warns on every run.
@@ -80,6 +86,8 @@ export const codexSpec: AgentSyncSpec = {
         '.personality_migration',
         'shell_snapshots',
         'session_index.jsonl',
+        // The history row cursor's per-session output (box-written).
+        'agentbox-history',
         'models_cache.json',
         'installation_id',
         'version.json',
@@ -87,9 +95,46 @@ export const codexSpec: AgentSyncSpec = {
         'plugins/.plugin-appserver',
         'computer-use',
         'archived_sessions',
+        // The desktop app's live runtime state: unix sockets it recreates
+        // constantly (rsync then exits 24, "file has vanished"), pid files and
+        // locks of host processes nothing in the box can reach. Anchored, since
+        // a plugin checkout may well hold an `ipc/` of its own.
+        '/app-server-daemon',
+        '/app-server-control',
+        '/ipc',
+        '/process_manager',
+        '/thread-writer-locks',
       ],
     },
   ],
+  // Session history (docs/agent-history-plan.md). The rollout is the transcript;
+  // `state_5.sqlite` / `thread_history_1.sqlite` are projections, not shipped.
+  // The session id is the uuid the rollout's name ends with.
+  history: {
+    transcripts: [
+      {
+        root: 'sessions',
+        format: 'jsonl',
+        mode: 'append',
+        sessionFiles: ['*/*/*/rollout-*-<sessionId>.jsonl'],
+      },
+      // Session names (docs/agent-live-status-plan.md, Phase 3). The rollout
+      // never has one; `session_index.jsonl` gets a row per auto-name and
+      // rename. It is shared with every box and the host, so the row cursor
+      // copies only this box's bound sessions' rows.
+      {
+        root: 'agentbox-history',
+        format: 'jsonl',
+        mode: 'snapshot',
+        sessionFiles: ['<sessionId>.index.jsonl'],
+        sqlite: {
+          db: 'session_index.jsonl',
+          format: 'jsonl',
+          tables: [{ name: 'session_index', id: 'line', session: 'id', updated: 'line' }],
+        },
+      },
+    ],
+  },
   credential: {
     boxRelPath: 'auth.json',
     boxAbsPath: `${CODEX_BOX_DIR}/auth.json`,
@@ -97,7 +142,15 @@ export const codexSpec: AgentSyncSpec = {
     cloudMountPath: '/home/vscode/.agentbox-creds/codex',
     cloudSubpath: 'codex/',
     realShape: 'nonempty-json',
+    identity: { jsonPaths: [['tokens', 'account_id']] },
   },
+  // Named LLM accounts (docs/llm-accounts-plan.md). Codex has no setup-token.
+  accountKinds: ['login', 'api-key'],
+  accountEnv: { 'api-key': 'OPENAI_API_KEY' },
+  accountTokenPattern: { 'api-key': '^sk-[A-Za-z0-9_-]{20,}$' },
+  // ChatGPT backend + responses, feature flags, OAuth refresh, API-key mode
+  // (Phase 0 (c); `api.openai.com` from code).
+  llmHosts: ['chatgpt.com', 'ab.chatgpt.com', 'auth.openai.com', 'api.openai.com'],
   forwardedEnvKeys: ['OPENAI_API_KEY'],
   boxRunEnv: {},
   // Codex auto-discovers `~/.codex/hooks.json` and accumulates its hooks with
@@ -122,6 +175,29 @@ export const codexSpec: AgentSyncSpec = {
   // tied to both the file content and the codex version, and a mismatch turns
   // the cosmetic warning into a *blocking* "Hooks need review" dialog.
   launchFlags: ['--enable', 'hooks', '--dangerously-bypass-hook-trust'],
+  settings: [
+    {
+      key: 'account',
+      type: 'string',
+      default: 'default',
+      description:
+        "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
+    },
+  ],
+  // AgentBox MCP server (docs/agent-history-plan.md, Phase 6), written by ctl.
+  mcp: {
+    file: '~/.codex/config.toml',
+    format: 'toml',
+    serversPath: ['mcp_servers'],
+    entry: 'stdio',
+  },
+  // The hub's skills library: codex reads `/etc/codex/skills` as its `admin`
+  // scope, unprefixed (measured, Phase 0); `/etc` is box-local, never the shared
+  // config volume.
+  skills: {
+    dirs: ['.codex/skills', '.agents/skills'],
+    inject: { kind: 'dir', path: '/etc/codex/skills' },
+  },
   caps: { resume: true, teleport: 'full', activitySource: ['hooks', 'scraper'] },
   // Box->host: a flat list under the single config root.
   pull: { items: [{ group: 'data', names: ['config.toml', 'auth.json', 'prompts'] }] },

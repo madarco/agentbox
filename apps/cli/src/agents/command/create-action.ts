@@ -7,6 +7,10 @@
  * this through {@link AgentCliSpec} — its runtime bindings for the docker calls,
  * and at most five hooks for the code an agent runs itself.
  */
+import { homedir } from 'node:os';
+import type { LlmProxyRecord } from '@agentbox/core';
+import { resolveLlmProxyRecord } from '@agentbox/sandbox-core';
+import { edgeLlmProxyMode, parseLlmProxyFlag } from '../../lib/llm-proxy-flag.js';
 import {
   findProjectRoot,
   agentSettings,
@@ -31,7 +35,11 @@ import { reattachRef } from '../../box-ref.js';
 import { warnCheckpointAgentMismatch } from '../../checkpoint-lookup.js';
 import { assertAgentCredsAvailable, MissingAgentCredsError } from '../../lib/queue/assert-creds.js';
 import { buildPromptArgs } from '../../lib/queue/build-prompt-args.js';
-import { cloudSizingProviderOptions } from '../../lib/cloud-sizing.js';
+import {
+  cloudSizingFlags,
+  cloudSizingProviderOptions,
+  locationIgnoredWarning,
+} from '../../lib/cloud-sizing.js';
 import { buildHubCreateOpts } from '../../lib/hub-create-opts.js';
 import {
   assignTasksBestEffort,
@@ -60,7 +68,12 @@ import {
   remoteHubConfigured,
 } from '../../control-plane/remote-hub.js';
 import { runCarryGate, runQueuedCarryGate } from '../../lib/carry-gate.js';
-import { runModelAuthIngest } from '@agentbox/sandbox-core';
+import {
+  agentSourceIds,
+  parseAccountFlags,
+  resolveBoxAccounts,
+  runModelAuthIngest,
+} from '@agentbox/sandbox-core';
 import { resolveModelAuth } from '../../lib/model-auth-gate.js';
 import { runToolsGate } from '../../lib/tools-gate.js';
 import { directGitModeRefusal, resolveGitCredsCarry } from '../../lib/git-creds-gate.js';
@@ -87,6 +100,10 @@ import { makeHostServices } from './host-services.js';
 import { detectHostSession, registerHostManager } from '../../lib/host-session.js';
 import { workspaceHub } from '../../lib/workspace-ref.js';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
+import { reportCheckoutInBackground } from '../../lib/checkouts-report.js';
+import { skillSelectionFromFlags } from '../../lib/skills/selection.js';
+import { autoSeedSkills } from '../../lib/skills/auto-seed.js';
+import { checkSkillsDrift, printSkillsNotice } from '../../lib/skills/drift.js';
 
 /** Config overrides the create flags produce; the per-agent keys are delegated. */
 function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<UserConfig> {
@@ -116,7 +133,7 @@ function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<U
 }
 
 /** The subset of the create flags the background-queue worker replays. */
-function pickQueueCreateOpts(
+export function pickQueueCreateOpts(
   a: AgentCliSpec,
   opts: AgentCreateOptions,
 ): import('@agentbox/relay').QueueJobCreateOpts {
@@ -140,6 +157,8 @@ function pickQueueCreateOpts(
     cpus: opts.cpus,
     pidsLimit: opts.pidsLimit,
     disk: opts.disk,
+    ...cloudSizingFlags(opts),
+    ...(cloudSizingFlags(opts).location ? { locationPinned: true } : {}),
   };
 }
 
@@ -222,6 +241,22 @@ export async function runAgentCreate(
     cliOverrides: buildCliOverrides(a, opts),
   });
   const cfg = cfgLoaded.effective;
+  // `--llm-proxy` (llm-accounts Phase 7). A hub-bound create sends the MODE and
+  // the hub resolves its own upstream; a create that runs on this machine
+  // resolves the record here. Validated up front so a typo costs no box.
+  const llmProxyMode = edgeLlmProxyMode(opts.llmProxy, cfg);
+  // Port and URL are this machine's (global config), the mode the project's.
+  // Memoized: resolved once, before the first prompt of a local branch.
+  let localLlmProxyP: Promise<{ llmProxy?: LlmProxyRecord }> | undefined;
+  const localLlmProxy = (): Promise<{ llmProxy?: LlmProxyRecord }> =>
+    (localLlmProxyP ??= loadEffectiveConfig(homedir()).then((g) => {
+      const rec = resolveLlmProxyRecord(
+        providerName,
+        g.effective.llm,
+        parseLlmProxyFlag(opts.llmProxy) ?? cfg.llm.proxy,
+      );
+      return rec ? { llmProxy: rec } : {};
+    }));
   const projectRoot = (await findProjectRoot(opts.workspace)).root;
   // `--tasks`: validated against the hub BEFORE any box work, so a typo costs
   // nothing. `assignTasks` is called with whichever handle the chosen create
@@ -238,6 +273,9 @@ export async function runAgentCreate(
   // Inside a claude/codex session, whatever this create produces groups under
   // that session. Detected once, up front: the env it reads does not change.
   const sessionHint = detectHostSession();
+  // `--skills` / `--skip-skills` / `--no-skills`: recorded on the box, resolved
+  // by the hub's relay each time the box asks for its skills.
+  const skillSelection = skillSelectionFromFlags(opts);
   /**
    * Record what the create produced: under the current session's manager, then
    * against `--tasks` (in that order, so the tasks inherit the manager). Never
@@ -327,6 +365,8 @@ export async function runAgentCreate(
   // this machine's hub owns while every fleet read goes to the control box.
   const localDockerWarning = await localDockerUnsupportedWarning(cfg, providerName);
   if (localDockerWarning) log.warn(localDockerWarning);
+  const locationWarning = locationIgnoredWarning(providerName, opts.location);
+  if (locationWarning) log.warn(locationWarning);
 
   // Always-on box. `undefined` means "no opinion" and leaves the call to the
   // config layers — passing `false` there would turn a silent default into an
@@ -382,6 +422,18 @@ export async function runAgentCreate(
   } catch {
     /* best-effort UI memory */
   }
+  // The checkouts registry, from the same place for the same reason: every
+  // branch below is a create from this folder on this machine.
+  reportCheckoutInBackground(projectRoot);
+  // The first create against a never-seeded skills library uploads this PC's
+  // skills; after that a local memo makes it return without a network call.
+  const seedScan = await autoSeedSkills({
+    announce: (line) => {
+      log.info(line);
+      cmdLog.write(`skills seed: ${line}`);
+    },
+    debug: (line) => cmdLog.write(line),
+  });
 
   const providerDefault = resolveDefaultCheckpoint(cfg, providerName);
   const checkpointRef =
@@ -428,10 +480,78 @@ export async function runAgentCreate(
       }
     })());
 
+  // Both account resolutions below can warn about the same config line: each
+  // distinct warning prints once.
+  const accountWarningsShown = new Set<string>();
+  const warnAccounts = (warnings: readonly string[]): void => {
+    for (const w of warnings) {
+      if (accountWarningsShown.has(w)) continue;
+      accountWarningsShown.add(w);
+      log.warn(w);
+    }
+  };
+  /**
+   * The named LLM account per agent (llm-accounts Phase 3): this agent's, plus
+   * each borrowed lender's. Memoised for the same reason as `modelAuth` — both
+   * the `-i` and the foreground branch need it, decided before any box exists.
+   */
+  let accountsPromise: Promise<Record<string, string>> | undefined;
+  const boxAccounts = (): Promise<Record<string, string>> =>
+    (accountsPromise ??= (async () => {
+      try {
+        const lenders = agentSourceIds(await modelAuth());
+        const r = await resolveBoxAccounts({
+          agents: [a.spec.id, ...lenders],
+          flags: parseAccountFlags(opts.account, a.spec.id),
+          config: cfgLoaded,
+          loginOnly: lenders,
+        });
+        warnAccounts(r.warnings);
+        for (const [agent, id] of Object.entries(r.accounts)) {
+          cmdLog.write(`account: ${agent} runs on '${id}'`);
+        }
+        return r.accounts;
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err), 1);
+      }
+    })());
+
+  /**
+   * The account NAMES for a create a remote hub runs (llm-accounts Phase 9):
+   * the hub resolves them against its own accounts, which this PC may not
+   * hold, so this PC's store is not checked here.
+   */
+  let hubAccountsPromise: Promise<Record<string, string>> | undefined;
+  const hubAccountNames = (): Promise<Record<string, string>> =>
+    (hubAccountsPromise ??= (async () => {
+      try {
+        const lenders = agentSourceIds(await modelAuth());
+        const r = await resolveBoxAccounts({
+          agents: [a.spec.id, ...lenders],
+          flags: parseAccountFlags(opts.account, a.spec.id),
+          config: cfgLoaded,
+          loginOnly: lenders,
+          verify: false,
+        });
+        warnAccounts(r.warnings);
+        return r.accounts;
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : String(err), 1);
+      }
+    })());
+
   if (opts.initialPrompt && opts.initialPrompt.length > 0) {
     // Captured as a const so the narrowing survives into the status-line
     // callback below (TS drops property narrowing inside a closure).
     const seedPrompt = opts.initialPrompt;
+    // Started before the enqueue so its round trip overlaps it; printed with the
+    // "queued" line, which is what an orchestrating session reads.
+    const skillsDrift = checkSkillsDrift({
+      url: opts.url,
+      ...(seedScan ? { local: seedScan } : {}),
+      cwd: opts.workspace,
+      debug: (line) => cmdLog.write(line),
+    });
     // --dangerously-with-credentials is foreground-only (the queue worker doesn't
     // thread git.pushMode=direct, and copying a credential needs a human).
     if (cfg.git.pushMode === 'direct') {
@@ -448,8 +568,10 @@ export async function runAgentCreate(
     // creds aren't needed for the hub path (custody seeds them).
     const iRouting = await routing();
     if (iRouting.where === 'hub') {
+      const accounts = await hubAccountNames();
       const hubOpts = buildHubCreateOpts({
         providerName,
+        projectRoot,
         ...(remoteHost ? { remoteHost } : {}),
         cfg,
         flags: {
@@ -470,10 +592,14 @@ export async function runAgentCreate(
             : {}),
           ...(opts.hostSnapshot !== undefined ? { hostSnapshot: opts.hostSnapshot === true } : {}),
           ...(opts.portless !== undefined ? { portless: opts.portless === true } : {}),
+          ...cloudSizingFlags(opts),
         },
         resolved: {
           ...(persistent !== undefined ? { persistent } : {}),
           ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
+          ...(skillSelection ? { skills: skillSelection } : {}),
+          ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+          ...(llmProxyMode ? { llmProxy: llmProxyMode } : {}),
         },
       });
       for (const w of hubOpts.warnings) log.warn(w);
@@ -500,6 +626,7 @@ export async function runAgentCreate(
             fromBranch: opts.fromBranch,
             persistent,
             ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
+            ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
             // Resolved here, because the control box has no per-project config:
             // anything not sent is the provider's default, not the project's.
             opts: hubOpts.opts,
@@ -523,6 +650,7 @@ export async function runAgentCreate(
           );
         }
         if (res.boxId) await recordCreate({ boxId: res.boxId });
+        printSkillsNotice(await skillsDrift);
         outro(`${a.id} is running on the control plane: box ${res.boxId ?? '(id pending)'}`);
         cmdLog.close();
         return;
@@ -545,10 +673,13 @@ export async function runAgentCreate(
       if (err instanceof MissingAgentCredsError) fail(err.message);
       throw err;
     }
+    const accounts = await boxAccounts();
     const maxRunningOverride = parseMaxOption('--max-running', opts.maxRunning);
     const maxWorkingOverride = parseMaxOption('--max-working', opts.maxWorking);
     // Carry gate runs here on the host (same gate as the foreground path); the
     // approved entries ride the queue job and the worker applies them.
+    // A missing llm.proxyUrl fails here, before the carry prompts.
+    await localLlmProxy();
     const carryForQueue = await runQueuedCarryGate({
       projectRoot,
       opts,
@@ -573,6 +704,10 @@ export async function runAgentCreate(
         ...(remoteHost ? { remoteHost } : {}),
         persistent,
         ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
+        ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+        ...(await localLlmProxy()),
+        ...(await localLlmProxy()),
         carry: carryForQueue,
         ...(queueRepoUrl ? { repoUrl: queueRepoUrl } : {}),
       },
@@ -581,6 +716,7 @@ export async function runAgentCreate(
       openTerminal: captureOpenTerminalContext(cfg.queue.openIn),
     });
     await recordCreate({ boxJobId: result.job.id });
+    printSkillsNotice(await skillsDrift);
     outro(
       `job ${result.job.id} queued (${String(result.runningCount)}/${String(result.maxConcurrent)} running); log: ${result.job.logPath}`,
     );
@@ -678,6 +814,9 @@ export async function runAgentCreate(
   }
 
   const modelAuthSources = await modelAuth();
+  // Names only for now: a create the remote hub runs resolves them against the
+  // hub's accounts; one built here checks this PC's store (`boxAccounts`).
+  await hubAccountNames();
 
   // Host-tool gate (agentbox.yaml's `tools:` block): a committed yaml can
   // only REQUEST host CLIs; the grant is the host's decision. Never blocks.
@@ -742,8 +881,10 @@ export async function runAgentCreate(
     if (route.where === 'hub' && preflight.hubIncompatible) {
       if (opts.viaHub) log.warn(a.text.hubIncompatibleReason);
     } else if (route.where === 'hub') {
+      const accounts = await hubAccountNames();
       const hubOpts = buildHubCreateOpts({
         providerName,
+        projectRoot,
         ...(remoteHost ? { remoteHost } : {}),
         cfg,
         flags: {
@@ -764,11 +905,15 @@ export async function runAgentCreate(
             : {}),
           ...(opts.hostSnapshot !== undefined ? { hostSnapshot: opts.hostSnapshot === true } : {}),
           ...(opts.portless !== undefined ? { portless: opts.portless === true } : {}),
+          ...cloudSizingFlags(opts),
         },
         resolved: {
           ...(persistent !== undefined ? { persistent } : {}),
           ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
+          ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
+          ...(llmProxyMode ? { llmProxy: llmProxyMode } : {}),
           ...(sessionName ? { sessionName } : {}),
+          ...(skillSelection ? { skills: skillSelection } : {}),
         },
       });
       for (const w of hubOpts.warnings) log.warn(w);
@@ -787,6 +932,7 @@ export async function runAgentCreate(
             fromBranch,
             persistent,
             ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
+            ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
             opts: hubOpts.opts,
             urlFlag: opts.url,
             onStatus,
@@ -800,6 +946,15 @@ export async function runAgentCreate(
       for (const w of cmdLog.warnings()) log.warn(w);
       if (adopted) {
         await recordCreate({ boxId: adopted.id });
+        // Asked for the LLM proxy but the box came back without it (a control
+        // box that predates it dropped the option): starting the agent now would
+        // run it direct, the one outcome `forward` promises never happens.
+        if (llmProxyMode === 'forward' && !adopted.llmProxy) {
+          cmdLog.close();
+          throw new Error(
+            `box ${adopted.name} was created without the LLM proxy (the control box did not apply --llm-proxy forward; upgrade it), so the agent was not started. Destroy it with \`agentbox destroy ${adopted.name}\`, or attach anyway with \`agentbox ${a.id} attach ${adopted.name}\` to run it direct.`,
+          );
+        }
         await cloudAgentAttach({
           box: adopted,
           binary: a.spec.binary,
@@ -821,6 +976,10 @@ export async function runAgentCreate(
     // Cloud sign-in offer: capture a host login to ~/.agentbox so the per-box
     // push seeds it (the docker offer only seeds via the shared volume). Placed
     // after the hub route on purpose — see `offerSignIn`.
+    // Built here: the account must be one this PC holds.
+    const accounts = await boxAccounts();
+    // A missing llm.proxyUrl fails before the sign-in offer.
+    await localLlmProxy();
     if (a.signInOfferTiming === 'before-create') await offerSignIn();
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.
@@ -840,6 +999,8 @@ export async function runAgentCreate(
         ...(adjust.envFilesToImport ? { envFilesToImport: adjust.envFilesToImport } : {}),
         carry: carryEntries,
         ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
+        ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         vnc: { enabled: cfg.box.vnc },
         ...(persistent !== undefined ? { persistent } : {}),
         limits: resolveLimits(cfg.box, opts),
@@ -853,7 +1014,10 @@ export async function runAgentCreate(
         gitPushMode: cfg.git.pushMode,
         hubGitAuth: cfg.hub.gitAuth,
         // Per-provider session-lifetime (e2b/vercel timeout); mirrors create.
-        providerOptions: cloudSizingProviderOptions(provider.name, cfg, { remoteHost }),
+        providerOptions: cloudSizingProviderOptions(provider.name, cfg, {
+          ...cloudSizingFlags(opts),
+          remoteHost,
+        }),
       },
       binary: a.spec.binary,
       sessionName,
@@ -894,6 +1058,7 @@ export async function runAgentCreate(
     await offerPortless();
   }
 
+  const dockerAccounts = await boxAccounts();
   // host-snapshot default off: explicit flag/config wins.
   const useSnapshot =
     opts.hostSnapshot === false
@@ -925,6 +1090,9 @@ export async function runAgentCreate(
       ...(adjust.envFilesToImport ? { envFilesToImport: adjust.envFilesToImport } : {}),
       carry: carryEntries,
       ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
+      ...(skillSelection ? { skills: skillSelection } : {}),
+      ...(Object.keys(dockerAccounts).length > 0 ? { accounts: dockerAccounts } : {}),
+      ...(await localLlmProxy()),
       vnc: { enabled: cfg.box.vnc },
       ...(persistent !== undefined ? { persistent } : {}),
       docker: { sharedCache: cfg.box.dockerCacheShared },

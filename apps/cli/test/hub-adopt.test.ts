@@ -12,7 +12,7 @@ import { resetTempAgentboxHome } from '../../../scripts/test-home.js';
 const TEST_HOME = mkdtempSync(join(tmpdir(), 'agentbox-hub-adopt-home-'));
 process.env['HOME'] = TEST_HOME;
 
-const { adoptHubBox, normalizeOriginUrl } = await import('../src/control-plane/hub-adopt.js');
+const { adoptHubBox, hubBoxToRegistration } = await import('../src/control-plane/hub-adopt.js');
 const { CustodyClient } = await import('../src/control-plane/custody-client.js');
 const { readState } = await import('@agentbox/sandbox-core');
 
@@ -95,27 +95,6 @@ async function makeRepo(origin: string): Promise<string> {
   await execa('git', ['-C', dir, 'remote', 'add', 'origin', origin]);
   return dir;
 }
-
-describe('normalizeOriginUrl', () => {
-  it('treats every git URL shape for the same repo as equal', () => {
-    const forms = [
-      'https://github.com/madarco/agentbox.git',
-      'https://github.com/madarco/agentbox',
-      'git@github.com:madarco/agentbox.git',
-      'ssh://git@github.com/madarco/agentbox.git',
-      'https://github.com/madarco/agentbox/',
-    ];
-    const normalized = forms.map(normalizeOriginUrl);
-    expect(new Set(normalized).size).toBe(1);
-    expect(normalized[0]).toBe('github.com/madarco/agentbox');
-  });
-
-  it('does not conflate different repos', () => {
-    expect(normalizeOriginUrl('git@github.com:o/a.git')).not.toBe(
-      normalizeOriginUrl('git@github.com:o/b.git'),
-    );
-  });
-});
 
 describe('adoptHubBox', () => {
   it('rebuilds a hetzner box record from the payload and pulls its ssh keys', async () => {
@@ -388,5 +367,54 @@ describe('adoptHubBox', () => {
     expect(docker?.cloud).toBeUndefined();
     // Both records coexist.
     expect(state.boxes).toHaveLength(2);
+  });
+});
+
+describe('hubBoxToRegistration keeps a service agent (agentless-start fix)', () => {
+  // The hub's `lastAgent` only ever holds a TUI agent, so an openclaw box was
+  // adopted with no agent and lost its gateway on the next start from this PC.
+  const box = {
+    id: 'b1',
+    name: 'claw',
+    provider: 'hetzner',
+    sandboxId: 's1',
+  } as unknown as Parameters<typeof hubBoxToRegistration>[0];
+  it('takes the agent from `agents` when the box runs a service agent', () => {
+    expect(hubBoxToRegistration({ ...box, agents: ['openclaw'] }, () => 't').agent).toBe(
+      'openclaw',
+    );
+  });
+  it('falls back to lastAgent, and to nothing for an agentless box', () => {
+    expect(hubBoxToRegistration({ ...box, lastAgent: 'claude' }, () => 't').agent).toBe('claude');
+    expect(hubBoxToRegistration(box, () => 't').agent).toBeUndefined();
+  });
+});
+
+describe('hubBoxToRegistration keeps the LLM proxy (#446 review B1)', () => {
+  const box = {
+    id: 'b1',
+    name: 'p',
+    provider: 'hetzner',
+    sandboxId: 's1',
+  } as unknown as Parameters<typeof hubBoxToRegistration>[0];
+  it('carries llmProxy, so the adopted record starts its agent behind the proxy', () => {
+    const llmProxy = { mode: 'forward' as const, upstream: 'hub.example.com:8790' };
+    expect(hubBoxToRegistration({ ...box, llmProxy }, () => 't').llmProxy).toEqual(llmProxy);
+    expect('llmProxy' in hubBoxToRegistration(box, () => 't')).toBe(false);
+  });
+});
+
+describe('hubBoxToRegistration keeps the daytona sandbox class', () => {
+  const box = {
+    id: 'b1',
+    name: 'p',
+    provider: 'daytona',
+    sandboxId: 's1',
+  } as unknown as Parameters<typeof hubBoxToRegistration>[0];
+  it('carries sandboxClass, so exec on the adopted record does not sudo to itself', () => {
+    expect(
+      hubBoxToRegistration({ ...box, sandboxClass: 'container' }, () => 't').sandboxClass,
+    ).toBe('container');
+    expect('sandboxClass' in hubBoxToRegistration(box, () => 't')).toBe(false);
   });
 });

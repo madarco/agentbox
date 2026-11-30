@@ -31,6 +31,8 @@ import type {
   TransportCaps,
   VolumeHostSource,
 } from '@agentbox/core';
+import { PullTooLargeError } from '@agentbox/core';
+import { hostRsyncStep } from './agents/shared.js';
 
 export interface DockerSyncTransportInit {
   /** Target container name (running, overlay mounted). */
@@ -244,7 +246,7 @@ function makeTransport(runner: DockerRunner, image: string | undefined): SyncTra
     async pullTree(
       boxSrcDir: string,
       hostDestDir: string,
-      opts?: { exclude?: string[] },
+      opts?: { exclude?: string[]; maxBytes?: number },
     ): Promise<void> {
       const tarArgs = ['tar', '-C', boxSrcDir];
       for (const ex of opts?.exclude ?? []) tarArgs.push(`--exclude=${ex}`);
@@ -252,7 +254,15 @@ function makeTransport(runner: DockerRunner, image: string | undefined): SyncTra
       const packed = await execa('docker', runner.argv(tarArgs, { readOnly: true }), {
         encoding: 'buffer',
         reject: false,
+        // The tar is buffered here: past the cap execa stops reading and fails.
+        ...(opts?.maxBytes !== undefined ? { maxBuffer: opts.maxBytes } : {}),
       });
+      if (opts?.maxBytes !== undefined && (packed as { isMaxBuffer?: boolean }).isMaxBuffer) {
+        throw new PullTooLargeError(boxSrcDir, opts.maxBytes);
+      }
+      if (opts?.maxBytes !== undefined && (packed.stdout as Buffer).length > opts.maxBytes) {
+        throw new PullTooLargeError(boxSrcDir, opts.maxBytes);
+      }
       if (packed.exitCode !== 0) {
         throw new Error(
           `docker tar of ${boxSrcDir} failed: ${String(packed.stderr).slice(0, 300)}`,
@@ -319,13 +329,13 @@ function makeTransport(runner: DockerRunner, image: string | undefined): SyncTra
         const mount = `/src-${String(i)}`;
         args.push('-v', `${src.hostDir}:${mount}:ro`);
         const dest = src.destSubpath ? `/dst/${src.destSubpath}` : '/dst';
-        const rsync = ['rsync', '-a'];
+        const rsync: string[] = [];
         if (src.copyUnsafeLinks) rsync.push('--copy-unsafe-links');
         if (src.update) rsync.push('--update');
         for (const inc of src.include ?? []) rsync.push(`--include=${inc}`);
         for (const ex of src.exclude ?? []) rsync.push(`--exclude=${ex}`);
         rsync.push(`${mount}/`, `${dest}/`);
-        steps.push(`mkdir -p ${dest} && ${rsync.join(' ')}`);
+        steps.push(`mkdir -p ${dest} && ${hostRsyncStep(rsync.join(' '))}`);
       });
       steps.push('chown -R 1000:1000 /dst');
       args.push(image, 'sh', '-c', steps.join(' && '));

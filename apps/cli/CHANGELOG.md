@@ -11,6 +11,200 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Added
+
+- **Sandbox performance metrics.** The hub now records how long each create
+  step takes and why creates fail, a per-minute CPU, memory and disk sample from
+  every box (with a one-time CPU and disk speed test once the box is idle), and
+  each agent turn's tokens/s and model API errors. See them on the hub's new
+  Benchmarks page, which ranks your providers by boot time, CPU, disk speed and
+  list price, or with `agentbox perf`.
+- **Opt-in anonymous benchmark.** With `bench.share: on` (off by default) the hub
+  sends a daily anonymous summary to agent-box.sh/bench, which ranks providers by
+  boot time, CPU, disk speed and list price. Turn it on or off, and see exactly
+  what would be sent, from the Share anonymous data button on the Benchmarks page.
+- **Renew or add a subscription login from the hub.** Settings -> Subscriptions
+  shows a Revoked badge with the box it was seen failing in, and Renew / Add a
+  login run the sign-in on the hub's machine (open the page, paste the code back)
+  and push the new login to every box on the account. Same API for the tray.
+- **Subscriptions on a remote hub belong to the hub.** Every computer's named
+  logins, setup tokens and API keys are imported into the hub's own list, so any
+  enrolled computer, the web UI and the tray can create a box on any of them; one
+  subscription signed in on two computers becomes one account, and a create the hub
+  cannot sign in now fails before the box is built instead of starting signed out.
+- **Skills library in the hub.** The hub keeps one library of skills, seeded
+  from your PC and managed with `agentbox skills` or the hub's Skills page. It
+  is delivered to every box of every provider in each agent's own skill folder.
+  - **Choosing skills:** per workspace, project or box (`--skills` / `--no-skills`).
+  - **Sources:** a git repo, a marketplace or a linked folder. Updates wait for
+    your approval, with a diff and a secret scan.
+  - **In the web UI:** a SKILL.md editor, and a Skills section on each box with
+    Sync now.
+  - **Skills a box writes** can be proposed to the library; each one asks.
+- **Agent history in the hub.** Agent sessions from every box (claude, codex,
+  opencode, pi, openclaw) and, optionally, your PC's own sessions
+  (`history.hostSessions`) are stored by the hub.
+  - Browse them with `agentbox sessions ls|show|search|download`.
+  - Claude's memory follows the project across boxes.
+  - `agentbox usage` and the hub's Usage page show token usage.
+  - Agents in boxes can search past sessions and memory through the hub's MCP
+    server.
+- **LLM accounts.** Keep several named logins, setup tokens or API keys per
+  agent with `agentbox credentials` (a table TUI, plus `add`, `renew`, `use`,
+  `switch`, `rm`), and pick one per box with `--account` or the
+  `<agent>.account` key. Credential refreshes stay within that account, and
+  `agentbox ls` shows each box's SUBSCRIPTION.
+  - **Switch a running box to another login** from the hub or with
+    `agentbox credentials switch`; claude keeps running and picks it up on its
+    next request. `accounts.onLimit` switches automatically at a plan limit.
+  - The hub marks a login **revoked** when the agent reports it, and shows each
+    subscription's plan limits with a quota meter.
+- **Usage dashboard.** `agentbox usage` and the hub's Usage page show
+  agent-hours, how many agents ran at once, hours saved against one agent at a
+  time, a 30-day activity grid and what shipped (PRs, commits, lines). Share a
+  metrics-only card with `agentbox usage share` or the Share button.
+- **Live status per box:** the session title, what the agent is working on and
+  its tokens, in the hub web UI and `agentbox ls`.
+- **The hub web UI has a new design**: a Dashboard, a sidebar with a Settings
+  section (General, Subscriptions, Skills, Files, Devices), and dark mode.
+- **Pick where a box runs.** The web create dialog and the tray have a Location
+  picker (Automatic, or a pinned region with that region's sizes), `agentbox status`
+  and the hub show each box's size and location, and `hub setup`/`hub deploy` take
+  `--location`/`--size` for the control box. Hetzner creates move to another
+  location when the first is out of capacity, and a box's default size follows
+  its location (cx types are EU-only).
+- **Settings shows how the hub reaches GitHub.** The Git access card says
+  whether boxes push through your PC, through the GitHub token copied at
+  `hub setup` (and which account it is, or that GitHub rejects it), or through
+  a GitHub App, replacing a card that always said "not available".
+- **LLM egress through the hub** (`llm.proxy: forward`, `--llm-proxy`): a box's
+  model traffic leaves from the hub's IP.
+- **Several PCs on one hub.**
+  - Each computer enrolls with `agentbox hub login`, gets its own revocable
+    token, and shows on the hub's Devices page (`agentbox hub devices`).
+  - Git, gh and download requests from a box go to the PC it was created from,
+    then to any PC that has the repo.
+  - Hetzner and DigitalOcean firewalls keep one entry per PC, so attaching from
+    a second PC no longer locks the first out.
+- **macOS menu-bar app:** accounts, Session History and Skill updates menus,
+  Sync Skills per box, and pending skill updates in the badge.
+
+### Changed
+
+- **`agentbox credentials` replaces `agentbox accounts`.**
+- **Claude sessions from a box come home on stop and pause**, into your PC's
+  `~/.claude/projects`, so `claude --resume` finds them.
+- **After a create or a queued `-i` run, one line names the skills** that are
+  not in sync with the hub (`skills.notice: false` turns it off). A skill can be
+  marked never to sync on Settings > Skills.
+- **Node 22.12 or newer is required.** On an older Node, `agentbox` stops with
+  one line saying which version it found and how to upgrade, instead of
+  crashing inside a dependency.
+- **`agentbox` keeps working when a project switches Node** (nvm, fnm, volta,
+  asdf). A launcher at `~/.agentbox/bin/agentbox` runs the install with the Node
+  it was installed with, and `agentbox install` offers to put it on `PATH`.
+- **A box's workspace download always asks before it overwrites your
+  project**, and never touches `.git`.
+- **Approving a new device needs a signed-in hub session** (or the API key
+  plus the admin token); the API key alone no longer can.
+- **A signed-in owner session can read skill content**, so the update diff and
+  the editor work on a password-protected hub.
+- **A pushed login never replaces a newer one held by the hub.**
+- **Hub forms open in a dialog.** Signing in a new account, adding a setup
+  token or API key, the commit identity, provider credentials and approving a
+  device no longer sit inline in the page, and every dropdown has the same
+  style.
+
+### Fixed
+
+- `agentbox dashboard` works on Node 25 and later; npm used to skip its terminal library there.
+- **Vercel accepts team-scoped tokens**, and the hub's Vercel dialog links to
+  the token page.
+- **E2B and Vercel boxes get swap at boot**, so a boot build no longer runs a
+  4 GB E2B box out of memory. A stale pinned base image boots the current one
+  with a warning, and Daytona `exec` and `cp` work as the right user.
+- **Signing in from the web on a control box works.** It failed with
+  `spawn docker ENOENT`; the sign-in now runs on the control box's own docker
+  engine.
+- The `agentbox credentials` menu comes back after a cancelled or failed sign-in
+  instead of exiting.
+- **A box created or cloned through a remote hub commits as you**, not as the
+  generic `agentbox` identity. Creates from the web UI or the tray use the hub's
+  default identity (Settings → General), which `hub login`/`hub setup` fill from
+  your PC when it is empty.
+- **Accounts on docker and cloud:**
+  - `claude --resume` finds a session started on another account: docker boxes
+    share one `agentbox-claude-projects` volume, which each new box keeps up to
+    date with the sessions older boxes wrote.
+  - A first sign-in that fails no longer leaves an orphan volume behind.
+  - A damaged `_claude.json` no longer blocks a re-login.
+  - A re-login no longer loses the account's email.
+  - A pasted token never appears on a `docker` command line or in a cloud
+    sandbox's create env.
+  - A Daytona box on a named login gets the account's newest login.
+- **Accounts:** `agentbox credentials` lists `default` when the agent is signed
+  in but no box backed its login up yet. It names a damaged `accounts.json`
+  instead of hiding every named account. A setup token or API key saved as
+  `default` gets a message that points to a name and `credentials use`. Skills,
+  prompts and plugins pulled from a default box now reach boxes on named
+  accounts too. `download codex` keeps a named box's `auth.json` in the box.
+  `agent remove` can delete an unregistered agent's accounts. A docker session
+  whose box registry can't be read no longer forwards your host's API key.
+- **A remote hub no longer lists "Docker (local)"**, which it has no engine for;
+  its own engine is the Remote Docker host `hub`, now listed first. A PC pointed
+  at a remote hub hides local docker the same way.
+- **`hub setup`, `hub deploy` and `hub update` enroll the deploying computer
+  as a device** on the control box, so the hub's Skills page can compare with
+  it. Once enrolled, it still approves, revokes and renames devices with
+  `hub devices` instead of getting a 403.
+- **Hetzner and DigitalOcean boxes and control boxes get swap**, so a cx23 no
+  longer runs out of memory during a build (`box.swap` sets the size).
+- **`hub setup` names what it copies** ("Copy your credentials to the hub?")
+  and its note fits an 80-column terminal.
+- **Generated dirs stay where they were built.** Untracked `node_modules`,
+  `dist`, `build`, `.venv`, `__pycache__` and the like are skipped at any depth
+  in both directions, whatever `.gitignore` says; `download --all` and
+  `box.carryAll` turn that off (replacing `--include-node-modules`,
+  `--include-venv` and `box.carryVenv`).
+- **Box URLs never point at a dead `<box>.localhost`.** The Portless alias is
+  handed out only while a proxy serves it, otherwise the loopback URL, and
+  `agentbox install` now sets Portless up as its own step.
+- **Docker boxes no longer break the host's Portless proxy.** Boxes mount
+  nothing from `~/.portless`, and a `<box>.localhost` the proxy doesn't route
+  (or routes to a stale port) falls back to loopback with the restart command.
+- **The setup guide reads well in the default macOS Terminal.** The "Next steps"
+  box after `agentbox install` uses normal-weight text instead of gray and fits
+  in 80 columns, always names the provider you just set up, and mentions asking
+  your agent to launch a box with the `/agentbox` skill. The provider picker's
+  hints no longer wrap.
+- **The hub refuses cookie-authenticated writes from other sites**, so a page
+  served from a box can no longer act on the hub as you.
+- **Hetzner and DigitalOcean boxes get the agent's environment.**
+  - opencode config, the pi version-check setting, forwarded API keys and
+    named accounts now reach these boxes.
+  - Keys are kept in a 0600 file on tmpfs, never in cloud-init.
+  - On every other provider they never override a box's own login.
+- **A box keeps its repo and its added agents** across restarts, hub restarts
+  and branch switches. Before, its history search went empty, and an added
+  OpenClaw stopped running.
+- **A late memory sync no longer deletes notes an agent wrote in the box**:
+  files merge, and the newer copy wins.
+- **`agentbox clone` keeps what makes the source box what it is**: skills, LLM
+  proxy, accounts, limits and size.
+- **A box can no longer exhaust the hub's memory or your disk with proposed
+  skills**: at most 3 waiting per box, 10 in total, 8 MiB each.
+- **A docker create no longer wakes paused E2B boxes.**
+- **`agentbox opencode -i` runs its prompt**, including one that starts with
+  `-`; a docker `-i` job whose agent dies at launch now fails instead of
+  reporting done.
+- **Docker claude boxes start past the onboarding screens** when the host has
+  no `~/.claude`.
+- **Vercel boxes start their agent through the SDK**, so a broken `sbx` no
+  longer stops a create; attach needs `sbx` 4 or later.
+- **Cloud boxes never leave a copy of the agent's keys on disk** while writing
+  them.
+- Host agent-dir syncs tolerate files that vanish mid-copy.
+
 ## [0.33.1] - 2026-11-21
 
 ### Added

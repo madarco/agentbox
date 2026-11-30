@@ -77,6 +77,12 @@ export interface CloudProvisionRequest {
    */
   location?: string;
   /**
+   * True when `location` was asked for on this create (`--location`), not taken
+   * from config or a default. A backend that fails over to another location on
+   * a capacity refusal (hetzner) must not move a pinned box; it fails instead.
+   */
+  locationPinned?: boolean;
+  /**
    * Backend-interpreted sandbox class. Only Daytona reads it: `linux-vm` (real
    * pause/resume, one region, no volume mounts) or `container` (archivable,
    * Dockerfile-buildable). The class is a property of the *snapshot* the box
@@ -90,6 +96,11 @@ export interface CloudProvisionRequest {
    * unset leaves the box in the account's default grouping.
    */
   project?: string;
+  /**
+   * Raw `box.swap` value (`auto` | `off` | a size like `4G`). Only the VPS
+   * backends (hetzner, digitalocean) read it; absent means `auto`.
+   */
+  swap?: string;
   /**
    * SSH destination whose Docker engine runs the box. Only `remote-docker` reads
    * it — its "cloud" is a machine the user supplies, so unlike every other
@@ -175,6 +186,26 @@ export interface CloudHandle {
    * SDK-reached backends (e2b/vercel/daytona).
    */
   publicHost?: string;
+  /**
+   * Where the box actually landed, when the backend can place it somewhere
+   * other than the requested `location` (hetzner's capacity failover). The
+   * record stores this rather than the request.
+   */
+  location?: string;
+  /**
+   * Where the provider reports the box runs (DigitalOcean's droplet region,
+   * daytona's runner target), including when no location was asked for. Shown
+   * to users only: a clone replays `location`, never this, so a box made on the
+   * default region does not pin its clones there.
+   */
+  landedLocation?: string;
+  /**
+   * The size the provider gave the box, with the default applied when none was
+   * asked for (hetzner's server type, DigitalOcean's slug, vercel's vCPUs).
+   * Shown and benchmarked only: a clone replays the asked-for `size`, so a
+   * default placement does not pin its clones to today's default.
+   */
+  landedSize?: string;
 }
 
 export type CloudState = 'running' | 'paused' | 'stopped' | 'missing';

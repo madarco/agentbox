@@ -36,15 +36,40 @@ export function autostartUnitPath(home: string = homedir()): string | null {
   return null;
 }
 
-/** The command the unit runs: `<node> <cliEntry> hub start --no-open`. Pure. */
+/**
+ * How the unit runs agentbox: `argv` is the prefix before `hub start --no-open`
+ * — the launcher alone (`[~/.agentbox/bin/agentbox]`), or `[node, cliEntry]`.
+ */
 export interface AutostartInvocation {
-  execPath: string;
-  cliEntry: string;
+  argv: string[];
+  /**
+   * PATH for the unit. launchd and systemd start it with a bare system PATH, so
+   * tools the hub shells out to from an nvm or Homebrew prefix (`portless`,
+   * `cloudflared`) are not found. Defaults to `autostartPath()`.
+   */
+  path?: string;
+}
+
+/**
+ * The running Node's bin dir (where `npm i -g` puts tools under nvm), the usual
+ * Homebrew prefixes, then the system dirs. Deduplicated, order kept.
+ */
+export function autostartPath(execPath: string = process.execPath): string {
+  const dirs = [
+    dirname(execPath),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+    '/usr/sbin',
+    '/sbin',
+  ];
+  return [...new Set(dirs)].join(':');
 }
 
 /** launchd LaunchAgent plist. `RunAtLoad` + `KeepAlive` = start on login, restart on crash. */
 export function launchdPlist(inv: AutostartInvocation, logFile: string): string {
-  const args = [inv.execPath, inv.cliEntry, 'hub', 'start', '--no-open'];
+  const args = [...inv.argv, 'hub', 'start', '--no-open'];
   const argXml = args.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n');
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -57,6 +82,11 @@ export function launchdPlist(inv: AutostartInvocation, logFile: string): string 
     '  <array>',
     argXml,
     '  </array>',
+    '  <key>EnvironmentVariables</key>',
+    '  <dict>',
+    '    <key>PATH</key>',
+    `    <string>${escapeXml(inv.path ?? autostartPath())}</string>`,
+    '  </dict>',
     '  <key>RunAtLoad</key>',
     '  <true/>',
     '  <key>KeepAlive</key>',
@@ -73,7 +103,7 @@ export function launchdPlist(inv: AutostartInvocation, logFile: string): string 
 
 /** systemd user unit. `WantedBy=default.target` = start on (lingering) login. */
 export function systemdUnit(inv: AutostartInvocation): string {
-  const exec = [inv.execPath, inv.cliEntry, 'hub', 'start', '--no-open']
+  const exec = [...inv.argv, 'hub', 'start', '--no-open']
     .map((a) => (/\s/.test(a) ? JSON.stringify(a) : a))
     .join(' ');
   return [
@@ -84,6 +114,7 @@ export function systemdUnit(inv: AutostartInvocation): string {
     '',
     '[Service]',
     'Type=simple',
+    `Environment=${JSON.stringify(`PATH=${inv.path ?? autostartPath()}`)}`,
     `ExecStart=${exec}`,
     'Restart=on-failure',
     'RestartSec=5',

@@ -29,7 +29,7 @@ import { destroyBox, inspectBox, pauseBox, startBox, stopBox, unpauseBox } from 
 import { execInBox, inspectContainerStatus } from './docker.js';
 import { boxResourceStats } from './stats.js';
 import { detectEngine } from './sync/host-export.js';
-import { portlessGetUrl } from './portless.js';
+import { ensurePortlessForUrl, routedPortlessUrl } from './portless.js';
 import { DEFAULT_BOX_IMAGE, imageExists, pullOrBuild } from './image.js';
 import {
   computeDockerContextFingerprint,
@@ -74,11 +74,18 @@ export const dockerProvider: Provider = {
       allowPull: req.allowPull,
       imageRegistry: req.imageRegistry,
       onLog: req.onLog,
+      ...(req.onStep ? { onStep: req.onStep } : {}),
       // The CLI's docker paths call `createBox` directly with a literal, but a
       // hub / control-plane create only ever arrives as a CreateBoxRequest —
       // so without this those boxes silently keep the all-agents behaviour.
-      ...(req.agents ? { agents: req.agents } : {}),
+      ...(req.agents ? { agents: req.agents } : req.agent ? { agents: [req.agent] } : {}),
       ...(req.borrowCredentials ? { borrowCredentials: req.borrowCredentials } : {}),
+      // The library skill selection: same lesson as `agents` above — a hub or
+      // control-plane create arrives only as a CreateBoxRequest.
+      ...(req.skills ? { skills: req.skills } : {}),
+      ...(req.accounts ? { accounts: req.accounts } : {}),
+      ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
+      ...(req.gitIdentity ? { gitIdentity: req.gitIdentity } : {}),
       claudeConfig: po.claudeConfig,
       claudeEnv: po.claudeEnv,
       codexConfig: po.codexConfig,
@@ -237,8 +244,15 @@ export const dockerProvider: Provider = {
       // declared (EXPOSE 80) so no port suffix is needed.
       return `http://${box.container}.orb.local`;
     }
+    // Only while a proxy actually serves it: the alias outlives the proxy, and
+    // a dead `<box>.localhost` is worse than the loopback port.
+    // At the URL the live proxy serves now, not the record's: a URL recorded
+    // at create names the proxy mode of that moment.
     if (box.portlessAlias && !opts?.loopback) {
-      return box.portlessUrl ?? (await portlessGetUrl(box.portlessAlias));
+      const url = await routedPortlessUrl(box.portlessAlias, await ensurePortlessForUrl(), {
+        ...(box.webHostPort !== undefined ? { port: box.webHostPort } : {}),
+      });
+      if (url !== undefined) return url;
     }
     if (box.webHostPort === undefined) {
       throw new Error(`web port not resolved for box ${box.name}; is the container running?`);

@@ -66,6 +66,12 @@ export interface EffectiveAgentBlock {
  *   (`relay.controlPlaneUrl`), else relay. Today's behavior.
  * Docker boxes ignore this (always `relay` — they bind-mount the host `.git`).
  */
+/** `accounts.onLimit`: what the hub does when a box's account hits its limit (hub settings 3c). */
+export type AccountsOnLimit = 'ask' | 'switch';
+
+/** `llm.proxy`: how a box's LLM traffic leaves (Phase 7 ships `forward`). */
+export type LlmProxyMode = 'off' | 'forward';
+
 export type GitPushMode = 'auto' | 'relay' | 'lease' | 'direct';
 /**
  * Which git credential a deployed hub (control box) uses on your behalf.
@@ -171,6 +177,7 @@ export interface UserConfig {
     sizeRemoteDocker?: string;
     withPlaywright?: boolean;
     withEnv?: boolean;
+    carryAll?: boolean;
     resyncOnStart?: boolean;
     vnc?: boolean;
     autoApproveHostActions?: boolean;
@@ -215,6 +222,7 @@ export interface UserConfig {
     cpMaxBytes?: number;
     credentialSync?: boolean;
     inbound?: string;
+    swap?: string;
   };
   checkpoint?: {
     maxLayers?: number;
@@ -303,6 +311,24 @@ export interface UserConfig {
   };
   git?: {
     pushMode?: GitPushMode;
+    /**
+     * A hub's default committer identity for the boxes it builds with no PC
+     * behind them (a web-UI or tray create). Read from the hub's GLOBAL config.
+     */
+    identity?: {
+      name?: string;
+      email?: string;
+    };
+  };
+  /** Named LLM accounts (docs/hub-settings-plan.md, Phase 3c). */
+  accounts?: {
+    onLimit?: AccountsOnLimit;
+  };
+  /** The hub egress proxy (docs/llm-accounts-plan.md, Phase 7). */
+  llm?: {
+    proxy?: LlmProxyMode;
+    proxyPort?: number;
+    proxyUrl?: string;
   };
   hub?: {
     gitAuth?: HubGitAuthMode;
@@ -335,6 +361,34 @@ export interface UserConfig {
     pruneProjectConfigs?: boolean;
     pruneProjectConfigsEvery?: number;
   };
+  history?: {
+    /** Ship this project's box agent transcripts to the hub (default true). */
+    capture?: boolean;
+    /** Days the hub keeps a session's transcript after its last activity (default 90). */
+    retentionDays?: number;
+    /**
+     * Ship this PC's own (non-box) agent sessions to the hub (default false).
+     * Global: the opt-in toggle. Project: allow (true) / deny (false), winning
+     * over the global value.
+     */
+    hostSessions?: boolean;
+    /**
+     * Write box claude sessions from the hub into this PC's
+     * `~/.claude/projects/<project>/` (default true), so `claude --resume`
+     * finds them. Global, or per project.
+     */
+    materialize?: boolean;
+    /**
+     * With a remote control box configured, push this PC's usage metrics (active
+     * intervals, token and shipped totals, ids only, never transcripts) to it so its
+     * Usage page counts this PC's local boxes and sessions (default true).
+     */
+    contributeUsage?: boolean;
+  };
+  perf?: {
+    /** Days the hub keeps a box's per-minute resource buckets (default 7). */
+    retentionDays?: number;
+  };
   update?: {
     /**
      * Daily background check for a newer published CLI (npm registry) and
@@ -362,6 +416,48 @@ export interface UserConfig {
     };
     request?: {
       enabled?: boolean;
+    };
+  };
+  skills?: {
+    /**
+     * Largest skill (total bytes of its files) `agentbox skills` and the
+     * automatic first seed will upload to the hub's library.
+     */
+    maxSkillBytes?: number;
+    /**
+     * Whether create (without attach), a queued `-i` run and `agentbox queue
+     * list` print one line naming the skills not in sync with the hub.
+     */
+    notice?: boolean;
+  };
+  share?: {
+    /** Where the hub posts a usage share (`agentbox usage share`, the Usage page's Share). */
+    endpoint?: string;
+  };
+  bench?: {
+    /**
+     * Send this hub's daily anonymous benchmark aggregates to agent-box.sh/bench
+     * (default `off`). Read by the hub from the global config of its machine.
+     */
+    share?: 'off' | 'on';
+    /** Where the hub posts them; for testing against a local or preview site. */
+    endpoint?: string;
+    /** Lab benchmark runs (docs/bench-lab-plan.md): read by the hub from its global config. */
+    lab?: {
+      /** A preset (`smoke`, `standard`, `full`) or comma-separated `provider[:size][@location]` cells. */
+      matrix?: string;
+      /** Boxes a run measures at once. */
+      concurrency?: number;
+      /** Boxes of one provider a run measures at once. */
+      perProvider?: number;
+      /** Days the hub keeps lab runs and their results. */
+      retentionDays?: number;
+      /** When the hub runs the lab on its own: `off`, `daily` or `monthly`. */
+      schedule?: 'off' | 'daily' | 'monthly';
+      /** The UTC hour (0-23) a scheduled run starts. */
+      at?: number;
+      /** Where the hub posts its lab runs (testing: a local site's `/api/bench/lab`). */
+      endpoint?: string;
     };
   };
 }
@@ -397,6 +493,7 @@ export interface EffectiveConfig {
     sizeRemoteDocker: string;
     withPlaywright: boolean;
     withEnv: boolean;
+    carryAll: boolean;
     resyncOnStart: boolean;
     vnc: boolean;
     autoApproveHostActions: boolean;
@@ -436,6 +533,7 @@ export interface EffectiveConfig {
     cpMaxBytes: number;
     credentialSync: boolean;
     inbound: string;
+    swap: string;
   };
   checkpoint: {
     maxLayers: number;
@@ -491,6 +589,18 @@ export interface EffectiveConfig {
   };
   git: {
     pushMode: GitPushMode;
+    identity: {
+      name?: string;
+      email?: string;
+    };
+  };
+  accounts: {
+    onLimit: AccountsOnLimit;
+  };
+  llm: {
+    proxy: LlmProxyMode;
+    proxyPort: number;
+    proxyUrl: string;
   };
   hub: {
     gitAuth: HubGitAuthMode;
@@ -523,6 +633,16 @@ export interface EffectiveConfig {
     pruneProjectConfigs: boolean;
     pruneProjectConfigsEvery: number;
   };
+  history: {
+    capture: boolean;
+    retentionDays: number;
+    hostSessions: boolean;
+    materialize: boolean;
+    contributeUsage: boolean;
+  };
+  perf: {
+    retentionDays: number;
+  };
   update: {
     check: boolean;
     channel: 'auto' | 'stable' | 'nightly';
@@ -534,6 +654,26 @@ export interface EffectiveConfig {
     };
     request: {
       enabled: boolean;
+    };
+  };
+  skills: {
+    maxSkillBytes: number;
+    notice: boolean;
+  };
+  share: {
+    endpoint: string;
+  };
+  bench: {
+    share: 'off' | 'on';
+    endpoint: string;
+    lab: {
+      matrix: string;
+      concurrency: number;
+      perProvider: number;
+      retentionDays: number;
+      schedule: 'off' | 'daily' | 'monthly';
+      at: number;
+      endpoint: string;
     };
   };
 }
@@ -593,6 +733,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     sizeRemoteDocker: '',
     withPlaywright: false,
     withEnv: false,
+    carryAll: false,
     resyncOnStart: true,
     vnc: true,
     autoApproveHostActions: false,
@@ -639,6 +780,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     cpMaxBytes: 100 * 1024 * 1024,
     credentialSync: true,
     inbound: 'locked',
+    swap: 'auto',
   },
   checkpoint: {
     maxLayers: 3,
@@ -690,6 +832,15 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   },
   git: {
     pushMode: 'auto',
+    identity: {},
+  },
+  accounts: {
+    onLimit: 'ask',
+  },
+  llm: {
+    proxy: 'off',
+    proxyPort: 8790,
+    proxyUrl: '',
   },
   hub: {
     gitAuth: 'gh',
@@ -722,6 +873,16 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     pruneProjectConfigs: true,
     pruneProjectConfigsEvery: 50,
   },
+  history: {
+    capture: true,
+    retentionDays: 90,
+    hostSessions: false,
+    materialize: true,
+    contributeUsage: true,
+  },
+  perf: {
+    retentionDays: 7,
+  },
   update: {
     check: true,
     channel: 'auto',
@@ -730,6 +891,27 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   tools: {
     gh: { enabled: true },
     request: { enabled: true },
+  },
+  skills: {
+    // 50 MB: the largest real skill measured in Phase 0 is 23 MB.
+    maxSkillBytes: 50 * 1024 * 1024,
+    notice: true,
+  },
+  share: {
+    endpoint: 'https://agent-box.sh/api/share',
+  },
+  bench: {
+    share: 'off',
+    endpoint: 'https://agent-box.sh/api/bench',
+    lab: {
+      matrix: 'standard',
+      concurrency: 4,
+      perProvider: 2,
+      retentionDays: 400,
+      schedule: 'off',
+      at: 3,
+      endpoint: 'https://agent-box.sh/api/bench/lab',
+    },
   },
 };
 
@@ -751,6 +933,14 @@ export interface KeyDescriptor {
    * default. The membership check stays exact for everything else.
    */
   allowProviderSpec?: boolean;
+  /** `int` only: the smallest and largest value accepted. */
+  min?: number;
+  max?: number;
+  /**
+   * Never listed (`config list`, even `--all`) nor in the published JSON schema:
+   * an internal switch that `config get/set` still reach by name.
+   */
+  hidden?: boolean;
 }
 
 /** Join blurbs into "a, b, c, or d" for the enum description. */
@@ -987,6 +1177,12 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
       'Copy host env/config files (.env*, secrets.toml, agentbox.yaml, ...) into /workspace at box create time (gitignore-bypassing).',
   },
   {
+    key: 'box.carryAll',
+    type: 'bool',
+    description:
+      'Carry untracked generated dirs (node_modules, dist, build, .venv, __pycache__, ...) from the host into a box (create seed, upload, resync). Off by default: the box rebuilds them, often for another platform. Tracked files always arrive through git. The pull side is `download --all`.',
+  },
+  {
     key: 'box.resyncOnStart',
     type: 'bool',
     description:
@@ -1145,6 +1341,12 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       "Inbound-access policy for VPS boxes (hetzner, digitalocean per-box firewall). `locked` (default) = SSH reachable only from your host's egress IP; `open` = SSH reachable from anywhere (0.0.0.0/0, key-only — to drive a box from a phone with the laptop off); a CIDR list (e.g. `203.0.113.5/32`) = host egress plus those. Override per box with `--inbound` or after create with `agentbox inbound <box>`. Ignored by non-VPS providers.",
+  },
+  {
+    key: 'box.swap',
+    type: 'string',
+    description:
+      'Swap for hetzner, digitalocean, e2b and vercel boxes. `auto` (default) = a `/swapfile` of min(RAM, 8 GiB), at least 2 GiB, at most a quarter of the free disk, made at boot (cloud-init on the VPSes, a root exec right after create on e2b/vercel, re-activated on start); `off` = none (removes one a checkpoint carried); or a size like `4G` / `2048M`. Applies to boxes created after the change. Control boxes made by `hub deploy` always get `auto`. Ignored by daytona (a container cannot swapon), remote-docker and Docker Desktop.',
   },
   {
     key: 'box.vercelNetworkPolicy',
@@ -1314,6 +1516,45 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
       "How a box's `git push` reaches GitHub: `relay` (the host relay pushes with your host credentials — they never enter the box), `lease` (the relay/plane leases a short-lived GitHub-App token and the box pushes directly, so it works with the laptop off), `direct` (the box holds a COPY of your git credentials and pushes/pulls/signs entirely on its own — needs no host or hub, but the credentials live inside the box and its snapshots; set via `--with-credentials`, which copies them in behind a confirmation), or `auto` (default — lease when `relay.controlPlaneUrl` is set for the box, else relay). Only affects cloud boxes; docker boxes always use `relay`. Forcing `relay` needs a reachable host relay for the box; forcing `lease` needs a reachable relay/plane with a GitHub App; `direct` needs credentials to have been copied into the box at create time, and is REFUSED when a control box is configured (`relay.controlPlaneUrl`) — use leasing (the `auto` default) instead.",
   },
   {
+    key: 'git.identity.name',
+    type: 'string',
+    description:
+      "A hub's default committer name for the boxes it builds when no PC sent one (a create from the web UI or the tray). A create from the CLI sends the project's own `user.name`/`user.email`, which wins over this. Read from the hub machine's GLOBAL config. Set from the hub's Settings page or `PUT /api/v1/settings/git-identity`; the first PC to log in to a hub with none sets it to that PC's identity. Set together with `git.identity.email`: one without the other is ignored.",
+  },
+  {
+    key: 'git.identity.email',
+    type: 'string',
+    description:
+      "A hub's default committer email, paired with `git.identity.name` (see there). Read from the hub machine's GLOBAL config.",
+  },
+  {
+    key: 'accounts.onLimit',
+    type: 'enum',
+    enumValues: ['ask', 'switch'] as const,
+    description:
+      "What the hub does when a running box's agent is on an account at its plan limit: `ask` (default) raises an approval offering to switch the box to the next account of the same agent that is not at its limit (answer it in the web, the tray or the CLI); `switch` moves the box there on its own. A setup token or API key restarts the agent with it; a login rebuilds a docker box on that account's volume (a cloud box can only switch to a token). Either way the conversation resumes. Read from the GLOBAL config by the hub.",
+  },
+  {
+    key: 'llm.proxy',
+    type: 'enum',
+    enumValues: ['off', 'forward'] as const,
+    description:
+      "Route new boxes' LLM traffic through the hub's egress proxy: `forward` sends each agent's model hosts (inference, OAuth refresh, account calls - `llmHosts` on the agent) through an HTTP CONNECT proxy on the hub, so they leave from the hub's IP; telemetry and tool traffic still go direct. `off` (default) leaves everything direct. Recorded on the box at create; `--llm-proxy` overrides it. Fails closed: if the hub is unreachable the agent's call fails with a clear error rather than going direct. The hub only runs the proxy once THIS machine opted in (`forward` in the GLOBAL config, or `llm.proxyUrl` set) - a create asking for `forward` without that is refused. Only agents that declare model hosts (claude, codex) are proxied.",
+  },
+  {
+    key: 'llm.proxyPort',
+    type: 'int',
+    description:
+      "Port of the hub relay's CONNECT proxy for `llm.proxy: forward` (default 8790). Docker boxes reach it at `host.docker.internal:<port>`. Read from the GLOBAL config only (it is this machine's port, never a project's), when the relay or hub starts - restart it after changing it.",
+    advanced: true,
+  },
+  {
+    key: 'llm.proxyUrl',
+    type: 'string',
+    description:
+      "`host:port` a CLOUD box dials to reach the hub's CONNECT proxy (`llm.proxyPort` published on an address the internet can reach). Required for `llm.proxy: forward` on a cloud box - a laptop relay is not reachable from a cloud sandbox by itself, and a Cloudflare tunnel carries no raw TCP. Docker boxes ignore it. Read from the GLOBAL config only; setting it also turns the hub's proxy listener on.",
+  },
+  {
     key: 'hub.mode',
     type: 'enum',
     enumValues: ['auto', 'thin', 'local'] as const,
@@ -1343,7 +1584,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     key: 'portless.stateDir',
     type: 'string',
     description:
-      'Host Portless state directory to share into boxes (advanced; default: Portless’s own location).',
+      'Host Portless state directory whose CA (ca.pem) is copied into boxes for trust (advanced; default: Portless’s own location).',
     advanced: true,
   },
   {
@@ -1419,6 +1660,42 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     description: 'Run the orphan project-config sweep every N successful `agentbox create`.',
   },
   {
+    key: 'history.capture',
+    type: 'bool',
+    description:
+      "Ship the agent transcripts of this project's boxes to the hub's session history (default true). Set false in a project's config to keep that project's sessions out of the hub; the relay drops its boxes' transcripts at the host boundary.",
+  },
+  {
+    key: 'history.retentionDays',
+    type: 'int',
+    description:
+      "How many days the hub keeps a box session's transcript after the session's last activity (default 90). Read by the hub on its own machine; older sessions are deleted by the hub's hourly sweep.",
+  },
+  {
+    key: 'history.hostSessions',
+    type: 'bool',
+    description:
+      "Ship the agent sessions run directly on this PC (not in a box) to the hub's session history (default false). Set globally, it turns the relay's host-session watcher on for every project agentbox knows on this PC; set in a project's config, true allows and false denies that project whatever the global value. Only registered project folders are read. Sessions go to the configured hub (relay.controlPlaneUrl, with this PC's device token) or the local one. `agentbox sessions host` toggles it and shows the watcher's status.",
+  },
+  {
+    key: 'history.materialize',
+    type: 'bool',
+    description:
+      "Write the claude sessions of this project's boxes from the hub's session history into this PC's `~/.claude/projects/<project folder key>/` (default true), so `claude --resume` in the project lists them next to your own. The copy is the redacted one the hub stores. It is rewritten when the session changes and written again when it is missing, including after claude's own `cleanupPeriodDays` removed it. A file claude wrote on this PC is never overwritten. Needs the hub to know the project's folder on this machine (a box created from it, a registered project, or the checkouts registry). Set false globally or in a project's config to stop it; files already written stay.",
+  },
+  {
+    key: 'history.contributeUsage',
+    type: 'bool',
+    description:
+      "With a remote control box configured (relay.controlPlaneUrl), push this PC's usage metrics to it every few minutes so its Usage page counts this PC's local docker boxes and sessions (default true). Only metrics leave the PC: active intervals, token totals per day, push/commit/PR counts per day and box running time, keyed by box and session ids, agent and provider. No transcripts, box names, projects or branches. Set false to keep them on this PC; read by this PC's hub.",
+  },
+  {
+    key: 'perf.retentionDays',
+    type: 'int',
+    description:
+      "How many days the hub keeps each box's per-minute resource buckets (CPU, steal, cgroup throttling, pressure, disk, memory), from the in-box sampler's `box-status` samples (default 7). Read by the hub on its own machine; an hourly sweep deletes older minutes.",
+  },
+  {
     key: 'update.check',
     type: 'bool',
     description:
@@ -1448,6 +1725,100 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'bool',
     description:
       'Whether a box may ask the host for access to a new host CLI (`agentbox-ctl tool request <bin>`). True (default) raises a host approval prompt naming the box, the binary and the reason; false refuses the request outright so boxes can only use tools already granted.',
+  },
+  {
+    key: 'skills.maxSkillBytes',
+    type: 'int',
+    description:
+      "Largest skill (total bytes of its files, default 52428800 = 50 MB) that `agentbox skills` and the automatic first seed upload to the hub's skills library. A bigger skill is listed and skipped. The hub's own bound is its custody blob cap (AGENTBOX_CUSTODY_MAX_BLOB_BYTES, 100 MiB).",
+  },
+  {
+    key: 'skills.notice',
+    type: 'bool',
+    description:
+      "Whether `agentbox create` (without `--attach`), a queued `agentbox <agent> -i` run and `agentbox queue list` print one line naming this PC's skills that are not in sync with the hub's library (boxes only get the hub's copy). Default true; silent anyway when everything is in sync or the hub can't be reached.",
+  },
+  {
+    key: 'share.endpoint',
+    type: 'string',
+    description:
+      "Where the hub posts a public usage share (`agentbox usage share`, the Usage page's Share button). Default `https://agent-box.sh/api/share`; point it at a preview deployment's `/api/share` to test. Must be https (http only for localhost). Read by the hub from the GLOBAL config of the machine it runs on.",
+  },
+  {
+    key: 'bench.share',
+    type: 'enum',
+    enumValues: ['off', 'on'] as const,
+    description:
+      "Send this hub's anonymous sandbox benchmark to agent-box.sh/bench once a day (default `off`). Only aggregates of complete UTC days leave the hub: counts and histograms of boot time per step, create failures by category, agent tokens/s, time to first token, model API errors and resource pressure (steal, cgroup throttling, PSI), keyed by provider, size, location, agent, model and a CPU work-score bucket, plus a random submitter id that changes monthly. No box, project, repo, branch, session, host or user names, ids or paths. `GET /api/v1/perf/share/preview` shows the exact JSON; `DELETE /api/v1/perf/share` deletes what was sent. Read by the hub from the GLOBAL config of the machine it runs on, on every hourly tick (no restart needed).",
+  },
+  {
+    key: 'bench.endpoint',
+    type: 'string',
+    advanced: true,
+    description:
+      "Where the hub posts its benchmark submissions (bench.share). Default `https://agent-box.sh/api/bench`; for testing, point it at a local or preview site's `/api/bench`. Must be https (http only for localhost). Read by the hub from the GLOBAL config of its machine.",
+  },
+  {
+    key: 'bench.lab.matrix',
+    hidden: true,
+    type: 'string',
+    advanced: true,
+    description:
+      "What a lab benchmark run (`agentbox bench run`, `POST /api/v1/bench/lab/runs`) measures: a preset (`smoke` = one docker box, `standard` (default) = a spread of providers, sizes and locations, `full` = `standard` plus every listed size at each provider's default location) or comma-separated cells `provider[:size][@location]` (e.g. `hetzner:cx23@hel1,vercel:4`). Cells for a provider this hub has not configured are skipped. Each cell creates a box, runs one short claude turn, waits for its work score and disk probe, and destroys it. Read by the hub from the GLOBAL config of its machine.",
+  },
+  {
+    key: 'bench.lab.concurrency',
+    hidden: true,
+    type: 'int',
+    min: 1,
+    advanced: true,
+    description:
+      'How many boxes a lab benchmark run measures at once (default 4). The hub also never runs more than `bench.lab.perProvider` boxes of one provider at once, since cloud accounts have small server quotas.',
+  },
+  {
+    key: 'bench.lab.perProvider',
+    hidden: true,
+    type: 'int',
+    min: 1,
+    advanced: true,
+    description:
+      "How many boxes of one provider a lab benchmark run measures at once (default 2). Lab boxes share the provider account's quota with the user's own boxes.",
+  },
+  {
+    key: 'bench.lab.retentionDays',
+    hidden: true,
+    type: 'int',
+    min: 1,
+    advanced: true,
+    description:
+      'How many days the hub keeps lab benchmark runs and their per-box results (default 400). They are copied out of the 7-day perf tables when each box is measured, so they outlive `perf.retentionDays`.',
+  },
+  {
+    key: 'bench.lab.schedule',
+    hidden: true,
+    type: 'enum',
+    enumValues: ['off', 'daily', 'monthly'] as const,
+    advanced: true,
+    description:
+      "Run the lab benchmark (`bench.lab.matrix`) on a schedule: `off` (default), `daily` or `monthly` (the 1st), at the UTC hour `bench.lab.at`. The first scheduled run is at the first such time after the schedule is turned on, never at once; a run missed while the hub was down runs once when it is back. Each run creates and destroys real boxes on this hub's providers, at their list prices (`agentbox bench run --dry-run` shows the estimate). Read by the hub from the GLOBAL config of its machine every few minutes (no restart needed).",
+  },
+  {
+    key: 'bench.lab.at',
+    hidden: true,
+    type: 'int',
+    min: 0,
+    max: 23,
+    advanced: true,
+    description:
+      'The UTC hour (0-23) a scheduled lab benchmark run starts (default 3). See `bench.lab.schedule`.',
+  },
+  {
+    key: 'bench.lab.endpoint',
+    hidden: true,
+    type: 'string',
+    advanced: true,
+    description:
+      "Where the hub posts its lab runs (owner-only, AGENTBOX_BENCH_LAB). Default `https://agent-box.sh/api/bench/lab`; for testing, a local or preview site's `/api/bench/lab`. Must be https (http only for localhost). Read from the hub machine's GLOBAL config.",
   },
 ];
 

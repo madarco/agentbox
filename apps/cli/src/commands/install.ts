@@ -2,6 +2,9 @@
  * `agentbox install` — interactive setup wizard:
  *
  *   1. Compact system compatibility check (one line).
+ *   1b. Portless (`https://<box>.localhost`), decided from the host: default
+ *       yes on macOS + Docker Desktop or where Portless is installed, default
+ *       no elsewhere; persists `portless.enabled`.
  *   2. Provider picker (single-select; docker default).
  *   3. Provider login (skipped for docker; reuses each provider's existing
  *      `ensure*Credentials` flow, including Vercel's "install sandbox CLI
@@ -18,7 +21,19 @@
  * when `~/.agentbox/setup-complete.json` is absent.
  */
 
-import { confirm, intro, log, note, outro, select, spinner } from '@agentbox/cli-kit';
+import { confirm, intro, log, outro, select, spinner } from '@agentbox/cli-kit';
+import { renderNextSteps } from '../install-guide.js';
+import {
+  addRcLine,
+  ensureLauncher,
+  launcherDir,
+  launcherDirOnPath,
+  launcherPath,
+  launcherTarget,
+  moveLegacyCloudflared,
+  rcHasLine,
+  shellRcFor,
+} from '../lib/launcher.js';
 import { Command } from 'commander';
 import { execa } from 'execa';
 import {
@@ -62,6 +77,7 @@ import { AGENTBOX_VERSION } from '../version.js';
 import { installCmuxCommand } from './install-cmux.js';
 import { installHerdrCommand } from './install-herdr.js';
 import { installPortlessCommand } from './install-portless.js';
+import { runPortlessInstallStep, shouldReaskAfterPick } from '../install-portless-step.js';
 import { installCodexCommand } from './install-codex.js';
 import { installCodexPlugin } from '@agentbox/agent-codex/cli';
 import { resolveDevRepoRoot } from '../lib/source-checkout.js';
@@ -456,6 +472,56 @@ function ensureTty(): boolean {
   return false;
 }
 
+const tilde = (p: string): string =>
+  p.startsWith(homedir() + '/') ? `~${p.slice(homedir().length)}` : p;
+
+/**
+ * Write `~/.agentbox/bin/agentbox` and offer to put its dir on PATH. Only for
+ * npm global installs (the ones tied to one Node's prefix); a no-op from a
+ * source checkout, npx or pnpm.
+ */
+async function setupLauncher(yes: boolean): Promise<void> {
+  const target = launcherTarget();
+  if (!target) return;
+  try {
+    ensureLauncher(target);
+    moveLegacyCloudflared();
+  } catch (err) {
+    log.warn(`launcher: could not write ${tilde(launcherPath())}: ${errMessage(err)}`);
+    return;
+  }
+  const rc = shellRcFor();
+  if (rc && rcHasLine(rc)) return;
+  if (!rc) {
+    if (launcherDirOnPath()) return;
+    log.info(
+      `To keep agentbox working when your Node version changes, add\n` +
+        `${tilde(launcherDir())} to the end of your PATH.`,
+    );
+    return;
+  }
+  const ok =
+    yes ||
+    (await confirm({
+      message: `Keep agentbox on PATH for every Node version? (adds 1 line to ${tilde(rc.file)})`,
+      initialValue: true,
+    }));
+  if (!ok) {
+    log.info(`To do it yourself, add this line to ${tilde(rc.file)}:\n  ${rc.line}`);
+    return;
+  }
+  try {
+    addRcLine(rc);
+    log.success(`Added ${tilde(launcherDir())} to PATH in ${tilde(rc.file)} (new terminals)`);
+  } catch (err) {
+    log.warn(`could not edit ${tilde(rc.file)}: ${errMessage(err)}\nAdd: ${rc.line}`);
+  }
+}
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 interface RunInstallWizardOptions {
   /** Pre-pick the provider (skips the picker). */
   provider?: string;
@@ -521,20 +587,6 @@ async function maybeSetDefaultProvider(name: ProviderName, autoYes: boolean): Pr
   }
 }
 
-function tutorialBody(provider: ProviderName, isDefault: boolean): string {
-  // The `agentbox <provider> …` prefix is only needed when the provider isn't
-  // the default one new boxes are created on.
-  const startCmd = isDefault ? 'agentbox claude    ' : `agentbox ${provider} claude`;
-  return (
-    `Get started:\n` +
-    `  ${startCmd}                       # for claude, codex, opencode\n` +
-    `   -> Setup wizard? -> Yes          # install dependencies and setup agentbox.yaml\n` +
-    `   -> Ctrl+a d                      # to detach from the box and leave claude running\n` +
-    `  agentbox attach                   # resume it later\n` +
-    `  agentbox install                  # to set up another provider`
-  );
-}
-
 // The interactive picker offers built-in providers only; external plugin
 // providers are set up via `agentbox plugin add` (they still validate as a
 // `--provider` value through `isProviderName` below).
@@ -582,21 +634,43 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
     }
   }
 
-  // 2) Provider picker.
+  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
+
   // Docker off under a remote hub (Step 12): a control box (or hub.mode=thin) gates
   // docker/remote-docker off, so don't offer them in the picker AND refuse an
   // explicit `--provider docker` — otherwise the wizard would pin box.provider to a
   // backend `create`/`prepare` then refuse. `hub.mode=local` keeps docker on.
-  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
+  // An explicit `--provider` is checked here, before the Portless step, so a
+  // refused provider never gets Portless set up for it first.
   const hideDocker = cfg ? dockerProvidersHidden(cfg.effective) : false;
-  let providerName: ProviderName;
-  if (opts.provider) {
-    const candidate = opts.provider.trim();
-    if (!isProviderName(candidate)) {
-      log.error(`unknown --provider: ${candidate}`);
+  const namedProvider = opts.provider?.trim();
+  if (namedProvider !== undefined && namedProvider !== '') {
+    if (!isProviderName(namedProvider)) {
+      log.error(`unknown --provider: ${namedProvider}`);
       return false;
     }
-    providerName = candidate;
+    if (hideDocker && isDockerProvider(namedProvider) && cfg) {
+      log.error(dockerHiddenMessage(cfg.effective, 'setup'));
+      return false;
+    }
+  }
+
+  // 1b) Portless (`https://<box>.localhost`), asked from the host alone, before
+  // the provider picker. A separate step — see install-portless-step.ts.
+  const portlessArgs = {
+    dockerOffered: !hideDocker,
+    yes: opts.yes ?? false,
+  };
+  const portlessOutcome = await runPortlessInstallStep({
+    ...portlessArgs,
+    ...(namedProvider ? { provider: namedProvider } : {}),
+    enabled: cfg?.effective.portless.enabled,
+  });
+
+  // 2) Provider picker.
+  let providerName: ProviderName;
+  if (namedProvider && isProviderName(namedProvider)) {
+    providerName = namedProvider;
   } else {
     const offered = KNOWN_PROVIDERS.filter((p) => !hideDocker || !isDockerProvider(p));
     const picked = await select<ProviderName>({
@@ -619,6 +693,12 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
   if (cfg) {
     const warning = await localDockerUnsupportedWarning(cfg.effective, providerName);
     if (warning) log.warn(warning);
+  }
+
+  // 2b) An alias cloud picked while Portless is still undecided (the optional
+  // prompt's "no" is not saved): ask once more, now that it matters.
+  if (shouldReaskAfterPick(portlessOutcome, namedProvider, providerName)) {
+    await runPortlessInstallStep({ ...portlessArgs, provider: providerName, enabled: undefined });
   }
 
   // 3) Login (skip docker).
@@ -675,7 +755,7 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
   }
 
   // 4b) Pin it as the default backend for new boxes (`box.provider`).
-  const isDefaultProvider = await maybeSetDefaultProvider(providerName, opts.yes ?? false);
+  await maybeSetDefaultProvider(providerName, opts.yes ?? false);
 
   // 5) Host /agentbox skill (idempotent).
   const sp = spinner();
@@ -701,6 +781,10 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
     sp.stop('Agentbox Skills: failed');
     log.warn(err instanceof Error ? err.message : String(err));
   }
+
+  // 5a) Stable launcher + the PATH line, so `agentbox` survives nvm/fnm/volta
+  // switching Node per project.
+  if (!opts.dryRun) await setupLauncher(opts.yes === true);
 
   // 5b) Codex plugin (marketplace add + install + enable by default). Best-effort
   // and gated on the host having Codex — a clean no-op otherwise.
@@ -787,7 +871,13 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
   }
 
   // 7) Tutorial outro.
-  note(tutorialBody(providerName, isDefaultProvider), 'Next steps');
+  process.stdout.write(
+    renderNextSteps({
+      provider: providerName,
+      columns: process.stdout.columns,
+      color: process.stdout.isTTY === true && !process.env.NO_COLOR,
+    }),
+  );
 
   outro(
     opts.fromAutoTrigger

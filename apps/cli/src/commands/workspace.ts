@@ -7,12 +7,14 @@
  * box that has none of them. Every call goes to `workspaceHub()` — the
  * configured hub, which is where the store lives.
  */
-import { hostname } from 'node:os';
+import { machineKeyIn, thisMachine } from '@agentbox/config';
+import { workspaceRootOn } from '@agentbox/relay';
 import { resolve } from 'node:path';
 import { confirm, isCancel, log } from '@agentbox/cli-kit';
 import { Command } from 'commander';
 import { withHubClient } from '../control-plane/with-hub.js';
 import { scanWorkspace } from '../lib/workspace-scan.js';
+import { reportCheckouts } from '../lib/checkouts-report.js';
 import { resolveWorkspace, workspaceHub, WorkspaceRefError } from '../lib/workspace-ref.js';
 import type { HubApiClient, HubApiWorkspace } from '../control-plane/hub-api-client.js';
 import { renderTable } from '../lib/text-table.js';
@@ -35,13 +37,15 @@ async function mustResolve(client: HubApiClient, ref?: string): Promise<HubApiWo
 }
 
 function printWorkspace(ws: HubApiWorkspace): void {
-  const here = ws.hosts[hostname()]?.root;
+  const me = thisMachine();
+  const here = workspaceRootOn(ws, me);
   log.info(`${ws.name}  (${ws.id})`);
   process.stdout.write(`  root      ${here ?? '(no folder on this machine)'}\n`);
   process.stdout.write(`  projects  ${String(ws.projects.length)}\n`);
-  const elsewhere = Object.entries(ws.hosts).filter(([h]) => h !== hostname());
-  for (const [host, m] of elsewhere) {
-    process.stdout.write(`  on ${host}  ${m.root}\n`);
+  const mine = machineKeyIn(ws.hosts, me);
+  const elsewhere = Object.entries(ws.hosts).filter(([key]) => key !== mine);
+  for (const [key, m] of elsewhere) {
+    process.stdout.write(`  on ${m.label ?? key}  ${m.root}\n`);
   }
   if (ws.taskCounts) {
     process.stdout.write(
@@ -69,6 +73,12 @@ const addCommand = new Command('add')
         ...scan,
         ...(opts.name ? { name: opts.name } : {}),
       });
+      // The same folders, as this machine's checkouts (realpath'd, and its
+      // vanished rows pruned). Bookkeeping: never fail the add over it.
+      await reportCheckouts(
+        client,
+        scan.projects.map((p) => p.path),
+      ).catch(() => {});
       if (opts.json) {
         process.stdout.write(JSON.stringify(ws, null, 2) + '\n');
         return;
@@ -105,7 +115,7 @@ const listCommand = new Command('list')
             ? `${String(w.taskCounts.open)}/${String(w.taskCounts.open + w.taskCounts.done)}`
             : '-',
           w.managers ? `${String(w.managers.running)}/${String(w.managers.total)}` : '-',
-          w.hosts[hostname()]?.root ?? '-',
+          workspaceRootOn(w, thisMachine()) ?? '-',
         ]),
       );
     });
@@ -132,15 +142,21 @@ const rescanCommand = new Command('rescan')
   .action(async (ref: string | undefined) => {
     await withHubClient(workspaceHub(), async (client) => {
       const ws = await mustResolve(client, ref);
-      const root = ws.hosts[hostname()]?.root;
+      const me = thisMachine();
+      const root = workspaceRootOn(ws, me);
       if (!root) {
         log.error(
-          `${ws.name} has no folder on ${hostname()}; rescan it from the machine that has one.`,
+          `${ws.name} has no folder on ${me.label}; rescan it from the machine that has one.`,
         );
         process.exit(2);
       }
       // A rescan IS an add of the same folder, aimed at this record.
-      printWorkspace(await client.addWorkspace({ ...(await scanWorkspace(root)), id: ws.id }));
+      const scan = await scanWorkspace(root);
+      printWorkspace(await client.addWorkspace({ ...scan, id: ws.id }));
+      await reportCheckouts(
+        client,
+        scan.projects.map((p) => p.path),
+      ).catch(() => {});
     });
   });
 

@@ -43,6 +43,9 @@ describe('fetchWatchList', () => {
       // "none" rather than a stale guess.
       units: [],
       renders: [],
+      // Likewise no skill injection dirs: they come only from the host.
+      skillDirs: [],
+      mcpTargets: [],
       source: 'timeout',
     });
   });
@@ -70,6 +73,9 @@ describe('fetchWatchList', () => {
       // contributes neither a unit nor a render descriptor.
       units: [],
       renders: [],
+      // The fake descriptor declares no `skills`, so no agent gets a link dir.
+      skillDirs: [],
+      mcpTargets: [],
       source: 'host',
     });
   });

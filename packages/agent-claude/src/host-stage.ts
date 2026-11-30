@@ -22,7 +22,6 @@ import {
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { execa } from 'execa';
 import {
   emptyResult,
   findBrokenSymlinks,
@@ -31,6 +30,7 @@ import {
   pathExists,
   resolveAgentSpec,
   STAGE_NO_SPECIALS,
+  stageRsync,
   STAGE_WRITABLE_CHMOD,
   stageSingleFileTarball,
   tarballFromDir,
@@ -40,9 +40,12 @@ import {
   addProjectAlias,
   claudeSettingsEndpointPaths,
   filterHostHooks,
+  hubSecretsOnHost,
+  stripHubMcpServers,
   setInstallMethodNative,
   trustWorkspace,
 } from './hooks-filter.js';
+import { defaultBoxClaudeJson } from './claude-json-defaults.js';
 
 /** Workspace path inside every cloud sandbox — matches the Docker model. */
 const CLOUD_WORKSPACE = '/workspace';
@@ -101,18 +104,10 @@ async function buildBoxClaudeJsonFromHost(opts: {
     }
   }
   if (working === undefined || working === null) {
-    working = {
-      installMethod: 'native',
-      autoUpdates: false,
-      autoUpdatesProtectedForNative: true,
-      // Pre-accept onboarding so the in-box Claude doesn't show the theme
-      // picker on first run. AgentBox installing implies the user has
-      // already used Claude Code on the host.
-      hasCompletedOnboarding: true,
-      projects: { [CLOUD_WORKSPACE]: { hasTrustDialogAccepted: true } },
-    };
+    working = defaultBoxClaudeJson(CLOUD_WORKSPACE);
   } else {
     working = filterHostHooks(working, hostHome).data;
+    working = stripHubMcpServers(working, hubSecretsOnHost(hostHome)).data;
     working = setInstallMethodNative(working).data;
     if (hostWorkspace) {
       working = addProjectAlias(working, hostWorkspace, CLOUD_WORKSPACE).data;
@@ -199,7 +194,7 @@ export async function stageClaudeStaticForUpload(
       ...CLAUDE_STATIC_EXCLUDES.map((p) => `--exclude=${p}`),
       ...broken.map((r) => `--exclude=/${r}`),
     ];
-    await execa('rsync', [
+    await stageRsync([
       '-a',
       STAGE_WRITABLE_CHMOD,
       STAGE_NO_SPECIALS,
