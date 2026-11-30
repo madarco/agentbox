@@ -80,7 +80,14 @@ import {
 } from './host-initiated.js';
 import { buildCpArgv, cpFlags, normalizeCpParams, type CpMethod } from './cp-rpc.js';
 import { captureCpCacheEntry, type CpCacheCaptureDeps } from './cp-cache-capture.js';
-import { askPrompt, type PendingPrompts, type PromptSubscribers } from './prompts.js';
+import {
+  askPrompt,
+  type PendingPrompts,
+  type PromptResolution,
+  type PromptSubscribers,
+} from './prompts.js';
+import { DEFAULT_HOST_ACTION_MAX_AGE_MS } from './host-action-queue.js';
+import type { PromptAskEvent } from './types.js';
 import {
   isValidToolName,
   loadGrantedTools,
@@ -408,7 +415,105 @@ export async function refreshCloudPreviewUrl(
   }
 }
 
+/**
+ * How long a cloud box's approval waits for an answer before it is refused.
+ * Shorter than the in-box bridge's own expiry ({@link DEFAULT_HOST_ACTION_MAX_AGE_MS},
+ * counted from when the box queued the call) with room for the approved action
+ * to run (gh and host tools cap at 2 minutes), so the box never gives up on a
+ * call the host could still approve and run afterwards.
+ */
+export const CLOUD_APPROVAL_WAIT_MS = DEFAULT_HOST_ACTION_MAX_AGE_MS - 5 * 60 * 1000;
+
+/** Methods whose approval can be pending long enough for the box to retry them. */
+const DEDUPED_METHODS = new Set(['git.push', 'gh.exec', 'tool.request', 'tool.run']);
+
+/** In-flight gated actions, by box + method + params: a retry joins the first. */
+const inFlightGated = new Map<string, Promise<HostActionResult>>();
+
+/**
+ * Run one drained host action of a cloud (or remote-docker) box.
+ *
+ * A gated action (push, gh, host tools) can wait minutes for an approval, and
+ * an agent often retries the same call meanwhile. An identical call of the same
+ * box that arrives while the first is still pending joins it and gets the same
+ * result, so the user sees one approval and the action runs at most once.
+ */
 export async function executeCloudAction(
+  action: HostAction,
+  deps: CloudActionExecutorDeps,
+): Promise<HostActionResult> {
+  if (!DEDUPED_METHODS.has(action.method)) return executeCloudActionOnce(action, deps);
+  const key = `${deps.boxId}\0${action.method}\0${JSON.stringify(action.params ?? null)}`;
+  const pending = inFlightGated.get(key);
+  if (pending) {
+    deps.log?.(`${action.method} for box ${deps.boxId}: joining an identical pending request`);
+    return pending;
+  }
+  const run = executeCloudActionOnce(action, deps).finally(() => {
+    inFlightGated.delete(key);
+  });
+  inFlightGated.set(key, run);
+  return run;
+}
+
+/**
+ * Ask for an approval of a cloud box's host action. Like docker's gates, the
+ * prompt waits in the hub's approvals (web, tray, `agentbox agent approve`) and
+ * on any attached terminal; unlike docker's, it gives up after
+ * {@link CLOUD_APPROVAL_WAIT_MS} so the answer can never land after the box
+ * stopped waiting.
+ */
+function askCloudApproval(
+  deps: Pick<CloudActionExecutorDeps, 'boxId'> & {
+    prompts: PendingPrompts;
+    subscribers: PromptSubscribers;
+  },
+  params: Omit<PromptAskEvent, 'id'>,
+): Promise<PromptResolution> {
+  return askPrompt(deps.prompts, deps.subscribers, deps.boxId, params, {
+    ttlMs: CLOUD_APPROVAL_WAIT_MS,
+  });
+}
+
+/** The refusal a box sees when its approval was not granted. */
+export function approvalRefusal(what: string, verdict: PromptResolution): HostActionResult {
+  if (verdict.cancelled) {
+    const minutes = String(Math.round(CLOUD_APPROVAL_WAIT_MS / 60_000));
+    return {
+      exitCode: 10,
+      stdout: '',
+      stderr:
+        `${what}: nobody answered the approval within ${minutes} minutes, so it did not run. ` +
+        'Answer it in the hub (Approvals), with `agentbox agent approve`, or from an attached ' +
+        'terminal, then retry.\n',
+    };
+  }
+  return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+}
+
+/**
+ * What a gate does when no terminal is attached to the box, from an env knob
+ * set explicitly: `deny`, `allow`, or `prompt` (wait). Unset means wait, the
+ * same as docker: the approval reaches the hub's list either way.
+ */
+function noSubscriberPolicy(envName: string): 'deny' | 'allow' | 'wait' {
+  const v = (process.env[envName] ?? '').toLowerCase();
+  if (v === 'deny') return 'deny';
+  if (v === 'allow') return 'allow';
+  return 'wait';
+}
+
+function noSubscriberDenial(envName: string): HostActionResult {
+  return {
+    exitCode: 10,
+    stdout: '',
+    stderr:
+      `denied automatically: ${envName}=deny is set on the host and no terminal is attached to ` +
+      `this box. Unset it to have the request wait for an approval in the hub.\n`,
+  };
+}
+
+async function executeCloudActionOnce(
   action: HostAction,
   deps: CloudActionExecutorDeps,
 ): Promise<HostActionResult> {
@@ -534,46 +639,39 @@ export async function executeCloudAction(
 }
 
 /**
- * Cloud-side confirm gate for a write op. Mirrors the prompt / no-subscriber
- * handling in `runGhPrRpc` (`AGENTBOX_GH_NO_SUB` deny/allow/prompt). Returns a
- * ready-to-send denial `HostActionResult` to abort, or `null` to proceed.
+ * Cloud-side confirm gate for a write op (gh, host tools). Waits for an answer
+ * like docker does (see {@link askCloudApproval}). `AGENTBOX_GH_NO_SUB=deny|allow`,
+ * when set, still decides for a box with no terminal attached, as it always
+ * has for every cloud write confirm. Returns a ready-to-send denial
+ * `HostActionResult` to abort, or `null` to proceed.
  */
-async function cloudWriteConfirm(
+export async function cloudWriteConfirm(
   deps: CloudActionExecutorDeps,
   command: string,
   cwd: string | undefined,
   args: string[],
 ): Promise<HostActionResult | null> {
   if (!deps.prompts || !deps.subscribers) return null;
-  const ctx = {
-    kind: 'confirm' as const,
-    message: `Allow ${command} from cloud box ${deps.boxName ?? deps.boxId}?`,
-    detail: args.join(' ').slice(0, 200),
-    defaultAnswer: 'n' as const,
-    context: { command, cwd, argv: args },
-  };
   const hasSubscriber = deps.subscribers.count(deps.boxId) > 0;
   if (!hasSubscriber && process.env['AGENTBOX_PROMPT'] !== 'off') {
-    const noSubMode = (process.env['AGENTBOX_GH_NO_SUB'] ?? 'deny').toLowerCase();
-    if (noSubMode === 'deny') {
-      return {
-        exitCode: 10,
-        stdout: '',
-        stderr:
-          'denied automatically — no attached wrapper to confirm. Attach `agentbox claude` (or similar) and retry, or set AGENTBOX_GH_NO_SUB=allow.\n',
-      };
-    }
-    if (noSubMode === 'allow') {
+    const policy = noSubscriberPolicy('AGENTBOX_GH_NO_SUB');
+    if (policy === 'deny') return noSubscriberDenial('AGENTBOX_GH_NO_SUB');
+    if (policy === 'allow') {
       deps.log?.(`${command} auto-approved (no subscribers, AGENTBOX_GH_NO_SUB=allow)`);
       return null;
     }
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, ctx, {
-      ttlMs: 5 * 60 * 1000,
-    });
-    return verdict.answer === 'y' ? null : { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
   }
-  const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, ctx);
-  return verdict.answer === 'y' ? null : { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+  const verdict = await askCloudApproval(
+    { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+    {
+      kind: 'confirm',
+      message: `Allow ${command} from cloud box ${deps.boxName ?? deps.boxId}?`,
+      detail: args.join(' ').slice(0, 200),
+      defaultAnswer: 'n',
+      context: { command, cwd, argv: args },
+    },
+  );
+  return verdict.answer === 'y' ? null : approvalRefusal(command, verdict);
 }
 
 /**
@@ -1120,15 +1218,18 @@ async function runCpRpc(
       method === 'cp.toHost' ? 'safe: contained copy to host' : 'safe: contained copy from host',
     );
   } else if (deps.prompts && deps.subscribers) {
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-      kind: 'confirm',
-      message: `Allow cp (${direction}) on ${boxName}?`,
-      detail,
-      defaultAnswer: 'n',
-      context: { command: method, argv: contextArgv },
-    });
+    const verdict = await askCloudApproval(
+      { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+      {
+        kind: 'confirm',
+        message: `Allow cp (${direction}) on ${boxName}?`,
+        detail,
+        defaultAnswer: 'n',
+        context: { command: method, argv: contextArgv },
+      },
+    );
     if (verdict.answer !== 'y') {
-      return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+      return approvalRefusal(`cp (${direction})`, verdict);
     }
   }
   // Converge on the docker path: re-shell the installed `agentbox cp`. Its
@@ -1192,15 +1293,18 @@ async function runCheckpointRpc(
     deps.subscribers &&
     deps.subscribers.count(deps.boxId) > 0
   ) {
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-      kind: 'confirm',
-      message: `Create checkpoint on ${deps.boxName ?? deps.boxId}? The vercel box will stop and reboot.`,
-      detail: params.name ? `checkpoint: ${params.name}` : '(auto-named)',
-      defaultAnswer: 'n',
-      context: { command: 'checkpoint create', argv: params.name ? [params.name] : [] },
-    });
+    const verdict = await askCloudApproval(
+      { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+      {
+        kind: 'confirm',
+        message: `Create checkpoint on ${deps.boxName ?? deps.boxId}? The vercel box will stop and reboot.`,
+        detail: params.name ? `checkpoint: ${params.name}` : '(auto-named)',
+        defaultAnswer: 'n',
+        context: { command: 'checkpoint create', argv: params.name ? [params.name] : [] },
+      },
+    );
     if (verdict.answer !== 'y') {
-      return { exitCode: 10, stdout: '', stderr: 'checkpoint denied by user\n' };
+      return approvalRefusal('checkpoint create', verdict);
     }
   } else if (
     deps.backendName === 'vercel' &&
@@ -1279,18 +1383,21 @@ async function runDownloadRpc(
   // the user's own project, and the box decides what overwrites it. Being
   // "contained in the project folder" is exactly what makes it destructive.
   if (deps.prompts && deps.subscribers) {
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-      kind: 'confirm',
-      message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
-      detail: workspaceDownloadWarning(hostDst),
-      defaultAnswer: 'n',
-      context: {
-        command: action.method,
-        argv: params.hostPath ? [params.hostPath] : [],
+    const verdict = await askCloudApproval(
+      { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+      {
+        kind: 'confirm',
+        message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
+        detail: workspaceDownloadWarning(hostDst),
+        defaultAnswer: 'n',
+        context: {
+          command: action.method,
+          argv: params.hostPath ? [params.hostPath] : [],
+        },
       },
-    });
+    );
     if (verdict.answer !== 'y') {
-      return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+      return approvalRefusal(`download (${kind})`, verdict);
     }
   } else {
     return {
@@ -1689,58 +1796,32 @@ async function runGitRpc(
     deps.prompts &&
     deps.subscribers
   ) {
-    // Cloud-specific fallback: when no SSE subscriber is attached the prompt
-    // would block indefinitely (the user has nothing to answer in). Choose
-    // up-front whether to auto-deny (default) or auto-approve based on env
-    // — same env knob shape as `AGENTBOX_PROMPT`. The decision is bounded
-    // by `AGENTBOX_GIT_PUSH_NO_SUB`: 'deny' (default), 'allow', or 'prompt'
-    // (block anyway, legacy behavior).
+    // Waits for an answer like docker (see askCloudApproval).
+    // `AGENTBOX_GIT_PUSH_NO_SUB=deny|allow`, when set, still decides for a box
+    // with no terminal attached.
     const hasSubscriber = deps.subscribers.count(deps.boxId) > 0;
+    let approved = false;
     if (!hasSubscriber && process.env['AGENTBOX_PROMPT'] !== 'off') {
-      const noSubMode = (process.env['AGENTBOX_GIT_PUSH_NO_SUB'] ?? 'deny').toLowerCase();
-      if (noSubMode === 'deny') {
-        return {
-          exitCode: 10,
-          stdout: '',
-          stderr:
-            'denied automatically — no attached wrapper to confirm. Attach `agentbox claude` (or similar) and retry, or set AGENTBOX_GIT_PUSH_NO_SUB=allow.\n',
-        };
-      }
-      if (noSubMode === 'allow') {
+      const policy = noSubscriberPolicy('AGENTBOX_GIT_PUSH_NO_SUB');
+      if (policy === 'deny') return noSubscriberDenial('AGENTBOX_GIT_PUSH_NO_SUB');
+      if (policy === 'allow') {
         deps.log?.('git.push auto-approved (no subscribers, AGENTBOX_GIT_PUSH_NO_SUB=allow)');
-        // Fall through to the actual push.
-      } else {
-        // 'prompt' or anything else: legacy blocking behavior with a TTL so
-        // a never-attaching user doesn't wedge the executor forever.
-        const verdict = await askPrompt(
-          deps.prompts,
-          deps.subscribers,
-          deps.boxId,
-          {
-            kind: 'confirm',
-            message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
-            detail:
-              `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
-            defaultAnswer: 'n',
-            context: { command: 'git push', cwd: containerPath, argv: params.args },
-          },
-          { ttlMs: 5 * 60 * 1000 },
-        );
-        if (verdict.answer !== 'y') {
-          return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
-        }
+        approved = true;
       }
-    } else {
-      const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-        kind: 'confirm',
-        message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
-        detail: `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
-        defaultAnswer: 'n',
-        context: { command: 'git push', cwd: containerPath, argv: params.args },
-      });
-      if (verdict.answer !== 'y') {
-        return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
-      }
+    }
+    if (!approved) {
+      const verdict = await askCloudApproval(
+        { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+        {
+          kind: 'confirm',
+          message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
+          detail:
+            `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
+          defaultAnswer: 'n',
+          context: { command: 'git push', cwd: containerPath, argv: params.args },
+        },
+      );
+      if (verdict.answer !== 'y') return approvalRefusal('git push', verdict);
     }
   }
 

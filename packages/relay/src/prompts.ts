@@ -256,10 +256,10 @@ export class PromptSubscribers {
    * Set a process-wide floor added to every box's {@link count}. This is how the
    * always-on hub declares itself the *durable subscriber*: when the floor is 1,
    * a pending prompt is always answerable (the web UI + `/api/v1/approvals/:id/
-   * answer` never go away), so a host-action gate (e.g. git.push) parks the
-   * prompt instead of auto-denying when no wrapper is attached. Gated to the
-   * control-box profile by the caller — a plain local hub keeps floor 0 (the
-   * user is present; an unattended local box shouldn't wedge on a blocked push).
+   * answer` never go away). Gated to the control-box profile by the caller; a
+   * plain local hub keeps floor 0. Cloud gates no longer depend on it: they wait
+   * for an answer (with a timeout) whether or not anyone is subscribed, and read
+   * the count only to apply an explicitly set `*_NO_SUB` knob.
    */
   setDurableFloor(n: number): void {
     this.durableFloor = Math.max(0, n);
@@ -268,11 +268,10 @@ export class PromptSubscribers {
   /**
    * How many subscribers a box has: raw SSE writers + callback listeners + the
    * durable floor. The host-action no-subscriber gate reads this to decide
-   * whether a confirm can be surfaced-and-answered (park) or must fall back to
-   * its `*_NO_SUB` policy (auto-deny by default). Counting listeners is
+   * whether an explicitly set `*_NO_SUB` knob applies (no one attached). Counting listeners is
    * load-bearing: the footer moved from a `ServerResponse` on `/admin/prompts/
    * stream` to a callback on the `/api/v1` stream, so a `forBox().length` check
-   * would no longer see an attached footer and would silently auto-deny.
+   * would no longer see an attached footer and would apply the knob to it.
    */
   count(boxId: string): number {
     const responses = this.byBox.get(boxId)?.size ?? 0;

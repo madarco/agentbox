@@ -158,6 +158,7 @@ export class CloudBoxPoller {
     this.inFlight?.destroy();
     this.inFlight = null;
     if (this.loopPromise) await this.loopPromise;
+    await Promise.allSettled([...this.running]);
   }
 
   /**
@@ -212,6 +213,43 @@ export class CloudBoxPoller {
     });
   }
 
+  /** Actions handed to `onAction` and not yet answered; `stop()` waits for them. */
+  private readonly running = new Set<Promise<void>>();
+
+  private dispatch(action: HostAction): void {
+    const task = this.handle(action).finally(() => {
+      this.running.delete(task);
+    });
+    this.running.add(task);
+  }
+
+  private async handle(action: HostAction): Promise<void> {
+    // Failures in the executor MUST still respond, so the in-box RPC unblocks.
+    try {
+      const respond = (r: HostActionResult): Promise<void> => this.respond(action.id, r);
+      if (this.deps.onAction) {
+        await this.deps.onAction(action, respond);
+      } else {
+        await respond({
+          exitCode: 1,
+          stdout: '',
+          stderr: `host has no executor for action '${action.method}'\n`,
+        });
+      }
+    } catch (err) {
+      this.log(`action handler error: ${err instanceof Error ? err.message : String(err)}`);
+      try {
+        await this.respond(action.id, {
+          exitCode: 1,
+          stdout: '',
+          stderr: `host action handler crashed: ${err instanceof Error ? err.message : String(err)}\n`,
+        });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   private log(line: string): void {
     this.deps.logger?.(`[cloud-poller ${this.deps.boxId}] ${line}`);
   }
@@ -223,36 +261,10 @@ export class CloudBoxPoller {
         this.currentBackoffMs = 0;
         if (body.events.length > 0) this.deps.onEvents?.(body.events);
         if (body.status != null) this.deps.onStatus?.(body.status);
-        for (const action of body.actions) {
-          // Fire-and-forget — the action executor either runs inline (v0) or
-          // hands the action to its own queue (Phase 4 executor). Failures
-          // there are not the poller's concern (but they MUST still respond
-          // so the in-box RPC unblocks, hence the fallback below).
-          try {
-            const respond = (r: HostActionResult): Promise<void> => this.respond(action.id, r);
-            if (this.deps.onAction) {
-              await this.deps.onAction(action, respond);
-            } else {
-              await respond({
-                exitCode: 1,
-                stdout: '',
-                stderr: `host has no executor for action '${action.method}'\n`,
-              });
-            }
-          } catch (err) {
-            this.log(`action handler error: ${err instanceof Error ? err.message : String(err)}`);
-            // Best-effort: tell the box we failed so its /rpc unblocks.
-            try {
-              await this.respond(action.id, {
-                exitCode: 1,
-                stdout: '',
-                stderr: `host action handler crashed: ${err instanceof Error ? err.message : String(err)}\n`,
-              });
-            } catch {
-              // ignore
-            }
-          }
-        }
+        // Each action runs on its own: one waiting minutes for an approval must
+        // not hold the box's other actions, nor the polling that carries its
+        // events and status (docker's /rpc requests are independent too).
+        for (const action of body.actions) this.dispatch(action);
         if (typeof body.cursor === 'number' && body.cursor > this.cursor) {
           this.cursor = body.cursor;
         }

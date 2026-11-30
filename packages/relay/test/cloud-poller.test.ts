@@ -226,3 +226,61 @@ describe('CloudBoxPoller stop', () => {
     expect(recoveryCount).toBe(0);
   });
 });
+
+describe('CloudBoxPoller actions', () => {
+  it('an action waiting for an approval does not hold the next one', async () => {
+    const batches = [['slow'], ['fast']];
+    const results: string[] = [];
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/bridge/poll')) {
+        const ids = batches.shift() ?? [];
+        const actions = ids.map((id) => ({
+          id,
+          boxId: 'b',
+          method: 'git.push',
+          params: {},
+          createdAt: new Date().toISOString(),
+        }));
+        res.setHeader('Content-Type', 'application/json');
+        // An empty batch is a long-poll that answers a little later.
+        setTimeout(
+          () => res.end(JSON.stringify({ actions, events: [], status: null, cursor: 0 })),
+          ids.length > 0 ? 0 : 50,
+        );
+        return;
+      }
+      if (req.url === '/bridge/action-result') {
+        let body = '';
+        req.on('data', (c: Buffer) => (body += c.toString()));
+        req.on('end', () => {
+          results.push((JSON.parse(body) as { id: string }).id);
+          res.end('{}');
+        });
+        return;
+      }
+      res.statusCode = 404;
+      res.end('');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    cleanups.push(() => new Promise((r) => server.close(() => r())));
+    const addr = server.address() as import('node:net').AddressInfo;
+
+    let release: () => void = () => {};
+    const approval = new Promise<void>((r) => (release = r));
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: `http://127.0.0.1:${String(addr.port)}`,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (action, respond) => {
+        if (action.id === 'slow') await approval;
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    });
+    poller.start();
+    await expect.poll(() => results).toEqual(['fast']);
+    release();
+    await expect.poll(() => results).toEqual(['fast', 'slow']);
+    await poller.stop();
+  });
+});
