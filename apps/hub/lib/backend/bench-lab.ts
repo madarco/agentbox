@@ -15,6 +15,8 @@
 // steps, `perf_turns`, `perf_scores`, `perf_io`, `perf_buckets`) and copied into
 // the lab tables, which outlive the 7-day perf retention.
 import { randomBytes } from 'node:crypto';
+import type { BenchHost, BenchRuntime } from '@agentbox/usage-view';
+import type { EngineClass, MachineInfo } from './docker-machine';
 import {
   cellLabel,
   LabMatrixError,
@@ -22,6 +24,7 @@ import {
   planCells,
   providerKind,
   type LabCellSpec,
+  type MatrixContext,
   type ProviderSizes,
 } from './bench-lab-matrix';
 
@@ -64,6 +67,9 @@ export interface LabCellResult {
   /** Where the box landed (the provider's default when none was asked for). */
   size?: string;
   location?: string;
+  /** Docker and remote-docker only: the engine's runtime and host class. */
+  runtime?: BenchRuntime;
+  host?: BenchHost;
   workScore?: number;
   io?: { w: number; r?: number };
   turn?: {
@@ -182,8 +188,12 @@ export interface LabMeasure {
   placeOf(boxId: string): Promise<{ size?: string; location?: string } | null>;
 }
 
+export type LabRoleSetting = 'auto' | 'server' | 'local';
+
 export interface LabConfig {
   matrix: string;
+  /** `bench.lab.role`; absent: `auto`. */
+  role?: LabRoleSetting;
   concurrency: number;
   perProvider: number;
   retentionDays: number;
@@ -271,6 +281,16 @@ export interface LabDeps {
   /** `bench.lab.schedule` / `bench.lab.at`; absent: never scheduled. */
   schedule?: () => Promise<LabScheduleConfig>;
   sizesOf?: (provider: string) => ProviderSizes | null;
+  /**
+   * The matrix context: this hub's role (server: the cloud cells; local: docker
+   * and plugin providers) and its plugin providers' default cells. Absent: a
+   * server with no plugins.
+   */
+  matrixContext?: (role: LabRoleSetting) => Promise<MatrixContext>;
+  /** This hub's docker engine: a docker cell's size (`apple-m3-8c-8g`), runtime and host class. */
+  dockerMachine?: () => Promise<MachineInfo | null>;
+  /** A remote-docker box's engine class, probed over its host's SSH while the box is alive. */
+  remoteEngine?: (boxId: string) => Promise<EngineClass | null>;
   /** The list price (`listPrice` from @agentbox/usage-view). */
   price?: (
     provider: string,
@@ -316,6 +336,8 @@ export class LabBusyError extends Error {
 
 export interface LabPlan {
   matrix: string;
+  /** This hub's lab role, when it picked the preset's cells (`standard`, `full`). */
+  role?: 'server' | 'local';
   cells: LabCellSpec[];
   skipped: Array<{ cell: string; reason: string }>;
   /** List-price estimate in USD (docker and unpriced cells count 0). */
@@ -379,7 +401,13 @@ export function createLabService(deps: LabDeps): LabService {
     if (!enabled()) throw new LabDisabledError();
     const cfg = await deps.config();
     const matrix = (opts.matrix ?? cfg.matrix).trim() || 'standard';
-    const cells = parseMatrix(matrix, deps.sizesOf);
+    const ctx = (await deps.matrixContext?.(cfg.role ?? 'auto')) ?? {
+      role: 'server' as const,
+      plugins: [],
+    };
+    // The role picked the cells only for a preset that depends on it.
+    const roleApplied = matrix === 'standard' || matrix === 'full';
+    const cells = parseMatrix(matrix, deps.sizesOf, ctx);
     const planned = planCells(cells, await hub.configuredProviders(), opts.providers);
     let estimateUsd = 0;
     const unpriced: string[] = [];
@@ -396,6 +424,7 @@ export function createLabService(deps: LabDeps): LabService {
     }
     return {
       matrix,
+      ...(roleApplied ? { role: ctx.role } : {}),
       cells: planned.cells,
       skipped: planned.skipped.map((s) => ({ cell: cellLabel(s.cell), reason: s.reason })),
       estimateUsd: Math.round(estimateUsd * 1000) / 1000,
@@ -664,11 +693,23 @@ export function createLabService(deps: LabDeps): LabService {
       cell.state = 'measuring';
       repo.putCell(cell);
       const place = await measure.placeOf(cell.boxId).catch(() => null);
-      const size = place?.size ?? cell.size;
+      // A docker box's size is the machine it runs on; docker and remote-docker
+      // cells note their engine's runtime and host class while the box exists.
+      const machine =
+        kind === 'docker' ? await deps.dockerMachine?.().catch(() => null) : undefined;
+      // The SSH probe of a remote host runs beside the measurement, not before it.
+      const remoteProbe =
+        kind === 'remote-docker'
+          ? (deps.remoteEngine?.(cell.boxId).catch(() => null) ?? Promise.resolve(null))
+          : Promise.resolve(null);
+      const size = place?.size ?? cell.size ?? machine?.label ?? undefined;
       const location = place?.location ?? cell.location;
       if (size) result.size = size;
       if (location) result.location = location;
       Object.assign(result, await measureCell(cell.boxId, startedAt, stop));
+      const engine = kind === 'docker' ? machine : await remoteProbe;
+      if (engine?.runtime) result.runtime = engine.runtime;
+      if (engine?.host) result.host = engine.host;
     } catch (e) {
       result.create.error ??= cut(errText(e));
       log(`bench lab: cell ${cellLabel(cell)} failed: ${errText(e)}`);

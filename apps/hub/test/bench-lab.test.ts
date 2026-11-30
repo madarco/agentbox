@@ -17,6 +17,7 @@ import {
   parseCell,
   parseMatrix,
   planCells,
+  pluginCell,
   presetCells,
 } from '../lib/backend/bench-lab-matrix';
 import { openSqliteLabRepo } from '../lib/bench-lab-sqlite';
@@ -48,11 +49,56 @@ describe('lab matrix', () => {
     expect(() => parseMatrix(many.join(','))).toThrow(/at most/);
   });
 
-  it('standard spreads providers; full adds per-create sizes only', () => {
+  it('standard spreads the clouds on a server, docker and plugins on a local hub', () => {
     const std = presetCells('standard');
     expect(new Set(std.map((c) => c.provider))).toEqual(
-      new Set(['docker', 'hetzner', 'digitalocean', 'daytona', 'e2b', 'vercel']),
+      new Set(['hetzner', 'digitalocean', 'daytona', 'e2b', 'vercel']),
     );
+    const local = presetCells('standard', undefined, {
+      role: 'local',
+      plugins: [{ provider: 'islo' }, { provider: 'tenki', size: 'small', location: 'eu' }],
+    });
+    expect(local).toEqual([
+      { provider: 'docker' },
+      { provider: 'islo' },
+      { provider: 'tenki', size: 'small', location: 'eu' },
+    ]);
+    // smoke and explicit cells run whatever the role.
+    expect(presetCells('smoke')).toEqual([{ provider: 'docker' }]);
+    expect(parseMatrix('hetzner:cx23', undefined, { role: 'local', plugins: [] })).toEqual([
+      { provider: 'hetzner', size: 'cx23' },
+    ]);
+  });
+
+  it("a plugin cell takes the descriptor's (default) size and location", () => {
+    expect(
+      pluginCell({
+        id: 'sprites',
+        sizes: [
+          { key: 'sm', label: 'Small' },
+          { key: 'md', label: 'Medium (default)' },
+        ],
+        regions: [{ key: 'ord', label: 'ord - Chicago (default)' }],
+      }),
+    ).toEqual({ provider: 'sprites', size: 'md', location: 'ord' });
+    expect(pluginCell({ id: 'islo' })).toEqual({ provider: 'islo' });
+  });
+
+  it('full on a local hub sweeps the plugin sizes', () => {
+    const full = presetCells(
+      'full',
+      (p) => (p === 'sprites' ? { sizes: ['sm', 'md'], sizeAtCreate: true } : null),
+      { role: 'local', plugins: [{ provider: 'sprites', size: 'md' }, { provider: 'islo' }] },
+    );
+    expect(full).toEqual([
+      { provider: 'docker' },
+      { provider: 'sprites', size: 'md' },
+      { provider: 'islo' },
+      { provider: 'sprites', size: 'sm' },
+    ]);
+  });
+
+  it('full adds per-create sizes on a server', () => {
     const full = presetCells('full', (p) =>
       p === 'vercel'
         ? { sizes: ['1', '2', '4', '8'], sizeAtCreate: true }
@@ -277,6 +323,21 @@ describe('lab runner', () => {
     });
     // docker has no price.
     expect(run.cells[0]!.result?.price).toBeUndefined();
+  });
+
+  it("a docker cell's size is the machine it ran on", async () => {
+    const h = harness({ measure: { placeOf: async () => ({ location: 'local' }) } });
+    const { svc } = await h.service({
+      dockerMachine: async () => ({ label: 'apple-m3-8c-8g', runtime: 'orbstack', host: 'local' }),
+    });
+    const { id } = await svc.run({ matrix: 'docker' });
+    await svc.idle();
+    expect(svc.get(id)!.cells[0]!.result).toMatchObject({
+      size: 'apple-m3-8c-8g',
+      location: 'local',
+      runtime: 'orbstack',
+      host: 'local',
+    });
   });
 
   it('records a failed create as data and leaves nothing behind', async () => {

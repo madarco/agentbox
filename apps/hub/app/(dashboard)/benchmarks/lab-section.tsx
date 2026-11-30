@@ -100,6 +100,7 @@ interface LabSchedule {
 
 interface LabPlan {
   matrix: string;
+  role?: 'server' | 'local';
   cells: Array<{ provider: string; size?: string; location?: string }>;
   skipped: Array<{ cell: string; reason: string }>;
   estimateUsd: number;
@@ -547,7 +548,11 @@ function RunNowDialog({
         </DialogIcon>
         <div className="min-w-0 pr-8">
           <DialogTitle>Run the lab now</DialogTitle>
-          <DialogDescription>{plan ? `Matrix ${plan.matrix}` : 'Planning…'}</DialogDescription>
+          <DialogDescription>
+            {plan
+              ? `Matrix ${plan.matrix}${plan.role ? ` · ${plan.role === 'server' ? 'server: cloud cells' : 'local hub: docker and plugin cells'}` : ''}`
+              : 'Planning…'}
+          </DialogDescription>
         </div>
       </DialogHeader>
       <DialogBody className="flex flex-col gap-3 text-[13px] leading-relaxed">

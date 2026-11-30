@@ -29,6 +29,7 @@ describe('bench.lab keys', () => {
       schedule: 'off',
       at: 3,
       endpoint: 'https://agent-box.sh/api/bench/lab',
+      role: 'auto',
     });
   });
 

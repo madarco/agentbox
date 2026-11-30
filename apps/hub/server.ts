@@ -14,7 +14,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import next from 'next';
-import { BUILT_IN_DEFAULTS, loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
+import {
+  BUILT_IN_DEFAULTS,
+  isProviderKind,
+  loadEffectiveConfig,
+  tryGetMachineId,
+} from '@agentbox/config';
 import { primaryAgent } from '@agentbox/core';
 import {
   makeStore,
@@ -37,6 +42,7 @@ import {
   readState,
   registryRefForSha,
   benchLabEnabled,
+  listProviderDescriptors,
   readSecretsEnvValue,
   writeManagedSecrets,
 } from '@agentbox/sandbox-core';
@@ -96,6 +102,12 @@ import {
 } from './lib/backend/bench-lab';
 import { ensureLabProjectDir } from './lib/bench-lab-project';
 import { createLabSender } from './lib/backend/bench-lab-send';
+import { pluginCell } from './lib/backend/bench-lab-matrix';
+import {
+  createDockerMachine,
+  engineClassFromFacts,
+  type EngineClass,
+} from './lib/backend/docker-machine';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
 import { skillsMcpTools } from './lib/backend/mcp-skills';
@@ -277,6 +289,12 @@ function openBenchShare(dbPath: string): void {
         })),
     ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
     placeOf: benchPlaceOf,
+    dockerMachine: () => dockerMachine.machine(),
+    remoteBoxes: async () =>
+      (await cachedBoxes())
+        .filter((b) => placementOfBox(b).provider === 'remote-docker' && b.cloud?.sandboxId)
+        .map((b) => b.id),
+    remoteEngine: remoteEngineOf,
     config: benchShareConfig,
     retentionDays: perfRetentionDays,
     // Lab boxes are our own synthetic runs, never user data. Read from the lab
@@ -333,7 +351,25 @@ async function benchLabSettings(): Promise<LabConfig & LabScheduleConfig> {
     retentionDays: g?.retentionDays ?? d.retentionDays,
     schedule: g?.schedule ?? d.schedule,
     at: g?.at ?? d.at,
+    role: g?.role ?? d.role,
   };
+}
+
+/** The docker engine's machine label and this hub's lab role (docker-machine.ts). */
+const dockerMachine = createDockerMachine();
+
+/**
+ * A remote-docker box's engine class (runtime, host), probed over its host's
+ * SSH. Only the two enums are kept: the host's docker info and DMI vendor text
+ * never leave this function.
+ */
+async function remoteEngineOf(boxId: string): Promise<EngineClass | null> {
+  const box = (await cachedBoxes()).find((b) => b.id === boxId);
+  const sandboxId = box?.cloud?.sandboxId;
+  if (!sandboxId) return null;
+  const { probeHostFacts } = await import('@agentbox/sandbox-remote-docker');
+  const facts = await probeHostFacts(sandboxId);
+  return facts ? engineClassFromFacts(facts) : null;
 }
 
 /** Lab benchmark runs (docs/bench-lab-plan.md, Phase 1); needs the backend. */
@@ -384,6 +420,7 @@ async function openBenchLab(
         })),
     ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
     placeOf: benchPlaceOf,
+    dockerMachine: () => dockerMachine.machine(),
     enabled: benchLabEnabled,
     endpoint: async () =>
       (await loadEffectiveConfig(homedir())).layers.global.values.bench?.lab?.endpoint,
@@ -455,6 +492,15 @@ async function openBenchLab(
     },
     config: benchLabSettings,
     schedule: benchLabSettings,
+    dockerMachine: () => dockerMachine.machine(),
+    remoteEngine: remoteEngineOf,
+    matrixContext: async (role) => ({
+      role: await dockerMachine.role(role),
+      // Plugin providers (not in the built-in table), each at its default.
+      plugins: listProviderDescriptors()
+        .filter((d) => !isProviderKind(d.name))
+        .map((d) => pluginCell({ id: d.name, sizes: d.sizes, regions: d.regions })),
+    }),
     enabled: benchLabEnabled,
     sizesOf: (provider) => {
       const d = resolveProviderDescriptor(provider);
