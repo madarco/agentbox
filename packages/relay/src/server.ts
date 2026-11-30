@@ -50,6 +50,7 @@ import {
   PR_CREATE_NO_HEAD_REFUSAL,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
@@ -2853,6 +2854,8 @@ async function handleGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  const foreign = refuseForeignGhHost(args, reg.originUrl);
+  if (foreign) return foreign;
 
   // Read the verb past any leading global flags, so `gh -R o/r pr checkout`
   // is still recognised as a checkout.

@@ -284,21 +284,35 @@ export function createGitAccountLoginBackend(
   async function begin(file: string, s: Session): Promise<void> {
     const root = rootOf(file);
     const dir = join(root, s.id);
-    await mkdir(dir, { recursive: true, mode: 0o700 });
+    // Any failure before gh is watched fails the session, so it never sits in
+    // `starting` (joined by later starts, counted against MAX_LIVE) forever.
+    const fail = async (what: string, e: unknown): Promise<void> => {
+      set(s, { state: 'error', error: `${what}: ${e instanceof Error ? e.message : String(e)}` });
+      stop(s);
+      await cleanup(file, s);
+    };
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+    } catch (e) {
+      await fail('could not create the sign-in folder', e);
+      return;
+    }
     let child: ChildProcess;
     try {
       child = spawnGh(ghLoginArgs(s.host), ghLoginEnv(process.env, dir));
     } catch (e) {
-      set(s, {
-        state: 'error',
-        error: `could not start gh: ${e instanceof Error ? e.message : String(e)}`,
-      });
-      await cleanup(file, s);
+      await fail('could not start gh', e);
       return;
     }
     s.child = child;
-    if (child.pid)
-      await writeFile(join(root, `${s.id}.pid`), `${String(child.pid)}\n`, { mode: 0o600 });
+    try {
+      if (child.pid) {
+        await writeFile(join(root, `${s.id}.pid`), `${String(child.pid)}\n`, { mode: 0o600 });
+      }
+    } catch (e) {
+      await fail('could not record the sign-in', e);
+      return;
+    }
     const onData = (chunk: Buffer): void => {
       if (s.output.length < 64 * 1024) s.output += chunk.toString('utf8');
       const parsed = parseGhLoginOutput(s.output);
@@ -400,7 +414,13 @@ export function createGitAccountLoginBackend(
         output: '',
       };
       sessions.set(s.id, s);
-      await begin(file, s);
+      try {
+        await begin(file, s);
+      } catch (e) {
+        set(s, { state: 'error', error: e instanceof Error ? e.message : String(e) });
+        stop(s);
+        await cleanup(file, s);
+      }
       await waitForCode(s);
       return { ok: true, value: view(s) };
     },

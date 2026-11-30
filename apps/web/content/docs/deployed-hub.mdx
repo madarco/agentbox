@@ -197,9 +197,10 @@ Enterprise Server.
 
 The account is chosen from the repo the box was **registered** with, never from what the box asks
 for: a box on a repo of the default account cannot use the other account's token, even by naming
-an `acme/*` URL. Tokens are kept in a `0600` file on the control box's data volume, separate from
-`secrets.env`, so `hub update` keeps them. They are never shown again, by the CLI, the API or the
-logs. Boxes never receive them.
+an `acme/*` URL. A box's `gh` calls stay on its own repo's GitHub host: one that names another
+host (a full URL, `--hostname`, `-R host/owner/repo`) is refused. Tokens are kept in a `0600` file
+on the control box's data volume, separate from `secrets.env`, so `hub update` keeps them. The CLI,
+the API and the logs never show them again.
 
 This needs a control box (a deployed one or `hub expose`) with `hub.gitAuth=gh`. A local hub uses
 your own `gh` logins already; with `hub.gitAuth=app`, install the GitHub App on the other account's

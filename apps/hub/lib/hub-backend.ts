@@ -100,6 +100,7 @@ import { fetchRemoteProviders, resolveRemoteHub } from './remote-hub.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
 import type { BoxGitDeps } from '@agentbox/sandbox-core';
 import {
+  gitAccountPinEnvForRepo,
   BOTS_DIR_REL,
   BOX_WORKSPACE,
   autoWriteSshConfig,
@@ -1465,8 +1466,11 @@ const GIT_NET_TIMEOUT_MS = 15_000;
  */
 async function branchListHost(repo: string): Promise<BranchList> {
   try {
+    // The checkout's own origin picks the GitHub account (other remotes get the
+    // default); docs/hub-git-accounts-plan.md.
     await execFileAsync('git', ['-C', repo, 'fetch', '--quiet', '--all'], {
       timeout: GIT_NET_TIMEOUT_MS,
+      env: { ...process.env, ...(await gitAccountPinEnvForRepo(repo)) },
     }).catch(() => {});
     const { stdout } = await execFileAsync('git', [
       '-C',
@@ -1504,6 +1508,7 @@ async function verifyFromBranch(
   if (!SHA_RE.test(ref)) {
     await execFileAsync('git', ['-C', repo, 'fetch', '--quiet', 'origin', ref], {
       timeout: GIT_NET_TIMEOUT_MS,
+      env: { ...process.env, ...(await gitAccountPinEnvForRepo(repo)) },
     }).catch(() => {});
   }
   const ok = await execFileAsync('git', ['-C', repo, 'rev-parse', '--verify', `${ref}^{commit}`])

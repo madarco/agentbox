@@ -30,8 +30,8 @@ not.
 - **Teams (Stage 2).** Any `/api/v1` caller the gate admits (hub token, API key, password session,
   enrolled device) can add, list and remove accounts, as with LLM accounts. Narrow to the owner
   with the device roles of [`multi-pc-host-reach-backlog.md`](./multi-pc-host-reach-backlog.md).
-- **Exit code of a declined `--gh-user`.** Answering No prints "cancelled; nothing was sent" and
-  sends nothing, but the process exited 0 under the PTY harness although the command sets
-  `process.exitCode = 1` (the non-TTY refusal exits 4 as intended). Not chased.
+- **App clones on a `gh` hub.** With a GitHub App configured on a `gh`-mode hub, repos without an
+  account still clone through the App (documented in `git-access`). An account repo now clones
+  through its account. Whether a `gh` hub should use the App at all is a separate decision.
 - **Tray.** Nothing needed for Phase 1 (no Box payload or SSE change). If Phase 2 adds an
   "account" chip on a box, the tray can show it from an optional field.

@@ -67,6 +67,7 @@ import {
   PR_CREATE_NO_HEAD_REFUSAL,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
@@ -598,6 +599,8 @@ async function runGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  const foreign = refuseForeignGhHost(args, deps.originUrl);
+  if (foreign) return foreign;
 
   const verb = ghVerbArgv(args);
   const family = verb[0] ?? '';

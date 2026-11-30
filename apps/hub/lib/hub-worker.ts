@@ -47,6 +47,8 @@ import {
   jobDurationMs,
   recordActivity,
   timelineSink,
+  gitAccountForRemote,
+  type GitHubAppConfig,
 } from '@agentbox/relay';
 import {
   accountDefaults,
@@ -344,6 +346,34 @@ async function mirrorBoxSshToCustody(
   }
 }
 
+/**
+ * The URL the create worker clones `repoUrl` from (see `leaseRemoteUrl`). A repo
+ * whose owner has a hub GitHub account clones through that account (the
+ * credential helper, pinned by `cloneRepoWithLfs`), whether or not an App is
+ * configured. Accounts are only active in `hub.gitAuth=gh` mode, so an `app`
+ * hub always leases from its App. Otherwise unchanged: the App when one is
+ * configured, else plain HTTPS through the credential helper.
+ */
+export async function hubCloneUrl(
+  repoUrl: string,
+  deps: {
+    appConfig?: () => GitHubAppConfig | null;
+    leaseToken?: (cfg: GitHubAppConfig, owner: string, repo: string) => Promise<string>;
+  } = {},
+): Promise<string> {
+  if (gitAccountForRemote(repoUrl)) return toHttpsUrl(repoUrl);
+  const appCfg = (deps.appConfig ?? loadGitHubAppConfig)();
+  if (!appCfg) return toHttpsUrl(repoUrl);
+  const { path } = parseGitRemote(repoUrl);
+  const [owner, repo] = path.replace(/\.git$/, '').split('/');
+  if (!owner || !repo) throw new Error(`cannot derive owner/repo from ${repoUrl}`);
+  const lease =
+    deps.leaseToken ??
+    (async (cfg: GitHubAppConfig, o: string, r: string) =>
+      (await new GitHubAppLeaser(cfg).leaseRepoToken(o, r)).token);
+  return toAuthedHttpsUrl(repoUrl, await lease(appCfg, owner, repo));
+}
+
 export interface HubWorkerOptions {
   store: Store;
   log: (line: string) => void;
@@ -498,15 +528,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
      * ssh transport, which has no key and no `known_hosts` here and so dies at
      * host-key verification before the helper is ever consulted.
      */
-    leaseRemoteUrl: async (repoUrl) => {
-      const appCfg = loadGitHubAppConfig();
-      if (!appCfg) return toHttpsUrl(repoUrl);
-      const { path } = parseGitRemote(repoUrl);
-      const [owner, repo] = path.replace(/\.git$/, '').split('/');
-      if (!owner || !repo) throw new Error(`cannot derive owner/repo from ${repoUrl}`);
-      const { token } = await new GitHubAppLeaser(appCfg).leaseRepoToken(owner, repo);
-      return toAuthedHttpsUrl(repoUrl, token);
-    },
+    leaseRemoteUrl: (repoUrl) => hubCloneUrl(repoUrl),
     // The third argument is what `origin` is scrubbed back to once the leased
     // token has been used, and it becomes the box's registered `originUrl` —
     // which on a control box IS the push target (`host-actions.ts` trusts only

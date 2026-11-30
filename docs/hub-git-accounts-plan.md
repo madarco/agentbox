@@ -45,9 +45,12 @@ the PC (that plan's open question 1).
    default exactly as before: it runs `git credential fill` with the hub's `GIT_CONFIG_*` entries
    stripped, so the machine's own helpers (`gh auth git-credential` on a control box, a keychain on
    an exposed PC) answer as they always did. No token on argv, in a URL or in a stored config.
-4. **`gh`.** Every hub `gh` spawn that acts for a repo gets that repo's account token in its env
-   (`GH_TOKEN`, or `GH_ENTERPRISE_TOKEN` on a GHES host), with the competing variables removed, and
-   the pin for any git it runs. No account: the spawn env is untouched (default).
+4. **`gh`.** Every hub `gh` spawn that acts for a repo gets that repo's account, **bound to its
+   host**: a throwaway `0700` `GH_CONFIG_DIR` per spawn whose `hosts.yml` names only the account's
+   host, no token variable at all (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
+   `GITHUB_ENTERPRISE_TOKEN` removed), `GH_HOST` set, deleted when gh exits. A token in a variable
+   would go to any host gh is pointed at (measured, below). No account: the spawn env is untouched
+   (default), plus the git pin.
 5. **Security.** The account is chosen from the box's **registered** origin
    (`BoxRegistration.originUrl`), never from anything the box says. See the security model.
 6. **Where it applies.** A control box (`AGENTBOX_HUB_WORKER=on`: Hetzner, DigitalOcean, and an
@@ -116,7 +119,7 @@ trusts. "Token env" = the account's token as `GH_TOKEN`/`GH_ENTERPRISE_TOKEN` in
 
 | Call site | Network op | URL comes from | Gets |
 | --- | --- | --- | --- |
-| `hub-worker.ts` create clone (`cloneRepoWithLfs`: `git clone`, `git lfs pull`) | clone + LFS | the create request's `repoUrl` (the PC that asked) | pin from `repoUrl` |
+| `hub-worker.ts` create clone (`hubCloneUrl` + `cloneRepoWithLfs`: `git clone`, `git lfs pull`) | clone + LFS | the create request's `repoUrl` (the PC that asked) | pin from `repoUrl`; an account repo clones through the account even when a GitHub App is configured (other repos keep the App, as documented for `gh` mode) |
 | `host-actions.ts` `runGitRpc` push (cloud box) | `git push <registered origin>` from a scratch repo or host checkout | registration `originUrl` | pin from `originUrl` |
 | `host-actions.ts` `runGitRpc` fetch | `git fetch` | registration | pin from `originUrl` |
 | `host-actions.ts` `runGhExecRpc` (cloud `gh.exec`) | any `gh` the policy allows (`api`, `pr`, `repo clone`, …) | registration (args are the box's) | token env + pin from `originUrl` |
@@ -124,9 +127,13 @@ trusts. "Token env" = the account's token as `GH_TOKEN`/`GH_ENTERPRISE_TOKEN` in
 | `server.ts` `handleGhExecRpc` (docker `/rpc`) | as cloud | registration | token env + pin |
 | `timeline-hooks.ts` `gh pr view` after a box's `gh pr create` | read | registration (`ctx.originUrl`) | token env |
 | `gh.ts` `resolveGhTarget` / `assertGhReady` | `gh auth status` probe | registration | skipped when the origin has an account (the account token is the readiness) |
-| `github-prs.ts` workspace PR sync (`gh api user`, `gh repo view`, `gh pr list`) | read | workspace record's `repoUrl` (the user's) | token env per repo; `gh api user` per account |
+| `github-prs.ts` workspace PR sync (`gh api user`, `gh repo view`, `gh pr list`) | read | workspace record's `repoUrl` (the user's) | host-bound account config per repo; `gh api user` per account; a definite "not found" cached 10 minutes per token fingerprint, a transient failure never |
 | `activity.ts` PR sweep (`gh pr list`) | read | ledger rows from box registrations | token env per repo |
 | `git-access.ts` `getGitAccess` (`gh api user`) | read | — (the default token) | unchanged: it reports the default |
+| `hub-backend.ts` `branchListHost` (`git fetch --all`, create-box branch picker) | fetch | the project folder's own `origin` on the hub machine | pin from that `origin` (other remotes get the default) |
+| `hub-backend.ts` `verifyFromBranch` (`git fetch origin <ref>`, `--from-branch` check) | fetch | the project folder's `origin` | pin from that `origin` |
+| `sandbox-cloud` `workspace-seed.ts` `seedCloneLfsObjects` / `maybeBuildDeltaLfsTar` (`git lfs fetch origin`) | LFS | the host checkout's `origin` (on a control box the worker's own clone) | pin from that `origin` |
+| `sandbox-docker` `in-box-git.ts` `prefetchHostLfs` (`git lfs fetch origin`) | LFS | the host checkout's `origin` | pin from that `origin` |
 | `skill-sources.ts` `git ls-remote` | read | a skill source URL | unchanged: default (skills are not repo-owner scoped) |
 | `push-stat.ts`, `memory-relay.ts`, `ledger.ts` | local only (`rev-list`, `remote get-url`) | — | nothing |
 | `git.clone` / `gh.repo.clone` RPC | not implemented (501) | — | nothing; if built, pin from registration |
@@ -149,6 +156,11 @@ default; the accounts list carries its own `lastCheck`.
   repo that asks for `acme/*` (a push to another URL, `gh repo clone acme/secret`, a nested repo)
   gets the default token and a 404; a box on `acme/widgets` that asks for another owner's repo gets
   the default for that request, never `acme`'s token for someone else's repo.
+- **`gh` stays on the box's host.** While accounts are active, a box's `gh` argv that names a
+  host other than its registered origin's (`gh api https://…`, `--hostname`, `-R host/o/r`, a
+  positional `host/o/r` or any URL) is refused before gh runs, on both relay paths. Independently,
+  an account token sits only in a host-scoped `hosts.yml`, so a call that reached another host would
+  carry no token.
 - **`gh` gets exactly one token**: the registered origin's account, or the default. A box on a
   default repo running `gh api repos/acme/secret` runs with the default token. A box on
   `acme/widgets` running `gh api repos/other/x` runs with `acme`'s token: that is the account the
@@ -185,6 +197,14 @@ default; the accounts list carries its own `lastCheck`.
   `…/info/lfs`), and every request (info/refs, upload-pack, receive-pack, LFS batch, LFS object
   PUT/GET, locks/verify) reached the server with the helper's token. The env reset beat the global
   helper; without the env the same command used `GLOBAL-DEFAULT`.
+
+- **A token in gh's env leaks to other hosts; a `hosts.yml` does not.** Same gh 2.106.0, two TLS
+  hosts on one listener logging the `Authorization` header. With `GH_ENTERPRISE_TOKEN=<account>` and
+  `GH_HOST=ghe.test`, `gh api https://other.test/…` and `gh api --hostname other.test user` both sent
+  the account token to `other.test`. With a throwaway `GH_CONFIG_DIR` holding a `hosts.yml` for
+  `ghe.test` only and no token variable, `ghe.test` got the token and `other.test` got none (also
+  with `GH_HOST=other.test`); `gh auth status` still reports the login. Re-run against the env that
+  `ghAccountSpawnEnv` actually builds: same result.
 
 ## Phases
 

@@ -208,7 +208,7 @@ const addSub = new Command('add')
                 : []),
               `Owners: ${owners.join(', ')}`,
               `Destination: the hub at ${client.url}`,
-              'The hub will hold this token and use it for these owners. Boxes never receive it.',
+              'The hub will hold this token and use it for these owners.',
             ].join('\n'),
             'Send a GitHub token to the hub',
           );

@@ -128,6 +128,7 @@ export {
   OVERBROAD_SCOPES,
   activateGitAccounts,
   activeGitAccountsFile,
+  deactivateGitAccounts,
   editGitAccounts,
   findGitAccount,
   gitAccountEnv,
@@ -138,7 +139,8 @@ export {
   gitAccountPinEnv,
   gitAccountView,
   githubApiBase,
-  ghTokenVars,
+  ghAccountSpawnEnv,
+  ghForeignHost,
   maskTokens,
   normalizeGitHost,
   overbroadScopes,
@@ -149,6 +151,7 @@ export {
   type GitAccountCheck,
   type GitAccountSource,
   type GitAccountsFile,
+  type GhAccountSpawn,
   type GitAccountView,
 } from './git-accounts.js';
 export {

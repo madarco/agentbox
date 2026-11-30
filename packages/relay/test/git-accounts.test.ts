@@ -1,11 +1,22 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   activateGitAccounts,
+  deactivateGitAccounts,
   editGitAccounts,
+  ghAccountSpawnEnv,
+  ghForeignHost,
   findGitAccount,
   gitAccountEnv,
   gitAccountForRemote,
@@ -74,40 +85,61 @@ describe('store', () => {
   });
 });
 
-describe('gitAccountEnv', () => {
-  it('leaves the env alone when the feature is off', () => {
+describe('gitAccountEnv / ghAccountSpawnEnv', () => {
+  it('leaves the env alone when the feature is off', async () => {
     const base = { ...env, GH_TOKEN: 'default' };
-    expect(gitAccountEnv(base, 'https://github.com/acme/widgets', { gh: true })).toBe(base);
+    expect(gitAccountEnv(base, 'https://github.com/acme/widgets')).toBe(base);
     expect(gitAccountPinEnv('https://github.com/acme/widgets', base)).toEqual({});
+    expect((await ghAccountSpawnEnv(base, 'https://github.com/acme/widgets')).env).toBe(base);
   });
 
-  it('gives gh the account token only for the registered owner', async () => {
+  it('gives gh the account token host-bound in a throwaway hosts.yml, never in env', async () => {
     const file = await seed([account()]);
     const base = {
       ...env,
       AGENTBOX_GIT_ACCOUNTS_FILE: file,
       GH_TOKEN: 'default',
       GITHUB_TOKEN: 'x',
+      GH_ENTERPRISE_TOKEN: 'y',
     };
-    const acme = gitAccountEnv(base, 'git@github.com:Acme/widgets.git', { gh: true });
-    expect(acme.GH_TOKEN).toBe(SECOND_TOKEN);
-    expect(acme.GITHUB_TOKEN).toBeUndefined();
-    expect(acme.AGENTBOX_GIT_ACCOUNT_PIN).toBe('github.com/acme');
-    const other = gitAccountEnv(base, 'https://github.com/someone/thing', { gh: true });
-    expect(other.GH_TOKEN).toBe('default');
-    expect(other.AGENTBOX_GIT_ACCOUNT_PIN).toBe('github.com/someone');
+    const acme = await ghAccountSpawnEnv(base, 'git@github.com:Acme/widgets.git');
+    for (const v of [
+      'GH_TOKEN',
+      'GITHUB_TOKEN',
+      'GH_ENTERPRISE_TOKEN',
+      'GITHUB_ENTERPRISE_TOKEN',
+    ]) {
+      expect(acme.env[v], v).toBeUndefined();
+    }
+    expect(acme.env.AGENTBOX_GIT_ACCOUNT_PIN).toBe('github.com/acme');
+    expect(acme.env.GH_HOST).toBe('github.com');
+    const cfg = acme.env.GH_CONFIG_DIR!;
+    expect(statSync(cfg).mode & 0o777).toBe(0o700);
+    const hosts = readFileSync(join(cfg, 'hosts.yml'), 'utf8');
+    expect(statSync(join(cfg, 'hosts.yml')).mode & 0o777).toBe(0o600);
+    expect(hosts).toContain('"github.com":');
+    expect(hosts).toContain(`oauth_token: "${SECOND_TOKEN}"`);
+    expect(hosts).toContain('user: "second-user"');
+    await acme.cleanup();
+    expect(existsSync(cfg)).toBe(false);
+    const other = await ghAccountSpawnEnv(base, 'https://github.com/someone/thing');
+    expect(other.env.GH_TOKEN).toBe('default');
+    expect(other.env.GH_CONFIG_DIR).toBeUndefined();
+    expect(other.env.AGENTBOX_GIT_ACCOUNT_PIN).toBe('github.com/someone');
   });
 
-  it('uses GH_ENTERPRISE_TOKEN on a GHES host', async () => {
+  it('binds a GHES account to its host, with no enterprise token variable', async () => {
     const file = await seed([account({ host: 'ghe.example.com', login: 'e', token: GHES_TOKEN })]);
-    const out = gitAccountEnv(
-      { ...env, AGENTBOX_GIT_ACCOUNTS_FILE: file },
+    const out = await ghAccountSpawnEnv(
+      { ...env, AGENTBOX_GIT_ACCOUNTS_FILE: file, GH_ENTERPRISE_TOKEN: 'other' },
       'https://ghe.example.com:8443/acme/widgets.git',
-      { gh: true },
     );
-    expect(out.GH_ENTERPRISE_TOKEN).toBe(GHES_TOKEN);
-    expect(out.GH_TOKEN).toBeUndefined();
-    expect(out.GH_HOST).toBe('ghe.example.com');
+    expect(out.env.GH_ENTERPRISE_TOKEN).toBeUndefined();
+    expect(out.env.GH_HOST).toBe('ghe.example.com');
+    expect(readFileSync(join(out.env.GH_CONFIG_DIR!, 'hosts.yml'), 'utf8')).toMatch(
+      /^"ghe\.example\.com":\n/,
+    );
+    await out.cleanup();
   });
 
   it('pins an unparseable or missing origin to the default', () => {
@@ -198,6 +230,33 @@ describe('credential helper (run for real)', () => {
     expect(fill('someone/thing.git', 'github.com/acme')).toBe('DEFAULT');
   });
 
+  it("forwards the machine helper's other attributes, and its quit", () => {
+    const cfg = join(dir, '.gitconfig');
+    writeFileSync(
+      cfg,
+      '[credential "https://github.com"]\n\thelper = "!f() { cat >/dev/null; echo username=x; echo password=DEFAULT; ' +
+        'echo password_expiry_utc=2000000000; echo oauth_refresh_token=REFRESH; }; f"\n',
+    );
+    // Our helper is first in git's list; ask it directly for what it hands back.
+    const helper = join(dir, 'hub', 'git-credential-agentbox.cjs');
+    const ask = (): string =>
+      spawnSync(process.execPath, [helper, join(dir, 'hub', 'git-accounts.json'), 'get'], {
+        input: 'protocol=https\nhost=github.com\npath=someone/thing.git\n',
+        env: hubEnv,
+        encoding: 'utf8',
+      }).stdout;
+    const out = ask();
+    expect(out).toContain('password=DEFAULT');
+    expect(out).toContain('password_expiry_utc=2000000000');
+    expect(out).toContain('oauth_refresh_token=REFRESH');
+    expect(out).not.toMatch(/^(protocol|host|path)=/m);
+    writeFileSync(
+      cfg,
+      '[credential "https://github.com"]\n\thelper = "!f() { cat >/dev/null; echo quit=1; }; f"\n',
+    );
+    expect(ask()).toBe('quit=1\n');
+  });
+
   it("passes the path to the machine's helpers, and forwards a default credential's erase", () => {
     const log = join(dir, 'machine.log');
     writeFileSync(
@@ -231,7 +290,8 @@ describe('gh spawns pick the account from the registered origin only', () => {
     // A fake gh that reports which token it was given.
     writeFileSync(
       join(bin, 'gh'),
-      '#!/bin/sh\necho "token=${GH_TOKEN:-none} pin=${AGENTBOX_GIT_ACCOUNT_PIN:-none}"\n',
+      '#!/bin/sh\nh=none; [ -n "$GH_CONFIG_DIR" ] && h=$(sed -n \'s/^    oauth_token: "\\(.*\\)"/\\1/p\' "$GH_CONFIG_DIR/hosts.yml")\n' +
+        'echo "token=${GH_TOKEN:-none} hosts=$h pin=${AGENTBOX_GIT_ACCOUNT_PIN:-none}"\n',
     );
     chmodSync(join(bin, 'gh'), 0o755);
     const file = await seed([account()]);
@@ -249,19 +309,19 @@ describe('gh spawns pick the account from the registered origin only', () => {
     const r = await runHostGh(['api', 'repos/acme/widgets'], dir, {
       accountFor: 'https://github.com/someone/thing.git',
     });
-    expect(r.stdout.trim()).toBe('token=DEFAULT pin=github.com/someone');
+    expect(r.stdout.trim()).toBe('token=DEFAULT hosts=none pin=github.com/someone');
   });
 
   it('a box registered on acme/* gets the second account, whatever --repo says', async () => {
     const r = await runHostGh(['--repo', 'someone/thing', 'pr', 'list'], dir, {
       accountFor: 'git@github.com:acme/widgets.git',
     });
-    expect(r.stdout.trim()).toBe(`token=${SECOND_TOKEN} pin=github.com/acme`);
+    expect(r.stdout.trim()).toBe(`token=none hosts=${SECOND_TOKEN} pin=github.com/acme`);
   });
 
   it('a box with no registered origin gets the default and a default-only pin', async () => {
     const r = await runHostGh(['api', 'user'], dir, { accountFor: '' });
-    expect(r.stdout.trim()).toBe('token=DEFAULT pin=-');
+    expect(r.stdout.trim()).toBe('token=DEFAULT hosts=none pin=-');
   });
 
   it('readiness for an account origin does not depend on the default login', async () => {
@@ -269,6 +329,67 @@ describe('gh spawns pick the account from the registered origin only', () => {
     expect(gitAccountForRemote('https://github.com/acme/widgets')?.login).toBe('second-user');
     const target = await resolveGhTarget('https://github.com/acme/widgets');
     expect(target).toEqual({ host: null, error: null });
+  });
+});
+
+describe('ghForeignHost', () => {
+  const origin = 'https://github.com/acme/widgets.git';
+  it('finds a host other than the registered origin in any spelling', () => {
+    expect(ghForeignHost(['api', 'https://other.example/x'], origin)).toBe('other.example');
+    expect(ghForeignHost(['api', '--hostname', 'other.example', 'user'], origin)).toBe(
+      'other.example',
+    );
+    expect(ghForeignHost(['api', '--hostname=Other.Example', 'user'], origin)).toBe(
+      'other.example',
+    );
+    expect(ghForeignHost(['-R', 'other.example/acme/w', 'pr', 'list'], origin)).toBe(
+      'other.example',
+    );
+    expect(ghForeignHost(['--repo=other.example/acme/w', 'pr', 'list'], origin)).toBe(
+      'other.example',
+    );
+    expect(ghForeignHost(['-Rother.example/acme/w', 'pr', 'list'], origin)).toBe('other.example');
+    expect(ghForeignHost(['repo', 'clone', 'other.example/acme/w'], origin)).toBe('other.example');
+    expect(ghForeignHost(['pr', 'view', 'https://x:y@other.example/acme/w/pull/1'], origin)).toBe(
+      'other.example',
+    );
+  });
+  it('lets through the origin host and ordinary arguments', () => {
+    expect(ghForeignHost(['api', 'https://api.github.com/x'], origin)).toBe('api.github.com');
+    expect(ghForeignHost(['pr', 'view', 'https://github.com/acme/w/pull/1'], origin)).toBeNull();
+    expect(ghForeignHost(['-R', 'someone/thing', 'issue', 'list'], origin)).toBeNull();
+    expect(
+      ghForeignHost(['release', 'upload', 'v1', './dist/a/b.tgz', 'dist/x/y.zip'], origin),
+    ).toBeNull();
+    expect(ghForeignHost(['api', 'repos/acme/widgets/contents/docs/a.md'], origin)).toBeNull();
+  });
+});
+
+describe('deactivateGitAccounts', () => {
+  it("removes the hub's helper entries and variables and keeps everyone else's", async () => {
+    const e: NodeJS.ProcessEnv = {
+      ...env,
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'core.pager',
+      GIT_CONFIG_VALUE_0: 'cat',
+    };
+    const { file } = activateGitAccounts(join(dir, 'hub'), e);
+    await editGitAccounts(file, () => ({
+      file: { version: 1, accounts: [account()] },
+      result: null,
+    }));
+    refreshGitAccountHelperEnv(e);
+    e.GIT_CONFIG_KEY_4 = 'user.name';
+    e.GIT_CONFIG_VALUE_4 = 'later';
+    e.GIT_CONFIG_COUNT = '5';
+    // As if inherited: the base marker is gone, the entries are found by the helper name.
+    delete e.AGENTBOX_GIT_CONFIG_BASE;
+    deactivateGitAccounts(e);
+    expect(e.GIT_CONFIG_COUNT).toBe('2');
+    expect([e.GIT_CONFIG_KEY_0, e.GIT_CONFIG_KEY_1]).toEqual(['core.pager', 'user.name']);
+    expect(e.GIT_CONFIG_KEY_2).toBeUndefined();
+    expect(e.AGENTBOX_GIT_ACCOUNTS_FILE).toBeUndefined();
+    expect(e.AGENTBOX_GIT_CREDENTIAL_HELPER).toBeUndefined();
   });
 });
 

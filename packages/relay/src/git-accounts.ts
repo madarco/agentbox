@@ -21,10 +21,25 @@
  * local hub, app mode and every PC-side relay behave exactly as before.
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { withFileLock } from '@agentbox/config';
-import { parseGitRemote } from './git-pat.js';
+import {
+  GIT_ACCOUNT_PIN_ENV,
+  GIT_ACCOUNTS_FILE_ENV,
+  gitAccountPin,
+  gitAccountPinEnv,
+  remoteHostOwner,
+} from '@agentbox/sandbox-core';
+
+export {
+  GIT_ACCOUNT_PIN_ENV,
+  GIT_ACCOUNTS_FILE_ENV,
+  gitAccountPin,
+  gitAccountPinEnv,
+  remoteHostOwner,
+};
 
 export type GitAccountSource = 'device' | 'token' | 'gh-user';
 
@@ -56,10 +71,6 @@ export interface GitAccountsFile {
 /** What the API and CLI show: everything but the token. */
 export type GitAccountView = Omit<GitAccount, 'token'>;
 
-/** Env the hub sets once the feature is active; its value is the accounts file. */
-export const GIT_ACCOUNTS_FILE_ENV = 'AGENTBOX_GIT_ACCOUNTS_FILE';
-/** `<host>/<owner>` of the repo a spawn acts for, or `-` for "default only". */
-export const GIT_ACCOUNT_PIN_ENV = 'AGENTBOX_GIT_ACCOUNT_PIN';
 /** How many `GIT_CONFIG_*` entries existed before the hub added its own. */
 export const GIT_CONFIG_BASE_ENV = 'AGENTBOX_GIT_CONFIG_BASE';
 
@@ -204,25 +215,6 @@ export function findGitAccount(
   return accounts.find((a) => a.host === h && a.owners.includes(o)) ?? null;
 }
 
-/** `{host, owner}` of a remote URL (https, ssh, scp form), or null. */
-export function remoteHostOwner(url: string | undefined): { host: string; owner: string } | null {
-  if (!url || url.trim().length === 0) return null;
-  try {
-    const { host, path } = parseGitRemote(url);
-    const owner = path.split('/')[0] ?? '';
-    if (!host || !owner) return null;
-    return { host: normalizeGitHost(host), owner: lc(owner) };
-  } catch {
-    return null;
-  }
-}
-
-/** The pin for a spawn acting for `repoUrl`: `<host>/<owner>`, or `-` (default only). */
-export function gitAccountPin(repoUrl: string | undefined): string {
-  const ho = remoteHostOwner(repoUrl);
-  return ho ? `${ho.host}/${ho.owner}` : '-';
-}
-
 /** The account serving `repoUrl`, when the feature is active and one matches. */
 export function gitAccountForRemote(
   repoUrl: string | undefined,
@@ -236,50 +228,111 @@ export function gitAccountForRemote(
 }
 
 /**
- * The env vars `gh` reads a token from on `host`, most preferred first. gh uses
- * GH_TOKEN for github.com and `*.ghe.com`, GH_ENTERPRISE_TOKEN for a GHES host.
- */
-export function ghTokenVars(host: string): { use: string; drop: string[] } {
-  const h = normalizeGitHost(host);
-  if (h === 'github.com' || h.endsWith('.ghe.com')) {
-    return { use: 'GH_TOKEN', drop: ['GITHUB_TOKEN'] };
-  }
-  return { use: 'GH_ENTERPRISE_TOKEN', drop: ['GITHUB_ENTERPRISE_TOKEN'] };
-}
-
-/**
- * The env for a git or gh spawn acting for `repoUrl` (a URL the hub trusts).
- * Adds the pin for any git the spawn runs, and, for gh, the account's token.
- * Returns `base` itself when the feature is off, so callers can pass it through
- * unconditionally.
+ * The env for a git spawn acting for `repoUrl` (a URL the hub trusts): the pin
+ * the credential helper reads. Returns `base` itself when the feature is off,
+ * so callers can pass it through unconditionally. For `gh`, use
+ * {@link ghAccountSpawnEnv}: an account token must never ride in gh's env.
  */
 export function gitAccountEnv(
   base: NodeJS.ProcessEnv,
   repoUrl: string | undefined,
-  opts: { gh?: boolean } = {},
 ): NodeJS.ProcessEnv {
   if (!activeGitAccountsFile(base)) return base;
-  const env: NodeJS.ProcessEnv = { ...base, [GIT_ACCOUNT_PIN_ENV]: gitAccountPin(repoUrl) };
-  if (opts.gh) {
-    const account = gitAccountForRemote(repoUrl, base);
-    if (account) {
-      const vars = ghTokenVars(account.host);
-      env[vars.use] = account.token;
-      for (const v of vars.drop) delete env[v];
-      // Without GH_HOST, gh talks to github.com whatever token it holds.
-      if (account.host !== 'github.com') env['GH_HOST'] = account.host;
-    }
-  }
-  return env;
+  return { ...base, [GIT_ACCOUNT_PIN_ENV]: gitAccountPin(repoUrl) };
 }
 
-/** Just the pin, for a git runner that takes a partial env (`{}` when the feature is off). */
-export function gitAccountPinEnv(
+/** Every env var gh reads a token from; an account spawn carries none of them. */
+const GH_TOKEN_VARS = [
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+  'GH_ENTERPRISE_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
+];
+
+export interface GhAccountSpawn {
+  env: NodeJS.ProcessEnv;
+  /** Deletes the throwaway config folder; call once the spawn has exited. */
+  cleanup: () => Promise<void>;
+}
+
+/**
+ * The env for a `gh` spawn acting for `repoUrl`. Without an account it is the
+ * git pin only. With one, the token is bound to the account's host: gh gets a
+ * throwaway `0700` `GH_CONFIG_DIR` whose `hosts.yml` names only that host, and
+ * no token variable at all. A token in `GH_ENTERPRISE_TOKEN` (or `GH_TOKEN`)
+ * would instead go to ANY host gh is pointed at (`gh api https://other/...`,
+ * `--hostname`), measured with gh 2.106.0; `hosts.yml` is sent to its host only.
+ */
+export async function ghAccountSpawnEnv(
+  base: NodeJS.ProcessEnv,
   repoUrl: string | undefined,
-  env: NodeJS.ProcessEnv = process.env,
-): Record<string, string> {
-  if (!activeGitAccountsFile(env)) return {};
-  return { [GIT_ACCOUNT_PIN_ENV]: gitAccountPin(repoUrl) };
+): Promise<GhAccountSpawn> {
+  const none = async (): Promise<void> => {};
+  const env = gitAccountEnv(base, repoUrl);
+  if (env === base) return { env: base, cleanup: none };
+  const account = gitAccountForRemote(repoUrl, base);
+  if (!account) return { env, cleanup: none };
+  const dir = await mkdtemp(join(tmpdir(), 'agentbox-gh-'));
+  const cleanup = (): Promise<void> =>
+    rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  try {
+    await chmod(dir, 0o700);
+    const q = (v: string): string => JSON.stringify(v);
+    const yaml =
+      `${q(account.host)}:\n` +
+      `    users:\n` +
+      `        ${q(account.login)}:\n` +
+      `            oauth_token: ${q(account.token)}\n` +
+      `    git_protocol: https\n` +
+      `    oauth_token: ${q(account.token)}\n` +
+      `    user: ${q(account.login)}\n`;
+    await writeFile(join(dir, 'hosts.yml'), yaml, { mode: 0o600 });
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+  const out: NodeJS.ProcessEnv = { ...env, GH_CONFIG_DIR: dir, GH_HOST: account.host };
+  for (const v of GH_TOKEN_VARS) delete out[v];
+  return { env: out, cleanup };
+}
+
+/**
+ * The host a `gh` argv explicitly points at, other than the registered
+ * origin's, or null. Looks at `--hostname`, `-R/--repo HOST/OWNER/REPO` or a
+ * URL, any `http(s)://` argument (a `gh api` URL, a PR or repo URL), and a
+ * positional `HOST/OWNER/REPO`. The hub refuses those calls while accounts are
+ * active: a box acts for its own repo's host, and nothing else.
+ */
+export function ghForeignHost(
+  args: readonly string[],
+  originUrl: string | undefined,
+): string | null {
+  const origin = remoteHostOwner(originUrl)?.host ?? null;
+  const hosts: string[] = [];
+  const hostOfRepoArg = (v: string): void => {
+    if (/^https?:\/\//i.test(v)) return;
+    const parts = v.split('/');
+    // `HOST/OWNER/REPO` with a dotted hostname; never `./x/y` or `dist/a.tgz`.
+    if (parts.length >= 3 && /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/i.test(parts[0]!)) {
+      hosts.push(parts[0]!);
+    }
+  };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? '';
+    const next = args[i + 1];
+    if (a === '--hostname' && next !== undefined) hosts.push(next);
+    else if (a.startsWith('--hostname=')) hosts.push(a.slice('--hostname='.length));
+    else if ((a === '-R' || a === '--repo') && next !== undefined) hostOfRepoArg(next);
+    else if (a.startsWith('--repo=')) hostOfRepoArg(a.slice('--repo='.length));
+    else if (a.startsWith('-R') && a.length > 2) hostOfRepoArg(a.slice(2).replace(/^=/, ''));
+    else if (!a.startsWith('-')) hostOfRepoArg(a);
+    for (const m of a.matchAll(/https?:\/\/([^/\s@]+@)?([^/\s:@]+)/gi)) hosts.push(m[2]!);
+  }
+  for (const h of hosts) {
+    const host = normalizeGitHost(h);
+    if (host.length > 0 && host !== origin) return host;
+  }
+  return null;
 }
 
 /**
@@ -353,9 +406,19 @@ if (pin && pin !== '-' && pin.indexOf('/') > 0) {
 }
 const r = machine('fill');
 if (r.status === 0 && typeof r.stdout === 'string') {
+  // Everything the machine's helpers said (password_expiry_utc,
+  // oauth_refresh_token, authtype/credential, quit, ...), except the fields
+  // that would point git somewhere else.
   for (const line of r.stdout.split('\\n')) {
-    if (/^(username|password)=/.test(line)) process.stdout.write(line + '\\n');
+    const k = line.slice(0, line.indexOf('='));
+    if (line.indexOf('=') > 0 && k !== 'protocol' && k !== 'host' && k !== 'path') {
+      process.stdout.write(line + '\\n');
+    }
   }
+} else if (/told us to quit/.test(String(r.stderr || ''))) {
+  // A machine helper said quit: git credential fill turns that into a fatal
+  // error with no output, so say it ourselves.
+  process.stdout.write('quit=1\\n');
 }
 `;
 
@@ -424,6 +487,50 @@ export function activateGitAccounts(
   env['AGENTBOX_GIT_CREDENTIAL_HELPER'] = helper;
   const hosts = refreshGitAccountHelperEnv(env);
   return { file, helper, hosts };
+}
+
+/**
+ * Turn the feature off for this process and its children: drop the hub's
+ * helper entries from `GIT_CONFIG_*` (each a reset + helper + useHttpPath
+ * triple, found by the helper's file name, so this works on an env inherited
+ * from another hub process too), keep everyone else's, and clear the feature's
+ * own variables. For a hub that is not (or no longer) a `gh`-mode control box.
+ */
+export function deactivateGitAccounts(env: NodeJS.ProcessEnv = process.env): void {
+  const count = Number(env['GIT_CONFIG_COUNT'] ?? '0') || 0;
+  const kept: [string, string][] = [];
+  for (let i = 0; i < count; i++) {
+    const key = env[`GIT_CONFIG_KEY_${String(i)}`] ?? '';
+    const value = env[`GIT_CONFIG_VALUE_${String(i)}`] ?? '';
+    const nextValue = env[`GIT_CONFIG_VALUE_${String(i + 1)}`] ?? '';
+    if (
+      /^credential\.https:\/\/.+\.helper$/.test(key) &&
+      value === '' &&
+      nextValue.includes(GIT_CREDENTIAL_HELPER_NAME)
+    ) {
+      i += 2; // the reset, our helper and its useHttpPath
+      continue;
+    }
+    kept.push([key, value]);
+  }
+  for (let i = 0; i < count; i++) {
+    delete env[`GIT_CONFIG_KEY_${String(i)}`];
+    delete env[`GIT_CONFIG_VALUE_${String(i)}`];
+  }
+  kept.forEach(([k, v], i) => {
+    env[`GIT_CONFIG_KEY_${String(i)}`] = k;
+    env[`GIT_CONFIG_VALUE_${String(i)}`] = v;
+  });
+  if (kept.length > 0) env['GIT_CONFIG_COUNT'] = String(kept.length);
+  else delete env['GIT_CONFIG_COUNT'];
+  for (const k of [
+    GIT_ACCOUNTS_FILE_ENV,
+    'AGENTBOX_GIT_CREDENTIAL_HELPER',
+    GIT_CONFIG_BASE_ENV,
+    GIT_ACCOUNT_PIN_ENV,
+  ]) {
+    delete env[k];
+  }
 }
 
 /** True when the accounts file exists (for a status line; never throws). */

@@ -9,6 +9,7 @@
 // no folder for any of it — its record of a project is a repo and nothing else —
 // and reading one from disk is what used to make the sync answer `unavailable`
 // there. One code path serves both hubs.
+import { createHash } from 'node:crypto';
 import { hashProjectPath, repoKey, type MachineRef } from '@agentbox/config';
 import { execa } from 'execa';
 import {
@@ -16,7 +17,7 @@ import {
   hostEntryOf,
   GH_PR_JSON_FIELDS,
   ghRepoArg,
-  gitAccountEnv,
+  ghAccountSpawnEnv,
   gitAccountForRemote,
   isPrReady,
   listWorkspaces,
@@ -76,20 +77,46 @@ const GH_TIMEOUT_MS = 30_000;
 const PR_LIST_LIMIT = 50;
 
 export const defaultGhExec: GhExec = async (args, opts) => {
-  const r = await execa('gh', args, {
-    ...(opts?.cwd ? { cwd: opts.cwd } : {}),
-    ...(opts?.repoUrl !== undefined
-      ? { env: gitAccountEnv(process.env, opts.repoUrl, { gh: true }), extendEnv: false }
-      : {}),
-    reject: false,
-    timeout: GH_TIMEOUT_MS,
-  });
-  return {
-    exitCode: typeof r.exitCode === 'number' ? r.exitCode : 1,
-    stdout: String(r.stdout ?? ''),
-    stderr: String(r.stderr ?? ''),
-  };
+  // An account's token reaches gh only through a per-spawn, host-bound config.
+  const spawned =
+    opts?.repoUrl !== undefined
+      ? await ghAccountSpawnEnv(process.env, opts.repoUrl)
+      : { env: process.env, cleanup: () => Promise.resolve() };
+  try {
+    const r = await execa('gh', args, {
+      ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+      env: spawned.env,
+      extendEnv: false,
+      reject: false,
+      timeout: GH_TIMEOUT_MS,
+    });
+    return {
+      exitCode: typeof r.exitCode === 'number' ? r.exitCode : 1,
+      stdout: String(r.stdout ?? ''),
+      stderr: String(r.stderr ?? ''),
+    };
+  } finally {
+    await spawned.cleanup();
+  }
 };
+
+/** How long a definite "repo not found" for one credential is believed. */
+export const REPO_MISS_TTL_MS = 10 * 60_000;
+
+/** gh's answer for a repo this credential cannot see (GitHub says 404 for private). */
+export function isDefiniteMiss(stderr: string): boolean {
+  return /Could not resolve to a Repository|HTTP 404|\bNot Found\b/i.test(stderr);
+}
+
+/**
+ * Which credential a call for `repoUrl` uses, as a short irreversible
+ * fingerprint: the account's token, else the hub's default `GH_TOKEN`.
+ */
+export function credentialFingerprint(repoUrl: string | undefined): string {
+  const token =
+    gitAccountForRemote(repoUrl)?.token ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? '';
+  return createHash('sha256').update(token).digest('hex').slice(0, 16);
+}
 
 interface WorkspaceSyncState {
   lastAt: number;
@@ -152,7 +179,8 @@ export function createGithubPrSync(
   const states = new Map<string, WorkspaceSyncState>();
   /** Keyed by normalised repo URL; `null` = not a GitHub repo, cached so it is not asked again. */
   const repoByUrl = new Map<string, RepoRef | null>();
-  const misses = new Set<string>();
+  /** `<repo key>\0<credential fingerprint>` -> retry after (epoch ms). */
+  const misses = new Map<string, number>();
   const refByProjectId = new Map<string, RepoRef>();
   /** The gh login per credential: `''` is the default, else `<host>/<login>` of an account. */
   const ghUsers = new Map<string, { login: string | null; at: number }>();
@@ -183,11 +211,12 @@ export function createGithubPrSync(
     // nothing on GitHub to poll for it.
     if (!key) return null;
     if (repoByUrl.has(key)) return repoByUrl.get(key) ?? null;
-    // A miss is remembered per credential: adding a GitHub account for the
-    // owner must retry the lookup rather than keep the default token's 404.
-    const account = gitAccountForRemote(project.repoUrl);
-    const missKey = `${key}\0${account ? `${account.host}/${account.login}` : ''}`;
-    if (misses.has(missKey)) return null;
+    // A miss is remembered per credential (a fingerprint of the token that got
+    // it) and for a while only: adding an account, replacing a token or being
+    // granted access must all retry the lookup.
+    const missKey = `${key}\0${credentialFingerprint(project.repoUrl)}`;
+    const missUntil = misses.get(missKey);
+    if (missUntil !== undefined && missUntil > now()) return null;
     const arg = ghRepoArg(project.repoUrl);
     if (!arg) {
       repoByUrl.set(key, null);
@@ -212,11 +241,13 @@ export function createGithubPrSync(
         ref = null;
       }
     }
-    // A failed lookup is cached only when gh answered: a timeout says nothing
-    // about whether the repo is on GitHub.
-    if (r) {
-      if (ref) repoByUrl.set(key, ref);
-      else misses.add(missKey);
+    // Only a definite "no such repo" is remembered: a timeout, a rate limit or
+    // a 5xx says nothing about whether the repo is on GitHub.
+    if (ref) {
+      repoByUrl.set(key, ref);
+      misses.delete(missKey);
+    } else if (r && isDefiniteMiss(r.stderr)) {
+      misses.set(missKey, now() + REPO_MISS_TTL_MS);
     }
     return ref;
   }
