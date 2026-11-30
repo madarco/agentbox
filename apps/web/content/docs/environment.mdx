@@ -172,7 +172,7 @@ These govern the host actions the relay performs on a box's behalf (see [Sync & 
 | `AGENTBOX_GH_NO_SUB=deny\|allow`       | Cloud and remote-docker boxes with no terminal attached: refuse (`deny`) or approve (`allow`) `gh` and host-tool confirms at once instead of waiting for an approval. Unset: they wait. |
 | `AGENTBOX_GIT_PUSH_NO_SUB=deny\|allow` | The same for a push that needs approval (a force-push to another branch, a deletion). Unset: it waits.                                                                                  |
 
-On a cloud or remote-docker box, a request that needs approval waits in the hub's approvals (web UI, menu-bar app, `agentbox agent approve`, an attached terminal) the same way a docker box's does. If nobody answers within 10 minutes it is refused with a message naming the request, and the box can retry; a retry of the same request while one is still waiting joins it instead of asking twice.
+On a cloud or remote-docker box, a request that needs approval waits in the hub's approvals (web UI, menu-bar app, `agentbox agent approve`, an attached terminal) the same way a docker box's does. If nobody answers within 10 minutes (less when the box queued the call earlier, so the answer never arrives after the box stopped waiting) it is refused with a message naming the request, and the box can retry; a retry of the same request while one is still waiting joins it instead of asking twice. A request waiting for an approval does not hold up the box's other host actions, and at most 8 can wait at once per box.
 
 <Callout type="warn" title="HEADS UP">
   `AGENTBOX_PROMPT=off` lets a box run host git operations without asking. Use it only in trusted or

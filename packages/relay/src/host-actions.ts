@@ -118,7 +118,26 @@ import type {
   HostActionResult,
 } from './types.js';
 
+/**
+ * How the runner of one action (the cloud poller, or the control box's inline
+ * `/rpc`) hears about an approval wait: `waiting(true)` while the action is
+ * parked on an approval and does nothing else, `waiting(false)` when it resumes.
+ * `signal` aborts the wait (the poller stopped: box paused, forgotten, relay
+ * closing), which refuses the action without running it.
+ */
+export interface CloudActionRunHooks {
+  signal?: AbortSignal;
+  waiting?: (on: boolean) => void;
+}
+
 export interface CloudActionExecutorDeps {
+  /** See {@link CloudActionRunHooks}. */
+  run?: CloudActionRunHooks;
+  /**
+   * Set by {@link executeCloudAction} for the gates: the action's queue time and
+   * the hooks that step it out of the box's lane while it waits.
+   */
+  approvalGate?: ApprovalGate;
   /**
    * Session-history RPCs (`history.*`) for this box, bound to its registration.
    * Absent on a path that cannot ingest (the multi-PC host-reach executor).
@@ -416,79 +435,219 @@ export async function refreshCloudPreviewUrl(
 }
 
 /**
- * How long a cloud box's approval waits for an answer before it is refused.
- * Shorter than the in-box bridge's own expiry ({@link DEFAULT_HOST_ACTION_MAX_AGE_MS},
- * counted from when the box queued the call) with room for the approved action
- * to run (gh and host tools cap at 2 minutes), so the box never gives up on a
- * call the host could still approve and run afterwards.
+ * How long a cloud box's approval waits for an answer at most before it is
+ * refused. The in-box bridge expires a call {@link DEFAULT_HOST_ACTION_MAX_AGE_MS}
+ * after the box queued it, so the wait also ends {@link APPROVAL_WORK_MARGIN_MS}
+ * before that: an answer can never land after the box stopped waiting, and an
+ * approved action has room to run (gh and host tools cap at 2 minutes).
  */
-export const CLOUD_APPROVAL_WAIT_MS = DEFAULT_HOST_ACTION_MAX_AGE_MS - 5 * 60 * 1000;
+export const CLOUD_APPROVAL_WAIT_MS = 10 * 60 * 1000;
+const APPROVAL_WORK_MARGIN_MS = 5 * 60 * 1000;
+/** Floor for the wait, so a box whose clock is behind still gets asked. */
+const APPROVAL_MIN_WAIT_MS = 60 * 1000;
+/** Approvals one box may have waiting at once; more are refused at once. */
+const MAX_WAITING_APPROVALS_PER_BOX = 8;
 
-/** Methods whose approval can be pending long enough for the box to retry them. */
-const DEDUPED_METHODS = new Set(['git.push', 'gh.exec', 'tool.request', 'tool.run']);
-
-/** In-flight gated actions, by box + method + params: a retry joins the first. */
-const inFlightGated = new Map<string, Promise<HostActionResult>>();
+/** The wait left for an action the box queued at `createdAt` (box clock). */
+export function approvalWaitMs(createdAt: string | undefined, now = Date.now()): number {
+  const queued = createdAt ? Date.parse(createdAt) : Number.NaN;
+  if (Number.isNaN(queued)) return CLOUD_APPROVAL_WAIT_MS;
+  const left = queued + DEFAULT_HOST_ACTION_MAX_AGE_MS - APPROVAL_WORK_MARGIN_MS - now;
+  return Math.min(CLOUD_APPROVAL_WAIT_MS, Math.max(APPROVAL_MIN_WAIT_MS, left));
+}
 
 /**
- * Run one drained host action of a cloud (or remote-docker) box.
+ * Methods that do work on the box or the host. One box runs them one at a time
+ * (they share the in-box bundle path, the host repo, and a vercel checkpoint
+ * reboots the box under anything else), except while one waits for an approval.
+ */
+function usesLane(method: string): boolean {
+  return !(
+    method === 'agents.list' ||
+    method === 'tool.list' ||
+    method.startsWith('history.') ||
+    method.startsWith('mcp.') ||
+    method.startsWith('skills.')
+  );
+}
+
+/** Per-box FIFO lock; resolves with its release. */
+const lanes = new Map<string, Promise<void>>();
+async function acquireLane(boxId: string): Promise<() => void> {
+  const prev = lanes.get(boxId) ?? Promise.resolve();
+  let release: () => void = () => {};
+  const mine = new Promise<void>((r) => (release = r));
+  const tail = prev.then(() => mine);
+  lanes.set(boxId, tail);
+  await prev;
+  return () => {
+    release();
+    if (lanes.get(boxId) === tail) lanes.delete(boxId);
+  };
+}
+
+/** Methods a box may retry while the first call still waits for its approval. */
+const DEDUPED_METHODS = new Set(['git.push', 'gh.exec', 'tool.request', 'tool.run']);
+
+interface InFlightGated {
+  result: Promise<HostActionResult>;
+  waiting: boolean;
+}
+/** In-flight gated actions, by box + method + params. */
+const inFlightGated = new Map<string, InFlightGated>();
+const NOT_RUN: HostActionResult = { exitCode: 1, stdout: '', stderr: 'not run\n' };
+/** Approvals currently waiting, per box. */
+const waitingPerBox = new Map<string, number>();
+
+/** What a gate needs from the action it guards. See {@link CloudActionExecutorDeps.approvalGate}. */
+export interface ApprovalGate {
+  createdAt?: string;
+  /** The action stops holding the box's lane and waits. */
+  beginWait(): void;
+  /** The wait is over; the action takes the lane again before it runs. */
+  endWait(): Promise<void>;
+}
+
+/**
+ * Run one host action of a cloud (or remote-docker) box.
  *
- * A gated action (push, gh, host tools) can wait minutes for an approval, and
- * an agent often retries the same call meanwhile. An identical call of the same
- * box that arrives while the first is still pending joins it and gets the same
- * result, so the user sees one approval and the action runs at most once.
+ * Work runs one action at a time per box; an action waiting for an approval
+ * steps out of that line so it holds nothing up. A box often retries a call
+ * whose approval is still pending: an identical call (same method and params)
+ * that arrives while the first one waits joins it, so the user sees one
+ * approval and the action runs once. Identical calls that do not wait run on
+ * their own, as on docker.
  */
 export async function executeCloudAction(
   action: HostAction,
   deps: CloudActionExecutorDeps,
 ): Promise<HostActionResult> {
-  if (!DEDUPED_METHODS.has(action.method)) return executeCloudActionOnce(action, deps);
-  const key = `${deps.boxId}\0${action.method}\0${JSON.stringify(action.params ?? null)}`;
-  const pending = inFlightGated.get(key);
-  if (pending) {
+  if (!usesLane(action.method)) return executeCloudActionOnce(action, deps);
+  const key = DEDUPED_METHODS.has(action.method)
+    ? `${deps.boxId}\0${action.method}\0${JSON.stringify(action.params ?? null)}`
+    : null;
+  const existing = key ? inFlightGated.get(key) : undefined;
+  if (existing?.waiting) {
     deps.log?.(`${action.method} for box ${deps.boxId}: joining an identical pending request`);
-    return pending;
+    return existing.result;
   }
-  const run = executeCloudActionOnce(action, deps).finally(() => {
-    inFlightGated.delete(key);
+
+  let release = await acquireLane(deps.boxId);
+  const entry: InFlightGated | undefined =
+    key && !existing ? { result: Promise.resolve(NOT_RUN), waiting: false } : undefined;
+  if (key && entry) inFlightGated.set(key, entry);
+  const gate: ApprovalGate = {
+    createdAt: action.createdAt,
+    beginWait: () => {
+      release();
+      if (entry) entry.waiting = true;
+      deps.run?.waiting?.(true);
+    },
+    endWait: async () => {
+      if (entry) entry.waiting = false;
+      deps.run?.waiting?.(false);
+      release = await acquireLane(deps.boxId);
+    },
+  };
+  const result = executeCloudActionOnce(action, { ...deps, approvalGate: gate }).finally(() => {
+    release();
+    if (key && inFlightGated.get(key) === entry) inFlightGated.delete(key);
   });
-  inFlightGated.set(key, run);
-  return run;
+  if (entry) entry.result = result;
+  return result;
+}
+
+/** An approval's outcome, plus why it ended without an answer. */
+export interface ApprovalVerdict extends PromptResolution {
+  /** Nobody answered in time. */
+  timedOut?: boolean;
+  /** The box went away (paused, stopped, forgotten) while it waited. */
+  stopped?: boolean;
+  /** Too many approvals of this box were already waiting. */
+  overflow?: boolean;
 }
 
 /**
  * Ask for an approval of a cloud box's host action. Like docker's gates, the
  * prompt waits in the hub's approvals (web, tray, `agentbox agent approve`) and
- * on any attached terminal; unlike docker's, it gives up after
- * {@link CLOUD_APPROVAL_WAIT_MS} so the answer can never land after the box
- * stopped waiting.
+ * on any attached terminal; unlike docker's, it gives up in time for the box
+ * (see {@link approvalWaitMs}), and the action holds no lane while it waits.
  */
-function askCloudApproval(
-  deps: Pick<CloudActionExecutorDeps, 'boxId'> & {
-    prompts: PendingPrompts;
-    subscribers: PromptSubscribers;
-  },
+async function askCloudApproval(
+  deps: CloudActionExecutorDeps & { prompts: PendingPrompts; subscribers: PromptSubscribers },
   params: Omit<PromptAskEvent, 'id'>,
-): Promise<PromptResolution> {
-  return askPrompt(deps.prompts, deps.subscribers, deps.boxId, params, {
-    ttlMs: CLOUD_APPROVAL_WAIT_MS,
-  });
+): Promise<ApprovalVerdict> {
+  const { prompts, subscribers, boxId } = deps;
+  const signal = deps.run?.signal;
+  if (signal?.aborted) return { answer: 'n', cancelled: true, stopped: true };
+  const waitingNow = waitingPerBox.get(boxId) ?? 0;
+  if (waitingNow >= MAX_WAITING_APPROVALS_PER_BOX) {
+    return { answer: 'n', cancelled: true, overflow: true };
+  }
+  waitingPerBox.set(boxId, waitingNow + 1);
+  deps.approvalGate?.beginWait();
+  let id: string | undefined;
+  let why: 'timedOut' | 'stopped' | undefined;
+  const end = (reason: 'timedOut' | 'stopped'): void => {
+    if (id && prompts.resolve(id, params.defaultAnswer ?? 'n', true)) {
+      why = reason;
+      subscribers.broadcast(boxId, 'prompt-resolved', { id });
+    }
+  };
+  const onAbort = (): void => end('stopped');
+  signal?.addEventListener('abort', onAbort);
+  const timer = setTimeout(() => end('timedOut'), approvalWaitMs(deps.approvalGate?.createdAt));
+  if (typeof timer.unref === 'function') timer.unref();
+  try {
+    const verdict = await askPrompt(prompts, subscribers, boxId, params, {
+      onAsk: (askedId) => {
+        id = askedId;
+        if (signal?.aborted) onAbort();
+      },
+    });
+    return why ? { ...verdict, [why]: true } : verdict;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+    const n = (waitingPerBox.get(boxId) ?? 1) - 1;
+    if (n > 0) waitingPerBox.set(boxId, n);
+    else waitingPerBox.delete(boxId);
+    await deps.approvalGate?.endWait();
+  }
+}
+
+const undeliverable = new WeakSet<HostActionResult>();
+
+/**
+ * A refusal produced because the runner stopped (box paused, forgotten, relay
+ * closing). Not worth sending: posting to a paused box's bridge would wake an
+ * auto-resuming backend, and the box's own expiry answers the call.
+ */
+export function isUndeliverable(result: HostActionResult): boolean {
+  return undeliverable.has(result);
 }
 
 /** The refusal a box sees when its approval was not granted. */
-export function approvalRefusal(what: string, verdict: PromptResolution): HostActionResult {
-  if (verdict.cancelled) {
-    const minutes = String(Math.round(CLOUD_APPROVAL_WAIT_MS / 60_000));
-    return {
-      exitCode: 10,
-      stdout: '',
-      stderr:
-        `${what}: nobody answered the approval within ${minutes} minutes, so it did not run. ` +
-        'Answer it in the hub (Approvals), with `agentbox agent approve`, or from an attached ' +
-        'terminal, then retry.\n',
-    };
+export function approvalRefusal(what: string, verdict: ApprovalVerdict): HostActionResult {
+  const refuse = (stderr: string): HostActionResult => ({ exitCode: 10, stdout: '', stderr });
+  if (verdict.timedOut) {
+    return refuse(
+      `${what}: nobody answered the approval in time, so it did not run. Answer it in the hub ` +
+        '(Approvals), with `agentbox agent approve`, or from an attached terminal, then retry.\n',
+    );
   }
-  return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+  if (verdict.stopped) {
+    const r = refuse(`${what}: the box stopped before the approval was answered; not run.\n`);
+    undeliverable.add(r);
+    return r;
+  }
+  if (verdict.overflow) {
+    return refuse(
+      `${what}: ${String(MAX_WAITING_APPROVALS_PER_BOX)} requests of this box are already ` +
+        'waiting for an approval; answer those first.\n',
+    );
+  }
+  return refuse('denied by user\n');
 }
 
 /**
@@ -662,7 +821,7 @@ export async function cloudWriteConfirm(
     }
   }
   const verdict = await askCloudApproval(
-    { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+    { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
     {
       kind: 'confirm',
       message: `Allow ${command} from cloud box ${deps.boxName ?? deps.boxId}?`,
@@ -1219,7 +1378,7 @@ async function runCpRpc(
     );
   } else if (deps.prompts && deps.subscribers) {
     const verdict = await askCloudApproval(
-      { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+      { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
       {
         kind: 'confirm',
         message: `Allow cp (${direction}) on ${boxName}?`,
@@ -1294,7 +1453,7 @@ async function runCheckpointRpc(
     deps.subscribers.count(deps.boxId) > 0
   ) {
     const verdict = await askCloudApproval(
-      { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+      { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
       {
         kind: 'confirm',
         message: `Create checkpoint on ${deps.boxName ?? deps.boxId}? The vercel box will stop and reboot.`,
@@ -1384,7 +1543,7 @@ async function runDownloadRpc(
   // "contained in the project folder" is exactly what makes it destructive.
   if (deps.prompts && deps.subscribers) {
     const verdict = await askCloudApproval(
-      { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+      { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
       {
         kind: 'confirm',
         message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
@@ -1811,7 +1970,7 @@ async function runGitRpc(
     }
     if (!approved) {
       const verdict = await askCloudApproval(
-        { boxId: deps.boxId, prompts: deps.prompts, subscribers: deps.subscribers },
+        { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
         {
           kind: 'confirm',
           message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,

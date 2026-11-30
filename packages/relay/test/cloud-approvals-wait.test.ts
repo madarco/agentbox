@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import type { CloudBackend } from '@agentbox/core';
 import {
   CLOUD_APPROVAL_WAIT_MS,
+  approvalWaitMs,
   cloudWriteConfirm,
+  isUndeliverable,
   executeCloudAction,
   setCloudBackendLoader,
 } from '../src/host-actions.js';
@@ -85,11 +87,18 @@ afterEach(() => {
 });
 
 describe('cloud approvals with no terminal attached', () => {
-  it('waits shorter than the box itself does', () => {
-    expect(CLOUD_APPROVAL_WAIT_MS).toBeGreaterThan(0);
-    // Room for the approved action to run (gh and host tools cap at 2 minutes).
+  it('waits shorter than the box itself does, counted from when the box queued the call', () => {
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();
+    expect(approvalWaitMs(at(0), now)).toBe(CLOUD_APPROVAL_WAIT_MS);
+    // Queued 7 minutes ago: the box gives up at 15, so the wait ends at 10.
+    expect(approvalWaitMs(at(7), now)).toBe(3 * 60_000);
+    // Never below a minute (a box clock behind the host's), never above the cap.
+    expect(approvalWaitMs(at(30), now)).toBe(60_000);
+    expect(approvalWaitMs(at(-30), now)).toBe(CLOUD_APPROVAL_WAIT_MS);
+    expect(approvalWaitMs(undefined, now)).toBe(CLOUD_APPROVAL_WAIT_MS);
     expect(DEFAULT_HOST_ACTION_MAX_AGE_MS - CLOUD_APPROVAL_WAIT_MS).toBeGreaterThanOrEqual(
-      3 * 60 * 1000,
+      3 * 60_000,
     );
   });
 
@@ -118,7 +127,7 @@ describe('cloud approvals with no terminal attached', () => {
     await vi.advanceTimersByTimeAsync(CLOUD_APPROVAL_WAIT_MS + 1);
     const r = await pending;
     expect(r.exitCode).toBe(10);
-    expect(r.stderr).toMatch(/^git push: nobody answered the approval within 10 minutes/);
+    expect(r.stderr).toMatch(/^git push: nobody answered the approval in time/);
     expect(r.stderr).not.toMatch(/AGENTBOX_GH_NO_SUB/);
     expect(prompts.all()).toHaveLength(0);
   });
@@ -193,7 +202,7 @@ describe('cloudWriteConfirm (gh, host tools)', () => {
     await vi.waitFor(() => expect(prompts.all()).toHaveLength(1));
     await vi.advanceTimersByTimeAsync(CLOUD_APPROVAL_WAIT_MS + 1);
     const r = await pending;
-    expect(r?.stderr).toMatch(/^tool request aws: nobody answered/);
+    expect(r?.stderr).toMatch(/^tool request aws: nobody answered the approval in time/);
     expect(r?.stderr).not.toMatch(/NO_SUB/);
   });
 
@@ -209,5 +218,81 @@ describe('cloudWriteConfirm (gh, host tools)', () => {
     process.env.AGENTBOX_PROMPT = 'off';
     expect(await confirm()).toBeNull();
     expect(prompts.all()).toHaveLength(0);
+  });
+});
+
+describe('cloud approvals: lane, cancel, stop, cap', () => {
+  it('a cancel from an attached terminal reads as a refusal, not a timeout', async () => {
+    const pending = forcePush();
+    await expect.poll(() => prompts.all().length).toBe(1);
+    prompts.resolve(prompts.all()[0]!.id, 'n', true);
+    expect((await pending).stderr).toBe('denied by user\n');
+  });
+
+  it('a stopped runner refuses the waiting approval, and the refusal is not sent', async () => {
+    const ac = new AbortController();
+    const action: HostAction = {
+      id: 's1',
+      boxId: 'box1',
+      method: 'git.push',
+      params: { path: '/workspace', args: ['--force', 'main'] },
+      createdAt: new Date().toISOString(),
+    };
+    const pending = executeCloudAction(action, { ...deps(), run: { signal: ac.signal } });
+    await expect.poll(() => prompts.all().length).toBe(1);
+    ac.abort();
+    const r = await pending;
+    expect(r.stderr).toMatch(/the box stopped before the approval was answered/);
+    expect(isUndeliverable(r)).toBe(true);
+    expect(prompts.all()).toHaveLength(0);
+  });
+
+  it('a waiting approval does not hold the box lane; work still runs one at a time', async () => {
+    const states: boolean[] = [];
+    const action: HostAction = {
+      id: 'w1',
+      boxId: 'box1',
+      method: 'git.push',
+      params: { path: '/workspace', args: ['--force', 'main'] },
+      createdAt: new Date().toISOString(),
+    };
+    const parked = executeCloudAction(action, {
+      ...deps(),
+      run: { waiting: (on) => states.push(on) },
+    });
+    await expect.poll(() => prompts.all().length).toBe(1);
+    expect(states).toEqual([true]);
+    // An ordinary push of the same box runs while the first one waits.
+    const ordinary = await executeCloudAction(
+      { ...action, id: 'w2', params: { path: '/workspace' } },
+      deps(),
+    );
+    expect(ordinary.stderr).toMatch(/past the gate/);
+    prompts.resolve(prompts.all()[0]!.id, 'n');
+    await parked;
+    expect(states).toEqual([true, false]);
+  });
+
+  it('caps the approvals one box can have waiting', async () => {
+    const pushes: Promise<{ exitCode: number; stderr: string }>[] = [];
+    for (let i = 0; i < 9; i++) {
+      pushes.push(
+        executeCloudAction(
+          {
+            id: `c${String(i)}`,
+            boxId: 'box1',
+            method: 'git.push',
+            params: { path: '/workspace', args: ['--force', `main${String(i)}`] },
+            createdAt: new Date().toISOString(),
+          },
+          deps(),
+        ),
+      );
+      await expect.poll(() => prompts.all().length).toBe(Math.min(i + 1, 8));
+    }
+    const ninth = await pushes[8]!;
+    expect(ninth.stderr).toMatch(/8 requests of this box are already waiting/);
+    for (const p of prompts.all()) prompts.resolve(p.id, 'n');
+    await Promise.all(pushes);
   });
 });

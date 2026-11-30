@@ -336,6 +336,8 @@ export async function askPrompt(
      * for itself (a skill entering the library reaches every later box).
      */
     noAutoApprove?: boolean;
+    /** Called with the prompt's id once it is raised (not when auto-answered). */
+    onAsk?: (id: string) => void;
   },
 ): Promise<PromptResolution> {
   if (process.env.AGENTBOX_PROMPT === 'off' && !opts?.noAutoApprove) {
@@ -350,6 +352,7 @@ export async function askPrompt(
   const ev: PromptAskEvent = { id: randomUUID(), ...params };
   const promise = prompts.add(boxId, ev);
   subscribers.broadcast(boxId, 'prompt-ask', ev);
+  opts?.onAsk?.(ev.id);
   if (opts?.ttlMs !== undefined && opts.ttlMs > 0) {
     const timer = setTimeout(() => {
       if (prompts.resolve(ev.id, params.defaultAnswer ?? 'n', true)) {
