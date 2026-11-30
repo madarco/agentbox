@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isControlBoxProcess, resolveSshConfigTarget } from '@agentbox/sandbox-core';
+import { gitAccountEnv, gitAccountForRemote } from './git-accounts.js';
 import { ghHostFromRemote, repoSlugFromRemote } from './git-pat.js';
 import type { GitRpcResult } from './types.js';
 
@@ -304,6 +305,16 @@ export interface GhTarget {
  * the host that actually answers instead of becoming a bogus `GH_HOST`.
  */
 export async function resolveGhTarget(originUrl: string | undefined): Promise<GhTarget> {
+  // An account for this origin's owner (docs/hub-git-accounts-plan.md) IS the
+  // credential: the host-keyed `gh auth status` verdict describes the default
+  // login, which this box's calls will not use, so only ask whether gh exists.
+  const account = gitAccountForRemote(originUrl);
+  if (account) {
+    return {
+      host: account.host === 'github.com' ? null : account.host,
+      error: await probeGhInstalled(),
+    };
+  }
   const derived = ghHostFromRemote(originUrl);
   if (!derived) return { host: null, error: await assertGhReady(null) };
 
@@ -490,6 +501,12 @@ export interface RunHostGhOptions {
   /** `GH_HOST` for this spawn; null/omitted leaves gh on its default host. */
   host?: string | null;
   timeoutMs?: number;
+  /**
+   * The repo this call acts for, as the HUB knows it (a box's registered origin,
+   * never the box's argv): picks the GitHub account's token for gh and pins any
+   * git gh runs (docs/hub-git-accounts-plan.md). Omitted: the default credential.
+   */
+  accountFor?: string;
 }
 
 /**
@@ -511,7 +528,7 @@ export function runHostGh(
       cwd,
       // GH_HOST is what points gh at a GitHub Enterprise Server instance; without
       // it gh targets github.com no matter what the repo's remote says.
-      env: opts.host ? { ...process.env, GH_HOST: opts.host } : process.env,
+      env: ghSpawnEnv(opts),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -545,6 +562,11 @@ export function runHostGh(
       finish(code ?? -1);
     });
   });
+}
+
+function ghSpawnEnv(opts: RunHostGhOptions): NodeJS.ProcessEnv {
+  const base = opts.host ? { ...process.env, GH_HOST: opts.host } : process.env;
+  return opts.accountFor === undefined ? base : gitAccountEnv(base, opts.accountFor, { gh: true });
 }
 
 /**

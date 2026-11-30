@@ -278,7 +278,11 @@ export async function recordBoxGhResult(
     if (ghTarget.error) return;
     const repo = verb[1] === 'merge' ? prMergeRepo(verb.slice(2)) : undefined;
     const run = ghRunContext(ctx.hostPath, ctx.originUrl, prViewArgs(lead, target, repo));
-    const view = await runHostGh(run.args, run.cwd, { host: ghTarget.host, timeoutMs: 20_000 });
+    const view = await runHostGh(run.args, run.cwd, {
+      host: ghTarget.host,
+      timeoutMs: 20_000,
+      accountFor: ctx.originUrl ?? '',
+    });
     if (view.exitCode !== 0) return;
     const pr = JSON.parse(view.stdout) as GhPrJson;
     const parsed = parsePrUrl(pr.url);

@@ -1376,6 +1376,196 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/settings/git-accounts': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'Per-owner GitHub accounts on this hub',
+          description:
+            'A control box in `hub.gitAuth=gh` mode can hold a GitHub account per repo owner on top of its default token: every repo of an owner an account lists uses that account for clone, fetch, push, LFS and `gh`; anything else the default. `available` is false elsewhere (a local hub, app mode), with `reason`. The token is never returned. See docs/hub-git-accounts-plan.md.',
+          responses: {
+            '200': {
+              description: 'The accounts',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountList' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        post: {
+          tags: ['Accounts'],
+          summary: 'Add a GitHub account for some repo owners (or replace its token)',
+          description:
+            'Checks the token with GitHub first (the login, the classic scopes, read access to the repos of these owners the hub knows from box registrations and workspaces). A token GitHub refuses is a 400; a repo it cannot read is a warning. An owner another login of the same host already holds is a 409 unless `replace` moves it. Adding a login that is already stored replaces its token and adds the owners.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GitAccountAdd' } },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Stored',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/GitAccountAddResult' },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/check': {
+        post: {
+          tags: ['Accounts'],
+          summary: 'Check a GitHub token without storing it',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['token'],
+                  properties: {
+                    host: { type: 'string', description: 'Default `github.com`.' },
+                    token: { type: 'string' },
+                    owners: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'What GitHub said',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountCheck' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/{host}/{login}': {
+        delete: {
+          tags: ['Accounts'],
+          summary: 'Remove a GitHub account, or one of its owners',
+          parameters: [
+            { name: 'host', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'login', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'owner',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Remove only this owner; the account goes with its last owner.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Removed',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['host', 'login', 'owners', 'accountRemoved'],
+                    properties: {
+                      host: { type: 'string' },
+                      login: { type: 'string' },
+                      owners: { type: 'array', items: { type: 'string' } },
+                      accountRemoved: { type: 'boolean' },
+                    },
+                  },
+                },
+              },
+            },
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/login': {
+        post: {
+          tags: ['Accounts'],
+          summary: 'Start a GitHub device sign-in on the hub for some repo owners',
+          description:
+            'Runs `gh auth login --web` on the hub in a throwaway config folder and answers once gh shows the one-time code (`state: waiting`, `userCode`, `url`; open the URL anywhere and enter the code), or still `starting`: poll `GET …/login/{session}`. On approval the hub checks and stores the token like `POST /settings/git-accounts` (`state: done`, `result`). The code expires after 15 minutes. One sign-in per host and owner set; at most 4 in flight.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['owners'],
+                  properties: {
+                    host: { type: 'string', description: 'Default `github.com`.' },
+                    owners: { type: 'array', items: { type: 'string' } },
+                    replace: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The sign-in',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountLogin' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/login/{session}': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'Poll a GitHub device sign-in',
+          parameters: [{ name: 'session', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'The sign-in',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountLogin' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['Accounts'],
+          summary: 'Cancel a GitHub device sign-in',
+          parameters: [{ name: 'session', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'The sign-in, cancelled',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountLogin' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/accounts/policy': {
         get: {
           tags: ['Accounts'],
@@ -8713,6 +8903,107 @@ export function buildOpenApi(): Record<string, unknown> {
               },
             },
             error: { type: 'string' },
+          },
+        },
+        GitAccount: {
+          type: 'object',
+          required: ['host', 'login', 'owners', 'source', 'addedAt'],
+          properties: {
+            host: { type: 'string' },
+            login: { type: 'string' },
+            owners: { type: 'array', items: { type: 'string' } },
+            source: { type: 'string', enum: ['device', 'token', 'gh-user'] },
+            addedAt: { type: 'string', format: 'date-time' },
+            lastCheck: {
+              type: 'object',
+              required: ['at', 'ok'],
+              properties: {
+                at: { type: 'string', format: 'date-time' },
+                ok: { type: 'boolean' },
+                login: { type: 'string' },
+                error: { type: 'string' },
+              },
+            },
+          },
+        },
+        GitAccountList: {
+          type: 'object',
+          required: ['available', 'accounts'],
+          properties: {
+            available: { type: 'boolean' },
+            reason: { type: 'string' },
+            accounts: { type: 'array', items: { $ref: '#/components/schemas/GitAccount' } },
+          },
+        },
+        GitAccountAdd: {
+          type: 'object',
+          required: ['owners', 'token'],
+          properties: {
+            host: { type: 'string', description: 'Default `github.com`.' },
+            owners: { type: 'array', items: { type: 'string' } },
+            token: { type: 'string', description: 'A classic or fine-grained token. Write-only.' },
+            source: { type: 'string', enum: ['token', 'gh-user'] },
+            replace: { type: 'boolean' },
+          },
+        },
+        GitAccountCheck: {
+          type: 'object',
+          required: ['host', 'login', 'scopes', 'overbroad', 'access', 'warnings'],
+          properties: {
+            host: { type: 'string' },
+            login: { type: 'string' },
+            scopes: { type: 'array', items: { type: 'string' } },
+            overbroad: { type: 'array', items: { type: 'string' } },
+            access: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['repo', 'ok', 'status'],
+                properties: {
+                  repo: { type: 'string' },
+                  ok: { type: 'boolean' },
+                  status: { type: 'integer' },
+                },
+              },
+            },
+            warnings: { type: 'array', items: { type: 'string' } },
+          },
+        },
+        GitAccountAddResult: {
+          type: 'object',
+          required: ['account', 'check', 'warnings', 'moved'],
+          properties: {
+            account: { $ref: '#/components/schemas/GitAccount' },
+            check: { $ref: '#/components/schemas/GitAccountCheck' },
+            warnings: { type: 'array', items: { type: 'string' } },
+            moved: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['owner', 'from'],
+                properties: { owner: { type: 'string' }, from: { type: 'string' } },
+              },
+            },
+          },
+        },
+        GitAccountLogin: {
+          type: 'object',
+          required: ['session', 'host', 'owners', 'state', 'startedAt', 'updatedAt', 'expiresAt'],
+          properties: {
+            session: { type: 'string' },
+            host: { type: 'string' },
+            owners: { type: 'array', items: { type: 'string' } },
+            state: {
+              type: 'string',
+              enum: ['starting', 'waiting', 'saving', 'done', 'error', 'cancelled'],
+            },
+            userCode: { type: 'string' },
+            url: { type: 'string' },
+            result: { $ref: '#/components/schemas/GitAccountAddResult' },
+            error: { type: 'string' },
+            startedAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+            expiresAt: { type: 'string', format: 'date-time' },
           },
         },
         AccountPolicy: {

@@ -66,7 +66,7 @@ import { startActivityPrSweep } from './lib/backend/activity';
 import { defaultGhExec } from './lib/backend/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
-import { configureHubGitCredentials } from './lib/git-auth';
+import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
 import { cloudBackendLoader } from './lib/provider-importers';
 import {
   DEVICE_ID_HEADER,
@@ -605,6 +605,8 @@ async function main(): Promise<void> {
       'agentbox-hub: no GitHub token stored — git push/clone will only work if a GitHub App is configured (hub.gitAuth=app)\n',
     );
   }
+  // Per-owner GitHub accounts: same timing constraint as above.
+  await activateHubGitAccounts((line) => process.stdout.write(`agentbox-hub: ${line}\n`));
 
   // The relay resolves cloud backends (git push / download / gh pr head probe)
   // through an injected loader — its own bundle carries no provider packages and

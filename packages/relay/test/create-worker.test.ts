@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   aliasCloneError,
   cloneRepoWithLfs,
@@ -479,5 +479,43 @@ describe('aliasCloneError', () => {
   it('ignores an as-written form equal to the url', () => {
     const url = 'git@github.com:acme/w.git';
     expect(aliasCloneError({ repoUrl: url, repoUrlAsWritten: url }, new Error('x'))).toBeNull();
+  });
+
+  describe('on a hub with per-owner GitHub accounts', () => {
+    const saved = process.env.AGENTBOX_GIT_ACCOUNTS_FILE;
+    beforeEach(() => {
+      process.env.AGENTBOX_GIT_ACCOUNTS_FILE = '/nonexistent/git-accounts.json';
+    });
+    afterEach(() => {
+      if (saved === undefined) delete process.env.AGENTBOX_GIT_ACCOUNTS_FILE;
+      else process.env.AGENTBOX_GIT_ACCOUNTS_FILE = saved;
+    });
+
+    it('names the owner and the git-account command on an access failure, next to --local', () => {
+      const e = aliasCloneError(
+        { repoUrl: 'https://github.com/acme/widgets.git' },
+        new Error(
+          "Command failed: git clone x\nfatal: repository 'https://github.com/acme/widgets.git/' not found",
+        ),
+      );
+      expect(e?.message).toContain('repos of `acme`');
+      expect(e?.message).toContain('agentbox hub git-account add --owner acme');
+      expect(e?.message).toContain('agentbox create --local');
+    });
+
+    it('adds the command to the alias message too', () => {
+      const e = aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error('fatal: Authentication failed'),
+      );
+      expect(e?.message).toContain('github-second');
+      expect(e?.message).toContain('git-account add --owner acme');
+    });
+
+    it('still leaves a network failure alone', () => {
+      expect(
+        aliasCloneError({ repoUrl: 'https://github.com/acme/w.git' }, new Error('network down')),
+      ).toBeNull();
+    });
   });
 });

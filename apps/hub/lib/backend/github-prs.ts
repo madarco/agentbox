@@ -16,6 +16,8 @@ import {
   hostEntryOf,
   GH_PR_JSON_FIELDS,
   ghRepoArg,
+  gitAccountEnv,
+  gitAccountForRemote,
   isPrReady,
   listWorkspaces,
   prTimelineEvents,
@@ -76,6 +78,9 @@ const PR_LIST_LIMIT = 50;
 export const defaultGhExec: GhExec = async (args, opts) => {
   const r = await execa('gh', args, {
     ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+    ...(opts?.repoUrl !== undefined
+      ? { env: gitAccountEnv(process.env, opts.repoUrl, { gh: true }), extendEnv: false }
+      : {}),
     reject: false,
     timeout: GH_TIMEOUT_MS,
   });
@@ -148,15 +153,26 @@ export function createGithubPrSync(
   /** Keyed by normalised repo URL; `null` = not a GitHub repo, cached so it is not asked again. */
   const repoByUrl = new Map<string, RepoRef | null>();
   const refByProjectId = new Map<string, RepoRef>();
-  let ghUser: { login: string | null; at: number } | null = null;
+  /** The gh login per credential: `''` is the default, else `<host>/<login>` of an account. */
+  const ghUsers = new Map<string, { login: string | null; at: number }>();
   const prStates = new Map<string, PrLiveState>();
   let statesVersion = 0;
 
-  async function currentUser(): Promise<string | null> {
-    if (ghUser && (ghUser.login !== null || now() - ghUser.at < interval)) return ghUser.login;
-    const r = await gh(['api', 'user', '--jq', '.login']).catch(() => null);
+  /**
+   * Who `gh` is for `repoUrl`: the default login, or the login of the account
+   * that repo's owner uses. Undefined `repoUrl` is the default.
+   */
+  async function currentUser(repoUrl?: string): Promise<string | null> {
+    const account = gitAccountForRemote(repoUrl);
+    const key = account ? `${account.host}/${account.login}` : '';
+    const hit = ghUsers.get(key);
+    if (hit && (hit.login !== null || now() - hit.at < interval)) return hit.login;
+    const r = await gh(
+      ['api', 'user', '--jq', '.login'],
+      account && repoUrl !== undefined ? { repoUrl } : undefined,
+    ).catch(() => null);
     const login = r && r.exitCode === 0 ? r.stdout.trim() || null : null;
-    ghUser = { login, at: now() };
+    ghUsers.set(key, { login, at: now() });
     return login;
   }
 
@@ -171,7 +187,9 @@ export function createGithubPrSync(
       repoByUrl.set(key, null);
       return null;
     }
-    const r = await gh(['repo', 'view', arg, '--json', 'nameWithOwner,url']).catch(() => null);
+    const r = await gh(['repo', 'view', arg, '--json', 'nameWithOwner,url'], {
+      repoUrl: project.repoUrl,
+    }).catch(() => null);
     let ref: RepoRef | null = null;
     if (r && r.exitCode === 0) {
       try {
@@ -231,20 +249,25 @@ export function createGithubPrSync(
     let appended = 0;
 
     for (const ref of repos.values()) {
-      const r = await gh([
-        'pr',
-        'list',
-        '--repo',
-        ref.arg,
-        '--state',
-        'all',
-        '--limit',
-        String(PR_LIST_LIMIT),
-        '--search',
-        `updated:>=${since}`,
-        '--json',
-        GH_PR_JSON_FIELDS,
-      ]).catch(() => null);
+      const repoUrl = repoUrlOf.get(ref.nameWithOwner);
+      const repoUser = gitAccountForRemote(repoUrl) ? await currentUser(repoUrl) : user;
+      const r = await gh(
+        [
+          'pr',
+          'list',
+          '--repo',
+          ref.arg,
+          '--state',
+          'all',
+          '--limit',
+          String(PR_LIST_LIMIT),
+          '--search',
+          `updated:>=${since}`,
+          '--json',
+          GH_PR_JSON_FIELDS,
+        ],
+        repoUrl !== undefined ? { repoUrl } : undefined,
+      ).catch(() => null);
       if (!r || r.exitCode !== 0) continue;
       let prs: GhPrJson[];
       try {
@@ -269,7 +292,7 @@ export function createGithubPrSync(
         // A PR is the workspace's when its branch is one the workspace worked
         // on, or when the gh user opened it — which is how the manager's own
         // host-side PRs get in.
-        if (!known.has(pr.headRefName) && pr.author?.login !== user) continue;
+        if (!known.has(pr.headRefName) && pr.author?.login !== repoUser) continue;
         const box = boxes.find((b) => b.branches.includes(pr.headRefName));
         const seen = events.find((ev) => ev.branch === pr.headRefName && ev.boxId);
         const boxTaskIds = box

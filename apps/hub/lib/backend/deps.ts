@@ -42,7 +42,11 @@ export interface DiffStat {
 
 export type GhExec = (
   args: string[],
-  opts?: { cwd?: string },
+  /**
+   * `repoUrl`: the repo the call acts for, as the hub recorded it. Picks that
+   * owner's GitHub account when the hub has one (docs/hub-git-accounts-plan.md).
+   */
+  opts?: { cwd?: string; repoUrl?: string },
 ) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 
 export interface BackendDeps {

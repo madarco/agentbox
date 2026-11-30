@@ -144,7 +144,7 @@ One rule: **the PC expands, everyone else uses the expansion.** The hub never ru
 - Boxes and workspace projects registered before Phase 1 keep the alias URL until their next
   registration or scan. → backlog (a one-shot migration from the PC).
 
-## Phase 2 — the hub holds the keys and the same aliases (proposed, not started)
+## Phase 2 — the hub holds the keys and the same aliases (not built: superseded by per-account tokens, see open question 1)
 
 The owner's idea: give the hub the same alias **and** the key it selects, then clone and push over
 ssh with the URL exactly as written. The second account then works everywhere a first-account repo
@@ -207,6 +207,9 @@ does.
    The alternative is a second `gh` token or GitHub App installation per account on the hub
    (`hub.gitAuth` per owner/org), which keeps keys on the PC and uses https end to end. Which do you
    want?
+   **Decided: tokens per account.** The owner chose a GitHub token per account, selected by repo
+   owner, over sending ssh keys; Phase 2 stays unimplemented. Built in
+   [`hub-git-accounts-plan.md`](./hub-git-accounts-plan.md) (`agentbox hub git-account add`).
 2. **Default for `hub setup`.** Offer the alias step only when an alias is in use by a known
    checkout (proposed), or always?
 3. **Key choice.** Accept any unencrypted key, or require a dedicated deploy/machine-user key

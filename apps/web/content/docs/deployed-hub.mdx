@@ -163,7 +163,47 @@ agentbox create --provider e2b --local
 ```
 
 Workspaces and boxes registered by an older CLI keep the alias until their next rescan or
-registration. Letting the control box hold the alias and its key is planned but not built yet.
+registration. To reach a second account's repos from the control box, give it that account (next
+section) instead of the ssh key.
+
+### Repos only another GitHub account can read
+
+The control box's default token serves every repo it can read. For repos owned by someone only
+your **other** GitHub account can reach (say `acme/*`, readable by `second-user`), add that account
+for those owners:
+
+```bash
+agentbox hub git-account add --owner acme      # GitHub device sign-in, run by the hub
+agentbox hub git-account ls                    # host, login, owners, source, last check
+agentbox hub git-account rm second-user        # or: rm --owner acme
+```
+
+The default way is a device sign-in the hub runs: the CLI prints a one-time code and
+`https://github.com/login/device`; open it in any browser, sign in as the account that owns those
+repos, and enter the code (it expires after 15 minutes; Ctrl-C cancels). Two other ways:
+
+- `--token-stdin`: pipe a classic or fine-grained token (`... | agentbox hub git-account add --owner acme --token-stdin`).
+- `--gh-user <login>`: send this PC's `gh` token for `<login>` (`gh auth login` added it). The
+  CLI shows the login, its scopes and the hub it goes to, and always asks first.
+
+Before saving, the hub checks the token: it shows the login and its scopes (warning about
+`admin:org`, `delete_repo` and the like), and tries to read the repos of those owners it already
+knows. A repo it cannot read is a warning, usually a sign-in as the wrong account. Every repo of a
+listed owner (case does not matter) then uses that account for clone, fetch, push, Git LFS and
+`gh`, PR sync included; everything else keeps the default token. One owner belongs to one account
+per host: adding an owner another account serves is refused unless you pass `--replace`, and
+adding the same login again replaces its token. `--host <ghes-host>` adds an account on a GitHub
+Enterprise Server.
+
+The account is chosen from the repo the box was **registered** with, never from what the box asks
+for: a box on a repo of the default account cannot use the other account's token, even by naming
+an `acme/*` URL. Tokens are kept in a `0600` file on the control box's data volume, separate from
+`secrets.env`, so `hub update` keeps them. They are never shown again, by the CLI, the API or the
+logs. Boxes never receive them.
+
+This needs a control box (a deployed one or `hub expose`) with `hub.gitAuth=gh`. A local hub uses
+your own `gh` logins already; with `hub.gitAuth=app`, install the GitHub App on the other account's
+repos instead. Replacing the **default** token still takes `hub setup`.
 
 ### Getting a shell on the control box
 

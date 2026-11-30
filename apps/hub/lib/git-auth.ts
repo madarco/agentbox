@@ -1,7 +1,11 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { secretsEnvPath } from '@agentbox/sandbox-core';
+import { loadEffectiveConfig, STATE_DIR } from '@agentbox/config';
+import { activateGitAccounts } from '@agentbox/relay';
+import { isControlBoxProcess, secretsEnvPath } from '@agentbox/sandbox-core';
 
 const execFileAsync = promisify(execFile);
 
@@ -102,6 +106,35 @@ export async function configureHubGitCredentials(
     log(
       `git credential setup failed (${err instanceof Error ? err.message : String(err)}) — ` +
         'clone/push will fall back to whatever git can authenticate with',
+    );
+    return 'failed';
+  }
+}
+
+/**
+ * Turn on per-owner GitHub accounts (docs/hub-git-accounts-plan.md) for this
+ * hub process: a control box (`AGENTBOX_HUB_WORKER=on`, which `hub expose`
+ * sets too) in `hub.gitAuth=gh` mode. Everywhere else it stays off and git/gh
+ * behave exactly as before. Installs the credential helper through this
+ * process's `GIT_CONFIG_*` env only — the machine's git config is never
+ * written. Best-effort: a failure costs the accounts, never the boot.
+ */
+export async function activateHubGitAccounts(
+  log: (line: string) => void,
+): Promise<'active' | 'off' | 'failed'> {
+  if (!isControlBoxProcess()) return 'off';
+  const mode = await loadEffectiveConfig(homedir())
+    .then((c) => c.effective.hub.gitAuth)
+    .catch(() => undefined);
+  if (mode === 'app') return 'off';
+  try {
+    const { hosts } = activateGitAccounts(join(STATE_DIR, 'hub'));
+    const accounts = hosts.length > 0 ? ` (accounts on ${hosts.join(', ')})` : '';
+    log(`per-owner GitHub accounts active${accounts}`);
+    return 'active';
+  } catch (err) {
+    log(
+      `per-owner GitHub accounts unavailable: ${err instanceof Error ? err.message : String(err)}`,
     );
     return 'failed';
   }

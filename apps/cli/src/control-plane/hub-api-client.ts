@@ -644,6 +644,59 @@ export interface HubApiAccountList {
   storeError?: string;
 }
 
+/** A per-owner GitHub account on a control-box hub (never carries the token). */
+export interface HubApiGitAccount {
+  host: string;
+  login: string;
+  owners: string[];
+  source: 'device' | 'token' | 'gh-user';
+  addedAt: string;
+  lastCheck?: { at: string; ok: boolean; login?: string; error?: string };
+}
+
+export interface HubApiGitAccountList {
+  available: boolean;
+  reason?: string;
+  accounts: HubApiGitAccount[];
+}
+
+export interface HubApiGitAccountCheck {
+  host: string;
+  login: string;
+  scopes: string[];
+  overbroad: string[];
+  access: { repo: string; ok: boolean; status: number }[];
+  warnings: string[];
+}
+
+export interface HubApiGitAccountAddResult {
+  account: HubApiGitAccount;
+  check: HubApiGitAccountCheck;
+  warnings: string[];
+  moved: { owner: string; from: string }[];
+}
+
+export interface HubApiGitAccountLogin {
+  session: string;
+  host: string;
+  owners: string[];
+  state: 'starting' | 'waiting' | 'saving' | 'done' | 'error' | 'cancelled';
+  userCode?: string;
+  url?: string;
+  result?: HubApiGitAccountAddResult;
+  error?: string;
+  startedAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface HubApiGitAccountRemoved {
+  host: string;
+  login: string;
+  owners: string[];
+  accountRemoved: boolean;
+}
+
 export interface HubApiCheckoutReport {
   machineId: string;
   label: string;
@@ -1243,6 +1296,11 @@ export class HubApiClient {
     this.fetchImpl = target.fetchImpl ?? fetch;
     this.sessionOverride = target.session;
     this.sessionTurnOverride = target.sessionTurn;
+  }
+
+  /** The hub this client talks to (shown to the user before a credential is sent). */
+  get url(): string {
+    return this.base;
   }
 
   /** Which host agent session is calling, so the hub can stamp its timeline. */
@@ -2283,6 +2341,70 @@ export class HubApiClient {
   }
 
   /** Store a setup token or API key account (`POST /api/v1/accounts`). */
+  /** Per-owner GitHub accounts on this hub (docs/hub-git-accounts-plan.md). */
+  listGitAccounts(): Promise<HubApiGitAccountList> {
+    return this.request<HubApiGitAccountList>('GET', '/settings/git-accounts');
+  }
+
+  /** What GitHub says about a token; the hub stores nothing. */
+  checkGitAccountToken(body: {
+    host?: string;
+    token: string;
+    owners?: string[];
+  }): Promise<HubApiGitAccountCheck> {
+    return this.request<HubApiGitAccountCheck>('POST', '/settings/git-accounts/check', body, {
+      timeoutMs: 60_000,
+    });
+  }
+
+  addGitAccount(body: {
+    host?: string;
+    owners: string[];
+    token: string;
+    source: 'token' | 'gh-user';
+    replace?: boolean;
+  }): Promise<HubApiGitAccountAddResult> {
+    return this.request<HubApiGitAccountAddResult>('POST', '/settings/git-accounts', body, {
+      timeoutMs: 60_000,
+    });
+  }
+
+  removeGitAccount(host: string, login: string, owner?: string): Promise<HubApiGitAccountRemoved> {
+    const q = owner ? `?owner=${encodeURIComponent(owner)}` : '';
+    return this.request<HubApiGitAccountRemoved>(
+      'DELETE',
+      `/settings/git-accounts/${encodeURIComponent(host)}/${encodeURIComponent(login)}${q}`,
+    );
+  }
+
+  startGitAccountLogin(body: {
+    host?: string;
+    owners: string[];
+    replace?: boolean;
+  }): Promise<HubApiGitAccountLogin> {
+    return this.request<HubApiGitAccountLogin>('POST', '/settings/git-accounts/login', body, {
+      timeoutMs: 60_000,
+    });
+  }
+
+  getGitAccountLogin(session: string): Promise<HubApiGitAccountLogin> {
+    return this.request<HubApiGitAccountLogin>(
+      'GET',
+      `/settings/git-accounts/login/${encodeURIComponent(session)}`,
+      undefined,
+      { timeoutMs: 30_000 },
+    );
+  }
+
+  cancelGitAccountLogin(session: string): Promise<HubApiGitAccountLogin> {
+    return this.request<HubApiGitAccountLogin>(
+      'DELETE',
+      `/settings/git-accounts/login/${encodeURIComponent(session)}`,
+      undefined,
+      { timeoutMs: 30_000 },
+    );
+  }
+
   async addPastedAccount(body: {
     agent: string;
     id: string;
