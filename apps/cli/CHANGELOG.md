@@ -11,6 +11,8 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-11-30
+
 ### Added
 
 - **Sandbox performance metrics.** The hub now records how long each create
@@ -88,6 +90,8 @@ CLI, not the raw commits.
     a second PC no longer locks the first out.
 - **macOS menu-bar app:** accounts, Session History and Skill updates menus,
   Sync Skills per box, and pending skill updates in the badge.
+- **Provider SDK 4.6.0:** a provider plugin can declare its regions and check a
+  box's placement (`ProviderRegion`, `PlacementCheck`).
 
 ### Changed
 
