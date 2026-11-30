@@ -529,10 +529,20 @@ export async function runHostGh(
 ): Promise<GitRpcResult> {
   const base = opts.host ? { ...process.env, GH_HOST: opts.host } : process.env;
   // The account's token, bound to its host, lives in a per-spawn config folder.
-  const spawned =
-    opts.accountFor === undefined
-      ? { env: base, cleanup: () => Promise.resolve() }
-      : await ghAccountSpawnEnv(base, opts.accountFor);
+  let spawned: { env: NodeJS.ProcessEnv; cleanup: () => Promise<void> };
+  try {
+    spawned =
+      opts.accountFor === undefined
+        ? { env: base, cleanup: () => Promise.resolve() }
+        : await ghAccountSpawnEnv(base, opts.accountFor);
+  } catch (err) {
+    // Callers rely on an envelope, never a rejection.
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: `relay: could not prepare gh's credentials: ${err instanceof Error ? err.message : String(err)}\n`,
+    };
+  }
   try {
     return await spawnGh(args, cwd, spawned.env, opts.timeoutMs ?? GH_RPC_TIMEOUT_MS);
   } finally {

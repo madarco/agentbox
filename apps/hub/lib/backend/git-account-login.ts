@@ -305,14 +305,8 @@ export function createGitAccountLoginBackend(
       return;
     }
     s.child = child;
-    try {
-      if (child.pid) {
-        await writeFile(join(root, `${s.id}.pid`), `${String(child.pid)}\n`, { mode: 0o600 });
-      }
-    } catch (e) {
-      await fail('could not record the sign-in', e);
-      return;
-    }
+    // Listeners before any await: an async spawn error (ENOENT) with no
+    // 'error' listener would crash the hub.
     const onData = (chunk: Buffer): void => {
       if (s.output.length < 64 * 1024) s.output += chunk.toString('utf8');
       const parsed = parseGhLoginOutput(s.output);
@@ -363,6 +357,16 @@ export function createGitAccountLoginBackend(
       void cleanup(file, s);
     }, timeoutMs);
     s.timer.unref?.();
+    // For the restart sweep: which gh to kill if the hub dies mid-sign-in.
+    try {
+      if (child.pid) {
+        await writeFile(join(root, `${s.id}.pid`), `${String(child.pid)}\n`, { mode: 0o600 });
+        // gh may have finished while we wrote; its cleanup ran before the file existed.
+        if (!live(s)) await rm(join(root, `${s.id}.pid`), { force: true });
+      }
+    } catch (e) {
+      await fail('could not record the sign-in', e);
+    }
   }
 
   async function waitForCode(s: Session): Promise<void> {
@@ -414,13 +418,7 @@ export function createGitAccountLoginBackend(
         output: '',
       };
       sessions.set(s.id, s);
-      try {
-        await begin(file, s);
-      } catch (e) {
-        set(s, { state: 'error', error: e instanceof Error ? e.message : String(e) });
-        stop(s);
-        await cleanup(file, s);
-      }
+      await begin(file, s);
       await waitForCode(s);
       return { ok: true, value: view(s) };
     },

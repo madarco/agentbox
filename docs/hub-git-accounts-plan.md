@@ -130,10 +130,10 @@ trusts. "Token env" = the account's token as `GH_TOKEN`/`GH_ENTERPRISE_TOKEN` in
 | `github-prs.ts` workspace PR sync (`gh api user`, `gh repo view`, `gh pr list`) | read | workspace record's `repoUrl` (the user's) | host-bound account config per repo; `gh api user` per account; a definite "not found" cached 10 minutes per token fingerprint, a transient failure never |
 | `activity.ts` PR sweep (`gh pr list`) | read | ledger rows from box registrations | token env per repo |
 | `git-access.ts` `getGitAccess` (`gh api user`) | read | — (the default token) | unchanged: it reports the default |
-| `hub-backend.ts` `branchListHost` (`git fetch --all`, create-box branch picker) | fetch | the project folder's own `origin` on the hub machine | pin from that `origin` (other remotes get the default) |
-| `hub-backend.ts` `verifyFromBranch` (`git fetch origin <ref>`, `--from-branch` check) | fetch | the project folder's `origin` | pin from that `origin` |
-| `sandbox-cloud` `workspace-seed.ts` `seedCloneLfsObjects` / `maybeBuildDeltaLfsTar` (`git lfs fetch origin`) | LFS | the host checkout's `origin` (on a control box the worker's own clone) | pin from that `origin` |
-| `sandbox-docker` `in-box-git.ts` `prefetchHostLfs` (`git lfs fetch origin`) | LFS | the host checkout's `origin` | pin from that `origin` |
+| `hub-backend.ts` `branchListHost` (`git fetch --all`, create-box branch picker) | fetch | a project folder on the hub machine | default only: its `.git` may be shared read-write with docker boxes, which could rewrite `origin` to pick an account |
+| `hub-backend.ts` `verifyFromBranch` (`git fetch origin <ref>`, `--from-branch` check) | fetch | a project folder | default only, same reason |
+| `sandbox-cloud` `workspace-seed.ts` `seedCloneLfsObjects` / `maybeBuildDeltaLfsTar` (`git lfs fetch origin`) | LFS | the host checkout | pin from its `origin` only when it is the hub's own clone (`agentbox-hub-worker-*`, private to the hub, origin set from the create request); `-` (default) for any other checkout |
+| `sandbox-docker` `in-box-git.ts` `prefetchHostLfs` (`git lfs fetch origin`) | LFS | a docker box's shared checkout | default only (the box can write that `.git/config`) |
 | `skill-sources.ts` `git ls-remote` | read | a skill source URL | unchanged: default (skills are not repo-owner scoped) |
 | `push-stat.ts`, `memory-relay.ts`, `ledger.ts` | local only (`rev-list`, `remote get-url`) | — | nothing |
 | `git.clone` / `gh.repo.clone` RPC | not implemented (501) | — | nothing; if built, pin from registration |
@@ -157,10 +157,16 @@ default; the accounts list carries its own `lastCheck`.
   gets the default token and a 404; a box on `acme/widgets` that asks for another owner's repo gets
   the default for that request, never `acme`'s token for someone else's repo.
 - **`gh` stays on the box's host.** While accounts are active, a box's `gh` argv that names a
-  host other than its registered origin's (`gh api https://…`, `--hostname`, `-R host/o/r`, a
-  positional `host/o/r` or any URL) is refused before gh runs, on both relay paths. Independently,
-  an account token sits only in a host-scoped `hosts.yml`, so a call that reached another host would
-  carry no token.
+  host other than its registered origin's (`--hostname`, `-R host/o/r`, a positional URL or
+  `host/o/r`, such as a `gh api https://…` endpoint) is refused before gh runs, on both relay
+  paths. The origin's `api.` and `uploads.` hosts count as the origin; a flag's text (a link in
+  `--body`) is not a target; a box with no registered origin is not checked (it can only get the
+  default). The scan is best-effort (a URL right after a boolean flag is read as that flag's
+  value); what makes it safe is that an account token sits only in a host-scoped `hosts.yml`, so a
+  call that reached another host would carry no token.
+- **A checkout's `origin` is trusted only in the hub's own clones.** A project folder's
+  `.git/config` can be shared read-write with docker boxes, so git the hub runs there is never
+  pinned from it.
 - **`gh` gets exactly one token**: the registered origin's account, or the default. A box on a
   default repo running `gh api repos/acme/secret` runs with the default token. A box on
   `acme/widgets` running `gh api repos/other/x` runs with `acme`'s token: that is the account the

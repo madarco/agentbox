@@ -12,7 +12,6 @@ import { GitWorktreeError } from '../git-worktree.js';
 // box-side ports are docker-specific here. `classifyUntrackedOverlay` is
 // re-exported so the docker test is untouched.
 import {
-  gitAccountPinEnvForRepo,
   classifyUntrackedOverlay,
   dropHostOnlyPaths,
   makeHostGitPorts,
@@ -388,8 +387,6 @@ async function prefetchHostLfs(
   const remote = 'origin';
   const fetched = await execa('git', ['-C', hostMainRepo, 'lfs', 'fetch', remote, baseRef], {
     reject: false,
-    // The checkout's origin picks a per-owner GitHub account on a control box.
-    env: await gitAccountPinEnvForRepo(hostMainRepo),
   });
   if (fetched.exitCode === 0) {
     log(`prefetched git-lfs objects for ${baseRef} into shared .git/lfs (host ${remote})`);

@@ -33,5 +33,10 @@ not.
 - **App clones on a `gh` hub.** With a GitHub App configured on a `gh`-mode hub, repos without an
   account still clone through the App (documented in `git-access`). An account repo now clones
   through its account. Whether a `gh` hub should use the App at all is a separate decision.
+- **Account repos in hub project folders.** The branch picker, `--from-branch` check and docker
+  LFS prefetch use the default credential (their `.git` is box-writable). An account repo there
+  falls back to whatever the default can read; a trusted per-folder origin record would lift that.
+- **One origin reader.** `gitAccountPinEnvForRepo`, `checkoutEntriesFor` and `memory-relay` each
+  read `git remote get-url origin` their own way.
 - **Tray.** Nothing needed for Phase 1 (no Box payload or SSE change). If Phase 2 adds an
   "account" chip on a box, the tray can show it from an optional field.

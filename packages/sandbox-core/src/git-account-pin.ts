@@ -12,6 +12,7 @@
  */
 import { execFile } from 'node:child_process';
 import { repoKey } from '@agentbox/config';
+import { isHubWorkerClone } from './project-slug.js';
 
 /** Env the hub sets once the feature is active; its value is the accounts file. */
 export const GIT_ACCOUNTS_FILE_ENV = 'AGENTBOX_GIT_ACCOUNTS_FILE';
@@ -43,15 +44,19 @@ export function gitAccountPinEnv(
 }
 
 /**
- * The pin for git run in a host checkout, from that checkout's `origin` (a
- * folder on the hub machine, or a clone the hub made: the hub set its origin).
- * `{}` when the feature is off; `-` when there is no readable origin.
+ * The pin for git run in a host checkout, from that checkout's `origin`, but
+ * ONLY for a clone the hub made itself (`agentbox-hub-worker-*`, private to the
+ * hub, whose origin it set from the create request). Any other checkout's
+ * `.git/config` may be shared read-write with docker boxes, which could rewrite
+ * `origin` to choose an account: those get `-` (default only). `{}` when the
+ * feature is off.
  */
 export async function gitAccountPinEnvForRepo(
   dir: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<Record<string, string>> {
   if (Object.keys(gitAccountPinEnv(undefined, env)).length === 0) return {};
+  if (!isHubWorkerClone(dir)) return { [GIT_ACCOUNT_PIN_ENV]: '-' };
   const origin = await new Promise<string>((resolve) => {
     execFile('git', ['-C', dir, 'remote', 'get-url', 'origin'], { timeout: 5_000 }, (err, out) =>
       resolve(err ? '' : String(out).trim()),

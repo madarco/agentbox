@@ -256,7 +256,9 @@ describe('device sign-in setup failure', () => {
     // The sign-in root is a FILE, so creating the session folder under it fails.
     await writeFile(join(dir, 'git-login'), 'not a dir');
     const accounts = createGitAccountsBackend({ knownRepoUrls: async () => [], file: () => file });
-    const spawnGh = vi.fn();
+    const spawnGh = vi.fn((): never => {
+      throw new Error('gh is not installed');
+    });
     const login = createGitAccountLoginBackend({
       save: (i, o) => accounts.saveGitAccount(i, o),
       file: () => file,

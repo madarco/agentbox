@@ -10,6 +10,9 @@
 // and reading one from disk is what used to make the sync answer `unavailable`
 // there. One code path serves both hubs.
 import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { hashProjectPath, repoKey, type MachineRef } from '@agentbox/config';
 import { execa } from 'execa';
 import {
@@ -78,10 +81,19 @@ const PR_LIST_LIMIT = 50;
 
 export const defaultGhExec: GhExec = async (args, opts) => {
   // An account's token reaches gh only through a per-spawn, host-bound config.
-  const spawned =
-    opts?.repoUrl !== undefined
-      ? await ghAccountSpawnEnv(process.env, opts.repoUrl)
-      : { env: process.env, cleanup: () => Promise.resolve() };
+  let spawned: { env: NodeJS.ProcessEnv; cleanup: () => Promise<void> };
+  try {
+    spawned =
+      opts?.repoUrl !== undefined
+        ? await ghAccountSpawnEnv(process.env, opts.repoUrl)
+        : { env: process.env, cleanup: () => Promise.resolve() };
+  } catch (err) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: `could not prepare gh's credentials: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
   try {
     const r = await execa('gh', args, {
       ...(opts?.cwd ? { cwd: opts.cwd } : {}),
@@ -105,7 +117,7 @@ export const REPO_MISS_TTL_MS = 10 * 60_000;
 
 /** gh's answer for a repo this credential cannot see (GitHub says 404 for private). */
 export function isDefiniteMiss(stderr: string): boolean {
-  return /Could not resolve to a Repository|HTTP 404|\bNot Found\b/i.test(stderr);
+  return /Could not resolve to a Repository|HTTP 404/i.test(stderr);
 }
 
 /**
@@ -113,9 +125,32 @@ export function isDefiniteMiss(stderr: string): boolean {
  * fingerprint: the account's token, else the hub's default `GH_TOKEN`.
  */
 export function credentialFingerprint(repoUrl: string | undefined): string {
-  const token =
-    gitAccountForRemote(repoUrl)?.token ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? '';
-  return createHash('sha256').update(token).digest('hex').slice(0, 16);
+  const account = gitAccountForRemote(repoUrl);
+  const material = account
+    ? `account:${account.token}`
+    : [
+        process.env.GH_TOKEN,
+        process.env.GITHUB_TOKEN,
+        process.env.GH_ENTERPRISE_TOKEN,
+        process.env.GITHUB_ENTERPRISE_TOKEN,
+        // A stored `gh auth login` (or a re-login) changes gh's hosts.yml.
+        ghHostsStamp(),
+      ].join('\0');
+  return createHash('sha256').update(material).digest('hex').slice(0, 16);
+}
+
+function ghHostsStamp(): string {
+  const dir =
+    process.env.GH_CONFIG_DIR ??
+    (process.env.XDG_CONFIG_HOME
+      ? join(process.env.XDG_CONFIG_HOME, 'gh')
+      : join(homedir(), '.config', 'gh'));
+  try {
+    const st = statSync(join(dir, 'hosts.yml'));
+    return `${String(st.mtimeMs)}:${String(st.size)}`;
+  } catch {
+    return '';
+  }
 }
 
 interface WorkspaceSyncState {

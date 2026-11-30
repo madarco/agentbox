@@ -355,7 +355,20 @@ describe('ghForeignHost', () => {
     );
   });
   it('lets through the origin host and ordinary arguments', () => {
-    expect(ghForeignHost(['api', 'https://api.github.com/x'], origin)).toBe('api.github.com');
+    expect(ghForeignHost(['api', 'https://api.github.com/x'], origin)).toBeNull();
+    expect(ghForeignHost(['api', 'https://uploads.github.com/x'], origin)).toBeNull();
+    // A link in a flag's text is not a target.
+    expect(
+      ghForeignHost(
+        ['pr', 'create', '--title', 'bump node.js/x/y', '--body', 'see https://sentry.io/issues/1'],
+        origin,
+      ),
+    ).toBeNull();
+    expect(
+      ghForeignHost(['issue', 'comment', '1', '--body=https://docs.example/a'], origin),
+    ).toBeNull();
+    // No registered origin: no account can be at stake.
+    expect(ghForeignHost(['api', 'https://other.example/x'], undefined)).toBeNull();
     expect(ghForeignHost(['pr', 'view', 'https://github.com/acme/w/pull/1'], origin)).toBeNull();
     expect(ghForeignHost(['-R', 'someone/thing', 'issue', 'list'], origin)).toBeNull();
     expect(
@@ -399,5 +412,33 @@ describe('maskTokens', () => {
       'fatal: ghp_*** https://***@github.com/a/b',
     );
     expect(maskTokens('a plainsecretvalue b', ['plainsecretvalue'])).toBe('a *** b');
+  });
+});
+
+describe('gitAccountPinEnvForRepo', () => {
+  it("pins only the hub's own clone; any other checkout gets the default", async () => {
+    const { gitAccountPinEnvForRepo } = await import('@agentbox/sandbox-core');
+    const e = { ...env, AGENTBOX_GIT_ACCOUNTS_FILE: join(dir, 'f.json') };
+    const make = (name: string): string => {
+      const repo = join(dir, name);
+      spawnSync('git', ['init', '-q', repo]);
+      spawnSync('git', [
+        '-C',
+        repo,
+        'remote',
+        'add',
+        'origin',
+        'https://github.com/acme/widgets.git',
+      ]);
+      return repo;
+    };
+    expect(await gitAccountPinEnvForRepo(make('agentbox-hub-worker-job1'), e)).toEqual({
+      AGENTBOX_GIT_ACCOUNT_PIN: 'github.com/acme',
+    });
+    // A project folder (whose .git a docker box may share and rewrite).
+    expect(await gitAccountPinEnvForRepo(make('project'), e)).toEqual({
+      AGENTBOX_GIT_ACCOUNT_PIN: '-',
+    });
+    expect(await gitAccountPinEnvForRepo(make('off'), env)).toEqual({});
   });
 });

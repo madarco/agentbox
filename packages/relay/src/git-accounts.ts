@@ -21,8 +21,8 @@
  * local hub, app mode and every PC-side relay behave exactly as before.
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { withFileLock } from '@agentbox/config';
 import {
@@ -255,6 +255,13 @@ export interface GhAccountSpawn {
   cleanup: () => Promise<void>;
 }
 
+/** Where gh reads its config for `env`, the way gh itself resolves it. */
+function ghConfigDir(env: NodeJS.ProcessEnv): string {
+  if (env['GH_CONFIG_DIR']) return env['GH_CONFIG_DIR'];
+  if (env['XDG_CONFIG_HOME']) return join(env['XDG_CONFIG_HOME'], 'gh');
+  return join(env['HOME'] ?? homedir(), '.config', 'gh');
+}
+
 /**
  * The env for a `gh` spawn acting for `repoUrl`. Without an account it is the
  * git pin only. With one, the token is bound to the account's host: gh gets a
@@ -287,6 +294,10 @@ export async function ghAccountSpawnEnv(
       `    oauth_token: ${q(account.token)}\n` +
       `    user: ${q(account.login)}\n`;
     await writeFile(join(dir, 'hosts.yml'), yaml, { mode: 0o600 });
+    // Keep the hub's own gh settings (prompt, pager, aliases); only the
+    // credentials are swapped. Extensions live in gh's data dir, untouched.
+    const own = ghConfigDir(base);
+    await copyFile(join(own, 'config.yml'), join(dir, 'config.yml')).catch(() => undefined);
   } catch (err) {
     await cleanup();
     throw err;
@@ -298,21 +309,28 @@ export async function ghAccountSpawnEnv(
 
 /**
  * The host a `gh` argv explicitly points at, other than the registered
- * origin's, or null. Looks at `--hostname`, `-R/--repo HOST/OWNER/REPO` or a
- * URL, any `http(s)://` argument (a `gh api` URL, a PR or repo URL), and a
- * positional `HOST/OWNER/REPO`. The hub refuses those calls while accounts are
- * active: a box acts for its own repo's host, and nothing else.
+ * origin's, or null. Looks only where gh takes a host: `--hostname`,
+ * `-R/--repo HOST/OWNER/REPO` or a URL, and positional arguments (a `gh api`
+ * URL, a PR or repo URL, `HOST/OWNER/REPO`). A flag's value (a `--body` or
+ * `--title` that mentions a link) is text, not a target. The origin's own API
+ * and upload hosts (`api.<host>`, `uploads.<host>`) count as the origin. With
+ * no registered origin there is no account to protect, so nothing is foreign.
  */
 export function ghForeignHost(
   args: readonly string[],
   originUrl: string | undefined,
 ): string | null {
   const origin = remoteHostOwner(originUrl)?.host ?? null;
+  if (!origin) return null;
   const hosts: string[] = [];
-  const hostOfRepoArg = (v: string): void => {
-    if (/^https?:\/\//i.test(v)) return;
-    const parts = v.split('/');
+  const hostOf = (v: string): void => {
+    const url = /^https?:\/\/(?:[^/\s@]+@)?([^/\s:@]+)/i.exec(v);
+    if (url) {
+      hosts.push(url[1]!);
+      return;
+    }
     // `HOST/OWNER/REPO` with a dotted hostname; never `./x/y` or `dist/a.tgz`.
+    const parts = v.split('/');
     if (parts.length >= 3 && /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/i.test(parts[0]!)) {
       hosts.push(parts[0]!);
     }
@@ -320,17 +338,25 @@ export function ghForeignHost(
   for (let i = 0; i < args.length; i++) {
     const a = args[i] ?? '';
     const next = args[i + 1];
-    if (a === '--hostname' && next !== undefined) hosts.push(next);
-    else if (a.startsWith('--hostname=')) hosts.push(a.slice('--hostname='.length));
-    else if ((a === '-R' || a === '--repo') && next !== undefined) hostOfRepoArg(next);
-    else if (a.startsWith('--repo=')) hostOfRepoArg(a.slice('--repo='.length));
-    else if (a.startsWith('-R') && a.length > 2) hostOfRepoArg(a.slice(2).replace(/^=/, ''));
-    else if (!a.startsWith('-')) hostOfRepoArg(a);
-    for (const m of a.matchAll(/https?:\/\/([^/\s@]+@)?([^/\s:@]+)/gi)) hosts.push(m[2]!);
+    if (a === '--hostname' && next !== undefined) {
+      hosts.push(next);
+      i++;
+    } else if (a.startsWith('--hostname=')) hosts.push(a.slice('--hostname='.length));
+    else if ((a === '-R' || a === '--repo') && next !== undefined) {
+      hostOf(next);
+      i++;
+    } else if (a.startsWith('--repo=')) hostOf(a.slice('--repo='.length));
+    else if (a.startsWith('-R') && a.length > 2 && !a.startsWith('--')) {
+      hostOf(a.slice(2).replace(/^=/, ''));
+    } else if (a.startsWith('-')) {
+      // Any other flag: its value (if it takes one) is text, not a target.
+      if (!a.includes('=') && next !== undefined && !next.startsWith('-')) i++;
+    } else hostOf(a);
   }
+  const own = new Set([origin, `api.${origin}`, `uploads.${origin}`]);
   for (const h of hosts) {
     const host = normalizeGitHost(h);
-    if (host.length > 0 && host !== origin) return host;
+    if (host.length > 0 && !own.has(host)) return host;
   }
   return null;
 }
