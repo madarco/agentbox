@@ -25,6 +25,7 @@ import {
   type WorkspaceProjectInput,
   type WorkspaceRecord,
 } from '../src/workspaces/index.js';
+import { addTask, readTasks } from '../src/workspaces/task-store.js';
 
 /** Registering into the real project registry is not what these assert. */
 const noRegister = { register: async () => {} };
@@ -160,6 +161,50 @@ describe('addWorkspace', () => {
     expect(ws.hosts[ME.id]?.root).toBe(root);
     expect(ws.hosts[ME.id]?.projectRoots[ws.projects[0]!.id]).toBe(join(root, 'a'));
     expect(ws.taskCounter).toBe(0);
+  });
+
+  it('re-keys a project whose origin is now sent alias-expanded, tasks included', async () => {
+    const root = await makeTree();
+    const aliased = [{ path: join(root, 'a'), repoUrl: 'git@github-second:acme/a.git' }];
+    const before = await add(root, aliased);
+    const oldId = before.projects[0]!.id;
+    await addTask(before.id, { title: 'on the alias', projectId: oldId });
+    await addTask(before.id, { title: 'unscoped' });
+    const after = await add(root, [
+      { path: join(root, 'a'), repoUrl: 'git@github.com:acme/a.git' },
+    ]);
+    const newId = repoProjectKey('git@github.com:acme/a.git')!;
+    expect(after.id).toBe(before.id);
+    expect(after.projects.map((p) => p.id)).toEqual([newId]);
+    expect(after.hosts[ME.id]?.projectRoots).toEqual({ [newId]: join(root, 'a') });
+    const tasks = await readTasks(before.id);
+    expect(tasks.find((t) => t.title === 'on the alias')?.projectId).toBe(newId);
+    expect(tasks.find((t) => t.title === 'unscoped')?.projectId).toBeUndefined();
+  });
+
+  it('leaves the tasks on an old id another machine still maps', async () => {
+    const root = await makeTree();
+    const aliased = [{ path: join(root, 'a'), repoUrl: 'git@github-second:acme/a.git' }];
+    const before = await add(root, aliased);
+    const oldId = before.projects[0]!.id;
+    await addWorkspace(
+      {
+        host: 'other',
+        machineId: '11111111-2222-4333-8444-555555555555',
+        root: '/home/other/work',
+        projects: [{ path: '/home/other/work/a', repoUrl: 'git@github-second:acme/a.git' }],
+        id: before.id,
+      },
+      noRegister,
+    );
+    await addTask(before.id, { title: 'old', projectId: oldId });
+    const after = await add(root, [
+      { path: join(root, 'a'), repoUrl: 'git@github.com:acme/a.git' },
+    ]);
+    expect(after.projects.map((p) => p.id).sort()).toEqual(
+      [oldId, repoProjectKey('git@github.com:acme/a.git')!].sort(),
+    );
+    expect((await readTasks(before.id))[0]?.projectId).toBe(oldId);
   });
 
   it('keys a project with no remote by host and folder', async () => {

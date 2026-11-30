@@ -16,6 +16,8 @@ import {
 export interface ControlPlaneCreateInput {
   /** The sender's alias-expanded key of the repo (see CreateJobRequest.repoKey). */
   repoKey?: string;
+  /** The origin as the PC spells it (see CreateJobRequest.repoUrlAsWritten). */
+  repoUrlAsWritten?: string;
   /** The PC that asked (see CreateJobRequest.requester). */
   requester?: { machineId: string; label?: string; folder?: string };
   provider?: string;
@@ -215,6 +217,9 @@ export function controlPlaneCreateRequest(
     request: {
       repoUrl,
       ...(input.repoKey ? { repoKey: input.repoKey } : {}),
+      ...(input.repoUrlAsWritten && input.repoUrlAsWritten !== repoUrl
+        ? { repoUrlAsWritten: input.repoUrlAsWritten }
+        : {}),
       ...(input.requester ? { requester: input.requester } : {}),
       provider,
       ...(branch ? { branch } : {}),

@@ -120,6 +120,99 @@ export function repoKey(
   return `${host}/${cleanPath}`.toLowerCase();
 }
 
+/** What `ssh -G` resolved a host to: the subset {@link expandRemoteUrl} uses. */
+export interface ResolvedSshHost {
+  host: string;
+  /** Omitted for the default 22. */
+  port?: number;
+}
+
+/** An ssh-transport remote, split. `scheme` is null for the scp form. */
+export interface SshRemote {
+  scheme: string | null;
+  /** As written; empty when the URL names none. */
+  user: string;
+  host: string;
+  /** As written in an `ssh://` URL; empty when absent (always for scp). */
+  port: string;
+  /** After the `:` (scp) or the first `/` (URL), as written. */
+  path: string;
+}
+
+/**
+ * The parts of a remote `~/.ssh/config` applies to (scp form
+ * `[user@]host:path`, or `ssh://` / `git+ssh://` / `ssh+git://`), else null:
+ * http(s), `git://`, local paths and junk are not ssh.
+ */
+export function parseSshRemote(raw: string | undefined | null): SshRemote | null {
+  const url = (raw ?? '').trim();
+  if (!url || localRepoPath(url) !== undefined) return null;
+  const urlForm =
+    /^([a-z][a-z0-9+.-]*):\/\/(?:([^@/]+)@)?(\[[^\]]+\]|[^/:]+)(?::(\d*))?\/(.*)$/i.exec(url);
+  if (urlForm) {
+    if (!/^(ssh|git\+ssh|ssh\+git)$/i.test(urlForm[1]!)) return null;
+    return {
+      scheme: urlForm[1]!,
+      user: urlForm[2] ?? '',
+      host: urlForm[3]!,
+      port: urlForm[4] ?? '',
+      path: urlForm[5]!,
+    };
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return null;
+  const scp = /^(?:([^@/]+)@)?(\[[^\]]+\]|[^/:[\]]+):(.+)$/.exec(url);
+  if (!scp) return null;
+  return { scheme: null, user: scp[1] ?? '', host: scp[2]!, port: '', path: scp[3]! };
+}
+
+/** The forges whose ssh user is always `git`. */
+const GIT_USER_FORGES = new Set(['github.com', 'gitlab.com', 'bitbucket.org']);
+
+/**
+ * The ssh remote with its `~/.ssh/config` alias replaced by the host it
+ * resolves to: `git@github-work:org/repo.git` → `git@github.com:org/repo.git`.
+ * The machine that owns the ssh config computes this; every other machine (a
+ * hub, a box) uses the result, because the alias means nothing there.
+ *
+ * Returned BYTE FOR BYTE when there is nothing to expand: an http(s), `git://`
+ * or local-path remote, an unparseable one, a host `resolve` does not know, or
+ * a resolved host equal to the one written. The forges' ssh-over-443 endpoints
+ * fold back to the forge (`ssh.github.com:443` → `github.com`), so the common
+ * `Host github.com / HostName ssh.github.com / Port 443` config leaves the URL
+ * alone.
+ *
+ * The user is the one written; with none, `git` on the big forges (the alias's
+ * `User git` is exactly what the expansion would otherwise lose). `ssh -G`'s
+ * own user is not used: it prints the local login when the config sets none.
+ * A port the alias adds is carried only on an `ssh://` URL: an scp path may be
+ * home-relative, and the `ssh://` form cannot say so on every server. Hubs
+ * clone over https, where the ssh port does not apply.
+ */
+export function expandRemoteUrl(
+  raw: string,
+  resolve: (host: string) => ResolvedSshHost | null | undefined,
+): string {
+  const r = parseSshRemote(raw);
+  if (!r) return raw;
+  const resolved = resolve(r.host);
+  const resolvedHost = resolved?.host.trim();
+  if (!resolvedHost) return raw;
+  const forge = SSH_ENDPOINT_FORGE[resolvedHost.toLowerCase()];
+  const realHost = forge ?? resolvedHost;
+  if (realHost.toLowerCase() === r.host.toLowerCase()) return raw;
+  const user = r.user || (GIT_USER_FORGES.has(realHost.toLowerCase()) ? 'git' : '');
+  const userAt = user ? `${user}@` : '';
+  if (r.scheme === null) return `${userAt}${realHost}:${r.path}`;
+  // A port written in the URL beats the config, as it does for ssh itself.
+  const port = forge ? '' : r.port || String(resolved?.port ?? '');
+  return `${r.scheme}://${userAt}${realHost}${port ? `:${port}` : ''}/${r.path}`;
+}
+
+/** The ssh host of a remote `~/.ssh/config` could apply to, else undefined. */
+export function sshHostOfRemote(raw: string | undefined | null): string | undefined {
+  return parseSshRemote(raw)?.host;
+}
+
 function safeDecode(s: string): string {
   try {
     return decodeURIComponent(s);

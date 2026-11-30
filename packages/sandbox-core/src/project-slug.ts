@@ -14,10 +14,13 @@
 import { basename } from 'node:path';
 import {
   custodySlugForRepoKey,
+  expandRemoteUrl,
   getMachineLabel,
   ownerRepoFromOriginUrl,
   repoKey,
+  sshHostOfRemote,
   tryGetMachineId,
+  type ResolvedSshHost,
 } from '@agentbox/config';
 import { resolveSshConfigTarget } from './ssh-config-probe.js';
 
@@ -99,15 +102,64 @@ export async function registrationOrigin(args: {
 
 /** Short-lived: the hub is a long-running process and ssh config can change. */
 const SSH_HOST_TTL_MS = 60_000;
-const sshHostCache = new Map<string, { host: string | null; at: number }>();
+// Promises, so a burst (a workspace scan maps origins in parallel) shares one
+// `ssh -G` per host instead of spawning one each.
+const sshHostCache = new Map<string, { target: Promise<ResolvedSshHost | null>; at: number }>();
 
-async function sshHostname(host: string): Promise<string | null> {
+function sshTarget(host: string): Promise<ResolvedSshHost | null> {
   const hit = sshHostCache.get(host);
-  if (hit && Date.now() - hit.at < SSH_HOST_TTL_MS) return hit.host;
-  const target = await resolveSshConfigTarget(host).catch(() => null);
-  const resolved = target?.host.trim() || null;
-  sshHostCache.set(host, { host: resolved, at: Date.now() });
-  return resolved;
+  if (hit && Date.now() - hit.at < SSH_HOST_TTL_MS) return hit.target;
+  const target = resolveSshConfigTarget(host)
+    .catch(() => null)
+    .then((t): ResolvedSshHost | null => {
+      const resolved = t?.host.trim();
+      return resolved ? { host: resolved, ...(t?.port ? { port: t.port } : {}) } : null;
+    });
+  sshHostCache.set(host, { target, at: Date.now() });
+  return target;
+}
+
+/**
+ * `originUrl` with this machine's `~/.ssh/config` alias expanded
+ * (`expandRemoteUrl` in `@agentbox/config`): what a hub, a box or another PC
+ * can use, since the alias means something only here. Byte for byte when the
+ * host is real. On a control box it is always the input: the hub never runs
+ * `ssh -G` (`resolveSshConfigTarget` refuses there).
+ */
+export async function expandRemoteUrlAtEdge(
+  originUrl: string,
+  deps: { resolveHost?: (host: string) => Promise<ResolvedSshHost | null> } = {},
+): Promise<string> {
+  const host = sshHostOfRemote(originUrl);
+  if (host === undefined) return originUrl;
+  const target = await (deps.resolveHost ?? sshTarget)(host);
+  return expandRemoteUrl(originUrl, () => target);
+}
+
+/** A remote whose host is an ssh alias on this machine, and what it expands to. */
+export interface RemoteAlias {
+  /** The URL exactly as the checkout's `origin` spells it. */
+  asWritten: string;
+  /** The same remote on the real host (see {@link expandRemoteUrlAtEdge}). */
+  expanded: string;
+  /** The alias (`github-work`). */
+  alias: string;
+  /** The real host it resolves to (`github.com`). */
+  host: string;
+}
+
+/** {@link RemoteAlias} for `originUrl`, or null when its host is real. */
+export async function remoteAliasOf(
+  originUrl: string | undefined | null,
+  deps: { resolveHost?: (host: string) => Promise<ResolvedSshHost | null> } = {},
+): Promise<RemoteAlias | null> {
+  if (!originUrl) return null;
+  const expanded = await expandRemoteUrlAtEdge(originUrl, deps);
+  if (expanded === originUrl) return null;
+  const alias = sshHostOfRemote(originUrl);
+  const host = sshHostOfRemote(expanded);
+  if (!alias || !host) return null;
+  return { asWritten: originUrl, expanded, alias, host };
 }
 
 /**
@@ -128,19 +180,20 @@ export async function repoKeyAtEdge(
 ): Promise<string | undefined> {
   if (!originUrl) return undefined;
   const machineId = tryGetMachineId();
-  let sshHost: string | undefined;
-  // First pass only learns which host (if any) ssh config applies to.
-  repoKey(originUrl, {
-    expandHost: (h) => {
-      sshHost = h;
-      return null;
-    },
-  });
-  const expanded = sshHost === undefined ? null : await (deps.resolveHost ?? sshHostname)(sshHost);
-  return repoKey(originUrl, {
-    expandHost: () => expanded,
-    ...(machineId ? { machineId } : {}),
-  });
+  // The one expansion path, so the key and the `repoUrl` sent beside it agree.
+  const resolveHost = deps.resolveHost;
+  const expanded = await expandRemoteUrlAtEdge(
+    originUrl,
+    resolveHost
+      ? {
+          resolveHost: async (h) => {
+            const host = await resolveHost(h);
+            return host ? { host } : null;
+          },
+        }
+      : {},
+  );
+  return repoKey(expanded, machineId ? { machineId } : {});
 }
 
 /**

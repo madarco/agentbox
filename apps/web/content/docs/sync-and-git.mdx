@@ -442,6 +442,8 @@ What still needs your PC: `agentbox cp`/`download`, `checkpoint`, and pull-reque
 
 This is about the box's **outbound** git — it does **not** open the firewall or make the box reachable. To connect _to_ the box from another device (a phone) with the laptop off, see [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline) (`agentbox inbound` + `agentbox connect`) — an independent axis you can combine with `--dangerously-with-credentials`.
 
+If your `origin` uses an `~/.ssh/config` host alias (`git@github-work:org/repo`), the box is set up to reach the real host the alias points to, since the box has no copy of your ssh config.
+
 Notes: **token** mode can't sign commits (a token authenticates, it doesn't sign) — pick **ssh** if you need signed commits. In **ssh** mode the key must be passphrase-less (there's no ssh-agent in the box); a passphrase-protected signing key leaves signing off so commits never fail.
 
 ## Pull requests

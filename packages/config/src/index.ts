@@ -165,10 +165,15 @@ export {
 export {
   custodySlugCandidates,
   custodySlugForRepoKey,
+  expandRemoteUrl,
   legacyProjectSlugFromOriginUrl,
   legacySeedMatches,
   localRepoPath,
   ownerRepoFromOriginUrl,
+  parseSshRemote,
   repoKey,
+  sshHostOfRemote,
   type RepoKeyOptions,
+  type ResolvedSshHost,
+  type SshRemote,
 } from './repo-key.js';

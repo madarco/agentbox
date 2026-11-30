@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aliasCloneError,
   cloneRepoWithLfs,
   drainCreateJobs,
   drainOneCreateJob,
@@ -260,6 +261,41 @@ describe('makeControlPlaneCreateBox', () => {
     expect(lines.some((l) => l.includes('cloning'))).toBe(true);
   });
 
+  it('a clone of an aliased origin fails by name, before any box is built', async () => {
+    const { deps, created, cleaned } = harness({
+      cloneRepo: () =>
+        Promise.reject(new Error("remote: Repository not found.\nfatal: repository 'x' not found")),
+    });
+    const aliased: CreateJobRequest = {
+      repoUrl: 'git@github.com:acme/private.git',
+      repoUrlAsWritten: 'git@github-second:acme/private.git',
+      provider: 'e2b',
+    };
+    const p = makeControlPlaneCreateBox(deps)(aliased, 'job-a');
+    await expect(p).rejects.toThrow(/ssh alias `github-second` \(github\.com\)/);
+    await expect(makeControlPlaneCreateBox(deps)(aliased, 'job-b')).rejects.toThrow(
+      /agentbox create --local/,
+    );
+    expect(created).toEqual([]);
+    expect(cleaned).toContain('/tmp/clone-job-a');
+  });
+
+  it('a lease failure on an aliased origin is named too', async () => {
+    const { deps } = harness({
+      leaseRemoteUrl: () => Promise.reject(new Error('App not installed on acme/private')),
+    });
+    await expect(
+      makeControlPlaneCreateBox(deps)(
+        {
+          repoUrl: 'git@github.com:acme/private.git',
+          repoUrlAsWritten: 'git@github-second:acme/private.git',
+          provider: 'e2b',
+        },
+        'job-l',
+      ),
+    ).rejects.toThrow(/App not installed[\s\S]*github-second/);
+  });
+
   it('a preflight refusal fails the job before anything is leased or cloned (#528 review)', async () => {
     const leased: string[] = [];
     const { deps, created } = harness({
@@ -390,5 +426,58 @@ describe('cloneRepoWithLfs', () => {
     expect(calls[0]!.args).toEqual(['clone', 'authed', '/tmp/d']);
     expect(calls[2]!.args).toEqual(['-C', '/tmp/d', 'remote', 'set-url', 'origin', 'bare']);
     expect(logs.join('\n')).toMatch(/pointers/i);
+  });
+});
+
+describe('aliasCloneError', () => {
+  it('leaves a plain failure alone', () => {
+    expect(
+      aliasCloneError({ repoUrl: 'https://github.com/acme/w.git' }, new Error('network down')),
+    ).toBeNull();
+  });
+
+  it('does not blame the alias for a failure that is not about access', () => {
+    expect(
+      aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error(
+          'Command failed: git clone --branch nope x\nwarning: Could not find remote branch nope to clone.\nfatal: Remote branch nope not found in upstream origin',
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error('Command failed: git clone x\nfatal: unable to access: Connection timed out'),
+      ),
+    ).toBeNull();
+  });
+
+  it("shows git's own reason, with a credential in a URL masked", () => {
+    const e = aliasCloneError(
+      { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+      new Error(
+        "Command failed: git clone https://x-access-token:ghs_secret@github.com/acme/w x\nremote: Repository not found.\nfatal: repository 'https://x-access-token:ghs_secret@github.com/acme/w/' not found",
+      ),
+    );
+    expect(e?.message).toContain('remote: Repository not found.');
+    expect(e?.message).not.toContain('ghs_secret');
+    expect(e?.cause).toBeInstanceOf(Error);
+  });
+
+  it('guesses an alias when the host does not resolve and the PC sent no expansion', () => {
+    const e = aliasCloneError(
+      { repoUrl: 'git@github-second:acme/w.git' },
+      new Error(
+        "fatal: unable to access 'https://github-second/acme/w/': Could not resolve host: github-second",
+      ),
+    );
+    expect(e?.message).toMatch(/`github-second` does not resolve here/);
+    expect(e?.message).toMatch(/--local/);
+  });
+
+  it('ignores an as-written form equal to the url', () => {
+    const url = 'git@github.com:acme/w.git';
+    expect(aliasCloneError({ repoUrl: url, repoUrlAsWritten: url }, new Error('x'))).toBeNull();
   });
 });

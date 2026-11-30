@@ -217,6 +217,11 @@ export interface HubApiCreateBoxInput {
   /** Exactly one of projectId / repoUrl. */
   projectId?: string;
   repoUrl?: string;
+  /**
+   * The origin as the checkout spells it, when it is an `~/.ssh/config` alias
+   * and `repoUrl` carries the expansion (with repoUrl only).
+   */
+  repoUrlAsWritten?: string;
   /** `repoUrl`'s key with this machine's ssh aliases expanded (with repoUrl only). */
   repoKey?: string;
   /** This PC, as the box's origin machine (with repoUrl only). */

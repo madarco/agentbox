@@ -10,6 +10,7 @@ import { getMachineLabel, tryGetMachineId } from '@agentbox/config';
 import { basename } from 'node:path';
 import { canonicalWorkspaceRoot, scanWorkspaceProjects } from '@agentbox/relay';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
+import { expandRemoteUrlAtEdge } from '@agentbox/sandbox-core';
 
 export interface ScannedProject {
   path: string;
@@ -53,7 +54,11 @@ export async function scanWorkspace(root: string): Promise<WorkspaceScan> {
     paths,
     ORIGIN_CONCURRENCY,
     async (path): Promise<ScannedProject> => {
-      const repoUrl = await readGitOriginUrl(path).catch(() => undefined);
+      const origin = await readGitOriginUrl(path).catch(() => undefined);
+      // Expanded: a workspace project's id hashes its URL, and the hub joins a
+      // box it built (registered with the real host) to the project by it. An
+      // `~/.ssh/config` alias means nothing there.
+      const repoUrl = origin ? await expandRemoteUrlAtEdge(origin) : undefined;
       return { path, name: basename(path), ...(repoUrl ? { repoUrl } : {}) };
     },
   );

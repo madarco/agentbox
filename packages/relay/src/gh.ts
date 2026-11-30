@@ -16,7 +16,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolveSshConfigTarget } from '@agentbox/sandbox-core';
+import { isControlBoxProcess, resolveSshConfigTarget } from '@agentbox/sandbox-core';
 import { ghHostFromRemote, repoSlugFromRemote } from './git-pat.js';
 import type { GitRpcResult } from './types.js';
 
@@ -334,6 +334,10 @@ export async function resolveGhTarget(originUrl: string | undefined): Promise<Gh
  * treats the hostname as unverified.
  */
 async function expandSshHost(host: string): Promise<string | null> {
+  // A control box never runs `ssh -G` (the PC expands, see
+  // docs/ssh-alias-remotes-plan.md): the registered origin's host is already
+  // the real one, so take it as verified rather than unknown.
+  if (isControlBoxProcess()) return host;
   const now = Date.now();
   const cached = sshHostCache.get(host);
   if (cached && cached.expiresAt > now) return cached.host;

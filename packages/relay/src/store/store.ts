@@ -46,6 +46,14 @@ export interface CreateJobRequest {
    */
   repoKey?: string;
   /**
+   * The origin exactly as the requesting PC's checkout spells it, when that is
+   * an `~/.ssh/config` alias and `repoUrl` carries the PC's expansion
+   * (`git@github-work:o/r` vs `git@github.com:o/r`). The hub cannot resolve the
+   * alias; it names it when the clone fails, since the alias usually selects a
+   * key the hub's credential is not. See docs/ssh-alias-remotes-plan.md.
+   */
+  repoUrlAsWritten?: string;
+  /**
    * The PC that asked for the box (its machine id, label and checkout), so the
    * box registers with that PC as its origin machine rather than none: the
    * worker builds from a throwaway clone. The hub takes `machineId` from the

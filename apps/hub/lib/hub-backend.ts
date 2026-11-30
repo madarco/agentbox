@@ -159,6 +159,7 @@ import {
   revertAccountSwitch,
   resolveAgentSpec,
   controlPlaneDeployPath,
+  expandRemoteUrlAtEdge,
   type FileManifest,
 } from '@agentbox/sandbox-core';
 import { renderCloneIdentity } from './boxes/clone-render.js';
@@ -731,11 +732,16 @@ async function hostBranchOf(repo: string): Promise<string | null> {
  * The repo's `origin` remote URL, or null. Lets a locally-registered project
  * resolve its custody slug (`seedSlugsFor`) the same way a remote registration
  * does — so the seed/custody panel works uniformly regardless of source.
+ *
+ * Alias-expanded, like the CLI's workspace scan it is joined against. A hub on
+ * the PC owns that ssh config; on a control box the expansion is a no-op
+ * (it never runs `ssh -G`), so a hub-local aliased folder keeps its alias.
  */
 async function hostOriginOf(repo: string): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', 'origin']);
-    return stdout.trim() || null;
+    const origin = stdout.trim();
+    return origin ? await expandRemoteUrlAtEdge(origin) : null;
   } catch {
     return null;
   }
