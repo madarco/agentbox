@@ -38,3 +38,96 @@ export interface RelayDeviceAuth {
   /** Called with the device id the moment it is revoked. Returns an unsubscribe. */
   onRevoked(listener: (deviceId: string) => void): () => void;
 }
+
+/** Whether a socket peer address is loopback (IPv4 range, `::1`, IPv4-mapped). */
+export function isLoopbackAddress(addr: string | undefined): boolean {
+  if (!addr) return false;
+  const a = addr.startsWith('::ffff:') ? addr.slice('::ffff:'.length) : addr;
+  return a === '::1' || a.startsWith('127.');
+}
+
+/** A `Host`-shaped value naming this machine: localhost, `*.localhost`, 127.x, [::1]; any port. */
+function isLocalHostName(value: string): boolean {
+  const v = value.trim().toLowerCase();
+  if (v.length === 0) return false;
+  let name: string;
+  if (v.startsWith('[')) {
+    const end = v.indexOf(']');
+    if (end < 0) return false;
+    name = v.slice(1, end);
+    const rest = v.slice(end + 1);
+    if (rest.length > 0 && !/^:\d+$/.test(rest)) return false;
+  } else {
+    const m = /^([^:]+)(?::\d+)?$/.exec(v);
+    if (!m) return false;
+    name = m[1]!;
+  }
+  return (
+    name === 'localhost' ||
+    name.endsWith('.localhost') ||
+    name === '::1' ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(name)
+  );
+}
+
+type HeaderBag = Record<string, string | string[] | undefined>;
+
+function headerValues(headers: HeaderBag, name: string): string[] {
+  const v = headers[name];
+  if (v === undefined) return [];
+  return Array.isArray(v) ? v : [v];
+}
+
+/**
+ * Headers only a tunnel or a generic reverse proxy adds. Any one of them means
+ * the loopback peer is a relay for someone else: cloudflared (`cf-*`,
+ * `cdn-loop`), tailscale serve/funnel (`tailscale-*`), nginx-style `x-real-ip`,
+ * RFC 7239 `forwarded`, `via`.
+ */
+function hasTunnelHeader(headers: HeaderBag): boolean {
+  for (const name of Object.keys(headers)) {
+    const n = name.toLowerCase();
+    if (
+      n.startsWith('cf-') ||
+      n.startsWith('tailscale-') ||
+      n === 'cdn-loop' ||
+      n === 'forwarded' ||
+      n === 'via' ||
+      n === 'x-real-ip' ||
+      n === 'true-client-ip' ||
+      n === 'x-client-ip'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a request really comes from this machine, so loopback trust applies.
+ *
+ * A loopback peer alone is not enough: `hub expose --tunnel` (cloudflared,
+ * tailscale funnel) and any local reverse proxy connect from 127.0.0.1 on behalf
+ * of a remote caller. So the request must also name this machine in `Host` and
+ * carry no tunnel header. `X-Forwarded-For` / `X-Forwarded-Host` are tolerated
+ * only when every hop they list is local too: that is the Portless proxy
+ * (`https://agentbox.localhost`) relaying a browser on this machine, and a
+ * proxy relaying anyone else lists that caller's address there.
+ */
+export function isLocalRequest(remoteAddress: string | undefined, headers: HeaderBag): boolean {
+  if (!isLoopbackAddress(remoteAddress)) return false;
+  const host = headerValues(headers, 'host');
+  if (host.length !== 1 || !isLocalHostName(host[0]!)) return false;
+  if (hasTunnelHeader(headers)) return false;
+  for (const v of headerValues(headers, 'x-forwarded-for')) {
+    for (const hop of v.split(',')) {
+      if (!isLoopbackAddress(hop.trim())) return false;
+    }
+  }
+  for (const v of headerValues(headers, 'x-forwarded-host')) {
+    for (const h of v.split(',')) {
+      if (!isLocalHostName(h)) return false;
+    }
+  }
+  return true;
+}

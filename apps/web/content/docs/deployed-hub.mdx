@@ -275,6 +275,8 @@ agentbox hub expose --public-url https://hub.example.com   # your own proxy/DNS
 
 By default the hub binds `0.0.0.0` so your LAN can reach it. `--bind 127.0.0.1` keeps it loopback-only, which only makes sense together with a tunnel.
 
+A tunnel connects to the hub from this machine's loopback, so the hub does not treat loopback alone as "local": the internal `/admin/*` routes skip the admin token only when the request names this machine in `Host` (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) and carries no tunnel or proxy headers. Anything arriving through the tunnel needs the admin token, like any other remote caller.
+
 ### Surviving a reboot
 
 `hub expose` installs an autostart unit — a launchd agent on macOS, a systemd user unit on Linux — that runs `agentbox hub start` on login/boot. The unit carries no secrets and no flags: it just starts the hub, which reads how it was exposed from `~/.agentbox/control-plane/deploy.json` and comes back in the same mode, tunnel included. Skip it with `--no-autostart`.

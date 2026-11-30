@@ -59,6 +59,7 @@ import {
   configureTimelineSinkFromConfig,
   type RelayServerHandle,
   ensureActivityBackfill,
+  isLocalRequest,
   openActivityLedger,
   resolveControlBox,
 } from '@agentbox/relay';
@@ -72,7 +73,6 @@ import {
   DEVICE_ID_HEADER,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
-  isLoopbackAddress,
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './lib/backend/devices';
@@ -831,10 +831,11 @@ async function main(): Promise<void> {
       // Stamp the loopback verdict for the peer-gated Next routes (custody
       // byte-read). We own the socket here, so req.socket.remoteAddress is the real
       // peer; STRIP any client-supplied copy first so a remote caller can't forge
-      // "I'm loopback", then set it only when the peer truly is loopback. Absence
-      // (the delete) means non-loopback — fail-closed. See lib/peer.ts.
+      // "I'm loopback", then set it only when the request is local end to end
+      // (a tunnel connects from loopback too; same rule as the relay's /admin/*
+      // gate). Absence (the delete) means non-local — fail-closed. See lib/peer.ts.
       delete req.headers[PEER_LOOPBACK_HEADER];
-      if (isLoopbackAddress(req.socket.remoteAddress)) {
+      if (isLocalRequest(req.socket.remoteAddress, req.headers)) {
         req.headers[PEER_LOOPBACK_HEADER] = '1';
       }
       // Same strip-then-stamp for the device a Bearer belongs to: the gate

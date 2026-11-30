@@ -6,8 +6,10 @@
 // node:http socket, so `req.socket.remoteAddress` there is the real peer; it
 // STRIPS any client-supplied copy of this header first, so a remote caller can
 // never forge "I'm loopback". The route reads {@link PEER_LOOPBACK_HEADER}: `'1'`
-// means the request arrived over loopback, anything else (incl. absence) means it
-// did not.
+// means the request came from this machine (a loopback peer, a local `Host` and no
+// tunnel headers — `isLocalRequest` in @agentbox/relay, because `hub expose
+// --tunnel` connects from loopback on behalf of the internet), anything else
+// (incl. absence) means it did not.
 //
 // Why this exists: the localhost hub binds 0.0.0.0 (Step 2 — docker boxes reach
 // the embedded relay at host.docker.internal:8787), so the token profile's routes

@@ -61,7 +61,12 @@ import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './gi
 import { leaseTokenResult } from './lease.js';
 import { gateApproval, type GateDeps, type PromptMode } from './permission.js';
 import { resolveWorktree, hostRepoUnavailableReason } from './worktree.js';
-import { adminGateAllows, timingSafeEqualStr, type RelayDeviceAuth } from './admin-gate.js';
+import {
+  adminGateAllows,
+  isLocalRequest,
+  timingSafeEqualStr,
+  type RelayDeviceAuth,
+} from './admin-gate.js';
 import {
   handleCustodyBlobRequest,
   handleCustodyRequest,
@@ -462,13 +467,6 @@ function bearerToken(req: IncomingMessage): string {
   if (typeof raw !== 'string') return '';
   const m = /^Bearer\s+(.+)$/i.exec(raw.trim());
   return m ? m[1]!.trim() : '';
-}
-
-function isLoopbackAddress(addr: string | undefined): boolean {
-  if (!addr) return false;
-  return (
-    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr.startsWith('127.')
-  );
 }
 
 /**
@@ -1275,9 +1273,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 404, { error: 'not found', route });
         return;
       }
-      const loopback = isLoopbackAddress(req.socket.remoteAddress);
-      if (!adminGateAllows(loopback, adminBearer(req), custodyAdminToken)) {
-        send(res, 403, { error: 'admin endpoints are loopback-only' });
+      // A tunnel or proxy on this host connects from loopback too: only a
+      // request that is local end to end skips the bearer.
+      const local = isLocalRequest(req.socket.remoteAddress, req.headers);
+      if (!adminGateAllows(local, adminBearer(req), custodyAdminToken)) {
+        send(res, 403, { error: 'admin endpoints need a local request or the admin bearer' });
         return;
       }
     }
