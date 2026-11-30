@@ -20,6 +20,8 @@ export interface ControlPlaneCreateInput {
   repoUrlAsWritten?: string;
   /** The PC that asked (see CreateJobRequest.requester). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The project's folder inside the repo (see CreateJobRequest.projectSubdir). */
+  projectSubdir?: string;
   provider?: string;
   agent?: string;
   name?: string;
@@ -37,6 +39,7 @@ export interface ControlPlaneCreateInput {
   opts?: {
     image?: string;
     snapshot?: string;
+    snapshotSource?: 'flag' | 'default';
     withPlaywright?: boolean;
     withEnv?: boolean;
     vnc?: boolean;
@@ -221,6 +224,7 @@ export function controlPlaneCreateRequest(
         ? { repoUrlAsWritten: input.repoUrlAsWritten }
         : {}),
       ...(input.requester ? { requester: input.requester } : {}),
+      ...(input.projectSubdir ? { projectSubdir: input.projectSubdir } : {}),
       provider,
       ...(branch ? { branch } : {}),
       ...(name ? { name } : {}),

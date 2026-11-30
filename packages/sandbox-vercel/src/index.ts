@@ -22,6 +22,7 @@ import {
   removeCloudCheckpointDir,
   resolveCloudCheckpoint,
   writeCloudCheckpointManifest,
+  checkpointScopeOf,
 } from '@agentbox/sandbox-cloud';
 import {
   vercelBackend,
@@ -55,7 +56,8 @@ const cloudProvider = createCloudProvider(vercelBackend, {
  */
 const vercelCheckpoint: ProviderCheckpoint = {
   async create(box: BoxRecord, name: string) {
-    if (!box.projectRoot) {
+    const scope = checkpointScopeOf(box);
+    if (!scope) {
       throw new Error(
         'cloud checkpoint requires the box to have a project root (run `agentbox checkpoint` from inside the project)',
       );
@@ -73,7 +75,7 @@ const vercelCheckpoint: ProviderCheckpoint = {
     } catch {
       // not worth failing the checkpoint over a state-record write
     }
-    const info = await writeCloudCheckpointManifest(box.projectRoot, BACKEND_NAME, name, {
+    const info = await writeCloudCheckpointManifest(scope, BACKEND_NAME, name, {
       snapshotName: snapshotId,
       sourceBoxId: box.id,
       sourceBoxName: box.name,

@@ -43,6 +43,16 @@ describe('streamJobToCompletion', () => {
     expect(res.job?.boxId).toBe('box-1');
   });
 
+  it("hands a finished job's warnings to onWarning (hub-checkpoints-plan)", async () => {
+    const { client } = fakeClient([
+      { id: 'j', status: 'running' },
+      { id: 'j', status: 'done', boxId: 'b', warnings: ['default checkpoint x not found'] },
+    ]);
+    const seen: string[] = [];
+    await streamJobToCompletion(client, 'j', { ...FAST, onWarning: (w) => seen.push(w) });
+    expect(seen).toEqual(['default checkpoint x not found']);
+  });
+
   it('surfaces a failed job as failed (never a silent done), carrying the error', async () => {
     const { client } = fakeClient([
       { id: 'j', status: 'running' },

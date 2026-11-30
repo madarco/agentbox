@@ -41,7 +41,7 @@ export type CreateBoxFn = (
   jobId: string,
   /** A create step began (`CreateBoxRequest.onStep`); the drain owns the clock. */
   onStep?: (step: LifecycleStep) => void,
-) => Promise<{ boxId: string; agentStartError?: string }>;
+) => Promise<{ boxId: string; agentStartError?: string; warnings?: string[] }>;
 
 /**
  * Side-effecting steps a {@link makeControlPlaneCreateBox} needs, all injected
@@ -90,6 +90,8 @@ export interface CreateBoxDeps {
     repoKey?: string;
     /** The PC the box is built for (CreateJobRequest.requester). */
     requester?: { machineId: string; label?: string; folder?: string };
+    /** The project's folder inside the repo (CreateJobRequest.projectSubdir). */
+    projectSubdir?: string;
     provider: string;
     /**
      * Agent the box is being created for. Registered on the control plane so a
@@ -108,7 +110,7 @@ export interface CreateBoxDeps {
     onLog?: (line: string) => void;
     /** Pass to `provider.create` as `onStep`, and mark the agent start with it. */
     onStep?: (step: LifecycleStep) => void;
-  }): Promise<{ id: string; agentStartError?: string }>;
+  }): Promise<{ id: string; agentStartError?: string; warnings?: string[] }>;
   /** Make a per-job temp dir path. */
   tmpDir(jobId: string): string;
   /** Remove the temp checkout (best-effort). */
@@ -388,6 +390,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         repoUrl: request.repoUrl,
         ...(request.repoKey ? { repoKey: request.repoKey } : {}),
         ...(request.requester ? { requester: request.requester } : {}),
+        ...(request.projectSubdir ? { projectSubdir: request.projectSubdir } : {}),
         provider: request.provider,
         ...(carry ? { carry } : {}),
         // Carry the job's agent through to the box record + its plane
@@ -407,7 +410,11 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         onStep: step,
       });
       log(`created box ${box.id}`);
-      return { boxId: box.id, agentStartError: box.agentStartError };
+      return {
+        boxId: box.id,
+        agentStartError: box.agentStartError,
+        ...(box.warnings?.length ? { warnings: box.warnings } : {}),
+      };
     } finally {
       await deps.cleanup(dir);
     }
@@ -436,7 +443,10 @@ export async function drainOneCreateJob(
   // (which would drop the box id and add a second failed step).
   let outcome: { status: 'done' | 'failed'; result: CreateJobResult };
   try {
-    const { boxId, agentStartError } = await createBox(job.request, job.id, (s) => clock.begin(s));
+    const { boxId, agentStartError, warnings } = await createBox(job.request, job.id, (s) =>
+      clock.begin(s),
+    );
+    const warned = warnings?.length ? { warnings } : {};
     if (agentStartError) {
       // The box was created; starting the agent in-box failed. Fail the job but
       // keep the box id so it's adoptable/attachable (the user re-logins + retries).
@@ -451,11 +461,12 @@ export async function drainOneCreateJob(
           error: agentStartError,
           errorCategory: classifyLifecycleError(agentStartError, { step: 'agent-start' }),
           steps: clock.steps(),
+          ...warned,
         },
       };
     } else {
       clock.end(true);
-      outcome = { status: 'done', result: { boxId, steps: clock.steps() } };
+      outcome = { status: 'done', result: { boxId, steps: clock.steps(), ...warned } };
     }
   } catch (err) {
     // A failed job always ends on an `ok: false` step, even with none open.

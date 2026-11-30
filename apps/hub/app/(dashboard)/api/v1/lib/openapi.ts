@@ -6301,14 +6301,30 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Checkpoints'],
           summary: "List a project's (or every project's) checkpoints",
           description:
-            'The project checkpoint store lives on the hub machine, keyed by the absolute project root. Pass `?project=<abs root>` for one project, or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.',
+            "The project checkpoint store lives on the hub machine. Pass `?project=<abs root>` for one project (keyed by its absolute path), `?repo=<url>[&subdir=<folder>]` for the cloud checkpoints of the boxes this hub's worker built from that repo (keyed by the repo, since the worker builds from throwaway clones; every spelling of one repo is one key), or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.",
           parameters: [
             {
               name: 'project',
               in: 'query',
               required: false,
               schema: { type: 'string' },
-              description: 'Absolute project root (required unless global=1).',
+              description: 'Absolute project root (one of project, repo or global=1).',
+            },
+            {
+              name: 'repo',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 1024 },
+              description:
+                "A repo URL (https, scp or ssh form): the checkpoints of the boxes this hub's worker built from it.",
+            },
+            {
+              name: 'subdir',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 512 },
+              description:
+                "With repo: the project's folder inside the repo (no `..`). Omit for the repo root.",
             },
             {
               name: 'global',
@@ -6334,14 +6350,36 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Checkpoints'],
           summary: 'Delete a checkpoint',
           description:
-            'Removes one checkpoint from every store that had it and sweeps any dangling default-checkpoint config pointer. Backs `agentbox checkpoint rm`.',
+            "Removes one checkpoint from every store that had it and sweeps any dangling default-checkpoint pointer (project config for a project; the hub's repo default for a repo). Exactly one of project, repo or segment. Backs `agentbox checkpoint rm`.",
           parameters: [
             {
               name: 'project',
               in: 'query',
-              required: true,
+              required: false,
               schema: { type: 'string' },
               description: 'Absolute project root.',
+            },
+            {
+              name: 'repo',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 1024 },
+              description: "A repo URL: a checkpoint of a box this hub's worker built from it.",
+            },
+            {
+              name: 'subdir',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 512 },
+              description: "With repo: the project's folder inside the repo.",
+            },
+            {
+              name: 'segment',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', pattern: '^[0-9a-f]{16}-[a-z0-9_]{1,32}$' },
+              description:
+                'A store segment from an `unmatched` group of the global listing (no project, no repo).',
             },
             {
               name: 'ref',
@@ -6364,6 +6402,53 @@ export function buildOpenApi(): Record<string, unknown> {
               content: {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/CheckpointRemoveResult' },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/checkpoints/default': {
+        put: {
+          tags: ['Checkpoints'],
+          summary: "Set or clear the hub's default checkpoint for a repo",
+          description:
+            "What a worker create from that repo (+ folder) on that provider starts from when the requester sends no snapshot. A requested snapshot (the `--snapshot` flag, then the requester\'s project config) still wins. Cleared automatically when the checkpoint is deleted. Backs `agentbox checkpoint set-default` and `checkpoint create --set-default` on a worker-built box.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['repo', 'provider', 'ref'],
+                  properties: {
+                    repo: { type: 'string', maxLength: 1024, description: 'A repo URL.' },
+                    subdir: {
+                      type: 'string',
+                      maxLength: 512,
+                      description: "The project\'s folder inside the repo.",
+                    },
+                    provider: { type: 'string', description: 'A cloud provider (not docker).' },
+                    ref: {
+                      type: 'string',
+                      nullable: true,
+                      description: 'The checkpoint name, or null to clear the default.',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The default as now set',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CheckpointDefaultResult' },
                 },
               },
             },
@@ -8817,6 +8902,12 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 "A failed job's reason — so a create reports the failure, not a silent 'done'.",
             },
+            warnings: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'What a control-plane create did differently from what was asked (a default checkpoint this hub does not have, so the box started from the base image).',
+            },
             provider: { type: 'string' },
             name: { type: 'string' },
             agent: { type: 'string' },
@@ -9464,8 +9555,31 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'string',
               description: 'The config key written when setDefault was requested.',
             },
+            defaultStore: {
+              type: 'string',
+              enum: ['hub'],
+              description:
+                "`hub` when setDefault was stored as this hub's default for the box's repo (a box its worker built) instead of in a project config.",
+            },
+            repo: {
+              type: 'string',
+              description: "The repo (`host/path`) a worker-built box's checkpoint is filed under.",
+            },
+            subdir: { type: 'string', description: "With repo: the project's folder in it." },
           },
           required: ['ok', 'name', 'kind', 'ref', 'provider'],
+        },
+        CheckpointDefaultResult: {
+          type: 'object',
+          properties: {
+            ok: { const: true },
+            provider: { type: 'string' },
+            ref: { type: 'string', nullable: true },
+            repo: { type: 'string', description: 'The repo (`host/path`).' },
+            subdir: { type: 'string' },
+            previous: { type: 'string', description: 'The default this replaced or cleared.' },
+          },
+          required: ['ok', 'provider', 'ref', 'repo'],
         },
         CheckpointItem: {
           type: 'object',
@@ -9490,12 +9604,23 @@ export function buildOpenApi(): Record<string, unknown> {
               items: {
                 type: 'object',
                 properties: {
-                  segment: { type: 'string', description: 'The path-hash store segment.' },
+                  segment: { type: 'string', description: 'The store segment (`<hash>-<name>`).' },
                   projectRoot: {
                     type: 'string',
                     description: 'Absent for an orphan segment whose project config was GC-ed.',
                   },
                   label: { type: 'string' },
+                  repo: {
+                    type: 'string',
+                    description:
+                      "Set for the checkpoints of boxes this hub's worker built from a repo (`host/path`).",
+                  },
+                  subdir: { type: 'string', description: "With repo: the project's folder in it." },
+                  unmatched: {
+                    type: 'boolean',
+                    description:
+                      'Neither a project config nor a repo: removable only by `segment`.',
+                  },
                   items: { type: 'array', items: { $ref: '#/components/schemas/CheckpointItem' } },
                 },
                 required: ['segment', 'label', 'items'],
@@ -9522,6 +9647,12 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'array',
               items: { type: 'string' },
               description: "Dangling pointers in a layer we can't auto-edit (warned, not cleared).",
+            },
+            clearedHubDefaults: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'Providers whose hub repo default named the removed checkpoint (cleared).',
             },
           },
           required: ['ok', 'removed', 'clearedKeys', 'warnedKeys'],
@@ -9601,6 +9732,12 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 'With repoUrl only: the origin exactly as the client checkout spells it, when `repoUrl` is its ssh-alias expansion (`git@github-work:org/repo`). The hub never resolves it. A failed clone names the alias and the `--local` workaround, since the alias usually selects a key the hub does not have.',
             },
+            projectSubdir: {
+              type: 'string',
+              maxLength: 512,
+              description:
+                "With repoUrl only: the project's folder inside the repo (`packages/api`), when the client's project root is not the repo's top level. Part of the box's checkpoint key, so two projects of one repo keep separate checkpoints. Relative, no `..`.",
+            },
             agent: {
               type: 'string',
               description:
@@ -9633,6 +9770,17 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 "Box-shaping knobs the caller already resolved (image, snapshot, limits, size/location, carry, credential-sync, ...), so a hub-routed create builds the same box an inline one would. Absent keys fall back to the hub's own config.",
               properties: {
+                snapshot: {
+                  type: 'string',
+                  description:
+                    "The checkpoint to start from: the client's `--snapshot`, else its project's configured default. On a control box it is looked up among the checkpoints of the repo (+ projectSubdir). Absent: the hub's own default for the repo and provider, else the base image.",
+                },
+                snapshotSource: {
+                  type: 'string',
+                  enum: ['flag', 'default'],
+                  description:
+                    '`flag`: snapshot was asked for explicitly, so one the hub does not have fails the create before anything is provisioned. `default` (and absent, what older clients send): a missing snapshot starts from the base image with a warning on the job.',
+                },
                 persistent: {
                   type: 'boolean',
                   description:

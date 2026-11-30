@@ -60,6 +60,13 @@ export interface CreateJobRequest {
    * caller's verified device token when there is one.
    */
   requester?: { machineId: string; label?: string; folder?: string };
+  /**
+   * The project's folder inside the repo (`packages/api`), when the requester's
+   * project root is not the repo's top level. Part of the box's checkpoint key,
+   * so two projects of one repo never see each other's checkpoints. Absent =
+   * the repo root (and what an older client sends). docs/hub-checkpoints-plan.md.
+   */
+  projectSubdir?: string;
   /** Cloud provider to create the box on (e.g. 'e2b', 'vercel', 'daytona', 'hetzner'). */
   provider: string;
   /** Base branch to fork the box's `agentbox/<name>` branch from (default: repo HEAD). */
@@ -110,6 +117,7 @@ export interface CreateJobRequest {
  */
 export const PORTABLE_CREATE_OPT_KEYS = [
   'snapshot',
+  'snapshotSource',
   'image',
   'withPlaywright',
   'withEnv',
@@ -136,6 +144,13 @@ export type PortableCreateOptKey = (typeof PORTABLE_CREATE_OPT_KEYS)[number];
 export interface CreateJobRequestOpts {
   /** Start from this checkpoint (CLI `--snapshot`). */
   snapshot?: string;
+  /**
+   * Where `snapshot` came from: the `--snapshot` flag (`flag`: a ref the hub
+   * cannot find fails the create) or the PC's configured default (`default`: a
+   * missing ref falls back to the base image, with a warning). Absent (an older
+   * client) is treated as `default`.
+   */
+  snapshotSource?: 'flag' | 'default';
   /** Box image override (`--image`). */
   image?: string;
   withPlaywright?: boolean;
@@ -225,6 +240,11 @@ export interface CreateJobResult {
   errorCategory?: LifecycleErrorCategory;
   /** Per-step timings, in order. */
   steps?: StepTiming[];
+  /**
+   * Things the create did differently from what was asked, for the requester to
+   * print (a configured default checkpoint the hub does not have, …).
+   */
+  warnings?: string[];
 }
 
 /** A durable box-creation job (the hosted plane's create queue). */

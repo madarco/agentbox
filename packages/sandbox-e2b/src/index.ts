@@ -26,6 +26,7 @@ import {
   removeCloudCheckpointDir,
   resolveCloudCheckpoint,
   writeCloudCheckpointManifest,
+  checkpointScopeOf,
 } from '@agentbox/sandbox-cloud';
 import { readCliStamp, recordBox, type ProviderModule } from '@agentbox/sandbox-core';
 import { e2bBackend, DEFAULT_BOX_IMAGE_REF } from './backend.js';
@@ -106,7 +107,8 @@ function snapshotName(boxName: string, checkpointName: string): string {
  */
 const e2bCheckpoint: ProviderCheckpoint = {
   async create(box: BoxRecord, name: string) {
-    if (!box.projectRoot) {
+    const scope = checkpointScopeOf(box);
+    if (!scope) {
       throw new Error(
         'cloud checkpoint requires the box to have a project root (run `agentbox checkpoint` from inside the project)',
       );
@@ -125,7 +127,7 @@ const e2bCheckpoint: ProviderCheckpoint = {
     } catch {
       // not worth failing the checkpoint over a state-record write
     }
-    const info = await writeCloudCheckpointManifest(box.projectRoot, BACKEND_NAME, name, {
+    const info = await writeCloudCheckpointManifest(scope, BACKEND_NAME, name, {
       snapshotName: snapshotId,
       sourceBoxId: box.id,
       sourceBoxName: box.name,
