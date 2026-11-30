@@ -98,13 +98,22 @@ async function wizard(ctx: Ctx): Promise<void> {
     await pty.send('<Enter>');
     await pty.waitFor('Build the box image', 30_000);
     await pty.send('<Enter>');
-    // After the bake the wizard installs skills, then offers the menu-bar app. Decline:
-    // the test must not install or update the user's /Applications/AgentBox.app.
+    // After the bake the wizard installs skills, may offer to pin agentbox on PATH, then
+    // offers the menu-bar app. Decline both: the test must not edit a shell rc file or
+    // install or update the user's /Applications/AgentBox.app.
+    let pathAnswered = false;
     const offer = await poll(
       'the wizard to finish the bake and reach the menu-bar step',
       async () => {
         const s = await pty.screen().catch(() => 'EXITED');
         if (/menu-bar app/.test(s)) return 'offer';
+        if (!pathAnswered && /Keep agentbox on PATH/.test(s)) {
+          pathAnswered = true;
+          await shot('2-path');
+          await pty.send('<Right>');
+          await pty.send('<Enter>');
+          return undefined;
+        }
         if (s === 'EXITED') return 'exited';
         if (/create failed|prepare failed|bake failed/i.test(s))
           throw new Error(`wizard error:\n${s}`);

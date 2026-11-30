@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { boxSh, createBox, waitBoxState } from '../lib/box.js';
-import { ab } from '../lib/exec.js';
+import { ab, poll } from '../lib/exec.js';
 import { cloneTestRepo } from '../lib/github.js';
 import { hubBox } from '../lib/hub.js';
 import type { Ctx, ScenarioDef } from '../lib/runner.js';
@@ -167,9 +167,19 @@ export const s3: ScenarioDef = {
         const ls = await ab(['checkpoint', 'ls'], { cwd: v(ctx).repo, log: ctx.log });
         if (ls.stdout.includes(v(ctx).checkpoint))
           throw new Error(`${v(ctx).checkpoint} still listed after rm`);
-        const leaks = (await findLeaks(ctx.target, ctx.opts.runId, ctx.log)).filter((l) =>
-          l.name.includes(`-${ctx.scenario}`),
-        );
+        // A cloud API can list a sandbox for a few seconds after its delete returned.
+        const scan = async () =>
+          (await findLeaks(ctx.target, ctx.opts.runId, ctx.log)).filter((l) =>
+            l.name.includes(`-${ctx.scenario}`),
+          );
+        let leaks = await scan();
+        if (leaks.length) {
+          await poll(
+            'the provider to drop the destroyed sandboxes',
+            async () => ((leaks = await scan()).length ? undefined : true),
+            { timeoutMs: 90_000, intervalMs: 10_000 },
+          ).catch(() => undefined);
+        }
         if (leaks.length)
           throw new Error(`left behind: ${leaks.map((l) => `${l.kind} ${l.name}`).join(', ')}`);
       },
