@@ -381,8 +381,10 @@ describe('device sign-in', () => {
     writeFileSync(join(root, '0123456789abcdef', 'hosts.yml'), 'oauth_token: leftover\n');
     writeFileSync(join(root, '0123456789abcdef.pid'), '999999\n');
     loginBackend();
-    await until(() => !existsSync(join(root, '0123456789abcdef')));
-    expect(existsSync(join(root, '0123456789abcdef'))).toBe(false);
-    expect(existsSync(join(root, '0123456789abcdef.pid'))).toBe(false);
+    // The sweep deletes the two one after the other, in directory order.
+    const left = (): string[] =>
+      ['0123456789abcdef', '0123456789abcdef.pid'].filter((n) => existsSync(join(root, n)));
+    await until(() => left().length === 0);
+    expect(left()).toEqual([]);
   });
 });

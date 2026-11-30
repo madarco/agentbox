@@ -164,7 +164,8 @@ describe('resolveWorkerCheckpoint', () => {
     if (r.ok) return;
     expect(r.error).toContain("'warm'");
     expect(r.error).toContain('github.com/acme/widgets (packages/api)');
-    expect(r.error).toContain('available: setup, deps');
+    // Listed by capture time; two captures in the same millisecond have no order.
+    expect(r.error).toMatch(/available: (setup, deps|deps, setup)\b/);
   });
 
   it('falls back to the base with a warning for a missing default (and an older client)', async () => {
