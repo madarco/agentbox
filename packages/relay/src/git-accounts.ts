@@ -266,6 +266,8 @@ export function gitAccountEnv(
       const vars = ghTokenVars(account.host);
       env[vars.use] = account.token;
       for (const v of vars.drop) delete env[v];
+      // Without GH_HOST, gh talks to github.com whatever token it holds.
+      if (account.host !== 'github.com') env['GH_HOST'] = account.host;
     }
   }
   return env;
@@ -287,8 +289,9 @@ export function gitAccountPinEnv(
  * `get` with a pin whose account is the one the request's path owner maps to
  * answers that account's token. Everything else asks git for the default with
  * the hub's own `GIT_CONFIG_*` entries stripped, so the machine's helpers answer
- * exactly as they did before the hub installed this one. `store`/`erase` are
- * ignored: the accounts file is the only place an account's token changes.
+ * exactly as they did before the hub installed this one. `store`/`erase` of a
+ * default credential are forwarded the same way; for an account's token they
+ * are ignored (the accounts file is the only place one changes).
  */
 export const GIT_CREDENTIAL_HELPER_SOURCE = `'use strict';
 // agentbox hub: per-owner GitHub accounts (docs/hub-git-accounts-plan.md). Written by the hub.
@@ -296,7 +299,7 @@ const fs = require('fs');
 const { spawnSync } = require('child_process');
 const file = process.argv[2];
 const op = process.argv[3];
-if (op !== 'get') process.exit(0);
+if (op !== 'get' && op !== 'store' && op !== 'erase') process.exit(0);
 let input = '';
 try { input = fs.readFileSync(0, 'utf8'); } catch (e) { process.exit(0); }
 const req = {};
@@ -319,6 +322,26 @@ function find(accounts, h, o) {
   return accounts.find((a) => a && lower(a.host) === h && Array.isArray(a.owners) &&
     a.owners.some((x) => lower(x) === o)) || null;
 }
+const env = Object.assign({}, process.env);
+const base = Number(env.${GIT_CONFIG_BASE_ENV} || '0');
+if (base > 0) env.GIT_CONFIG_COUNT = String(base); else delete env.GIT_CONFIG_COUNT;
+delete env.${GIT_ACCOUNT_PIN_ENV};
+delete env.GIT_ASKPASS;
+delete env.SSH_ASKPASS;
+env.GIT_TERMINAL_PROMPT = '0';
+// The machine's own helpers, as git would have run them without this one: the
+// request as git sent it (path included; the machine's own useHttpPath decides
+// whether its helpers see it), with the hub's GIT_CONFIG entries stripped.
+function machine(sub) {
+  return spawnSync('git', ['credential', sub], { input, env, encoding: 'utf8', timeout: 30000 });
+}
+if (op !== 'get') {
+  // An account's token is only ever changed through the accounts file; a
+  // default credential's store/erase reaches the machine's helpers as before.
+  const isAccountToken = load().some((a) => a && a.token && a.token === req.password);
+  if (!isAccountToken) machine(op === 'store' ? 'approve' : 'reject');
+  process.exit(0);
+}
 if (pin && pin !== '-' && pin.indexOf('/') > 0) {
   const accounts = load();
   const mine = find(accounts, host, owner);
@@ -328,17 +351,7 @@ if (pin && pin !== '-' && pin.indexOf('/') > 0) {
     process.exit(0);
   }
 }
-const env = Object.assign({}, process.env);
-const base = Number(env.${GIT_CONFIG_BASE_ENV} || '0');
-if (base > 0) env.GIT_CONFIG_COUNT = String(base); else delete env.GIT_CONFIG_COUNT;
-delete env.${GIT_ACCOUNT_PIN_ENV};
-delete env.GIT_ASKPASS;
-delete env.SSH_ASKPASS;
-env.GIT_TERMINAL_PROMPT = '0';
-const r = spawnSync('git', ['credential', 'fill'], {
-  input: 'protocol=' + (req.protocol || 'https') + '\\nhost=' + (req.host || '') + '\\n\\n',
-  env, encoding: 'utf8', timeout: 30000,
-});
+const r = machine('fill');
 if (r.status === 0 && typeof r.stdout === 'string') {
   for (const line of r.stdout.split('\\n')) {
     if (/^(username|password)=/.test(line)) process.stdout.write(line + '\\n');

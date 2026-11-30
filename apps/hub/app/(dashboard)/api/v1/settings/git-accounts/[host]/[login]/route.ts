@@ -14,11 +14,8 @@ export async function DELETE(req: Request, ctx: Ctx): Promise<Response> {
   const { host, login } = await ctx.params;
   const owner = new URL(req.url).searchParams.get('owner') ?? undefined;
   try {
-    const r = await backend.removeGitAccount(
-      decodeURIComponent(host),
-      decodeURIComponent(login),
-      owner,
-    );
+    // Next has already decoded the path params.
+    const r = await backend.removeGitAccount(host, login, owner);
     return r.ok ? ok(r.value) : fail(r.code, r.error);
   } catch (e) {
     return fail('internal', e instanceof Error ? e.message : String(e));

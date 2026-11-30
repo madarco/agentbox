@@ -373,6 +373,14 @@ export function createGitAccountLoginBackend(
       const same = [...sessions.values()].find(
         (s) => live(s) && `${s.host} ${[...s.owners].sort().join(',')}` === key,
       );
+      if (same && same.replace !== replace) {
+        // Joining would drop (or add) the replace silently.
+        return {
+          ok: false,
+          code: 'conflict',
+          error: `a sign-in for ${owners.join(', ')} on ${host} is already in flight ${same.replace ? 'with' : 'without'} --replace; cancel it first`,
+        };
+      }
       if (same) return { ok: true, value: view(same) };
       if ([...sessions.values()].filter(live).length >= MAX_LIVE) {
         return {

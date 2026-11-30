@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -107,6 +107,7 @@ describe('gitAccountEnv', () => {
     );
     expect(out.GH_ENTERPRISE_TOKEN).toBe(GHES_TOKEN);
     expect(out.GH_TOKEN).toBeUndefined();
+    expect(out.GH_HOST).toBe('ghe.example.com');
   });
 
   it('pins an unparseable or missing origin to the default', () => {
@@ -195,6 +196,29 @@ describe('credential helper (run for real)', () => {
 
   it("a box on an account repo gets the default for another owner's repo", () => {
     expect(fill('someone/thing.git', 'github.com/acme')).toBe('DEFAULT');
+  });
+
+  it("passes the path to the machine's helpers, and forwards a default credential's erase", () => {
+    const log = join(dir, 'machine.log');
+    writeFileSync(
+      join(dir, '.gitconfig'),
+      `[credential "https://github.com"]\n\tuseHttpPath = true\n\thelper = "!f() { echo \\"$1 $(cat | tr '\\\\n' ' ')\\" >> ${log}; echo username=x; echo password=DEFAULT; }; f"\n`,
+    );
+    expect(fill('someone/thing.git')).toBe('DEFAULT');
+    const run = (op: string, password: string): void => {
+      spawnSync('git', ['credential', op], {
+        input: `protocol=https\nhost=github.com\npath=someone/thing.git\nusername=x\npassword=${password}\n\n`,
+        env: hubEnv,
+        encoding: 'utf8',
+      });
+    };
+    run('reject', 'DEFAULT');
+    run('reject', SECOND_TOKEN);
+    const seen = readFileSync(log, 'utf8');
+    expect(seen).toContain('get protocol=https host=github.com path=someone/thing.git');
+    expect(seen).toContain('erase protocol=https host=github.com path=someone/thing.git');
+    // An account's token is never handed to the machine's helpers.
+    expect(seen).not.toContain(SECOND_TOKEN);
   });
 });
 

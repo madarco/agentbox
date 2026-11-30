@@ -19,6 +19,7 @@ import {
   maskTokens,
   normalizeGitHost,
   overbroadScopes,
+  parseGitRemote,
   readGitAccountsSync,
   refreshGitAccountHelperEnv,
   remoteHostOwner,
@@ -268,8 +269,15 @@ export function createGitAccountsBackend(
     for (const url of urls) {
       const ho = remoteHostOwner(url);
       if (!ho || ho.host !== host || !owners.includes(ho.owner)) continue;
-      const slug = slugOf(url);
-      if (slug) out.add(slug);
+      try {
+        // Lowercase owner, as GitHub's own path matching is case-insensitive.
+        const [, name] = parseGitRemote(url)
+          .path.replace(/\.git$/, '')
+          .split('/');
+        if (name) out.add(`${ho.owner}/${name}`);
+      } catch {
+        /* not a repo URL */
+      }
       if (out.size >= MAX_ACCESS_CHECKS) break;
     }
     return [...out].sort();
@@ -446,13 +454,4 @@ export function createGitAccountsBackend(
       return { ok: true, value: { host, ...removed } };
     },
   };
-}
-
-/** `owner/name` of a remote URL, without `.git`. */
-function slugOf(url: string): string | null {
-  const ho = remoteHostOwner(url);
-  if (!ho) return null;
-  const m = /[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url.trim());
-  if (!m || m[1]!.toLowerCase() !== ho.owner) return null;
-  return `${ho.owner}/${m[2]!}`;
 }

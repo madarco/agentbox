@@ -9,7 +9,8 @@
  *     link (it never opens a browser) and waits;
  *   - `--token-stdin`: a pasted classic or fine-grained token;
  *   - `--gh-user <login>`: a login in THIS PC's `gh`, after showing what will
- *     be sent where and asking (no flag skips that prompt).
+ *     be sent where and asking (no flag skips that prompt). The login and
+ *     scopes are read from GitHub here, so the token leaves only on a yes.
  */
 import { setTimeout as delay } from 'node:timers/promises';
 import { Command } from 'commander';
@@ -19,10 +20,14 @@ import type {
   HubApiClient,
   HubApiGitAccount,
   HubApiGitAccountAddResult,
-  HubApiGitAccountCheck,
 } from '../control-plane/hub-api-client.js';
 import { HubApiError } from '../control-plane/hub-api-client.js';
 import { withHubClient } from '../control-plane/with-hub.js';
+import {
+  overbroadScopes,
+  resolveTokenLogin,
+  resolveTokenScopes,
+} from '../control-plane/host-git-token.js';
 
 const collect = (v: string, acc: string[]): string[] => [...acc, ...v.split(',')];
 
@@ -41,17 +46,6 @@ function printResult(r: HubApiGitAccountAddResult): void {
         : ''),
   );
   for (const w of r.warnings) log.warn(w);
-}
-
-function checkLines(c: HubApiGitAccountCheck): string[] {
-  return [
-    `Account: @${c.login} on ${c.host}`,
-    c.scopes.length > 0
-      ? `Scopes: ${c.scopes.join(', ')}`
-      : 'Scopes: none reported (fine-grained token)',
-    ...c.access.map((a) => `${a.ok ? 'can read' : 'CANNOT read'} ${a.repo}`),
-    ...c.warnings.map((w) => `Warning: ${w}`),
-  ];
 }
 
 async function deviceSignIn(
@@ -188,22 +182,37 @@ const addSub = new Command('add')
             process.exitCode = 1;
             return;
           }
-          const check = await client.checkGitAccountToken({ host, token, owners });
-          const mismatch =
-            check.login.toLowerCase() !== opts.ghUser.toLowerCase()
-              ? [`Note: gh's token for @${opts.ghUser} resolves to @${check.login}.`]
-              : [];
+          // Resolved here, straight from GitHub: the token must not reach the
+          // hub before the user said yes. The hub checks repo access on save.
+          const [login, scopes] = await Promise.all([
+            resolveTokenLogin(token, host),
+            resolveTokenScopes(token, host),
+          ]);
+          if (!login) {
+            log.error(`${host} did not accept gh's token for @${opts.ghUser}; nothing was sent.`);
+            process.exitCode = 1;
+            return;
+          }
+          const wide = overbroadScopes(scopes);
           note(
             [
-              ...checkLines(check),
-              ...mismatch,
+              `Account: @${login} on ${host}`,
+              scopes.length > 0
+                ? `Scopes: ${scopes.join(', ')}`
+                : 'Scopes: none reported (fine-grained token)',
+              ...(wide.length > 0
+                ? [`Warning: the token carries ${wide.join(', ')}, far more than the hub needs.`]
+                : []),
+              ...(login.toLowerCase() !== opts.ghUser.toLowerCase()
+                ? [`Note: gh's token for @${opts.ghUser} resolves to @${login}.`]
+                : []),
               `Owners: ${owners.join(', ')}`,
               `Destination: the hub at ${client.url}`,
               'The hub will hold this token and use it for these owners. Boxes never receive it.',
             ].join('\n'),
             'Send a GitHub token to the hub',
           );
-          const ok = await confirm({ message: `Send @${check.login}'s token to the hub?` });
+          const ok = await confirm({ message: `Send @${login}'s token to the hub?` });
           if (isCancel(ok) || !ok) {
             log.warn('cancelled; nothing was sent.');
             process.exitCode = 1;

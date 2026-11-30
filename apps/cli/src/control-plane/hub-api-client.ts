@@ -2340,7 +2340,6 @@ export class HubApiClient {
     return this.request<HubApiAccountList>('GET', `/accounts${q}`);
   }
 
-  /** Store a setup token or API key account (`POST /api/v1/accounts`). */
   /** Per-owner GitHub accounts on this hub (docs/hub-git-accounts-plan.md). */
   listGitAccounts(): Promise<HubApiGitAccountList> {
     return this.request<HubApiGitAccountList>('GET', '/settings/git-accounts');
@@ -2405,6 +2404,7 @@ export class HubApiClient {
     );
   }
 
+  /** Store a setup token or API key account (`POST /api/v1/accounts`). */
   async addPastedAccount(body: {
     agent: string;
     id: string;

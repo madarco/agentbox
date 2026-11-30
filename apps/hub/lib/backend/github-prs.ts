@@ -152,6 +152,7 @@ export function createGithubPrSync(
   const states = new Map<string, WorkspaceSyncState>();
   /** Keyed by normalised repo URL; `null` = not a GitHub repo, cached so it is not asked again. */
   const repoByUrl = new Map<string, RepoRef | null>();
+  const misses = new Set<string>();
   const refByProjectId = new Map<string, RepoRef>();
   /** The gh login per credential: `''` is the default, else `<host>/<login>` of an account. */
   const ghUsers = new Map<string, { login: string | null; at: number }>();
@@ -182,6 +183,11 @@ export function createGithubPrSync(
     // nothing on GitHub to poll for it.
     if (!key) return null;
     if (repoByUrl.has(key)) return repoByUrl.get(key) ?? null;
+    // A miss is remembered per credential: adding a GitHub account for the
+    // owner must retry the lookup rather than keep the default token's 404.
+    const account = gitAccountForRemote(project.repoUrl);
+    const missKey = `${key}\0${account ? `${account.host}/${account.login}` : ''}`;
+    if (misses.has(missKey)) return null;
     const arg = ghRepoArg(project.repoUrl);
     if (!arg) {
       repoByUrl.set(key, null);
@@ -208,13 +214,18 @@ export function createGithubPrSync(
     }
     // A failed lookup is cached only when gh answered: a timeout says nothing
     // about whether the repo is on GitHub.
-    if (r) repoByUrl.set(key, ref);
+    if (r) {
+      if (ref) repoByUrl.set(key, ref);
+      else misses.add(missKey);
+    }
     return ref;
   }
 
   async function sync(ws: WorkspaceRecord): Promise<GithubSyncStatus> {
     const user = await currentUser();
-    if (user === null) return 'unavailable';
+    // A dead default login still leaves the repos a GitHub account serves.
+    const hasAccount = (p: WorkspaceProject): boolean => gitAccountForRemote(p.repoUrl) !== null;
+    if (user === null && !ws.projects.some(hasAccount)) return 'unavailable';
     // The repos the workspace names, wherever they are checked out — including
     // nowhere. A project with no remote contributes none.
     const folders = hostEntryOf(ws.hosts, host())?.projectRoots ?? {};
@@ -222,6 +233,7 @@ export function createGithubPrSync(
     const repoUrlOf = new Map<string, string>();
     const ledgerRows: TimelineEventInput[] = [];
     for (const project of ws.projects) {
+      if (user === null && !hasAccount(project)) continue;
       const ref = await repoOf(project);
       if (!ref) continue;
       repos.set(ref.nameWithOwner, ref);

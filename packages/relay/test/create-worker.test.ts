@@ -512,6 +512,36 @@ describe('aliasCloneError', () => {
       expect(e?.message).toContain('git-account add --owner acme');
     });
 
+    it('points at the existing account when the owner already has one', async () => {
+      const { mkdtempSync, writeFileSync } = await import('node:fs');
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      const file = join(mkdtempSync(join(tmpdir(), 'cw-')), 'git-accounts.json');
+      writeFileSync(
+        file,
+        JSON.stringify({
+          version: 1,
+          accounts: [
+            {
+              host: 'github.com',
+              login: 'second-user',
+              owners: ['acme'],
+              token: 't',
+              source: 'token',
+              addedAt: 'x',
+            },
+          ],
+        }),
+      );
+      process.env.AGENTBOX_GIT_ACCOUNTS_FILE = file;
+      const e = aliasCloneError(
+        { repoUrl: 'https://github.com/acme/secret.git' },
+        new Error('fatal: repository not found'),
+      );
+      expect(e?.message).toContain("already use the hub's account @second-user");
+      expect(e?.message).toContain('--owner acme --replace');
+    });
+
     it('still leaves a network failure alone', () => {
       expect(
         aliasCloneError({ repoUrl: 'https://github.com/acme/w.git' }, new Error('network down')),

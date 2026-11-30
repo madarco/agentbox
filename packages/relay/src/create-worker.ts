@@ -1,6 +1,11 @@
 import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
 import { sshHostOfRemote } from '@agentbox/config';
-import { activeGitAccountsFile, gitAccountPinEnv, remoteHostOwner } from './git-accounts.js';
+import {
+  activeGitAccountsFile,
+  gitAccountForRemote,
+  gitAccountPinEnv,
+  remoteHostOwner,
+} from './git-accounts.js';
 import { parseGitRemote } from './git-pat.js';
 import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
@@ -242,11 +247,17 @@ export function aliasCloneError(
   // On a hub that holds per-owner GitHub accounts, the fix that keeps the hub
   // path: give the owner's account to the hub (docs/hub-git-accounts-plan.md).
   const ho = remoteHostOwner(request.repoUrl);
+  const hostFlag = ho && ho.host !== 'github.com' ? ` --host ${ho.host}` : '';
+  const existing = gitAccountForRemote(request.repoUrl);
   const accountFix =
-    ho && activeGitAccountsFile()
-      ? `To let the control box reach repos of \`${ho.owner}\`, add the GitHub account that can read them: ` +
-        `\`agentbox hub git-account add --owner ${ho.owner}${ho.host === 'github.com' ? '' : ` --host ${ho.host}`}\`. `
-      : '';
+    !ho || !activeGitAccountsFile()
+      ? ''
+      : existing
+        ? `Repos of \`${ho.owner}\` already use the hub's account @${existing.login}, which cannot read this one: ` +
+          `give @${existing.login} access to it, or sign in with the account that can: ` +
+          `\`agentbox hub git-account add --owner ${ho.owner}${hostFlag} --replace\`. `
+        : `To let the control box reach repos of \`${ho.owner}\`, add the GitHub account that can read them: ` +
+          `\`agentbox hub git-account add --owner ${ho.owner}${hostFlag}\`. `;
   // Only an access failure is the alias's doing; a missing branch or a network
   // error keeps its own message.
   if (asWritten && asWritten !== request.repoUrl && accessFailure) {
@@ -263,7 +274,9 @@ export function aliasCloneError(
   if (accessFailure && accountFix) {
     return new Error(
       `the control box could not clone ${request.repoUrl}: ${reason}\n` +
-        `Its GitHub credential for ${ho!.host} most likely cannot read repos of \`${ho!.owner}\`. ` +
+        (existing
+          ? ''
+          : `Its GitHub credential for ${ho!.host} most likely cannot read repos of \`${ho!.owner}\`. `) +
         `${accountFix}${workaround}`,
       { cause: err },
     );

@@ -71,8 +71,9 @@ the PC (that plan's open question 1).
      survive a restart and the restart path is pure cleanup.
    - **`--token-stdin`**: a pasted classic or fine-grained token, read from stdin. Never on argv.
    - **`--gh-user <login>`**: `gh auth token --hostname <host> --user <login>` on THIS PC. The CLI
-     asks the hub to check it first, shows the login, the scopes, the owners and the destination
-     hub, and asks; there is no flag that skips that prompt for a keyring token.
+     resolves the login and scopes with GitHub itself (so the token does not leave the PC before
+     the answer), shows them with the owners and the destination hub, and asks; there is no flag
+     that skips that prompt for a keyring token, and without a terminal it refuses.
 
    Before saving, the hub resolves the login (`GET /user`), reads the scopes (`X-OAuth-Scopes`;
    `overbroadScopes` flags `admin:org`, `delete_repo`, `admin:enterprise`), and checks read access
@@ -101,7 +102,7 @@ the PC (that plan's open question 1).
 | Route | What |
 | --- | --- |
 | `GET /api/v1/settings/git-accounts` | `{ available, reason?, accounts: [{ host, login, owners, source, addedAt, lastCheck? }] }` |
-| `POST /api/v1/settings/git-accounts/check` | `{ host?, token, owners? }` → `{ login, scopes, overbroad, access[] }`. Stores nothing. |
+| `POST /api/v1/settings/git-accounts/check` | `{ host?, token, owners? }` → `{ login, scopes, overbroad, access[] }`. Stores nothing (for the Phase 2 modal's preview). |
 | `POST /api/v1/settings/git-accounts` | `{ host?, owners[], token, source: 'token' \| 'gh-user', replace? }` → `{ account, check, warnings, moved }` |
 | `DELETE /api/v1/settings/git-accounts/{host}/{login}` | remove an account; `?owner=` removes only that owner |
 | `POST /api/v1/settings/git-accounts/login` | `{ host?, owners[], replace? }` → sign-in view `{ session, state, userCode?, url?, … }` |

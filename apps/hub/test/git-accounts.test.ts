@@ -335,6 +335,13 @@ describe('device sign-in', () => {
     expect(spawned).toHaveLength(1);
   });
 
+  it('refuses to join a sign-in in flight with a different --replace', async () => {
+    const { login } = loginBackend();
+    await login.startGitAccountLogin({ owners: ['acme'] });
+    const r = await login.startGitAccountLogin({ owners: ['acme'], replace: true });
+    expect(r).toEqual(expect.objectContaining({ ok: false, code: 'conflict' }));
+  });
+
   it('cancel kills gh and deletes the folder', async () => {
     const { login, spawned } = loginBackend();
     const start = await login.startGitAccountLogin({ owners: ['acme'] });
