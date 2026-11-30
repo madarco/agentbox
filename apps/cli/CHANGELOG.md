@@ -11,6 +11,10 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hetzner and DigitalOcean checkpoints keep files written just before the capture.**
+
 ## [0.34.0] - 2026-11-30
 
 ### Added

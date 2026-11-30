@@ -1024,6 +1024,11 @@ Map to Hetzner's `create_image` API (`type: snapshot`). Defaults to
 → poweron) is gated on `CloudBackend.createSnapshot` signature
 extension (open follow-up).
 
+The image is of the live disk, so `createSnapshot` (hetzner and
+digitalocean) runs `sudo sync` over ssh right before the image call;
+without it a file written seconds earlier is missing from the restore. A
+failed flush refuses the checkpoint. A powered-off box skips it.
+
 Manifests share the same on-disk layout as Daytona:
 `~/.agentbox/cloud-checkpoints/hetzner/<projectSegment>/<name>/manifest.json`.
 The snapshot is labeled `agentbox.role=ckpt + agentbox.box=<sandboxId>`
