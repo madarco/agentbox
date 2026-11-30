@@ -76,6 +76,9 @@ export const CLONE_RECORD_POLICY = {
   dockerVolume: 'n/a',
   dockerCacheShared: 'carry',
   projectRoot: 'n/a',
+  // A clone of a worker-built box derives the repo scope again from its origin
+  // (`boxCheckpointScope`); nothing to copy.
+  checkpointScope: 'n/a',
   // The source's identity at create (#457); the clone's own create stamps its own.
   originUrl: 'n/a',
   repoKey: 'n/a',

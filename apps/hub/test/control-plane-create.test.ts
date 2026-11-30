@@ -275,6 +275,7 @@ describe('the portable key list is the mapping', () => {
   // test — which is the point: the list and the mapping cannot drift apart.
   const SAMPLE: Record<PortableCreateOptKey, unknown> = {
     snapshot: 'warm-1',
+    snapshotSource: 'flag',
     image: 'ghcr.io/acme/box:dev',
     withPlaywright: true,
     withEnv: true,

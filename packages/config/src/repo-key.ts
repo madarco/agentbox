@@ -323,3 +323,39 @@ export function legacySeedMatches(
   const a = path(repoKey(manifestOriginUrl));
   return a !== undefined && a === path(repoKey(repoUrl));
 }
+
+/**
+ * A project's folder inside its repo (`packages/api`), as a create or a
+ * checkpoint lookup names it: forward slashes, no leading/trailing slash, no
+ * empty, `.` or `..` segment. `''` is the repo root. Returns null for anything
+ * else (an absolute path, a traversal, a control character, over 512 chars), so
+ * a value read off the wire can be refused rather than trusted.
+ */
+export function normalizeProjectSubdir(raw: string): string | null {
+  const s = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (s.length === 0) return '';
+  if (s.length > 512 || raw.startsWith('/') || /[\0-\x1f]/.test(s)) return null;
+  const parts = s.split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) return null;
+  return parts.join('/');
+}
+
+/**
+ * `url` without any secret its userinfo carries, for a value that is sent in a
+ * query string or written into a message. An http(s) URL loses its userinfo
+ * entirely (`https://user:token@host/o/r` → `https://host/o/r`); any other
+ * scheme keeps its user and loses only a password (`ssh://git:pw@host/o/r` →
+ * `ssh://git@host/o/r`); an scp form (`git@host:o/r`) and a path are unchanged.
+ * The repo key is the same either way: it never reads the userinfo.
+ */
+export function stripRepoUrlCredentials(url: string): string {
+  const m = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/is.exec(url.trim());
+  if (!m) return url.trim();
+  const [, scheme, authority, rest] = m as unknown as [string, string, string, string];
+  const at = authority.lastIndexOf('@');
+  if (at === -1) return url.trim();
+  const host = authority.slice(at + 1);
+  if (/^https?:\/\/$/i.test(scheme)) return `${scheme}${host}${rest}`;
+  const user = authority.slice(0, at).split(':')[0] ?? '';
+  return `${scheme}${user ? `${user}@` : ''}${host}${rest}`;
+}

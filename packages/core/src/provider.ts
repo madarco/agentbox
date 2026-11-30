@@ -199,6 +199,17 @@ export interface CreateBoxRequest {
   /** Start from this checkpoint ref instead of a cold image. */
   checkpointRef?: string;
   /**
+   * The checkpoint store key to resolve `checkpointRef` in and to record on the
+   * box (`BoxRecord.checkpointScope`). Absent = `projectRoot`. Set only by a hub
+   * worker (docs/hub-checkpoints-plan.md).
+   */
+  checkpointScope?: string;
+  /**
+   * `checkpointRef` was asked for explicitly: a ref that is not found refuses the
+   * create before anything is provisioned, instead of falling back to the base.
+   */
+  checkpointRequired?: boolean;
+  /**
    * Create this box as PERSISTENT (always-on). Absent → the provider falls back
    * to the effective `box.persistent`, so a caller with no flag to forward
    * (the queue worker's config-override path) still gets the right answer.

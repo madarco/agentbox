@@ -492,6 +492,14 @@ export interface BoxRecord {
   dockerCacheShared?: boolean;
   /** Absolute host path of the project this box belongs to. */
   projectRoot?: string;
+  /**
+   * The key this box's cloud checkpoints are stored and looked up under, when it
+   * is not `projectRoot`: a hub worker builds from a throwaway clone, so it sets
+   * a repo scope (`repo:<key>/<name>[/<subdir>]`) computed from the origin it
+   * registered. Hub-side state the box cannot write. Absent = `projectRoot`
+   * (docs/hub-checkpoints-plan.md).
+   */
+  checkpointScope?: string;
   /** Monotonic 1-based index within `projectRoot`. Never recycled. */
   projectIndex?: number;
   /** The checkpoint image tag this box was started from. Docker only. */

@@ -169,6 +169,8 @@ export {
   legacyProjectSlugFromOriginUrl,
   legacySeedMatches,
   localRepoPath,
+  normalizeProjectSubdir,
+  stripRepoUrlCredentials,
   ownerRepoFromOriginUrl,
   parseSshRemote,
   repoKey,

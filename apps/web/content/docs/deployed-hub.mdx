@@ -428,7 +428,11 @@ checkout and no `~/.agentbox/projects/<hash>/config.yaml` for your repo, so ever
 `box.size<Provider>` and `box.<provider>Location`, the default checkpoint, the per-provider image
 pin, `--snapshot`, `--image`, `-b`, `--with-env`, `--vnc`, the per-provider knobs like
 `box.vercelTimeoutMs`, and your `<agent>.sessionName` — is resolved here and sent with the request.
-Anything **not** sent is not "use the project's value": it is the provider's default.
+Anything **not** sent is not "use the project's value": it is the provider's default. The one
+exception is the checkpoint: with no `--snapshot` and no configured default, the control box uses
+its own default for the repo, if you set one there (see
+[checkpoints on a control box](/docs/checkpoints-and-pausing#checkpoints-on-a-control-box)). An
+explicit `--snapshot` the control box does not have fails the create.
 
 A few options cannot cross, and the CLI says so rather than letting them vanish:
 

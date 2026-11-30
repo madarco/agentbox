@@ -40,6 +40,15 @@ describe('what a control-box create carries', () => {
     expect(opts.providerOptions).toMatchObject({ size: 'cx33' });
   });
 
+  it('says whether the snapshot is the flag or the configured default', () => {
+    expect(hetzner({}, { snapshot: 'warm-2' }).opts.snapshotSource).toBe('flag');
+    expect(
+      hetzner({ defaultCheckpointHetzner: 'warm-1' }, { snapshot: 'other' }).opts.snapshotSource,
+    ).toBe('flag');
+    expect(hetzner({ defaultCheckpointHetzner: 'warm-1' }).opts.snapshotSource).toBe('default');
+    expect(hetzner({}).opts.snapshotSource).toBeUndefined();
+  });
+
   it("sends the project's default checkpoint, not just an explicit --snapshot", () => {
     // `box.defaultCheckpoint*` never travelled: the CLI resolved it below the
     // branch that returns for a remote create.

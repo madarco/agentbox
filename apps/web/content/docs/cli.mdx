@@ -579,13 +579,18 @@ agentbox checkpoint set-default --provider hetzner warm
 
 # Delete a checkpoint
 agentbox checkpoint rm warm
+# A name that exists both here and on the control box: say which one
+agentbox checkpoint rm warm --hub
+agentbox checkpoint set-default warm --local
+# An unmatched group from `ls -g` (by its segment)
+agentbox checkpoint rm warm --hub --segment 0123456789abcdef-widgets
 
 # Start a box from a checkpoint
 agentbox create --snapshot warm
 agentbox claude --snapshot warm
 ```
 
-Checkpoints are per-project and provider-aware. `set-default --provider <name>` pins for one provider; otherwise it sets the cross-provider fallback. Docker stacks `docker commit` layers; cloud providers use native snapshots. `create`, `ls`, and `rm` run through the hub, so they capture and manage checkpoints on whichever hub owns the box — a local hub or a configured [control box](/docs/deployed-hub) — the same command in both modes.
+Checkpoints are per-project and provider-aware. `set-default --provider <name>` pins for one provider; otherwise it sets the cross-provider fallback. Docker stacks `docker commit` layers; cloud providers use native snapshots. `create`, `ls`, and `rm` run through the hub, so they capture and manage checkpoints on whichever hub owns the box — a local hub or a configured [control box](/docs/deployed-hub) — the same command in both modes. With a control box configured, `ls` lists this machine's checkpoints and the control box's checkpoints for this repo (each row says `[local]` or `[hub <host>]`); `rm` and `set-default` act where the name is, and refuse a name found in both unless you pass `--local` or `--hub`. A checkpoint on the control box gets a default stored there, per repo and provider (`set-default --clear --hub --provider <p>` clears it). See [checkpoints on a control box](/docs/checkpoints-and-pausing#checkpoints-on-a-control-box).
 
 <Callout type="warn" title="HEADS UP">
   `--merged` (flatten layers) is docker-only — cloud snapshots are always flattened. On vercel,

@@ -23,6 +23,9 @@ export async function GET(
     // `error` lets the CLI create path report a failure faithfully rather than a
     // silent "done"; provider/name/agent/createdAt round out the poll view.
     ...(job.error ? { error: job.error } : {}),
+    // What a control-plane create did differently from what was asked (a default
+    // checkpoint this hub does not have, …); the CLI prints them.
+    ...(job.warnings?.length ? { warnings: job.warnings } : {}),
     ...(job.provider ? { provider: job.provider } : {}),
     ...(job.name ? { name: job.name } : {}),
     ...(job.agent ? { agent: job.agent } : {}),
