@@ -76,6 +76,7 @@ import {
   FsCustodyStore,
   hashRpcParams,
   isValidBoxStatus,
+  listWorkspaces as listWorkspaceRecords,
   loadQueue,
   queueLogPath,
   readCurrentBranch,
@@ -247,6 +248,8 @@ import { custodyIdentityFromRegistration } from './boxes/seed-slug';
 import { createProjectCustodySlugs } from './backend/project-custody';
 import { controlPlaneCreateRequest } from './boxes/control-plane-create';
 import { createGitAccessBackend } from './backend/git-access';
+import { createGitAccountLoginBackend } from './backend/git-account-login';
+import { createGitAccountsBackend } from './backend/git-accounts';
 import { createGitIdentity, createGitIdentityBackend } from './backend/git-identity';
 import { createProjectDir } from './boxes/create-project';
 import { isHubWorkerClone, registrationProjectKey } from './boxes/project-key';
@@ -2362,6 +2365,22 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   const accountLogin = createAccountLoginBackend({
     renew: (agent, id) => accounts.renewAccount(agent, id),
   });
+  const gitAccounts = createGitAccountsBackend({
+    // The repos an access check may probe: what boxes registered and what
+    // workspaces name, never anything a client sends.
+    knownRepoUrls: async () => {
+      const regs = await handle.store.listBoxes().catch(() => []);
+      const ws = await listWorkspaceRecords().catch(() => []);
+      return [
+        ...regs.map((r) => r.originUrl ?? ''),
+        ...ws.flatMap((w) => w.projects.map((p) => p.repoUrl ?? '')),
+      ].filter((u) => u.length > 0);
+    },
+  });
+  const gitAccountLogin = createGitAccountLoginBackend({
+    save: (input, opts) => gitAccounts.saveGitAccount(input, opts),
+    inactiveReason: async () => (await gitAccounts.listGitAccounts()).reason ?? 'unavailable',
+  });
   const workspaces = createWorkspaceBackend(backendDeps);
   const custodySlugs = createProjectCustodySlugs();
   const prSync = createGithubPrSync(backendDeps);
@@ -2465,6 +2484,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...accountLogin,
     ...createGitIdentityBackend(),
     ...createGitAccessBackend(),
+    ...gitAccounts,
+    ...gitAccountLogin,
     ...workspaces,
     ...managers,
     ...timeline,

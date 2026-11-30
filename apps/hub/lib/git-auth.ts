@@ -1,7 +1,11 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { secretsEnvPath } from '@agentbox/sandbox-core';
+import { loadEffectiveConfig, STATE_DIR } from '@agentbox/config';
+import { activateGitAccounts, deactivateGitAccounts } from '@agentbox/relay';
+import { isControlBoxProcess, secretsEnvPath } from '@agentbox/sandbox-core';
 
 const execFileAsync = promisify(execFile);
 
@@ -102,6 +106,53 @@ export async function configureHubGitCredentials(
     log(
       `git credential setup failed (${err instanceof Error ? err.message : String(err)}) — ` +
         'clone/push will fall back to whatever git can authenticate with',
+    );
+    return 'failed';
+  }
+}
+
+/**
+ * Turn on per-owner GitHub accounts (docs/hub-git-accounts-plan.md) for this
+ * hub process: a control box (`AGENTBOX_HUB_WORKER=on`, which `hub expose`
+ * sets too) in `hub.gitAuth=gh` mode. Everywhere else it stays off and git/gh
+ * behave exactly as before. Installs the credential helper through this
+ * process's `GIT_CONFIG_*` env only — the machine's git config is never
+ * written. Best-effort: a failure costs the accounts, never the boot.
+ */
+export async function activateHubGitAccounts(
+  log: (line: string) => void,
+  deps: {
+    env?: NodeJS.ProcessEnv;
+    isControlBox?: () => boolean;
+    gitAuthMode?: () => Promise<'gh' | 'app' | undefined>;
+    dir?: string;
+  } = {},
+): Promise<'active' | 'off' | 'failed'> {
+  const env = deps.env ?? process.env;
+  // Off must mean off for every child too: a hub started from a shell (or a
+  // parent hub) that had the feature on would otherwise pass it down.
+  const off = (): 'off' => {
+    deactivateGitAccounts(env);
+    return 'off';
+  };
+  if (!(deps.isControlBox ?? (() => isControlBoxProcess(env)))()) return off();
+  const mode = await (
+    deps.gitAuthMode ??
+    (() =>
+      loadEffectiveConfig(homedir())
+        .then((c) => c.effective.hub.gitAuth)
+        .catch(() => undefined))
+  )();
+  if (mode === 'app') return off();
+  try {
+    const { hosts } = activateGitAccounts(deps.dir ?? join(STATE_DIR, 'hub'), env);
+    const accounts = hosts.length > 0 ? ` (accounts on ${hosts.join(', ')})` : '';
+    log(`per-owner GitHub accounts active${accounts}`);
+    return 'active';
+  } catch (err) {
+    deactivateGitAccounts(env);
+    log(
+      `per-owner GitHub accounts unavailable: ${err instanceof Error ? err.message : String(err)}`,
     );
     return 'failed';
   }

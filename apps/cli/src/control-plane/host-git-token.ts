@@ -1,5 +1,9 @@
 import { execa } from 'execa';
+import { githubApiBase } from '@agentbox/relay';
 import { resolveOriginGitHost } from '../lib/git-host.js';
+
+// Shared with the hub's git-accounts check (docs/hub-git-accounts-plan.md).
+export { githubApiBase, OVERBROAD_SCOPES, overbroadScopes } from '@agentbox/relay';
 
 /**
  * Find a GitHub token on THIS machine to hand to a control box (`hub.gitAuth=gh`).
@@ -64,16 +68,6 @@ async function fromGitCredentialHelper(cwd: string, host: string): Promise<HostG
   } catch {
     return null;
   }
-}
-
-/**
- * REST base for a GitHub host: github.com and Enterprise Cloud tenancy hosts
- * answer on `api.<host>`, self-hosted GHES on `<host>/api/v3`.
- */
-export function githubApiBase(host: string): string {
-  const h = host.toLowerCase();
-  if (h === 'github.com' || h.endsWith('.ghe.com')) return `https://api.${h}`;
-  return `https://${h}/api/v3`;
 }
 
 /** Which GitHub account a token belongs to; undefined when it can't be checked. */
@@ -147,11 +141,4 @@ export async function resolveTokenScopes(token: string, host = 'github.com'): Pr
   } catch {
     return [];
   }
-}
-
-/** Scopes worth flagging: far beyond what the hub needs to clone and push. */
-export const OVERBROAD_SCOPES = ['admin:org', 'delete_repo', 'admin:enterprise'] as const;
-
-export function overbroadScopes(scopes: readonly string[]): string[] {
-  return scopes.filter((s) => (OVERBROAD_SCOPES as readonly string[]).includes(s));
 }

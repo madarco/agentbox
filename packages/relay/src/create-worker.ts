@@ -1,5 +1,11 @@
 import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
 import { sshHostOfRemote } from '@agentbox/config';
+import {
+  activeGitAccountsFile,
+  gitAccountForRemote,
+  gitAccountPinEnv,
+  remoteHostOwner,
+} from './git-accounts.js';
 import { parseGitRemote } from './git-pat.js';
 import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
@@ -183,10 +189,15 @@ export async function cloneRepoWithLfs(
   branch?: string,
   log: (line: string) => void = () => {},
 ): Promise<void> {
+  // The repo's GitHub account, when the hub has one for its owner
+  // (docs/hub-git-accounts-plan.md); `{}` otherwise. The clone and the LFS pull
+  // are the hub's own spawns, so the request's URL is the one to trust.
+  const pin = gitAccountPinEnv(repoUrl);
   await runGit(
     branch ? ['clone', '--branch', branch, authedUrl, dest] : ['clone', authedUrl, dest],
     {
       GIT_LFS_SKIP_SMUDGE: '1',
+      ...pin,
     },
   );
   // Fetch the real LFS bytes over the forced HTTPS endpoint (best-effort). A repo
@@ -199,6 +210,7 @@ export async function cloneRepoWithLfs(
       {
         GIT_TERMINAL_PROMPT: '0',
         GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o StrictHostKeyChecking=no',
+        ...pin,
       },
       120_000,
     );
@@ -231,21 +243,41 @@ export function aliasCloneError(
     'Create the box from your PC instead, where git uses your ssh config: `agentbox create --local` ' +
     '(or set `cloud.viaHub: false` for this project).';
   const asWritten = request.repoUrlAsWritten;
+  const accessFailure = ACCESS_FAILURE.test(cause) && !/remote branch .* not found/i.test(cause);
+  // On a hub that holds per-owner GitHub accounts, the fix that keeps the hub
+  // path: give the owner's account to the hub (docs/hub-git-accounts-plan.md).
+  const ho = remoteHostOwner(request.repoUrl);
+  const hostFlag = ho && ho.host !== 'github.com' ? ` --host ${ho.host}` : '';
+  const existing = gitAccountForRemote(request.repoUrl);
+  const accountFix =
+    !ho || !activeGitAccountsFile()
+      ? ''
+      : existing
+        ? `Repos of \`${ho.owner}\` already use the hub's account @${existing.login}, which cannot read this one: ` +
+          `give @${existing.login} access to it, or sign in with the account that can: ` +
+          `\`agentbox hub git-account add --owner ${ho.owner}${hostFlag} --replace\`. `
+        : `To let the control box reach repos of \`${ho.owner}\`, add the GitHub account that can read them: ` +
+          `\`agentbox hub git-account add --owner ${ho.owner}${hostFlag}\`. `;
   // Only an access failure is the alias's doing; a missing branch or a network
   // error keeps its own message.
-  if (
-    asWritten &&
-    asWritten !== request.repoUrl &&
-    ACCESS_FAILURE.test(cause) &&
-    !/remote branch .* not found/i.test(cause)
-  ) {
+  if (asWritten && asWritten !== request.repoUrl && accessFailure) {
     const alias = sshHostOfRemote(asWritten) ?? asWritten;
     const host = sshHostOfRemote(request.repoUrl) ?? request.repoUrl;
     return new Error(
       `the control box could not clone ${request.repoUrl}: ${reason}\n` +
         `Your origin ${asWritten} uses the ssh alias \`${alias}\` (${host}), which picks a different ` +
         `ssh key on your PC. The control box reaches ${host} with its own credential, which most ` +
-        `likely cannot read this repo. ${workaround}`,
+        `likely cannot read this repo. ${accountFix}${workaround}`,
+      { cause: err },
+    );
+  }
+  if (accessFailure && accountFix) {
+    return new Error(
+      `the control box could not clone ${request.repoUrl}: ${reason}\n` +
+        (existing
+          ? ''
+          : `Its GitHub credential for ${ho!.host} most likely cannot read repos of \`${ho!.owner}\`. `) +
+        `${accountFix}${workaround}`,
       { cause: err },
     );
   }

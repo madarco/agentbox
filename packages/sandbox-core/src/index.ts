@@ -539,3 +539,11 @@ export {
   type AccountLoginWorkerPhase,
   type AccountLoginWorkerState,
 } from './account-login-session.js';
+export {
+  GIT_ACCOUNT_PIN_ENV,
+  GIT_ACCOUNTS_FILE_ENV,
+  gitAccountPin,
+  gitAccountPinEnv,
+  gitAccountPinEnvForRepo,
+  remoteHostOwner,
+} from './git-account-pin.js';

@@ -966,6 +966,13 @@ agentbox hub devices approve <code>         # approve from the setup machine (AP
 agentbox hub devices revoke <id>            # a lost laptop: its next request is refused
 agentbox hub devices rename <id> <name>
 
+# Repos only another GitHub account can read (a control box in hub.gitAuth=gh mode)
+agentbox hub git-account add --owner acme             # device sign-in run by the hub; prints a code
+agentbox hub git-account add --owner acme --token-stdin
+agentbox hub git-account add --owner acme --gh-user second-user   # this PC's gh token, asks first
+agentbox hub git-account ls [--json]
+agentbox hub git-account rm second-user               # or: rm --owner acme [--host <host>]
+
 # Point boxes + the CLI at an already-deployed hub (sets relay.controlPlaneUrl)
 agentbox hub set-url https://<your-hub-url>
 

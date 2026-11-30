@@ -17,6 +17,12 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isControlBoxProcess, resolveSshConfigTarget } from '@agentbox/sandbox-core';
+import {
+  activeGitAccountsFile,
+  ghAccountSpawnEnv,
+  ghForeignHost,
+  gitAccountForRemote,
+} from './git-accounts.js';
 import { ghHostFromRemote, repoSlugFromRemote } from './git-pat.js';
 import type { GitRpcResult } from './types.js';
 
@@ -304,6 +310,16 @@ export interface GhTarget {
  * the host that actually answers instead of becoming a bogus `GH_HOST`.
  */
 export async function resolveGhTarget(originUrl: string | undefined): Promise<GhTarget> {
+  // An account for this origin's owner (docs/hub-git-accounts-plan.md) IS the
+  // credential: the host-keyed `gh auth status` verdict describes the default
+  // login, which this box's calls will not use, so only ask whether gh exists.
+  const account = gitAccountForRemote(originUrl);
+  if (account) {
+    return {
+      host: account.host === 'github.com' ? null : account.host,
+      error: await probeGhInstalled(),
+    };
+  }
   const derived = ghHostFromRemote(originUrl);
   if (!derived) return { host: null, error: await assertGhReady(null) };
 
@@ -490,6 +506,12 @@ export interface RunHostGhOptions {
   /** `GH_HOST` for this spawn; null/omitted leaves gh on its default host. */
   host?: string | null;
   timeoutMs?: number;
+  /**
+   * The repo this call acts for, as the HUB knows it (a box's registered origin,
+   * never the box's argv): picks the GitHub account's token for gh and pins any
+   * git gh runs (docs/hub-git-accounts-plan.md). Omitted: the default credential.
+   */
+  accountFor?: string;
 }
 
 /**
@@ -500,20 +522,44 @@ export interface RunHostGhOptions {
  * dispatch paths (docker `/rpc` and cloud `executeCloudAction`) from
  * importing each other.
  */
-export function runHostGh(
+export async function runHostGh(
   args: string[],
   cwd: string,
   opts: RunHostGhOptions = {},
 ): Promise<GitRpcResult> {
-  const timeoutMs = opts.timeoutMs ?? GH_RPC_TIMEOUT_MS;
+  const base = opts.host ? { ...process.env, GH_HOST: opts.host } : process.env;
+  // The account's token, bound to its host, lives in a per-spawn config folder.
+  let spawned: { env: NodeJS.ProcessEnv; cleanup: () => Promise<void> };
+  try {
+    spawned =
+      opts.accountFor === undefined
+        ? { env: base, cleanup: () => Promise.resolve() }
+        : await ghAccountSpawnEnv(base, opts.accountFor);
+  } catch (err) {
+    // Callers rely on an envelope, never a rejection.
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: `relay: could not prepare gh's credentials: ${err instanceof Error ? err.message : String(err)}\n`,
+    };
+  }
+  try {
+    return await spawnGh(args, cwd, spawned.env, opts.timeoutMs ?? GH_RPC_TIMEOUT_MS);
+  } finally {
+    await spawned.cleanup();
+  }
+}
+
+function spawnGh(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<GitRpcResult> {
   return new Promise<GitRpcResult>((resolve) => {
-    const child = spawn('gh', args, {
-      cwd,
-      // GH_HOST is what points gh at a GitHub Enterprise Server instance; without
-      // it gh targets github.com no matter what the repo's remote says.
-      env: opts.host ? { ...process.env, GH_HOST: opts.host } : process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    // GH_HOST in `env` is what points gh at a GitHub Enterprise Server
+    // instance; without it gh targets github.com whatever the remote says.
+    const child = spawn('gh', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -545,6 +591,26 @@ export function runHostGh(
       finish(code ?? -1);
     });
   });
+}
+
+/**
+ * While per-owner accounts are active, a box's gh may only talk to its own
+ * repo's host: refuse an argv that names another one (`gh api https://...`,
+ * `--hostname`, `-R host/o/r`, a URL). The token is host-bound anyway (see
+ * `ghAccountSpawnEnv`); this keeps the call from leaving the host at all.
+ */
+export function refuseForeignGhHost(
+  args: readonly string[],
+  originUrl: string | undefined,
+): GitRpcResult | null {
+  if (!activeGitAccountsFile()) return null;
+  const host = ghForeignHost(args, originUrl);
+  if (!host) return null;
+  return {
+    exitCode: 65,
+    stdout: '',
+    stderr: `gh: refused — this box's repo is not on ${host}; the hub runs gh only against the box's own GitHub host\n`,
+  };
 }
 
 /**

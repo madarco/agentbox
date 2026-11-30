@@ -9,6 +9,10 @@
 // no folder for any of it — its record of a project is a repo and nothing else —
 // and reading one from disk is what used to make the sync answer `unavailable`
 // there. One code path serves both hubs.
+import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { hashProjectPath, repoKey, type MachineRef } from '@agentbox/config';
 import { execa } from 'execa';
 import {
@@ -16,6 +20,8 @@ import {
   hostEntryOf,
   GH_PR_JSON_FIELDS,
   ghRepoArg,
+  ghAccountSpawnEnv,
+  gitAccountForRemote,
   isPrReady,
   listWorkspaces,
   prTimelineEvents,
@@ -74,17 +80,78 @@ const GH_TIMEOUT_MS = 30_000;
 const PR_LIST_LIMIT = 50;
 
 export const defaultGhExec: GhExec = async (args, opts) => {
-  const r = await execa('gh', args, {
-    ...(opts?.cwd ? { cwd: opts.cwd } : {}),
-    reject: false,
-    timeout: GH_TIMEOUT_MS,
-  });
-  return {
-    exitCode: typeof r.exitCode === 'number' ? r.exitCode : 1,
-    stdout: String(r.stdout ?? ''),
-    stderr: String(r.stderr ?? ''),
-  };
+  // An account's token reaches gh only through a per-spawn, host-bound config.
+  let spawned: { env: NodeJS.ProcessEnv; cleanup: () => Promise<void> };
+  try {
+    spawned =
+      opts?.repoUrl !== undefined
+        ? await ghAccountSpawnEnv(process.env, opts.repoUrl)
+        : { env: process.env, cleanup: () => Promise.resolve() };
+  } catch (err) {
+    return {
+      exitCode: 1,
+      stdout: '',
+      stderr: `could not prepare gh's credentials: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+  try {
+    const r = await execa('gh', args, {
+      ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+      env: spawned.env,
+      extendEnv: false,
+      reject: false,
+      timeout: GH_TIMEOUT_MS,
+    });
+    return {
+      exitCode: typeof r.exitCode === 'number' ? r.exitCode : 1,
+      stdout: String(r.stdout ?? ''),
+      stderr: String(r.stderr ?? ''),
+    };
+  } finally {
+    await spawned.cleanup();
+  }
 };
+
+/** How long a definite "repo not found" for one credential is believed. */
+export const REPO_MISS_TTL_MS = 10 * 60_000;
+
+/** gh's answer for a repo this credential cannot see (GitHub says 404 for private). */
+export function isDefiniteMiss(stderr: string): boolean {
+  return /Could not resolve to a Repository|HTTP 404/i.test(stderr);
+}
+
+/**
+ * Which credential a call for `repoUrl` uses, as a short irreversible
+ * fingerprint: the account's token, else the hub's default `GH_TOKEN`.
+ */
+export function credentialFingerprint(repoUrl: string | undefined): string {
+  const account = gitAccountForRemote(repoUrl);
+  const material = account
+    ? `account:${account.token}`
+    : [
+        process.env.GH_TOKEN,
+        process.env.GITHUB_TOKEN,
+        process.env.GH_ENTERPRISE_TOKEN,
+        process.env.GITHUB_ENTERPRISE_TOKEN,
+        // A stored `gh auth login` (or a re-login) changes gh's hosts.yml.
+        ghHostsStamp(),
+      ].join('\0');
+  return createHash('sha256').update(material).digest('hex').slice(0, 16);
+}
+
+function ghHostsStamp(): string {
+  const dir =
+    process.env.GH_CONFIG_DIR ??
+    (process.env.XDG_CONFIG_HOME
+      ? join(process.env.XDG_CONFIG_HOME, 'gh')
+      : join(homedir(), '.config', 'gh'));
+  try {
+    const st = statSync(join(dir, 'hosts.yml'));
+    return `${String(st.mtimeMs)}:${String(st.size)}`;
+  } catch {
+    return '';
+  }
+}
 
 interface WorkspaceSyncState {
   lastAt: number;
@@ -147,16 +214,29 @@ export function createGithubPrSync(
   const states = new Map<string, WorkspaceSyncState>();
   /** Keyed by normalised repo URL; `null` = not a GitHub repo, cached so it is not asked again. */
   const repoByUrl = new Map<string, RepoRef | null>();
+  /** `<repo key>\0<credential fingerprint>` -> retry after (epoch ms). */
+  const misses = new Map<string, number>();
   const refByProjectId = new Map<string, RepoRef>();
-  let ghUser: { login: string | null; at: number } | null = null;
+  /** The gh login per credential: `''` is the default, else `<host>/<login>` of an account. */
+  const ghUsers = new Map<string, { login: string | null; at: number }>();
   const prStates = new Map<string, PrLiveState>();
   let statesVersion = 0;
 
-  async function currentUser(): Promise<string | null> {
-    if (ghUser && (ghUser.login !== null || now() - ghUser.at < interval)) return ghUser.login;
-    const r = await gh(['api', 'user', '--jq', '.login']).catch(() => null);
+  /**
+   * Who `gh` is for `repoUrl`: the default login, or the login of the account
+   * that repo's owner uses. Undefined `repoUrl` is the default.
+   */
+  async function currentUser(repoUrl?: string): Promise<string | null> {
+    const account = gitAccountForRemote(repoUrl);
+    const key = account ? `${account.host}/${account.login}` : '';
+    const hit = ghUsers.get(key);
+    if (hit && (hit.login !== null || now() - hit.at < interval)) return hit.login;
+    const r = await gh(
+      ['api', 'user', '--jq', '.login'],
+      account && repoUrl !== undefined ? { repoUrl } : undefined,
+    ).catch(() => null);
     const login = r && r.exitCode === 0 ? r.stdout.trim() || null : null;
-    ghUser = { login, at: now() };
+    ghUsers.set(key, { login, at: now() });
     return login;
   }
 
@@ -166,12 +246,20 @@ export function createGithubPrSync(
     // nothing on GitHub to poll for it.
     if (!key) return null;
     if (repoByUrl.has(key)) return repoByUrl.get(key) ?? null;
+    // A miss is remembered per credential (a fingerprint of the token that got
+    // it) and for a while only: adding an account, replacing a token or being
+    // granted access must all retry the lookup.
+    const missKey = `${key}\0${credentialFingerprint(project.repoUrl)}`;
+    const missUntil = misses.get(missKey);
+    if (missUntil !== undefined && missUntil > now()) return null;
     const arg = ghRepoArg(project.repoUrl);
     if (!arg) {
       repoByUrl.set(key, null);
       return null;
     }
-    const r = await gh(['repo', 'view', arg, '--json', 'nameWithOwner,url']).catch(() => null);
+    const r = await gh(['repo', 'view', arg, '--json', 'nameWithOwner,url'], {
+      repoUrl: project.repoUrl,
+    }).catch(() => null);
     let ref: RepoRef | null = null;
     if (r && r.exitCode === 0) {
       try {
@@ -188,15 +276,22 @@ export function createGithubPrSync(
         ref = null;
       }
     }
-    // A failed lookup is cached only when gh answered: a timeout says nothing
-    // about whether the repo is on GitHub.
-    if (r) repoByUrl.set(key, ref);
+    // Only a definite "no such repo" is remembered: a timeout, a rate limit or
+    // a 5xx says nothing about whether the repo is on GitHub.
+    if (ref) {
+      repoByUrl.set(key, ref);
+      misses.delete(missKey);
+    } else if (r && isDefiniteMiss(r.stderr)) {
+      misses.set(missKey, now() + REPO_MISS_TTL_MS);
+    }
     return ref;
   }
 
   async function sync(ws: WorkspaceRecord): Promise<GithubSyncStatus> {
     const user = await currentUser();
-    if (user === null) return 'unavailable';
+    // A dead default login still leaves the repos a GitHub account serves.
+    const hasAccount = (p: WorkspaceProject): boolean => gitAccountForRemote(p.repoUrl) !== null;
+    if (user === null && !ws.projects.some(hasAccount)) return 'unavailable';
     // The repos the workspace names, wherever they are checked out — including
     // nowhere. A project with no remote contributes none.
     const folders = hostEntryOf(ws.hosts, host())?.projectRoots ?? {};
@@ -204,6 +299,7 @@ export function createGithubPrSync(
     const repoUrlOf = new Map<string, string>();
     const ledgerRows: TimelineEventInput[] = [];
     for (const project of ws.projects) {
+      if (user === null && !hasAccount(project)) continue;
       const ref = await repoOf(project);
       if (!ref) continue;
       repos.set(ref.nameWithOwner, ref);
@@ -231,20 +327,25 @@ export function createGithubPrSync(
     let appended = 0;
 
     for (const ref of repos.values()) {
-      const r = await gh([
-        'pr',
-        'list',
-        '--repo',
-        ref.arg,
-        '--state',
-        'all',
-        '--limit',
-        String(PR_LIST_LIMIT),
-        '--search',
-        `updated:>=${since}`,
-        '--json',
-        GH_PR_JSON_FIELDS,
-      ]).catch(() => null);
+      const repoUrl = repoUrlOf.get(ref.nameWithOwner);
+      const repoUser = gitAccountForRemote(repoUrl) ? await currentUser(repoUrl) : user;
+      const r = await gh(
+        [
+          'pr',
+          'list',
+          '--repo',
+          ref.arg,
+          '--state',
+          'all',
+          '--limit',
+          String(PR_LIST_LIMIT),
+          '--search',
+          `updated:>=${since}`,
+          '--json',
+          GH_PR_JSON_FIELDS,
+        ],
+        repoUrl !== undefined ? { repoUrl } : undefined,
+      ).catch(() => null);
       if (!r || r.exitCode !== 0) continue;
       let prs: GhPrJson[];
       try {
@@ -269,7 +370,7 @@ export function createGithubPrSync(
         // A PR is the workspace's when its branch is one the workspace worked
         // on, or when the gh user opened it — which is how the manager's own
         // host-side PRs get in.
-        if (!known.has(pr.headRefName) && pr.author?.login !== user) continue;
+        if (!known.has(pr.headRefName) && pr.author?.login !== repoUser) continue;
         const box = boxes.find((b) => b.branches.includes(pr.headRefName));
         const seen = events.find((ev) => ev.branch === pr.headRefName && ev.boxId);
         const boxTaskIds = box

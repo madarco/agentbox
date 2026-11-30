@@ -50,12 +50,14 @@ import {
   PR_CREATE_NO_HEAD_REFUSAL,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { gitAccountEnv } from './git-accounts.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
@@ -2794,7 +2796,14 @@ async function handleGitRpc(
   const pushBranch = worktree.sanctionedBranch ?? worktree.branch;
   const argv = ['git', '-C', worktree.hostMainRepo, op, remote, pushBranch];
   argv.push(...sanitizeGitArgs(params?.args));
-  const result = await runHostCommand(argv);
+  // The GitHub account is the REGISTERED origin's, whatever remote or URL the
+  // args name (docs/hub-git-accounts-plan.md).
+  const result = await runHostCommand(
+    argv,
+    GIT_RPC_TIMEOUT_MS,
+    undefined,
+    gitAccountEnv(process.env, reg.originUrl ?? ''),
+  );
   // After a successful push, mirror what `git push -u` would have left behind:
   // make the branch track `origin/<branch>` so the in-box `git status` /
   // Claude Code's PR badge see an upstream. Skip per-box scratch branches
@@ -2845,6 +2854,8 @@ async function handleGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  const foreign = refuseForeignGhHost(args, reg.originUrl);
+  if (foreign) return foreign;
 
   // Read the verb past any leading global flags, so `gh -R o/r pr checkout`
   // is still recognised as a checkout.
@@ -2951,7 +2962,7 @@ async function handleGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(worktree.hostMainRepo, reg.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host });
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: reg.originUrl ?? '' });
 }
 
 /**
@@ -3486,6 +3497,7 @@ function runHostCommand(
   argv: string[],
   timeoutMs: number = GIT_RPC_TIMEOUT_MS,
   cwd?: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<GitRpcResult> {
   return new Promise<GitRpcResult>((resolve) => {
     const [cmd, ...rest] = argv;
@@ -3494,7 +3506,7 @@ function runHostCommand(
       return;
     }
     const child = spawn(cmd, rest, {
-      env: process.env,
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
       // Default to the relay daemon's CWD when unset (legacy behaviour); callers
       // that know the box pass its workspace so relative host paths + project

@@ -25,6 +25,7 @@ import {
   localExposedLoopbackUrl,
 } from './control-plane.js';
 import { hubDeviceSubcommands } from './hub-devices.js';
+import { hubGitAccountCommand } from './hub-git-accounts.js';
 import { restoreTunnelIfExposed, stopTunnelIfExposed } from '../control-plane/expose.js';
 import { loadControlPlaneEnv } from '../control-plane/env-file.js';
 import { hubBearerFor } from '@agentbox/sandbox-core';
@@ -663,3 +664,4 @@ export const hubCommand = new Command('hub')
 // there is no separate `control-plane` command. All surfaced (not hidden).
 for (const sub of controlPlaneSubcommands) hubCommand.addCommand(sub);
 for (const sub of hubDeviceSubcommands) hubCommand.addCommand(sub);
+hubCommand.addCommand(hubGitAccountCommand);

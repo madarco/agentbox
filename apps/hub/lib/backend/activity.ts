@@ -346,20 +346,23 @@ export async function sweepActivityPrs(opts: {
     const arg = ghRepoArg(repo.repoUrl);
     if (!arg) continue;
     const r = await opts
-      .gh([
-        'pr',
-        'list',
-        '--repo',
-        arg,
-        '--state',
-        'all',
-        '--limit',
-        String(PR_SWEEP_LIST_LIMIT),
-        '--search',
-        `updated:>=${sinceDay}`,
-        '--json',
-        GH_PR_JSON_FIELDS,
-      ])
+      .gh(
+        [
+          'pr',
+          'list',
+          '--repo',
+          arg,
+          '--state',
+          'all',
+          '--limit',
+          String(PR_SWEEP_LIST_LIMIT),
+          '--search',
+          `updated:>=${sinceDay}`,
+          '--json',
+          GH_PR_JSON_FIELDS,
+        ],
+        { repoUrl: repo.repoUrl },
+      )
       .catch(() => null);
     if (!r || r.exitCode !== 0) continue;
     let prs: GhPrJson[];

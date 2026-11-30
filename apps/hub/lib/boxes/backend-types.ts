@@ -11,6 +11,7 @@ import type {
   WorkspaceView,
 } from './types';
 import type { AgentId } from '@agentbox/core';
+import type { GitAccountView } from '@agentbox/relay';
 import type {
   AddWorkspaceInput,
   BoxTaskSummary,
@@ -597,6 +598,7 @@ export interface HubBackend
     AccountLoginBackend,
     GitIdentityBackend,
     GitAccessBackend,
+    GitAccountsBackend,
     SkillsBackend,
     PcSkillsBackend,
     HostSessionsBackend {
@@ -1769,6 +1771,78 @@ export interface GitAccessView {
 
 export interface GitAccessBackend {
   getGitAccess(): Promise<GitAccessView>;
+}
+
+/** `GET /api/v1/settings/git-accounts` (docs/hub-git-accounts-plan.md). Never a token. */
+export interface GitAccountsListView {
+  /** False off a control box in `hub.gitAuth=gh` mode; `reason` says why. */
+  available: boolean;
+  reason?: string;
+  accounts: GitAccountView[];
+}
+
+/** What GitHub said about a token, before anything is stored. */
+export interface GitAccountCheckView {
+  host: string;
+  login: string;
+  /** Classic token scopes (`X-OAuth-Scopes`); empty for fine-grained tokens. */
+  scopes: string[];
+  /** The scopes far beyond what the hub needs. */
+  overbroad: string[];
+  /** Read access to the known repos of the named owners. */
+  access: { repo: string; ok: boolean; status: number }[];
+  warnings: string[];
+}
+
+export interface GitAccountAddView {
+  account: GitAccountView;
+  check: GitAccountCheckView;
+  warnings: string[];
+  /** Owners `replace` moved off another login. */
+  moved: { owner: string; from: string }[];
+}
+
+export interface GitAccountRemoveView {
+  host: string;
+  login: string;
+  owners: string[];
+  /** The whole account went (not just one owner). */
+  accountRemoved: boolean;
+}
+
+/** A hub-run `gh auth login` device sign-in. Never carries the token. */
+export interface GitAccountLoginView {
+  session: string;
+  host: string;
+  owners: string[];
+  /**
+   * `starting` until gh prints the code; `waiting` for the user to approve it;
+   * `saving` while the token is checked and stored; then `done`, `error` or
+   * `cancelled`.
+   */
+  state: 'starting' | 'waiting' | 'saving' | 'done' | 'error' | 'cancelled';
+  userCode?: string;
+  url?: string;
+  /** Set on `done`. */
+  result?: GitAccountAddView;
+  error?: string;
+  startedAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface GitAccountsBackend {
+  listGitAccounts(): Promise<GitAccountsListView>;
+  checkGitAccountToken(input: unknown): Promise<AccountResult<GitAccountCheckView>>;
+  addGitAccount(input: unknown): Promise<AccountResult<GitAccountAddView>>;
+  removeGitAccount(
+    host: string,
+    login: string,
+    owner?: string,
+  ): Promise<AccountResult<GitAccountRemoveView>>;
+  startGitAccountLogin(input: unknown): Promise<AccountResult<GitAccountLoginView>>;
+  getGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
+  cancelGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
 }
 
 export interface AccountBackend {

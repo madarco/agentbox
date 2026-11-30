@@ -67,12 +67,14 @@ import {
   PR_CREATE_NO_HEAD_REFUSAL,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { gitAccountEnv } from './git-accounts.js';
 import {
   decideHostInitiatedPush,
   hashRpcParams,
@@ -597,6 +599,8 @@ async function runGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  const foreign = refuseForeignGhHost(args, deps.originUrl);
+  if (foreign) return foreign;
 
   const verb = ghVerbArgv(args);
   const family = verb[0] ?? '';
@@ -663,7 +667,7 @@ async function runGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(lookup.workspacePath, deps.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host });
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: deps.originUrl ?? '' });
 }
 
 /**
@@ -1810,7 +1814,12 @@ async function runGitRpc(
       const remote = repo.remote;
       const argv = ['-C', repo.dir, 'push', remote, branch];
       argv.push(...sanitizeGitArgs(params.args));
-      const push = await execa('git', argv, { reject: false });
+      // The GitHub account is the REGISTERED origin's, never one the args name
+      // (docs/hub-git-accounts-plan.md).
+      const push = await execa('git', argv, {
+        reject: false,
+        env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+      });
       let pushStderr = push.stderr ?? '';
       // A scratch repo has no old tip to read, but git says what it moved; the
       // box measures from that instead of from its default branch.
@@ -1865,7 +1874,10 @@ async function runGitRpc(
     const fetchArgs = repo.scratch
       ? ['-C', repo.dir, 'fetch', repo.remote, '+refs/heads/*:refs/remotes/origin/*', '--tags']
       : ['-C', repo.dir, 'fetch', repo.remote];
-    const hostFetch = await execa('git', fetchArgs, { reject: false });
+    const hostFetch = await execa('git', fetchArgs, {
+      reject: false,
+      env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+    });
     if (hostFetch.exitCode !== 0) {
       return {
         exitCode: hostFetch.exitCode ?? 1,
