@@ -6,6 +6,9 @@ import {
   parseCheckoutReport,
   parseCheckpointCreate,
   parseCloneBox,
+  parseCheckpointDefault,
+  parseCheckpointRef,
+  parseCheckpointScopeQuery,
   parseCreateBox,
   parseHostUpsert,
   parseProject,
@@ -756,6 +759,70 @@ describe('parseCreateBox repoUrlAsWritten', () => {
       repoUrlAsWritten: 'git@github-second:acme/web.git',
     });
     expect(p.ok && p.value.repoUrlAsWritten).toBeUndefined();
+  });
+});
+
+describe('parseCreateBox projectSubdir + opts.snapshotSource (hub-checkpoints-plan)', () => {
+  const base = { repoUrl: 'https://github.com/acme/widgets', agent: 'claude' };
+  it('takes a clean folder with a repoUrl, drops the repo root, refuses a traversal', () => {
+    const r = parseCreateBox({ ...base, projectSubdir: 'packages/api/' });
+    expect(r.ok && r.value.projectSubdir).toBe('packages/api');
+    const root = parseCreateBox({ ...base, projectSubdir: '' });
+    expect(root.ok && root.value.projectSubdir).toBeUndefined();
+    expect(parseCreateBox({ ...base, projectSubdir: '../etc' }).ok).toBe(false);
+    expect(parseCreateBox({ ...base, projectSubdir: '/abs' }).ok).toBe(false);
+    expect(parseCreateBox({ ...base, projectSubdir: 3 }).ok).toBe(false);
+  });
+  it('takes flag | default and nothing else', () => {
+    const r = parseCreateBox({ ...base, opts: { snapshot: 'w', snapshotSource: 'flag' } });
+    expect(r.ok && r.value.opts?.snapshotSource).toBe('flag');
+    expect(parseCreateBox({ ...base, opts: { snapshotSource: 'maybe' } }).ok).toBe(false);
+    expect(parseCreateBox({ ...base, opts: { snapshot: '../x/warm' } }).ok).toBe(false);
+  });
+});
+
+describe('checkpoint queries (hub-checkpoints-plan)', () => {
+  const q = (s: string) => new URLSearchParams(s);
+  it('wants exactly one of project, repo or segment', () => {
+    expect(parseCheckpointScopeQuery(q('project=/a'), { allowSegment: false }).ok).toBe(true);
+    expect(
+      parseCheckpointScopeQuery(q('repo=https://github.com/acme/widgets&subdir=api'), {
+        allowSegment: false,
+      }),
+    ).toEqual({ ok: true, value: { repo: 'https://github.com/acme/widgets', subdir: 'api' } });
+    expect(parseCheckpointScopeQuery(q('project=/a&repo=x'), { allowSegment: false }).ok).toBe(
+      false,
+    );
+    expect(
+      parseCheckpointScopeQuery(q('segment=0123456789abcdef-widgets'), { allowSegment: false }).ok,
+    ).toBe(false);
+    expect(
+      parseCheckpointScopeQuery(q('segment=0123456789abcdef-widgets'), { allowSegment: true }).ok,
+    ).toBe(true);
+    expect(parseCheckpointScopeQuery(q('segment=../x'), { allowSegment: true }).ok).toBe(false);
+    expect(parseCheckpointScopeQuery(q('project=/a&subdir=x'), { allowSegment: false }).ok).toBe(
+      false,
+    );
+  });
+  it('refuses a ref that is not a store name', () => {
+    expect(parseCheckpointRef('warm-1').ok).toBe(true);
+    for (const bad of ['', '..', 'a/b', 'a\\b', null])
+      expect(parseCheckpointRef(bad).ok).toBe(false);
+  });
+  it('parses the default body, null clearing it', () => {
+    expect(
+      parseCheckpointDefault({
+        repo: 'git@github.com:acme/widgets.git',
+        provider: 'daytona',
+        ref: null,
+      }),
+    ).toEqual({
+      ok: true,
+      value: { repo: 'git@github.com:acme/widgets.git', provider: 'daytona', ref: null },
+    });
+    expect(parseCheckpointDefault({ repo: 'x', provider: 'docker', ref: 'a' }).ok).toBe(false);
+    expect(parseCheckpointDefault({ repo: 'x', provider: 'daytona' }).ok).toBe(false);
+    expect(parseCheckpointDefault({ repo: 'x', provider: 'daytona', ref: '../a' }).ok).toBe(false);
   });
 });
 

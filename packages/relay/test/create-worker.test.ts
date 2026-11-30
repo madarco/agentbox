@@ -117,6 +117,27 @@ describe('box-create flow', () => {
     expect(job?.result?.error).toMatch(/credentials were rejected/);
   });
 
+  it("keeps the create's warnings on the job, done or failed (hub-checkpoints-plan)", async () => {
+    const store = new MemoryStore();
+    for (const id of ['w-ok', 'w-fail']) {
+      await store.enqueueCreateJob({
+        id,
+        status: 'queued',
+        request: { repoUrl: 'x', provider: 'e2b' },
+        createdAt: new Date().toISOString(),
+      });
+    }
+    const warnings = ["default checkpoint 'warm' not found for e2b in github.com/acme/widgets"];
+    await drainOneCreateJob(store, () => Promise.resolve({ boxId: 'b1', warnings }), 'w1');
+    await drainOneCreateJob(
+      store,
+      () => Promise.resolve({ boxId: 'b2', agentStartError: 'nope', warnings }),
+      'w1',
+    );
+    expect((await store.getCreateJob('w-ok'))?.result?.warnings).toEqual(warnings);
+    expect((await store.getCreateJob('w-fail'))?.result?.warnings).toEqual(warnings);
+  });
+
   it('records the steps the create marked, and the failing step category', async () => {
     const store = new MemoryStore();
     for (const id of ['ok', 'bad']) {
@@ -350,6 +371,21 @@ describe('makeControlPlaneCreateBox', () => {
     const requester = { machineId: 'pc-a', label: 'laptop', folder: '/Users/a/widgets' };
     await makeControlPlaneCreateBox(deps)({ ...request, requester }, 'job-12');
     expect(created[0]?.requester).toEqual(requester);
+  });
+
+  it('hands the project folder and the warnings through (hub-checkpoints-plan)', async () => {
+    const { deps, created } = harness({
+      createBox: (opts) => {
+        created.push(opts);
+        return Promise.resolve({ id: 'box-1', warnings: ['w'] });
+      },
+    });
+    const out = await makeControlPlaneCreateBox(deps)(
+      { ...request, projectSubdir: 'packages/api' },
+      'job-13',
+    );
+    expect(created[0]?.projectSubdir).toBe('packages/api');
+    expect(out.warnings).toEqual(['w']);
   });
 
   it('cleans up the per-job clone even when the create throws', async () => {

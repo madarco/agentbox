@@ -12,9 +12,9 @@ import type { HostAction } from '../src/types.js';
  * verdict: adding commits to any branch is ordinary work and runs silently,
  * and only the irreversible asks.
  *
- * With no SSE subscriber attached, a push that must be approved auto-denies
- * ("no attached wrapper to confirm") — which is the decisive signal that it
- * reached the gate rather than bypassing it.
+ * A push that must be approved parks a prompt (with or without an attached
+ * terminal) — which is the decisive signal that it reached the gate rather
+ * than bypassing it. The tests answer it 'n'.
  */
 describe('cloud git.push destructive argv', () => {
   const BRANCH = 'agentbox/box-one';
@@ -63,12 +63,15 @@ describe('cloud git.push destructive argv', () => {
     setCloudBackendLoader(undefined);
   });
 
+  let prompts = new PendingPrompts();
+
   function deps(): Parameters<typeof executeCloudAction>[1] {
+    prompts = new PendingPrompts();
     return {
       backendName: 'fake',
       boxId: 'box1',
       boxName: 'box-one',
-      prompts: new PendingPrompts(),
+      prompts,
       subscribers: new PromptSubscribers(),
       log: () => {},
     };
@@ -85,10 +88,18 @@ describe('cloud git.push destructive argv', () => {
     return executeCloudAction(action, deps()) as Promise<{ exitCode: number; stderr: string }>;
   }
 
+  /** Push, expect an approval to be raised for it, refuse it. */
+  async function pushAsked(args: string[]): Promise<{ exitCode: number; stderr: string }> {
+    const pending = push(args);
+    const p = prompts;
+    await expect.poll(() => p.all().length).toBe(1);
+    p.resolve(p.all()[0]!.id, 'n');
+    return pending;
+  }
+
   it('an ordinary push bypasses the gate, on any branch', async () => {
     for (const args of [undefined, ['some-new-branch'], ['HEAD:refs/heads/other'], ['--tags']]) {
       const r = await push(args);
-      expect(r.stderr).not.toMatch(/no attached wrapper/);
       expect(r.stderr).toMatch(/bundle create failed/);
     }
   });
@@ -101,22 +112,22 @@ describe('cloud git.push destructive argv', () => {
   });
 
   it('a deletion must ask', async () => {
-    const r = await push(['--delete', 'some-branch']);
+    const r = await pushAsked(['--delete', 'some-branch']);
     expect(r.exitCode).toBe(10);
-    expect(r.stderr).toMatch(/no attached wrapper to confirm/);
+    expect(r.stderr).toBe('denied by user\n');
   });
 
   it('a force-push to a branch the box did not create must ask', async () => {
-    const r = await push(['--force', 'main']);
+    const r = await pushAsked(['--force', 'main']);
     expect(r.exitCode).toBe(10);
-    expect(r.stderr).toMatch(/no attached wrapper to confirm/);
+    expect(r.stderr).toBe('denied by user\n');
   });
 
   it('the wholesale ref syncs, a redirected repo and an unknown flag must ask', async () => {
     for (const args of [['--mirror'], ['--prune'], ['--repo', 'https://e/x.git'], ['--nope']]) {
-      const r = await push(args);
+      const r = await pushAsked(args);
       expect(r.exitCode).toBe(10);
-      expect(r.stderr).toMatch(/no attached wrapper to confirm/);
+      expect(r.stderr).toBe('denied by user\n');
     }
   });
 });

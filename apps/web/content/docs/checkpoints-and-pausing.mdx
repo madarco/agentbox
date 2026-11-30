@@ -129,6 +129,33 @@ checkpoint alpha-1 (layered) -> /Users/you/.agentbox/checkpoints/<hash>/alpha-1 
   this shipped carry no agent set and never warn.
 </Callout>
 
+### Checkpoints on a control box
+
+A box a [control box](/docs/deployed-hub) builds for you is cloned from your repo into a throwaway
+folder, so its checkpoints are filed under the **repo** instead of a folder path: every spelling of
+the origin (`https://…`, `git@…:`, an `~/.ssh/config` alias your PC expands) is the same repo, and a
+project in a subfolder of the repo (a monorepo package with its own `agentbox.yaml`) keeps its own
+checkpoints. So `checkpoint create` on such a box, then `create --snapshot <name>` from any PC with
+the same repo, finds it.
+
+- `agentbox checkpoint ls` lists both stores: this machine's, and the control box's for this repo.
+  Every row ends with where it lives (`[local]` or `[hub <host>]`).
+- `checkpoint create --set-default` on a box the control box built stores the default **on the
+  control box**, per repo and provider. `checkpoint set-default <name>` does the same when the
+  checkpoint lives there. A new box from the repo starts from, in order: `--snapshot`, your
+  project's configured default, the control box's default for the repo, the base image.
+- `checkpoint rm` and `set-default` refuse a name that exists both here and on the control box;
+  pass `--local` or `--hub`. Removing a checkpoint clears any default that named it.
+- `--snapshot <name>` that the control box does not have **fails the create** before anything is
+  provisioned, naming the repo and the checkpoints it does have. A configured default it does not
+  have starts the box from the base image and says so in the create output (and in the box's
+  terminal footer).
+
+Checkpoints a control box captured before this change are re-filed under their repo on first use,
+as long as the box they came from is still registered there. Any other old one shows up in
+`checkpoint ls -g` as an unmatched group with its segment; remove it with
+`agentbox checkpoint rm <name> --hub --segment <segment>`.
+
 ## Warm starts
 
 The payoff of a checkpoint is booting a new box _from_ it instead of building from scratch — workspace seeding is skipped entirely since the image already has `/workspace` populated. Two ways to start warm:

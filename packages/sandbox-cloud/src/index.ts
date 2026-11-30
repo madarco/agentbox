@@ -153,7 +153,11 @@ export {
 export {
   CLOUD_CHECKPOINTS_ROOT,
   CLOUD_SNAPSHOT_NAME_PREFIX,
+  REPO_CHECKPOINT_SCOPE_PREFIX,
   baseFreshnessFromFingerprints,
+  checkpointScopeOf,
+  cloudCheckpointSegment,
+  isRepoCheckpointScope,
   withSkillsFreshness,
   cloudSnapshotName,
   currentCloudBaseFingerprint,

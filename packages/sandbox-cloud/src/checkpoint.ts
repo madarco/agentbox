@@ -107,7 +107,39 @@ export function cloudSnapshotName(projectRoot: string, name: string): string {
 }
 
 function backendDir(backend: string, projectRoot: string): string {
-  return join(CLOUD_CHECKPOINTS_ROOT, backend, projectDirSegment(projectRoot));
+  return join(CLOUD_CHECKPOINTS_ROOT, backend, cloudCheckpointSegment(projectRoot));
+}
+
+/**
+ * Prefix of a repo checkpoint scope. Every function here that takes a
+ * `projectRoot` takes a **checkpoint scope**: either an absolute project root
+ * (the path key, unchanged) or `repo:<repoProjectKey>/<name>[/<subdir>]`, which
+ * only a hub computes, for boxes its worker built from a throwaway clone. The
+ * store only ever hashes the string and takes its basename, so both spellings
+ * share one code path. See docs/hub-checkpoints-plan.md.
+ */
+export const REPO_CHECKPOINT_SCOPE_PREFIX = 'repo:';
+
+export function isRepoCheckpointScope(scope: string): boolean {
+  return scope.startsWith(REPO_CHECKPOINT_SCOPE_PREFIX);
+}
+
+/** The `<hash>-<mnemonic>` dir a scope's manifests live in, under each backend. */
+export function cloudCheckpointSegment(scope: string): string {
+  return projectDirSegment(scope);
+}
+
+/**
+ * The checkpoint scope of a box: the repo scope its creating hub recorded, else
+ * its project root. Providers key a capture by this, never by `projectRoot`
+ * directly, so a hub-worker box (whose project root is a deleted temp clone)
+ * files its checkpoints where the next create from the same repo looks.
+ */
+export function checkpointScopeOf(box: {
+  checkpointScope?: string;
+  projectRoot?: string;
+}): string | undefined {
+  return box.checkpointScope ?? box.projectRoot;
 }
 
 /**

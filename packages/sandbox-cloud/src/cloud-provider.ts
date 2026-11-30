@@ -100,6 +100,7 @@ import { seedAgentStaticForCreate } from './sync/agent-static.js';
 import {
   cloudSnapshotName,
   currentCloudBaseFingerprint,
+  checkpointScopeOf,
   listCloudCheckpoints,
   removeCloudCheckpointDir,
   resolveCloudCheckpoint,
@@ -955,11 +956,16 @@ export function createCloudProvider(
       // that doesn't exist for THIS backend is logged and silently dropped —
       // matches the wizard's provider-aware behavior (the user may have a
       // Docker checkpoint with the same name; that's not our store).
+      //
+      // `checkpointScope` (a hub worker's repo key) replaces the project root as
+      // the store key; `checkpointRequired` (an explicit --snapshot) turns the
+      // silent drop into a refusal, still before anything is provisioned.
       let snapshotName: string | undefined;
       let resolvedCheckpointRef: string | undefined;
-      if (req.checkpointRef && req.projectRoot) {
+      const checkpointScope = req.checkpointScope ?? req.projectRoot;
+      if (req.checkpointRef && checkpointScope) {
         const found = await resolveCloudCheckpoint(
-          req.projectRoot,
+          checkpointScope,
           backend.name,
           req.checkpointRef,
         );
@@ -967,6 +973,10 @@ export function createCloudProvider(
           snapshotName = found.manifest.snapshotName;
           resolvedCheckpointRef = found.name;
           log(`provisioning from cloud checkpoint '${found.name}' (snapshot ${snapshotName})`);
+        } else if (req.checkpointRequired) {
+          throw new RefusalError(
+            `cloud checkpoint '${req.checkpointRef}' not found for ${backend.name} (see \`agentbox checkpoint ls\`)`,
+          );
         } else {
           log(
             `cloud checkpoint '${req.checkpointRef}' not found for ${backend.name}; provisioning from base image`,
@@ -1061,16 +1071,23 @@ export function createCloudProvider(
         // (No fallback for a base-image boot: there's nothing left to retry.)
         if (snapshotName && isSnapshotGoneError(err)) {
           log(
-            `checkpoint snapshot '${resolvedCheckpointRef ?? snapshotName}' has expired or been deleted; ` +
-              'starting a fresh box from the base image instead',
+            `checkpoint snapshot '${resolvedCheckpointRef ?? snapshotName}' has expired or been deleted` +
+              (req.checkpointRequired ? '' : '; starting a fresh box from the base image instead'),
           );
-          if (req.projectRoot && resolvedCheckpointRef) {
+          if (checkpointScope && resolvedCheckpointRef) {
             try {
-              await removeCloudCheckpointDir(req.projectRoot, backend.name, resolvedCheckpointRef);
+              await removeCloudCheckpointDir(checkpointScope, backend.name, resolvedCheckpointRef);
             } catch {
               // best-effort: a stale manifest left behind only re-triggers this
               // same fallback next time, which is still safe.
             }
+          }
+          // An explicit --snapshot is refused rather than quietly replaced,
+          // whatever made it unusable (its manifest is pruned above either way).
+          if (req.checkpointRequired) {
+            throw new RefusalError(
+              `checkpoint '${resolvedCheckpointRef ?? snapshotName}' has expired or been deleted on ${backend.name}; create without --snapshot to start from the base image`,
+            );
           }
           snapshotName = undefined;
           resolvedCheckpointRef = undefined;
@@ -1634,6 +1651,7 @@ export function createCloudProvider(
           image,
           workspacePath: req.workspacePath,
           projectRoot: req.projectRoot,
+          ...(req.checkpointScope ? { checkpointScope: req.checkpointScope } : {}),
           projectIndex,
           // Persist the selection: resume re-reconciles credentials on every
           // start and needs to know which agents this box is for, or it would
@@ -2225,7 +2243,8 @@ function makeCloudCheckpoint(backend: CloudBackend): ProviderCheckpoint {
           `cloud backend '${backend.name}' doesn't support snapshots — \`agentbox checkpoint\` unavailable`,
         );
       }
-      if (!box.projectRoot) {
+      const scope = checkpointScopeOf(box);
+      if (!scope) {
         throw new RefusalError(
           `cloud checkpoint requires the box to have a project root (run \`agentbox checkpoint\` from inside the project)`,
         );
@@ -2233,9 +2252,9 @@ function makeCloudCheckpoint(backend: CloudBackend): ProviderCheckpoint {
       if (!box.cloud?.sandboxId) {
         throw new Error(`cloud box ${box.name} has no sandboxId — record is malformed`);
       }
-      const snapshotName = cloudSnapshotName(box.projectRoot, name);
+      const snapshotName = cloudSnapshotName(scope, name);
       await backend.createSnapshot({ sandboxId: box.cloud.sandboxId }, snapshotName);
-      const info = await writeCloudCheckpointManifest(box.projectRoot, backend.name, name, {
+      const info = await writeCloudCheckpointManifest(scope, backend.name, name, {
         snapshotName,
         sourceBoxId: box.id,
         sourceBoxName: box.name,
