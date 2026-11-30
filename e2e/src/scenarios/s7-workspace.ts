@@ -178,8 +178,11 @@ export const s7: ScenarioDef = {
             log: ctx.log,
           },
         );
-        const answered = (screen: string) =>
-          /PONG/.test(screen.split('Reply with the single word')[1] ?? '') ? screen : undefined;
+        // The prompt itself contains "PONG", so only a line after it, without it, counts.
+        const answered = (screen: string) => {
+          const after = screen.split('Reply with the single word PONG and nothing else.')[1];
+          return after?.split('\n').some((l) => /\bPONG\b/.test(l)) ? screen : undefined;
+        };
         let pane: string;
         if (m.tmuxSession) {
           pane = await poll(
