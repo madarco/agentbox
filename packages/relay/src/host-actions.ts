@@ -87,6 +87,7 @@ import {
   type PromptSubscribers,
 } from './prompts.js';
 import { DEFAULT_HOST_ACTION_MAX_AGE_MS } from './host-action-queue.js';
+import { usesLane } from './action-lane.js';
 import type { PromptAskEvent } from './types.js';
 import {
   isValidToolName,
@@ -128,6 +129,8 @@ import type {
 export interface CloudActionRunHooks {
   signal?: AbortSignal;
   waiting?: (on: boolean) => void;
+  /** When this host received the action (host clock; see {@link approvalWaitMs}). */
+  receivedAt?: number;
 }
 
 export interface CloudActionExecutorDeps {
@@ -443,32 +446,31 @@ export async function refreshCloudPreviewUrl(
  */
 export const CLOUD_APPROVAL_WAIT_MS = 10 * 60 * 1000;
 const APPROVAL_WORK_MARGIN_MS = 5 * 60 * 1000;
-/** Floor for the wait, so a box whose clock is behind still gets asked. */
+/** Floor for the wait, so a request is always asked for a while. */
 const APPROVAL_MIN_WAIT_MS = 60 * 1000;
 /** Approvals one box may have waiting at once; more are refused at once. */
 const MAX_WAITING_APPROVALS_PER_BOX = 8;
 
-/** The wait left for an action the box queued at `createdAt` (box clock). */
-export function approvalWaitMs(createdAt: string | undefined, now = Date.now()): number {
-  const queued = createdAt ? Date.parse(createdAt) : Number.NaN;
-  if (Number.isNaN(queued)) return CLOUD_APPROVAL_WAIT_MS;
-  const left = queued + DEFAULT_HOST_ACTION_MAX_AGE_MS - APPROVAL_WORK_MARGIN_MS - now;
-  return Math.min(CLOUD_APPROVAL_WAIT_MS, Math.max(APPROVAL_MIN_WAIT_MS, left));
-}
-
 /**
- * Methods that do work on the box or the host. One box runs them one at a time
- * (they share the in-box bundle path, the host repo, and a vercel checkpoint
- * reboots the box under anything else), except while one waits for an approval.
+ * The wait left for an action the box queued at `createdAt` (box clock).
+ *
+ * The bridge never delivers an action older than its expiry, so an age outside
+ * [0, expiry) can only be clock skew between box and host: the wait then counts
+ * from `receivedAt` (host clock) instead. Skew smaller than that goes unseen.
  */
-function usesLane(method: string): boolean {
-  return !(
-    method === 'agents.list' ||
-    method === 'tool.list' ||
-    method.startsWith('history.') ||
-    method.startsWith('mcp.') ||
-    method.startsWith('skills.')
-  );
+export function approvalWaitMs(
+  createdAt: string | undefined,
+  now = Date.now(),
+  receivedAt?: number,
+): number {
+  const queued = createdAt ? Date.parse(createdAt) : Number.NaN;
+  const plausible =
+    !Number.isNaN(queued) &&
+    now - queued >= 0 &&
+    now - queued < DEFAULT_HOST_ACTION_MAX_AGE_MS + (now - (receivedAt ?? now));
+  const base = plausible ? queued : (receivedAt ?? now);
+  const left = base + DEFAULT_HOST_ACTION_MAX_AGE_MS - APPROVAL_WORK_MARGIN_MS - now;
+  return Math.min(CLOUD_APPROVAL_WAIT_MS, Math.max(APPROVAL_MIN_WAIT_MS, left));
 }
 
 /** Per-box FIFO lock; resolves with its release. */
@@ -490,22 +492,24 @@ async function acquireLane(boxId: string): Promise<() => void> {
 const DEDUPED_METHODS = new Set(['git.push', 'gh.exec', 'tool.request', 'tool.run']);
 
 interface InFlightGated {
-  result: Promise<HostActionResult>;
-  waiting: boolean;
+  result?: Promise<HostActionResult>;
+  /** queued: waiting for the lane; waiting: on an approval; working: running. */
+  phase: 'queued' | 'waiting' | 'working';
+  /** Joiners to tell when the approval wait ends (their runner's hooks). */
+  joiners: CloudActionRunHooks[];
 }
 /** In-flight gated actions, by box + method + params. */
 const inFlightGated = new Map<string, InFlightGated>();
-const NOT_RUN: HostActionResult = { exitCode: 1, stdout: '', stderr: 'not run\n' };
 /** Approvals currently waiting, per box. */
 const waitingPerBox = new Map<string, number>();
 
 /** What a gate needs from the action it guards. See {@link CloudActionExecutorDeps.approvalGate}. */
 export interface ApprovalGate {
   createdAt?: string;
-  /** The action stops holding the box's lane and waits. */
+  /** A prompt was raised: the action stops holding the box's lane and waits. */
   beginWait(): void;
-  /** The wait is over; the action takes the lane again before it runs. */
-  endWait(): Promise<void>;
+  /** The wait is over; `resume` takes the lane again before the action runs. */
+  endWait(resume: boolean): Promise<void>;
 }
 
 /**
@@ -514,9 +518,9 @@ export interface ApprovalGate {
  * Work runs one action at a time per box; an action waiting for an approval
  * steps out of that line so it holds nothing up. A box often retries a call
  * whose approval is still pending: an identical call (same method and params)
- * that arrives while the first one waits joins it, so the user sees one
- * approval and the action runs once. Identical calls that do not wait run on
- * their own, as on docker.
+ * that arrives before the first one has started its work joins it, so the user
+ * sees one approval and the action runs once. Identical calls that arrive while
+ * the first is already running run on their own, as on docker.
  */
 export async function executeCloudAction(
   action: HostAction,
@@ -527,31 +531,42 @@ export async function executeCloudAction(
     ? `${deps.boxId}\0${action.method}\0${JSON.stringify(action.params ?? null)}`
     : null;
   const existing = key ? inFlightGated.get(key) : undefined;
-  if (existing?.waiting) {
+  if (existing && existing.phase !== 'working' && existing.result) {
     deps.log?.(`${action.method} for box ${deps.boxId}: joining an identical pending request`);
+    if (deps.run) existing.joiners.push(deps.run);
+    if (existing.phase === 'waiting') deps.run?.waiting?.(true);
     return existing.result;
   }
-
-  let release = await acquireLane(deps.boxId);
   const entry: InFlightGated | undefined =
-    key && !existing ? { result: Promise.resolve(NOT_RUN), waiting: false } : undefined;
+    key && !existing ? { phase: 'queued', joiners: [] } : undefined;
   if (key && entry) inFlightGated.set(key, entry);
+  const setPhase = (phase: InFlightGated['phase']): void => {
+    if (!entry) return;
+    entry.phase = phase;
+    for (const j of entry.joiners) j.waiting?.(phase === 'waiting');
+  };
+
+  let release: () => void = () => {};
   const gate: ApprovalGate = {
     createdAt: action.createdAt,
     beginWait: () => {
       release();
-      if (entry) entry.waiting = true;
+      setPhase('waiting');
       deps.run?.waiting?.(true);
     },
-    endWait: async () => {
-      if (entry) entry.waiting = false;
+    endWait: async (resume) => {
+      setPhase('working');
       deps.run?.waiting?.(false);
-      release = await acquireLane(deps.boxId);
+      if (resume) release = await acquireLane(deps.boxId);
     },
   };
-  const result = executeCloudActionOnce(action, { ...deps, approvalGate: gate }).finally(() => {
+  const result = (async () => {
+    release = await acquireLane(deps.boxId);
+    setPhase('working');
+    return executeCloudActionOnce(action, { ...deps, approvalGate: gate });
+  })().finally(() => {
     release();
-    if (key && inFlightGated.get(key) === entry) inFlightGated.delete(key);
+    if (key && entry && inFlightGated.get(key) === entry) inFlightGated.delete(key);
   });
   if (entry) entry.result = result;
   return result;
@@ -572,6 +587,8 @@ export interface ApprovalVerdict extends PromptResolution {
  * prompt waits in the hub's approvals (web, tray, `agentbox agent approve`) and
  * on any attached terminal; unlike docker's, it gives up in time for the box
  * (see {@link approvalWaitMs}), and the action holds no lane while it waits.
+ * An auto-approved request (`AGENTBOX_PROMPT=off`, `autoApproveHostActions`)
+ * raises no prompt and keeps its place.
  */
 async function askCloudApproval(
   deps: CloudActionExecutorDeps & { prompts: PendingPrompts; subscribers: PromptSubscribers },
@@ -580,39 +597,48 @@ async function askCloudApproval(
   const { prompts, subscribers, boxId } = deps;
   const signal = deps.run?.signal;
   if (signal?.aborted) return { answer: 'n', cancelled: true, stopped: true };
-  const waitingNow = waitingPerBox.get(boxId) ?? 0;
-  if (waitingNow >= MAX_WAITING_APPROVALS_PER_BOX) {
-    return { answer: 'n', cancelled: true, overflow: true };
-  }
-  waitingPerBox.set(boxId, waitingNow + 1);
-  deps.approvalGate?.beginWait();
+  const waitMs = approvalWaitMs(deps.approvalGate?.createdAt, Date.now(), deps.run?.receivedAt);
+  const deadline = Date.now() + waitMs;
   let id: string | undefined;
-  let why: 'timedOut' | 'stopped' | undefined;
-  const end = (reason: 'timedOut' | 'stopped'): void => {
+  let why: 'stopped' | 'overflow' | undefined;
+  let counted = false;
+  const withdraw = (reason: 'stopped' | 'overflow'): void => {
     if (id && prompts.resolve(id, params.defaultAnswer ?? 'n', true)) {
       why = reason;
       subscribers.broadcast(boxId, 'prompt-resolved', { id });
     }
   };
-  const onAbort = (): void => end('stopped');
+  const onAbort = (): void => withdraw('stopped');
   signal?.addEventListener('abort', onAbort);
-  const timer = setTimeout(() => end('timedOut'), approvalWaitMs(deps.approvalGate?.createdAt));
-  if (typeof timer.unref === 'function') timer.unref();
   try {
     const verdict = await askPrompt(prompts, subscribers, boxId, params, {
+      ttlMs: waitMs,
       onAsk: (askedId) => {
         id = askedId;
+        const n = waitingPerBox.get(boxId) ?? 0;
+        if (n >= MAX_WAITING_APPROVALS_PER_BOX) {
+          withdraw('overflow');
+          return;
+        }
+        waitingPerBox.set(boxId, n + 1);
+        counted = true;
+        deps.approvalGate?.beginWait();
         if (signal?.aborted) onAbort();
       },
     });
-    return why ? { ...verdict, [why]: true } : verdict;
+    if (why) return { ...verdict, [why]: true };
+    if (verdict.cancelled && Date.now() >= deadline - 50) return { ...verdict, timedOut: true };
+    return verdict;
   } finally {
-    clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
-    const n = (waitingPerBox.get(boxId) ?? 1) - 1;
-    if (n > 0) waitingPerBox.set(boxId, n);
-    else waitingPerBox.delete(boxId);
-    await deps.approvalGate?.endWait();
+    if (counted) {
+      const n = (waitingPerBox.get(boxId) ?? 1) - 1;
+      if (n > 0) waitingPerBox.set(boxId, n);
+      else waitingPerBox.delete(boxId);
+      // A refused action does no work, so it does not queue for the lane again
+      // (a stopped runner must not wait behind a long transfer to refuse).
+      await deps.approvalGate?.endWait(why === undefined);
+    }
   }
 }
 

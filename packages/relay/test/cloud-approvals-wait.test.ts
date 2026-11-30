@@ -87,14 +87,23 @@ afterEach(() => {
 });
 
 describe('cloud approvals with no terminal attached', () => {
+  it('ignores a box clock skewed past what the bridge could deliver, and uses receipt time', () => {
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const rx = now - 60_000;
+    // Box clock 30 minutes behind: queued "31 minutes ago", impossible for a delivered call.
+    expect(approvalWaitMs(new Date(now - 31 * 60_000).toISOString(), now, rx)).toBe(9 * 60_000);
+    // Box clock ahead: queued "in the future".
+    expect(approvalWaitMs(new Date(now + 5 * 60_000).toISOString(), now, rx)).toBe(9 * 60_000);
+  });
+
   it('waits shorter than the box itself does, counted from when the box queued the call', () => {
     const now = Date.parse('2026-11-30T12:00:00Z');
     const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();
     expect(approvalWaitMs(at(0), now)).toBe(CLOUD_APPROVAL_WAIT_MS);
     // Queued 7 minutes ago: the box gives up at 15, so the wait ends at 10.
     expect(approvalWaitMs(at(7), now)).toBe(3 * 60_000);
-    // Never below a minute (a box clock behind the host's), never above the cap.
-    expect(approvalWaitMs(at(30), now)).toBe(60_000);
+    // Never below a minute, never above the cap.
+    expect(approvalWaitMs(at(14.5), now)).toBe(60_000);
     expect(approvalWaitMs(at(-30), now)).toBe(CLOUD_APPROVAL_WAIT_MS);
     expect(approvalWaitMs(undefined, now)).toBe(CLOUD_APPROVAL_WAIT_MS);
     expect(DEFAULT_HOST_ACTION_MAX_AGE_MS - CLOUD_APPROVAL_WAIT_MS).toBeGreaterThanOrEqual(
@@ -294,5 +303,47 @@ describe('cloud approvals: lane, cancel, stop, cap', () => {
     expect(ninth.stderr).toMatch(/8 requests of this box are already waiting/);
     for (const p of prompts.all()) prompts.resolve(p.id, 'n');
     await Promise.all(pushes);
+  });
+});
+
+describe('cloud approvals: dedup and auto-approve', () => {
+  const push = (id: string, run?: Parameters<typeof executeCloudAction>[1]['run']) =>
+    executeCloudAction(
+      {
+        id,
+        boxId: 'box1',
+        method: 'git.push',
+        params: { path: '/workspace', args: ['--force', 'main'] },
+        createdAt: new Date().toISOString(),
+      },
+      { ...deps(), ...(run ? { run } : {}) },
+    );
+
+  it('a joined retry tells its runner it is waiting, so polling goes on', async () => {
+    const first = push('d1');
+    await expect.poll(() => prompts.all().length).toBe(1);
+    const states: boolean[] = [];
+    const retry = push('d2', { waiting: (on) => states.push(on) });
+    expect(states).toEqual([true]);
+    prompts.resolve(prompts.all()[0]!.id, 'n');
+    await Promise.all([first, retry]);
+    expect(states).toEqual([true, false]);
+  });
+
+  it('identical calls queued together raise one approval', async () => {
+    const [a, b] = [push('q1'), push('q2')];
+    await expect.poll(() => prompts.all().length).toBe(1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(prompts.all()).toHaveLength(1);
+    prompts.resolve(prompts.all()[0]!.id, 'n');
+    expect(await a).toEqual(await b);
+  });
+
+  it('an auto-approved request raises no prompt and never leaves the lane', async () => {
+    process.env.AGENTBOX_PROMPT = 'off';
+    const states: boolean[] = [];
+    const r = await push('p1', { waiting: (on) => states.push(on) });
+    expect(r.stderr).toMatch(/past the gate/);
+    expect(states).toEqual([]);
   });
 });

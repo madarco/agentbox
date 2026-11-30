@@ -227,7 +227,11 @@ describe('CloudBoxPoller stop', () => {
   });
 });
 
-/** A bridge that hands out the given action batches, then long-polls empty, and records results. */
+/**
+ * A bridge that hands out the given action batches (an id starting with `mcp`
+ * is an `mcp.message`, anything else a `git.push`), then long-polls empty, and
+ * records results.
+ */
 async function actionBridge(
   batches: string[][],
 ): Promise<{ url: string; results: string[]; close: () => Promise<void> }> {
@@ -238,7 +242,7 @@ async function actionBridge(
       const actions = ids.map((id) => ({
         id,
         boxId: 'b',
-        method: 'git.push',
+        method: id.startsWith('mcp') ? 'mcp.message' : 'git.push',
         params: {},
         createdAt: new Date().toISOString(),
       }));
@@ -377,5 +381,56 @@ describe('CloudBoxPoller actions', () => {
     await poller.stop();
     expect(aborted).toBe(true);
     expect(Date.now() - t0).toBeLessThan(2000);
+  });
+
+  it('an mcp call waiting on its own approval does not hold polling', async () => {
+    const { url, results, close } = await actionBridge([['mcp'], ['next']]);
+    cleanups.push(close);
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (action, respond) => {
+        if (action.id === 'mcp') await new Promise(() => {});
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    });
+    poller.start();
+    await expect.poll(() => results).toEqual(['next']);
+    await poller.stop({ cancelApprovals: false });
+  });
+
+  it('a poller replaced on re-registration keeps its waiting approvals', async () => {
+    const { CloudBoxPollers } = await import('../src/cloud-poller.js');
+    const { url, results, close } = await actionBridge([['parked']]);
+    cleanups.push(close);
+    let release: () => void = () => {};
+    const answered = new Promise<void>((r) => (release = r));
+    let aborted = false;
+    const set = new CloudBoxPollers();
+    const deps = {
+      boxId: 'b',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (
+        _a: unknown,
+        respond: (r: { exitCode: number; stdout: string; stderr: string }) => Promise<void>,
+        run: { signal?: AbortSignal; waiting?: (on: boolean) => void },
+      ) => {
+        run.waiting?.(true);
+        run.signal?.addEventListener('abort', () => (aborted = true));
+        await answered;
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    };
+    set.start('b', deps);
+    await new Promise((r) => setTimeout(r, 200));
+    set.start('b', { ...deps, onAction: async () => {} });
+    release();
+    await expect.poll(() => results).toEqual(['parked']);
+    expect(aborted).toBe(false);
+    await set.stopAll();
   });
 });

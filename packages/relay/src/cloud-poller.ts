@@ -13,6 +13,7 @@
 import { request as httpRequest, type ClientRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
+import { usesLane } from './action-lane.js';
 import type { CloudActionRunHooks } from './host-actions.js';
 import type {
   BridgeActionResultBody,
@@ -153,7 +154,12 @@ export class CloudBoxPoller {
     });
   }
 
-  async stop(): Promise<void> {
+  /**
+   * `cancelApprovals: false` lets approvals that are waiting carry on and answer
+   * the box when they end (a poller replaced by a re-registration of the same
+   * box: the box is still there).
+   */
+  async stop(opts: { cancelApprovals?: boolean } = {}): Promise<void> {
     this.stopped = true;
     // Abort the in-flight poll rather than waiting it out. `run()` treats an
     // abort after `stopped` as a normal shutdown, not a poll error.
@@ -161,10 +167,10 @@ export class CloudBoxPoller {
     this.inFlight = null;
     // Approvals still waiting are refused (nobody can use the answer now);
     // an action already running finishes, as it always has.
-    this.abort.abort();
+    if (opts.cancelApprovals !== false) this.abort.abort();
     this.phaseChanged();
     if (this.loopPromise) await this.loopPromise;
-    await Promise.allSettled([...this.running.keys()]);
+    if (opts.cancelApprovals !== false) await Promise.allSettled([...this.running.keys()]);
   }
 
   /**
@@ -223,7 +229,7 @@ export class CloudBoxPoller {
    * Actions handed to `onAction` and not yet answered, and whether each is
    * parked on an approval. `stop()` waits for them.
    */
-  private readonly running = new Map<Promise<void>, { waiting: boolean }>();
+  private readonly running = new Map<Promise<void>, { holds: boolean; waiting: boolean }>();
   private readonly abort = new AbortController();
   private wake: (() => void) | null = null;
 
@@ -241,15 +247,16 @@ export class CloudBoxPoller {
    * run beside it.
    */
   private async idle(): Promise<void> {
-    while (!this.stopped && [...this.running.values()].some((s) => !s.waiting)) {
+    while (!this.stopped && [...this.running.values()].some((s) => s.holds && !s.waiting)) {
       await new Promise<void>((r) => (this.wake = r));
     }
   }
 
   private dispatch(action: HostAction): void {
-    const state = { waiting: false };
+    const state = { holds: usesLane(action.method), waiting: false };
     const run: CloudActionRunHooks = {
       signal: this.abort.signal,
+      receivedAt: Date.now(),
       waiting: (on) => {
         state.waiting = on;
         this.phaseChanged();
@@ -459,7 +466,7 @@ export class CloudBoxPollers {
   start(boxId: string, deps: CloudBoxPollerDeps): void {
     const existing = this.map.get(boxId);
     if (existing) {
-      void existing.stop();
+      void existing.stop({ cancelApprovals: false });
     }
     const poller = new CloudBoxPoller(deps);
     this.map.set(boxId, poller);
