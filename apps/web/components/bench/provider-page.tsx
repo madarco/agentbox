@@ -11,7 +11,7 @@ import {
   type Fact,
   type FactSource,
 } from '@agentbox/usage-view';
-import { int, mbps, ms, place, rate, score, usdHour, usdMonth } from '@/lib/bench/format';
+import { int, mbps, ms, noPrice, place, rate, score, usdHour, usdMonth } from '@/lib/bench/format';
 import { BENCH_SOURCES, SOURCE_LABEL, benchHref, providerHref } from '@/lib/bench/meta';
 import { sourceLine, type PlaceRow, type ProviderView } from '@/lib/bench/provider';
 import type { BenchSource, BenchView } from '@/lib/bench/view';
@@ -97,7 +97,10 @@ function sizesOffered(id: BenchProviderId): string {
   for (const r of p.regions as ReadonlyArray<{ sizes?: ReadonlyArray<{ key: string }> }>) {
     for (const s of r.sizes ?? []) keys.add(s.key);
   }
-  return keys.size ? [...keys].map((k) => k || 'unlimited').join(', ') : 'Your machine';
+  const list = [...keys].map((k) => k || 'unlimited').join(', ');
+  if (p.sizeHint) return list ? `${list} (default), or ${p.sizeHint}` : p.sizeHint;
+  if (list) return list;
+  return p.kind === 'local' || id === 'remote-docker' ? 'Your machine' : 'Fixed by the platform';
 }
 
 function SourceLink({ source }: { source: FactSource }) {
@@ -130,7 +133,7 @@ function Stat({ label, value, note }: { label: string; value: string | null; not
 
 function Headline({ v }: { v: ProviderView }) {
   const at = (h: { size: string | null; location: string | null } | null) =>
-    h ? place(h.size, h.location) : 'no data yet';
+    h ? place(v.id, h.size, h.location) : 'no data yet';
   const def = DEFAULT_SIZE[v.id];
   return (
     <div className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -151,8 +154,8 @@ function Headline({ v }: { v: ProviderView }) {
       />
       <Stat
         label="List price"
-        value={v.price ? usdHour(v.price.usdPerHour) : 'Own machine'}
-        note={v.price ? `${def ?? v.price.size}, busy` : 'no per-box price'}
+        value={v.price ? usdHour(v.price.usdPerHour) : noPrice(v.id).value}
+        note={v.price ? `${def ?? v.price.size}, busy` : noPrice(v.id).note}
       />
     </div>
   );
@@ -160,7 +163,7 @@ function Headline({ v }: { v: ProviderView }) {
 
 // ── data ──
 
-function PlaceTable({ rows }: { rows: PlaceRow[] }) {
+function PlaceTable({ provider, rows }: { provider: string; rows: PlaceRow[] }) {
   return (
     <Table
       head={[
@@ -177,7 +180,7 @@ function PlaceTable({ rows }: { rows: PlaceRow[] }) {
     >
       {rows.map((r) => (
         <tr key={`${r.size}|${r.location}`}>
-          <Td mono>{place(r.size, r.location)}</Td>
+          <Td mono>{place(provider, r.size, r.location)}</Td>
           <Td mono>{r.boot ? ms(r.boot.p50) : dash}</Td>
           <Td mono>{r.boot ? ms(r.boot.p90) : dash}</Td>
           <Td mono>{r.boot ? rate(r.boot.failureRate) : dash}</Td>
@@ -262,7 +265,9 @@ function CapabilitiesTable({ id }: { id: BenchProviderId }) {
       'Pause',
       c.pauseSemantics === 'freeze'
         ? 'Freezes the running box'
-        : 'Powers the box off, the disk stays',
+        : c.pauseSemantics === 'stop'
+          ? 'Stops the box, the disk stays'
+          : 'Not documented',
     ],
     ['Inbound firewall per box', yes(c.inbound)],
     // Only where the code declares one; the session cap row below covers the rest.
@@ -274,7 +279,14 @@ function CapabilitiesTable({ id }: { id: BenchProviderId }) {
           ],
         ] as Array<[string, string]>)
       : []),
-    ['Size applies', p.sizeAppliesAt === 'bake' ? 'When the base is baked' : 'At each create'],
+    [
+      'Size applies',
+      !p.sizes.length && !p.sizeHint
+        ? 'No size to pick'
+        : p.sizeAppliesAt === 'bake'
+          ? 'When the base is baked'
+          : 'At each create',
+    ],
     ['Sizes offered', sizesOffered(id)],
     ['Locations offered', p.regions.length ? p.regions.map((r) => r.key).join(', ') : '-'],
   ];
@@ -295,7 +307,13 @@ function CapabilitiesTable({ id }: { id: BenchProviderId }) {
           <Td>{k}</Td>
           <Td>{v}</Td>
           <Td>
-            <span className="font-mono text-[11px] text-fd-muted-foreground">AgentBox code</span>
+            {p.plugin ? (
+              <SourceLink
+                source={{ label: `${p.plugin.package} ${p.plugin.version}`, url: p.plugin.url }}
+              />
+            ) : (
+              <span className="font-mono text-[11px] text-fd-muted-foreground">AgentBox code</span>
+            )}
           </Td>
         </tr>
       ))}
@@ -469,6 +487,18 @@ export function ProviderPage({
         {p.name}
       </h1>
       <p className="mt-3 max-w-[760px] text-lg text-fd-muted-foreground">{p.tagline}</p>
+      {p.plugin ? (
+        <p className="mt-3 text-sm text-fd-muted-foreground">
+          <span className="rounded-full border border-fd-border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide">
+            Community plugin
+          </span>{' '}
+          Maintained outside AgentBox, installed with{' '}
+          <code>agentbox plugin add {p.plugin.package}</code>.{' '}
+          <a href={p.plugin.url} className="underline underline-offset-2" rel="noreferrer">
+            {p.plugin.package} on npm
+          </a>
+        </p>
+      ) : null}
       <SourceSwitch id={id} current={source} />
       <Headline v={view} />
       <div className="mt-8 max-w-[760px] space-y-3 text-[15px] leading-7 text-fd-foreground">
@@ -490,7 +520,7 @@ export function ProviderPage({
         lede={`${windowLine(source, window) ?? ''}${RULE[source]}`}
       >
         {view.rows.length ? (
-          <PlaceTable rows={view.rows} />
+          <PlaceTable provider={id} rows={view.rows} />
         ) : (
           <EmptyData name={p.name} source={source} />
         )}
@@ -511,7 +541,11 @@ export function ProviderPage({
       <Section
         id="capabilities"
         title="Capabilities"
-        lede="The first rows come from the provider table in the AgentBox code. The rest are kept by hand, each with its source."
+        lede={
+          p.plugin
+            ? `The first rows come from the plugin's published package, version ${p.plugin.version}. The rest are kept by hand, each with its source.`
+            : 'The first rows come from the provider table in the AgentBox code. The rest are kept by hand, each with its source.'
+        }
       >
         <CapabilitiesTable id={id} />
       </Section>

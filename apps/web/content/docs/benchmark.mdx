@@ -15,7 +15,10 @@ Each provider also has its own page, such as
 by size and location, a capabilities table, list prices per size, and how the provider bills a
 box. The capabilities come from the provider table in the AgentBox code, plus a few hand-kept
 values that print their source. Pages exist for docker, remote-docker, hetzner, digitalocean,
-daytona, e2b and vercel. Community provider plugins have none yet. Like `/bench`, each page has a
+daytona, e2b and vercel, and for three community provider plugins: [islo](/docs/islo),
+[Sprites](/docs/sprites) and [Tenki](/docs/tenki) (its `luxor` alias counts as Tenki). A plugin's
+page names its npm package, and its capabilities come from that package. Any other plugin is sent
+as `other`, with no size or location. Like `/bench`, each page has a
 user-data view and a lab view, such as `/bench/hetzner/users` and `/bench/hetzner/lab`. A table at the
 bottom of `/bench` compares the providers and links to their pages.
 
@@ -122,13 +125,15 @@ anything else, including unknown keys.
   delete. The site keeps only the secret's hash.
 - `days[]`: one entry per UTC day, `{ day, boot, turns, resources, machines }`. Each row is
   keyed by `provider` (`docker`, `hetzner`, `daytona`, `vercel`, `e2b`,
-  `remote-docker`, `digitalocean`, `host`, `other`), `size` and `location` (the
-  provider's catalog ids, like `cx23` and `nbg1`; docker is `local`), `agent`
+  `remote-docker`, `digitalocean`, the plugins `islo`, `sprites` and `tenki`, `host`,
+  `other`), `size` and `location` (the provider's catalog ids, like `cx23` and
+  `nbg1`; docker's location is `local`), `agent`
   and the work-score bucket; turns add the `model` id, and resources add the
   state (`boot`, `agent`, `idle`). A docker row's `size` is a coarse label of the
   machine your docker engine runs on: the chip family, then the engine's vCPUs and
   memory in GB, rounded (`apple-m3-8c-8g`, `apple-m3-pro-11c-18g`, `x86-8c-16g`;
-  on a Mac, Docker Desktop's or OrbStack's VM). No model name, serial or host
+  on a Mac, Docker Desktop's or OrbStack's VM). The page shows `apple-m3-8c-8g` as
+  "Apple M3, 8 vCPU, 8 GB"; older hubs send no label. No model name, serial or host
   name. Docker and remote-docker rows may also carry `runtime` (`docker-desktop`,
   `orbstack`, `colima`, `rancher-desktop`, `podman`, `wsl2`, `native`,
   `native-vm`) and `host` (`local` for a desktop runtime or bare metal,

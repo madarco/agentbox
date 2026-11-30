@@ -231,8 +231,8 @@ as paths, not a query string, so every view stays a static page: `/bench/<provid
   they differ. Docker and remote-docker: "your own machine".
 - **Links:** a comparison table on `/bench` (provider, boot p50, CPU, disk, price, sources) whose
   rows link to the provider pages; each provider page links to the others.
-- **Plugin providers** reach the schema only as `other` today, with no size or location, so they get
-  no page in this phase (decision 7).
+- **Plugin providers** reach the schema only as `other`, with no size or location, and get no page,
+  except islo, Sprites and Tenki, which have both (decision 7).
 
 **SEO and OG on every bench page** (`/bench`, `/bench/users`, `/bench/lab`, each provider
 page and its views): `metadata` / `generateMetadata` with title, description, canonical URL, Open
@@ -333,7 +333,8 @@ The owner approved the plan and answered its open questions:
 5. **Ranking bars:** each provider's default size when it has data.
 6. **Names:** `/bench/users` and `/bench/<provider>/users`, not `community`; the page calls the
    source "user data".
-7. **Plugin providers:** no page for now; a backlog note.
+7. **Plugin providers:** no page, except islo, Sprites and Tenki (later reversed by the owner for
+   these three). A backlog note for the rest.
 8. **Schedule:** `off` by default; the owner turns it on, then daily.
 9. **Lab window ends today** (owner, after Phase 1): the lab part of every page reads the 30 days
    ending today, not yesterday, so a lab run shows on `/bench` the day it is posted (the site's

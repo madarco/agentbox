@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
 import type { ReactElement } from 'react';
 import {
+  pluginOf,
   benchProvider,
   benchProviderName,
   type RankMetric,
@@ -8,7 +9,7 @@ import {
 } from '@agentbox/usage-view';
 import { OG, boxMark, loadOgFonts } from '@/lib/og';
 import { PROVIDER } from '@/lib/share/og';
-import { mbps, ms, place, score, usdHour } from './format';
+import { mbps, ms, noPrice, place, score, usdHour } from './format';
 import { loadBench } from './load';
 import { benchHref, providerHref } from './meta';
 import { providerViews, type ProviderView } from './provider';
@@ -50,9 +51,32 @@ export { PROVIDER_OG_ALT } from './meta';
 const sans = 'IBM Plex Sans';
 const mono = 'IBM Plex Mono';
 
+/** Plugins have no brand mark here: a neutral disc with the name's first letter. */
+function PluginMark({ id, size }: { id: string; size: number }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        width: size,
+        height: size,
+        borderRadius: size,
+        backgroundColor: OG.ink,
+        color: OG.paper,
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontFamily: mono,
+        fontWeight: 600,
+        fontSize: Math.round(size * 0.5),
+      }}
+    >
+      {benchProviderName(id).charAt(0).toUpperCase()}
+    </div>
+  );
+}
+
 function Mark({ id, size }: { id: string; size: number }) {
   const p = PROVIDER[id as keyof typeof PROVIDER];
-  if (!p) return null;
+  if (!p) return pluginOf(id) ? <PluginMark id={id} size={size} /> : null;
   return (
     <svg width={size} height={size} viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="12" fill={p.bg} />
@@ -223,7 +247,7 @@ export function renderBenchOg(
 export function renderProviderOg(v: ProviderView): Promise<ImageResponse> {
   const p = benchProvider(v.id);
   const at = (h: { size: string | null; location: string | null } | null) =>
-    h ? place(h.size, h.location) : 'no data yet';
+    h ? place(v.id, h.size, h.location) : 'no data yet';
   return render(
     <Frame path={`agent-box.sh${providerHref(v.id, v.source)}`}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
@@ -234,6 +258,13 @@ export function renderProviderOg(v: ProviderView): Promise<ImageResponse> {
         <SourceTag source={v.source} />
       </div>
       <div style={{ fontSize: 30, color: OG.muted, marginTop: 16 }}>{p.tagline}</div>
+      {p.plugin ? (
+        <div style={{ fontFamily: mono, fontSize: 22, color: OG.faint, marginTop: 8 }}>
+          {`community plugin · ${p.plugin.package}`}
+        </div>
+      ) : (
+        <div style={{ display: 'flex' }} />
+      )}
       <div style={{ display: 'flex', gap: 18, marginTop: 44 }}>
         <Tile
           label="Boot p50"
@@ -247,8 +278,14 @@ export function renderProviderOg(v: ProviderView): Promise<ImageResponse> {
         />
         <Tile
           label="List price"
-          value={v.price ? usdHour(v.price.usdPerHour) : 'Own machine'}
-          note={v.price ? `${v.price.size}, busy` : 'no per-box price'}
+          value={v.price ? usdHour(v.price.usdPerHour) : p.plugin ? 'None' : noPrice(v.id).value}
+          note={
+            v.price
+              ? `${v.price.size}, busy`
+              : p.plugin
+                ? 'no public per-box rate'
+                : noPrice(v.id).note
+          }
         />
       </div>
     </Frame>,

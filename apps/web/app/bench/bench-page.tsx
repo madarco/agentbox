@@ -6,6 +6,8 @@ import {
   EUR_USD,
   PRICE_SOURCES,
   PRICES_CHECKED,
+  benchProviderName,
+  sizeLabel,
   sourcesLabel,
   type BenchSources,
 } from '@agentbox/usage-view';
@@ -75,21 +77,12 @@ const pct = (v: number): string => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 const rate = (v: number): string => (v === 0 ? '0%' : v < 0.001 ? '<0.1%' : pct(v * 100));
 const int = (v: number): string => v.toLocaleString('en-US');
 const tps = (v: number): string => `${Math.round(v)}`;
-const place = (c: { size?: string | null; location: string | null }): string =>
-  [c.size, c.location].filter(Boolean).join(' · ') || '-';
+const place = (c: { provider: string; size?: string | null; location: string | null }): string =>
+  [sizeLabel(c.provider, c.size ?? null), c.location].filter(Boolean).join(' · ') || '-';
 
-const PROVIDER_LABEL: Record<string, string> = {
-  docker: 'Docker',
-  hetzner: 'Hetzner',
-  daytona: 'Daytona',
-  vercel: 'Vercel',
-  e2b: 'E2B',
-  'remote-docker': 'Remote Docker',
-  digitalocean: 'DigitalOcean',
-  host: 'Host (no sandbox)',
-  other: 'Other',
-};
-const providerName = (p: string): string => PROVIDER_LABEL[p] ?? p;
+const OTHER_LABEL: Record<string, string> = { host: 'Host (no sandbox)', other: 'Other' };
+const providerName = (p: string): string =>
+  Object.hasOwn(OTHER_LABEL, p) ? OTHER_LABEL[p]! : benchProviderName(p);
 
 // ── marks ──
 

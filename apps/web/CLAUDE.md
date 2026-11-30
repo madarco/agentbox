@@ -68,6 +68,9 @@ documentation. Deployed on Vercel as a single Next.js app.
   in usage-view, whose generated half is written from `PROVIDERS` by
   `pnpm gen:bench-providers` (a config test fails when stale). OG/Twitter images
   per bench route (`lib/bench/og.tsx`), `app/sitemap.ts` and `app/robots.ts`.
+  Community plugins with a page (`islo`, `sprites`, `tenki`) are
+  `BENCH_PLUGIN_PROVIDERS` in usage-view's `bench.ts`; their facts are kept by
+  hand in `PLUGIN_PROVIDERS` (`bench-providers.ts`) from each npm package.
   **Lab runs** (`docs/bench-lab-plan.md` Phase 3): `POST /api/bench/lab` and
   `DELETE /api/bench/lab/<runId>` (`lib/bench/lab.ts`) take our own hub's
   scheduled runs (`BenchLabSubmission`), authorized by `BENCH_LAB_TOKEN` (set it
