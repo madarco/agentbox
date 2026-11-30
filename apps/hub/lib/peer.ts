@@ -6,8 +6,10 @@
 // node:http socket, so `req.socket.remoteAddress` there is the real peer; it
 // STRIPS any client-supplied copy of this header first, so a remote caller can
 // never forge "I'm loopback". The route reads {@link PEER_LOOPBACK_HEADER}: `'1'`
-// means the request arrived over loopback, anything else (incl. absence) means it
-// did not.
+// means the request came from this machine (a loopback peer, a local `Host` and no
+// tunnel headers — `isLocalRequest` in @agentbox/relay, because `hub expose
+// --tunnel` connects from loopback on behalf of the internet), anything else
+// (incl. absence) means it did not.
 //
 // Why this exists: the localhost hub binds 0.0.0.0 (Step 2 — docker boxes reach
 // the embedded relay at host.docker.internal:8787), so the token profile's routes
@@ -20,15 +22,14 @@ export const PEER_LOOPBACK_HEADER = 'x-agentbox-peer-loopback';
 
 /**
  * Whether a socket peer address is loopback. Mirrors the relay's own
- * `isLoopbackAddress` (packages/relay/src/server.ts) — duplicated (not imported)
+ * `isLoopbackAddress` (packages/relay/src/admin-gate.ts) — duplicated (not imported)
  * because @agentbox/relay pulls execa into Next's bundle. Accepts the IPv4 range,
  * IPv6 `::1`, and the IPv4-mapped-IPv6 form node reports for a v4 loopback client.
  */
 export function isLoopbackAddress(addr: string | undefined): boolean {
   if (!addr) return false;
-  return (
-    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr.startsWith('127.')
-  );
+  const a = addr.startsWith('::ffff:') ? addr.slice('::ffff:'.length) : addr;
+  return a === '::1' || a.startsWith('127.');
 }
 
 /**

@@ -459,3 +459,4 @@ export {
   skillContextForRegistration,
 } from './skills-rpc.js';
 export type { BoxSkill, BoxSkillContext, BoxSkillsRecord, SkillsGetResult } from './skills-rpc.js';
+export { isLocalRequest, isLoopbackAddress } from './admin-gate.js';

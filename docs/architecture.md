@@ -136,7 +136,7 @@ packages/ctl/               @agentbox/ctl — in-container supervisor + CLI (`ag
   src/{daemon,supervisor,socket,client,config,render}.ts
 packages/relay/             @agentbox/relay — host-side HTTP relay (`agentbox-relay`)
   src/bin.ts                bundled CJS bin (dist/bin.cjs); `serve` subcommand is the daemon `ensureRelay` spawns
-  src/server.ts             /events, /rpc (git.pull|git.push|checkpoint.create), /admin/* (loopback-only), /healthz
+  src/server.ts             /events, /rpc (git.pull|git.push|checkpoint.create), /admin/* (local-only: loopback peer + local Host + no tunnel headers, else admin bearer), /healthz
   src/{registry,types,index}.ts
 packages/config/            @agentbox/config — host-side layered config (global / per-project / agentbox.yaml `defaults:`)
   src/types.ts              UserConfig, EffectiveConfig, BUILT_IN_DEFAULTS, KEY_REGISTRY (single source of truth)
@@ -215,7 +215,7 @@ Internal deps are wired via `workspace:*`. Build order is enforced by Turborepo 
 - Endpoints:
   - `POST /events` (bearer; append to 1000-entry in-memory ring buffer → 202). Two event types are special-cased and never enter the ring: `box-status` (persisted to the BoxStatusStore) and `credentials-updated` (the ctl credential watcher's refreshed-agent-login payload — a **secret**; handled by `CredentialsFanout` in `credentials-fanout.ts`: newest-wins write of `~/.agentbox/<agent>-credentials.json` + debounced spawn of `agentbox credentials propagate`). Cloud boxes' events drain through the bridge → `CloudBoxPoller.onEvents`, where the same two types get the same routing.
   - `POST /rpc` (bearer): handles `git.pull` / `git.push` in-process by spawning `git -C <hostWorktreeDir> {pull|push} <remote> [...args]` with `process.env` (so it inherits `SSH_AUTH_SOCK`, `~/.gitconfig`, etc.) and returning `{ exitCode, stdout, stderr }`. Container path → worktree dir is resolved from the registered box's `worktrees[]`, with longest-prefix wins for nested paths. Unknown methods still return 501. 120s timeout per call.
-  - `POST /admin/register-box` / `POST /admin/forget-box` / `GET /admin/events` / `GET /admin/registry` — admin. **Source-IP guarded: loopback only.** Anything else gets a 403; this is how we keep boxes from poking admin even though the listener is on 0.0.0.0.
+  - `POST /admin/register-box` / `POST /admin/forget-box` / `GET /admin/events` / `GET /admin/registry` — admin. **Guarded by `isLocalRequest` (admin-gate.ts): a loopback peer with a local `Host` and no tunnel/proxy headers; anything else needs the admin bearer.** Anything else gets a 403; this is how we keep boxes from poking admin even though the listener is on 0.0.0.0.
   - `GET /admin/prompts?boxId=<id>` (one-shot list of pending host-action approvals) / `GET /admin/prompts/stream?boxId=<id>` (SSE) / `POST /admin/prompts/answer` (`{ id, answer: 'y'|'n', cancelled? }`) — admin, loopback only. The SSE stream is what an attached `agentbox claude` footer subscribes to; the one-shot list + answer are what an unattended **orchestrator** uses (surfaced as `agentbox agent approvals` / `agentbox agent approve` — see below).
   - `GET /healthz` — no auth.
 - **Registration carries the worktree map**: `RegisterBoxBody.worktrees: BoxWorktree[]` (containerPath, hostWorktreeDir, branch). The relay needs this to resolve which dir to run git in; on box restart or relay restart, `rehydrateRelayRegistry()` replays it from `BoxRecord.gitWorktrees` so the relay's in-memory state catches back up.
