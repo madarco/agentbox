@@ -226,3 +226,211 @@ describe('CloudBoxPoller stop', () => {
     expect(recoveryCount).toBe(0);
   });
 });
+
+/**
+ * A bridge that hands out the given action batches (an id starting with `mcp`
+ * is an `mcp.message`, anything else a `git.push`), then long-polls empty, and
+ * records results.
+ */
+async function actionBridge(
+  batches: string[][],
+): Promise<{ url: string; results: string[]; close: () => Promise<void> }> {
+  const results: string[] = [];
+  const server = createServer((req, res) => {
+    if (req.url?.startsWith('/bridge/poll')) {
+      const ids = batches.shift() ?? [];
+      const actions = ids.map((id) => ({
+        id,
+        boxId: 'b',
+        method: id.startsWith('mcp') ? 'mcp.message' : 'git.push',
+        params: {},
+        createdAt: new Date().toISOString(),
+      }));
+      res.setHeader('Content-Type', 'application/json');
+      setTimeout(
+        () => res.end(JSON.stringify({ actions, events: [], status: null, cursor: 0 })),
+        ids.length > 0 ? 0 : 50,
+      );
+      return;
+    }
+    if (req.url === '/bridge/action-result') {
+      let body = '';
+      req.on('data', (c: Buffer) => (body += c.toString()));
+      req.on('end', () => {
+        results.push((JSON.parse(body) as { id: string }).id);
+        res.end('{}');
+      });
+      return;
+    }
+    res.statusCode = 404;
+    res.end('');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  const addr = server.address() as import('node:net').AddressInfo;
+  return {
+    url: `http://127.0.0.1:${String(addr.port)}`,
+    results,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
+}
+
+describe('CloudBoxPoller actions', () => {
+  it('an action waiting for an approval does not hold the next one', async () => {
+    const batches = [['slow'], ['fast']];
+    const results: string[] = [];
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/bridge/poll')) {
+        const ids = batches.shift() ?? [];
+        const actions = ids.map((id) => ({
+          id,
+          boxId: 'b',
+          method: 'git.push',
+          params: {},
+          createdAt: new Date().toISOString(),
+        }));
+        res.setHeader('Content-Type', 'application/json');
+        // An empty batch is a long-poll that answers a little later.
+        setTimeout(
+          () => res.end(JSON.stringify({ actions, events: [], status: null, cursor: 0 })),
+          ids.length > 0 ? 0 : 50,
+        );
+        return;
+      }
+      if (req.url === '/bridge/action-result') {
+        let body = '';
+        req.on('data', (c: Buffer) => (body += c.toString()));
+        req.on('end', () => {
+          results.push((JSON.parse(body) as { id: string }).id);
+          res.end('{}');
+        });
+        return;
+      }
+      res.statusCode = 404;
+      res.end('');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    cleanups.push(() => new Promise((r) => server.close(() => r())));
+    const addr = server.address() as import('node:net').AddressInfo;
+
+    let release: () => void = () => {};
+    const approval = new Promise<void>((r) => (release = r));
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: `http://127.0.0.1:${String(addr.port)}`,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (action, respond, run) => {
+        if (action.id === 'slow') {
+          run.waiting?.(true);
+          await approval;
+          run.waiting?.(false);
+        }
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    });
+    poller.start();
+    await expect.poll(() => results).toEqual(['fast']);
+    release();
+    await expect.poll(() => results).toEqual(['fast', 'slow']);
+    await poller.stop();
+  });
+
+  it('an action doing work still holds the next poll, as before', async () => {
+    const { url, results, close } = await actionBridge([['work'], ['next']]);
+    cleanups.push(close);
+    let release: () => void = () => {};
+    const work = new Promise<void>((r) => (release = r));
+    const seen: string[] = [];
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (action, respond) => {
+        seen.push(action.id);
+        if (action.id === 'work') await work;
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(seen).toEqual(['work']);
+    release();
+    await expect.poll(() => results).toEqual(['work', 'next']);
+    await poller.stop();
+  });
+
+  it('stop() ends a waiting approval at once instead of waiting it out', async () => {
+    const { url, close } = await actionBridge([['parked']]);
+    cleanups.push(close);
+    let aborted = false;
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (_action, _respond, run) => {
+        run.waiting?.(true);
+        await new Promise<void>((r) => run.signal?.addEventListener('abort', () => r()));
+        aborted = true;
+      },
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 200));
+    const t0 = Date.now();
+    await poller.stop();
+    expect(aborted).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+
+  it('an mcp call waiting on its own approval does not hold polling', async () => {
+    const { url, results, close } = await actionBridge([['mcp'], ['next']]);
+    cleanups.push(close);
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (action, respond) => {
+        if (action.id === 'mcp') await new Promise(() => {});
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    });
+    poller.start();
+    await expect.poll(() => results).toEqual(['next']);
+    await poller.stop({ cancelApprovals: false });
+  });
+
+  it('a poller replaced on re-registration keeps its waiting approvals', async () => {
+    const { CloudBoxPollers } = await import('../src/cloud-poller.js');
+    const { url, results, close } = await actionBridge([['parked']]);
+    cleanups.push(close);
+    let release: () => void = () => {};
+    const answered = new Promise<void>((r) => (release = r));
+    let aborted = false;
+    const set = new CloudBoxPollers();
+    const deps = {
+      boxId: 'b',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (
+        _a: unknown,
+        respond: (r: { exitCode: number; stdout: string; stderr: string }) => Promise<void>,
+        run: { signal?: AbortSignal; waiting?: (on: boolean) => void },
+      ) => {
+        run.waiting?.(true);
+        run.signal?.addEventListener('abort', () => (aborted = true));
+        await answered;
+        await respond({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    };
+    set.start('b', deps);
+    await new Promise((r) => setTimeout(r, 200));
+    set.start('b', { ...deps, onAction: async () => {} });
+    release();
+    await expect.poll(() => results).toEqual(['parked']);
+    expect(aborted).toBe(false);
+    await set.stopAll();
+  });
+});
