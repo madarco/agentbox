@@ -335,13 +335,16 @@ export {
   isEphemeralWorkerClone,
   isHubWorkerClone,
   custodySlugCandidates,
+  expandRemoteUrlAtEdge,
   legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
   projectSlugAtEdge,
   projectSlugFromOriginUrl,
   registrationOrigin,
+  remoteAliasOf,
   repoKeyAtEdge,
   type RegistrationOrigin,
+  type RemoteAlias,
   type RequesterOrigin,
 } from './project-slug.js';
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { custodySlugForRepoKey, localRepoPath, repoKey } from '../src/repo-key.js';
+import {
+  custodySlugForRepoKey,
+  expandRemoteUrl,
+  localRepoPath,
+  repoKey,
+  sshHostOfRemote,
+} from '../src/repo-key.js';
 
 describe('repoKey', () => {
   // The spike's disagreement table (docs/box-sources-plan.md §1.3): every
@@ -129,5 +135,69 @@ describe('custodySlugForRepoKey', () => {
   it('has no slug for a local key or nothing', () => {
     expect(custodySlugForRepoKey('local:m1:/srv/app')).toBeNull();
     expect(custodySlugForRepoKey(undefined)).toBeNull();
+  });
+});
+
+describe('expandRemoteUrl', () => {
+  const cfg: Record<string, { host: string; port?: number }> = {
+    'github-second': { host: 'github.com' },
+    'github.com-work': { host: 'github.com' },
+    'gl-work': { host: 'gitlab.com' },
+    'bb-work': { host: 'bitbucket.org' },
+    gh443: { host: 'ssh.github.com', port: 443 },
+    'github.com': { host: 'ssh.github.com', port: 443 },
+    corp: { host: 'git.corp.example', port: 2222 },
+  };
+  const resolve = (h: string) => cfg[h] ?? { host: h };
+
+  it.each([
+    ['git@github-second:org/repo.git', 'git@github.com:org/repo.git'],
+    ['git@github.com-work:org/repo', 'git@github.com:org/repo'],
+    ['ssh://git@github-second/org/repo.git', 'ssh://git@github.com/org/repo.git'],
+    ['git+ssh://git@github-second/org/repo.git', 'git+ssh://git@github.com/org/repo.git'],
+    ['git@gl-work:group/sub/repo.git', 'git@gitlab.com:group/sub/repo.git'],
+    ['git@bb-work:team/repo.git', 'git@bitbucket.org:team/repo.git'],
+    ['git@gh443:org/repo.git', 'git@github.com:org/repo.git'],
+    ['ssh://git@gh443:443/org/repo.git', 'ssh://git@github.com/org/repo.git'],
+    ['git@corp:org/repo.git', 'ssh://git@git.corp.example:2222/org/repo.git'],
+    ['ssh://git@corp:22/org/repo.git', 'ssh://git@git.corp.example:22/org/repo.git'],
+    ['github-second:org/repo.git', 'github.com:org/repo.git'],
+  ])('%s -> %s', (url, out) => {
+    expect(expandRemoteUrl(url, resolve)).toBe(out);
+  });
+
+  it.each([
+    'git@github.com:Org/Repo.git',
+    'git@GitHub.com:org/repo.git',
+    'https://github-second/org/repo.git',
+    'http://github-second/org/repo',
+    '/srv/repo.git',
+    'file:///srv/repo',
+    'git://github-second/org/repo.git',
+    'not a url',
+    '',
+    '  git@github.com:org/repo.git  ',
+  ])('leaves %j byte for byte', (url) => {
+    expect(expandRemoteUrl(url, resolve)).toBe(url);
+  });
+
+  it('leaves the url alone when the host does not resolve', () => {
+    expect(expandRemoteUrl('git@github-second:org/repo.git', () => null)).toBe(
+      'git@github-second:org/repo.git',
+    );
+  });
+
+  it('agrees with repoKey on the expanded url', () => {
+    const url = 'git@github-second:Org/Repo.git';
+    expect(repoKey(expandRemoteUrl(url, resolve))).toBe(
+      repoKey(url, { expandHost: (h) => resolve(h).host }),
+    );
+  });
+
+  it('sshHostOfRemote names only ssh-form hosts', () => {
+    expect(sshHostOfRemote('git@github-second:o/r')).toBe('github-second');
+    expect(sshHostOfRemote('ssh://git@corp:2222/o/r')).toBe('corp');
+    expect(sshHostOfRemote('https://github.com/o/r')).toBeUndefined();
+    expect(sshHostOfRemote('/srv/x')).toBeUndefined();
   });
 });

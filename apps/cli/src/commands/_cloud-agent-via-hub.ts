@@ -240,9 +240,9 @@ export async function createCloudBoxViaHubAndAdopt(
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
-    repoUrl,
-    // The key this machine filed the seed under (its ssh aliases expanded).
-    ...(await hubCreateIdentity(repoUrl, projectRoot)),
+    // `repoUrl` (alias-expanded), the alias form, and the key this machine
+    // filed the seed under.
+    ...(await hubCreateIdentity(repoUrl, projectRoot, onLog)),
     provider: providerSpecFor(providerName, remoteHost),
     agent,
     name: name?.trim() || undefined,
@@ -390,9 +390,9 @@ export async function enqueueAgentJobViaHub(
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
-    repoUrl,
-    // The key this machine filed the seed under (its ssh aliases expanded).
-    ...(await hubCreateIdentity(repoUrl, projectRoot)),
+    // `repoUrl` (alias-expanded), the alias form, and the key this machine
+    // filed the seed under.
+    ...(await hubCreateIdentity(repoUrl, projectRoot, onLog)),
     provider: providerSpecFor(providerName, remoteHost),
     agent,
     name: name?.trim() || undefined,

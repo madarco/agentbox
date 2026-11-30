@@ -1,6 +1,8 @@
 import { execa } from 'execa';
 import { GIT_IDENTITY_FALLBACK, gitIdentitySourceLabel } from '@agentbox/core';
 import type { CloudBackend, CloudHandle, ResolvedGitIdentity } from '@agentbox/core';
+import { expandRemoteUrlAtEdge } from '@agentbox/sandbox-core';
+import { sshHostOfRemote } from '@agentbox/config';
 import { bashScript, quoteShellArg } from '../shell.js';
 
 export interface SeedGitIdentityOptions {
@@ -117,8 +119,12 @@ export async function seedGitCredentials(
   opts: SeedGitIdentityOptions = {},
 ): Promise<void> {
   const log = opts.onLog ?? (() => {});
-  const host = await readHostOriginHost(opts.hostRepo);
+  const { host, aliasPrefixes } = await readHostOriginHost(opts.hostRepo);
   const qHost = quoteShellArg(host);
+  // The box's `origin` is the PC's, alias and all, and the box has no ssh config
+  // to resolve it: rewrite the alias to the real host too.
+  const addAliases = (key: string): string[] =>
+    aliasPrefixes.map((p) => `git config --global --add ${key} ${quoteShellArg(p)}`);
 
   const httpsKey = quoteShellArg(`url.https://${host}/.insteadOf`);
   const sshKey = quoteShellArg(`url.git@${host}:.insteadOf`);
@@ -132,6 +138,7 @@ export async function seedGitCredentials(
     `git config --global --unset-all ${httpsKey} 2>/dev/null || true`,
     `git config --global --add ${httpsKey} ${quoteShellArg(`git@${host}:`)}`,
     `git config --global --add ${httpsKey} ${quoteShellArg(`ssh://git@${host}/`)}`,
+    ...addAliases(httpsKey),
   ].join(' && ');
 
   // SSH mode: accept the host key non-interactively, force SSH transport, point
@@ -144,6 +151,7 @@ export async function seedGitCredentials(
   // rest.
   const sshCfg = [
     `git config --global --replace-all ${sshKey} ${quoteShellArg(`https://${host}/`)}`,
+    ...addAliases(sshKey),
     `AGB_KEY=$(ls "$HOME"/.ssh/id_ed25519 "$HOME"/.ssh/id_rsa "$HOME"/.ssh/id_ecdsa 2>/dev/null | head -1)`,
     `if [ -z "$AGB_KEY" ]; then AGB_KEY=$(find "$HOME/.ssh" -maxdepth 1 -type f ! -name '*.pub' ! -name 'config' ! -name 'known_hosts*' ! -name 'authorized_keys' 2>/dev/null | head -1); fi`,
     `git config --global core.sshCommand "ssh\${AGB_KEY:+ -i $AGB_KEY} -o StrictHostKeyChecking=accept-new"`,
@@ -214,18 +222,28 @@ async function buildSigningSnippet(hostRepo?: string): Promise<string> {
   );
 }
 
-/** Read the host repo's origin URL and extract its host (defaults to github.com). */
-async function readHostOriginHost(hostRepo?: string): Promise<string> {
+/**
+ * The host repo's origin host with this machine's `~/.ssh/config` alias
+ * expanded (defaults to github.com), plus the `insteadOf` prefixes that spell
+ * the alias (`git@github-work:`, `ssh://git@github-work/`) when it is one.
+ */
+async function readHostOriginHost(
+  hostRepo?: string,
+): Promise<{ host: string; aliasPrefixes: string[] }> {
   const args = hostRepo
     ? ['-C', hostRepo, 'remote', 'get-url', 'origin']
     : ['remote', 'get-url', 'origin'];
   const r = await execa('git', args, { reject: false });
-  const url = r.exitCode === 0 ? (r.stdout ?? '').trim() : '';
+  const written = r.exitCode === 0 ? (r.stdout ?? '').trim() : '';
+  const url = written ? await expandRemoteUrlAtEdge(written) : '';
   // scheme://[user@]host[:port]/… , scp-form user@host:… , or bare host.
   const m =
     /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^/:]+)/i.exec(url) ?? /^(?:[^@/]+@)?([^/:]+):/i.exec(url);
-  const host = m?.[1];
-  return host && host.length > 0 ? host : 'github.com';
+  const host = m?.[1] && m[1].length > 0 ? m[1] : 'github.com';
+  const alias = url !== written ? sshHostOfRemote(written) : undefined;
+  if (!alias) return { host, aliasPrefixes: [] };
+  const user = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^@/:]+)@/i.exec(written)?.[1] ?? 'git';
+  return { host, aliasPrefixes: [`${user}@${alias}:`, `ssh://${user}@${alias}/`] };
 }
 
 /** Read a host git config value (effective: system + global + repo-local). */

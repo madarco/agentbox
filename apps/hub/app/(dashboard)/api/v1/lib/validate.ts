@@ -111,6 +111,7 @@ export function parseCreateBox(
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { projectId, repoUrl, agent, provider, name, prompt, fromBranch, setupWizard } = body;
   const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
+  const { repoUrlAsWritten } = body;
   // Exactly one of projectId / repoUrl: projectId → a registered project on the
   // hub's machine (local file queue); repoUrl → the origin the control-plane
   // worker clones (no local checkout).
@@ -181,12 +182,20 @@ export function parseCreateBox(
   if (repoKey !== undefined && !isRepoKey(repoKey)) {
     return { ok: false, message: 'repoKey must be a repo key (host/path or local:…)' };
   }
+  const asWritten = optionalString(repoUrlAsWritten, 'repoUrlAsWritten');
+  if (!asWritten.ok) return asWritten;
+  if (asWritten.value !== undefined && asWritten.value.length > 1024) {
+    return { ok: false, message: 'repoUrlAsWritten too long (max 1024 chars)' };
+  }
   const req = parseRequester(requester);
   if (!req.ok) return req;
   return {
     ok: true,
     value: {
       ...(req.value && hasRepo ? { requester: req.value } : {}),
+      // The origin as the PC spells it, when `repoUrl` is its ssh-alias
+      // expansion. Only named in errors (docs/ssh-alias-remotes-plan.md).
+      ...(asWritten.value && hasRepo ? { repoUrlAsWritten: asWritten.value } : {}),
       ...(mid.value ? { managerId: mid.value } : {}),
       // The repo key the sender computed with its own ssh aliases expanded. The
       // hub cannot recompute it, and the PC filed the seed under its slug.

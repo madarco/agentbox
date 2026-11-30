@@ -143,6 +143,28 @@ The box runs `git push`, the hub pulls the branch out of it as a git bundle, and
 GitHub rejects it (a revoked or expired token). The hub reads the token when it starts, and
 `hub update` does not send a new one: re-running `hub setup` is the only way to replace it today.
 
+### Repos cloned through an ssh host alias
+
+A remote like `git@github-work:org/repo.git` uses a host alias from your `~/.ssh/config`
+(`Host github-work` / `HostName github.com`), usually to pick a second key for a second account.
+Only your machine can resolve that alias. So the CLI expands it before it talks to the control box:
+the box is cloned, pushed, linked to its pull requests and grouped in its workspace under
+`git@github.com:org/repo.git`. Your own checkout keeps the alias, so pushes made on your machine
+still use the key it selects. A remote whose host is real (including the
+`Host github.com` / `HostName ssh.github.com` / `Port 443` setup) is sent unchanged. GitLab and
+Bitbucket aliases are expanded the same way.
+
+The control box uses **its own** GitHub credential on the real host, not your second key. If that
+credential cannot read the repo, the create stops before any box is built, and the error names the
+alias and the real host. Build that box on your machine instead:
+
+```bash
+agentbox create --provider e2b --local
+```
+
+Workspaces and boxes registered by an older CLI keep the alias until their next rescan or
+registration. Letting the control box hold the alias and its key is planned but not built yet.
+
 ### Getting a shell on the control box
 
 The deploy mints a dedicated SSH key for the VPS (`~/.agentbox/control-plane/ssh/<stamp>/`) — it's the **only** key that machine trusts — and adds a `Host agentbox-hub` entry to AgentBox's [managed SSH config](/docs/configuration#ssh), so you can just:

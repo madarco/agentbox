@@ -9302,7 +9302,13 @@ export function buildOpenApi(): Record<string, unknown> {
             repoUrl: {
               type: 'string',
               description:
-                "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl.",
+                "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl. A client whose origin uses an `~/.ssh/config` host alias sends the alias-expanded URL here (`git@github.com:org/repo`), never the alias: the hub cannot resolve it.",
+            },
+            repoUrlAsWritten: {
+              type: 'string',
+              maxLength: 1024,
+              description:
+                'With repoUrl only: the origin exactly as the client checkout spells it, when `repoUrl` is its ssh-alias expansion (`git@github-work:org/repo`). The hub never resolves it. A failed clone names the alias and the `--local` workaround, since the alias usually selects a key the hub does not have.',
             },
             agent: {
               type: 'string',

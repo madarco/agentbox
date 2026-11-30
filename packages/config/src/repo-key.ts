@@ -120,6 +120,85 @@ export function repoKey(
   return `${host}/${cleanPath}`.toLowerCase();
 }
 
+/** What `ssh -G` resolved a host to: the subset {@link expandRemoteUrl} uses. */
+export interface ResolvedSshHost {
+  host: string;
+  /** Omitted for the default 22. */
+  port?: number;
+}
+
+/**
+ * The ssh remote with its `~/.ssh/config` alias replaced by the host it
+ * resolves to: `git@github-work:org/repo.git` → `git@github.com:org/repo.git`.
+ * The machine that owns the ssh config computes this; every other machine (a
+ * hub, a box) uses the result, because the alias means nothing there.
+ *
+ * Returned BYTE FOR BYTE when there is nothing to expand: an http(s) or
+ * local-path remote, an unparseable one, a host `resolve` does not know, or a
+ * resolved host equal to the one written. The forges' ssh-over-443 endpoints
+ * fold back to the forge (`ssh.github.com:443` → `github.com`), so the common
+ * `Host github.com / HostName ssh.github.com / Port 443` config leaves the URL
+ * alone. The user stays as written: `ssh -G` prints the local login when the
+ * config sets none, which is not the user git would send. A non-default port
+ * the alias adds is kept by switching to the `ssh://` form.
+ */
+export function expandRemoteUrl(
+  raw: string,
+  resolve: (host: string) => ResolvedSshHost | null | undefined,
+): string {
+  const url = raw.trim();
+  if (!url || localRepoPath(url) !== undefined) return raw;
+  let user: string;
+  let host: string;
+  let port: string;
+  let path: string;
+  let scheme: string | null;
+  const urlForm =
+    /^([a-z][a-z0-9+.-]*):\/\/(?:([^@/]+)@)?(\[[^\]]+\]|[^/:]+)(?::(\d*))?\/(.*)$/i.exec(url);
+  if (urlForm) {
+    scheme = urlForm[1]!;
+    if (!/^(ssh|git\+ssh|ssh\+git)$/i.test(scheme)) return raw;
+    user = urlForm[2] ?? '';
+    host = urlForm[3]!;
+    port = urlForm[4] ?? '';
+    path = urlForm[5]!;
+  } else {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return raw;
+    const scp = /^(?:([^@/]+)@)?(\[[^\]]+\]|[^/:[\]]+):(.+)$/.exec(url);
+    if (!scp) return raw;
+    scheme = null;
+    user = scp[1] ?? '';
+    host = scp[2]!;
+    port = '';
+    path = scp[3]!;
+  }
+  const resolved = resolve(host);
+  const resolvedHost = resolved?.host.trim();
+  if (!resolvedHost) return raw;
+  const forge = SSH_ENDPOINT_FORGE[resolvedHost.toLowerCase()];
+  const realHost = forge ?? resolvedHost;
+  if (realHost.toLowerCase() === host.toLowerCase()) return raw;
+  // A port written in the URL beats the config, as it does for ssh itself.
+  const newPort = forge ? '' : port || (resolved?.port ? String(resolved.port) : '');
+  const userAt = user ? `${user}@` : '';
+  if (scheme === null && !newPort) return `${userAt}${realHost}:${path}`;
+  const sshPath = scheme === null ? path.replace(/^\/*/, '/') : `/${path}`;
+  return `${scheme ?? 'ssh'}://${userAt}${realHost}${newPort ? `:${newPort}` : ''}${sshPath}`;
+}
+
+/**
+ * The ssh host of a remote that `~/.ssh/config` could apply to (scp form or an
+ * `ssh://` URL), else undefined.
+ */
+export function sshHostOfRemote(raw: string | undefined | null): string | undefined {
+  let host: string | undefined;
+  expandRemoteUrl(raw ?? '', (h) => {
+    host = h;
+    return null;
+  });
+  return host;
+}
+
 function safeDecode(s: string): string {
   try {
     return decodeURIComponent(s);

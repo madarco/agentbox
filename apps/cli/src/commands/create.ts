@@ -343,9 +343,9 @@ async function runCreateViaHubApi(
     }
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
-      repoUrl: target.repoUrl,
-      // The key this machine filed the seed under (its ssh aliases expanded).
-      ...(await hubCreateIdentity(target.repoUrl, projectRoot)),
+      // `repoUrl` (alias-expanded), the alias form, and the key this machine
+      // filed the seed under.
+      ...(await hubCreateIdentity(target.repoUrl, projectRoot, (line) => cmdLog.write(line))),
       provider: providerSpecFor(providerName, remoteHost),
       agent: 'none',
       name: opts.name?.trim() || undefined,

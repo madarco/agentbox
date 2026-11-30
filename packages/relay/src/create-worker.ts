@@ -1,4 +1,6 @@
 import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
+import { sshHostOfRemote } from '@agentbox/config';
+import { parseGitRemote } from './git-pat.js';
 import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
 /**
@@ -209,6 +211,55 @@ export async function cloneRepoWithLfs(
 }
 
 /**
+ * The error for a hub clone (or token lease) that failed on a remote whose PC
+ * spells it with an `~/.ssh/config` alias, else null.
+ *
+ * The PC expanded the alias (`repoUrl`), so the hub reached the real host, but
+ * with ITS credential: an alias exists to pick another key, so a repo only that
+ * key reaches is exactly what fails here. Say so, by name, before any box is
+ * built, instead of a bare git error. A request without the as-written form
+ * (an older CLI, a hub-local folder) whose host did not resolve gets the same
+ * advice as a guess. See docs/ssh-alias-remotes-plan.md.
+ */
+export function aliasCloneError(
+  request: Pick<CreateJobRequest, 'repoUrl' | 'repoUrlAsWritten'>,
+  err: unknown,
+): Error | null {
+  const cause = (err instanceof Error ? err.message : String(err)).trim();
+  const firstLine = cause.split(/\r?\n/).find((l) => l.trim().length > 0) ?? cause;
+  const workaround =
+    'Create the box from your PC instead, where git uses your ssh config: `agentbox create --local` ' +
+    '(or set `cloud.viaHub: false` for this project).';
+  const asWritten = request.repoUrlAsWritten;
+  if (asWritten && asWritten !== request.repoUrl) {
+    const alias = sshHostOfRemote(asWritten) ?? asWritten;
+    const host = sshHostOfRemote(request.repoUrl) ?? request.repoUrl;
+    return new Error(
+      `the control box could not clone ${request.repoUrl}: ${firstLine}\n` +
+        `Your origin ${asWritten} uses the ssh alias \`${alias}\` (${host}), which picks a different ` +
+        `ssh key on your PC. The control box reaches ${host} with its own credential, and that ` +
+        `credential cannot read this repo. ${workaround}`,
+    );
+  }
+  if (/could not resolve host/i.test(cause)) {
+    let host: string | undefined;
+    try {
+      host = parseGitRemote(request.repoUrl).host;
+    } catch {
+      host = undefined;
+    }
+    if (host) {
+      return new Error(
+        `the control box could not clone ${request.repoUrl}: ${firstLine}\n` +
+          `\`${host}\` does not resolve here. If it is an ~/.ssh/config alias, only your PC can resolve it. ` +
+          `Create from your PC with an up-to-date agentbox (it expands the alias), or: ${workaround}`,
+      );
+    }
+  }
+  return null;
+}
+
+/**
  * Build a {@link CreateBoxFn} from injected side-effecting steps: lease a push
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
@@ -221,15 +272,19 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
       // The account preflight is a few file reads; it times with the clone.
       step('clone-repo');
       const preflight = deps.preflight ? await deps.preflight(request) : undefined;
-      log(`leasing a push token for ${request.repoUrl}`);
-      const authedUrl = await deps.leaseRemoteUrl(request.repoUrl);
       // `useBranch` reuses an existing branch instead of forking a new one, so
       // the clone must actually HAVE that ref: the box is seeded from this tree,
       // and a clone of the default branch alone would fail the checkout rather
       // than quietly fork.
       const cloneRef = request.opts?.useBranch ?? request.branch;
-      log(`cloning ${request.repoUrl}${cloneRef ? `@${cloneRef}` : ''} into ${dir}`);
-      await deps.cloneRepo(authedUrl, request.repoUrl, dir, cloneRef);
+      try {
+        log(`leasing a push token for ${request.repoUrl}`);
+        const authedUrl = await deps.leaseRemoteUrl(request.repoUrl);
+        log(`cloning ${request.repoUrl}${cloneRef ? `@${cloneRef}` : ''} into ${dir}`);
+        await deps.cloneRepo(authedUrl, request.repoUrl, dir, cloneRef);
+      } catch (err) {
+        throw aliasCloneError(request, err) ?? err;
+      }
       let carry: CarryEntryLike[] | undefined;
       if (deps.fetchSeedMaterial) {
         try {

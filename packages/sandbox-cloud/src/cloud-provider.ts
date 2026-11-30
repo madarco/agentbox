@@ -52,6 +52,7 @@ import {
   DEFAULT_ENV_PATTERNS,
   describeInbound,
   detectGitRepos,
+  expandRemoteUrlAtEdge,
   findAgentSpec,
   makeSyncContext,
   parseInboundSpec,
@@ -135,6 +136,16 @@ import { bashScript, quoteShellArgv } from './shell.js';
 import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
+
+/**
+ * The origin a box registers with: alias-expanded, because the hub it lands on
+ * pushes (scratch repo), runs `gh` and builds web-UI creates from it, and cannot
+ * resolve this machine's `~/.ssh/config`. A no-op on a control box, whose
+ * clones already carry the real host. See docs/ssh-alias-remotes-plan.md.
+ */
+async function registrationOriginUrl(url: string | undefined): Promise<string | undefined> {
+  return url ? expandRemoteUrlAtEdge(url) : undefined;
+}
 
 /** Workspace mount path inside every cloud sandbox. Matches the Docker model. */
 export const CLOUD_WORKSPACE_DIR = '/workspace';
@@ -683,8 +694,9 @@ export function createCloudProvider(
     const fromRecord = registrationFromRecord(box);
     if (box.cloud?.controlPlaneUrl && box.relayToken) {
       const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-      const originUrl =
-        box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined));
+      const originUrl = await registrationOriginUrl(
+        box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined)),
+      );
       if (adminToken && originUrl) {
         try {
           await registerBoxWithPlane({
@@ -749,9 +761,9 @@ export function createCloudProvider(
           // by origin (Step 4 adoption), from the record; a box created before
           // the record carried it falls back to the host folder's origin.
           ...fromRecord,
-          ...(box.originUrl
-            ? {}
-            : { originUrl: await readGitOriginUrl(box.workspacePath).catch(() => undefined) }),
+          originUrl: await registrationOriginUrl(
+            box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined)),
+          ),
         });
       } catch {
         // best-effort
@@ -1437,9 +1449,11 @@ export function createCloudProvider(
         let registered: RegistrationOrigin = {};
         if (req.controlPlaneUrl) {
           const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-          const originUrl = req.inBoxClone
-            ? req.inBoxClone.originUrl
-            : await readGitOriginUrl(req.workspacePath).catch(() => undefined);
+          const originUrl = await registrationOriginUrl(
+            req.inBoxClone
+              ? req.inBoxClone.originUrl
+              : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
+          );
           registeredOriginUrl = originUrl;
           if (req.repoKey) registered = { repoKey: req.repoKey };
           if (!adminToken) {
@@ -1568,9 +1582,11 @@ export function createCloudProvider(
           }
         } else if (relayPreview) {
           try {
-            registeredOriginUrl = req.inBoxClone
-              ? req.inBoxClone.originUrl
-              : await readGitOriginUrl(req.workspacePath).catch(() => undefined);
+            registeredOriginUrl = await registrationOriginUrl(
+              req.inBoxClone
+                ? req.inBoxClone.originUrl
+                : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
+            );
             registered = await registerBoxWithRelay({
               boxId: id,
               token: relayToken,

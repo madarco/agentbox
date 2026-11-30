@@ -741,6 +741,24 @@ describe('parseCreateBox repoKey', () => {
   });
 });
 
+describe('parseCreateBox repoUrlAsWritten', () => {
+  const base = { repoUrl: 'git@github.com:acme/web.git', agent: 'claude', provider: 'e2b' };
+  it('accepts the alias form beside an expanded repoUrl', () => {
+    const r = parseCreateBox({ ...base, repoUrlAsWritten: 'git@github-second:acme/web.git' });
+    expect(r.ok && r.value.repoUrlAsWritten).toBe('git@github-second:acme/web.git');
+  });
+  it('refuses a non-string or oversized one, and drops it on a projectId create', () => {
+    expect(parseCreateBox({ ...base, repoUrlAsWritten: 7 }).ok).toBe(false);
+    expect(parseCreateBox({ ...base, repoUrlAsWritten: 'x'.repeat(1025) }).ok).toBe(false);
+    const p = parseCreateBox({
+      projectId: 'p1',
+      agent: 'claude',
+      repoUrlAsWritten: 'git@github-second:acme/web.git',
+    });
+    expect(p.ok && p.value.repoUrlAsWritten).toBeUndefined();
+  });
+});
+
 describe('parseCreateBox requester', () => {
   const base = { repoUrl: 'https://github.com/acme/web', agent: 'claude', provider: 'hetzner' };
   it('accepts the requesting PC with a repoUrl create', () => {
