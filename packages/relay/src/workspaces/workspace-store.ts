@@ -687,7 +687,7 @@ async function addLocked(
   // `taskCounter` outside it would write a stale value back over a task create
   // that bumped it meanwhile, and the next task would be minted with an id
   // already in use. `updatedAt` is stamped here, so the shared writer does not.
-  return withFileLock(
+  const { rec, rekeyed } = await withFileLock(
     workspaceFile(dir),
     async () => {
       const now = new Date().toISOString();
@@ -732,11 +732,21 @@ async function addLocked(
         updatedAt: now,
       };
       await writeWorkspace(rec);
-      if (Object.keys(rekeyed).length > 0) await rekeyTasks(dir, rekeyed);
-      return rec;
+      // A project id another machine still maps keeps its tasks: that machine
+      // still shows them under it until its own scan re-keys the project.
+      const stillMapped = (pid: string): boolean =>
+        Object.entries(hosts).some(([h, m]) => h !== key && pid in m.projectRoots);
+      const movable = Object.fromEntries(
+        Object.entries(rekeyed).filter(([from]) => !stillMapped(from)),
+      );
+      return { rec, rekeyed: movable };
     },
     WORKSPACE_LOCK,
   );
+  // After the workspace lock is released: holding it while waiting on the tasks
+  // lock could outlast its stale threshold.
+  if (Object.keys(rekeyed).length > 0) await rekeyTasks(dir, rekeyed);
+  return rec;
 }
 
 /**

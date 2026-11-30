@@ -436,6 +436,35 @@ describe('aliasCloneError', () => {
     ).toBeNull();
   });
 
+  it('does not blame the alias for a failure that is not about access', () => {
+    expect(
+      aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error(
+          'Command failed: git clone --branch nope x\nwarning: Could not find remote branch nope to clone.\nfatal: Remote branch nope not found in upstream origin',
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error('Command failed: git clone x\nfatal: unable to access: Connection timed out'),
+      ),
+    ).toBeNull();
+  });
+
+  it("shows git's own reason, with a credential in a URL masked", () => {
+    const e = aliasCloneError(
+      { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+      new Error(
+        "Command failed: git clone https://x-access-token:ghs_secret@github.com/acme/w x\nremote: Repository not found.\nfatal: repository 'https://x-access-token:ghs_secret@github.com/acme/w/' not found",
+      ),
+    );
+    expect(e?.message).toContain('remote: Repository not found.');
+    expect(e?.message).not.toContain('ghs_secret');
+    expect(e?.cause).toBeInstanceOf(Error);
+  });
+
   it('guesses an alias when the host does not resolve and the PC sent no expansion', () => {
     const e = aliasCloneError(
       { repoUrl: 'git@github-second:acme/w.git' },

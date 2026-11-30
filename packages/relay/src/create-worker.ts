@@ -226,19 +226,27 @@ export function aliasCloneError(
   err: unknown,
 ): Error | null {
   const cause = (err instanceof Error ? err.message : String(err)).trim();
-  const firstLine = cause.split(/\r?\n/).find((l) => l.trim().length > 0) ?? cause;
+  const reason = gitFailureReason(cause);
   const workaround =
     'Create the box from your PC instead, where git uses your ssh config: `agentbox create --local` ' +
     '(or set `cloud.viaHub: false` for this project).';
   const asWritten = request.repoUrlAsWritten;
-  if (asWritten && asWritten !== request.repoUrl) {
+  // Only an access failure is the alias's doing; a missing branch or a network
+  // error keeps its own message.
+  if (
+    asWritten &&
+    asWritten !== request.repoUrl &&
+    ACCESS_FAILURE.test(cause) &&
+    !/remote branch .* not found/i.test(cause)
+  ) {
     const alias = sshHostOfRemote(asWritten) ?? asWritten;
     const host = sshHostOfRemote(request.repoUrl) ?? request.repoUrl;
     return new Error(
-      `the control box could not clone ${request.repoUrl}: ${firstLine}\n` +
+      `the control box could not clone ${request.repoUrl}: ${reason}\n` +
         `Your origin ${asWritten} uses the ssh alias \`${alias}\` (${host}), which picks a different ` +
-        `ssh key on your PC. The control box reaches ${host} with its own credential, and that ` +
-        `credential cannot read this repo. ${workaround}`,
+        `ssh key on your PC. The control box reaches ${host} with its own credential, which most ` +
+        `likely cannot read this repo. ${workaround}`,
+      { cause: err },
     );
   }
   if (/could not resolve host/i.test(cause)) {
@@ -250,13 +258,33 @@ export function aliasCloneError(
     }
     if (host) {
       return new Error(
-        `the control box could not clone ${request.repoUrl}: ${firstLine}\n` +
+        `the control box could not clone ${request.repoUrl}: ${reason}\n` +
           `\`${host}\` does not resolve here. If it is an ~/.ssh/config alias, only your PC can resolve it. ` +
           `Create from your PC with an up-to-date agentbox (it expands the alias), or: ${workaround}`,
+        { cause: err },
       );
     }
   }
   return null;
+}
+
+/** git/GitHub answers that mean "this credential cannot reach the repo". */
+const ACCESS_FAILURE =
+  /repository not found|not found|permission denied|authentication failed|could not read username|terminal prompts disabled|\b40[13]\b|not installed|not accessible|access denied|does not exist or you do not have/i;
+
+/**
+ * The line of a failed git command worth showing: git's own `fatal:` /
+ * `remote:` / `error:` line when there is one (the first line of an exec error
+ * is just the command), with any credential in a URL masked.
+ */
+function gitFailureReason(message: string): string {
+  const lines = message
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const said = lines.filter((l) => /^(fatal|error|remote):/i.test(l));
+  const line = said.length > 0 ? said.join(' ') : (lines[0] ?? message);
+  return line.replace(/(\/\/)[^/@\s]+@/g, '$1***@');
 }
 
 /**

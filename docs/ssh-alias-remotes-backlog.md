@@ -57,3 +57,10 @@ them.
 
 Same reason: it calls the real `ssh -G` through `remoteAliasOf`. `remoteAliasOf` and
 `expandRemoteUrl` are unit-tested; the CLI wiring is covered by the live check.
+
+### Direct push mode drops an alias's non-default port
+
+`seedGitCredentials` in ssh mode rewrites the alias to `git@<host>:`, which dials port 22. An
+alias whose config sets another `Port` on a self-hosted server needs an `ssh://…:<port>/` rewrite
+(and the path rule from `expandRemoteUrl`). Rare: the big forges listen on 22 (or 443, which folds
+back).

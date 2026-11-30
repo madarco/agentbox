@@ -62,21 +62,29 @@ Each row was checked in the code at `origin/nightly` 8fdc167a.
 
 One rule: **the PC expands, everyone else uses the expansion.** The hub never runs `ssh -G`.
 
-- **The expansion.** `expandRemoteUrl(url, expand)` (pure, `@agentbox/config` `repo-key.ts`, beside
-  `repoKey`) replaces the host of an ssh-form remote with what `ssh -G` resolves it to. The
-  ssh-over-443 endpoints fold back to their forge (`ssh.github.com` → `github.com`, port dropped), so
-  a 443 alias expands to the URL any machine can use. The `User` comes from the URL as written
-  (`git@`), never from `ssh -G`, which prints the local login when none is configured. A
-  non-default `Port` from the config is kept by switching to the `ssh://` form.
-  **A URL whose host is real is returned byte for byte**: http(s), local paths, unparseable input,
-  and any ssh remote whose resolved host equals the host as written (case-insensitive, after the
-  forge fold). That covers the 443 config, whose URL already says `github.com`.
+- **The expansion.** `expandRemoteUrl(url, resolve)` (pure, `@agentbox/config` `repo-key.ts`,
+  beside `repoKey`, on the one ssh-remote parser `parseSshRemote`) replaces the host of an ssh-form
+  remote with what `ssh -G` resolves it to. The ssh-over-443 endpoints fold back to their forge
+  (`ssh.github.com` → `github.com`, port dropped), so a 443 alias expands to the URL any machine can
+  use. The user is the one written in the URL. With none, it is `git` on github.com, gitlab.com and
+  bitbucket.org, the `User git` the alias supplied. `ssh -G`'s user is never used: it prints the
+  local login when none is configured. A port the alias adds is carried only on an `ssh://` URL. An
+  scp path may be home-relative, and no `ssh://` spelling says so on every server. That loses
+  nothing on a hub, which clones over https.
+  **A URL whose host is real is returned byte for byte**: http(s), `git://`, local paths,
+  unparseable input, and any ssh remote whose resolved host equals the host as written
+  (case-insensitive, after the forge fold). That covers the 443 config, whose URL already says
+  `github.com`.
   `expandRemoteUrlAtEdge(url)` (`@agentbox/sandbox-core` `project-slug.ts`) supplies `ssh -G`
-  (cached 60 s, shared with `repoKeyAtEdge`). `remoteAliasOf(url)` returns
-  `{ asWritten, expanded, alias, host }` only when they differ.
+  (cached 60 s per host, in-flight lookups shared). `repoKeyAtEdge` is now
+  `repoKey(expandRemoteUrlAtEdge(url))`, so the key and the `repoUrl` sent beside it cannot
+  disagree. `remoteAliasOf(url)` returns `{ asWritten, expanded, alias, host }` only when they
+  differ.
 - **The hub never runs `ssh -G`.** `resolveSshConfigTarget` returns null in a control-box process
-  (`AGENTBOX_HUB_WORKER=on`), so `repoKeyAtEdge`, `expandRemoteUrlAtEdge` and the relay's
-  `resolveGhTarget` keep the host as written there. That closes the latent calls in rows 6 and 11.
+  (`AGENTBOX_HUB_WORKER=on`), for every caller. So `repoKeyAtEdge` and `expandRemoteUrlAtEdge` keep
+  the host as written there, and the relay's `resolveGhTarget` takes the registered host as
+  verified (it is already the real one) instead of probing it. That closes the latent calls in
+  rows 6 and 11.
 - **Create through a hub (row 4).** `hubCreateIdentity` (`create-target.ts`), used by every CLI
   path that sends a `repoUrl` (`create`, background `-i`, `claude`/`codex` via the hub), now also
   returns `repoUrl` (expanded) and `repoUrlAsWritten` (only when it differs). `repoUrl` is the field
@@ -86,10 +94,13 @@ One rule: **the PC expands, everyone else uses the expansion.** The hub never ru
   logs one line when it expands: `origin uses ssh alias github-work (github.com): the control box
   clones git@github.com:org/repo with its own credential`.
 - **Fail early, by name.** `makeControlPlaneCreateBox` (`create-worker.ts`) wraps the lease and the
-  clone. If either fails and the job carries `repoUrlAsWritten`, the error is
+  clone. If either fails with an access error (not found, permission denied, 401/403, App not
+  installed; a missing branch or a network error keeps its own message) and the job carries
+  `repoUrlAsWritten`, the error is
   `aliasCloneError` (`create-worker.ts`): it names the alias, the real host, the hub's failure, says
   the hub's credential cannot reach a repo that only that key can, and gives the workaround
-  (`agentbox create --local`). A request without the field (an older CLI, the web UI on a
+  (`agentbox create --local`). It shows git's own `fatal:`/`remote:` line with any credential
+  in a URL masked, and keeps the original as `cause`. A request without the field (an older CLI, the web UI on a
   hub-local folder) whose clone fails with `Could not resolve host` gets the same advice phrased
   as a guess. No box is created, so nothing needs cleaning up.
 - **Stored URLs are expanded (rows 5, 7, 8).** The web UI and the tray pick a known project, so
@@ -108,8 +119,9 @@ One rule: **the PC expands, everyone else uses the expansion.** The hub never ru
 - **Workspace ids (row 10).** A project's id is `repoProjectKey(repoUrl)`, so expanding the scan
   changes the id of an alias project once, on its next scan. `addWorkspace` re-keys it in place:
   a folder this machine already mapped under the old id gets the new one, and the workspace's tasks
-  filed under the old id move with it (`rekeyTasks`, the same lock). Projects with a real host are
-  unchanged (byte-for-byte rule).
+  filed under the old id move with it (`rekeyTasks`, after the workspace lock is released). While
+  another machine still maps the old id, the old project stays and so do its tasks, until that
+  machine rescans. Projects with a real host are unchanged (byte-for-byte rule).
 - **PR sync and links (rows 9, 6).** They read the stored URL, now expanded, so `ghRepoArg` gives
   `org/repo` and `GH_HOST` stays on github.com. Nothing in `github-prs.ts` changed.
 - **Direct push mode (row 12).** `seedGitCredentials` expands the PC origin's host first and adds

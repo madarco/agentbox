@@ -3,6 +3,7 @@ import {
   custodySlugForRepoKey,
   expandRemoteUrl,
   localRepoPath,
+  parseSshRemote,
   repoKey,
   sshHostOfRemote,
 } from '../src/repo-key.js';
@@ -159,9 +160,14 @@ describe('expandRemoteUrl', () => {
     ['git@bb-work:team/repo.git', 'git@bitbucket.org:team/repo.git'],
     ['git@gh443:org/repo.git', 'git@github.com:org/repo.git'],
     ['ssh://git@gh443:443/org/repo.git', 'ssh://git@github.com/org/repo.git'],
-    ['git@corp:org/repo.git', 'ssh://git@git.corp.example:2222/org/repo.git'],
+    // scp keeps its form (its path may be home-relative), so the alias's port
+    // is not carried; an ssh:// URL carries it.
+    ['git@corp:repos/app.git', 'git@git.corp.example:repos/app.git'],
+    ['ssh://git@corp/org/repo.git', 'ssh://git@git.corp.example:2222/org/repo.git'],
     ['ssh://git@corp:22/org/repo.git', 'ssh://git@git.corp.example:22/org/repo.git'],
-    ['github-second:org/repo.git', 'github.com:org/repo.git'],
+    // A userless alias keeps the `git` user its config supplied, on a forge.
+    ['github-second:org/repo.git', 'git@github.com:org/repo.git'],
+    ['corp:repos/app.git', 'git.corp.example:repos/app.git'],
   ])('%s -> %s', (url, out) => {
     expect(expandRemoteUrl(url, resolve)).toBe(out);
   });
@@ -192,6 +198,25 @@ describe('expandRemoteUrl', () => {
     expect(repoKey(expandRemoteUrl(url, resolve))).toBe(
       repoKey(url, { expandHost: (h) => resolve(h).host }),
     );
+  });
+
+  it('parseSshRemote splits both forms and refuses the rest', () => {
+    expect(parseSshRemote('git@gh:o/r')).toEqual({
+      scheme: null,
+      user: 'git',
+      host: 'gh',
+      port: '',
+      path: 'o/r',
+    });
+    expect(parseSshRemote('ssh://me@h:2222/o/r')).toEqual({
+      scheme: 'ssh',
+      user: 'me',
+      host: 'h',
+      port: '2222',
+      path: 'o/r',
+    });
+    expect(parseSshRemote('git://h/o/r')).toBeNull();
+    expect(parseSshRemote('https://h/o/r')).toBeNull();
   });
 
   it('sshHostOfRemote names only ssh-form hosts', () => {

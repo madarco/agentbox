@@ -2,7 +2,7 @@ import { execa } from 'execa';
 import { GIT_IDENTITY_FALLBACK, gitIdentitySourceLabel } from '@agentbox/core';
 import type { CloudBackend, CloudHandle, ResolvedGitIdentity } from '@agentbox/core';
 import { expandRemoteUrlAtEdge } from '@agentbox/sandbox-core';
-import { sshHostOfRemote } from '@agentbox/config';
+import { parseSshRemote } from '@agentbox/config';
 import { bashScript, quoteShellArg } from '../shell.js';
 
 export interface SeedGitIdentityOptions {
@@ -240,10 +240,15 @@ async function readHostOriginHost(
   const m =
     /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^/:]+)/i.exec(url) ?? /^(?:[^@/]+@)?([^/:]+):/i.exec(url);
   const host = m?.[1] && m[1].length > 0 ? m[1] : 'github.com';
-  const alias = url !== written ? sshHostOfRemote(written) : undefined;
+  const alias = url !== written ? parseSshRemote(written) : null;
   if (!alias) return { host, aliasPrefixes: [] };
-  const user = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^@/:]+)@/i.exec(written)?.[1] ?? 'git';
-  return { host, aliasPrefixes: [`${user}@${alias}:`, `ssh://${user}@${alias}/`] };
+  // Exactly how the box's origin spells the alias, or `insteadOf` never matches.
+  const userAt = alias.user ? `${alias.user}@` : '';
+  const prefix =
+    alias.scheme === null
+      ? `${userAt}${alias.host}:`
+      : `${alias.scheme}://${userAt}${alias.host}${alias.port ? `:${alias.port}` : ''}/`;
+  return { host, aliasPrefixes: [prefix] };
 }
 
 /** Read a host git config value (effective: system + global + repo-local). */

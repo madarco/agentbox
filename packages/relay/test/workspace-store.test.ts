@@ -182,6 +182,31 @@ describe('addWorkspace', () => {
     expect(tasks.find((t) => t.title === 'unscoped')?.projectId).toBeUndefined();
   });
 
+  it('leaves the tasks on an old id another machine still maps', async () => {
+    const root = await makeTree();
+    const aliased = [{ path: join(root, 'a'), repoUrl: 'git@github-second:acme/a.git' }];
+    const before = await add(root, aliased);
+    const oldId = before.projects[0]!.id;
+    await addWorkspace(
+      {
+        host: 'other',
+        machineId: '11111111-2222-4333-8444-555555555555',
+        root: '/home/other/work',
+        projects: [{ path: '/home/other/work/a', repoUrl: 'git@github-second:acme/a.git' }],
+        id: before.id,
+      },
+      noRegister,
+    );
+    await addTask(before.id, { title: 'old', projectId: oldId });
+    const after = await add(root, [
+      { path: join(root, 'a'), repoUrl: 'git@github.com:acme/a.git' },
+    ]);
+    expect(after.projects.map((p) => p.id).sort()).toEqual(
+      [oldId, repoProjectKey('git@github.com:acme/a.git')!].sort(),
+    );
+    expect((await readTasks(before.id))[0]?.projectId).toBe(oldId);
+  });
+
   it('keys a project with no remote by host and folder', async () => {
     const root = await makeTree();
     const ws = await add(root, scanOf(root, ['a'], false));
