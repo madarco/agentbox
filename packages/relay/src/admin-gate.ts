@@ -11,19 +11,20 @@ export function timingSafeEqualStr(a: string, b: string): boolean {
 /**
  * Whether an `/admin/*` request may proceed on the full relay/hub.
  *
- * Loopback callers are the host CLI/tray — always allowed (unchanged laptop
- * behavior). A non-loopback caller is allowed only when it presents the
+ * Local callers are the host CLI/tray — always allowed. `isLocal` must be the
+ * {@link isLocalRequest} verdict, never a bare loopback-peer check: a tunnel
+ * connects from loopback too. Any other caller is allowed only when it presents the
  * configured admin bearer: the control box is network-reachable behind Caddy,
  * and its own resident worker + the PC (phase 4) reach `/admin/*` through the
  * public URL. Fail-closed: with no admin token configured the gate stays
- * loopback-only, so a laptop relay (which never sets one) exposes nothing new.
+ * local-only, so a laptop relay (which never sets one) exposes nothing new.
  */
 export function adminGateAllows(
-  isLoopback: boolean,
+  isLocal: boolean,
   bearer: string | undefined,
   adminToken: string,
 ): boolean {
-  if (isLoopback) return true;
+  if (isLocal) return true;
   if (adminToken.length === 0) return false;
   return Boolean(bearer) && timingSafeEqualStr(bearer ?? '', adminToken);
 }

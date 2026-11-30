@@ -22,15 +22,14 @@ export const PEER_LOOPBACK_HEADER = 'x-agentbox-peer-loopback';
 
 /**
  * Whether a socket peer address is loopback. Mirrors the relay's own
- * `isLoopbackAddress` (packages/relay/src/server.ts) — duplicated (not imported)
+ * `isLoopbackAddress` (packages/relay/src/admin-gate.ts) — duplicated (not imported)
  * because @agentbox/relay pulls execa into Next's bundle. Accepts the IPv4 range,
  * IPv6 `::1`, and the IPv4-mapped-IPv6 form node reports for a v4 loopback client.
  */
 export function isLoopbackAddress(addr: string | undefined): boolean {
   if (!addr) return false;
-  return (
-    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr.startsWith('127.')
-  );
+  const a = addr.startsWith('::ffff:') ? addr.slice('::ffff:'.length) : addr;
+  return a === '::1' || a.startsWith('127.');
 }
 
 /**

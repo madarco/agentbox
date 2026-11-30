@@ -473,18 +473,18 @@ function bearerToken(req: IncomingMessage): string {
  * Build the relay HTTP server. Routes:
  *   POST /events                — bearer auth (box token), appends to ring buffer.
  *   POST /rpc                   — bearer auth; dispatches git.push/fetch, cp.*, download.*, checkpoint.create on the host.
- *   POST /admin/register-box    — loopback only.
- *   POST /admin/forget-box      — loopback only.
- *   POST /admin/stop-poller     — loopback only; stops one box's CloudBoxPoller, keeps the registration.
- *   GET  /admin/box-status      — loopback only; query `box`; latest snapshot.
- *   GET  /admin/events          — loopback only; query `box`, `since`.
- *   GET  /admin/registry        — loopback only; list registered boxes (token redacted).
- *   GET  /admin/prompts         — loopback only; query `boxId`; one-shot list of pending host-action approvals.
- *   GET  /admin/prompts/stream  — loopback only; SSE; pushes prompt-ask/prompt-resolved/notice-set/notice-clear/ping events.
- *   POST /admin/prompts/answer  — loopback only; resolves a pending prompt by id.
- *   POST /admin/host-initiated/mint — loopback only; mints a one-time token scoped to (boxId, method).
- *   POST /admin/notices/set     — loopback only; sets an informational box notice (returns {id}).
- *   POST /admin/notices/clear   — loopback only; clears a box notice by id.
+ *   POST /admin/register-box    — local only.
+ *   POST /admin/forget-box      — local only.
+ *   POST /admin/stop-poller     — local only; stops one box's CloudBoxPoller, keeps the registration.
+ *   GET  /admin/box-status      — local only; query `box`; latest snapshot.
+ *   GET  /admin/events          — local only; query `box`, `since`.
+ *   GET  /admin/registry        — local only; list registered boxes (token redacted).
+ *   GET  /admin/prompts         — local only; query `boxId`; one-shot list of pending host-action approvals.
+ *   GET  /admin/prompts/stream  — local only; SSE; pushes prompt-ask/prompt-resolved/notice-set/notice-clear/ping events.
+ *   POST /admin/prompts/answer  — local only; resolves a pending prompt by id.
+ *   POST /admin/host-initiated/mint — local only; mints a one-time token scoped to (boxId, method).
+ *   POST /admin/notices/set     — local only; sets an informational box notice (returns {id}).
+ *   POST /admin/notices/clear   — local only; clears a box notice by id.
  *   GET  /healthz               — liveness + capability probe (no auth); reports {pid, cliEntry}.
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
