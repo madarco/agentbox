@@ -1,5 +1,6 @@
 import type { CloudBackend, CloudHandle } from '@agentbox/core';
 import type { GitPushMode, HubGitAuthMode } from '@agentbox/config';
+import { staleDockerRuntimeWipeScript } from '@agentbox/sandbox-docker';
 import { bashScript, quoteShellArgv } from './shell.js';
 
 /**
@@ -185,6 +186,12 @@ export async function kickCloudBootstrap(args: KickCloudBootstrapArgs): Promise<
     ...boxEnvFile,
     `AGENTBOX_BOX_ENV_EOF`,
     `export ${env.join(' ')}`,
+    // A checkpoint or base baked with an older agentbox-dockerd-start restores
+    // the previous dockerd's runtime state, which stops the inner containers
+    // from starting again. Clear it here too, so those snapshots work without a
+    // re-bake. Skipped while a dockerd is alive (E2B restores memory: its
+    // dockerd and containers keep running across a resume).
+    ...(args.launchDockerd ? [staleDockerRuntimeWipeScript('$SUDO')] : []),
     `/usr/local/bin/agentbox-ctl bootstrap`,
   ].join('\n');
 

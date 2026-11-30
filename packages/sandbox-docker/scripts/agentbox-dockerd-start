@@ -27,6 +27,25 @@ mkdir -p /var/lib/docker /var/run /var/log/agentbox
 # above already confirmed no real dockerd is running.
 rm -f /var/run/docker.pid /var/run/docker.sock
 
+# The same writable layer also carries dockerd's runtime state: the managed
+# containerd's task dirs (`<exec-root>/containerd`) and runc's container state
+# (`<exec-root>/runtime-runc`). Restored from a checkpoint (or after a hard
+# stop of the box), that state names containers whose processes no longer
+# exist, and dockerd then fails to start them: `mkdir .../moby/<id>: file
+# exists` from containerd, then `container with given ID already exists` from
+# runc. Both trees are pure runtime state (the images, volumes and container
+# configs live in /var/lib/docker, which is never touched here). Only wipe
+# them when no containerd or shim of this dockerd is alive: a live shim owns
+# its task dir and a running container's runc state. /var/run is usually a
+# symlink to /run but not always, so both spellings are cleared. (The `[r]`
+# keeps the pattern from matching a shell whose own command line carries it.)
+# Without pgrep nothing proves the shims are gone, so nothing is wiped.
+if command -v pgrep >/dev/null 2>&1 \
+  && ! pgrep -f '[r]un/docker/containerd/containerd\.(sock|toml)' >/dev/null; then
+  rm -rf /run/docker/containerd /run/docker/runtime-runc \
+    /var/run/docker/containerd /var/run/docker/runtime-runc
+fi
+
 # Cgroup v2 + unprivileged DinD on OrbStack/Docker Desktop: the outer
 # container has /sys/fs/cgroup and /proc/sys bind-mounted RO from the host
 # (Docker's standard hardening). We need both writable for dockerd to:

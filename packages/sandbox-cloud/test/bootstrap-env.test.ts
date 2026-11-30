@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildBootstrapEnv, type KickCloudBootstrapArgs } from '../src/bootstrap-launch.js';
+import {
+  buildBootstrapEnv,
+  kickCloudBootstrap,
+  type KickCloudBootstrapArgs,
+} from '../src/bootstrap-launch.js';
 
 // Minimal args; buildBootstrapEnv only reads the plain fields, never the backend.
 const base = {
@@ -74,5 +78,31 @@ describe('buildBootstrapEnv control-plane threading', () => {
       const { boxEnvFile } = buildBootstrapEnv({ ...base, hubGitAuth: 'app' });
       expect(boxEnvFile).not.toContain('AGENTBOX_GIT_LEASE=1');
     });
+  });
+});
+
+describe('kickCloudBootstrap stale dockerd runtime wipe', () => {
+  async function scriptFor(launchDockerd: boolean): Promise<string> {
+    let cmd = '';
+    const backend = {
+      exec: (_h: unknown, c: string) => {
+        cmd = c;
+        return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    } as unknown as KickCloudBootstrapArgs['backend'];
+    await kickCloudBootstrap({ ...base, backend, launchDockerd });
+    return cmd;
+  }
+
+  it('clears the old runtime state before the bootstrap when dockerd is launched', async () => {
+    const cmd = await scriptFor(true);
+    const wipe = cmd.indexOf('/run/docker/runtime-runc');
+    expect(wipe).toBeGreaterThan(-1);
+    expect(wipe).toBeLessThan(cmd.indexOf('agentbox-ctl bootstrap'));
+    expect(cmd).toContain('pgrep -x dockerd');
+  });
+
+  it('leaves it alone when dockerd is disabled', async () => {
+    expect(await scriptFor(false)).not.toContain('runtime-runc');
   });
 });
