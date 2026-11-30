@@ -12,6 +12,7 @@ import {
   boxCarriedHostPaths,
   boxWorkspacePath,
   executeCloudAction,
+  isUndeliverable,
   refreshCloudPreviewUrl,
   resolveHostPath,
 } from './host-actions.js';
@@ -2268,9 +2269,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             // No backend name → no executor; the poller's default respond
             // already returns a "no executor" error so the box unblocks.
             onAction: reg.backend
-              ? async (action, respond) => {
+              ? async (action, respond, run) => {
                   try {
                     const result = await executeCloudAction(action, {
+                      run,
                       backendName: reg.backend!,
                       boxId: reg.boxId,
                       boxName: reg.name,
@@ -2299,6 +2301,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                         ),
                       log,
                     });
+                    if (isUndeliverable(result)) return;
                     await respond(result);
                   } catch (err) {
                     await respond({

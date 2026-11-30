@@ -103,7 +103,17 @@ export const s5: ScenarioDef = {
           ctx.box(),
           `nohup sh -c 'agentbox-ctl tool request ${tool(ctx)} --reason e2e; echo "exit=$?"' > /tmp/e2e-req.out 2>&1 < /dev/null &`,
         );
-        const a = await answerApproval(ctx, (x) => JSON.stringify(x).includes(tool(ctx)));
+        // Same expectation on every target: cloud and remote-docker boxes' requests
+        // wait in the hub's approvals like docker's. When it never shows up, say
+        // what the box got instead (an immediate refusal used to be the cause).
+        const a = await answerApproval(ctx, (x) => JSON.stringify(x).includes(tool(ctx))).catch(
+          async (err: unknown) => {
+            const out = await boxSh(ctx, ctx.box(), 'cat /tmp/e2e-req.out', { allowFail: true });
+            throw new Error(
+              `${err instanceof Error ? err.message : String(err)}; in-box request output:\n${out.stdout}${out.stderr}`,
+            );
+          },
+        );
         ctx.note(`approved ${a.id}: ${a.message ?? ''}`);
         await poll(
           'the in-box request to return',

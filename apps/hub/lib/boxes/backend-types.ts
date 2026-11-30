@@ -179,6 +179,12 @@ export interface CreateBoxOpts {
   image?: string;
   /** Start from this checkpoint (`--snapshot`); else the project's default. */
   snapshot?: string;
+  /**
+   * Whether `snapshot` is the `--snapshot` flag (`flag`: not found fails the
+   * create) or a configured default (`default`: not found → base + warning).
+   * Absent = `default`. docs/hub-checkpoints-plan.md.
+   */
+  snapshotSource?: 'flag' | 'default';
   hostSnapshot?: boolean;
   withPlaywright?: boolean;
   withEnv?: boolean;
@@ -345,6 +351,9 @@ export interface CreateBoxInput {
   // repoUrl only: the box registers with it as its origin machine. The route
   // replaces machineId with the caller's verified device id when it has one.
   requester?: { machineId: string; label?: string; folder?: string };
+  // The project's folder inside the repo (with repoUrl only): part of the box's
+  // checkpoint key, so two projects of one repo keep separate checkpoints.
+  projectSubdir?: string;
   // 'none' = just create the box (like `agentbox create`), don't start an agent.
   agent: AgentId | 'none';
   // Sandbox provider to create on. Defaults to 'docker'. A bare provider name
@@ -427,6 +436,8 @@ export interface JobView extends JobTimingView {
   boxId?: string;
   login?: JobLoginView;
   error?: string;
+  // A control-plane create's warnings (CreateJobResult.warnings).
+  warnings?: string[];
   provider?: string;
   name?: string;
   agent?: string;
@@ -460,6 +471,8 @@ export interface JobListItem extends JobTimingView {
   status: string;
   boxId?: string;
   error?: string;
+  // A control-plane create's warnings (CreateJobResult.warnings).
+  warnings?: string[];
   provider?: string;
   name?: string;
   agent?: string;
@@ -480,6 +493,14 @@ export type CheckpointCreateResult =
       provider: string;
       dir?: string;
       setDefaultKey?: string;
+      /**
+       * `hub` when `--set-default` was stored as this hub's default for the box's
+       * repo (a worker-built box) rather than in a project config.
+       */
+      defaultStore?: 'hub';
+      /** The repo (`host/path`) and folder a worker-built box's checkpoint is filed under. */
+      repo?: string;
+      subdir?: string;
     }
   | { ok: false; error: string; refused?: true };
 
@@ -502,6 +523,13 @@ export interface CheckpointProjectView {
   segment: string;
   projectRoot?: string;
   label: string;
+  // Set for the checkpoints of boxes a hub worker built from a repo: the repo
+  // (`host/path`) and the project's folder inside it (docs/hub-checkpoints-plan.md).
+  repo?: string;
+  subdir?: string;
+  // A group with neither a project config nor a repo (an old worker clone's
+  // path): removable only by `segment`.
+  unmatched?: boolean;
   items: CheckpointItemView[];
 }
 
@@ -514,7 +542,26 @@ export interface CheckpointListing {
 // checkpoint config pointers this delete swept (cleared in the project layer, or
 // warned when the dangling pointer lives in a layer we can't auto-edit).
 export type CheckpointRemoveResult =
-  | { ok: true; removed: string[]; clearedKeys: string[]; warnedKeys: string[] }
+  | {
+      ok: true;
+      removed: string[];
+      clearedKeys: string[];
+      warnedKeys: string[];
+      // Providers whose hub repo default named the removed checkpoint (cleared).
+      clearedHubDefaults?: string[];
+    }
+  | { ok: false; error: string };
+
+// Result of setting / clearing the hub's default checkpoint for a repo + provider.
+export type CheckpointDefaultResult =
+  | {
+      ok: true;
+      provider: string;
+      ref: string | null;
+      repo: string;
+      subdir?: string;
+      previous?: string;
+    }
   | { ok: false; error: string };
 
 // ── prune (fleet cleanup) ──
@@ -779,14 +826,34 @@ export interface HubBackend
   ): Promise<CheckpointCreateResult>;
   // List a project's checkpoints (docker + every cloud backend), or all projects'
   // when `global`. `project` is an absolute project root on the hub's machine.
-  listCheckpoints(opts: { project?: string; global?: boolean }): Promise<CheckpointListing>;
+  // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
+  // built from that repo instead (docs/hub-checkpoints-plan.md).
+  listCheckpoints(opts: {
+    project?: string;
+    repo?: string;
+    subdir?: string;
+    global?: boolean;
+  }): Promise<CheckpointListing>;
   // Delete a checkpoint from every store that has it (or just `provider`'s store),
-  // clearing any dangling default-checkpoint config pointer.
+  // clearing any dangling default-checkpoint config pointer. Exactly one of
+  // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
   removeCheckpoint(opts: {
-    project: string;
+    project?: string;
+    repo?: string;
+    subdir?: string;
+    segment?: string;
     ref: string;
     provider?: string;
   }): Promise<CheckpointRemoveResult>;
+  // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
+  // (+ folder) and provider: what a worker create from that repo starts from
+  // when the requester sends no snapshot.
+  setCheckpointDefault(opts: {
+    repo: string;
+    subdir?: string;
+    provider: string;
+    ref: string | null;
+  }): Promise<CheckpointDefaultResult>;
 
   // ── prune (fleet cleanup) ──
   // Without `provider` (or provider === 'docker'): remove orphan docker records/

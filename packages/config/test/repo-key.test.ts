@@ -6,6 +6,7 @@ import {
   parseSshRemote,
   repoKey,
   sshHostOfRemote,
+  stripRepoUrlCredentials,
 } from '../src/repo-key.js';
 
 describe('repoKey', () => {
@@ -224,5 +225,43 @@ describe('expandRemoteUrl', () => {
     expect(sshHostOfRemote('ssh://git@corp:2222/o/r')).toBe('corp');
     expect(sshHostOfRemote('https://github.com/o/r')).toBeUndefined();
     expect(sshHostOfRemote('/srv/x')).toBeUndefined();
+  });
+});
+
+describe('stripRepoUrlCredentials', () => {
+  it('drops an http(s) userinfo entirely', () => {
+    expect(stripRepoUrlCredentials('https://user:ghp_secret@github.com/acme/widgets.git')).toBe(
+      'https://github.com/acme/widgets.git',
+    );
+    expect(stripRepoUrlCredentials('http://x-access-token:t0k@git.example.com/a/b')).toBe(
+      'http://git.example.com/a/b',
+    );
+    expect(stripRepoUrlCredentials('https://token@github.com/acme/widgets')).toBe(
+      'https://github.com/acme/widgets',
+    );
+  });
+
+  it('keeps an ssh user and drops only its password', () => {
+    expect(stripRepoUrlCredentials('ssh://git@github.com:22/acme/widgets')).toBe(
+      'ssh://git@github.com:22/acme/widgets',
+    );
+    expect(stripRepoUrlCredentials('ssh://git:pw@github.com/acme/widgets')).toBe(
+      'ssh://git@github.com/acme/widgets',
+    );
+  });
+
+  it('leaves the scp form, a plain URL and a path alone', () => {
+    for (const u of [
+      'git@github.com:acme/widgets.git',
+      'https://github.com/acme/widgets',
+      '/srv/git/widgets.git',
+    ]) {
+      expect(stripRepoUrlCredentials(u)).toBe(u);
+    }
+  });
+
+  it('never changes the repo key', () => {
+    const raw = 'https://user:ghp_secret@github.com/acme/widgets.git';
+    expect(repoKey(stripRepoUrlCredentials(raw))).toBe(repoKey(raw));
   });
 });

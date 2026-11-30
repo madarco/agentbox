@@ -59,6 +59,7 @@ import { createWorkspaceBackend } from './backend/workspaces';
 import { lifecycleHistoryFlush } from './backend/history-flush';
 import { refreshUsageAfterFlush } from './backend/usage-stats';
 import { createCheckoutBackend } from './backend/checkouts';
+import { createRepoCheckpoints } from './backend/checkpoints';
 import { createHostSessionsBackend } from './backend/history-host';
 import { addBoxAgent } from './backend/box-agents';
 import { isSwitchingAccount, switchBoxAccount, withRecordAccounts } from './backend/account-switch';
@@ -204,6 +205,7 @@ import type {
   BranchList,
   BrowseDirResult,
   CheckpointCreateResult,
+  CheckpointDefaultResult,
   CheckpointItemView,
   CheckpointListing,
   CheckpointProjectView,
@@ -1871,6 +1873,22 @@ async function cloudProviderForBackend(backend: string): Promise<Provider | null
   return (await loadProviderModuleByName(backend)).provider;
 }
 
+// Repo-keyed cloud checkpoints of worker-built boxes (docs/hub-checkpoints-plan.md).
+const repoCheckpoints = createRepoCheckpoints({
+  listBoxes: async () => (await readState()).boxes,
+  backends: allCloudBackends,
+  checkpointRemover: async (backend) => {
+    const cp = await cloudProviderForBackend(backend);
+    return cp?.checkpoint ? (scope, ref) => cp.checkpoint!.remove(scope, ref) : null;
+  },
+  deleteSnapshot: async (backend, snapshotName) => {
+    if (!isRuntimeProviderName(backend)) return;
+    await (await loadProviderModuleByName(backend)).backend?.deleteSnapshot?.(snapshotName);
+  },
+  projectHashes: async () => (await listProjectsConfigured()).map((p) => p.hash),
+  warn: (line) => console.warn(`[hub] ${line}`),
+});
+
 function dockerItemView(c: CheckpointInfo, def: string): CheckpointItemView {
   return {
     name: c.name,
@@ -1947,10 +1965,16 @@ async function buildGlobalCheckpointListing(): Promise<CheckpointProjectView[]> 
     for (const g of groups) ensure(g.segment).cloud.push({ backend, items: g.items });
   }
 
+  const repoGroupOf = await repoCheckpoints.repoGroups();
   const out: CheckpointProjectView[] = [];
   for (const [segment, m] of bySegment) {
     let defDocker = '';
     const defCloud = new Map<string, string>();
+    const repoGroup = repoGroupOf(segment, m.cloud);
+    if (repoGroup) {
+      out.push(repoGroup);
+      continue;
+    }
     if (m.projectRoot) {
       const cfg = await loadEffectiveConfig(m.projectRoot).catch(() => null);
       if (cfg) {
@@ -1969,6 +1993,8 @@ async function buildGlobalCheckpointListing(): Promise<CheckpointProjectView[]> 
       segment,
       projectRoot: m.projectRoot,
       label: m.projectRoot ? path.basename(m.projectRoot) : segment,
+      // No project config and no repo: removable only by segment.
+      ...(m.projectRoot ? {} : { unmatched: true }),
       items,
     });
   }
@@ -3331,6 +3357,9 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           // A failed control-plane create carries its reason in result.error —
           // surface it so the CLI create path reports the failure faithfully.
           error: cp.result?.error,
+          // What it did differently from what was asked (a default checkpoint the
+          // hub does not have, …), for the requester to print.
+          ...(cp.result?.warnings?.length ? { warnings: cp.result.warnings } : {}),
           provider: cp.request.provider,
           name: cp.request.name,
           agent: cp.request.agent,
@@ -3393,6 +3422,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           status: j.status,
           boxId: j.result?.boxId,
           error: j.result?.error,
+          ...(j.result?.warnings?.length ? { warnings: j.result.warnings } : {}),
           provider: j.request.provider,
           name: j.request.name,
           agent: j.request.agent,
@@ -3632,6 +3662,18 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           if (opts.setDefault && provider.extractAgentCredentials) {
             await provider.extractAgentCredentials(box).catch(() => []);
           }
+          // A worker-built box files its checkpoint under its repo, not under the
+          // clone it was built from (docs/hub-checkpoints-plan.md).
+          const byRepo = await repoCheckpoints.captureWorkerBox(
+            box,
+            providerName,
+            opts.setDefault === true,
+            (b) => provider.checkpoint!.create(b, name),
+          );
+          if (byRepo) {
+            const { ref, ...where } = byRepo;
+            return { ok: true, name: ref, kind: 'snapshot', ref, provider: providerName, ...where };
+          }
           const result = await provider.checkpoint.create(box, name);
           let setDefaultKey: string | undefined;
           if (opts.setDefault) {
@@ -3658,6 +3700,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       }
     },
     async listCheckpoints(opts): Promise<CheckpointListing> {
+      if (opts.repo) return { projects: [await repoCheckpoints.list(opts.repo, opts.subdir)] };
+      await repoCheckpoints.adopt();
       if (opts.global) return { projects: await buildGlobalCheckpointListing() };
       // The route requires `?project=` for the scoped listing (the hub's cwd is
       // not the user's project), so `project` is present here.
@@ -3676,7 +3720,22 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     },
     async removeCheckpoint(opts): Promise<CheckpointRemoveResult> {
       try {
+        if (opts.repo || opts.segment) {
+          const where = opts.repo
+            ? { repo: opts.repo, ...(opts.subdir ? { subdir: opts.subdir } : {}) }
+            : { segment: opts.segment as string };
+          return await repoCheckpoints.remove(where, opts.ref, opts.provider);
+        }
+        await repoCheckpoints.adopt();
+        if (!opts.project) return { ok: false, error: 'project, repo or segment is required' };
         return await removeCheckpointEverywhere(opts.project, opts.ref, opts.provider);
+      } catch (err) {
+        return { ok: false, error: errMsg(err) };
+      }
+    },
+    async setCheckpointDefault(opts): Promise<CheckpointDefaultResult> {
+      try {
+        return await repoCheckpoints.setDefault(opts);
       } catch (err) {
         return { ok: false, error: errMsg(err) };
       }

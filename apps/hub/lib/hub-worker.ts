@@ -83,6 +83,13 @@ import {
   type ResolvedCarryEntry,
 } from '@agentbox/core';
 import { createGitIdentity } from './backend/git-identity.js';
+import {
+  rememberRepoScope,
+  repoScopeInfo,
+  repoScopeLabel,
+  resolveWorkerCheckpoint,
+} from './backend/checkpoints.js';
+import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';
 import { createStartsSession, resolveCreateAgentSpec } from './boxes/create-agent.js';
@@ -544,6 +551,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       repoUrl,
       repoKey,
       requester,
+      projectSubdir,
       carry,
       provider,
       agent,
@@ -570,6 +578,46 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // Resolved BEFORE the provider is loaded, so an unknown agent fails the
       // job here rather than after a box has been built for it.
       const agentSpec = resolveCreateAgentSpec(agent);
+      // The checkpoint, keyed by the repo this box is built from (+ the project's
+      // folder in it), never by the throwaway clone: docs/hub-checkpoints-plan.md.
+      // Also before the provider loads, so an explicit `--snapshot` this hub does
+      // not have fails the job before anything is provisioned. An origin with no
+      // repo identity keeps the old path-keyed lookup.
+      const scopeInfo = repoScopeInfo(repoUrl, projectSubdir);
+      let checkpoint: { ref?: string; required: boolean; scope?: string } = {
+        ...(createOpts?.snapshot ? { ref: createOpts.snapshot } : {}),
+        required: false,
+      };
+      const warnings: string[] = [];
+      if (scopeInfo) {
+        await rememberRepoScope(scopeInfo).catch(() => {});
+        const resolved = await resolveWorkerCheckpoint({
+          info: scopeInfo,
+          provider: providerName,
+          ...(createOpts?.snapshot ? { snapshot: createOpts.snapshot } : {}),
+          ...(createOpts?.snapshotSource ? { snapshotSource: createOpts.snapshotSource } : {}),
+          adopt: {
+            findBox: async (id) => (await readState()).boxes.find((b) => b.id === id) ?? null,
+            backends: [providerName],
+            onError: log,
+          },
+        });
+        if (!resolved.ok) throw new Error(resolved.error);
+        checkpoint = {
+          ...(resolved.ref ? { ref: resolved.ref } : {}),
+          required: resolved.required,
+          scope: scopeInfo.scope,
+        };
+        if (resolved.ref) {
+          log(
+            `checkpoint: ${resolved.ref} (${resolved.source === 'hub-default' ? "this hub's default" : resolved.source === 'flag' ? '--snapshot' : 'the project default'} for ${repoScopeLabel(scopeInfo)})`,
+          );
+        }
+        for (const w of resolved.warnings) {
+          log(`warning: ${w}`);
+          warnings.push(w);
+        }
+      }
       const mod = await loadProviderModuleByName(providerName);
       if (mod.ensureCredentials) await mod.ensureCredentials();
       // Seed agent creds from custody just before create, so provider.create's
@@ -635,7 +683,9 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // honors them instead of silently building with defaults — the machine
         // that asked is the only one with the project's config, so anything
         // missing here is the provider's default, not the project's choice.
-        ...(createOpts?.snapshot ? { checkpointRef: createOpts.snapshot } : {}),
+        ...(checkpoint.ref ? { checkpointRef: checkpoint.ref } : {}),
+        ...(checkpoint.scope ? { checkpointScope: checkpoint.scope } : {}),
+        ...(checkpoint.required ? { checkpointRequired: true } : {}),
         ...(createOpts?.useBranch ? { useBranch: createOpts.useBranch } : {}),
         ...(createOpts?.imageRegistry ? { imageRegistry: createOpts.imageRegistry } : {}),
         // This control box's own setting, never the client's: it names the
@@ -698,6 +748,17 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         ...(onStep ? { onStep } : {}),
       });
       await mirrorBoxSshToCustody(custody, providerName, created.record.cloud?.sandboxId, log);
+      // A create that did not start from what was asked says so on the box too
+      // (attached sessions show relay notices), not only in a job log.
+      if (warnings.length > 0) {
+        await setRelayNotice(
+          created.record.id,
+          'checkpoint',
+          warnings.join(' '),
+          30 * 60_000,
+        ).catch(() => null);
+      }
+      const warned = warnings.length > 0 ? { warnings } : {};
 
       // Background `-i`: a seed prompt means run the agent fully on the control
       // box (create + start detached), so the laptop can be off from submit on.
@@ -738,10 +799,10 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
-          return { id: created.record.id, agentStartError: msg };
+          return { id: created.record.id, agentStartError: msg, ...warned };
         }
       }
-      return { id: created.record.id };
+      return { id: created.record.id, ...warned };
     },
     fetchSeedMaterial: (repoUrl, dest, repoKey) =>
       applySeedFromCustody(custody, repoUrl, dest, log, repoKey),

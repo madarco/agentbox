@@ -203,8 +203,16 @@ export function buildHubCreateOpts(input: HubCreateOptsInput): HubCreateOpts {
   // this project's config.
   const image = flags.image?.trim() || resolveBoxImage(cfg, providerName) || undefined;
   const defaultCheckpoint = resolveDefaultCheckpoint(cfg, providerName);
-  const snapshot =
-    flags.snapshot?.trim() || (defaultCheckpoint.length > 0 ? defaultCheckpoint : undefined);
+  const flagSnapshot = flags.snapshot?.trim();
+  const snapshot = flagSnapshot || (defaultCheckpoint.length > 0 ? defaultCheckpoint : undefined);
+  // The hub fails a create whose explicit --snapshot it does not have, and only
+  // warns for a configured default; this tells it which one it got. An older hub
+  // drops the field and keeps its old (silent) fallback.
+  const snapshotSource: 'flag' | 'default' | undefined = flagSnapshot
+    ? 'flag'
+    : snapshot
+      ? 'default'
+      : undefined;
 
   // The provider-shaped bag, minus the two keys the hub owns.
   const sizing = cloudSizingProviderOptions(providerName, cfg, {
@@ -237,6 +245,7 @@ export function buildHubCreateOpts(input: HubCreateOptsInput): HubCreateOpts {
     // Absent means "the control box decides", so only what was actually asked
     // for is sent — sending `false` everywhere would override its own config.
     ...(snapshot ? { snapshot } : {}),
+    ...(snapshotSource ? { snapshotSource } : {}),
     ...(image ? { image } : {}),
     ...(flags.withPlaywright === true ? { withPlaywright: true } : {}),
     ...(flags.withEnv === true ? { withEnv: true } : {}),

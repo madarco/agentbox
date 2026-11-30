@@ -19,6 +19,7 @@ import {
   removeCloudCheckpointDir,
   resolveCloudCheckpoint,
   writeCloudCheckpointManifest,
+  checkpointScopeOf,
 } from '@agentbox/sandbox-cloud';
 import { hashProjectPath, sanitizeMnemonic } from '@agentbox/config';
 import { readCliStamp, type ProviderModule } from '@agentbox/sandbox-core';
@@ -48,7 +49,8 @@ function checkpointImageRef(projectRoot: string, name: string): string {
 
 const remoteDockerCheckpoint: ProviderCheckpoint = {
   async create(box: BoxRecord, name: string) {
-    if (!box.projectRoot) {
+    const scope = checkpointScopeOf(box);
+    if (!scope) {
       throw new Error(
         'checkpoint requires the box to have a project root (run `agentbox checkpoint` from inside the project)',
       );
@@ -58,10 +60,10 @@ const remoteDockerCheckpoint: ProviderCheckpoint = {
       throw new Error(`remote-docker box ${box.name} has no sandboxId — record is malformed`);
     }
     const { target } = parseSandboxId(sandboxId);
-    const snapshotName = makeSnapshotName(target.spec, checkpointImageRef(box.projectRoot, name));
+    const snapshotName = makeSnapshotName(target.spec, checkpointImageRef(scope, name));
     await remoteDockerBackend.createSnapshot?.({ sandboxId }, snapshotName);
 
-    const info = await writeCloudCheckpointManifest(box.projectRoot, BACKEND_NAME, name, {
+    const info = await writeCloudCheckpointManifest(scope, BACKEND_NAME, name, {
       snapshotName,
       sourceBoxId: box.id,
       sourceBoxName: box.name,

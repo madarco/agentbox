@@ -171,6 +171,8 @@ export interface HubApiJob {
   boxId?: string;
   /** A failed job's reason — surfaced so a create reports a failure, not a silent "done". */
   error?: string;
+  /** What the create did differently from what was asked (e.g. a default checkpoint the hub lacks). */
+  warnings?: string[];
   provider?: string;
   name?: string;
   agent?: string;
@@ -226,6 +228,8 @@ export interface HubApiCreateBoxInput {
   repoKey?: string;
   /** This PC, as the box's origin machine (with repoUrl only). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The project's folder inside the repo: part of the box's checkpoint key (with repoUrl only). */
+  projectSubdir?: string;
   agent: AgentId | 'none';
   provider?: string;
   name?: string;
@@ -413,6 +417,11 @@ export interface HubApiCheckpointCreate {
   dir?: string;
   /** The default-checkpoint config key written when --set-default was requested. */
   setDefaultKey?: string;
+  /** `hub`: --set-default was stored as the hub's default for the box's repo. */
+  defaultStore?: 'hub';
+  /** The repo (`host/path`) and folder a worker-built box's checkpoint is filed under. */
+  repo?: string;
+  subdir?: string;
 }
 
 /** One checkpoint row from `GET /checkpoints` (defaults resolved server-side). */
@@ -429,6 +438,11 @@ export interface HubApiCheckpointProject {
   segment: string;
   projectRoot?: string;
   label: string;
+  /** Set for the checkpoints of boxes the hub's worker built from a repo. */
+  repo?: string;
+  subdir?: string;
+  /** No project config and no repo: removable only by `segment`. */
+  unmatched?: boolean;
   items: HubApiCheckpointItem[];
 }
 
@@ -442,6 +456,32 @@ export interface HubApiCheckpointRemove {
   removed: string[];
   clearedKeys: string[];
   warnedKeys: string[];
+  /** Providers whose hub repo default named the removed checkpoint (cleared). */
+  clearedHubDefaults?: string[];
+}
+
+/** Result of `PUT /checkpoints/default`. */
+export interface HubApiCheckpointDefault {
+  ok: true;
+  provider: string;
+  ref: string | null;
+  repo: string;
+  subdir?: string;
+  previous?: string;
+}
+
+/** Which checkpoint store a query names: a project path, a repo (+ folder), or a bare segment. */
+export type HubApiCheckpointScope =
+  | { project: string }
+  | { repo: string; subdir?: string }
+  | { segment: string };
+
+function checkpointScopeQuery(scope: HubApiCheckpointScope, q: URLSearchParams): void {
+  if ('project' in scope) q.set('project', scope.project);
+  else if ('repo' in scope) {
+    q.set('repo', scope.repo);
+    if (scope.subdir) q.set('subdir', scope.subdir);
+  } else q.set('segment', scope.segment);
 }
 
 /** The local (docker) prune tally — mirrors the backend PruneResultView. */
@@ -2155,25 +2195,43 @@ export class HubApiClient {
     );
   }
 
-  /** List a project's checkpoints (docker + cloud), or every project's with `global`. */
+  /**
+   * List a project's checkpoints (docker + cloud), the cloud checkpoints of the
+   * boxes the hub's worker built from a `repo` (+ `subdir`), or every project's
+   * with `global`.
+   */
   listCheckpoints(
-    opts: { project?: string; global?: boolean } = {},
+    opts: { project?: string; repo?: string; subdir?: string; global?: boolean } = {},
   ): Promise<HubApiCheckpointListing> {
     const q = new URLSearchParams();
     if (opts.global) q.set('global', '1');
     if (opts.project !== undefined) q.set('project', opts.project);
+    if (opts.repo !== undefined) {
+      q.set('repo', opts.repo);
+      if (opts.subdir) q.set('subdir', opts.subdir);
+    }
     return this.request<HubApiCheckpointListing>('GET', `/checkpoints?${q.toString()}`);
   }
 
   /** Delete a checkpoint from every store that has it (or just `provider`'s). */
-  deleteCheckpoint(opts: {
-    project: string;
-    ref: string;
-    provider?: string;
-  }): Promise<HubApiCheckpointRemove> {
-    const q = new URLSearchParams({ project: opts.project, ref: opts.ref });
+  deleteCheckpoint(
+    opts: HubApiCheckpointScope & { ref: string; provider?: string },
+  ): Promise<HubApiCheckpointRemove> {
+    const q = new URLSearchParams();
+    checkpointScopeQuery(opts, q);
+    q.set('ref', opts.ref);
     if (opts.provider !== undefined) q.set('provider', opts.provider);
     return this.request<HubApiCheckpointRemove>('DELETE', `/checkpoints?${q.toString()}`);
+  }
+
+  /** Set (`ref`) or clear (`null`) the hub's default checkpoint for a repo (+ folder) and provider. */
+  setCheckpointDefault(body: {
+    repo: string;
+    subdir?: string;
+    provider: string;
+    ref: string | null;
+  }): Promise<HubApiCheckpointDefault> {
+    return this.request<HubApiCheckpointDefault>('PUT', '/checkpoints/default', body);
   }
 
   // ── prune (fleet cleanup) ──

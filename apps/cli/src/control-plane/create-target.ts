@@ -35,6 +35,7 @@ import {
 } from '@agentbox/sandbox-cloud';
 import { hubCanRunEngine, unsharedHostReason } from './remote-docker-share.js';
 import { remoteHubConfigured } from './remote-hub.js';
+import { projectSubdirOf } from './project-subdir.js';
 
 export interface CreateTargetInput {
   /** Bare provider name (post `parseProviderSpec`). */
@@ -216,6 +217,7 @@ export async function hubCreateIdentity(
   repoUrlAsWritten?: string;
   repoKey?: string;
   requester?: { machineId: string; label: string; folder: string };
+  projectSubdir?: string;
 }> {
   const repoKey = await repoKeyAtEdge(repoUrl);
   const alias = await remoteAliasOf(repoUrl);
@@ -226,7 +228,11 @@ export async function hubCreateIdentity(
   }
   const machineId = tryGetMachineId();
   const folder = await realpath(projectRoot).catch(() => projectRoot);
+  // Part of the box's checkpoint key on the hub: two projects of one repo keep
+  // separate checkpoints. An older hub ignores the field.
+  const projectSubdir = await projectSubdirOf(projectRoot);
   return {
+    ...(projectSubdir ? { projectSubdir } : {}),
     repoUrl: alias ? alias.expanded : repoUrl,
     ...(alias ? { repoUrlAsWritten: alias.asWritten } : {}),
     ...(repoKey ? { repoKey } : {}),
