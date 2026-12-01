@@ -119,6 +119,18 @@ describe('every route is decided by the access table', () => {
 });
 
 describe('the rules', () => {
+  it('holds every GET rule for HEAD too (Next runs the GET handler for HEAD)', () => {
+    const getRules = ACCESS_EXCEPTIONS.filter(
+      (r) => r.methods === '*' || r.methods.includes('GET'),
+    );
+    expect(getRules.length).toBeGreaterThan(0);
+    for (const r of getRules) {
+      const path = sample(r.path);
+      expect(requiredLevel('HEAD', path), `HEAD ${r.path}`).toBe(r.level);
+      expect(requiredLevel('HEAD', path)).toBe(requiredLevel('GET', path));
+    }
+  });
+
   it('reads need a member, writes an admin', () => {
     expect(requiredLevel('GET', '/api/v1/boxes')).toBe('member');
     expect(requiredLevel('HEAD', '/api/v1/boxes')).toBe('member');

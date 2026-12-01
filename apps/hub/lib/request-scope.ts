@@ -25,6 +25,17 @@ export const HUB_SCOPE_PATH = '/api/auth/hub-scope';
 /** Every header the gate stamps. proxy.ts and server.ts delete client copies of each. */
 export const SCOPE_HEADERS = [ORGANIZATION_HEADER, TEAM_HEADER, ROLE_HEADER] as const;
 
+/**
+ * Delete every header only the gate may set (the actor and the scope) from an
+ * incoming request. server.ts runs it on every request before Next; proxy.ts
+ * stamps them afterwards on what it gates, so a path outside its matcher never
+ * sees a client's copy.
+ */
+export function stripGateHeaders(headers: Record<string, unknown>): void {
+  delete headers[ACTOR_HEADER];
+  for (const h of SCOPE_HEADERS) delete headers[h];
+}
+
 export interface RequestScope extends TenantScope {
   role: MemberRole;
 }

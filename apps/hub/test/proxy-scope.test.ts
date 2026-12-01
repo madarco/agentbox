@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { MemberRole } from '../lib/permissions';
-import { gateScope, requireOrg, type SessionMembership } from '../lib/request-scope';
+import {
+  gateScope,
+  requireOrg,
+  stripGateHeaders,
+  type SessionMembership,
+} from '../lib/request-scope';
 import { proxy } from '../proxy';
 
 // The gate resolves an organization, team and role for every caller, stamps
@@ -13,7 +18,7 @@ const HUB_TOKEN = 'hub-token-0123456789';
 const saved = { ...process.env };
 
 /** What `/api/auth/hub-scope` answers for the signed-in user; `error` is a 500. */
-let membership: SessionMembership | null | 'error' = null;
+let membership: SessionMembership | null | 'error' | 'signed-out' = null;
 let scopeCalls = 0;
 
 beforeEach(() => {
@@ -29,6 +34,7 @@ beforeEach(() => {
       if (path === '/api/auth/hub-scope') {
         scopeCalls++;
         if (membership === 'error') return new Response('boom', { status: 500 });
+        if (membership === 'signed-out') return new Response(null, { status: 401 });
         return Response.json(membership);
       }
       return new Response('unexpected', { status: 599 });
@@ -229,10 +235,35 @@ describe('membership is read on every request', () => {
     expect(scopeCalls).toBe(2);
   });
 
-  it('fails closed when the session store cannot answer', async () => {
-    const req = request({ as: 'session', role: 'owner' }, 'GET', '/api/v1/boxes');
+  it('answers 503 (never lets through) when the session store cannot answer', async () => {
+    const api = request({ as: 'session', role: 'owner' }, 'GET', '/api/v1/boxes');
     membership = 'error';
-    expect((await proxy(req)).status).toBe(401);
+    const res = await proxy(api);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: { code: 'backend_unavailable' } });
+
+    const page = request({ as: 'session', role: 'owner' }, 'GET', '/boxes/b1');
+    membership = 'error';
+    const p = await proxy(page);
+    expect(p.status).toBe(503);
+    expect(p.headers.get('content-type')).toContain('text/plain');
+
+    const rpc = request({ as: 'session', role: 'owner' }, 'POST', '/api/rpc/devices/list');
+    membership = 'error';
+    const r = await proxy(rpc);
+    expect(r.status).toBe(503);
+    expect(await r.json()).toMatchObject({ json: { code: 'backend_unavailable', status: 503 } });
+  });
+
+  it('denies a session the store no longer knows like a signed-out one', async () => {
+    const api = request({ as: 'session', role: 'owner' }, 'GET', '/api/v1/boxes');
+    membership = 'signed-out';
+    expect((await proxy(api)).status).toBe(401);
+    const page = request({ as: 'session', role: 'owner' }, 'GET', '/boxes/b1');
+    membership = 'signed-out';
+    const p = await proxy(page);
+    expect(p.status).toBe(307);
+    expect(p.headers.get('location')).toContain('/signin');
   });
 
   it('does not look a session up on a public path', async () => {
@@ -245,6 +276,36 @@ describe('membership is read on every request', () => {
     await proxy(request({ as: 'api-key' }, 'POST', '/api/v1/boxes'));
     await proxy(request({ as: 'device' }, 'POST', '/api/v1/boxes'));
     expect(scopeCalls).toBe(0);
+  });
+});
+
+describe('HEAD is held to the GET rules', () => {
+  it('refuses a member HEAD on every admin-only read', async () => {
+    const member = { as: 'session', role: 'member' } as const;
+    for (const path of [
+      '/boxes/b1/vnc',
+      '/api/v1/boxes/b1/vnc',
+      '/api/v1/custody',
+      '/api/v1/custody/agents/claude/creds',
+      '/api/v1/devices/pending',
+    ]) {
+      expect((await proxy(request(member, 'HEAD', path))).status, path).toBe(403);
+    }
+    expect((await proxy(request(member, 'HEAD', '/api/v1/boxes'))).status).toBe(200);
+  });
+});
+
+describe('server.ts strips what only the gate may set', () => {
+  it('deletes the actor and the scope headers', () => {
+    const headers: Record<string, unknown> = {
+      'x-agentbox-actor': 'api-key',
+      'x-agentbox-organization': 'org_evil',
+      'x-agentbox-team': 'team_evil',
+      'x-agentbox-role': 'owner',
+      host: 'hub.test',
+    };
+    stripGateHeaders(headers);
+    expect(headers).toEqual({ host: 'hub.test' });
   });
 });
 

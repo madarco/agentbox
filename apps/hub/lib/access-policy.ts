@@ -128,7 +128,10 @@ export function pathMatches(pattern: string, pathname: string): boolean {
 }
 
 function ruleFor(method: string, pathname: string): AccessRule | undefined {
-  const m = method.toUpperCase();
+  // Next answers HEAD by running the GET handler (headers included, such as a
+  // redirect's location), so a GET rule must hold for HEAD too.
+  const upper = method.toUpperCase();
+  const m = upper === 'HEAD' ? 'GET' : upper;
   return ACCESS_EXCEPTIONS.find(
     (r) => (r.methods === '*' || r.methods.includes(m)) && pathMatches(r.path, pathname),
   );

@@ -78,7 +78,7 @@ import {
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './lib/backend/devices';
-import { SCOPE_HEADERS } from './lib/request-scope';
+import { stripGateHeaders } from './lib/request-scope';
 import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
 import {
   createHistoryService,
@@ -856,7 +856,7 @@ async function main(): Promise<void> {
       delete req.headers[DEVICE_TEAM_HEADER];
       // proxy.ts overwrites these on what it gates; the paths outside its
       // matcher must not receive a client's copy either.
-      for (const h of SCOPE_HEADERS) delete req.headers[h];
+      stripGateHeaders(req.headers);
       const device = devices?.verifyToken(bearerOf(req.headers.authorization));
       if (device) {
         req.headers[DEVICE_ID_HEADER] = device.id;

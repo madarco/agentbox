@@ -164,12 +164,14 @@ async function probeSession(
  * The signed-in caller's organization, team and role, from `/api/auth/hub-scope`
  * (lib/auth-scope.ts) over the same loopback as {@link probeSession}. Runs on
  * every request of a session, never cached here: the cookie cache would keep a
- * removed member's role for five minutes. `null` is a user in no organization;
- * `error` denies, like a failed probe.
+ * removed member's role for five minutes. `null` is a user in no organization,
+ * `signed-out` a session the store no longer knows (denied like a failed probe),
+ * `error` a store that did not answer (503: the user may well be signed in).
  */
-async function sessionMembership(
-  request: NextRequest,
-): Promise<{ membership: SessionMembership | null | 'error'; setCookie: string[] }> {
+async function sessionMembership(request: NextRequest): Promise<{
+  membership: SessionMembership | null | 'signed-out' | 'error';
+  setCookie: string[];
+}> {
   const cookie = request.headers.get('cookie');
   if (!cookie) return { membership: 'error', setCookie: [] };
   const origin = sessionProbeOrigin({
@@ -184,6 +186,8 @@ async function sessionMembership(
       redirect: 'manual',
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
+    // better-auth's session middleware refuses a session it does not know.
+    if (res.status === 401) return { membership: 'signed-out', setCookie: [] };
     if (!res.ok) return { membership: 'error', setCookie: [] };
     const body = (await res.json()) as Partial<SessionMembership> | null;
     const membership =
@@ -198,6 +202,20 @@ async function sessionMembership(
   } catch {
     return { membership: 'error', setCookie: [] };
   }
+}
+
+function membershipUnavailable(request: NextRequest): NextResponse {
+  const message = 'The hub could not read your organization membership in time. Retry in a moment.';
+  const path = request.nextUrl.pathname;
+  if (path === '/api/rpc' || path.startsWith('/api/rpc/')) {
+    return NextResponse.json(
+      { json: { defined: false, code: 'backend_unavailable', status: 503, message } },
+      { status: 503 },
+    );
+  }
+  return isApiSurface(path)
+    ? NextResponse.json({ error: { code: 'backend_unavailable', message } }, { status: 503 })
+    : new NextResponse(message, { status: 503, headers: { 'content-type': 'text/plain' } });
 }
 
 function forbidden(request: NextRequest, message: string): NextResponse {
@@ -275,8 +293,11 @@ async function forward(
   let scope: RequestScope | null;
   if (actor === 'session' && level !== 'public') {
     const m = await sessionMembership(request);
-    if (m.membership === 'error') {
-      return render(request, gateOutcome({ ...input, probe: 'error' }));
+    // The user is signed in; the session store did not answer in time. A 503
+    // says "retry", where a 401 or /signin would wrongly say "signed out".
+    if (m.membership === 'error') return membershipUnavailable(request);
+    if (m.membership === 'signed-out') {
+      return render(request, gateOutcome({ ...input, probe: 'invalid' }));
     }
     cookies.push(...m.setCookie);
     scope = gateScope({ actor, membership: m.membership });

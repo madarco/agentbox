@@ -15,6 +15,8 @@
 //
 // Needs the in-process host backend for provider access; the Postgres/plane
 // path 503s like the other provider-driven routes.
+import { isRoleHigherOrEqual } from '@/lib/permissions';
+import { requireOrg } from '@/lib/request-scope';
 import { backendOrNull } from '../../../lib/backend';
 import { fail, failFromAction } from '../../../lib/envelope';
 
@@ -22,7 +24,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  _req: Request,
+  req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const { id } = await ctx.params;
@@ -36,9 +38,15 @@ export async function GET(
 
   const res = await backend.webUrl(id);
   if (!res.ok) return failFromAction(res.error);
-  // The sign-in URL carries the gateway token in its fragment — never cache it.
+  // The sign-in URL carries the gateway token in its fragment — never cache it,
+  // and never hand it below admin: a member opens the plain URL.
+  const signIn = isRoleHigherOrEqual(requireOrg(req).role, 'admin');
   return Response.json(
-    { url: res.url, signInUrl: res.signInUrl, signInPending: res.signInPending },
+    {
+      url: res.url,
+      signInUrl: signIn ? res.signInUrl : null,
+      signInPending: signIn ? res.signInPending : false,
+    },
     { headers: { 'cache-control': 'no-store' } },
   );
 }
