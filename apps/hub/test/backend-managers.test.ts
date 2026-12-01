@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
 import { getMachineId } from '@agentbox/config';
-import { createManagerBackend, HEARTBEAT_STALE_MS } from '../lib/backend/managers';
-import { MANAGER_CARRIER_MISSING } from '../lib/backend/errors';
+import { createManagerBackend, HEARTBEAT_STALE_MS } from '../app/(workspaces)/lib/managers';
+import { MANAGER_CARRIER_MISSING } from '../app/(workspaces)/lib/errors';
 import { createServer, type Server } from 'node:net';
 import { ptyDir, writePtyMeta } from '@agentbox/sandbox-core';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { BackendDeps } from '../lib/backend/deps';
 import {
   configureTimelineSink,

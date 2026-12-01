@@ -8,6 +8,7 @@ import { devicesContract } from './devices.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
 import { systemContract } from './system.js';
+import { managersContract, tasksContract, workspacesContract } from './workspaces.js';
 
 export const hubApiContract = {
   devices: devicesContract,
@@ -18,6 +19,9 @@ export const hubApiContract = {
   skills: skillsContract,
   projects: projectsContract,
   system: systemContract,
+  workspaces: workspacesContract,
+  managers: managersContract,
+  tasks: tasksContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -122,3 +126,4 @@ export {
   type ProviderInfo,
   type SystemInfo,
 } from './system.js';
+export * from './workspaces.js';

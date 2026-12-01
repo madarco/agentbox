@@ -13,6 +13,7 @@ import {
   deviceSchema,
   hubApiContract,
   projectsCommonSchemas,
+  workspacesCommonSchemas,
   skillsCommonSchemas,
   type HubApiMeta,
 } from '@agentbox/hub-api';
@@ -43,6 +44,7 @@ export function contractOpenApi(): Promise<Json> {
         Approval: { schema: approvalSchema },
         AccountPolicy: { schema: accountPolicySchema },
         ...benchmarksComponents,
+        ...workspacesCommonSchemas,
         ...skillsCommonSchemas,
         ...projectsCommonSchemas,
       },

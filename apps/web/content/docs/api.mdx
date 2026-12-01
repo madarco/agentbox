@@ -769,9 +769,9 @@ credentials; its base self-heals, so a bake there is optional (a `force` rebuild
 client generator or an IDE's HTTP client.
 
 Some groups of endpoints are described by a typed contract instead of by hand: `Devices`,
-`Accounts`, and the system endpoints (`System`, `Agents`, `Providers`, `Hosts`, `Fleet`,
-`Custody`, the `/settings/git-*` routes and `GET /open-targets`), and the benchmark
-endpoints under `/perf`. For those, the document is
+`Accounts`, the system endpoints (`System`, `Agents`, `Providers`, `Hosts`, `Fleet`,
+`Custody`, the `/settings/git-*` routes and `GET /open-targets`), the benchmark
+endpoints under `/perf`, and `Workspaces`, `Tasks`, `Managers` and `Timeline`. For those, the document is
 generated from the same schemas the hub serves them with, so it cannot drift from what the hub
 accepts. URLs, bodies, status codes and the error envelope are unchanged.
 

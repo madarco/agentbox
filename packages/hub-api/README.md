@@ -253,7 +253,7 @@ System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
   top-level schema: the document and the client types follow the schema, the
   value goes out as the handler returned it, unvalidated. On an input it
   documents a body the backend parses (and words the errors for) itself. Only
-  the top level is affected. `system.ts` uses it for every output.
+  the top level is affected. `system.ts` and `workspaces.ts` use it for every output; `apps/hub/test/workspaces-wire.test.ts` holds such a schema to the wire by parsing every recorded success body against it.
 - **A body that is absent, `null` or not an object on a path with params**
   reaches a compact input as the params alone, and a body key named like a
   param is overwritten. Where the route words those cases apart ("body must be
@@ -265,3 +265,6 @@ System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
   contract; write a `z.literal(true)` field there as `{ const: true }`.
 - **Only files, no tables?** A domain whose state is files under
   `~/.agentbox` (system) has nothing to scope: files stay hub-wide.
+- **Agent accept-lists from the registry** (workspaces): the contract cannot
+  import the hub, so `setManagerAgents(fn)` lets the hub supply the list the
+  schema and its message read at validation time.

@@ -4427,6 +4427,11 @@ export function buildOpenApi(): Record<string, unknown> {
                 schema: {
                   type: 'object',
                   properties: {
+                    ids: {
+                      type: 'array',
+                      items: { type: 'string', pattern: '^T-\\d+$' },
+                      description: 'Ignored (the path names the task), but checked when sent.',
+                    },
                     boxId: { type: 'string' },
                     boxJobId: { type: 'string' },
                     note: { type: 'string', maxLength: 2000, description: NOTE_DESCRIPTION },
@@ -4839,6 +4844,7 @@ export function buildOpenApi(): Record<string, unknown> {
                         socket: { type: 'string' },
                         protocol: { type: 'number' },
                       },
+                      required: ['command', 'socket', 'protocol'],
                     },
                   },
                   required: ['status'],
@@ -8582,10 +8588,30 @@ export function buildOpenApi(): Record<string, unknown> {
         TimelineEventInput: {
           type: 'object',
           description:
-            'An event another hub forwards into this workspace. Same fields as `TimelineEvent` minus `id` (minted here) and with `actor` limited to the three a forwarder may claim.',
+            'An event another hub forwards into this workspace. Same fields as `TimelineEvent` minus `id` (minted here) and with `actor` limited to the ones a forwarder may claim.',
           properties: {
             ...timelineEventInputProperties,
-            actor: { type: 'string', enum: ['box', 'hub', 'manager'] },
+            pr: {
+              type: 'object',
+              description:
+                'As `TimelinePr`; `title`, `url`, `base` and `head` default to an empty string.',
+              properties: {
+                repo: { type: 'string' },
+                number: { type: 'integer' },
+                title: { type: 'string' },
+                url: { type: 'string' },
+                base: { type: 'string' },
+                head: { type: 'string' },
+                additions: { type: 'number' },
+                deletions: { type: 'number' },
+                checks: { type: 'string' },
+                mergeState: { type: 'string' },
+                autoMerge: { type: 'boolean' },
+                mergedBy: { type: 'string' },
+              },
+              required: ['repo', 'number'],
+            },
+            actor: { type: 'string', enum: ['box', 'hub', 'manager', 'human'] },
             at: {
               type: 'string',
               description:

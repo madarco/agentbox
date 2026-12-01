@@ -7,6 +7,7 @@ import { accountsRouter } from '@/app/(subscriptions)/lib/procedures';
 import { skillsRouter } from '@/app/(skills)/lib/procedures';
 import { projectsRouter } from '@/app/(projects)/lib/procedures';
 import { systemRouter } from '@/app/(system)/lib/procedures';
+import { managersRouter, tasksRouter, workspacesRouter } from '@/app/(workspaces)/lib/procedures';
 import { hub } from './orpc';
 
 export const hubRouter = hub.router({
@@ -18,4 +19,7 @@ export const hubRouter = hub.router({
   skills: skillsRouter,
   projects: projectsRouter,
   system: systemRouter,
+  workspaces: workspacesRouter,
+  managers: managersRouter,
+  tasks: tasksRouter,
 });
