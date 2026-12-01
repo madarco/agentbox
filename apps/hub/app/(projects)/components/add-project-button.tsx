@@ -2,7 +2,6 @@
 
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { useDenied } from '@/app/(iam)/components/identity';
-import { DisabledTip } from '@/components/disabled-tip';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 
@@ -29,14 +28,15 @@ export function AddProjectButton({
   };
   const denied = useDenied('manageProjects');
   if (denied) {
-    // The sidebar's "+" is just left out.
+    // The sidebar's "+" is just left out. A native title, not DisabledTip: this is
+    // on every page, and the tooltip library would come with it.
     return trigger ? null : (
-      <DisabledTip reason={denied}>
+      <span className="cursor-not-allowed" title={denied}>
         <Button variant={variant} disabled>
           {variant === 'outline' ? <Icons.folder /> : <Icons.plus />}
           New project
         </Button>
-      </DisabledTip>
+      </span>
     );
   }
   return (
