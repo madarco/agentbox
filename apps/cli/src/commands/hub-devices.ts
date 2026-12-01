@@ -25,37 +25,7 @@ import {
 import { openInBrowser } from '../control-plane/ensure-repo-installed.js';
 import { handleLifecycleError } from './_errors.js';
 import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
-
-interface ApiError {
-  error?: { code?: string; message?: string };
-}
-
-interface WireDevice {
-  id: string;
-  label: string;
-  createdAt: string;
-  lastSeenAt: string | null;
-  revokedAt: string | null;
-}
-
-async function call<T>(
-  url: string,
-  init: { method?: string; token?: string; body?: unknown; adminToken?: string } = {},
-): Promise<{ status: number; body: T & ApiError }> {
-  const res = await fetch(url, {
-    method: init.method ?? 'GET',
-    headers: {
-      accept: 'application/json',
-      ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
-      ...(init.adminToken ? { 'x-agentbox-admin-token': init.adminToken } : {}),
-    },
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const body = (await res.json().catch(() => ({}))) as T & ApiError;
-  return { status: res.status, body };
-}
+import { hubApiClient, hubCall } from '../control-plane/hub-contract-client.js';
 
 async function configuredHubUrl(): Promise<string> {
   const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
@@ -108,19 +78,17 @@ const loginSub = new Command('login')
       }
       const deviceId = getMachineId();
       const label = getMachineLabel();
-      const started = await call<{
-        deviceCode: string;
-        userCode: string;
-        verificationPath: string;
-        expiresIn: number;
-        interval: number;
-      }>(`${url}/api/v1/devices/code`, {
-        method: 'POST',
-        // A re-login presents the current token, so the owner sees the code really
-        // comes from the enrolled computer rather than from someone claiming its id.
-        body: { deviceId, label, currentToken: deviceTokenFor(url) || undefined },
-      });
-      if (started.status === 503) {
+      const client = hubApiClient(url);
+      const started = await hubCall(
+        client.devices.code({
+          deviceId,
+          label,
+          // A re-login presents the current token, so the owner sees the code really
+          // comes from the enrolled computer rather than from someone claiming its id.
+          currentToken: deviceTokenFor(url) || undefined,
+        }),
+      );
+      if (!started.ok && started.status === 503) {
         log.error(
           `${url} does not enroll devices. A local hub needs no login; a deployed or exposed hub ` +
             'needs this CLI version or newer.',
@@ -128,14 +96,14 @@ const loginSub = new Command('login')
         process.exitCode = 1;
         return;
       }
-      if (started.status !== 201) {
+      if (!started.ok) {
         log.error(
-          `Could not start enrollment (${String(started.status)}): ${started.body.error?.message ?? 'unexpected answer'}`,
+          `Could not start enrollment (${String(started.status)}): ${started.message || 'unexpected answer'}`,
         );
         process.exitCode = 1;
         return;
       }
-      const { deviceCode, userCode, verificationPath, expiresIn, interval } = started.body;
+      const { deviceCode, userCode, verificationPath, expiresIn, interval } = started.data;
       const link = `${url}${verificationPath}`;
       note(
         `Approve this computer on the hub's Devices page (signed in as the owner):\n\n` +
@@ -152,28 +120,26 @@ const loginSub = new Command('login')
       const waitMs = Math.max(1, interval) * 1000;
       while (Date.now() < deadline) {
         await delay(waitMs);
-        const polled = await call<{ token: string; device: WireDevice }>(
-          `${url}/api/v1/devices/token`,
-          { method: 'POST', body: { deviceCode } },
-        ).catch(() => null);
+        const polled = await hubCall(client.devices.token({ deviceCode })).catch(() => null);
         if (!polled) continue; // a network blip; keep waiting until the code expires
-        const code = polled.body.error?.code;
-        if (polled.status === 200 && polled.body.token) {
+        if (polled.ok && polled.data.token) {
+          const { token, device } = polled.data;
           s.stop('approved');
           const path = writeDeviceCredential({
             hubUrl: url,
-            deviceId: polled.body.device.id,
-            label: polled.body.device.label,
-            token: polled.body.token,
+            deviceId: device.id,
+            label: device.label,
+            token,
             enrolledAt: new Date().toISOString(),
           });
           await adoptHub(url);
           log.success(
-            `This computer is enrolled on ${url} as ${polled.body.device.label}. Token saved to ${path}.`,
+            `This computer is enrolled on ${url} as ${device.label}. Token saved to ${path}.`,
           );
-          await offerGitIdentity(url, polled.body.token);
+          await offerGitIdentity(url, token);
           return;
         }
+        const code = polled.ok ? undefined : polled.code;
         if (code === 'authorization_pending') continue;
         // A proxy 502, a 429 or any answer without an enrollment verdict is not
         // the end of the code; keep polling until it expires.
@@ -204,15 +170,19 @@ const logoutSub = new Command('logout')
         log.info('This computer is not enrolled on a hub (no device token).');
         return;
       }
-      const res = await call(
-        `${cred.hubUrl}/api/v1/devices/${encodeURIComponent(cred.deviceId)}/revoke`,
-        { method: 'POST', token: cred.token },
-      ).catch((err: unknown) => ({ status: 0, body: { error: { message: String(err) } } }));
-      if (res.status === 200) log.success(`Revoked ${cred.label} on ${cred.hubUrl}.`);
+      const res = await hubCall(
+        hubApiClient(cred.hubUrl, { token: cred.token }).devices.revoke({ id: cred.deviceId }),
+      ).catch((err: unknown) => ({
+        ok: false as const,
+        status: 0,
+        code: '',
+        message: String(err),
+      }));
+      if (res.ok) log.success(`Revoked ${cred.label} on ${cred.hubUrl}.`);
       else if (res.status === 401) log.info('The hub had already revoked this token.');
       else {
         log.warn(
-          `Could not reach ${cred.hubUrl} to revoke the token (${res.body.error?.message ?? String(res.status)}). ` +
+          `Could not reach ${cred.hubUrl} to revoke the token (${res.message || String(res.status)}). ` +
             "Revoke it from the hub's Devices page.",
         );
       }
@@ -259,10 +229,22 @@ async function ownerTarget(): Promise<{ url: string; token: string; adminToken?:
     : { url: t.url, token: t.token };
 }
 
+function ownerClient(t: { url: string; token: string; adminToken?: string }) {
+  return hubApiClient(t.url, {
+    token: t.token,
+    ...(t.adminToken ? { adminToken: t.adminToken } : {}),
+  });
+}
+
 /** A 403 on an owner action: say where it can be done instead. */
-function failOwner(status: number, body: ApiError, what: string): void {
-  fail(status, body);
-  if (status === 403) {
+interface Refusal {
+  status: number;
+  message: string;
+}
+
+function failOwner(res: Refusal, what: string): void {
+  fail(res);
+  if (res.status === 403) {
     log.info(
       `To ${what}, sign in to the hub's web UI and use its Devices page, or run this on the ` +
         'machine that ran `agentbox hub setup` (it holds the admin token).',
@@ -270,8 +252,8 @@ function failOwner(status: number, body: ApiError, what: string): void {
   }
 }
 
-function fail(status: number, body: ApiError): void {
-  log.error(`${body.error?.message ?? 'request failed'} (${String(status)})`);
+function fail({ status, message }: Refusal): void {
+  log.error(`${message || 'request failed'} (${String(status)})`);
   if (status === 401) log.info(hubUnauthorizedHint(lastTarget?.url, lastTarget?.mode ?? 'remote'));
   process.exitCode = 1;
 }
@@ -282,26 +264,23 @@ const devicesListSub = new Command('list')
   .action(async (opts: { json?: boolean }) => {
     try {
       const t = await target();
-      const res = await call<{ devices: WireDevice[]; current: string | null }>(
-        `${t.url}/api/v1/devices`,
-        { token: t.token },
-      );
-      if (res.status !== 200) return fail(res.status, res.body);
+      const res = await hubCall(hubApiClient(t.url, { token: t.token }).devices.list());
+      if (!res.ok) return fail(res);
       if (opts.json) {
-        process.stdout.write(`${JSON.stringify(res.body, null, 2)}\n`);
+        process.stdout.write(`${JSON.stringify(res.data, null, 2)}\n`);
         return;
       }
-      if (res.body.devices.length === 0) {
+      if (res.data.devices.length === 0) {
         log.info('No device is enrolled. Run `agentbox hub login <url>` on a computer to add it.');
         return;
       }
-      for (const d of res.body.devices) {
+      for (const d of res.data.devices) {
         const state = d.revokedAt
           ? `revoked ${d.revokedAt}`
           : d.lastSeenAt
             ? `seen ${d.lastSeenAt}`
             : 'never used';
-        const me = d.id === res.body.current ? '  (this computer)' : '';
+        const me = d.id === res.data.current ? '  (this computer)' : '';
         process.stdout.write(`${d.id}  ${d.label}  ${state}${me}\n`);
       }
     } catch (err) {
@@ -317,14 +296,9 @@ const devicesApproveSub = new Command('approve')
   .action(async (code: string) => {
     try {
       const t = await ownerTarget();
-      const res = await call<{ device: WireDevice }>(`${t.url}/api/v1/devices/approve`, {
-        method: 'POST',
-        token: t.token,
-        body: { userCode: code },
-        ...(t.adminToken ? { adminToken: t.adminToken } : {}),
-      });
-      if (res.status !== 200) return failOwner(res.status, res.body, `approve ${code}`);
-      log.success(`Approved ${res.body.device.label} (${res.body.device.id}).`);
+      const res = await hubCall(ownerClient(t).devices.approve({ userCode: code }));
+      if (!res.ok) return failOwner(res, `approve ${code}`);
+      log.success(`Approved ${res.data.device.label} (${res.data.device.id}).`);
     } catch (err) {
       handleLifecycleError(err);
     }
@@ -336,12 +310,8 @@ const devicesRevokeSub = new Command('revoke')
   .action(async (id: string) => {
     try {
       const t = await ownerTarget();
-      const res = await call(`${t.url}/api/v1/devices/${encodeURIComponent(id)}/revoke`, {
-        method: 'POST',
-        token: t.token,
-        ...(t.adminToken ? { adminToken: t.adminToken } : {}),
-      });
-      if (res.status !== 200) return failOwner(res.status, res.body, `revoke ${id}`);
+      const res = await hubCall(ownerClient(t).devices.revoke({ id }));
+      if (!res.ok) return failOwner(res, `revoke ${id}`);
       log.success(`Revoked ${id}.`);
     } catch (err) {
       handleLifecycleError(err);
@@ -355,13 +325,8 @@ const devicesRenameSub = new Command('rename')
   .action(async (id: string, label: string) => {
     try {
       const t = await ownerTarget();
-      const res = await call(`${t.url}/api/v1/devices/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        token: t.token,
-        body: { label },
-        ...(t.adminToken ? { adminToken: t.adminToken } : {}),
-      });
-      if (res.status !== 200) return failOwner(res.status, res.body, `rename ${id}`);
+      const res = await hubCall(ownerClient(t).devices.rename({ id, label }));
+      if (!res.ok) return failOwner(res, `rename ${id}`);
       log.success(`Renamed ${id} to ${label}.`);
     } catch (err) {
       handleLifecycleError(err);

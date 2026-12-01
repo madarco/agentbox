@@ -8,8 +8,8 @@ const ADMIN = 'admin-token-0123456789abcdef';
 const ID = '0123456789abcdef0123456789abcdef';
 const OTHER = 'ffffffffffffffffffffffffffffffff';
 
-const { POST: approve } = await import('../app/(dashboard)/api/v1/devices/approve/route');
-const { POST: revoke } = await import('../app/(dashboard)/api/v1/devices/[id]/revoke/route');
+const { POST: approve } = await import('../app/(devices)/api/v1/devices/approve/route');
+const { POST: revoke } = await import('../app/(devices)/api/v1/devices/[id]/revoke/route');
 
 function req(actor: string, opts: { admin?: string; body?: unknown } = {}): Request {
   return new Request('http://hub/api/v1/devices/x', {

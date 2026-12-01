@@ -5849,6 +5849,10 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      // Devices are served by the contract (packages/hub-api/src/devices.ts) and the
+      // served document uses its generated description (lib/orpc-openapi.ts). These
+      // entries stay as the reference test/hub-api-openapi.test.ts compares it with,
+      // until every domain is converted and this file goes.
       '/devices': {
         get: {
           tags: ['Devices'],

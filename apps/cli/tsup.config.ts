@@ -51,6 +51,9 @@ export default defineConfig({
   // require('child_process') and break esbuild's ESM `__require` shim if
   // bundled. tsup externalizes anything in `dependencies`; the explicit list
   // also keeps esbuild from walking node-pty's prebuilt-binary path probing.
+  // The exception: the hub contract's client (`@orpc/*` and zod, through
+  // `@agentbox/hub-api`) is pure ESM with no dynamic require, so it is a
+  // devDependency and inlined like the workspace libs it belongs to.
   external: [
     '@homebridge/node-pty-prebuilt-multiarch',
     '@xterm/headless',
