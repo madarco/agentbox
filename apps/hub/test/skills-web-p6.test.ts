@@ -1,11 +1,11 @@
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { treeHash, writeTar, type TarFile } from '@agentbox/sandbox-core';
-import { approveSkillUpdate, importSkill, readSkillMeta } from '../lib/backend/skills';
-import { readSkillMd, saveSkillMd } from '../lib/backend/skill-editor';
-import { diffSkillVersions } from '../lib/backend/skill-diff';
-import { boxSkillsRecordPath, skillsStatusOverview } from '../lib/backend/skill-boxes';
-import { hunks, lineDiff } from '../app/(dashboard)/settings/skills/components/line-diff';
+import { approveSkillUpdate, importSkill, readSkillMeta } from '../app/(skills)/lib/skills';
+import { readSkillMd, saveSkillMd } from '../app/(skills)/lib/skill-editor';
+import { diffSkillVersions } from '../app/(skills)/lib/skill-diff';
+import { boxSkillsRecordPath, skillsStatusOverview } from '../app/(skills)/lib/skill-boxes';
+import { hunks, lineDiff } from '../app/(skills)/components/line-diff';
 import { memStore } from './_skills-mem-store';
 
 const md = (name: string, body = 'Do the thing.') =>

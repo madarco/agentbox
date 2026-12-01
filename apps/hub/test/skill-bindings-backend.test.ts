@@ -8,13 +8,13 @@ import {
   parseBindingTarget,
   previewSkillSet,
   putSkillBindings,
-} from '../lib/backend/skill-bindings';
+} from '../app/(skills)/lib/skill-bindings';
 import {
   importSkill,
   SkillsError,
   type SkillsStore,
   type SkillsStoreEntry,
-} from '../lib/backend/skills';
+} from '../app/(skills)/lib/skills';
 import { skillTar } from './_skill-tar';
 
 function memStore(): SkillsStore {

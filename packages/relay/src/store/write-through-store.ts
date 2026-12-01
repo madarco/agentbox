@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS, type TenantFilter, type TenantScope } from '@agentbox/core';
 import type { BoxRegistry, EventBuffer } from '../registry.js';
 import type { BoxStatusSnapshot, BoxStatusStore } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
@@ -11,8 +12,8 @@ export interface WriteThroughParts {
 
 /** A durable store that also exposes the optional retention sweeps. */
 interface StoreWithStatuses extends Store {
-  prunePrompts?(beforeIso: string): Promise<number>;
-  pruneCreateJobs?(beforeIso: string): Promise<number>;
+  prunePrompts?(beforeIso: string, filter?: TenantFilter): Promise<number>;
+  pruneCreateJobs?(beforeIso: string, filter?: TenantFilter): Promise<number>;
 }
 
 /**
@@ -49,11 +50,12 @@ export class WriteThroughStore implements Store {
   /**
    * Load the durable store's boxes + statuses into the in-memory instances, once
    * at boot, so the loops start against a populated registry after a restart.
-   * Events are a ring buffer (ephemeral) and are not hydrated.
+   * Events are a ring buffer (ephemeral) and are not hydrated. The mirror is the
+   * relay's own and tenant-blind, so it holds every organization's boxes.
    */
   async hydrate(): Promise<void> {
-    for (const reg of await this.inner.listBoxes()) this.registry.register(reg);
-    for (const { boxId, status } of await this.inner.listStatuses()) {
+    for (const reg of await this.inner.listBoxes(ALL_ORGANIZATIONS)) this.registry.register(reg);
+    for (const { boxId, status } of await this.inner.listStatuses(ALL_ORGANIZATIONS)) {
       const reg = this.registry.get(boxId);
       await this.statusStore.set(boxId, reg?.name ?? boxId, reg?.projectIndex, status);
     }
@@ -65,49 +67,58 @@ export class WriteThroughStore implements Store {
 
   // --- boxes ---
 
-  async registerBox(reg: BoxRegistration): Promise<void> {
-    await this.inner.registerBox(reg);
+  async registerBox(reg: BoxRegistration, scope?: TenantScope): Promise<void> {
+    await this.inner.registerBox(reg, scope);
     this.registry.register(reg);
   }
 
-  getBox(boxId: string): Promise<BoxRegistration | undefined> {
-    return this.inner.getBox(boxId);
+  getBox(boxId: string, filter?: TenantFilter): Promise<BoxRegistration | undefined> {
+    return this.inner.getBox(boxId, filter);
   }
 
-  authenticateBox(token: string): Promise<BoxRegistration | null> {
-    return this.inner.authenticateBox(token);
+  authenticateBox(token: string, filter?: TenantFilter): Promise<BoxRegistration | null> {
+    return this.inner.authenticateBox(token, filter);
   }
 
-  listBoxes(): Promise<BoxRegistration[]> {
-    return this.inner.listBoxes();
+  listBoxes(filter?: TenantFilter): Promise<BoxRegistration[]> {
+    return this.inner.listBoxes(filter);
   }
 
-  async forgetBox(boxId: string): Promise<boolean> {
-    const existed = await this.inner.forgetBox(boxId);
-    this.registry.forget(boxId);
+  async forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean> {
+    const existed = await this.inner.forgetBox(boxId, filter);
+    // The mirror is tenant-blind and follows the durable store: it drops the
+    // box once no organization holds it there, whether this call deleted it or
+    // another process (the hub and the relay share the file) already had. A box
+    // the filter could not see stays, or a hydrate would disagree with it.
+    if ((await this.inner.getBox(boxId, ALL_ORGANIZATIONS)) === undefined) {
+      this.registry.forget(boxId);
+    }
     return existed;
   }
 
-  countBoxes(): Promise<number> {
-    return this.inner.countBoxes();
+  countBoxes(filter?: TenantFilter): Promise<number> {
+    return this.inner.countBoxes(filter);
   }
 
   // --- events ---
 
-  async appendEvent(input: Omit<RelayEvent, 'id' | 'receivedAt'>): Promise<RelayEvent> {
-    const ev = await this.inner.appendEvent(input);
+  async appendEvent(
+    input: Omit<RelayEvent, 'id' | 'receivedAt'>,
+    scope?: TenantScope,
+  ): Promise<RelayEvent> {
+    const ev = await this.inner.appendEvent(input, scope);
     // The mirror ring keeps its own id sequence; the loops only read box/type/ts,
     // never cross-reference the durable id, so the divergence is harmless.
     this.events.append(input);
     return ev;
   }
 
-  listEvents(since: number, boxId?: string): Promise<RelayEvent[]> {
-    return this.inner.listEvents(since, boxId);
+  listEvents(since: number, boxId?: string, filter?: TenantFilter): Promise<RelayEvent[]> {
+    return this.inner.listEvents(since, boxId, filter);
   }
 
-  countEvents(): Promise<number> {
-    return this.inner.countEvents();
+  countEvents(filter?: TenantFilter): Promise<number> {
+    return this.inner.countEvents(filter);
   }
 
   // --- status ---
@@ -117,80 +128,99 @@ export class WriteThroughStore implements Store {
     name: string,
     projectIndex: number | undefined,
     status: BoxStatusSnapshot,
+    scope?: TenantScope,
   ): Promise<void> {
-    await this.inner.setStatus(boxId, name, projectIndex, status);
+    await this.inner.setStatus(boxId, name, projectIndex, status, scope);
     await this.statusStore.set(boxId, name, projectIndex, status);
   }
 
-  getStatus(boxId: string): Promise<BoxStatusSnapshot | undefined> {
-    return this.inner.getStatus(boxId);
+  getStatus(boxId: string, filter?: TenantFilter): Promise<BoxStatusSnapshot | undefined> {
+    return this.inner.getStatus(boxId, filter);
   }
 
-  async deleteStatus(boxId: string): Promise<void> {
-    await this.inner.deleteStatus(boxId);
-    this.statusStore.delete(boxId);
+  async deleteStatus(boxId: string, filter?: TenantFilter): Promise<void> {
+    await this.inner.deleteStatus(boxId, filter);
+    // Same rule as forgetBox: the mirror follows what the durable store holds.
+    if ((await this.inner.getStatus(boxId, ALL_ORGANIZATIONS)) === undefined) {
+      this.statusStore.delete(boxId);
+    }
   }
 
-  listStatuses(): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
-    return this.inner.listStatuses();
+  listStatuses(
+    filter?: TenantFilter,
+  ): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
+    return this.inner.listStatuses(filter);
   }
 
   // --- prompt mailbox (pure delegation; no in-memory mirror the loops read) ---
 
-  createPrompt(row: PromptRow): Promise<void> {
-    return this.inner.createPrompt(row);
+  createPrompt(row: PromptRow, scope?: TenantScope): Promise<void> {
+    return this.inner.createPrompt(row, scope);
   }
 
-  getPrompt(promptId: string): Promise<PromptRow | null> {
-    return this.inner.getPrompt(promptId);
+  getPrompt(promptId: string, filter?: TenantFilter): Promise<PromptRow | null> {
+    return this.inner.getPrompt(promptId, filter);
   }
 
-  answerPrompt(promptId: string, answer: 'y' | 'n', cancelled?: boolean): Promise<boolean> {
-    return this.inner.answerPrompt(promptId, answer, cancelled);
+  answerPrompt(
+    promptId: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    filter?: TenantFilter,
+  ): Promise<boolean> {
+    return this.inner.answerPrompt(promptId, answer, cancelled, filter);
   }
 
-  listPendingPrompts(boxId: string): Promise<PromptRow[]> {
-    return this.inner.listPendingPrompts(boxId);
+  listPendingPrompts(boxId: string, filter?: TenantFilter): Promise<PromptRow[]> {
+    return this.inner.listPendingPrompts(boxId, filter);
   }
 
-  setPromptResult(promptId: string, result: GitRpcResult): Promise<void> {
-    return this.inner.setPromptResult(promptId, result);
+  setPromptResult(promptId: string, result: GitRpcResult, filter?: TenantFilter): Promise<void> {
+    return this.inner.setPromptResult(promptId, result, filter);
   }
 
   // --- box-create job queue (pure delegation) ---
 
-  enqueueCreateJob(job: CreateJobRow): Promise<void> {
+  enqueueCreateJob(job: CreateJobRow, scope?: TenantScope): Promise<void> {
     if (!this.inner.enqueueCreateJob) return Promise.resolve();
-    return this.inner.enqueueCreateJob(job);
+    return this.inner.enqueueCreateJob(job, scope);
   }
 
-  getCreateJob(id: string): Promise<CreateJobRow | null> {
-    return this.inner.getCreateJob?.(id) ?? Promise.resolve(null);
+  getCreateJob(id: string, filter?: TenantFilter): Promise<CreateJobRow | null> {
+    return this.inner.getCreateJob?.(id, filter) ?? Promise.resolve(null);
   }
 
-  listCreateJobs(opts?: {
-    limit?: number;
-    status?: Array<CreateJobRow['status']>;
-  }): Promise<CreateJobRow[]> {
-    return this.inner.listCreateJobs?.(opts) ?? Promise.resolve([]);
+  listCreateJobs(
+    opts?: {
+      limit?: number;
+      status?: Array<CreateJobRow['status']>;
+    },
+    filter?: TenantFilter,
+  ): Promise<CreateJobRow[]> {
+    return this.inner.listCreateJobs?.(opts, filter) ?? Promise.resolve([]);
   }
 
-  claimNextCreateJob(workerId: string): Promise<CreateJobRow | null> {
-    return this.inner.claimNextCreateJob?.(workerId) ?? Promise.resolve(null);
+  claimNextCreateJob(workerId: string, filter?: TenantFilter): Promise<CreateJobRow | null> {
+    return this.inner.claimNextCreateJob?.(workerId, filter) ?? Promise.resolve(null);
   }
 
-  completeCreateJob(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void> {
+  completeCreateJob(
+    id: string,
+    status: 'done' | 'failed',
+    result: CreateJobResult,
+    filter?: TenantFilter,
+  ): Promise<void> {
     if (!this.inner.completeCreateJob) return Promise.resolve();
-    return this.inner.completeCreateJob(id, status, result);
+    return this.inner.completeCreateJob(id, status, result, filter);
   }
 
   // --- retention (forwarded; blocker B) ---
 
-  prunePrompts(beforeIso: string): Promise<number> {
-    return this.inner.prunePrompts?.(beforeIso) ?? Promise.resolve(0);
+  prunePrompts(beforeIso: string, filter?: TenantFilter): Promise<number> {
+    return this.inner.prunePrompts?.(beforeIso, filter) ?? Promise.resolve(0);
   }
 
-  pruneCreateJobs(beforeIso: string): Promise<number> {
-    return this.inner.pruneCreateJobs?.(beforeIso) ?? Promise.resolve(0);
+  pruneCreateJobs(beforeIso: string, filter?: TenantFilter): Promise<number> {
+    return this.inner.pruneCreateJobs?.(beforeIso, filter) ?? Promise.resolve(0);
   }
 }

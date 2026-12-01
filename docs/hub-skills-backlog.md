@@ -15,7 +15,7 @@ delivery to boxes, no web page (Phase 1b).
    `lib/custody-view.ts` with a Custody-page label). Layout:
    `skills/<name>/meta.json`, `skills/<name>/<treeSha>.tar.gz`,
    `skills/.seeded`.
-2. **Hub slice** `apps/hub/lib/backend/skills.ts`, pure over a structural
+2. **Hub slice** `apps/hub/app/(skills)/lib/skills.ts`, pure over a structural
    custody interface (the routes get the store through
    `globalThis.__AGENTBOX_HUB_CUSTODY`, like the custody routes): name rules,
    list (+ `seeded`), import (streamed tarball, meta update, keep the newest 5
@@ -284,7 +284,7 @@ section, `GET|PUT /skills/{name}/skill-md`, `GET /skill-status`, and
 
 - **FIXED (#460): the diff and the editor didn't work in the web UI of a
   password (control-box) hub.** The owner approved a signed-in session as a
-  skill-content reader (`lib/skill-auth.ts`); custody keeps its stricter rule.
+  skill-content reader (`app/(skills)/lib/skill-auth.ts`); custody keeps its stricter rule.
   Original note: Both read skill content, so they take custody's elevated read (admin
   token, device token, or loopback on a token hub). A browser session on a
   password hub has none of these, so Review update shows `unauthorized` and the

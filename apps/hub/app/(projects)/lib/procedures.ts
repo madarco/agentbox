@@ -12,7 +12,6 @@ import { backendOrNull, readState } from '@/app/(dashboard)/api/v1/lib/backend';
 import { hub } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { restoreCreateInput } from './restore-create';
-import { hadInvalidJson } from './rest';
 import { getProjectSeedStatus, seedSlugsFor } from './seed-status';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
@@ -24,9 +23,9 @@ const withBackend = hub.middleware(async ({ next }) => {
   return next({ context: { backend } });
 });
 
-/** An unparseable body, marked by the route file (`rest.ts`), answers before its own checks. */
+/** An unparseable body (dropped by `restRoute`) answers before its own checks. */
 const rejectInvalidJson = hub.middleware(async ({ context, next }) => {
-  if (hadInvalidJson(context.headers)) {
+  if (context.invalidJsonBody) {
     throw apiError('invalid_request', 'body is not valid JSON');
   }
   return next();

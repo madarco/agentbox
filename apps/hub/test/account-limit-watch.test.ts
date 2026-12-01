@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AccountView } from '../lib/boxes/backend-types';
+import type { AccountView } from '../app/(subscriptions)/lib/types';
 import {
   createLimitWatch,
   limitKey,
   nextAccount,
   type LimitWatchDeps,
-} from '../lib/backend/account-limit-watch';
+} from '../app/(subscriptions)/lib/account-limit-watch';
 
 const AT = {
   windows: [{ id: 'w', label: 'Weekly', pct: 100, resetsAt: '2026-11-30T00:00:00Z' }],

@@ -2240,20 +2240,6 @@ export function gitIdentityFieldProblem(value: unknown, field: string): string |
  */
 export const ACCOUNT_ID_RE = /^[a-z0-9](?:[a-z0-9_-]{0,30}[a-z0-9])?$/;
 
-/**
- * The name a NEW account gets for a typed one (`normalizeAccountName` in
- * `@agentbox/core`, restated for the browser like {@link ACCOUNT_ID_RE}):
- * lowercased, runs of spaces or `-` turned into `_`; null when it still isn't
- * a name.
- */
-export function newAccountName(typed: string): string | null {
-  const name = typed
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_');
-  return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
-}
-
 /** A checkpoint name as a path segment of the store: no separators, no `.`/`..`. */
 function isCheckpointName(v: string): boolean {
   return v.length > 0 && v.length <= 200 && !/[/\\\0]/.test(v) && v !== '.' && v !== '..';

@@ -7,8 +7,21 @@ export type {
   SandboxProvider,
   StartBoxOptions,
 } from './types.js';
-export type { TenantScope } from './tenant.js';
-export { DEFAULT_ORGANIZATION_ID, DEFAULT_TEAM_ID, DEFAULT_TENANT_SCOPE } from './tenant.js';
+export type { TenantFilter, TenantScope } from './tenant.js';
+export {
+  ALL_ORGANIZATIONS,
+  DEFAULT_ORGANIZATION_ID,
+  DEFAULT_TEAM_ID,
+  DEFAULT_TENANT_SCOPE,
+  organizationOf,
+} from './tenant.js';
+export type { PgTenantClient, SqliteTenantDb, TenantColumnsOptions } from './tenant-columns.js';
+export {
+  ensureTenantColumns,
+  ensureTenantColumnsPg,
+  TENANT_ORGANIZATION_COLUMN,
+  TENANT_TEAM_COLUMN,
+} from './tenant-columns.js';
 export { parseProviderWarning, providerWarning } from './provider-warning.js';
 export type { AgentLauncher } from './agent.js';
 export { resolveAgentLauncher } from './agent.js';

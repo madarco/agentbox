@@ -8,7 +8,7 @@ import type { PerfTurnsService } from './lib/backend/perf-turns';
 import type { BenchShareService } from './lib/backend/bench-share';
 import type { LabService } from './lib/backend/bench-lab';
 import type { LabSender } from './lib/backend/bench-lab-send';
-import type { SkillProposals } from './lib/backend/skill-proposals';
+import type { SkillProposals } from './app/(skills)/lib/skill-proposals';
 import type { ShareStore } from './lib/backend/usage-share';
 import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
 

@@ -1,0 +1,2002 @@
+[
+  {
+    "call": "unavailable: GET /accounts",
+    "status": 200,
+    "body": {
+      "accounts": [],
+      "agents": [],
+      "defaults": {}
+    }
+  },
+  {
+    "call": "unavailable: POST /accounts",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /accounts/import",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /accounts/default",
+    "status": 200,
+    "body": {
+      "defaults": {}
+    }
+  },
+  {
+    "call": "unavailable: PUT /accounts/default",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /accounts/policy",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PUT /accounts/policy",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /accounts/claude/work",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /accounts/claude/work/renew",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /accounts/claude/work/login",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /accounts/claude/work/login",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /accounts/claude/work/login",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /accounts/claude/work/login/code",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "list: GET /accounts",
+    "status": 200,
+    "body": {
+      "accounts": [
+        {
+          "agent": "claude",
+          "id": "work",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [
+            "b-work"
+          ],
+          "limits": {
+            "windows": [
+              {
+                "id": "five_hour",
+                "label": "5-hour",
+                "pct": 42,
+                "resetsAt": "2026-12-01T15:00:00.000Z",
+                "windowMinutes": 300
+              },
+              {
+                "id": "seven_day",
+                "label": "Weekly",
+                "pct": 100
+              }
+            ],
+            "atLimit": true,
+            "updatedAt": "2026-12-01T11:50:00.000Z",
+            "source": "usage-api",
+            "stale": true
+          },
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "team",
+          "kind": "login",
+          "identity": {
+            "email": "t@example.com",
+            "org": "Acme",
+            "plan": "team"
+          },
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "idle",
+          "kind": "login",
+          "hasSecret": false,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "broken",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "revoked",
+            "since": "2026-11-30T10:00:00.000Z",
+            "box": "b-broken",
+            "detail": "authentication_failed",
+            "source": "transcript"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "ci",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "expiring",
+            "since": "2026-12-16T12:00:00.000Z"
+          }
+        }
+      ],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "list with project: GET /accounts?project=<home>%2Fproj",
+    "status": 200,
+    "body": {
+      "accounts": [
+        {
+          "agent": "claude",
+          "id": "work",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [
+            "b-work"
+          ],
+          "limits": {
+            "windows": [
+              {
+                "id": "five_hour",
+                "label": "5-hour",
+                "pct": 42,
+                "resetsAt": "2026-12-01T15:00:00.000Z",
+                "windowMinutes": 300
+              },
+              {
+                "id": "seven_day",
+                "label": "Weekly",
+                "pct": 100
+              }
+            ],
+            "atLimit": true,
+            "updatedAt": "2026-12-01T11:50:00.000Z",
+            "source": "usage-api",
+            "stale": true
+          },
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "team",
+          "kind": "login",
+          "identity": {
+            "email": "t@example.com",
+            "org": "Acme",
+            "plan": "team"
+          },
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "idle",
+          "kind": "login",
+          "hasSecret": false,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "broken",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "revoked",
+            "since": "2026-11-30T10:00:00.000Z",
+            "box": "b-broken",
+            "detail": "authentication_failed",
+            "source": "transcript"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "ci",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "expiring",
+            "since": "2026-12-16T12:00:00.000Z"
+          }
+        }
+      ],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "list relative project: GET /accounts?project=rel/dir",
+    "status": 200,
+    "body": {
+      "accounts": [
+        {
+          "agent": "claude",
+          "id": "work",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [
+            "b-work"
+          ],
+          "limits": {
+            "windows": [
+              {
+                "id": "five_hour",
+                "label": "5-hour",
+                "pct": 42,
+                "resetsAt": "2026-12-01T15:00:00.000Z",
+                "windowMinutes": 300
+              },
+              {
+                "id": "seven_day",
+                "label": "Weekly",
+                "pct": 100
+              }
+            ],
+            "atLimit": true,
+            "updatedAt": "2026-12-01T11:50:00.000Z",
+            "source": "usage-api",
+            "stale": true
+          },
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "team",
+          "kind": "login",
+          "identity": {
+            "email": "t@example.com",
+            "org": "Acme",
+            "plan": "team"
+          },
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "idle",
+          "kind": "login",
+          "hasSecret": false,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "broken",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "revoked",
+            "since": "2026-11-30T10:00:00.000Z",
+            "box": "b-broken",
+            "detail": "authentication_failed",
+            "source": "transcript"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "ci",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "expiring",
+            "since": "2026-12-16T12:00:00.000Z"
+          }
+        }
+      ],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "list empty project: GET /accounts?project=",
+    "status": 200,
+    "body": {
+      "accounts": [
+        {
+          "agent": "claude",
+          "id": "work",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [
+            "b-work"
+          ],
+          "limits": {
+            "windows": [
+              {
+                "id": "five_hour",
+                "label": "5-hour",
+                "pct": 42,
+                "resetsAt": "2026-12-01T15:00:00.000Z",
+                "windowMinutes": 300
+              },
+              {
+                "id": "seven_day",
+                "label": "Weekly",
+                "pct": 100
+              }
+            ],
+            "atLimit": true,
+            "updatedAt": "2026-12-01T11:50:00.000Z",
+            "source": "usage-api",
+            "stale": true
+          },
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "team",
+          "kind": "login",
+          "identity": {
+            "email": "t@example.com",
+            "org": "Acme",
+            "plan": "team"
+          },
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "idle",
+          "kind": "login",
+          "hasSecret": false,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "broken",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "revoked",
+            "since": "2026-11-30T10:00:00.000Z",
+            "box": "b-broken",
+            "detail": "authentication_failed",
+            "source": "transcript"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "ci",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "expiring",
+            "since": "2026-12-16T12:00:00.000Z"
+          }
+        }
+      ],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "add bad json: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "add empty body: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "add array body: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "add null body: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "add numeric agent: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "add unknown agent: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "add login kind: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "kind must be api-key or setup-token; sign a login in with `agentbox credentials add claude/<name> --login`"
+      }
+    }
+  },
+  {
+    "call": "add numeric kind: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "kind must be api-key or setup-token; sign a login in with `agentbox credentials add claude/<name> --login`"
+      }
+    }
+  },
+  {
+    "call": "add bad name: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "'bad.name' is not a usable name: use 1-32 letters, digits, spaces or '_' (got 'bad.name')"
+      }
+    }
+  },
+  {
+    "call": "add no id: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "an API key needs a name: the default account is claude's own login. Save it as `agentbox credentials add claude/<name> --api-key`, then make it the default with `agentbox credentials use claude/<name> --global`"
+      }
+    }
+  },
+  {
+    "call": "add short token: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "the secret is too short to be a token"
+      }
+    }
+  },
+  {
+    "call": "add numeric token: POST /accounts",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "the secret is empty"
+      }
+    }
+  },
+  {
+    "call": "add api key, normalized name: POST /accounts",
+    "status": 200,
+    "body": {
+      "account": {
+        "agent": "claude",
+        "id": "work_max",
+        "kind": "api-key",
+        "hasSecret": true,
+        "boxes": [],
+        "auth": {
+          "state": "ok"
+        }
+      }
+    }
+  },
+  {
+    "call": "add existing: POST /accounts",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "claude account 'work_max' already exists; remove it first, or replace its token"
+      }
+    }
+  },
+  {
+    "call": "replace other kind: POST /accounts",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "claude account 'ci' is a setup-token; remove it first"
+      }
+    }
+  },
+  {
+    "call": "replace missing: POST /accounts",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no claude account 'gone' to replace"
+      }
+    }
+  },
+  {
+    "call": "replace non-boolean: POST /accounts",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "claude account 'ci' already exists; remove it first, or replace its token"
+      }
+    }
+  },
+  {
+    "call": "replace ok: POST /accounts",
+    "status": 200,
+    "body": {
+      "account": {
+        "agent": "claude",
+        "id": "ci",
+        "kind": "setup-token",
+        "hasSecret": true,
+        "boxes": [],
+        "auth": {
+          "state": "ok"
+        }
+      }
+    }
+  },
+  {
+    "call": "import bad json: POST /accounts/import",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "import empty body: POST /accounts/import",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "items must be a non-empty array"
+      }
+    }
+  },
+  {
+    "call": "import items not array: POST /accounts/import",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "items must be a non-empty array"
+      }
+    }
+  },
+  {
+    "call": "import no items: POST /accounts/import",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "items must be a non-empty array"
+      }
+    }
+  },
+  {
+    "call": "import too many: POST /accounts/import",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at most 64 items per import"
+      }
+    }
+  },
+  {
+    "call": "import other machine as device: POST /accounts/import",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "message": "a device can only import its own accounts"
+      }
+    }
+  },
+  {
+    "call": "import device body not object: POST /accounts/import",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "items must be a non-empty array"
+      }
+    }
+  },
+  {
+    "call": "import as device: POST /accounts/import",
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "agent": "claude",
+          "id": "laptop",
+          "hubId": "laptop",
+          "action": "created",
+          "reason": "new on the hub"
+        },
+        {
+          "agent": "claude",
+          "id": "bad.id",
+          "action": "refused",
+          "reason": "account name 'bad.id' must be 1-32 lowercase letters, digits or '_'"
+        },
+        {
+          "agent": "7",
+          "id": "",
+          "action": "refused",
+          "reason": "agent and id are required"
+        }
+      ]
+    }
+  },
+  {
+    "call": "import as owner, refused items: POST /accounts/import",
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "agent": "",
+          "id": "",
+          "action": "refused",
+          "reason": "agent and id are required"
+        },
+        {
+          "agent": "",
+          "id": "",
+          "action": "refused",
+          "reason": "agent and id are required"
+        },
+        {
+          "agent": "claude",
+          "id": "k",
+          "action": "refused",
+          "reason": "not a usable claude login"
+        }
+      ]
+    }
+  },
+  {
+    "call": "import as owner: POST /accounts/import",
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "agent": "claude",
+          "id": "desk",
+          "hubId": "desk",
+          "action": "created",
+          "reason": "new on the hub"
+        }
+      ]
+    }
+  },
+  {
+    "call": "defaults: GET /accounts/default",
+    "status": 200,
+    "body": {
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      }
+    }
+  },
+  {
+    "call": "defaults relative project: GET /accounts/default?project=rel",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "project must be an absolute folder path"
+      }
+    }
+  },
+  {
+    "call": "defaults missing project: GET /accounts/default?project=<home>%2Fmissing",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "no such folder: <home>/missing"
+      }
+    }
+  },
+  {
+    "call": "set default bad json: PUT /accounts/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "set default empty: PUT /accounts/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown agent, or one without accounts"
+      }
+    }
+  },
+  {
+    "call": "set default bad scope: PUT /accounts/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "scope must be \"global\" or \"project\""
+      }
+    }
+  },
+  {
+    "call": "set default not a project: PUT /accounts/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "not a project (no git checkout or agentbox.yaml): <home>/plain"
+      }
+    }
+  },
+  {
+    "call": "set default numeric account: PUT /accounts/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "account must be a string or null"
+      }
+    }
+  },
+  {
+    "call": "set default bad id: PUT /accounts/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "account name 'Bad Name' must be 1-32 lowercase letters, digits or '_'"
+      }
+    }
+  },
+  {
+    "call": "set default unknown account: PUT /accounts/default",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no claude account 'ghost' on this machine (see `agentbox credentials`)"
+      }
+    }
+  },
+  {
+    "call": "set default global: PUT /accounts/default",
+    "status": 200,
+    "body": {
+      "defaults": {
+        "claude": {
+          "account": "idle",
+          "source": "global",
+          "global": "idle"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      }
+    }
+  },
+  {
+    "call": "set default project: PUT /accounts/default",
+    "status": 200,
+    "body": {
+      "defaults": {
+        "claude": {
+          "account": "team",
+          "source": "project",
+          "project": "team",
+          "global": "idle"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      }
+    }
+  },
+  {
+    "call": "defaults of project: GET /accounts/default?project=<home>%2Fproj",
+    "status": 200,
+    "body": {
+      "defaults": {
+        "claude": {
+          "account": "team",
+          "source": "project",
+          "project": "team",
+          "global": "idle"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      }
+    }
+  },
+  {
+    "call": "list after defaults: GET /accounts?project=<home>%2Fproj",
+    "status": 200,
+    "body": {
+      "accounts": [
+        {
+          "agent": "claude",
+          "id": "work",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [
+            "b-work"
+          ],
+          "limits": {
+            "windows": [
+              {
+                "id": "five_hour",
+                "label": "5-hour",
+                "pct": 42,
+                "resetsAt": "2026-12-01T15:00:00.000Z",
+                "windowMinutes": 300
+              },
+              {
+                "id": "seven_day",
+                "label": "Weekly",
+                "pct": 100
+              }
+            ],
+            "atLimit": true,
+            "updatedAt": "2026-12-01T11:50:00.000Z",
+            "source": "usage-api",
+            "stale": true
+          },
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "team",
+          "kind": "login",
+          "identity": {
+            "email": "t@example.com",
+            "org": "Acme",
+            "plan": "team"
+          },
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          },
+          "default": {
+            "project": true
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "idle",
+          "kind": "login",
+          "hasSecret": false,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          },
+          "default": {
+            "global": true
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "broken",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "revoked",
+            "since": "2026-11-30T10:00:00.000Z",
+            "box": "b-broken",
+            "detail": "authentication_failed",
+            "source": "transcript"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "work_max",
+          "kind": "api-key",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "ci",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "laptop",
+          "kind": "api-key",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          },
+          "importedFrom": [
+            {
+              "machine": "pc-1",
+              "machineLabel": "Laptop",
+              "id": "laptop"
+            }
+          ]
+        },
+        {
+          "agent": "claude",
+          "id": "desk",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          },
+          "importedFrom": [
+            {
+              "machine": "pc-2",
+              "id": "desk"
+            }
+          ]
+        }
+      ],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "team",
+          "source": "project",
+          "project": "team",
+          "global": "idle"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "clear project default: PUT /accounts/default",
+    "status": 200,
+    "body": {
+      "defaults": {
+        "claude": {
+          "account": "idle",
+          "source": "global",
+          "global": "idle"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      }
+    }
+  },
+  {
+    "call": "policy: GET /accounts/policy",
+    "status": 200,
+    "body": {
+      "onLimit": "ask"
+    }
+  },
+  {
+    "call": "set policy bad json: PUT /accounts/policy",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "set policy empty: PUT /accounts/policy",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "onLimit must be \"ask\" or \"switch\""
+      }
+    }
+  },
+  {
+    "call": "set policy invalid: PUT /accounts/policy",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "onLimit must be \"ask\" or \"switch\""
+      }
+    }
+  },
+  {
+    "call": "set policy switch: PUT /accounts/policy",
+    "status": 200,
+    "body": {
+      "onLimit": "switch"
+    }
+  },
+  {
+    "call": "policy after: GET /accounts/policy",
+    "status": 200,
+    "body": {
+      "onLimit": "switch"
+    }
+  },
+  {
+    "call": "renew unknown agent: POST /accounts/nope/work/renew",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "renew missing: POST /accounts/claude/ghost/renew",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no claude account 'ghost'"
+      }
+    }
+  },
+  {
+    "call": "renew pasted: POST /accounts/claude/ci/renew",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "claude/ci is a setup-token: remove it and add the new one (`agentbox credentials add`)"
+      }
+    }
+  },
+  {
+    "call": "renew ok: POST /accounts/claude/work/renew",
+    "status": 200,
+    "body": {
+      "pushed": 1,
+      "failed": 1,
+      "output": [
+        "b-work: pushed",
+        "b-gone: failed"
+      ]
+    }
+  },
+  {
+    "call": "renew failed: POST /accounts/claude/broken/renew",
+    "status": 200,
+    "body": {
+      "pushed": 0,
+      "failed": 1,
+      "output": [
+        "docker: no such volume",
+        "fan-out died"
+      ]
+    }
+  },
+  {
+    "call": "login start: POST /accounts/claude/work/login",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "awaiting-code",
+      "url": "https://claude.example/oauth",
+      "input": {
+        "kind": "code"
+      },
+      "lastError": "start {}",
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:01.000Z"
+    }
+  },
+  {
+    "call": "login start body: POST /accounts/claude/new/login",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "new",
+      "mode": "add",
+      "state": "awaiting-code",
+      "url": "https://claude.example/oauth",
+      "input": {
+        "kind": "code"
+      },
+      "lastError": "start {\"mode\":\"add\",\"replace\":true}",
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:01.000Z"
+    }
+  },
+  {
+    "call": "login start bad mode: POST /accounts/claude/work/login",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "start {\"mode\":\"later\"}"
+      }
+    }
+  },
+  {
+    "call": "login start bad json: POST /accounts/claude/work/login",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "login start array body: POST /accounts/claude/work/login",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "awaiting-code",
+      "url": "https://claude.example/oauth",
+      "input": {
+        "kind": "code"
+      },
+      "lastError": "start {}",
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:01.000Z"
+    }
+  },
+  {
+    "call": "login start unknown agent: POST /accounts/nope/work/login",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "login start throws: POST /accounts/claude/boom/login",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the sign-in store is unreadable"
+      }
+    }
+  },
+  {
+    "call": "login get: GET /accounts/claude/work/login",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "error",
+      "error": "get {}",
+      "identity": {
+        "email": "w@example.com",
+        "org": "Acme",
+        "plan": "max"
+      },
+      "mismatch": {
+        "stored": {
+          "email": "a@example.com"
+        },
+        "signedIn": {
+          "email": "b@example.com"
+        }
+      },
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:02.000Z"
+    }
+  },
+  {
+    "call": "login get session: GET /accounts/claude/work/login?session=0123456789abcdef",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "error",
+      "error": "get {\"session\":\"0123456789abcdef\"}",
+      "identity": {
+        "email": "w@example.com",
+        "org": "Acme",
+        "plan": "max"
+      },
+      "mismatch": {
+        "stored": {
+          "email": "a@example.com"
+        },
+        "signedIn": {
+          "email": "b@example.com"
+        }
+      },
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:02.000Z"
+    }
+  },
+  {
+    "call": "login get bad session: GET /accounts/claude/work/login?session=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "bad session id"
+      }
+    }
+  },
+  {
+    "call": "login get empty session: GET /accounts/claude/work/login?session=",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "error",
+      "error": "get {\"session\":\"\"}",
+      "identity": {
+        "email": "w@example.com",
+        "org": "Acme",
+        "plan": "max"
+      },
+      "mismatch": {
+        "stored": {
+          "email": "a@example.com"
+        },
+        "signedIn": {
+          "email": "b@example.com"
+        }
+      },
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:02.000Z"
+    }
+  },
+  {
+    "call": "login get throws: GET /accounts/claude/boom/login",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the sign-in store is unreadable"
+      }
+    }
+  },
+  {
+    "call": "login cancel: DELETE /accounts/claude/work/login",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "error",
+      "error": "cancelled {}",
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:04.000Z"
+    }
+  },
+  {
+    "call": "login cancel session: DELETE /accounts/claude/work/login?session=0123456789abcdef",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "error",
+      "error": "cancelled {\"session\":\"0123456789abcdef\"}",
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:04.000Z"
+    }
+  },
+  {
+    "call": "login cancel unknown agent: DELETE /accounts/nope/work/login",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "login cancel throws: DELETE /accounts/claude/boom/login",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the sign-in store is unreadable"
+      }
+    }
+  },
+  {
+    "call": "code bad json: POST /accounts/claude/work/login/code",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "code empty: POST /accounts/claude/work/login/code",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "code is required"
+      }
+    }
+  },
+  {
+    "call": "code ok: POST /accounts/claude/work/login/code",
+    "status": 200,
+    "body": {
+      "session": "0123456789abcdef",
+      "agent": "claude",
+      "account": "work",
+      "mode": "add",
+      "state": "done",
+      "userCode": "ABCD-EFGH",
+      "identity": {
+        "email": "w@example.com"
+      },
+      "renew": {
+        "pushed": 1,
+        "failed": 1,
+        "output": [
+          "code {\"code\":\"abc#def\",\"session\":\"0123456789abcdef\"}"
+        ],
+        "error": "one box failed"
+      },
+      "startedAt": "2026-12-01T11:00:00.000Z",
+      "updatedAt": "2026-12-01T11:00:03.000Z"
+    }
+  },
+  {
+    "call": "code unknown agent: POST /accounts/nope/work/login/code",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "code throws: POST /accounts/claude/boom/login/code",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the sign-in store is unreadable"
+      }
+    }
+  },
+  {
+    "call": "remove unknown agent: DELETE /accounts/nope/x",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown agent"
+      }
+    }
+  },
+  {
+    "call": "remove default: DELETE /accounts/claude/default",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "the default account is the agent's own login; sign in again with `agentbox claude login`"
+      }
+    }
+  },
+  {
+    "call": "remove missing: DELETE /accounts/claude/a%20b",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no claude account 'a b'"
+      }
+    }
+  },
+  {
+    "call": "remove in use: DELETE /accounts/claude/work",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "claude account 'work' is still used by b-work"
+      }
+    }
+  },
+  {
+    "call": "remove default-named: DELETE /accounts/claude/idle",
+    "status": 200,
+    "body": {
+      "ok": true,
+      "volumeRemoved": true,
+      "defaultsCleared": [
+        "global"
+      ]
+    }
+  },
+  {
+    "call": "remove volume busy: DELETE /accounts/claude/team",
+    "status": 200,
+    "body": {
+      "ok": true,
+      "volumeRemoved": false,
+      "volumeError": "could not remove agentbox-claude-config-acct-team: volume is in use"
+    }
+  },
+  {
+    "call": "list after removes: GET /accounts",
+    "status": 200,
+    "body": {
+      "accounts": [
+        {
+          "agent": "claude",
+          "id": "work",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [
+            "b-work"
+          ],
+          "limits": {
+            "windows": [
+              {
+                "id": "five_hour",
+                "label": "5-hour",
+                "pct": 42,
+                "resetsAt": "2026-12-01T15:00:00.000Z",
+                "windowMinutes": 300
+              },
+              {
+                "id": "seven_day",
+                "label": "Weekly",
+                "pct": 100
+              }
+            ],
+            "atLimit": true,
+            "updatedAt": "2026-12-01T11:50:00.000Z",
+            "source": "usage-api",
+            "stale": true
+          },
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "broken",
+          "kind": "login",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "revoked",
+            "since": "2026-11-30T10:00:00.000Z",
+            "box": "b-broken",
+            "detail": "authentication_failed",
+            "source": "transcript"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "work_max",
+          "kind": "api-key",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "ci",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          }
+        },
+        {
+          "agent": "claude",
+          "id": "laptop",
+          "kind": "api-key",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          },
+          "importedFrom": [
+            {
+              "machine": "pc-1",
+              "machineLabel": "Laptop",
+              "id": "laptop"
+            }
+          ]
+        },
+        {
+          "agent": "claude",
+          "id": "desk",
+          "kind": "setup-token",
+          "hasSecret": true,
+          "boxes": [],
+          "auth": {
+            "state": "ok"
+          },
+          "importedFrom": [
+            {
+              "machine": "pc-2",
+              "id": "desk"
+            }
+          ]
+        }
+      ],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "list corrupt store: GET /accounts",
+    "status": 200,
+    "body": {
+      "accounts": [],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaults": {
+        "claude": {
+          "account": "default",
+          "source": "default"
+        },
+        "codex": {
+          "account": "default",
+          "source": "default"
+        }
+      },
+      "storeError": "<home>/golden-state/accounts.json: not valid JSON. Refusing to rewrite it, which would drop every named account in it; fix it, or move it aside (`mv <home>/golden-state/accounts.json <home>/golden-state/accounts.json.bak`) and add the accounts again",
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "add corrupt store: POST /accounts",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "<home>/golden-state/accounts.json: not valid JSON. Refusing to rewrite it, which would drop every named account in it; fix it, or move it aside (`mv <home>/golden-state/accounts.json <home>/golden-state/accounts.json.bak`) and add the accounts again"
+      }
+    }
+  },
+  {
+    "call": "remove corrupt store: DELETE /accounts/claude/broken",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no claude account 'broken'"
+      }
+    }
+  },
+  {
+    "call": "list bad config: GET /accounts",
+    "status": 200,
+    "body": {
+      "accounts": [],
+      "agents": [
+        {
+          "id": "claude",
+          "kinds": [
+            "login",
+            "setup-token",
+            "api-key"
+          ]
+        },
+        {
+          "id": "codex",
+          "kinds": [
+            "login",
+            "api-key"
+          ]
+        }
+      ],
+      "defaultsError": "cannot read the config: <home>/.agentbox/config.yaml: yaml parse error: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\n\nclaude: [unclosed\n\n^\n",
+      "storeError": "<home>/golden-state/accounts.json: not valid JSON. Refusing to rewrite it, which would drop every named account in it; fix it, or move it aside (`mv <home>/golden-state/accounts.json <home>/golden-state/accounts.json.bak`) and add the accounts again",
+      "machine": "m-hub"
+    }
+  },
+  {
+    "call": "defaults bad config: GET /accounts/default",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "cannot read the config: <home>/.agentbox/config.yaml: yaml parse error: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\n\nclaude: [unclosed\n\n^\n"
+      }
+    }
+  },
+  {
+    "call": "set default bad config: PUT /accounts/default",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "<home>/.agentbox/config.yaml: yaml parse error: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\n\nclaude: [unclosed\n\n^\n"
+      }
+    }
+  },
+  {
+    "call": "policy bad config: GET /accounts/policy",
+    "status": 200,
+    "body": {
+      "onLimit": "ask"
+    }
+  },
+  {
+    "call": "set policy bad config: PUT /accounts/policy",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "<home>/.agentbox/config.yaml: yaml parse error: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\n\nclaude: [unclosed\n\n^\n"
+      }
+    }
+  }
+]

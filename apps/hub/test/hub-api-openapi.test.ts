@@ -22,6 +22,19 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'get /checkpoints': ['404', '409'],
   'delete /checkpoints': ['409'],
   'put /checkpoints/default': ['409'],
+  'get /accounts': ['500'],
+  'post /accounts': ['500', '503'],
+  'post /accounts/import': ['403', '500', '503'],
+  'get /accounts/default': ['409', '500'],
+  'put /accounts/default': ['409', '500', '503'],
+  'get /accounts/policy': ['500'],
+  'put /accounts/policy': ['500'],
+  'delete /accounts/{agent}/{id}': ['500', '503'],
+  'post /accounts/{agent}/{id}/renew': ['500', '503'],
+  'post /accounts/{agent}/{id}/login': ['500', '503'],
+  'get /accounts/{agent}/{id}/login': ['400', '500', '503'],
+  'delete /accounts/{agent}/{id}/login': ['400', '500', '503'],
+  'post /accounts/{agent}/{id}/login/code': ['500', '503'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -91,11 +104,22 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     expect(h, `hand-written openapi.ts has no ${method} ${r.path}`).toBeDefined();
     if (!h) return;
 
-    const params = (o: Json) =>
-      ((o.parameters as Json[] | undefined) ?? [])
-        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required ?? false)}`)
-        .sort();
-    expect(params(g)).toEqual(params(h));
+    // A path item's own `parameters` apply to each of its operations, which may
+    // repeat one to override it.
+    const params = (item: Json, o: Json) => {
+      const byName = new Map<string, string>();
+      for (const p of [
+        ...((item.parameters as Json[] | undefined) ?? []),
+        ...((o.parameters as Json[] | undefined) ?? []),
+      ]) {
+        const id = `${String(p.in)}:${String(p.name)}`;
+        byName.set(id, `${id}:${String(p.required === true)}`);
+      }
+      return [...byName.values()].sort();
+    };
+    expect(params((gen.paths as Json)[r.path] as Json, g)).toEqual(
+      params((hand.paths as Json)[r.path] as Json, h),
+    );
 
     const body = (doc: Json, o: Json) => {
       const rb = o.requestBody as Json | undefined;

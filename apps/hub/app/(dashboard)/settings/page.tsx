@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { SectionLabel } from '../boxes/components/section-label';
 import { GitAccessCard } from './components/git-access';
 import { GitIdentityCard } from './components/git-identity';
-import { LimitPolicyCard } from './components/limit-policy';
+import { LimitPolicyCard } from '@/app/(subscriptions)/components/limit-policy';
 import { ProvidersSection } from './components/provider-actions';
 
 export default function SettingsPage() {
