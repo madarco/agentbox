@@ -662,6 +662,7 @@ function CreateBoxModal({
    * through silently.
    */
   const askPreflight = async (): Promise<boolean> => {
+    setUnavailable([]);
     try {
       const j = await hubRpc.projects.createPreflight({
         params: { id: projectId },

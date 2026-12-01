@@ -480,7 +480,7 @@ export const hostAddSchema = z
   .object(
     {
       alias: hostAliasInput,
-      ssh: hostSshInput,
+      ssh: hostSshInput.check(describeMini('an ~/.ssh/config alias or [user@]host[:port]')),
       default: optionalBool('default'),
       connection: z
         .object(

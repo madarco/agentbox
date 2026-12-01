@@ -115,7 +115,7 @@ export function BotPanel({ box }: { box: Box }) {
       const newest = mine ? (preferredBackup(mine) ?? mine.backups[0]) : undefined;
       setLatest(newest ? { stamp: newest.stamp, state: newest.state } : null);
     } catch {
-      setLatest(null);
+      // Keep what it last said.
     }
   }, [box.projectId, box.name, canBackup]);
 

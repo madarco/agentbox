@@ -92,7 +92,7 @@ declare global {
   var __AGENTBOX_HUB_SKILL_PROPOSALS: SkillProposals | undefined;
 
   // Host-facing backend (box list + lifecycle). Set by the custom server; Next's
-  // source.ts / actions.ts reach the Node/docker toolchain only through this, so
+  // source.ts and the procedures reach the Node/docker toolchain only through this, so
   // it never enters Next's bundle. Implemented in lib/hub-backend.ts.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_BACKEND: HubBackend | undefined;

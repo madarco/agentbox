@@ -223,7 +223,13 @@ export function InviteAccept({
           onChange={(e) => setPassword(e.target.value)}
           required
         />
-        <div className="mt-1 text-[12px] text-muted-foreground">At least 8 characters.</div>
+        {password.length > 128 ? (
+          <div className="mt-1 text-[12px] text-red-400">
+            {formProblem(newPasswordInput, password)}
+          </div>
+        ) : (
+          <div className="mt-1 text-[12px] text-muted-foreground">At least 8 characters.</div>
+        )}
       </div>
       <div>
         <Label htmlFor="invite-confirm">Repeat password</Label>

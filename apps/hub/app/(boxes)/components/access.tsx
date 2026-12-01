@@ -153,7 +153,9 @@ export function Access({ box }: { box: Box }) {
 
   // Hosted/remote profile with no reachable endpoint: everything would render
   // permanently disabled — hide the card instead.
-  if (!supported && !webUrl && !vncHref && !(denied && box.vncEnabled)) return null;
+  const hasVnc =
+    vncHref !== null || (denied !== null && box.vncEnabled && box.status === 'running');
+  if (!supported && !webUrl && !hasVnc) return null;
 
   return (
     <>
@@ -161,9 +163,9 @@ export function Access({ box }: { box: Box }) {
       <Card className="divide-y divide-border/60 overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 px-4.5 p-3.5">
           <div className="min-w-[150px] flex-1">
-            <div className="text-[13.5px] font-medium">{webUrl || !vncHref ? 'Web' : 'VNC'}</div>
+            <div className="text-[13.5px] font-medium">{webUrl || !hasVnc ? 'Web' : 'VNC'}</div>
             <div className="mt-0.5 break-all font-mono text-[11.5px] text-muted-foreground">
-              {webUrl ?? (vncHref ? 'Remote desktop' : webReason)}
+              {webUrl ?? (hasVnc ? 'Remote desktop' : webReason)}
             </div>
           </div>
           <div className="flex flex-none flex-wrap gap-1.5">
