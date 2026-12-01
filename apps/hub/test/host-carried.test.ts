@@ -37,6 +37,13 @@ describe('collectHostCarried', () => {
     expect(collectHostCarried(SPECS, fs([]))).toEqual([]);
   });
 
+  it('lists no agent config on a deployed hub, which stages none', () => {
+    const home = fs(['.agents', '.claude', '.codex', '.gitconfig']);
+    expect(
+      collectHostCarried(SPECS, { ...home, agentConfig: false }).map((e) => e.hostPath),
+    ).toEqual(['~/.gitconfig']);
+  });
+
   it('includes only paths that exist', () => {
     const out = collectHostCarried(SPECS, fs(['.claude', '.config/opencode']));
     expect(out.map((e) => e.hostPath)).toEqual(['~/.claude', '~/.config/opencode']);

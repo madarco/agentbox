@@ -18,9 +18,8 @@
  * route as plain data — see the `__AGENTBOX_HUB_SYSTEM` seam.
  *
  * Note on a deployed control box: `homedir()` there is the VPS's home, not the
- * laptop's. That is why the UI calls this "carried from this machine" — the
- * answer is correct on both, and on a control box it is exactly what a
- * hub-created box would receive.
+ * laptop's, and a hub stages no agent config from its own home
+ * (`agentConfig: false`), so only the rows outside the registry remain.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -49,6 +48,8 @@ export interface AgentSpecLike {
 
 export interface CollectOptions {
   home?: string;
+  /** False on a deployed hub, which stages no agent config from its own home. */
+  agentConfig?: boolean;
   /** Seam for tests; defaults to the real fs. */
   exists?: (p: string) => boolean;
   /** Immediate child directory names of `p`, or [] when unreadable. */
@@ -106,7 +107,8 @@ export function collectHostCarried(
   // `~/.agents` is the shared skills volume — the one most users mean by "my
   // skills". Checked by create.ts before the volume is even mounted.
   const agentsDir = join(home, '.agents');
-  if (exists(agentsDir)) {
+  const agentConfig = opts.agentConfig !== false;
+  if (agentConfig && exists(agentsDir)) {
     const skillsDir = join(agentsDir, 'skills');
     out.push({
       agent: 'agents',
@@ -124,7 +126,7 @@ export function collectHostCarried(
   const opencodeEnabled =
     exists(join(home, '.config', 'opencode')) || exists(join(home, '.local', 'share', 'opencode'));
 
-  for (const spec of specs) {
+  for (const spec of agentConfig ? specs : []) {
     if (spec.id === 'opencode' && !opencodeEnabled) continue;
     for (const sp of spec.staticPaths) {
       const abs = join(home, ...sp.hostHomeRel);

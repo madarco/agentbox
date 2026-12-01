@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildExposedHubEnv, scrubControlPlaneHubEnv } from '../src/hub-expose.js';
+import {
+  buildExposedHubEnv,
+  isDeployedHubProcess,
+  scrubControlPlaneHubEnv,
+} from '../src/hub-expose.js';
 
 /**
  * `agentbox create` merges the whole of `control-plane.env` into `process.env`,
@@ -50,5 +54,21 @@ describe('scrubControlPlaneHubEnv', () => {
     const child = { ...scrubControlPlaneHubEnv(AMBIENT), ...exposed };
     expect(child['AGENTBOX_HUB_PROFILE']).toBe('hetzner');
     expect(child['AGENTBOX_HUB_API_KEY']).toBe('k');
+  });
+});
+
+describe('isDeployedHubProcess', () => {
+  it('is true only for a control box that is not an exposed PC', () => {
+    expect(isDeployedHubProcess({ AGENTBOX_HUB_WORKER: 'on' })).toBe(true);
+    expect(isDeployedHubProcess({ AGENTBOX_HUB_WORKER: 'on', AGENTBOX_HUB_EXPOSED: '1' })).toBe(
+      false,
+    );
+    expect(isDeployedHubProcess({})).toBe(false);
+  });
+
+  it('is false in a PC CLI that merged control-plane.env', () => {
+    expect(isDeployedHubProcess({ AGENTBOX_HUB_PROFILE: 'hetzner', AGENTBOX_HUB_AUTH: 'on' })).toBe(
+      false,
+    );
   });
 });
