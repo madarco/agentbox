@@ -1038,7 +1038,7 @@ export const projectsContract = {
       tags: ['Projects'],
       summary: "List a folder on the hub's machine",
       description:
-        "The immediate subfolders of `path` (default: the hub user's home), for the folder picker that registers a project. Hidden folders are left out. Names only, never file contents. Admins and owners.",
+        "The immediate subfolders of `path` (default: the hub user's home), for the folder picker that registers a project. Hidden folders are left out. Names only, never file contents. Admins and owners: a signed-in session, the hub token or the API key; a device token is refused (403). Outside the hub user's home (after resolving symlinks) only the owner may list, and a path through a hidden folder is refused for everyone (403).",
       successDescription: 'The folder and its subfolders',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable'))
@@ -1046,7 +1046,7 @@ export const projectsContract = {
     .output(
       z.object({
         path: z.string().describe('The folder listed, absolute.'),
-        parent: z.string().nullable().describe('Null at the filesystem root.'),
+        parent: z.string().nullable().describe('Null when there is none the caller may list.'),
         entries: z.array(
           z.object({
             name: z.string(),

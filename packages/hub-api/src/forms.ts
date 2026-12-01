@@ -32,7 +32,7 @@ export const totpCodeInput = z.pipe(
     z.string({ error: CODE }),
     z.transform((v: string) => v.replace(/\s+/g, '')),
   ),
-  z.string().check(z.regex(/^\d{6}$/, CODE)),
+  z.string({ error: CODE }).check(z.regex(/^\d{6}$/, CODE)),
 );
 
 /** Mirrors isValidAlias in @agentbox/sandbox-remote-docker. */
@@ -47,8 +47,11 @@ export const hostSshInput = z
   .string({ error: HOST_SSH })
   .check(z.refine((s) => s.trim().length > 0, HOST_SSH));
 
-/** One half (name or email) of the committer identity. */
-export const gitIdentityField = z.string().check(z.maxLength(256));
+// The committer identity.
+const GIT_NAME = 'git name must be at most 256 characters';
+export const gitNameInput = z.string({ error: GIT_NAME }).check(z.maxLength(256, GIT_NAME));
+const GIT_EMAIL = 'git email must be at most 256 characters';
+export const gitEmailInput = z.string({ error: GIT_EMAIL }).check(z.maxLength(256, GIT_EMAIL));
 
 const BODY_JSON = 'body must be valid JSON';
 export const BODY_OBJECT = 'body must be a JSON object';
@@ -67,24 +70,32 @@ export const credentialFieldsInput = z
   .check(z.refine((r) => Object.keys(r).length > 0, 'at least one credential field is required'));
 
 const LABEL = 'label must be a non-empty string';
-export const deviceLabelInput = z.string({ error: LABEL });
+export const deviceLabelInput = z
+  .string({ error: LABEL })
+  .check(z.refine((s) => s.trim().length > 0, LABEL));
 
-export const deviceUserCodeInput = z
-  .string({ error: 'body must be {userCode}' })
-  .check(z.minLength(1, 'body must be {userCode}'));
+const USER_CODE = 'body must be {userCode}';
+export const deviceUserCodeInput = z.string({ error: USER_CODE }).check(z.minLength(1, USER_CODE));
 
+const SHARE_NAME = 'name must be 1-39 characters of lowercase letters, digits and dashes';
 /** The name a usage share shows. */
-export const shareNameInput = z.string().check(z.regex(/^[a-z0-9-]{1,39}$/));
+export const shareNameInput = z
+  .string({ error: SHARE_NAME })
+  .check(z.regex(/^[a-z0-9-]{1,39}$/, SHARE_NAME));
 
 const DISPLAY_NAME = 'displayName too long (max 60 chars)';
 /** A box's label; empty clears it. */
-export const boxDisplayNameInput = z.string().check(z.maxLength(60, DISPLAY_NAME));
+export const boxDisplayNameInput = z
+  .string({ error: DISPLAY_NAME })
+  .check(z.maxLength(60, DISPLAY_NAME));
 
 /** One path segment: letters, digits, `.`, `_`, `-`; no leading dot; max 100 chars. */
 export const PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const PROJECT_NAME_MESSAGE =
   'name must be a single folder name (letters, digits, . _ -; no leading dot, no slashes)';
-export const projectNameInput = z.string().check(z.regex(PROJECT_NAME_RE, PROJECT_NAME_MESSAGE));
+export const projectNameInput = z
+  .string({ error: PROJECT_NAME_MESSAGE })
+  .check(z.regex(PROJECT_NAME_RE, PROJECT_NAME_MESSAGE));
 
 /** Why `value` is refused (the first issue's message), or null when it is fine. */
 export function formProblem(schema: z.ZodMiniType, value: unknown): string | null {

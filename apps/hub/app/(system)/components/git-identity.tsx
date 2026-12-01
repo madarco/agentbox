@@ -19,7 +19,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
-import { gitIdentityField, parseForm } from '@agentbox/hub-api/forms';
+import { gitEmailInput, gitNameInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 
 interface Identity {
@@ -61,8 +61,8 @@ export function GitIdentityCard() {
     setError(null);
     try {
       if (identity) {
-        parseForm(gitIdentityField, identity.name);
-        parseForm(gitIdentityField, identity.email);
+        parseForm(gitNameInput, identity.name);
+        parseForm(gitEmailInput, identity.email);
       }
       setSaved((await hubRpc.system.settings.setGitIdentity({ identity })).identity);
       return true;

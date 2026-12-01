@@ -17,7 +17,8 @@ import { apiErrors } from './errors.js';
 import {
   BODY_OBJECT,
   credentialFieldsInput,
-  gitIdentityField,
+  gitEmailInput,
+  gitNameInput,
   HOST_ALIAS_RE,
   hostAliasInput,
   hostSshInput,
@@ -382,8 +383,8 @@ const custodySchema = z.object({
 });
 
 export const gitIdentitySchema = z.object({
-  name: gitIdentityField,
-  email: gitIdentityField,
+  name: gitNameInput,
+  email: gitEmailInput,
 });
 const gitIdentitySettingSchema = z.object({
   identity: gitIdentitySchema.nullable(),
