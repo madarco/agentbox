@@ -1,6 +1,7 @@
 // The builder every domain contract starts from, and the metadata a procedure
 // may carry.
 import { oc } from '@orpc/contract';
+import type { z } from 'zod';
 
 export interface HubApiMeta {
   /**
@@ -19,3 +20,8 @@ export const NO_SECURITY = (op: Record<string, unknown>): Record<string, unknown
   ...op,
   security: [],
 });
+
+/** The schema documents and types the value; a value it does not match passes unchanged. */
+export function asIs<T extends z.ZodType>(schema: T) {
+  return schema.catch((ctx) => ctx.input as z.output<T>);
+}

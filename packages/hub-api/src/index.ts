@@ -3,14 +3,20 @@
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { historyContract } from './history.js';
+import { usageContract } from './usage.js';
 
 export const hubApiContract = {
   devices: devicesContract,
   accounts: accountsContract,
+  history: historyContract,
+  usage: usageContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
-export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export { asIs, hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export * from './history.js';
+export * from './usage.js';
 export {
   API_ERROR_STATUS,
   apiError,
