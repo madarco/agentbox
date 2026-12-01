@@ -504,3 +504,58 @@ describe('HubApiClient workspaces', () => {
     );
   });
 });
+
+describe('a hub of another version', () => {
+  it('returns an answer as sent: missing and unknown fields, and values the contract does not list', async () => {
+    const approval = { id: 'a', kind: 'brand-new', extra: { n: 1 } };
+    const { fetchImpl } = stub({
+      'GET /api/v1/approvals': { status: 200, body: { approvals: [approval], more: true } },
+      'GET /api/v1/workspaces': { status: 200, body: { workspaces: [{ id: 'w' }] } },
+    });
+    const client = new HubApiClient(target(fetchImpl));
+    expect(await client.listApprovals()).toEqual([approval]);
+    expect(await client.listWorkspaces()).toEqual([
+      { id: 'w', projects: [], hosts: {}, projectIds: [] },
+    ]);
+  });
+
+  it('reports a route it does not have, and an error code this CLI does not know', async () => {
+    const { fetchImpl } = stub({
+      'GET /api/v1/skills': {
+        status: 418,
+        body: { error: { code: 'brand_new', message: 'no', details: { a: 1 } } },
+      },
+    });
+    const client = new HubApiClient(target(fetchImpl));
+    await expect(client.memorySets()).rejects.toMatchObject({ code: 'not_found', status: 404 });
+    await expect(client.listSkills()).rejects.toMatchObject({
+      name: 'HubApiError',
+      code: 'brand_new',
+      status: 418,
+      message: 'no',
+      details: { a: 1 },
+    });
+  });
+
+  it('reports a page that is not JSON by its status', async () => {
+    const fetchImpl = (async () =>
+      new Response('<html>', {
+        status: 502,
+        headers: { 'content-type': 'text/html' },
+      })) as unknown as typeof fetch;
+    await expect(new HubApiClient(target(fetchImpl)).listSkills()).rejects.toMatchObject({
+      name: 'HubApiError',
+      status: 502,
+      message: 'unexpected non-JSON response (502)',
+    });
+  });
+
+  it('lets a failed connection through as it is', async () => {
+    const fetchImpl = (async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    const err = await new HubApiClient(target(fetchImpl)).health().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect((err as Error).message).toBe('fetch failed');
+  });
+});

@@ -20,10 +20,7 @@ import {
   boxRow,
   bucketRow,
   turnRow,
-  type PerfBootReport,
-  type PerfBoxRow,
   type PerfBucket,
-  type PerfTurnGroup,
 } from '../lib/perf-format.js';
 
 interface PerfOpts {
@@ -67,10 +64,10 @@ export const perfCommand = new Command('perf')
     await withHubClient(hub, async (client) => {
       if (opts.box) {
         const id = await boxIdOf(client, opts.box);
-        const r = await client.perf<{
+        const r = await client.perfBox<{
           buckets: PerfBucket[];
           scores: Array<{ at: string; score: number; ms: number }>;
-        }>({ box: id }, { since: opts.since ?? '15m' });
+        }>(id, { since: opts.since ?? '15m' });
         if (opts.json) {
           process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
           return;
@@ -90,13 +87,9 @@ export const perfCommand = new Command('perf')
         return;
       }
       const [boot, turns, boxes] = await Promise.all([
-        client.perf<PerfBootReport>('boot', { since: opts.since ?? '7d' }).catch(errOf),
-        client
-          .perf<{ groups: PerfTurnGroup[] }>('turns', { since: opts.since ?? '24h' })
-          .catch(errOf),
-        client
-          .perf<{ since: string; boxes: PerfBoxRow[] }>('boxes', { since: opts.since ?? '1h' })
-          .catch(errOf),
+        client.perfBoot({ since: opts.since ?? '7d' }).catch(errOf),
+        client.perfTurns({ since: opts.since ?? '24h' }).catch(errOf),
+        client.perfBoxes({ since: opts.since ?? '1h' }).catch(errOf),
       ]);
       // An older hub, or one with its perf stores off, answers none of them.
       if ('error' in boot && 'error' in turns && 'error' in boxes) process.exitCode = 1;
