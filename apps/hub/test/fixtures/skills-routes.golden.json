@@ -1,0 +1,2140 @@
+[
+  {
+    "call": "unavailable: GET /skills",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /skills",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PUT /skills/a",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PATCH /skills/a",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /skills/a",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /skills/a/approve",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skills/a/diff",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /skills/a/propose",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "skill proposals are not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /skills/a/refresh",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skills/a/skill-md",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PUT /skills/a/skill-md",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skills/a/tarball",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skill-bindings?scope=nope",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PUT /skill-bindings",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skill-bindings/resolve?boxId=..",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skill-machines",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skill-machines/x/compare",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /skill-machines/x/pull",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /skill-machines/x/send",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skill-skips",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PUT /skill-skips/a",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /skill-skips/a",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "custody is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /skill-status",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "custody only: GET /skills",
+    "status": 200,
+    "body": {
+      "seeded": false,
+      "skills": [],
+      "skipped": []
+    }
+  },
+  {
+    "call": "custody only: GET /skill-status",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "upload no meta: PUT /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "missing x-agentbox-skill-meta header"
+      }
+    }
+  },
+  {
+    "call": "upload bad meta: PUT /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "x-agentbox-skill-meta must be base64-encoded JSON"
+      }
+    }
+  },
+  {
+    "call": "upload invalid meta: PUT /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "skill metadata needs a hex sha256 tree hash"
+      }
+    }
+  },
+  {
+    "call": "upload bad name: PUT /skills/Bad_Name",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "invalid skill name 'Bad_Name': lowercase letters, digits and hyphens, up to 64 characters"
+      }
+    }
+  },
+  {
+    "call": "upload wrong tree: PUT /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "skill 'alpha': the upload is not the version it names (its files hash to efe9df88875c, not d57e758f58a3, 128 bytes received); nothing was stored"
+      }
+    }
+  },
+  {
+    "call": "upload ok: PUT /skills/alpha",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "version": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+      "changed": true,
+      "held": false,
+      "currentChanged": true,
+      "blobReplaced": false,
+      "skill": {
+        "name": "alpha",
+        "description": "alpha skill",
+        "current": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+        "size": 53,
+        "files": 1,
+        "tarballBytes": 131,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "mac",
+          "machineId": "mac-id",
+          "path": "/Users/m/.claude/skills/alpha"
+        },
+        "versions": 1,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "auto"
+      }
+    }
+  },
+  {
+    "call": "upload same again: PUT /skills/alpha",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "version": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+      "changed": false,
+      "held": false,
+      "currentChanged": false,
+      "blobReplaced": false,
+      "skill": {
+        "name": "alpha",
+        "description": "alpha skill",
+        "current": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+        "size": 53,
+        "files": 1,
+        "tarballBytes": 131,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "mac",
+          "machineId": "mac-id",
+          "path": "/Users/m/.claude/skills/alpha"
+        },
+        "versions": 1,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "auto"
+      }
+    }
+  },
+  {
+    "call": "upload beta: PUT /skills/beta",
+    "status": 200,
+    "body": {
+      "name": "beta",
+      "version": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+      "changed": true,
+      "held": false,
+      "currentChanged": true,
+      "blobReplaced": false,
+      "skill": {
+        "name": "beta",
+        "description": "beta skill",
+        "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+        "size": 51,
+        "files": 1,
+        "tarballBytes": 130,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "mac",
+          "machineId": "mac-id",
+          "path": "/Users/m/.claude/skills/beta"
+        },
+        "versions": 1,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "auto"
+      }
+    }
+  },
+  {
+    "call": "policy no body: PATCH /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {\"policy\": \"auto\"|\"manual\"}"
+      }
+    }
+  },
+  {
+    "call": "policy array: PATCH /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {\"policy\": \"auto\"|\"manual\"}"
+      }
+    }
+  },
+  {
+    "call": "policy missing: PATCH /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {\"policy\": \"auto\"|\"manual\"}"
+      }
+    }
+  },
+  {
+    "call": "policy bad: PATCH /skills/alpha",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "policy must be 'auto' or 'manual'"
+      }
+    }
+  },
+  {
+    "call": "policy unknown skill: PATCH /skills/nope",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "policy manual: PATCH /skills/alpha",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "description": "alpha skill",
+      "current": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+      "size": 53,
+      "files": 1,
+      "tarballBytes": 131,
+      "updatedAt": "<date>",
+      "source": {
+        "host": "mac",
+        "machineId": "mac-id",
+        "path": "/Users/m/.claude/skills/alpha"
+      },
+      "versions": 1,
+      "origin": {
+        "kind": "upload"
+      },
+      "policy": "manual"
+    }
+  },
+  {
+    "call": "upload held: PUT /skills/alpha",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "version": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+      "changed": true,
+      "held": true,
+      "currentChanged": false,
+      "blobReplaced": false,
+      "skill": {
+        "name": "alpha",
+        "description": "alpha skill",
+        "current": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+        "size": 53,
+        "files": 1,
+        "tarballBytes": 131,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "mac",
+          "machineId": "mac-id",
+          "path": "/Users/m/.claude/skills/alpha"
+        },
+        "versions": 2,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "manual",
+        "pending": {
+          "version": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+          "uploadedAt": "<date>",
+          "size": 49,
+          "files": 1
+        }
+      }
+    }
+  },
+  {
+    "call": "list: GET /skills",
+    "status": 200,
+    "body": {
+      "seeded": true,
+      "skills": [
+        {
+          "name": "alpha",
+          "description": "alpha skill",
+          "current": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+          "size": 53,
+          "files": 1,
+          "tarballBytes": 131,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "mac",
+            "machineId": "mac-id",
+            "path": "/Users/m/.claude/skills/alpha"
+          },
+          "versions": 2,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "manual",
+          "pending": {
+            "version": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+            "uploadedAt": "<date>",
+            "size": 49,
+            "files": 1
+          }
+        },
+        {
+          "name": "beta",
+          "description": "beta skill",
+          "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+          "size": 51,
+          "files": 1,
+          "tarballBytes": 130,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "mac",
+            "machineId": "mac-id",
+            "path": "/Users/m/.claude/skills/beta"
+          },
+          "versions": 1,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "auto"
+        }
+      ],
+      "skipped": []
+    }
+  },
+  {
+    "call": "status: GET /skill-status",
+    "status": 200,
+    "body": {
+      "pending": [
+        {
+          "name": "alpha",
+          "version": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a"
+        }
+      ],
+      "boxes": []
+    }
+  },
+  {
+    "call": "diff api key: GET /skills/alpha/diff",
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "reading skill content needs the admin token or an enrolled device token (X-Agentbox-Admin-Token)"
+      }
+    }
+  },
+  {
+    "call": "diff bad from: GET /skills/alpha/diff?from=xyz",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "from/to must be a version (7 to 64 hex characters)"
+      }
+    }
+  },
+  {
+    "call": "diff unknown: GET /skills/nope/diff",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "diff ok: GET /skills/alpha/diff",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "from": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+      "to": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "status": "modified",
+          "before": "---\nname: alpha\ndescription: alpha skill\n---\n\nDo it.\n",
+          "after": "---\nname: alpha\ndescription: alpha skill\n---\n\nv2\n"
+        }
+      ],
+      "findings": []
+    }
+  },
+  {
+    "call": "diff admin token: GET /skills/alpha/diff?to=0000000",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "skill 'alpha' has no version 0000000"
+      }
+    }
+  },
+  {
+    "call": "approve bad version: POST /skills/alpha/approve",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "version must be 7 to 64 hex characters"
+      }
+    }
+  },
+  {
+    "call": "approve moved: POST /skills/alpha/approve",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "skill 'alpha' has no version abcdef0"
+      }
+    }
+  },
+  {
+    "call": "approve unknown: POST /skills/nope/approve",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "approve ok: POST /skills/alpha/approve",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "from": "d57e758f58a35e8a79723912e9d36f42236b6cba2956f9e3cbe24bff6f7acc48",
+      "to": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+      "skill": {
+        "name": "alpha",
+        "description": "alpha skill",
+        "current": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+        "size": 49,
+        "files": 1,
+        "tarballBytes": 127,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "mac",
+          "machineId": "mac-id",
+          "path": "/Users/m/.claude/skills/alpha"
+        },
+        "versions": 2,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "manual"
+      }
+    }
+  },
+  {
+    "call": "approve nothing pending: POST /skills/alpha/approve",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "skill 'alpha' has no pending update"
+      }
+    }
+  },
+  {
+    "call": "refresh upload: POST /skills/alpha/refresh",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "status": "not-refreshable",
+      "reason": "a upload skill has no upstream to fetch"
+    }
+  },
+  {
+    "call": "refresh unknown: POST /skills/nope/refresh",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "md api key: GET /skills/alpha/skill-md",
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "reading skill content needs the admin token or an enrolled device token (X-Agentbox-Admin-Token)"
+      }
+    }
+  },
+  {
+    "call": "md bad version: GET /skills/alpha/skill-md?version=Z",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "version must be 7 to 64 hex characters"
+      }
+    }
+  },
+  {
+    "call": "md unknown: GET /skills/nope/skill-md",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "md ok: GET /skills/alpha/skill-md",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "version": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+      "content": "---\nname: alpha\ndescription: alpha skill\n---\n\nv2\n",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 49,
+          "mode": 420
+        }
+      ]
+    }
+  },
+  {
+    "call": "md loopback: GET /skills/alpha/skill-md?version=1f4f50cbd3ef",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "version": "1f4f50cbd3efe5a5748c8502380566c3bfb6662a6c7869395e76f7d0823b7d5a",
+      "content": "---\nname: alpha\ndescription: alpha skill\n---\n\nv2\n",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "size": 49,
+          "mode": 420
+        }
+      ]
+    }
+  },
+  {
+    "call": "md save no body: PUT /skills/alpha/skill-md",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {\"content\": \"<SKILL.md>\", \"base\"?: \"<version>\"}"
+      }
+    }
+  },
+  {
+    "call": "md save non-string: PUT /skills/alpha/skill-md",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {\"content\": \"<SKILL.md>\", \"base\"?: \"<version>\"}"
+      }
+    }
+  },
+  {
+    "call": "md save bad base: PUT /skills/alpha/skill-md",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "base must be the full version id the editor opened"
+      }
+    }
+  },
+  {
+    "call": "md save moved: PUT /skills/alpha/skill-md",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "skill 'alpha' changed since the editor opened it (now 1f4f50cbd3ef); reload and edit again"
+      }
+    }
+  },
+  {
+    "call": "md save wrong name: PUT /skills/alpha/skill-md",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "SKILL.md names itself 'other', not 'alpha' (the frontmatter name must match)"
+      }
+    }
+  },
+  {
+    "call": "md save ok: PUT /skills/alpha/skill-md",
+    "status": 200,
+    "body": {
+      "name": "alpha",
+      "version": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+      "changed": true,
+      "held": false,
+      "currentChanged": true,
+      "blobReplaced": false,
+      "skill": {
+        "name": "alpha",
+        "description": "alpha skill",
+        "current": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+        "size": 49,
+        "files": 1,
+        "tarballBytes": 127,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "web"
+        },
+        "versions": 3,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "manual"
+      },
+      "findings": []
+    }
+  },
+  {
+    "call": "md save new skill: PUT /skills/gamma/skill-md",
+    "status": 200,
+    "body": {
+      "name": "gamma",
+      "version": "675e45898c99b4174473d840c9782ab77d994892c8b3ffd0835f39198ae7c325",
+      "changed": true,
+      "held": false,
+      "currentChanged": true,
+      "blobReplaced": false,
+      "skill": {
+        "name": "gamma",
+        "description": "gamma skill",
+        "current": "675e45898c99b4174473d840c9782ab77d994892c8b3ffd0835f39198ae7c325",
+        "size": 53,
+        "files": 1,
+        "tarballBytes": 131,
+        "updatedAt": "<date>",
+        "source": {
+          "host": "web"
+        },
+        "versions": 1,
+        "origin": {
+          "kind": "upload"
+        },
+        "policy": "auto"
+      },
+      "findings": []
+    }
+  },
+  {
+    "call": "md save exists: PUT /skills/gamma/skill-md",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "skill 'gamma' already exists; open it to edit"
+      }
+    }
+  },
+  {
+    "call": "tarball api key: GET /skills/beta/tarball",
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "downloading a skill requires the admin token or an enrolled device token in X-Agentbox-Admin-Token (on a local hub: loopback); the hub API key can list skills but not read their bytes"
+      }
+    }
+  },
+  {
+    "call": "tarball bad version: GET /skills/beta/tarball?version=abc",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "version must be a hex sha256 tree hash"
+      }
+    }
+  },
+  {
+    "call": "tarball unknown: GET /skills/nope/tarball",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "tarball ok: GET /skills/beta/tarball",
+    "status": 200,
+    "body": {
+      "contentType": "application/gzip",
+      "contentLength": "130",
+      "version": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+      "bytes": 130
+    }
+  },
+  {
+    "call": "tarball wrong token: GET /skills/beta/tarball",
+    "status": 401,
+    "body": {
+      "error": {
+        "code": "unauthorized",
+        "message": "downloading a skill requires the admin token or an enrolled device token in X-Agentbox-Admin-Token (on a local hub: loopback); the hub API key can list skills but not read their bytes"
+      }
+    }
+  },
+  {
+    "call": "tarball loopback: GET /skills/beta/tarball",
+    "status": 200,
+    "body": {
+      "contentType": "application/gzip",
+      "contentLength": "130",
+      "version": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+      "bytes": 130
+    }
+  },
+  {
+    "call": "add bad json: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "expected a JSON object body"
+      }
+    }
+  },
+  {
+    "call": "add array: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "expected a JSON object body"
+      }
+    }
+  },
+  {
+    "call": "add empty: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body needs {git: {url}} or {marketplace: {url, plugin}}"
+      }
+    }
+  },
+  {
+    "call": "add url not string: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body needs {git: {url}} or {marketplace: {url, plugin}}"
+      }
+    }
+  },
+  {
+    "call": "add bad policy: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "policy must be 'auto' or 'manual'"
+      }
+    }
+  },
+  {
+    "call": "add file not loopback: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unsupported git URL 'file://<tmp>/upstream' (https://, ssh://, git@host:path, or owner/repo)"
+      }
+    }
+  },
+  {
+    "call": "add marketplace no plugin: POST /skills",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body needs {git: {url}} or {marketplace: {url, plugin}}"
+      }
+    }
+  },
+  {
+    "call": "add marketplace missing: POST /skills",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "the repository has no .claude-plugin/marketplace.json"
+      }
+    }
+  },
+  {
+    "call": "add dry run: POST /skills",
+    "status": 200,
+    "body": {
+      "commit": "<commit>",
+      "candidates": [
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "path": "skills/from-git",
+          "size": 59,
+          "files": 1,
+          "problems": [],
+          "findings": []
+        }
+      ],
+      "imported": [],
+      "skipped": []
+    }
+  },
+  {
+    "call": "add ok: POST /skills",
+    "status": 200,
+    "body": {
+      "commit": "<commit>",
+      "candidates": [
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "path": "skills/from-git",
+          "size": 59,
+          "files": 1,
+          "problems": [],
+          "findings": []
+        }
+      ],
+      "imported": [
+        {
+          "name": "from-git",
+          "version": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+          "changed": true,
+          "held": false,
+          "currentChanged": true,
+          "blobReplaced": false,
+          "skill": {
+            "name": "from-git",
+            "description": "from-git skill",
+            "current": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+            "size": 59,
+            "files": 1,
+            "tarballBytes": 134,
+            "updatedAt": "<date>",
+            "source": {
+              "host": "hub",
+              "path": "file://<tmp>/upstream"
+            },
+            "versions": 1,
+            "origin": {
+              "kind": "git",
+              "url": "file://<tmp>/upstream",
+              "path": "skills/from-git",
+              "commit": "<commit>"
+            },
+            "policy": "manual"
+          }
+        }
+      ],
+      "skipped": []
+    }
+  },
+  {
+    "call": "refresh git: POST /skills/from-git/refresh",
+    "status": 200,
+    "body": {
+      "name": "from-git",
+      "status": "up-to-date",
+      "commit": "<commit>"
+    }
+  },
+  {
+    "call": "discard bad name: DELETE /skills/Bad_Name",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "invalid skill name 'Bad_Name': lowercase letters, digits and hyphens, up to 64 characters"
+      }
+    }
+  },
+  {
+    "call": "discard unknown: DELETE /skills/nope",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no skill 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "discard ok: DELETE /skills/gamma",
+    "status": 200,
+    "body": {
+      "name": "gamma",
+      "removed": 2
+    }
+  },
+  {
+    "call": "skips empty: GET /skill-skips",
+    "status": 200,
+    "body": {
+      "skipped": []
+    }
+  },
+  {
+    "call": "skip bad name: PUT /skill-skips/Bad_Name",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "invalid skill name 'Bad_Name'"
+      }
+    }
+  },
+  {
+    "call": "skip ok: PUT /skill-skips/beta",
+    "status": 200,
+    "body": {
+      "changed": true,
+      "skipped": [
+        {
+          "name": "beta",
+          "at": "<date>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "skip again: PUT /skill-skips/beta",
+    "status": 200,
+    "body": {
+      "changed": false,
+      "skipped": [
+        {
+          "name": "beta",
+          "at": "<date>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "skip pc-only: PUT /skill-skips/zeta",
+    "status": 200,
+    "body": {
+      "changed": true,
+      "skipped": [
+        {
+          "name": "beta",
+          "at": "<date>"
+        },
+        {
+          "name": "zeta",
+          "at": "<date>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "skips: GET /skill-skips",
+    "status": 200,
+    "body": {
+      "skipped": [
+        {
+          "name": "beta",
+          "at": "<date>"
+        },
+        {
+          "name": "zeta",
+          "at": "<date>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "upload skipped: PUT /skills/beta",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "skill 'beta' is skipped (never synced); tick its Sync box on Settings > Skills or run `agentbox skills unskip beta` first",
+        "details": {
+          "reason": "skipped",
+          "names": [
+            "beta"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "call": "tarball skipped: GET /skills/beta/tarball",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "skill 'beta' is skipped (never synced); tick its Sync box on Settings > Skills or run `agentbox skills unskip beta` first",
+        "details": {
+          "reason": "skipped",
+          "names": [
+            "beta"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "call": "list with skips: GET /skills",
+    "status": 200,
+    "body": {
+      "seeded": true,
+      "skills": [
+        {
+          "name": "alpha",
+          "description": "alpha skill",
+          "current": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+          "size": 49,
+          "files": 1,
+          "tarballBytes": 127,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "web"
+          },
+          "versions": 3,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "manual"
+        },
+        {
+          "name": "beta",
+          "description": "beta skill",
+          "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+          "size": 51,
+          "files": 1,
+          "tarballBytes": 130,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "mac",
+            "machineId": "mac-id",
+            "path": "/Users/m/.claude/skills/beta"
+          },
+          "versions": 1,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "auto"
+        },
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "current": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+          "size": 59,
+          "files": 1,
+          "tarballBytes": 134,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "hub",
+            "path": "file://<tmp>/upstream"
+          },
+          "versions": 1,
+          "origin": {
+            "kind": "git",
+            "url": "file://<tmp>/upstream",
+            "path": "skills/from-git",
+            "commit": "<commit>"
+          },
+          "policy": "manual"
+        }
+      ],
+      "skipped": [
+        "beta",
+        "zeta"
+      ]
+    }
+  },
+  {
+    "call": "unskip: DELETE /skill-skips/zeta",
+    "status": 200,
+    "body": {
+      "changed": true,
+      "skipped": [
+        {
+          "name": "beta",
+          "at": "<date>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "unskip again: DELETE /skill-skips/zeta",
+    "status": 200,
+    "body": {
+      "changed": false,
+      "skipped": [
+        {
+          "name": "beta",
+          "at": "<date>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "bindings doc: GET /skill-bindings",
+    "status": 200,
+    "body": {
+      "schema": 1,
+      "global": {},
+      "workspace": {},
+      "project": {},
+      "box": {}
+    }
+  },
+  {
+    "call": "bindings bad scope: GET /skill-bindings?scope=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "scope must be one of global | workspace | project | box"
+      }
+    }
+  },
+  {
+    "call": "bindings workspace no id: GET /skill-bindings?scope=workspace",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "scope 'workspace' needs a scopeId"
+      }
+    }
+  },
+  {
+    "call": "bindings put bad json: PUT /skill-bindings?scope=global",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be JSON"
+      }
+    }
+  },
+  {
+    "call": "bindings put empty: PUT /skill-bindings?scope=global",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be JSON"
+      }
+    }
+  },
+  {
+    "call": "bindings put null: PUT /skill-bindings?scope=global",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be { bindings: { <skill>: 'include' | 'exclude' | null } }"
+      }
+    }
+  },
+  {
+    "call": "bindings put bad scope: PUT /skill-bindings?scope=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "scope must be one of global | workspace | project | box"
+      }
+    }
+  },
+  {
+    "call": "bindings put no scope: PUT /skill-bindings",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "scope must be one of global | workspace | project | box"
+      }
+    }
+  },
+  {
+    "call": "bindings put bad mode: PUT /skill-bindings?scope=global",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "alpha: mode must be 'include', 'exclude' or null"
+      }
+    }
+  },
+  {
+    "call": "bindings put global: PUT /skill-bindings?scope=global",
+    "status": 200,
+    "body": {
+      "scope": "global",
+      "bindings": {
+        "alpha": "exclude",
+        "beta": "include"
+      }
+    }
+  },
+  {
+    "call": "bindings put project: PUT /skill-bindings?scope=project&scopeId=github.com/acme/web",
+    "status": 200,
+    "body": {
+      "scope": "project",
+      "scopeId": "github.com/acme/web",
+      "bindings": {
+        "alpha": "include"
+      }
+    }
+  },
+  {
+    "call": "bindings put clear: PUT /skill-bindings?scope=global",
+    "status": 200,
+    "body": {
+      "scope": "global",
+      "bindings": {
+        "alpha": "exclude"
+      }
+    }
+  },
+  {
+    "call": "bindings global: GET /skill-bindings?scope=global",
+    "status": 200,
+    "body": {
+      "scope": "global",
+      "bindings": {
+        "alpha": "exclude"
+      }
+    }
+  },
+  {
+    "call": "bindings project: GET /skill-bindings?scope=project&scopeId=github.com/acme/web",
+    "status": 200,
+    "body": {
+      "scope": "project",
+      "scopeId": "github.com/acme/web",
+      "bindings": {
+        "alpha": "include"
+      }
+    }
+  },
+  {
+    "call": "bindings all: GET /skill-bindings",
+    "status": 200,
+    "body": {
+      "schema": 1,
+      "global": {
+        "alpha": "exclude"
+      },
+      "workspace": {},
+      "project": {
+        "github.com/acme/web": {
+          "alpha": "include"
+        }
+      },
+      "box": {}
+    }
+  },
+  {
+    "call": "resolve bad box: GET /skill-bindings/resolve?boxId=a/b",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "invalid box id"
+      }
+    }
+  },
+  {
+    "call": "resolve bad workspace: GET /skill-bindings/resolve?workspaceId=xyz",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "workspace scopeId must be a 16-hex workspace id"
+      }
+    }
+  },
+  {
+    "call": "resolve bad project: GET /skill-bindings/resolve?projectKey=%20",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "project scopeId must be a repo key (e.g. github.com/owner/repo)"
+      }
+    }
+  },
+  {
+    "call": "resolve long repo: GET /skill-bindings/resolve?repo=rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "repo is too long"
+      }
+    }
+  },
+  {
+    "call": "resolve global: GET /skill-bindings/resolve",
+    "status": 200,
+    "body": {
+      "library": true,
+      "skills": [
+        {
+          "name": "alpha",
+          "included": false,
+          "from": "global",
+          "description": "alpha skill"
+        },
+        {
+          "name": "from-git",
+          "included": true,
+          "from": "default",
+          "description": "from-git skill"
+        }
+      ]
+    }
+  },
+  {
+    "call": "resolve project: GET /skill-bindings/resolve?projectKey=github.com/acme/web&boxId=box-1&repo=",
+    "status": 200,
+    "body": {
+      "library": true,
+      "projectKey": "github.com/acme/web",
+      "skills": [
+        {
+          "name": "alpha",
+          "included": true,
+          "from": "project",
+          "description": "alpha skill"
+        },
+        {
+          "name": "from-git",
+          "included": true,
+          "from": "default",
+          "description": "from-git skill"
+        }
+      ]
+    }
+  },
+  {
+    "call": "resolve repo: GET /skill-bindings/resolve?repo=git@github.com:acme/web.git",
+    "status": 200,
+    "body": {
+      "library": true,
+      "projectKey": "github.com/acme/web",
+      "skills": [
+        {
+          "name": "alpha",
+          "included": true,
+          "from": "project",
+          "description": "alpha skill"
+        },
+        {
+          "name": "from-git",
+          "included": true,
+          "from": "default",
+          "description": "from-git skill"
+        }
+      ]
+    }
+  },
+  {
+    "call": "machines: GET /skill-machines",
+    "status": 200,
+    "body": {
+      "machines": [
+        {
+          "id": "self-id",
+          "label": "devbox",
+          "self": true,
+          "online": true
+        },
+        {
+          "id": "mac-id",
+          "label": "MacBook",
+          "self": false,
+          "online": false
+        }
+      ],
+      "defaultId": "self-id"
+    }
+  },
+  {
+    "call": "compare api key: GET /skill-machines/self-id/compare",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "message": "reading a machine's skills needs the owner session, the admin token, or that machine's own device token"
+      }
+    }
+  },
+  {
+    "call": "compare other device: GET /skill-machines/self-id/compare",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "message": "reading a machine's skills needs the owner session, the admin token, or that machine's own device token"
+      }
+    }
+  },
+  {
+    "call": "compare own device: GET /skill-machines/mac-id/compare",
+    "status": 200,
+    "body": {
+      "machine": {
+        "id": "mac-id",
+        "label": "MacBook",
+        "self": false,
+        "online": false
+      },
+      "error": "MacBook is offline",
+      "rows": [
+        {
+          "name": "alpha",
+          "description": "alpha skill",
+          "status": "unknown",
+          "agents": [],
+          "hub": {
+            "current": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        },
+        {
+          "name": "beta",
+          "description": "beta skill",
+          "status": "skipped",
+          "agents": [
+            "claude"
+          ],
+          "hub": {
+            "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        },
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "status": "unknown",
+          "agents": [],
+          "hub": {
+            "current": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        }
+      ],
+      "outOfSync": 0,
+      "skipped": [
+        "beta"
+      ]
+    }
+  },
+  {
+    "call": "compare admin token: GET /skill-machines/mac-id/compare",
+    "status": 200,
+    "body": {
+      "machine": {
+        "id": "mac-id",
+        "label": "MacBook",
+        "self": false,
+        "online": false
+      },
+      "error": "MacBook is offline",
+      "rows": [
+        {
+          "name": "alpha",
+          "description": "alpha skill",
+          "status": "unknown",
+          "agents": [],
+          "hub": {
+            "current": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        },
+        {
+          "name": "beta",
+          "description": "beta skill",
+          "status": "skipped",
+          "agents": [
+            "claude"
+          ],
+          "hub": {
+            "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        },
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "status": "unknown",
+          "agents": [],
+          "hub": {
+            "current": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        }
+      ],
+      "outOfSync": 0,
+      "skipped": [
+        "beta"
+      ]
+    }
+  },
+  {
+    "call": "compare unknown: GET /skill-machines/nope/compare",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no machine 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "compare ok: GET /skill-machines/self-id/compare",
+    "status": 200,
+    "body": {
+      "machine": {
+        "id": "self-id",
+        "label": "devbox",
+        "self": true,
+        "online": true
+      },
+      "rows": [
+        {
+          "name": "alpha",
+          "description": "alpha skill",
+          "status": "differs",
+          "newer": "hub",
+          "agents": [
+            "claude",
+            "opencode"
+          ],
+          "hub": {
+            "current": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+            "updatedAt": "<date>",
+            "pending": false
+          },
+          "pc": {
+            "treeSha": "7afe310f7b6999c77f0c0fa7c9e8f091849c601f7175b5f5f305cf5c8e23b823",
+            "dirs": [
+              ".claude/skills"
+            ],
+            "path": "<tmp>/home/.claude/skills/alpha",
+            "size": 57,
+            "files": 1,
+            "problems": [],
+            "findings": []
+          }
+        },
+        {
+          "name": "beta",
+          "description": "beta skill",
+          "status": "skipped",
+          "agents": [
+            "claude"
+          ],
+          "hub": {
+            "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        },
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "status": "hub-only",
+          "agents": [],
+          "hub": {
+            "current": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+            "updatedAt": "<date>",
+            "pending": false
+          }
+        },
+        {
+          "name": "pc-only",
+          "description": "pc-only skill",
+          "status": "local-only",
+          "agents": [
+            "codex",
+            "opencode",
+            "pi",
+            "openclaw"
+          ],
+          "pc": {
+            "treeSha": "cee6bf4f1797d20e9f684bf9c59cff05ec9abafde83b844862a4fe70cc224fac",
+            "dirs": [
+              ".agents/skills"
+            ],
+            "path": "<tmp>/home/.agents/skills/pc-only",
+            "size": 57,
+            "files": 1,
+            "problems": [],
+            "findings": []
+          }
+        }
+      ],
+      "outOfSync": 3,
+      "skipped": [
+        "beta"
+      ]
+    }
+  },
+  {
+    "call": "pull device: POST /skill-machines/self-id/pull",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "forbidden",
+        "message": "moving skills to and from a machine needs the owner session or the admin token (a device token is refused)"
+      }
+    }
+  },
+  {
+    "call": "pull no names: POST /skill-machines/self-id/pull",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body needs {names: string[]}"
+      }
+    }
+  },
+  {
+    "call": "pull bad json: POST /skill-machines/self-id/pull",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body needs {names: string[]}"
+      }
+    }
+  },
+  {
+    "call": "pull unknown machine: POST /skill-machines/nope/pull",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no machine 'nope' on this hub"
+      }
+    }
+  },
+  {
+    "call": "pull ok: POST /skill-machines/self-id/pull",
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "name": "pc-only",
+          "status": "imported",
+          "version": "cee6bf4f1797d20e9f684bf9c59cff05ec9abafde83b844862a4fe70cc224fac"
+        },
+        {
+          "name": "missing",
+          "status": "failed",
+          "reason": "no skill 'missing' on this machine"
+        }
+      ]
+    }
+  },
+  {
+    "call": "pull skipped: POST /skill-machines/self-id/pull",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "skill 'beta' is skipped (never synced); tick its Sync box on Settings > Skills or run `agentbox skills unskip beta` first",
+        "details": {
+          "reason": "skipped",
+          "names": [
+            "beta"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "call": "send no names: POST /skill-machines/self-id/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body needs {names: string[]}"
+      }
+    }
+  },
+  {
+    "call": "send ok: POST /skill-machines/self-id/send",
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "name": "alpha",
+          "status": "installed",
+          "dir": "<tmp>/home/.agents/skills/alpha",
+          "kept": [
+            "<tmp>/home/.claude/skills/alpha"
+          ]
+        },
+        {
+          "name": "from-git",
+          "status": "installed",
+          "dir": "<tmp>/home/.agents/skills/from-git",
+          "links": [
+            "<tmp>/home/.claude/skills/from-git"
+          ]
+        },
+        {
+          "name": "missing",
+          "status": "failed",
+          "reason": "no skill 'missing' on this hub"
+        }
+      ]
+    }
+  },
+  {
+    "call": "send overwrite: POST /skill-machines/self-id/send",
+    "status": 200,
+    "body": {
+      "results": [
+        {
+          "name": "alpha",
+          "status": "unchanged",
+          "dir": "<tmp>/home/.agents/skills/alpha",
+          "kept": [
+            "<tmp>/home/.claude/skills/alpha"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "call": "propose no header: POST /skills/delta/propose",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "missing x-agentbox-skill-proposal header"
+      }
+    }
+  },
+  {
+    "call": "propose bad header: POST /skills/delta/propose",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "x-agentbox-skill-proposal must be base64-encoded JSON"
+      }
+    }
+  },
+  {
+    "call": "propose no box: POST /skills/delta/propose",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "the proposal must name its box"
+      }
+    }
+  },
+  {
+    "call": "propose not a tarball: POST /skills/delta/propose",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "not a gzip tarball: unexpected end of file"
+      }
+    }
+  },
+  {
+    "call": "propose ok: POST /skills/delta/propose",
+    "status": 200,
+    "body": {
+      "name": "delta",
+      "version": "cc174a20242825ddde7b011d449c83549cf0ccfc81373f675520175c02bf2255",
+      "isNew": true,
+      "findings": [],
+      "status": "pending"
+    }
+  },
+  {
+    "call": "status end: GET /skill-status",
+    "status": 200,
+    "body": {
+      "pending": [],
+      "boxes": []
+    }
+  },
+  {
+    "call": "list end: GET /skills",
+    "status": 200,
+    "body": {
+      "seeded": true,
+      "skills": [
+        {
+          "name": "alpha",
+          "description": "alpha skill",
+          "current": "ae46293fb59eb268702bcf9c0e488cdc27f37b2cec9dfdd3bf7ebc14a125f373",
+          "size": 49,
+          "files": 1,
+          "tarballBytes": 127,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "web"
+          },
+          "versions": 3,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "manual"
+        },
+        {
+          "name": "beta",
+          "description": "beta skill",
+          "current": "560eeb2e6f22d4e30aaa153bf017abd53d526563a304798b178c9d8b3a1147d3",
+          "size": 51,
+          "files": 1,
+          "tarballBytes": 130,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "mac",
+            "machineId": "mac-id",
+            "path": "/Users/m/.claude/skills/beta"
+          },
+          "versions": 1,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "auto"
+        },
+        {
+          "name": "from-git",
+          "description": "from-git skill",
+          "current": "4ea4e528816f037158c447bebf249e23c90d810d9c398b2b9376c1d4fba6ca9e",
+          "size": 59,
+          "files": 1,
+          "tarballBytes": 134,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "hub",
+            "path": "file://<tmp>/upstream"
+          },
+          "versions": 1,
+          "origin": {
+            "kind": "git",
+            "url": "file://<tmp>/upstream",
+            "path": "skills/from-git",
+            "commit": "<commit>"
+          },
+          "policy": "manual"
+        },
+        {
+          "name": "pc-only",
+          "description": "pc-only skill",
+          "current": "cee6bf4f1797d20e9f684bf9c59cff05ec9abafde83b844862a4fe70cc224fac",
+          "size": 57,
+          "files": 1,
+          "tarballBytes": 133,
+          "updatedAt": "<date>",
+          "source": {
+            "host": "devbox",
+            "machineId": "self-id",
+            "path": "<tmp>/home/.agents/skills/pc-only"
+          },
+          "versions": 1,
+          "origin": {
+            "kind": "upload"
+          },
+          "policy": "auto"
+        }
+      ],
+      "skipped": [
+        "beta"
+      ]
+    }
+  }
+]
