@@ -2652,8 +2652,8 @@ export function buildOpenApi(): Record<string, unknown> {
                   schema: {
                     type: 'object',
                     properties: {
-                      since: { type: 'string', nullable: true },
-                      until: { type: 'string', nullable: true },
+                      since: { type: ['string', 'null'] },
+                      until: { type: ['string', 'null'] },
                       truncated: {
                         type: 'boolean',
                         description: 'The window held at least `limit` events.',
@@ -2706,12 +2706,15 @@ export function buildOpenApi(): Record<string, unknown> {
                                 number: { type: 'integer' },
                                 url: { type: 'string' },
                               },
+                              required: ['repo', 'number'],
                             },
                             source: { type: 'string', enum: ['live', 'backfill'] },
                           },
+                          required: ['id', 'type', 'at', 'source'],
                         },
                       },
                     },
+                    required: ['since', 'until', 'events', 'truncated'],
                   },
                 },
               },
@@ -9076,7 +9079,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 '`open-link` only: the host already approved this link (safe subset + rate budget), so a client that can open URLs should claim it and open it without asking. Absent means a human has to act.',
             },
           },
-          required: ['id', 'boxId', 'message', 'defaultAnswer'],
+          required: ['id', 'boxId', 'message', 'defaultAnswer', 'createdAt'],
         },
         Job: {
           type: 'object',

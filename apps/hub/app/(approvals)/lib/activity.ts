@@ -4,7 +4,7 @@
 // go to the store itself (`ActivityStore.list`), as `GET /api/v1/activity` does. The store and the relay-side writers (box
 // pushes, the `gh` shim, create jobs, autopause) live in `@agentbox/relay`.
 import { repoKey } from '@agentbox/config';
-import { classifyLifecycleError } from '@agentbox/core';
+import { classifyLifecycleError, DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import {
   activityLedger,
   activityPlacement,
@@ -25,10 +25,19 @@ import {
   type ActivityType,
   type GhPrJson,
 } from '@agentbox/relay';
-import type { ActionResult, BoxOpResult, HubBackend, TimelineMeta } from '../boxes/backend-types';
-import { inBackground } from './background';
-import type { BackendDeps, GhExec, TimelineBoxFact } from './deps';
-import { measurePushResult, pushedBranch, type PushTarget } from './push-measure';
+import type {
+  ActionResult,
+  BoxOpResult,
+  HubBackend,
+  TimelineMeta,
+} from '../../../lib/boxes/backend-types';
+import { inBackground } from '../../../lib/backend/background';
+import type { BackendDeps, GhExec, TimelineBoxFact } from '../../../lib/backend/deps';
+import {
+  measurePushResult,
+  pushedBranch,
+  type PushTarget,
+} from '../../../lib/backend/push-measure';
 
 // ── box context ──
 
@@ -323,7 +332,9 @@ export async function sweepActivityPrs(opts: {
   const since = now - PR_SWEEP_WINDOW_MS;
   // A branch whose PR was merged or closed after its last work is not open;
   // work after that (a new PR from the same branch) opens it again.
-  const rows = await opts.ledger.openBranches(since, PR_SWEEP_BRANCH_LIMIT);
+  // A background job: the PR rows it records land in the default organization
+  // (recordActivity), so it reads that organization's branches.
+  const rows = await opts.ledger.openBranches(since, PR_SWEEP_BRANCH_LIMIT, DEFAULT_TENANT_SCOPE);
   /** projectKey -> repoUrl, branch -> its newest box. */
   const repos = new Map<string, { repoUrl: string; branches: Map<string, SweepBranch> }>();
   for (const r of rows) {

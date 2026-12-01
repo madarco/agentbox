@@ -52,7 +52,8 @@ import { createLiveStatus } from './backend/live-status';
 import { createGithubPrSync } from './backend/github-prs';
 import { createManagerBackend } from './backend/managers';
 import { createTimelineBackend, withBoxTimeline } from './backend/timeline';
-import { installActivityBoxContext, withBoxActivity } from './backend/activity';
+import { installActivityBoxContext, withBoxActivity } from '../app/(approvals)/lib/activity';
+import { answerApproval, listApprovals, mapApproval } from '../app/(approvals)/lib/approvals';
 import { createWorkspaceBackend } from './backend/workspaces';
 import { lifecycleHistoryFlush } from './backend/history-flush';
 import { refreshUsageAfterFlush } from './backend/usage-stats';
@@ -88,7 +89,6 @@ import {
   writeQueueLoginCode,
   type BoxRegistration,
   type CustodyStore,
-  type PendingApproval,
   type QueueAgentKind,
   type QueueJob,
   type QueueJobCreateOpts,
@@ -250,7 +250,6 @@ function normalizeAgents(agents: readonly string[] | undefined): string {
 import type {
   AgentStatusWire,
   BakeDiff,
-  Approval,
   Box,
   BoxStatus,
   BoxTaskSummary,
@@ -1373,23 +1372,6 @@ function currentUser(): User {
     // os.userInfo can throw on some images; fall back.
   }
   return { login, name: login };
-}
-
-function mapApproval(p: PendingApproval): Approval {
-  return {
-    id: p.id,
-    boxId: p.boxId,
-    kind: p.ev.kind,
-    message: p.ev.message,
-    detail: p.ev.detail,
-    command: p.ev.context?.command,
-    cwd: p.ev.context?.cwd,
-    argv: p.ev.context?.argv,
-    defaultAnswer: p.ev.defaultAnswer ?? 'n',
-    createdAt: Date.parse(p.createdAt) || Date.now(),
-    ...(p.ev.url !== undefined ? { url: p.ev.url } : {}),
-    ...(p.ev.autoOpen === true ? { autoOpen: true } : {}),
-  };
 }
 
 // A folder "looks like a project" if it already carries a git repo or an
@@ -2556,20 +2538,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         return { ok: false, error: errMsg(err) };
       }
     },
-    // Mirror POST /admin/prompts/answer's block branch, in-process: resolving
-    // the entry fulfills the Promise the /rpc handler is awaiting (box unblocks),
-    // and the broadcast clears any attached-terminal footer.
-    answerApproval(id, answer, cancelled, openedByClient): Promise<ActionResult> {
-      const boxId = handle.prompts.boxFor(id);
-      if (!boxId) return Promise.resolve({ ok: false, error: 'no pending approval' });
-      // The bool is the claim: several surfaces may race to open the same
-      // `open-link`, and only the first one through here gets `ok: true`.
-      if (!handle.prompts.resolve(id, answer, cancelled, openedByClient)) {
-        return Promise.resolve({ ok: false, error: 'no pending approval' });
-      }
-      handle.subscribers.broadcast(boxId, 'prompt-resolved', { id });
-      return Promise.resolve({ ok: true });
-    },
+    listApprovals: (filter) => listApprovals(handle, filter),
+    answerApproval: (...args) => answerApproval(handle, ...args),
     async create(input: CreateBoxInput): Promise<CreateBoxResult> {
       try {
         // The canonical fork (same route, behavior differs inside): a `repoUrl`

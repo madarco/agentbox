@@ -17,6 +17,7 @@ type Json = Record<string, unknown>;
 const DOCUMENTED_NOW: Record<string, string[]> = {
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  'get /activity': ['401'],
   'get /checkouts': ['500'],
   'put /checkouts': ['403', '500'],
   'get /checkpoints': ['404', '409'],

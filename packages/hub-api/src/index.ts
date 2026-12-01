@@ -1,6 +1,7 @@
 // The hub API contract. One file per domain (`<domain>.ts`) exports its
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
+import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
 import { projectsContract } from './projects.js';
@@ -8,6 +9,8 @@ import { skillsContract } from './skills.js';
 
 export const hubApiContract = {
   devices: devicesContract,
+  approvals: approvalsContract,
+  activity: activityContract,
   accounts: accountsContract,
   skills: skillsContract,
   projects: projectsContract,
@@ -33,6 +36,15 @@ export {
   type Device,
   type PendingCode,
 } from './devices.js';
+export {
+  ACTIVITY_EVENT_TYPE_VALUES,
+  activityContract,
+  activityEventSchema,
+  approvalsContract,
+  approvalSchema,
+  type ActivityEventView,
+  type ApprovalView,
+} from './approvals.js';
 export * from './skills.js';
 export { opaque, tolerant, unchecked } from './lenient.js';
 export {

@@ -57,14 +57,20 @@ function notFound(message: string): Response {
  * answer their own "body must be ..." message instead of oRPC's generic
  * "Malformed request".
  */
-async function withLenientJsonBody(req: Request): Promise<{ req: Request; invalid: boolean }> {
-  if (req.method === 'GET' || req.method === 'HEAD') return { req, invalid: false };
+async function withLenientJsonBody(
+  req: Request,
+): Promise<{ req: Request; invalid: boolean; nonObject: boolean }> {
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    return { req, invalid: false, nonObject: false };
+  }
   const text = await req.text();
   let json: string | undefined;
   let invalid = false;
+  let nonObject = false;
   if (text.trim() !== '') {
     try {
-      JSON.parse(text);
+      const value: unknown = JSON.parse(text);
+      nonObject = typeof value !== 'object' || value === null || Array.isArray(value);
       json = text;
     } catch {
       json = undefined;
@@ -78,6 +84,7 @@ async function withLenientJsonBody(req: Request): Promise<{ req: Request; invali
   return {
     req: new Request(req.url, { method: req.method, headers, body: json, signal: req.signal }),
     invalid,
+    nonObject,
   };
 }
 
@@ -101,7 +108,11 @@ export function restRoute(path: `/${string}`) {
     const routed = await withLenientJsonBody(new Request(url, req));
     const { matched, response } = await restHandler.handle(routed.req, {
       prefix: '/api/v1',
-      context: { ...contextFromRequest(req), invalidJsonBody: routed.invalid },
+      context: {
+        ...contextFromRequest(req),
+        invalidJsonBody: routed.invalid,
+        nonObjectJsonBody: routed.nonObject,
+      },
     });
     return matched && response ? response : notFound(`no ${req.method} route at this path`);
   };
@@ -112,7 +123,11 @@ export async function handleRest(req: Request): Promise<Response> {
   const routed = await withLenientJsonBody(req);
   const { matched, response } = await restHandler.handle(routed.req, {
     prefix: '/api/v1',
-    context: { ...contextFromRequest(req), invalidJsonBody: routed.invalid },
+    context: {
+      ...contextFromRequest(req),
+      invalidJsonBody: routed.invalid,
+      nonObjectJsonBody: routed.nonObject,
+    },
   });
   return matched && response ? response : notFound(`no ${req.method} route at this path`);
 }

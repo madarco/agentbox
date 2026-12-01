@@ -3,6 +3,7 @@ import type { AddBoxAgentResult } from '../backend/box-agents';
 import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
+import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
 import type {
   HubState,
   ManagerView,
@@ -579,6 +580,7 @@ export interface HubBackend
     GitAccessBackend,
     GitAccountsBackend,
     HubSkillsBackend,
+    ApprovalsBackend,
     HostSessionsBackend {
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
@@ -621,18 +623,6 @@ export interface HubBackend
   // token is an exec into the box, and it is a live credential that has no
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
-  // Answer a pending host-action approval; resolves the parked in-box RPC.
-  // `cancelled` marks a dismissal distinctly from a plain deny in the audit
-  // trail (the `agent approve --cancel` capability); both resolve as not-approved.
-  // `openedByClient` is for `open-link` only: the caller already opened the URL
-  // on its own machine, so the host must not open it again. Answering is also
-  // the CLAIM — `ok: false` means another surface got there first.
-  answerApproval(
-    id: string,
-    answer: 'y' | 'n',
-    cancelled?: boolean,
-    openedByClient?: boolean,
-  ): Promise<ActionResult>;
   // Provider list enriched with base-image freshness (`baseStatus`/
   // `baseStaleReason`). Off the getData() hot path — computing it loads provider
   // code + hashes the runtime build context (memoized with a short TTL). Backs

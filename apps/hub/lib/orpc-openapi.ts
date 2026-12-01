@@ -7,6 +7,7 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import {
   accountPolicySchema,
   API_ERROR_STATUS,
+  approvalSchema,
   contractRoutes,
   deviceSchema,
   hubApiContract,
@@ -33,6 +34,7 @@ export function contractOpenApi(): Promise<Json> {
       // Named the way the hand-written document names them, so a `$ref` reads the same.
       commonSchemas: {
         Device: { schema: deviceSchema },
+        Approval: { schema: approvalSchema },
         AccountPolicy: { schema: accountPolicySchema },
         ...skillsCommonSchemas,
         ...projectsCommonSchemas,
