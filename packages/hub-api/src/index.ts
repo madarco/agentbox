@@ -4,11 +4,13 @@
 import { benchmarksContract } from './benchmarks.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { skillsContract } from './skills.js';
 
 export const hubApiContract = {
   devices: devicesContract,
   benchmarks: benchmarksContract,
   accounts: accountsContract,
+  skills: skillsContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -31,6 +33,8 @@ export {
   type Device,
   type PendingCode,
 } from './devices.js';
+export * from './skills.js';
+export { opaque, tolerant, unchecked } from './lenient.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
 export {
   benchmarksComponents,

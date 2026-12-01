@@ -7,10 +7,10 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { executePcSkillsAction, isPcSkillsMethod } from '@agentbox/relay';
 import { treeHash, writeTar, type AgentSkillDirs } from '@agentbox/sandbox-core';
-import { importSkill, listSkills, readSkillMeta } from '../lib/backend/skills';
-import { createPcSkillsBackend, type PcReach } from '../lib/backend/skills-pc';
-import { syncSkillBoxes } from '../lib/backend/skill-boxes';
-import { setSkillSkipped } from '../lib/backend/skill-skips';
+import { importSkill, listSkills, readSkillMeta } from '../app/(skills)/lib/skills';
+import { createPcSkillsBackend, type PcReach } from '../app/(skills)/lib/skills-pc';
+import { syncSkillBoxes } from '../app/(skills)/lib/skill-boxes';
+import { setSkillSkipped } from '../app/(skills)/lib/skill-skips';
 import { memStore } from './_skills-mem-store';
 
 const AGENTS: AgentSkillDirs[] = [{ id: 'codex', dirs: ['.agents/skills'] }];

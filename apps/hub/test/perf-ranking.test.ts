@@ -7,7 +7,8 @@ import { openSqlitePerfRepo } from '../lib/perf-sqlite';
 
 // The share route writes the hub machine's global config: record what it was handed.
 const { writes } = vi.hoisted(() => ({ writes: [] as unknown[][] }));
-vi.mock('@agentbox/config', () => ({
+vi.mock('@agentbox/config', async (orig) => ({
+  ...(await orig<typeof import('@agentbox/config')>()),
   setConfigValue: (...args: unknown[]) => {
     writes.push(args);
     return Promise.resolve({});
