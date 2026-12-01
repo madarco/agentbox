@@ -129,6 +129,28 @@ describe('passkeys require user verification', () => {
     expect(passkeysAvailable()).toBe(true);
   });
 
+  it('needs the password confirmed before a passkey can be added', async () => {
+    const refused = await api('/passkey/generate-register-options', { cookie: sessionCookie });
+    expect(refused.status).toBe(403);
+    const { handleRest } = await import('../lib/orpc-handlers');
+    const wrong = await handleRest(
+      new Request(`${ORIGIN}/api/v1/me/passkeys/authorize`, {
+        method: 'POST',
+        headers: { cookie: sessionCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'not-it' }),
+      }),
+    );
+    expect(wrong.status).toBe(400);
+    const ok = await handleRest(
+      new Request(`${ORIGIN}/api/v1/me/passkeys/authorize`, {
+        method: 'POST',
+        headers: { cookie: sessionCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'pk-password-123' }),
+      }),
+    );
+    expect(ok.status).toBe(200);
+  });
+
   it('asks the authenticator to verify the person when registering', async () => {
     const res = await api('/passkey/generate-register-options', { cookie: sessionCookie });
     expect(res.status).toBe(200);

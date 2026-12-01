@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { DEFAULT_ORGANIZATION_ID, DEFAULT_TEAM_ID } from '@agentbox/core';
 import { NextResponse, type NextRequest } from 'next/server';
 import { authMode, cookieSecure, hubProfile, HUB_TOKEN_COOKIE } from '@/lib/auth-config';
-import { requiredLevel, roleAllows } from '@/lib/access-policy';
+import { requiredLevel, roleAllows, twoFactorOwedDecision } from '@/lib/access-policy';
 import { API_PUBLIC, isApiSurface } from '@/lib/api-surface';
 import { getRoleDisplayName, LEAST_PRIVILEGED_ROLE, toMemberRole } from '@/lib/permissions';
 import { DEVICE_ID_HEADER, DEVICE_ORGANIZATION_HEADER, DEVICE_TEAM_HEADER } from '@/lib/peer';
@@ -196,6 +196,7 @@ async function sessionMembership(request: NextRequest): Promise<{
             organizationId: body.organizationId,
             teamId: typeof body.teamId === 'string' && body.teamId ? body.teamId : null,
             role: toMemberRole(body.role),
+            twoFactorOwed: body.twoFactorOwed === true,
           }
         : null;
     return { membership, setCookie: res.headers.getSetCookie() };
@@ -302,7 +303,21 @@ async function forward(
     cookies.push(...m.setCookie);
     scope = gateScope({ actor, membership: m.membership });
     if (!scope) {
+      // A page goes back to sign-in, which clears the cookies of a removed member.
+      if (input.surface === 'page') {
+        return NextResponse.redirect(new URL('/signin?reason=signed-out', request.url));
+      }
       return forbidden(request, 'Your account is not a member of any organization on this hub.');
+    }
+    if (m.membership?.twoFactorOwed) {
+      const decision = twoFactorOwedDecision(request.method, request.nextUrl.pathname);
+      if (decision === 'refuse') {
+        return forbidden(
+          request,
+          'Your organization requires two-step sign-in. Set it up in Settings > Security first.',
+        );
+      }
+      if (decision === 'as-member') scope = { ...scope, role: 'member' };
     }
   } else {
     scope = gateScope({ actor, device: deviceTenant }) ?? {
@@ -414,11 +429,14 @@ export const config = {
   // /signin and the sign-in page renders a broken image. Same reasoning as
   // favicon.ico — public static assets are not gated.
   //
+  // `invite/` is an invitation link: a signed-out person must reach it to set a
+  // password. The page and its procedures take only the link's token as proof.
+  //
   // `api/auth` staying excluded is now load-bearing for correctness, not just for
   // the sign-in page: `probeSession` calls `/api/auth/get-session`, and gating
   // that path would make the probe recurse into itself. The PROBE_HEADER guard
   // catches it, but only by denying.
   matcher: [
-    '/((?!api/auth|signin|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
+    '/((?!api/auth|signin|invite/|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
   ],
 };

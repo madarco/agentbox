@@ -48,7 +48,10 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'post /providers/{id}/prepare': ['404'],
 };
 
-/** Operations (`get /x`) newer than the frozen document. */
+/** Contract domains that never had a hand-written route: nothing to compare against. */
+const BORN_ON_CONTRACT = new Set(['iam', 'user']);
+
+/** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = [];
 
 function deref(doc: Json, s: unknown): unknown {
@@ -106,16 +109,29 @@ describe('generated OpenAPI matches the hand-written description', async () => {
   const gen = await contractOpenApi();
   const served = await servedOpenApi();
 
-  const ops = restRoutes().map((r) => ({ key: `${r.method.toLowerCase()} ${r.path}`, r }));
+  const all = restRoutes().map((r) => ({ key: `${r.method.toLowerCase()} ${r.path}`, r }));
+  // Domains born on the contract have no hand-written description to match.
+  const isNew = (name: string) => BORN_ON_CONTRACT.has(name.split('.')[0] ?? '');
+  const isBorn = (o: (typeof all)[number]) => isNew(o.r.name) || ADDED_SINCE.includes(o.key);
+  const ops = all.filter((o) => !isBorn(o));
+  const born = all.filter(isBorn);
 
   it('covers the routes the contract serves, and only those', () => {
     const genOps = Object.entries(gen.paths as Json).flatMap(([p, o]) =>
       Object.keys(o as Json).map((m) => `${m} ${p}`),
     );
-    expect(genOps.sort()).toEqual(ops.map((o) => o.key).sort());
+    expect(genOps.sort()).toEqual(all.map((o) => o.key).sort());
   });
 
-  it.each(ops.filter((o) => !ADDED_SINCE.includes(o.key)))('$key', ({ r }) => {
+  it.each(born)('$key is new, and served', ({ r }) => {
+    const m = r.method.toLowerCase();
+    expect(((hand.paths as Json)[r.path] as Json | undefined)?.[m]).toBeUndefined();
+    expect(((served.paths as Json)[r.path] as Json)[m]).toBe(
+      ((gen.paths as Json)[r.path] as Json)[m],
+    );
+  });
+
+  it.each(ops)('$key', ({ r }) => {
     const method = r.method.toLowerCase();
     const h = ((hand.paths as Json)[r.path] as Json | undefined)?.[method] as Json | undefined;
     const g = ((gen.paths as Json)[r.path] as Json)[method] as Json;
@@ -179,7 +195,7 @@ describe('generated OpenAPI matches the hand-written description', async () => {
       );
     const plain = PLAIN_OPERATIONS.flatMap((d) => operations(d.paths));
     expect(operations(served.paths as Json).sort()).toEqual(
-      [...ops.map((o) => o.key), ...plain].sort(),
+      [...all.map((o) => o.key), ...plain].sort(),
     );
     for (const p of PLAIN_OPERATIONS) {
       for (const [path, item] of Object.entries(p.paths)) {
@@ -187,7 +203,7 @@ describe('generated OpenAPI matches the hand-written description', async () => {
       }
     }
     expect(operations(served.paths as Json).sort()).toEqual(
-      [...operations(hand.paths as Json), ...ADDED_SINCE].sort(),
+      [...operations(hand.paths as Json), ...born.map((o) => o.key)].sort(),
     );
   });
 
