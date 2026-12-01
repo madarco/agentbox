@@ -19,13 +19,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Icons } from '@/components/icons';
 import { JobLogStream } from '@/app/(dashboard)/boxes/components/job-log-stream';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { formProblem, hostAliasInput, hostSshInput } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 
 type RemoteDockerHost = Awaited<ReturnType<typeof hubRpc.system.hosts.list>>['hosts'][number];
-
-// The server's alias rule (HOST_ALIAS_RE in @agentbox/hub-api), copied: a value
-// import of the contract would bring zod into the page bundle for one regex.
-const ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -40,6 +38,7 @@ export function RemoteDockerHosts({ onCount }: { onCount?: (n: number) => void }
   const [bakes, setBakes] = useState<Record<string, string>>({});
   const [bakeError, setBakeError] = useState<string | null>(null);
   const [busyAlias, setBusyAlias] = useState<string | null>(null);
+  const denied = useDenied('manageSettings');
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -117,27 +116,31 @@ export function RemoteDockerHosts({ onCount }: { onCount?: (n: number) => void }
               </div>
               <div className="truncate font-mono text-[11.5px] text-muted-foreground">{h.ssh}</div>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busyAlias === h.alias || !!bakes[h.alias]}
-              onClick={() => void startBake(h.alias)}
-              title="Bake the box image on this host"
-            >
-              <Icons.refresh className="size-3.5" />
-              {bakes[h.alias] ? 'Baking…' : h.baked ? 'Re-bake' : 'Bake'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="destructive"
-              disabled={busyAlias === h.alias || !!bakes[h.alias]}
-              onClick={() => void remove(h.alias)}
-            >
-              <Icons.trash className="size-3.5" />
-              Remove
-            </Button>
+            {denied ? null : (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busyAlias === h.alias || !!bakes[h.alias]}
+                  onClick={() => void startBake(h.alias)}
+                  title="Bake the box image on this host"
+                >
+                  <Icons.refresh className="size-3.5" />
+                  {bakes[h.alias] ? 'Baking…' : h.baked ? 'Re-bake' : 'Bake'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  disabled={busyAlias === h.alias || !!bakes[h.alias]}
+                  onClick={() => void remove(h.alias)}
+                >
+                  <Icons.trash className="size-3.5" />
+                  Remove
+                </Button>
+              </>
+            )}
           </div>
           {bakes[h.alias] ? (
             <JobLogStream
@@ -160,12 +163,16 @@ export function RemoteDockerHosts({ onCount }: { onCount?: (n: number) => void }
       {removeError ? <div className="text-xs text-red-400">{removeError}</div> : null}
       {warn ? <div className="text-xs text-amber-400">{warn}</div> : null}
 
-      <div className="mt-1">
-        <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
-          <Icons.plus className="size-3.5" />
-          Add host
-        </Button>
-      </div>
+      {denied ? (
+        <DeniedNote permission="manageSettings" />
+      ) : (
+        <div className="mt-1">
+          <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
+            <Icons.plus className="size-3.5" />
+            Add host
+          </Button>
+        </div>
+      )}
 
       {addOpen ? (
         <AddHostDialog
@@ -198,12 +205,9 @@ function AddHostDialog({
   const submit = async (): Promise<void> => {
     const a = alias.trim();
     const s = ssh.trim();
-    if (!ALIAS_RE.test(a)) {
-      setError('Alias must be a plain name (letters, digits, ., _, -; no @, :, /).');
-      return;
-    }
-    if (!s) {
-      setError('SSH connection is required.');
+    const problem = formProblem(hostAliasInput, a) ?? formProblem(hostSshInput, s);
+    if (problem) {
+      setError(problem);
       return;
     }
     setBusy(true);

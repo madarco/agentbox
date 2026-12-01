@@ -4,11 +4,10 @@
 import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
+import { nameInput } from './forms.js';
 import { memberRoleSchema } from './iam.js';
 
 const isoDate = z.iso.datetime();
-
-const NAME = 'name must be a non-empty string of at most 64 characters';
 
 export const meSchema = z.object({
   user: z.object({
@@ -54,11 +53,6 @@ export const userContract = {
       successDescription: 'The caller',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found'))
-    .input(
-      z.object(
-        { name: z.string({ error: NAME }).trim().min(1, NAME).max(64, NAME) },
-        { error: 'body must be {name}' },
-      ),
-    )
+    .input(z.object({ name: nameInput }, { error: 'body must be {name}' }))
     .output(meSchema),
 };

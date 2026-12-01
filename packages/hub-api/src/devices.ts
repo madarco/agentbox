@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { hubContract, NO_SECURITY } from './base.js';
 import { apiErrors } from './errors.js';
+import { deviceLabelInput, deviceUserCodeInput } from './forms.js';
 
 const isoDate = z.iso.datetime();
 
@@ -41,12 +42,8 @@ const okSchema = z.object({ ok: z.literal(true) });
 const CODE_BODY = 'body must be a JSON object {deviceId, label}';
 const USER_CODE_BODY = 'body must be {userCode}';
 const DEVICE_CODE_BODY = 'body must be {deviceCode}';
-const LABEL = 'label must be a non-empty string';
 
-const userCodeInput = z.object(
-  { userCode: z.string({ error: USER_CODE_BODY }).min(1, USER_CODE_BODY) },
-  { error: USER_CODE_BODY },
-);
+const userCodeInput = z.object({ userCode: deviceUserCodeInput }, { error: USER_CODE_BODY });
 
 const OWNER =
   'Owner only: the owner (a signed-in session, or the API key together with the admin token in `X-Agentbox-Admin-Token`; the API key alone gets 403).';
@@ -206,7 +203,7 @@ export const devicesContract = {
     .errors(
       apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
     )
-    .input(z.object({ id: z.string(), label: z.string({ error: LABEL }) }))
+    .input(z.object({ id: z.string(), label: deviceLabelInput }))
     .output(okSchema),
 
   revoke: hubContract

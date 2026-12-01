@@ -21,6 +21,7 @@ import { useStore } from '@/lib/boxes/store';
 import { ApprovalActions } from '@/app/(approvals)/components/approval-actions';
 import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
 import { AddSourceDialog } from './add-source-dialog';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import {
   errText,
@@ -64,6 +65,9 @@ function refreshLine(o: RefreshOutcome): string {
 
 export default function SkillsPage() {
   const { state } = useStore();
+  const denied = useDenied('manageSkills');
+  // Comparing, pulling and sending act on an enrolled PC: the owner's alone.
+  const machinesDenied = useDenied('actOnMachines');
   const [listing, setListing] = useState<SkillsListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean; blocked?: string } | null>(
@@ -123,6 +127,10 @@ export default function SkillsPage() {
   }, [load]);
 
   useEffect(() => {
+    if (machinesDenied) {
+      setMachines([]);
+      return;
+    }
     void hubRpc.skills
       .machines()
       .then((r) => {
@@ -130,7 +138,7 @@ export default function SkillsPage() {
         setMachineId((cur) => cur ?? r.defaultId);
       })
       .catch(() => setMachines([]));
-  }, []);
+  }, [machinesDenied]);
 
   const run = async (key: string, fn: () => Promise<string | null>) => {
     setBusy(key);
@@ -375,21 +383,24 @@ export default function SkillsPage() {
             machines. Pull a machine’s skills to the Hub, send the Hub’s to it, or add from git or a
             marketplace.
           </div>
+          <DeniedNote permission="manageSkills" className="mt-2" />
         </div>
-        <div className="ml-auto flex flex-none flex-wrap gap-2 max-md:ml-0">
-          <Button variant="outline" onClick={() => setModal({ kind: 'add', source: 'git' })}>
-            <Icons.repo /> Add from git
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => setModal({ kind: 'add', source: 'marketplace' })}
-          >
-            <Icons.grid /> Add from marketplace
-          </Button>
-          <Button onClick={() => setModal({ kind: 'edit' })}>
-            <Icons.plus /> New skill
-          </Button>
-        </div>
+        {denied ? null : (
+          <div className="ml-auto flex flex-none flex-wrap gap-2 max-md:ml-0">
+            <Button variant="outline" onClick={() => setModal({ kind: 'add', source: 'git' })}>
+              <Icons.repo /> Add from git
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setModal({ kind: 'add', source: 'marketplace' })}
+            >
+              <Icons.grid /> Add from marketplace
+            </Button>
+            <Button onClick={() => setModal({ kind: 'edit' })}>
+              <Icons.plus /> New skill
+            </Button>
+          </div>
+        )}
       </div>
 
       {proposals.length > 0 ? (
@@ -457,29 +468,35 @@ export default function SkillsPage() {
             </div>
           ) : null}
           <div className="mt-6 flex flex-wrap items-center gap-2">
-            <Select
-              aria-label="Machine"
-              title="The machine whose skill dirs the library is compared with"
-              value={machineId ?? ''}
-              // Switching mid-action would aim the rest of it at another machine.
-              disabled={!machines || machines.length === 0 || busy !== null}
-              onChange={(e) => {
-                setMachineId(e.target.value || null);
-                setNotice(null);
-              }}
-              wrapperClassName="min-w-[200px]"
-            >
-              {!machines || machines.length === 0 ? (
-                <option value="">No machine to compare with</option>
-              ) : (
-                machines.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                    {m.self ? ' (this hub)' : m.online ? '' : ' (offline)'}
-                  </option>
-                ))
-              )}
-            </Select>
+            {machinesDenied ? (
+              <span className="text-[12.5px] text-muted-foreground">
+                {machinesDenied} to compare with a machine.
+              </span>
+            ) : (
+              <Select
+                aria-label="Machine"
+                title="The machine whose skill dirs the library is compared with"
+                value={machineId ?? ''}
+                // Switching mid-action would aim the rest of it at another machine.
+                disabled={!machines || machines.length === 0 || busy !== null}
+                onChange={(e) => {
+                  setMachineId(e.target.value || null);
+                  setNotice(null);
+                }}
+                wrapperClassName="min-w-[200px]"
+              >
+                {!machines || machines.length === 0 ? (
+                  <option value="">No machine to compare with</option>
+                ) : (
+                  machines.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                      {m.self ? ' (this hub)' : m.online ? '' : ' (offline)'}
+                    </option>
+                  ))
+                )}
+              </Select>
+            )}
             <Select
               aria-label="Agent"
               value={agent}
@@ -510,13 +527,15 @@ export default function SkillsPage() {
               <span>
                 {listing.skills.length} on Hub · {fmtBytes(total)}
               </span>
-              <button
-                className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[11px] text-primary hover:underline disabled:opacity-50"
-                disabled={busy !== null}
-                onClick={() => void refreshAll()}
-              >
-                {busy === 'refresh-all' ? 'refreshing…' : 'refresh all'}
-              </button>
+              {denied ? null : (
+                <button
+                  className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[11px] text-primary hover:underline disabled:opacity-50"
+                  disabled={busy !== null}
+                  onClick={() => void refreshAll()}
+                >
+                  {busy === 'refresh-all' ? 'refreshing…' : 'refresh all'}
+                </button>
+              )}
             </span>
           </div>
 
@@ -589,7 +608,9 @@ export default function SkillsPage() {
                       skipped={skipped.has(r.name)}
                       onSkip={(skip) => void toggleSkip(r.name, skip)}
                       online={pcOnline}
-                      comparing={!current}
+                      comparing={!current && !machinesDenied}
+                      readOnly={Boolean(denied)}
+                      noMachine={Boolean(machinesDenied)}
                       busy={busy}
                       onPull={() => r.cmp && pullOne(r.cmp)}
                       onSend={() => r.cmp && sendOne(r.cmp)}
@@ -604,7 +625,7 @@ export default function SkillsPage() {
               </div>
             </Card>
           )}
-          {rows.length > 0 ? (
+          {rows.length > 0 && !denied ? (
             <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
               Untick any skill, synced or not, to skip it: boxes don&apos;t get it (running boxes
               drop it right away, new boxes never install it), and later syncs and the first seed
@@ -659,6 +680,8 @@ function SkillTableRow({
   onSkip,
   online,
   comparing,
+  readOnly,
+  noMachine,
   busy,
   onPull,
   onSend,
@@ -676,6 +699,10 @@ function SkillTableRow({
   onSkip: (skip: boolean) => void;
   online: boolean;
   comparing: boolean;
+  /** The person may not change the library. */
+  readOnly: boolean;
+  /** Nor compare it with a machine: the status is the Hub's alone. */
+  noMachine: boolean;
   busy: string | null;
   onPull: () => void;
   onSend: () => void;
@@ -693,13 +720,15 @@ function SkillTableRow({
   const stale = !skipped && cmp?.status === 'skipped';
   const status = skipped
     ? 'Skipped'
-    : comparing || stale
-      ? 'Checking…'
-      : cmp
-        ? statusLabel(cmp, machine, online)
-        : online
-          ? 'Only on Hub'
-          : `${machine} offline`;
+    : noMachine && s
+      ? 'On Hub'
+      : comparing || stale
+        ? 'Checking…'
+        : cmp
+          ? statusLabel(cmp, machine, online)
+          : online
+            ? 'Only on Hub'
+            : `${machine} offline`;
   return (
     <div
       className={`grid grid-cols-[minmax(0,1fr)_150px_170px_360px_44px] items-start gap-3 px-5 py-3.5 max-lg:grid-cols-1${skipped ? ' bg-background/60' : ''}`}
@@ -816,7 +845,11 @@ function SkillTableRow({
             {busy === `send:${name}` ? 'Sending…' : `Send to ${machine}`}
           </Button>
         ) : null}
-        {s ? (
+        {s && readOnly ? (
+          <span className="text-[12px] text-muted-foreground">
+            {(s.policy ?? 'auto') === 'auto' ? 'auto-update' : 'approve updates'}
+          </span>
+        ) : s ? (
           <>
             <Select
               aria-label={`Update policy for ${name}`}
@@ -874,7 +907,7 @@ function SkillTableRow({
           type="checkbox"
           className="size-4 cursor-pointer accent-primary disabled:cursor-default"
           checked={!skipped}
-          disabled={busy !== null}
+          disabled={busy !== null || readOnly}
           onChange={(e) => onSkip(!e.target.checked)}
           aria-label={(skipped ? 'Sync ' : 'Skip ') + name}
           title={

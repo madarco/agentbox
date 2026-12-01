@@ -173,18 +173,7 @@ export const accountLoginSchema = z.object({
 });
 export type AccountLogin = z.infer<typeof accountLoginSchema>;
 
-/**
- * The name a NEW account gets for a typed one (`normalizeAccountName` in
- * `@agentbox/core`, restated for the browser): lowercased, runs of spaces or
- * `-` turned into `_`; null when it still isn't a name.
- */
-export function newAccountName(typed: string): string | null {
-  const name = typed
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_');
-  return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
-}
+export { newAccountName } from './forms.js';
 
 const accountPath = { agent: z.string(), id: z.string() };
 

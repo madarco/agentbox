@@ -8,7 +8,7 @@
 // schema. PURE REST CLIENT: the hub posts to and deletes on agent-box.sh, the browser
 // only calls /api/v1/usage/share.
 
-import { SHARE_NAME_RE, type RangeId, type UsageShare } from '@agentbox/usage-view';
+import type { RangeId, UsageShare } from '@agentbox/usage-view';
 import { UsageView } from '@agentbox/usage-view/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs } from '@/components/ui/tabs';
 import { Icons } from '@/components/icons';
 import { localDay, usageShareBody, withShareName } from '@/app/(usage)/lib/usage-page';
+import { formProblem, shareNameInput } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 
 interface Preview {
@@ -117,7 +118,7 @@ export function ShareDialog({
     };
   }, [range, tz, subscription, today, refresh]);
 
-  const valid = name === '' || SHARE_NAME_RE.test(name);
+  const valid = name === '' || formProblem(shareNameInput, name) === null;
   // The one object the page preview, the JSON tab and the POST all use.
   // The preview's share with the typed name, as the hub will post it (see `withShareName`).
   const shown: UsageShare | null = useMemo(

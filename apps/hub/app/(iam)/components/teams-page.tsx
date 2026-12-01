@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import { nameInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
 import { loginOf, useCan } from './identity';
@@ -223,8 +224,9 @@ function TeamNameDialog({
       canSubmit={next.length > 0 && next !== team?.name}
       onClose={onClose}
       onSubmit={async () => {
-        if (team) await hubRpc.iam.updateTeam({ id: team.id, name: next });
-        else await hubRpc.iam.createTeam({ name: next });
+        const name = parseForm(nameInput, next);
+        if (team) await hubRpc.iam.updateTeam({ id: team.id, name });
+        else await hubRpc.iam.createTeam({ name });
         await onDone();
       }}
     >

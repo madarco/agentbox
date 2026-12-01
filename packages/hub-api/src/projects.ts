@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
+import { PROJECT_NAME_MESSAGE, PROJECT_NAME_RE } from './forms.js';
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
 
@@ -305,8 +306,7 @@ export const checkpointDefaultResultSchema = open({
 
 // ── POST /projects ──
 
-// One path segment: letters, digits, `.`, `_`, `-`; no leading dot; max 100 chars.
-export const PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export { PROJECT_NAME_RE };
 
 /** `{ path }` registers a folder that exists; `{ parent, name, git? }` creates `<parent>/<name>` first. */
 function parseProject(
@@ -334,8 +334,7 @@ function parseProject(
   if (typeof name !== 'string' || !PROJECT_NAME_RE.test(name)) {
     return {
       ok: false,
-      message:
-        'name must be a single folder name (letters, digits, . _ -; no leading dot, no slashes)',
+      message: PROJECT_NAME_MESSAGE,
     };
   }
   const g = optionalBool(git, 'git');

@@ -16,9 +16,7 @@ async function fetchUsedSubscriptions(): Promise<string[]> {
 }
 
 async function fetchAccounts(): Promise<SubscriptionAccount[]> {
-  const r = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
-  if (!r.ok) return [];
-  return ((await r.json()) as { accounts?: SubscriptionAccount[] }).accounts ?? [];
+  return (await hubRpc.accounts.list({})).accounts;
 }
 
 export interface SubscriptionFilter {
