@@ -4,6 +4,7 @@
 import { authMode } from '@/lib/auth-config';
 import { SkillsError, type SkillsStore } from '@/lib/backend/skills';
 import { requestActor } from '@/lib/request-actor';
+import { requireOrg } from '@/lib/request-scope';
 import {
   skillContentReadAuthorized,
   skillMachineActAuthorized,
@@ -35,13 +36,15 @@ export function skillBytesReadAllowed(req: Request): boolean {
 }
 
 /**
- * Comparing, pulling and sending with a machine: the owner session, the admin
+ * Comparing, pulling and sending with a machine: an owner session, the admin
  * token, or loopback on a token hub. Never an enrolled device's token (see
  * `skillMachineActAuthorized`).
  */
 export function skillMachineActAllowed(req: Request): boolean {
+  const { actor, role } = requireOrg(req);
   return skillMachineActAuthorized({
-    actor: requestActor(req),
+    actor,
+    role,
     mode: authMode(),
     adminToken: process.env.AGENTBOX_RELAY_ADMIN_TOKEN ?? '',
     providedToken: req.headers.get('x-agentbox-admin-token') ?? '',
@@ -51,8 +54,10 @@ export function skillMachineActAllowed(req: Request): boolean {
 
 /** Comparing with machine `id`: as {@link skillMachineActAllowed}, plus that machine's own device token. */
 export function skillMachineCompareAllowed(req: Request, id: string): boolean {
+  const { actor, role } = requireOrg(req);
   return skillMachineCompareAuthorized({
-    actor: requestActor(req),
+    actor,
+    role,
     machineId: id,
     mode: authMode(),
     adminToken: process.env.AGENTBOX_RELAY_ADMIN_TOKEN ?? '',

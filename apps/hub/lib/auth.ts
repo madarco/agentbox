@@ -22,6 +22,7 @@ import { nextCookies } from 'better-auth/next-js';
 import { organization, twoFactor } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { hubAccessControl, hubRoles } from './auth-access';
+import { hubScopePlugin } from './auth-scope';
 import { cookieSecure, passkeyOrigin, passkeysAvailable } from './auth-config';
 import { ensureDefaultTenant, resolveMembership } from './auth-tenant';
 import { type AuthDb, getAuthDb } from './db/index';
@@ -77,6 +78,10 @@ function authOptions(authDb: AuthDb) {
     // the sign-up endpoint either.
     emailAndPassword: { enabled: true, disableSignUp: true },
     session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+    // The gate asks `/hub-scope` on every request of a signed-in user, over
+    // loopback, so every user shares one client address: the per-IP limiter
+    // would deny them all as soon as a few dashboards poll.
+    rateLimit: { customRules: { '/hub-scope': false as const } },
     advanced: {
       defaultCookieAttributes: {
         httpOnly: true,
@@ -137,6 +142,7 @@ function authOptions(authDb: AuthDb) {
         authenticatorSelection: { userVerification: 'required' },
       }),
       passkeysOnlyWhenAvailable(),
+      hubScopePlugin(authDb),
       nextCookies(),
     ],
   };

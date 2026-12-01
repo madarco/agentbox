@@ -42,6 +42,14 @@ export function isLoopbackAddress(addr: string | undefined): boolean {
 export const DEVICE_ID_HEADER = 'x-agentbox-device-id';
 
 /**
+ * Trusted headers carrying the verified device's organization and team (stored
+ * when it was enrolled), set by server.ts next to {@link DEVICE_ID_HEADER} under
+ * the same strip-then-stamp contract.
+ */
+export const DEVICE_ORGANIZATION_HEADER = 'x-agentbox-device-organization';
+export const DEVICE_TEAM_HEADER = 'x-agentbox-device-team';
+
+/**
  * Trusted header carrying the request's source address, for display and
  * per-source limits (device enrollment). server.ts strips any client copy and
  * sets it from the socket peer — or, when that peer is loopback (Caddy, or a

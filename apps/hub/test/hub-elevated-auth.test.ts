@@ -17,6 +17,10 @@ function req(actor: string, opts: { admin?: string; body?: unknown } = {}): Requ
     headers: {
       'content-type': 'application/json',
       'x-agentbox-actor': actor,
+      // proxy.ts stamps the hub's signed-in owner so; other actors get their own role.
+      ...(actor === 'session'
+        ? { 'x-agentbox-organization': 'org_default', 'x-agentbox-role': 'owner' }
+        : {}),
       ...(opts.admin ? { 'x-agentbox-admin-token': opts.admin } : {}),
     },
     body: JSON.stringify(opts.body ?? {}),
@@ -68,6 +72,11 @@ describe('POST /devices/approve (#422 hole)', () => {
   it('accepts the API key plus the admin token', async () => {
     const res = await approve(req('api-key', { admin: ADMIN, body: { userCode: code() } }));
     expect(res.status).toBe(200);
+  });
+  it('refuses a signed-in session that is not the owner', async () => {
+    const r = req('session', { body: { userCode: code() } });
+    r.headers.set('x-agentbox-role', 'admin');
+    expect((await approve(r)).status).toBe(403);
   });
   it('accepts a signed-in session', async () => {
     const res = await approve(req('session', { body: { userCode: code() } }));

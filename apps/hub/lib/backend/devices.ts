@@ -7,6 +7,7 @@
 // memory only (a hub restart drops them and the CLI says to re-run `hub login`);
 // approved devices live in the repo, with the token stored as a sha256 hash.
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 
 export interface DeviceRecord {
   /** The PC's machine id (`~/.agentbox/machine-id`). */
@@ -17,6 +18,9 @@ export interface DeviceRecord {
   revokedAt: number | null;
   /** Reserved for Stage 2 (users). Always null today. */
   userId: string | null;
+  /** The organization and team of whoever approved it; the default for devices enrolled before. */
+  organizationId: string;
+  teamId: string | null;
 }
 
 /** Storage for approved devices. `apps/hub/lib/devices-sqlite.ts` in production. */
@@ -25,7 +29,13 @@ export interface DeviceRepo {
   list(): DeviceRecord[];
   findByTokenHash(hash: string): DeviceRecord | null;
   /** Insert, or re-enroll an existing id: new token, label, `revokedAt` cleared. */
-  enroll(rec: { id: string; label: string; tokenHash: string; now: number }): DeviceRecord;
+  enroll(rec: {
+    id: string;
+    label: string;
+    tokenHash: string;
+    now: number;
+    tenant: TenantScope;
+  }): DeviceRecord;
   setLabel(id: string, label: string): boolean;
   /** Sets `revokedAt` and drops the token hash, so the old token can never match again. */
   revoke(id: string, now: number): 'revoked' | 'already' | 'missing';
@@ -77,7 +87,11 @@ export interface DeviceService {
   }): StartCodeResult;
   claim(deviceCode: string): ClaimResult;
   listPending(): PendingCode[];
-  approve(userCode: string): { ok: true; device: DeviceRecord } | { ok: false; error: string };
+  /** `tenant` is the approver's: the device acts in that organization from then on. */
+  approve(
+    userCode: string,
+    tenant?: TenantScope,
+  ): { ok: true; device: DeviceRecord } | { ok: false; error: string };
   deny(userCode: string): boolean;
   /** Deny every waiting code at once (the owner's way out of a flood). Returns how many. */
   clearPending(): number;
@@ -136,7 +150,7 @@ function mintUserCode(): string {
 
 interface PendingEntry extends PendingCode {
   deviceCode: string;
-  state: 'pending' | 'denied' | { approved: { token: string } };
+  state: 'pending' | 'denied' | { approved: { token: string; tenant: TenantScope } };
 }
 
 export function createDeviceService(deps: { repo: DeviceRepo; now?: () => number }): DeviceService {
@@ -228,13 +242,14 @@ export function createDeviceService(deps: { repo: DeviceRepo; now?: () => number
       // The token takes effect HERE, when the PC actually holds it — not at
       // approval. A CLI that dies between the two leaves an enrolled machine's
       // old token working instead of leaving it with neither.
-      const { token } = e.state.approved;
+      const { token, tenant } = e.state.approved;
       const wasEnrolled = repo.get(e.deviceId) !== null;
       const device = repo.enroll({
         id: e.deviceId,
         label: e.label,
         tokenHash: hashDeviceToken(token),
         now: now(),
+        tenant,
       });
       // A re-enrolled device's old token stopped matching the moment its hash was
       // replaced; anything still streaming on it must be closed like a revocation.
@@ -259,17 +274,27 @@ export function createDeviceService(deps: { repo: DeviceRepo; now?: () => number
         }));
     },
 
-    approve(userCode) {
+    approve(userCode, tenant = DEFAULT_TENANT_SCOPE) {
       sweep();
       const e = byUserCode(userCode);
       if (!e || e.state !== 'pending') return { ok: false, error: 'no pending code matches' };
+      // Re-enrolling another organization's device would move it into this one.
+      const enrolled = repo.get(e.deviceId);
+      if (enrolled && enrolled.organizationId !== tenant.organizationId) {
+        return { ok: false, error: 'no pending code matches' };
+      }
       const token = DEVICE_TOKEN_PREFIX + randomBytes(32).toString('base64url');
-      e.state = { approved: { token } };
+      e.state = { approved: { token, tenant } };
       // What the device will look like once its poll collects the token (that is
       // when it is written — see `claim`).
-      const existing = repo.get(e.deviceId);
-      const device: DeviceRecord = existing
-        ? { ...existing, label: e.label, revokedAt: null }
+      const device: DeviceRecord = enrolled
+        ? {
+            ...enrolled,
+            label: e.label,
+            revokedAt: null,
+            organizationId: tenant.organizationId,
+            teamId: tenant.teamId,
+          }
         : {
             id: e.deviceId,
             label: e.label,
@@ -277,6 +302,8 @@ export function createDeviceService(deps: { repo: DeviceRepo; now?: () => number
             lastSeenAt: null,
             revokedAt: null,
             userId: null,
+            organizationId: tenant.organizationId,
+            teamId: tenant.teamId,
           };
       return { ok: true, device };
     },
@@ -346,6 +373,8 @@ export function createMemoryDeviceRepo(): DeviceRepo {
       lastSeenAt: r.lastSeenAt,
       revokedAt: r.revokedAt,
       userId: r.userId,
+      organizationId: r.organizationId,
+      teamId: r.teamId,
     };
   };
   return {
@@ -358,7 +387,7 @@ export function createMemoryDeviceRepo(): DeviceRepo {
       for (const r of rows.values()) if (r.tokenHash === hash) return strip(r);
       return null;
     },
-    enroll: ({ id, label, tokenHash, now }) => {
+    enroll: ({ id, label, tokenHash, now, tenant }) => {
       const prev = rows.get(id);
       const row = {
         id,
@@ -368,6 +397,8 @@ export function createMemoryDeviceRepo(): DeviceRepo {
         lastSeenAt: prev?.lastSeenAt ?? null,
         revokedAt: null,
         userId: prev?.userId ?? null,
+        organizationId: tenant.organizationId,
+        teamId: tenant.teamId,
       };
       rows.set(id, row);
       return strip(row);

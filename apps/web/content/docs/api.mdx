@@ -56,6 +56,27 @@ the same `Authorization: Bearer`, it is per computer, and revoking it refuses th
 computer's next request and closes any request it holds open (it does not rotate custody secrets it already read). The CLI stores it in
 `~/.agentbox/control-plane/device.json` (`0600`, field `token`).
 
+### Roles
+
+On a deployed hub every request acts in the hub's organization with a **role**: `owner`,
+`admin` or `member`. A signed-in browser has its account's role in the organization, read
+afresh on every request, so removing someone or lowering their role takes effect on their next
+request. The API key and the hub token act as an owner, a device token as an admin, and a local
+hub (no accounts) as an owner, so none of them changes.
+
+- **Reads** (`GET`) need a member.
+- **Writes** (`POST`, `PUT`, `PATCH`, `DELETE`) need an admin.
+- **Owner only:** approving and denying devices, and clearing waiting codes.
+- **Not for members, although reads:** custody (`GET /custody`, `/custody/{path}`,
+  `/custody/blob/{path}`), the waiting device codes, an LLM or GitHub sign-in in progress, and a
+  box's VNC.
+- **Open to members, although writes:** `POST /projects/{id}/create-preflight`,
+  `POST /providers/{id}/size-check`, `POST /settings/git-accounts/check` (they change nothing) and
+  the MCP endpoint.
+
+A role below what a request needs gets `403 forbidden`. An account that belongs to no
+organization gets `403` on every request.
+
 ## Response shape
 
 Success responses return the resource or collection directly. Errors are always:
@@ -65,7 +86,7 @@ Success responses return the resource or collection directly. Errors are always:
 ```
 
 with an HTTP status that matches the `code` (`400 invalid_request`,
-`401 unauthorized`, `404 not_found`, `409 conflict`, `503 backend_unavailable`,
+`401 unauthorized`, `403 forbidden`, `404 not_found`, `409 conflict`, `503 backend_unavailable`,
 `500 internal`).
 
 Two more codes also answer `409`, and both carry a `details` object naming the

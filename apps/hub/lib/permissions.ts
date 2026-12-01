@@ -7,8 +7,9 @@
  * - member: reads. Sees the boxes, projects, approvals, usage and history,
  *           and can open a box's web UI, but changes nothing.
  *
- * Pure: no imports, safe on the client and in `proxy.ts`.
+ * Pure: no runtime imports, safe on the client and in `proxy.ts`.
  */
+import type { RequestActor } from './request-actor';
 
 export type MemberRole = 'owner' | 'admin' | 'member';
 
@@ -50,6 +51,8 @@ export const permissions = {
   // Skills library.
   manageSkills: ['owner', 'admin'],
   viewSkills: ['owner', 'admin', 'member'],
+  // Comparing, pulling and sending skills with an enrolled PC: acts on the owner's machine.
+  actOnMachines: ['owner'],
 
   // Usage, history and benchmarks.
   viewUsage: ['owner', 'admin', 'member'],
@@ -121,4 +124,47 @@ export function getAssignableRoles(role: MemberRole): MemberRole[] {
 export function canManageMember(actor: MemberRole, target: MemberRole): boolean {
   if (!hasPermission(actor, 'removeMember')) return false;
   return isRoleHigherOrEqual(actor, target);
+}
+
+/** Who is asking: the gate's actor and the role it resolved for them (`lib/request-scope.ts`). */
+export interface Caller {
+  actor: RequestActor;
+  role: MemberRole;
+}
+
+/** What the caller proved beyond its actor (the admin token, checked by the route). */
+export interface OwnerProof {
+  adminToken: boolean;
+}
+
+/**
+ * Whether the caller may enroll a new device (approve, deny, clear pending). A
+ * signed-in owner may; so may the API key, but only together with the admin
+ * token: the key alone travels to the tray and every thin client, and an
+ * enrolled device's token is an elevated credential (custody byte reads), so
+ * the key must not be able to mint one. Never a device: a stolen laptop must not
+ * mint itself a spare token before it is revoked. (No devices exist on a hub
+ * without the password profile, so other actors never reach this.)
+ */
+export function canApproveDevices(
+  caller: Caller,
+  proof: OwnerProof = { adminToken: false },
+): boolean {
+  const { actor, role } = caller;
+  if (actor.kind === 'session') return hasPermission(role, 'manageDevices');
+  return actor.kind === 'api-key' && proof.adminToken;
+}
+
+/**
+ * Whether the caller may revoke or rename device `id`: whoever may approve
+ * devices may touch any device; a device only itself (`agentbox hub logout`).
+ * A stolen laptop must not be able to lock the owner's other computers out.
+ */
+export function canManageDevice(
+  caller: Caller,
+  id: string,
+  proof: OwnerProof = { adminToken: false },
+): boolean {
+  if (canApproveDevices(caller, proof)) return true;
+  return caller.actor.kind === 'device' && caller.actor.deviceId === id;
 }
