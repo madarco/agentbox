@@ -3,7 +3,7 @@ import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
 import { API_PUBLIC, isApiSurface } from '../lib/api-surface';
 
 // Paths the gate opens without credentials that are not contract procedures.
-const NOT_IN_CONTRACT = ['/api/v1/health', '/api/v1/openapi.json', '/api/v1/docs'];
+const NOT_IN_CONTRACT = ['/api/v1/openapi.json', '/api/v1/docs'];
 
 describe('the gate and the contract agree on what is public', () => {
   const routes = contractRoutes(hubApiContract);

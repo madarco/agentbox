@@ -76,9 +76,11 @@ hub (no accounts) as an owner, so none of them changes.
 
 `HEAD` follows the rule of `GET` on the same path.
 
-A member reads boxes without the URLs that carry a credential: `vncUrl` is `null`,
-`previewUrls` is left out, `originUrl` loses any `user:token@`, and `GET /boxes/{id}/web`
-answers `signInUrl: null` (the plain `url` still opens the box's web page). An admin, an owner,
+A member reads without the URLs that carry a credential: a box's `vncUrl` is `null` and its
+`previewUrls` is left out, `GET /boxes/{id}/web` answers `signInUrl: null` (the plain `url`
+still opens the box's web page), and every repo URL loses any `user:token@` (a box's or a
+project's `originUrl`, a workspace project's `repoUrl` in `/workspaces`, and the `repoUrl` of
+`/history/host` and `/activity`). An admin, an owner,
 the API key and device tokens get the full payload.
 
 A role below what a request needs gets `403 forbidden`. An account that belongs to no
@@ -385,12 +387,12 @@ defaults to `claude` and `scope` to `project`. A file is `{ path, version, sha25
 updatedAt, origin: { boxId, boxName, provider, hostId } }`. `origin.provider` is `host` for a file
 imported from the hub machine's own agent dir.
 
-| Method + path                  | Description                                                                                                                |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /history/memory`          | `{ repoKey, agent, scope, files }`: the latest version of every live file. Deleted paths are left out unless `?deleted=1`. |
-| `GET /history/memory/repos`    | `{ sets: [{ repoKey, agent, scope, files, versions, updatedAt }] }`, newest write first.                                   |
-| `GET /history/memory/versions` | `{ path, versions }`: every version of `?path=`, oldest first, deletions included. `404` for a path never written.         |
-| `GET /history/memory/file`     | `{ file, content }`: `?path=` at `?version=` (default: the latest), `content` base64. `404` when deleted or absent.        |
+| Method + path                  | Description                                                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /history/memory`          | `{ repoKey, agent, scope, files }`: the latest version of every live file. Deleted paths are left out unless `?deleted=1`.                 |
+| `GET /history/memory/repos`    | `{ sets: [{ repoKey, agent, scope, files, versions, updatedAt }] }`, newest write first.                                                   |
+| `GET /history/memory/versions` | `{ repoKey, agent, scope, path, versions }`: every version of `?path=`, oldest first, deletions included. `404` for a path never written.  |
+| `GET /history/memory/file`     | `{ repoKey, agent, scope, file, content }`: `?path=` at `?version=` (default: the latest), `content` base64. `404` when deleted or absent. |
 
 **MCP.** `POST /api/mcp` (outside `/api/v1`, same auth) serves the history and memory above as
 MCP tools (`sessions_list`, `sessions_search`, `session_get`, `memory_list`, `memory_get`,
@@ -830,10 +832,12 @@ credentials; its base self-heals, so a bake there is optional (a `force` rebuild
 `GET /api/v1/openapi.json` returns the raw OpenAPI 3.1 document you can feed to a
 client generator or an IDE's HTTP client.
 
-Some groups of endpoints are described by a typed contract instead of by hand (`Devices`
-and `Accounts` so far). For those, the document is generated from the same schemas the hub
-serves them with, so it cannot drift from what the hub accepts. URLs, bodies, status
-codes and the error envelope are unchanged.
+Some groups of endpoints are described by a typed contract instead of by hand: `Devices`,
+`Accounts`, the system endpoints (`System`, `Agents`, `Providers`, `Hosts`, `Fleet`,
+`Custody`, the `/settings/git-*` routes and `GET /open-targets`), the benchmark
+endpoints under `/perf`, and `Workspaces`, `Tasks`, `Managers` and `Timeline`. For those, the document is
+generated from the same schemas the hub serves them with, so it cannot drift from what the hub
+accepts. URLs, bodies, status codes and the error envelope are unchanged.
 
 The hub's own web pages call the same procedures at `/api/rpc` in oRPC's RPC encoding. That
 path is gated exactly like `/api/v1`, but it is not a public contract: use `/api/v1`.

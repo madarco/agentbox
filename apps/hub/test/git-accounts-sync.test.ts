@@ -12,10 +12,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editGitAccounts, type GitAccount } from '@agentbox/relay';
 import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
-import { createGithubPrSync, defaultGhExec, REPO_MISS_TTL_MS } from '../lib/backend/github-prs';
-import { createGitAccountLoginBackend } from '../lib/backend/git-account-login';
-import { createGitAccountsBackend } from '../lib/backend/git-accounts';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
+import {
+  createGithubPrSync,
+  defaultGhExec,
+  REPO_MISS_TTL_MS,
+} from '../app/(workspaces)/lib/github-prs';
+import { createGitAccountLoginBackend } from '../app/(system)/lib/git-account-login';
+import { createGitAccountsBackend } from '../app/(system)/lib/git-accounts';
 import type { BackendDeps } from '../lib/backend/deps';
 import { activateHubGitAccounts } from '../lib/git-auth';
 import { hubCloneUrl } from '../lib/hub-worker';

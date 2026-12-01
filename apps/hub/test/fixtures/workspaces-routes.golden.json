@@ -1,0 +1,7057 @@
+[
+  {
+    "call": "unavailable: GET /workspaces",
+    "status": 200,
+    "body": {
+      "workspaces": []
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /workspaces/ffffffffffffffff",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/rename",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff/managers",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/managers/register",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/managers/start",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff/managers/sessions",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff/timeline",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/timeline/events",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff/tasks",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks/assign",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks/reorder",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff/tasks/T-1",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-1"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks/T-1",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /workspaces/ffffffffffffffff/tasks/T-1",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks/T-1/assign",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks/T-1/done",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /workspaces/ffffffffffffffff/tasks/T-1/unassign",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /managers",
+    "status": 200,
+    "body": {
+      "managers": []
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/detect",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /managers/eeeeeeeeeeeeeeee",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /managers/eeeeeeeeeeeeeeee",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/attach",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/attach-box",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/heartbeat",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/message",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/notes",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/pin",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/resume",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /managers/eeeeeeeeeeeeeeee/stop",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /tasks",
+    "status": 200,
+    "body": {
+      "tasks": []
+    }
+  },
+  {
+    "call": "no PUT: PUT /workspaces",
+    "status": 405,
+    "body": null
+  },
+  {
+    "call": "no PATCH: PATCH /managers/eeeeeeeeeeeeeeee",
+    "status": 405,
+    "body": null
+  },
+  {
+    "call": "ws add no body: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (the hostname the folders are on)"
+      }
+    }
+  },
+  {
+    "call": "ws add empty body: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (the hostname the folders are on)"
+      }
+    }
+  },
+  {
+    "call": "ws add bad json: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "ws add array body: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "ws add number body: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "ws add host missing: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (the hostname the folders are on)"
+      }
+    }
+  },
+  {
+    "call": "ws add host blank: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (the hostname the folders are on)"
+      }
+    }
+  },
+  {
+    "call": "ws add host long: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (the hostname the folders are on)"
+      }
+    }
+  },
+  {
+    "call": "ws add machineId bad: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "machineId must be a machine id (a lowercase UUID)"
+      }
+    }
+  },
+  {
+    "call": "ws add root missing: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "root is required (absolute folder path on `host`)"
+      }
+    }
+  },
+  {
+    "call": "ws add root relative: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "root must be absolute"
+      }
+    }
+  },
+  {
+    "call": "ws add name number: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name must be a string"
+      }
+    }
+  },
+  {
+    "call": "ws add name blank: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name must not be empty"
+      }
+    }
+  },
+  {
+    "call": "ws add name long: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name too long (max 60 chars)"
+      }
+    }
+  },
+  {
+    "call": "ws add projects not array: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "projects must be an array"
+      }
+    }
+  },
+  {
+    "call": "ws add projects too many: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "too many projects (max 200)"
+      }
+    }
+  },
+  {
+    "call": "ws add project not object: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "each project must be an object"
+      }
+    }
+  },
+  {
+    "call": "ws add project relative: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "project.path must be an absolute path"
+      }
+    }
+  },
+  {
+    "call": "ws add project name number: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "project.name must be a string"
+      }
+    }
+  },
+  {
+    "call": "ws add project repoUrl number: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "project.repoUrl must be a string"
+      }
+    }
+  },
+  {
+    "call": "ws add project repoUrl long: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "project.repoUrl too long (max 1024 chars)"
+      }
+    }
+  },
+  {
+    "call": "ws add id number: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "id must be a string"
+      }
+    }
+  },
+  {
+    "call": "ws add id bad: POST /workspaces",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "id must be a workspace id (16 hex chars)"
+      }
+    }
+  },
+  {
+    "call": "ws add text/plain: POST /workspaces",
+    "status": 200,
+    "body": {
+      "id": "<hex16#1>",
+      "name": "shop",
+      "projects": [
+        {
+          "id": "<hex16#2>",
+          "name": "app",
+          "repoUrl": "git@github.com:acme/app.git"
+        }
+      ],
+      "hosts": {
+        "<machineId>": {
+          "root": "<root>",
+          "projectRoots": {
+            "<hex16#2>": "<root>/app"
+          },
+          "seenAt": "<iso>",
+          "label": "laptop"
+        }
+      },
+      "root": "<root>",
+      "projectIds": [
+        "<hex16#2>",
+        "<hex16#3>"
+      ],
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "managers": {
+        "running": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "call": "ws add again: POST /workspaces",
+    "status": 200,
+    "body": {
+      "id": "<hex16#1>",
+      "name": "shop",
+      "projects": [
+        {
+          "id": "<hex16#2>",
+          "name": "app",
+          "repoUrl": "git@github.com:acme/app.git"
+        }
+      ],
+      "hosts": {
+        "<machineId>": {
+          "root": "<root>",
+          "projectRoots": {
+            "<hex16#2>": "<root>/app"
+          },
+          "seenAt": "<iso>",
+          "label": "laptop"
+        }
+      },
+      "root": "<root>",
+      "projectIds": [
+        "<hex16#2>",
+        "<hex16#3>"
+      ],
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "managers": {
+        "running": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "call": "ws add second: POST /workspaces",
+    "status": 200,
+    "body": {
+      "id": "<hex16#4>",
+      "name": "other",
+      "projects": [
+        {
+          "id": "<hex16#5>",
+          "name": "api"
+        }
+      ],
+      "hosts": {
+        "<otherMachine>": {
+          "root": "/home/dev/other",
+          "projectRoots": {
+            "<hex16#5>": "/home/dev/other/api"
+          },
+          "seenAt": "<iso>",
+          "label": "other-pc"
+        }
+      },
+      "projectIds": [
+        "<hex16#5>"
+      ],
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "managers": {
+        "running": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "call": "ws add unknown id: POST /workspaces",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "ws list: GET /workspaces",
+    "status": 200,
+    "body": {
+      "workspaces": [
+        {
+          "id": "<hex16#4>",
+          "name": "other",
+          "projects": [
+            {
+              "id": "<hex16#5>",
+              "name": "api"
+            }
+          ],
+          "hosts": {
+            "<otherMachine>": {
+              "root": "/home/dev/other",
+              "projectRoots": {
+                "<hex16#5>": "/home/dev/other/api"
+              },
+              "seenAt": "<iso>",
+              "label": "other-pc"
+            }
+          },
+          "projectIds": [
+            "<hex16#5>"
+          ],
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "managers": {
+            "running": 0,
+            "total": 0
+          }
+        },
+        {
+          "id": "<hex16#1>",
+          "name": "shop",
+          "projects": [
+            {
+              "id": "<hex16#2>",
+              "name": "app",
+              "repoUrl": "git@github.com:acme/app.git"
+            }
+          ],
+          "hosts": {
+            "<machineId>": {
+              "root": "<root>",
+              "projectRoots": {
+                "<hex16#2>": "<root>/app"
+              },
+              "seenAt": "<iso>",
+              "label": "<hostname>"
+            }
+          },
+          "root": "<root>",
+          "projectIds": [
+            "<hex16#2>",
+            "<hex16#3>"
+          ],
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "managers": {
+            "running": 0,
+            "total": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "ws get: GET /workspaces/<hex16#1>",
+    "status": 200,
+    "body": {
+      "id": "<hex16#1>",
+      "name": "shop",
+      "projects": [
+        {
+          "id": "<hex16#2>",
+          "name": "app",
+          "repoUrl": "git@github.com:acme/app.git"
+        }
+      ],
+      "hosts": {
+        "<machineId>": {
+          "root": "<root>",
+          "projectRoots": {
+            "<hex16#2>": "<root>/app"
+          },
+          "seenAt": "<iso>",
+          "label": "<hostname>"
+        }
+      },
+      "root": "<root>",
+      "projectIds": [
+        "<hex16#2>",
+        "<hex16#3>"
+      ],
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "managers": {
+        "running": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "call": "ws get unknown: GET /workspaces/ffffffffffffffff",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "ws rename no body: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "ws rename empty body: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "ws rename bad json: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "ws rename array body: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "ws rename number body: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "ws rename missing: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "ws rename blank: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "ws rename long: POST /workspaces/<hex16#1>/rename",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "name too long (max 60 chars)"
+      }
+    }
+  },
+  {
+    "call": "ws rename unknown: POST /workspaces/ffffffffffffffff/rename",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "ws rename ok: POST /workspaces/<hex16#1>/rename",
+    "status": 200,
+    "body": {
+      "id": "<hex16#1>",
+      "name": "storefront",
+      "projects": [
+        {
+          "id": "<hex16#2>",
+          "name": "app",
+          "repoUrl": "git@github.com:acme/app.git"
+        }
+      ],
+      "hosts": {
+        "<machineId>": {
+          "root": "<root>",
+          "projectRoots": {
+            "<hex16#2>": "<root>/app"
+          },
+          "seenAt": "<iso>",
+          "label": "<hostname>"
+        }
+      },
+      "root": "<root>",
+      "projectIds": [
+        "<hex16#2>",
+        "<hex16#3>"
+      ],
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "managers": {
+        "running": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "call": "detect no body: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "detect empty body: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "detect bad json: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "detect array body: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "detect number body: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "detect runId bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "runId must be 32 hex characters"
+      }
+    }
+  },
+  {
+    "call": "detect tmuxPane bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tmuxPane must be a tmux pane id like %3"
+      }
+    }
+  },
+  {
+    "call": "detect tmuxSession bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tmuxSession must be an agentbox-manager-<16 hex> session name"
+      }
+    }
+  },
+  {
+    "call": "detect agent unknown: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "detect sessionId bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId is required (alphanumeric with - or _)"
+      }
+    }
+  },
+  {
+    "call": "detect cwd relative: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "cwd must be an absolute path"
+      }
+    }
+  },
+  {
+    "call": "detect pid bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pid must be a positive integer"
+      }
+    }
+  },
+  {
+    "call": "detect host number: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host must be a string"
+      }
+    }
+  },
+  {
+    "call": "detect host long: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host too long (max 255 chars)"
+      }
+    }
+  },
+  {
+    "call": "detect machineId bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "machineId must be a machine id (a lowercase UUID)"
+      }
+    }
+  },
+  {
+    "call": "detect machineId without host: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "machineId needs host (its hostname label)"
+      }
+    }
+  },
+  {
+    "call": "detect managerId bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "managerId must be a manager id (16 hex)"
+      }
+    }
+  },
+  {
+    "call": "detect projects bad: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "projects must be an array"
+      }
+    }
+  },
+  {
+    "call": "detect home number: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "home must be a string"
+      }
+    }
+  },
+  {
+    "call": "detect home relative: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "home must be an absolute path"
+      }
+    }
+  },
+  {
+    "call": "detect boxId number: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId must be a string"
+      }
+    }
+  },
+  {
+    "call": "detect boxJobId number: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxJobId must be a string"
+      }
+    }
+  },
+  {
+    "call": "detect box and job: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "send either boxId or boxJobId, not both"
+      }
+    }
+  },
+  {
+    "call": "detect home folder: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "not creating a workspace at /: it is the filesystem root. Register the project folder instead: agentbox workspace add <project folder>"
+      }
+    }
+  },
+  {
+    "call": "detect created: POST /managers/detect",
+    "status": 201,
+    "body": {
+      "manager": {
+        "id": "<hex16#6>",
+        "workspaceId": "<hex16#1>",
+        "agent": "claude",
+        "kind": "external",
+        "cwd": "<root>",
+        "sessionId": "<S1>",
+        "host": "laptop",
+        "machineId": "<machineId>",
+        "pid": 4242,
+        "tmuxPane": "%3",
+        "boxIds": [],
+        "boxJobIds": [],
+        "createdAt": "<iso>",
+        "lastSeenAt": "<iso>",
+        "status": "running",
+        "hostIsHub": true,
+        "resumable": false,
+        "resumeBlockedBy": "running",
+        "workspaceName": "storefront",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        }
+      },
+      "workspace": {
+        "id": "<hex16#1>",
+        "name": "storefront",
+        "projects": [
+          {
+            "id": "<hex16#2>",
+            "name": "app",
+            "repoUrl": "git@github.com:acme/app.git"
+          }
+        ],
+        "hosts": {
+          "<machineId>": {
+            "root": "<root>",
+            "projectRoots": {
+              "<hex16#2>": "<root>/app"
+            },
+            "seenAt": "<iso>",
+            "label": "<hostname>"
+          }
+        },
+        "root": "<root>",
+        "projectIds": [
+          "<hex16#2>",
+          "<hex16#3>"
+        ],
+        "createdAt": "<iso>",
+        "updatedAt": "<iso>",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        },
+        "managers": {
+          "running": 1,
+          "total": 1
+        }
+      }
+    }
+  },
+  {
+    "call": "detect again: POST /managers/detect",
+    "status": 200,
+    "body": {
+      "manager": {
+        "id": "<hex16#6>",
+        "workspaceId": "<hex16#1>",
+        "agent": "claude",
+        "kind": "external",
+        "cwd": "<root>",
+        "sessionId": "<S1>",
+        "host": "laptop",
+        "machineId": "<machineId>",
+        "pid": 4242,
+        "tmuxPane": "%3",
+        "boxIds": [
+          "box-1"
+        ],
+        "boxJobIds": [],
+        "createdAt": "<iso>",
+        "lastSeenAt": "<iso>",
+        "status": "running",
+        "hostIsHub": true,
+        "resumable": false,
+        "resumeBlockedBy": "running",
+        "workspaceName": "storefront",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        }
+      },
+      "workspace": {
+        "id": "<hex16#1>",
+        "name": "storefront",
+        "projects": [
+          {
+            "id": "<hex16#2>",
+            "name": "app",
+            "repoUrl": "git@github.com:acme/app.git"
+          }
+        ],
+        "hosts": {
+          "<machineId>": {
+            "root": "<root>",
+            "projectRoots": {
+              "<hex16#2>": "<root>/app"
+            },
+            "seenAt": "<iso>",
+            "label": "<hostname>"
+          }
+        },
+        "root": "<root>",
+        "projectIds": [
+          "<hex16#2>",
+          "<hex16#3>"
+        ],
+        "createdAt": "<iso>",
+        "updatedAt": "<iso>",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        },
+        "managers": {
+          "running": 1,
+          "total": 1
+        }
+      }
+    }
+  },
+  {
+    "call": "task add no body: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "task add empty body: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "task add bad json: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "task add array body: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task add number body: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task add managerId bad: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "managerId must be a manager id (16 hex)"
+      }
+    }
+  },
+  {
+    "call": "task add note number: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "note must be a string"
+      }
+    }
+  },
+  {
+    "call": "task add note long: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "note too long (max 2000 chars)"
+      }
+    }
+  },
+  {
+    "call": "task add title missing: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "task add title long: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title too long (max 300 chars)"
+      }
+    }
+  },
+  {
+    "call": "task add description number: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "description must be a string"
+      }
+    }
+  },
+  {
+    "call": "task add projectId number: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "projectId must be a string"
+      }
+    }
+  },
+  {
+    "call": "task add externalRef not object: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "externalRef must be an object"
+      }
+    }
+  },
+  {
+    "call": "task add externalRef no kind: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "externalRef.kind is required (string)"
+      }
+    }
+  },
+  {
+    "call": "task add externalRef no id: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "externalRef.id is required (string)"
+      }
+    }
+  },
+  {
+    "call": "task add externalRef url number: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "externalRef.url must be a string"
+      }
+    }
+  },
+  {
+    "call": "task add boxId number: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId must be a string"
+      }
+    }
+  },
+  {
+    "call": "task add boxJobId number: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxJobId must be a string"
+      }
+    }
+  },
+  {
+    "call": "task add box and job: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "send either boxId or boxJobId, not both"
+      }
+    }
+  },
+  {
+    "call": "task add createdBy bad: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "createdBy must be one of human, manager, api"
+      }
+    }
+  },
+  {
+    "call": "task add dependsOn empty: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "dependsOn is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task add dependsOn bad: POST /workspaces/<hex16#1>/tasks",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "dependsOn entries must be task ids like T-1"
+      }
+    }
+  },
+  {
+    "call": "task add dependsOn unknown: POST /workspaces/<hex16#1>/tasks",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task add unknown box: POST /workspaces/<hex16#1>/tasks",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown box box-nope"
+      }
+    }
+  },
+  {
+    "call": "task add unknown ws: POST /workspaces/ffffffffffffffff/tasks",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "task add 1: POST /workspaces/<hex16#1>/tasks",
+    "status": 201,
+    "body": {
+      "id": "T-1",
+      "workspaceId": "<hex16#1>",
+      "title": "Checkout copy",
+      "status": "todo",
+      "order": 1,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "description": "the copy"
+    }
+  },
+  {
+    "call": "task add 2: POST /workspaces/<hex16#1>/tasks",
+    "status": 201,
+    "body": {
+      "id": "T-2",
+      "workspaceId": "<hex16#1>",
+      "title": "Payment page",
+      "status": "todo",
+      "order": 2,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "projectId": "proj-1",
+      "dependsOn": [
+        "T-1"
+      ],
+      "externalRef": {
+        "kind": "linear",
+        "id": "ENG-1",
+        "url": "https://linear.app/x/ENG-1"
+      },
+      "managerId": "<hex16#6>"
+    }
+  },
+  {
+    "call": "task add 3: POST /workspaces/<hex16#1>/tasks",
+    "status": 201,
+    "body": {
+      "id": "T-3",
+      "workspaceId": "<hex16#1>",
+      "title": "Third",
+      "status": "in_progress",
+      "order": 3,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "boxJobId": "job-1"
+    }
+  },
+  {
+    "call": "task list: GET /workspaces/<hex16#1>/tasks",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-1",
+          "workspaceId": "<hex16#1>",
+          "title": "Checkout copy",
+          "status": "todo",
+          "order": 1,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "description": "the copy"
+        },
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "todo",
+          "order": 2,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "dependsOn": [
+            "T-1"
+          ],
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          },
+          "managerId": "<hex16#6>"
+        },
+        {
+          "id": "T-3",
+          "workspaceId": "<hex16#1>",
+          "title": "Third",
+          "status": "in_progress",
+          "order": 3,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "boxJobId": "job-1"
+        }
+      ]
+    }
+  },
+  {
+    "call": "task list status: GET /workspaces/<hex16#1>/tasks?status=todo",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-1",
+          "workspaceId": "<hex16#1>",
+          "title": "Checkout copy",
+          "status": "todo",
+          "order": 1,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "description": "the copy"
+        },
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "todo",
+          "order": 2,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "dependsOn": [
+            "T-1"
+          ],
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          },
+          "managerId": "<hex16#6>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "task list bad status: GET /workspaces/<hex16#1>/tasks?status=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown status nope"
+      }
+    }
+  },
+  {
+    "call": "task list empty status: GET /workspaces/<hex16#1>/tasks?status=",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown status "
+      }
+    }
+  },
+  {
+    "call": "task list filters: GET /workspaces/<hex16#1>/tasks?projectId=proj-1&managerId=<hex16#6>&boxId=box-9",
+    "status": 200,
+    "body": {
+      "tasks": []
+    }
+  },
+  {
+    "call": "task list unknown ws: GET /workspaces/ffffffffffffffff/tasks",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "task get: GET /workspaces/<hex16#1>/tasks/T-1",
+    "status": 200,
+    "body": {
+      "id": "T-1",
+      "workspaceId": "<hex16#1>",
+      "title": "Checkout copy",
+      "status": "todo",
+      "order": 1,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "description": "the copy"
+    }
+  },
+  {
+    "call": "task get unknown: GET /workspaces/<hex16#1>/tasks/T-99",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task update no body: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "no updatable field in body"
+      }
+    }
+  },
+  {
+    "call": "task update empty body: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "no updatable field in body"
+      }
+    }
+  },
+  {
+    "call": "task update bad json: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "task update array body: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task update number body: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task update title blank: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title must be a non-empty string"
+      }
+    }
+  },
+  {
+    "call": "task update title long: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title too long (max 300 chars)"
+      }
+    }
+  },
+  {
+    "call": "task update description number: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "description must be a string"
+      }
+    }
+  },
+  {
+    "call": "task update status bad: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "status must be one of todo, in_progress, blocked, done"
+      }
+    }
+  },
+  {
+    "call": "task update projectId number: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "projectId must be a string or null"
+      }
+    }
+  },
+  {
+    "call": "task update dependsOn bad: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "dependsOn is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task update externalRef bad: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "externalRef must be an object"
+      }
+    }
+  },
+  {
+    "call": "task update managerId bad: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "managerId must be a manager id (16 hex)"
+      }
+    }
+  },
+  {
+    "call": "task update nothing: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "no updatable field in body"
+      }
+    }
+  },
+  {
+    "call": "task update nothing but note: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "no updatable field in body"
+      }
+    }
+  },
+  {
+    "call": "task update note number: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "note must be a string"
+      }
+    }
+  },
+  {
+    "call": "task update self dependency: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "task T-1 cannot depend on itself"
+      }
+    }
+  },
+  {
+    "call": "task update unknown: POST /workspaces/<hex16#1>/tasks/T-99",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task update ok: POST /workspaces/<hex16#1>/tasks/T-1",
+    "status": 200,
+    "body": {
+      "id": "T-1",
+      "workspaceId": "<hex16#1>",
+      "title": "Checkout copy v2",
+      "status": "blocked",
+      "order": 1,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "description": "the copy"
+    }
+  },
+  {
+    "call": "task update clear: POST /workspaces/<hex16#1>/tasks/T-2",
+    "status": 200,
+    "body": {
+      "id": "T-2",
+      "workspaceId": "<hex16#1>",
+      "title": "Payment page",
+      "status": "todo",
+      "order": 2,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "projectId": "proj-1",
+      "externalRef": {
+        "kind": "linear",
+        "id": "ENG-1",
+        "url": "https://linear.app/x/ENG-1"
+      }
+    }
+  },
+  {
+    "call": "task reorder no body: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task reorder empty body: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task reorder bad json: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "task reorder array body: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task reorder number body: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task reorder ids missing: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task reorder ids bad: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids entries must be task ids like T-1"
+      }
+    }
+  },
+  {
+    "call": "task reorder note bad: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "note must be a string"
+      }
+    }
+  },
+  {
+    "call": "task reorder partial: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "reorder must list every task; missing T-2, T-3"
+      }
+    }
+  },
+  {
+    "call": "task reorder unknown ws: POST /workspaces/ffffffffffffffff/tasks/reorder",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "task reorder ok: POST /workspaces/<hex16#1>/tasks/reorder",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-3",
+          "workspaceId": "<hex16#1>",
+          "title": "Third",
+          "status": "in_progress",
+          "order": 1,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "boxJobId": "job-1"
+        },
+        {
+          "id": "T-1",
+          "workspaceId": "<hex16#1>",
+          "title": "Checkout copy v2",
+          "status": "blocked",
+          "order": 2,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "description": "the copy"
+        },
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "todo",
+          "order": 3,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "task assign no body: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task assign empty body: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task assign bad json: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "task assign array body: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task assign number body: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task assign ids missing: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task assign ids bad: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids entries must be task ids like T-1"
+      }
+    }
+  },
+  {
+    "call": "task assign boxId number: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId must be a string"
+      }
+    }
+  },
+  {
+    "call": "task assign boxJobId number: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxJobId must be a string"
+      }
+    }
+  },
+  {
+    "call": "task assign no target: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "task assign both targets: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "send either boxId or boxJobId, not both"
+      }
+    }
+  },
+  {
+    "call": "task assign note bad: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "note must be a string"
+      }
+    }
+  },
+  {
+    "call": "task assign unknown task: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task assign unknown box: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown box box-nope"
+      }
+    }
+  },
+  {
+    "call": "task assign ok: POST /workspaces/<hex16#1>/tasks/assign",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-1",
+          "workspaceId": "<hex16#1>",
+          "title": "Checkout copy v2",
+          "status": "blocked",
+          "order": 2,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "description": "the copy",
+          "boxId": "box-1",
+          "managerId": "<hex16#6>"
+        },
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "in_progress",
+          "order": 3,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          },
+          "boxId": "box-1",
+          "managerId": "<hex16#6>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "task assign one no body: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "task assign one empty body: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "task assign one bad json: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "task assign one array body: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task assign one number body: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "task assign one no target: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "task assign one ids bad: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ids is required (non-empty array of task ids)"
+      }
+    }
+  },
+  {
+    "call": "task assign one unknown: POST /workspaces/<hex16#1>/tasks/T-99/assign",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task assign one job: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 200,
+    "body": {
+      "id": "T-3",
+      "workspaceId": "<hex16#1>",
+      "title": "Third",
+      "status": "in_progress",
+      "order": 1,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "boxJobId": "job-1"
+    }
+  },
+  {
+    "call": "task assign one box: POST /workspaces/<hex16#1>/tasks/T-3/assign",
+    "status": 200,
+    "body": {
+      "id": "T-3",
+      "workspaceId": "<hex16#1>",
+      "title": "Third",
+      "status": "in_progress",
+      "order": 1,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "boxId": "box-2"
+    }
+  },
+  {
+    "call": "task unassign: POST /workspaces/<hex16#1>/tasks/T-2/unassign",
+    "status": 200,
+    "body": {
+      "id": "T-2",
+      "workspaceId": "<hex16#1>",
+      "title": "Payment page",
+      "status": "todo",
+      "order": 3,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "projectId": "proj-1",
+      "externalRef": {
+        "kind": "linear",
+        "id": "ENG-1",
+        "url": "https://linear.app/x/ENG-1"
+      },
+      "managerId": "<hex16#6>"
+    }
+  },
+  {
+    "call": "task unassign unknown: POST /workspaces/<hex16#1>/tasks/T-99/unassign",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task done: POST /workspaces/<hex16#1>/tasks/T-1/done",
+    "status": 200,
+    "body": {
+      "id": "T-1",
+      "workspaceId": "<hex16#1>",
+      "title": "Checkout copy v2",
+      "status": "done",
+      "order": 2,
+      "createdBy": "human",
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "description": "the copy",
+      "boxId": "box-1",
+      "managerId": "<hex16#6>",
+      "doneAt": "<iso>"
+    }
+  },
+  {
+    "call": "task done unknown: POST /workspaces/<hex16#1>/tasks/T-99/done",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task done unknown ws: POST /workspaces/ffffffffffffffff/tasks/T-1/done",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "all tasks: GET /tasks",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-3",
+          "workspaceId": "<hex16#1>",
+          "title": "Third",
+          "status": "in_progress",
+          "order": 1,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "boxId": "box-2"
+        },
+        {
+          "id": "T-1",
+          "workspaceId": "<hex16#1>",
+          "title": "Checkout copy v2",
+          "status": "done",
+          "order": 2,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "description": "the copy",
+          "boxId": "box-1",
+          "managerId": "<hex16#6>",
+          "doneAt": "<iso>"
+        },
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "todo",
+          "order": 3,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          },
+          "managerId": "<hex16#6>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "all tasks bad status: GET /tasks?status=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown status nope"
+      }
+    }
+  },
+  {
+    "call": "all tasks filters: GET /tasks?workspaceId=<hex16#1>&status=in_progress&boxId=box-2",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-3",
+          "workspaceId": "<hex16#1>",
+          "title": "Third",
+          "status": "in_progress",
+          "order": 1,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "boxId": "box-2"
+        }
+      ]
+    }
+  },
+  {
+    "call": "all tasks project: GET /tasks?projectId=proj-1",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "todo",
+          "order": 3,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          },
+          "managerId": "<hex16#6>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "all tasks manager: GET /tasks?managerId=<hex16#6>",
+    "status": 200,
+    "body": {
+      "tasks": [
+        {
+          "id": "T-1",
+          "workspaceId": "<hex16#1>",
+          "title": "Checkout copy v2",
+          "status": "done",
+          "order": 2,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "description": "the copy",
+          "boxId": "box-1",
+          "managerId": "<hex16#6>",
+          "doneAt": "<iso>"
+        },
+        {
+          "id": "T-2",
+          "workspaceId": "<hex16#1>",
+          "title": "Payment page",
+          "status": "todo",
+          "order": 3,
+          "createdBy": "human",
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "projectId": "proj-1",
+          "externalRef": {
+            "kind": "linear",
+            "id": "ENG-1",
+            "url": "https://linear.app/x/ENG-1"
+          },
+          "managerId": "<hex16#6>"
+        }
+      ]
+    }
+  },
+  {
+    "call": "all tasks unknown ws: GET /tasks?workspaceId=ffffffffffffffff",
+    "status": 200,
+    "body": {
+      "tasks": []
+    }
+  },
+  {
+    "call": "register no body: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "register empty body: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "register bad json: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "register array body: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "register number body: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "register id bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "id must be a manager id (16 hex)"
+      }
+    }
+  },
+  {
+    "call": "register agent unknown: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "register kind bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "kind must be \"tmux\" or \"pty\""
+      }
+    }
+  },
+  {
+    "call": "register host missing: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (max 255 chars)"
+      }
+    }
+  },
+  {
+    "call": "register host long: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "host is required (max 255 chars)"
+      }
+    }
+  },
+  {
+    "call": "register machineId bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "machineId must be a machine id (a lowercase UUID)"
+      }
+    }
+  },
+  {
+    "call": "register cwd relative: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "cwd must be an absolute path"
+      }
+    }
+  },
+  {
+    "call": "register tmuxSession bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tmuxSession must be an agentbox-manager-<16 hex> session name"
+      }
+    }
+  },
+  {
+    "call": "register pty not object: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pty must be an object"
+      }
+    }
+  },
+  {
+    "call": "register pty pid bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pty.pid must be a positive integer"
+      }
+    }
+  },
+  {
+    "call": "register pty socket bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pty.socket must be an absolute path"
+      }
+    }
+  },
+  {
+    "call": "register pty runId bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pty.runId must be 32 hex characters"
+      }
+    }
+  },
+  {
+    "call": "register pty pidStartedAt number: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pty.pidStartedAt must be a string"
+      }
+    }
+  },
+  {
+    "call": "register pty missing: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pty is required for a pty registration"
+      }
+    }
+  },
+  {
+    "call": "register sessionId number: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId must be a string"
+      }
+    }
+  },
+  {
+    "call": "register sessionId bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId must be alphanumeric with - or _"
+      }
+    }
+  },
+  {
+    "call": "register argv bad: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "argv must be an array of strings"
+      }
+    }
+  },
+  {
+    "call": "register argv too many: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "argv must have at most 32 entries"
+      }
+    }
+  },
+  {
+    "call": "register argv too long: POST /workspaces/<hex16#1>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "argv entries must be plain strings under 512 chars"
+      }
+    }
+  },
+  {
+    "call": "register unknown ws: POST /workspaces/ffffffffffffffff/managers/register",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "register tmux: POST /workspaces/<hex16#1>/managers/register",
+    "status": 200,
+    "body": {
+      "id": "<hex16#7>",
+      "workspaceId": "<hex16#1>",
+      "agent": "codex",
+      "kind": "tmux",
+      "cwd": "/home/dev/other",
+      "host": "other-pc",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#8>",
+      "sessionId": "<S2>",
+      "startedAt": "<iso>",
+      "machineId": "<otherMachine>",
+      "status": "running",
+      "hostIsHub": false,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "attachCommand": "tmux attach -t =agentbox-manager-<hex16#8>"
+    }
+  },
+  {
+    "call": "register pty: POST /workspaces/<hex16#1>/managers/register",
+    "status": 200,
+    "body": {
+      "id": "<hex16#9>",
+      "workspaceId": "<hex16#1>",
+      "agent": "claude",
+      "kind": "pty",
+      "cwd": "/home/dev/other",
+      "host": "other-pc",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "pty": {
+        "pid": 77,
+        "socket": "/tmp/agentbox-pty.sock",
+        "runId": "0123456789abcdef0123456789abcdef",
+        "pidStartedAt": "Mon Jan  1"
+      },
+      "sessionId": "<S3>",
+      "startedAt": "<iso>",
+      "machineId": "<otherMachine>",
+      "status": "running",
+      "hostIsHub": false,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      }
+    }
+  },
+  {
+    "call": "start no body: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "start empty body: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "start bad json: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "start array body: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "start number body: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "start agent unknown: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, codex, opencode, pi"
+      }
+    }
+  },
+  {
+    "call": "start sessionId number: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId must be a string"
+      }
+    }
+  },
+  {
+    "call": "start sessionId flag: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId must be alphanumeric with - or _"
+      }
+    }
+  },
+  {
+    "call": "start restart bad: POST /workspaces/<hex16#1>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "restart must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "start unknown ws: POST /workspaces/ffffffffffffffff/managers/start",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "start held session elsewhere: POST /workspaces/<hex16#1>/managers/start",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "wrong_host",
+        "message": "manager <hex16#7> runs on other-pc, not on laptop; resume it there",
+        "details": {
+          "host": "other-pc",
+          "machineId": "<otherMachine>"
+        }
+      }
+    }
+  },
+  {
+    "call": "start running session: POST /workspaces/<hex16#1>/managers/start",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "manager <hex16#6> is still running in a terminal (pid 4242); exit it there before resuming it here"
+      }
+    }
+  },
+  {
+    "call": "start ok: POST /workspaces/<hex16#1>/managers/start",
+    "status": 200,
+    "body": {
+      "id": "<hex16#10>",
+      "workspaceId": "<hex16#1>",
+      "agent": "opencode",
+      "kind": "tmux",
+      "cwd": "<root>",
+      "host": "laptop",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#10>",
+      "startedAt": "<iso>",
+      "machineId": "<machineId>",
+      "status": "running",
+      "hostIsHub": true,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "attachCommand": "tmux attach -t =agentbox-manager-<hex16#10>"
+    }
+  },
+  {
+    "call": "ws managers: GET /workspaces/<hex16#1>/managers",
+    "status": 200,
+    "body": {
+      "managers": [
+        {
+          "id": "<hex16#10>",
+          "workspaceId": "<hex16#1>",
+          "agent": "opencode",
+          "kind": "tmux",
+          "cwd": "<root>",
+          "host": "laptop",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "tmuxSession": "agentbox-manager-<hex16#10>",
+          "startedAt": "<iso>",
+          "machineId": "<machineId>",
+          "status": "running",
+          "hostIsHub": true,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "attachCommand": "tmux attach -t =agentbox-manager-<hex16#10>"
+        },
+        {
+          "id": "<hex16#9>",
+          "workspaceId": "<hex16#1>",
+          "agent": "claude",
+          "kind": "pty",
+          "cwd": "/home/dev/other",
+          "host": "other-pc",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "pty": {
+            "pid": 77,
+            "socket": "/tmp/agentbox-pty.sock",
+            "runId": "0123456789abcdef0123456789abcdef",
+            "pidStartedAt": "Mon Jan  1"
+          },
+          "sessionId": "<S3>",
+          "startedAt": "<iso>",
+          "machineId": "<otherMachine>",
+          "status": "running",
+          "hostIsHub": false,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          }
+        },
+        {
+          "id": "<hex16#7>",
+          "workspaceId": "<hex16#1>",
+          "agent": "codex",
+          "kind": "tmux",
+          "cwd": "/home/dev/other",
+          "host": "other-pc",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "tmuxSession": "agentbox-manager-<hex16#8>",
+          "sessionId": "<S2>",
+          "startedAt": "<iso>",
+          "machineId": "<otherMachine>",
+          "status": "running",
+          "hostIsHub": false,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "attachCommand": "tmux attach -t =agentbox-manager-<hex16#8>"
+        },
+        {
+          "id": "<hex16#6>",
+          "workspaceId": "<hex16#1>",
+          "agent": "claude",
+          "kind": "external",
+          "cwd": "<root>",
+          "sessionId": "<S1>",
+          "host": "laptop",
+          "machineId": "<machineId>",
+          "pid": 4242,
+          "tmuxPane": "%3",
+          "boxIds": [
+            "box-1"
+          ],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "status": "running",
+          "hostIsHub": true,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 1,
+            "done": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "ws managers unknown: GET /workspaces/ffffffffffffffff/managers",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "managers list: GET /managers",
+    "status": 200,
+    "body": {
+      "managers": [
+        {
+          "id": "<hex16#10>",
+          "workspaceId": "<hex16#1>",
+          "agent": "opencode",
+          "kind": "tmux",
+          "cwd": "<root>",
+          "host": "laptop",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "tmuxSession": "agentbox-manager-<hex16#10>",
+          "startedAt": "<iso>",
+          "machineId": "<machineId>",
+          "status": "running",
+          "hostIsHub": true,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "attachCommand": "tmux attach -t =agentbox-manager-<hex16#10>"
+        },
+        {
+          "id": "<hex16#9>",
+          "workspaceId": "<hex16#1>",
+          "agent": "claude",
+          "kind": "pty",
+          "cwd": "/home/dev/other",
+          "host": "other-pc",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "pty": {
+            "pid": 77,
+            "socket": "/tmp/agentbox-pty.sock",
+            "runId": "0123456789abcdef0123456789abcdef",
+            "pidStartedAt": "Mon Jan  1"
+          },
+          "sessionId": "<S3>",
+          "startedAt": "<iso>",
+          "machineId": "<otherMachine>",
+          "status": "running",
+          "hostIsHub": false,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          }
+        },
+        {
+          "id": "<hex16#7>",
+          "workspaceId": "<hex16#1>",
+          "agent": "codex",
+          "kind": "tmux",
+          "cwd": "/home/dev/other",
+          "host": "other-pc",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "tmuxSession": "agentbox-manager-<hex16#8>",
+          "sessionId": "<S2>",
+          "startedAt": "<iso>",
+          "machineId": "<otherMachine>",
+          "status": "running",
+          "hostIsHub": false,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "attachCommand": "tmux attach -t =agentbox-manager-<hex16#8>"
+        },
+        {
+          "id": "<hex16#6>",
+          "workspaceId": "<hex16#1>",
+          "agent": "claude",
+          "kind": "external",
+          "cwd": "<root>",
+          "sessionId": "<S1>",
+          "host": "laptop",
+          "machineId": "<machineId>",
+          "pid": 4242,
+          "tmuxPane": "%3",
+          "boxIds": [
+            "box-1"
+          ],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "status": "running",
+          "hostIsHub": true,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 1,
+            "done": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "managers running: GET /managers?status=running",
+    "status": 200,
+    "body": {
+      "managers": [
+        {
+          "id": "<hex16#10>",
+          "workspaceId": "<hex16#1>",
+          "agent": "opencode",
+          "kind": "tmux",
+          "cwd": "<root>",
+          "host": "laptop",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "tmuxSession": "agentbox-manager-<hex16#10>",
+          "startedAt": "<iso>",
+          "machineId": "<machineId>",
+          "status": "running",
+          "hostIsHub": true,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "attachCommand": "tmux attach -t =agentbox-manager-<hex16#10>"
+        },
+        {
+          "id": "<hex16#9>",
+          "workspaceId": "<hex16#1>",
+          "agent": "claude",
+          "kind": "pty",
+          "cwd": "/home/dev/other",
+          "host": "other-pc",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "pty": {
+            "pid": 77,
+            "socket": "/tmp/agentbox-pty.sock",
+            "runId": "0123456789abcdef0123456789abcdef",
+            "pidStartedAt": "Mon Jan  1"
+          },
+          "sessionId": "<S3>",
+          "startedAt": "<iso>",
+          "machineId": "<otherMachine>",
+          "status": "running",
+          "hostIsHub": false,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          }
+        },
+        {
+          "id": "<hex16#7>",
+          "workspaceId": "<hex16#1>",
+          "agent": "codex",
+          "kind": "tmux",
+          "cwd": "/home/dev/other",
+          "host": "other-pc",
+          "boxIds": [],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "tmuxSession": "agentbox-manager-<hex16#8>",
+          "sessionId": "<S2>",
+          "startedAt": "<iso>",
+          "machineId": "<otherMachine>",
+          "status": "running",
+          "hostIsHub": false,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "attachCommand": "tmux attach -t =agentbox-manager-<hex16#8>"
+        },
+        {
+          "id": "<hex16#6>",
+          "workspaceId": "<hex16#1>",
+          "agent": "claude",
+          "kind": "external",
+          "cwd": "<root>",
+          "sessionId": "<S1>",
+          "host": "laptop",
+          "machineId": "<machineId>",
+          "pid": 4242,
+          "tmuxPane": "%3",
+          "boxIds": [
+            "box-1"
+          ],
+          "boxJobIds": [],
+          "createdAt": "<iso>",
+          "lastSeenAt": "<iso>",
+          "status": "running",
+          "hostIsHub": true,
+          "resumable": false,
+          "resumeBlockedBy": "running",
+          "workspaceName": "storefront",
+          "taskCounts": {
+            "open": 1,
+            "done": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "managers stopped: GET /managers?status=stopped&workspaceId=<hex16#1>",
+    "status": 200,
+    "body": {
+      "managers": []
+    }
+  },
+  {
+    "call": "managers bad status: GET /managers?status=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown status nope"
+      }
+    }
+  },
+  {
+    "call": "managers unknown ws: GET /managers?workspaceId=ffffffffffffffff",
+    "status": 200,
+    "body": {
+      "managers": []
+    }
+  },
+  {
+    "call": "manager get: GET /managers/<hex16#6>",
+    "status": 200,
+    "body": {
+      "id": "<hex16#6>",
+      "workspaceId": "<hex16#1>",
+      "agent": "claude",
+      "kind": "external",
+      "cwd": "<root>",
+      "sessionId": "<S1>",
+      "host": "laptop",
+      "machineId": "<machineId>",
+      "pid": 4242,
+      "tmuxPane": "%3",
+      "boxIds": [
+        "box-1"
+      ],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "status": "running",
+      "hostIsHub": true,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 1,
+        "done": 1
+      }
+    }
+  },
+  {
+    "call": "manager get unknown: GET /managers/eeeeeeeeeeeeeeee",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "sessions: GET /workspaces/<hex16#1>/managers/sessions",
+    "status": 200,
+    "body": {
+      "agent": "claude",
+      "supported": true,
+      "sessions": []
+    }
+  },
+  {
+    "call": "sessions codex: GET /workspaces/<hex16#1>/managers/sessions?agent=codex",
+    "status": 200,
+    "body": {
+      "agent": "codex",
+      "supported": true,
+      "sessions": []
+    }
+  },
+  {
+    "call": "sessions unsupported: GET /workspaces/<hex16#1>/managers/sessions?agent=opencode",
+    "status": 200,
+    "body": {
+      "agent": "opencode",
+      "supported": false,
+      "sessions": []
+    }
+  },
+  {
+    "call": "sessions unknown ws: GET /workspaces/ffffffffffffffff/managers/sessions",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "heartbeat no body: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "status must be running or stopped"
+      }
+    }
+  },
+  {
+    "call": "heartbeat empty body: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "status must be running or stopped"
+      }
+    }
+  },
+  {
+    "call": "heartbeat bad json: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "heartbeat array body: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "heartbeat number body: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "heartbeat status bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "status must be running or stopped"
+      }
+    }
+  },
+  {
+    "call": "heartbeat sessionId number: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId must be a string"
+      }
+    }
+  },
+  {
+    "call": "heartbeat sessionId bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "sessionId must be alphanumeric with - or _"
+      }
+    }
+  },
+  {
+    "call": "heartbeat title number: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title must be a string"
+      }
+    }
+  },
+  {
+    "call": "heartbeat title long: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "title too long (max 200 chars)"
+      }
+    }
+  },
+  {
+    "call": "heartbeat turn string: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "turn must be a number"
+      }
+    }
+  },
+  {
+    "call": "heartbeat turn zero: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "turn must be a positive integer"
+      }
+    }
+  },
+  {
+    "call": "heartbeat prompt number: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "prompt must be a string"
+      }
+    }
+  },
+  {
+    "call": "heartbeat prompt long: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "prompt too long (max 500 chars)"
+      }
+    }
+  },
+  {
+    "call": "heartbeat ptyAttach not object: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ptyAttach must be an object"
+      }
+    }
+  },
+  {
+    "call": "heartbeat ptyAttach command bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ptyAttach.command must be an array of strings"
+      }
+    }
+  },
+  {
+    "call": "heartbeat ptyAttach command empty: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ptyAttach.command must have 1-32 entries"
+      }
+    }
+  },
+  {
+    "call": "heartbeat ptyAttach command long: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ptyAttach.command entries must be plain strings under 512 chars"
+      }
+    }
+  },
+  {
+    "call": "heartbeat ptyAttach socket bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ptyAttach.socket must be an absolute path"
+      }
+    }
+  },
+  {
+    "call": "heartbeat ptyAttach protocol bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "ptyAttach.protocol must be a positive integer"
+      }
+    }
+  },
+  {
+    "call": "heartbeat lastExit string: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "lastExit must be a number"
+      }
+    }
+  },
+  {
+    "call": "heartbeat lastExit range: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "lastExit must be an exit code (-1 to 255)"
+      }
+    }
+  },
+  {
+    "call": "heartbeat background bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "background.id must be a background session id"
+      }
+    }
+  },
+  {
+    "call": "heartbeat background field bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "background.status must be a short string"
+      }
+    }
+  },
+  {
+    "call": "heartbeat terminalSession bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "terminalSession must be an agentbox-manager-<16 hex> session name"
+      }
+    }
+  },
+  {
+    "call": "heartbeat tmuxSession bad: POST /managers/<hex16#7>/heartbeat",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "tmuxSession must be an agentbox-manager-<16 hex> session name"
+      }
+    }
+  },
+  {
+    "call": "heartbeat unknown: POST /managers/eeeeeeeeeeeeeeee/heartbeat",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "heartbeat own host: POST /managers/<hex16#6>/heartbeat",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "wrong_host",
+        "message": "manager <hex16#6> runs on this hub (laptop); its state is probed here, not reported",
+        "details": {
+          "host": "laptop",
+          "machineId": "<machineId>"
+        }
+      }
+    }
+  },
+  {
+    "call": "heartbeat ok: POST /managers/<hex16#7>/heartbeat",
+    "status": 200,
+    "body": {
+      "id": "<hex16#7>",
+      "workspaceId": "<hex16#1>",
+      "agent": "codex",
+      "kind": "tmux",
+      "cwd": "/home/dev/other",
+      "host": "other-pc",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#8>",
+      "sessionId": "<S2>",
+      "startedAt": "<iso>",
+      "machineId": "<otherMachine>",
+      "title": "Plan the checkout",
+      "status": "running",
+      "hostIsHub": false,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "terminalSession": "agentbox-manager-<hex16#8>",
+      "background": {
+        "id": "bg1",
+        "status": "idle",
+        "state": "working",
+        "name": "mgr"
+      }
+    }
+  },
+  {
+    "call": "pin no body: POST /managers/<hex16#6>/pin",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pinned must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "pin empty body: POST /managers/<hex16#6>/pin",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pinned must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "pin bad json: POST /managers/<hex16#6>/pin",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "pin array body: POST /managers/<hex16#6>/pin",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pinned must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "pin number body: POST /managers/<hex16#6>/pin",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pinned must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "pin not boolean: POST /managers/<hex16#6>/pin",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pinned must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "pin unknown: POST /managers/eeeeeeeeeeeeeeee/pin",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "pin wrong host: POST /managers/<hex16#7>/pin",
+    "status": 200,
+    "body": {
+      "id": "<hex16#7>",
+      "workspaceId": "<hex16#1>",
+      "agent": "codex",
+      "kind": "tmux",
+      "cwd": "/home/dev/other",
+      "host": "other-pc",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#8>",
+      "sessionId": "<S2>",
+      "startedAt": "<iso>",
+      "machineId": "<otherMachine>",
+      "title": "Plan the checkout",
+      "pinned": true,
+      "status": "running",
+      "hostIsHub": false,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "terminalSession": "agentbox-manager-<hex16#8>",
+      "background": {
+        "id": "bg1",
+        "status": "idle",
+        "state": "working",
+        "name": "mgr"
+      }
+    }
+  },
+  {
+    "call": "pin ok: POST /managers/<hex16#10>/pin",
+    "status": 200,
+    "body": {
+      "id": "<hex16#10>",
+      "workspaceId": "<hex16#1>",
+      "agent": "opencode",
+      "kind": "tmux",
+      "cwd": "<root>",
+      "host": "laptop",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#10>",
+      "startedAt": "<iso>",
+      "machineId": "<machineId>",
+      "pinned": true,
+      "status": "running",
+      "hostIsHub": true,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "attachCommand": "tmux attach -t =agentbox-manager-<hex16#10>"
+    }
+  },
+  {
+    "call": "notes no body: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "notes empty body: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "notes bad json: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "notes array body: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "notes number body: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "notes text missing: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "notes text number: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text must be a string"
+      }
+    }
+  },
+  {
+    "call": "notes text long: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text too long (max 2000 chars)"
+      }
+    }
+  },
+  {
+    "call": "notes text blank: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "notes kind bad: POST /managers/<hex16#6>/notes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "kind must be one of note, replan, plan"
+      }
+    }
+  },
+  {
+    "call": "notes unknown: POST /managers/eeeeeeeeeeeeeeee/notes",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "notes ok: POST /managers/<hex16#6>/notes",
+    "status": 201,
+    "body": {
+      "type": "manager.note",
+      "actor": "manager",
+      "managerId": "<hex16#6>",
+      "text": "Split the checkout",
+      "noteKind": "replan",
+      "id": "<eventId#1>",
+      "at": "<iso>"
+    }
+  },
+  {
+    "call": "attach-box no body: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "attach-box empty body: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "attach-box bad json: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "attach-box array body: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "attach-box number body: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "attach-box boxId number: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId must be a string"
+      }
+    }
+  },
+  {
+    "call": "attach-box boxJobId number: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxJobId must be a string"
+      }
+    }
+  },
+  {
+    "call": "attach-box none: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxId or boxJobId is required"
+      }
+    }
+  },
+  {
+    "call": "attach-box both: POST /managers/<hex16#6>/attach-box",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "send either boxId or boxJobId, not both"
+      }
+    }
+  },
+  {
+    "call": "attach-box unknown: POST /managers/eeeeeeeeeeeeeeee/attach-box",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "attach-box ok: POST /managers/<hex16#6>/attach-box",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "attach-box job: POST /managers/<hex16#6>/attach-box",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "message no body: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "message empty body: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "message bad json: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "message array body: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "message number body: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "message text missing: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text is required (non-empty string)"
+      }
+    }
+  },
+  {
+    "call": "message text long: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text too long (max 2000 chars)"
+      }
+    }
+  },
+  {
+    "call": "message prNumber bad: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "prNumber must be a positive integer"
+      }
+    }
+  },
+  {
+    "call": "message repo bad: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "repo must be owner/name"
+      }
+    }
+  },
+  {
+    "call": "message repo without pr: POST /managers/<hex16#6>/message",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "repo needs prNumber"
+      }
+    }
+  },
+  {
+    "call": "message unknown: POST /managers/eeeeeeeeeeeeeeee/message",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "message wrong host: POST /managers/<hex16#7>/message",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "manager_unreachable",
+        "message": "manager <hex16#7> runs on other-pc; this hub (laptop) cannot type into it",
+        "details": {
+          "host": "other-pc",
+          "machineId": "<otherMachine>"
+        }
+      }
+    }
+  },
+  {
+    "call": "message pane: POST /managers/<hex16#6>/message",
+    "status": 200,
+    "body": {
+      "delivered": "pane",
+      "manager": {
+        "id": "<hex16#6>",
+        "workspaceId": "<hex16#1>",
+        "agent": "claude",
+        "kind": "external",
+        "cwd": "<root>",
+        "sessionId": "<S1>",
+        "host": "laptop",
+        "machineId": "<machineId>",
+        "pid": 4242,
+        "tmuxPane": "%3",
+        "boxIds": [
+          "box-1",
+          "box-2"
+        ],
+        "boxJobIds": [
+          "job-1"
+        ],
+        "createdAt": "<iso>",
+        "lastSeenAt": "<iso>",
+        "status": "running",
+        "hostIsHub": true,
+        "resumable": false,
+        "resumeBlockedBy": "running",
+        "workspaceName": "storefront",
+        "taskCounts": {
+          "open": 1,
+          "done": 1
+        }
+      },
+      "event": {
+        "type": "manager.message",
+        "actor": "human",
+        "managerId": "<hex16#6>",
+        "text": "Approve it",
+        "pr": {
+          "repo": "acme/app",
+          "number": 12,
+          "title": "",
+          "url": "",
+          "base": "",
+          "head": ""
+        },
+        "id": "<eventId#2>",
+        "at": "<iso>"
+      }
+    }
+  },
+  {
+    "call": "message session: POST /managers/<hex16#10>/message",
+    "status": 200,
+    "body": {
+      "delivered": "session",
+      "manager": {
+        "id": "<hex16#10>",
+        "workspaceId": "<hex16#1>",
+        "agent": "opencode",
+        "kind": "tmux",
+        "cwd": "<root>",
+        "host": "laptop",
+        "boxIds": [],
+        "boxJobIds": [],
+        "createdAt": "<iso>",
+        "lastSeenAt": "<iso>",
+        "tmuxSession": "agentbox-manager-<hex16#10>",
+        "startedAt": "<iso>",
+        "machineId": "<machineId>",
+        "pinned": true,
+        "status": "running",
+        "hostIsHub": true,
+        "resumable": false,
+        "resumeBlockedBy": "running",
+        "workspaceName": "storefront",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        },
+        "attachCommand": "tmux attach -t =agentbox-manager-<hex16#10>"
+      },
+      "event": {
+        "type": "manager.message",
+        "actor": "human",
+        "managerId": "<hex16#10>",
+        "text": "hello",
+        "id": "<eventId#3>",
+        "at": "<iso>"
+      }
+    }
+  },
+  {
+    "call": "resume unknown: POST /managers/eeeeeeeeeeeeeeee/resume",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "resume wrong host: POST /managers/<hex16#7>/resume",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "wrong_host",
+        "message": "manager <hex16#7> runs on other-pc, not on laptop; resume it there",
+        "details": {
+          "host": "other-pc",
+          "machineId": "<otherMachine>"
+        }
+      }
+    }
+  },
+  {
+    "call": "resume detected: POST /managers/<hex16#6>/resume",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "manager <hex16#6> is still running in a terminal (pid 4242); exit it there before resuming it here"
+      }
+    }
+  },
+  {
+    "call": "stop unknown: POST /managers/eeeeeeeeeeeeeeee/stop",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "stop wrong host: POST /managers/<hex16#7>/stop",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "wrong_host",
+        "message": "manager <hex16#7> runs on other-pc, not on laptop; stop it there",
+        "details": {
+          "host": "other-pc",
+          "machineId": "<otherMachine>"
+        }
+      }
+    }
+  },
+  {
+    "call": "stop detected: POST /managers/<hex16#6>/stop",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "manager <hex16#6> runs in your terminal; the hub does not stop a process it did not start"
+      }
+    }
+  },
+  {
+    "call": "attach unknown: POST /managers/eeeeeeeeeeeeeeee/attach",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "attach wrong host: POST /managers/<hex16#7>/attach",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "wrong_host",
+        "message": "manager <hex16#7> runs on other-pc, not on laptop; attach to it there",
+        "details": {
+          "host": "other-pc",
+          "machineId": "<otherMachine>"
+        }
+      }
+    }
+  },
+  {
+    "call": "attach detected: POST /managers/<hex16#6>/attach",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "manager <hex16#6> has no running Claude background session to attach to"
+      }
+    }
+  },
+  {
+    "call": "stop started: POST /managers/<hex16#10>/stop",
+    "status": 200,
+    "body": {
+      "id": "<hex16#10>",
+      "workspaceId": "<hex16#1>",
+      "agent": "opencode",
+      "kind": "tmux",
+      "cwd": "<root>",
+      "host": "laptop",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#10>",
+      "startedAt": "<iso>",
+      "machineId": "<machineId>",
+      "pinned": true,
+      "stoppedAt": "<iso>",
+      "status": "stopped",
+      "hostIsHub": true,
+      "resumable": false,
+      "resumeBlockedBy": "no-session",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      }
+    }
+  },
+  {
+    "call": "stop started again: POST /managers/<hex16#10>/stop",
+    "status": 200,
+    "body": {
+      "id": "<hex16#10>",
+      "workspaceId": "<hex16#1>",
+      "agent": "opencode",
+      "kind": "tmux",
+      "cwd": "<root>",
+      "host": "laptop",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#10>",
+      "startedAt": "<iso>",
+      "machineId": "<machineId>",
+      "pinned": true,
+      "stoppedAt": "<iso>",
+      "status": "stopped",
+      "hostIsHub": true,
+      "resumable": false,
+      "resumeBlockedBy": "no-session",
+      "workspaceName": "storefront",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      }
+    }
+  },
+  {
+    "call": "resume started: POST /managers/<hex16#10>/resume",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "manager <hex16#10> has no session id to resume; start a new manager instead"
+      }
+    }
+  },
+  {
+    "call": "timeline: GET /workspaces/<hex16#1>/timeline?sync=0",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "type": "manager.stopped",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#4>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "text": "hello",
+          "id": "<eventId#3>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "text": "Approve it",
+          "pr": {
+            "repo": "acme/app",
+            "number": 12,
+            "title": "",
+            "url": "",
+            "base": "",
+            "head": ""
+          },
+          "id": "<eventId#2>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "Split the checkout",
+          "noteKind": "replan",
+          "id": "<eventId#1>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#5>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#9>",
+          "agent": "claude",
+          "id": "<eventId#6>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#7>",
+          "agent": "codex",
+          "id": "<eventId#7>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "blocked",
+            "to": "done"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "boxId": "box-1",
+          "id": "<eventId#8>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box"
+          }
+        },
+        {
+          "type": "task.unassigned",
+          "actor": "human",
+          "taskIds": [
+            "T-2"
+          ],
+          "task": {
+            "id": "T-2",
+            "title": "Payment page"
+          },
+          "id": "<eventId#9>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxId": "box-2",
+          "boxRunning": false,
+          "id": "<eventId#10>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-2",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxRunning": false,
+          "id": "<eventId#11>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "one box",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#12>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "boxId": "box-1",
+          "boxRunning": false,
+          "id": "<eventId#13>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "human",
+          "text": "priorities",
+          "noteKind": "replan",
+          "taskIds": [
+            "T-3",
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#14>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "blocked on api",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#15>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "todo",
+            "to": "blocked"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#16>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "task": {
+            "id": "T-3",
+            "title": "Third",
+            "to": "in_progress"
+          },
+          "taskIds": [
+            "T-3"
+          ],
+          "id": "<eventId#17>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-2",
+            "title": "Payment page",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-2"
+          ],
+          "projectId": "proj-1",
+          "id": "<eventId#18>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "first",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#19>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#20>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.joined",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "agent": "claude",
+          "id": "<eventId#21>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        }
+      ],
+      "live": [],
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "timeline synced: GET /workspaces/<hex16#1>/timeline",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "type": "manager.stopped",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#4>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "text": "hello",
+          "id": "<eventId#3>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "text": "Approve it",
+          "pr": {
+            "repo": "acme/app",
+            "number": 12,
+            "title": "",
+            "url": "",
+            "base": "",
+            "head": ""
+          },
+          "id": "<eventId#2>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "Split the checkout",
+          "noteKind": "replan",
+          "id": "<eventId#1>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#5>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#9>",
+          "agent": "claude",
+          "id": "<eventId#6>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#7>",
+          "agent": "codex",
+          "id": "<eventId#7>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "blocked",
+            "to": "done"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "boxId": "box-1",
+          "id": "<eventId#8>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box"
+          }
+        },
+        {
+          "type": "task.unassigned",
+          "actor": "human",
+          "taskIds": [
+            "T-2"
+          ],
+          "task": {
+            "id": "T-2",
+            "title": "Payment page"
+          },
+          "id": "<eventId#9>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxId": "box-2",
+          "boxRunning": false,
+          "id": "<eventId#10>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-2",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxRunning": false,
+          "id": "<eventId#11>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "one box",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#12>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "boxId": "box-1",
+          "boxRunning": false,
+          "id": "<eventId#13>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "human",
+          "text": "priorities",
+          "noteKind": "replan",
+          "taskIds": [
+            "T-3",
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#14>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "blocked on api",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#15>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "todo",
+            "to": "blocked"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#16>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "task": {
+            "id": "T-3",
+            "title": "Third",
+            "to": "in_progress"
+          },
+          "taskIds": [
+            "T-3"
+          ],
+          "id": "<eventId#17>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-2",
+            "title": "Payment page",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-2"
+          ],
+          "projectId": "proj-1",
+          "id": "<eventId#18>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "first",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#19>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#20>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.joined",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "agent": "claude",
+          "id": "<eventId#21>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        }
+      ],
+      "live": [],
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "timeline limit: GET /workspaces/<hex16#1>/timeline?sync=0&limit=2",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "type": "manager.stopped",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#4>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "text": "hello",
+          "id": "<eventId#3>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        }
+      ],
+      "live": [],
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "timeline limit 0: GET /workspaces/<hex16#1>/timeline?limit=0",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 500"
+      }
+    }
+  },
+  {
+    "call": "timeline limit 501: GET /workspaces/<hex16#1>/timeline?limit=501",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 500"
+      }
+    }
+  },
+  {
+    "call": "timeline limit abc: GET /workspaces/<hex16#1>/timeline?limit=abc",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 500"
+      }
+    }
+  },
+  {
+    "call": "timeline before bad: GET /workspaces/<hex16#1>/timeline?before=yesterday",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "before must be an ISO date-time"
+      }
+    }
+  },
+  {
+    "call": "timeline since bad: GET /workspaces/<hex16#1>/timeline?since=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since must be an ISO date-time"
+      }
+    }
+  },
+  {
+    "call": "timeline since: GET /workspaces/<hex16#1>/timeline?sync=0&since=2000-01-01T00:00:00Z",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "type": "manager.stopped",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#4>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "text": "hello",
+          "id": "<eventId#3>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "text": "Approve it",
+          "pr": {
+            "repo": "acme/app",
+            "number": 12,
+            "title": "",
+            "url": "",
+            "base": "",
+            "head": ""
+          },
+          "id": "<eventId#2>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "Split the checkout",
+          "noteKind": "replan",
+          "id": "<eventId#1>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#5>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#9>",
+          "agent": "claude",
+          "id": "<eventId#6>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#7>",
+          "agent": "codex",
+          "id": "<eventId#7>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "blocked",
+            "to": "done"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "boxId": "box-1",
+          "id": "<eventId#8>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box"
+          }
+        },
+        {
+          "type": "task.unassigned",
+          "actor": "human",
+          "taskIds": [
+            "T-2"
+          ],
+          "task": {
+            "id": "T-2",
+            "title": "Payment page"
+          },
+          "id": "<eventId#9>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxId": "box-2",
+          "boxRunning": false,
+          "id": "<eventId#10>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-2",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxRunning": false,
+          "id": "<eventId#11>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "one box",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#12>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "boxId": "box-1",
+          "boxRunning": false,
+          "id": "<eventId#13>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "human",
+          "text": "priorities",
+          "noteKind": "replan",
+          "taskIds": [
+            "T-3",
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#14>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "blocked on api",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#15>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "todo",
+            "to": "blocked"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#16>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "task": {
+            "id": "T-3",
+            "title": "Third",
+            "to": "in_progress"
+          },
+          "taskIds": [
+            "T-3"
+          ],
+          "id": "<eventId#17>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-2",
+            "title": "Payment page",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-2"
+          ],
+          "projectId": "proj-1",
+          "id": "<eventId#18>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "first",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#19>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#20>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.joined",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "agent": "claude",
+          "id": "<eventId#21>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        }
+      ],
+      "live": [],
+      "summary": {
+        "since": "<iso>",
+        "merged": 0,
+        "additions": 0,
+        "deletions": 0,
+        "tasksDone": 1,
+        "awaiting": 0
+      },
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "timeline before: GET /workspaces/<hex16#1>/timeline?sync=0&before=2000-01-01T00:00:00Z",
+    "status": 200,
+    "body": {
+      "items": [],
+      "live": [],
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "timeline manager: GET /workspaces/<hex16#1>/timeline?sync=0&managerId=<hex16#6>",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "text": "Approve it",
+          "pr": {
+            "repo": "acme/app",
+            "number": 12,
+            "title": "",
+            "url": "",
+            "base": "",
+            "head": ""
+          },
+          "id": "<eventId#2>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "Split the checkout",
+          "noteKind": "replan",
+          "id": "<eventId#1>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "blocked",
+            "to": "done"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "boxId": "box-1",
+          "id": "<eventId#8>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxId": "box-2",
+          "boxRunning": false,
+          "id": "<eventId#10>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-2",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "one box",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#12>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "boxId": "box-1",
+          "boxRunning": false,
+          "id": "<eventId#13>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "blocked on api",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#15>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "todo",
+            "to": "blocked"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#16>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-2",
+            "title": "Payment page",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-2"
+          ],
+          "projectId": "proj-1",
+          "id": "<eventId#18>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "first",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#19>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#20>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.joined",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "agent": "claude",
+          "id": "<eventId#21>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        }
+      ],
+      "live": [],
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "timeline unknown: GET /workspaces/ffffffffffffffff/timeline",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "event no body: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "type must be one of task.created, task.status, task.assigned, task.unassigned, task.removed, manager.joined, manager.started, manager.resumed, manager.stopped, manager.note, manager.message, box.created, box.ready, box.failed, box.started, box.stopped, box.destroyed, box.branch, git.push, pr.opened, pr.ready, pr.merged, pr.closed"
+      }
+    }
+  },
+  {
+    "call": "event empty body: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "type must be one of task.created, task.status, task.assigned, task.unassigned, task.removed, manager.joined, manager.started, manager.resumed, manager.stopped, manager.note, manager.message, box.created, box.ready, box.failed, box.started, box.stopped, box.destroyed, box.branch, git.push, pr.opened, pr.ready, pr.merged, pr.closed"
+      }
+    }
+  },
+  {
+    "call": "event bad json: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "event array body: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "event number body: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "event type bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "type must be one of task.created, task.status, task.assigned, task.unassigned, task.removed, manager.joined, manager.started, manager.resumed, manager.stopped, manager.note, manager.message, box.created, box.ready, box.failed, box.started, box.stopped, box.destroyed, box.branch, git.push, pr.opened, pr.ready, pr.merged, pr.closed"
+      }
+    }
+  },
+  {
+    "call": "event actor bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "actor must be one of box, hub, manager, human"
+      }
+    }
+  },
+  {
+    "call": "event managerId number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "managerId must be a string"
+      }
+    }
+  },
+  {
+    "call": "event text number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "text must be a string"
+      }
+    }
+  },
+  {
+    "call": "event turn string: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "turn must be a number"
+      }
+    }
+  },
+  {
+    "call": "event at bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be an ISO date-time"
+      }
+    }
+  },
+  {
+    "call": "event at number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be an ISO date-time"
+      }
+    }
+  },
+  {
+    "call": "event noteKind number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "noteKind must be a string"
+      }
+    }
+  },
+  {
+    "call": "event noteKind bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "noteKind must be one of note, replan, plan"
+      }
+    }
+  },
+  {
+    "call": "event boxRunning bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "boxRunning must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "event taskIds bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "taskIds must be an array of strings"
+      }
+    }
+  },
+  {
+    "call": "event pr not object: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pr must be an object"
+      }
+    }
+  },
+  {
+    "call": "event pr no number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pr needs a repo and an integer number"
+      }
+    }
+  },
+  {
+    "call": "event pr title number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pr.title must be a string"
+      }
+    }
+  },
+  {
+    "call": "event pr additions string: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pr.additions must be a number"
+      }
+    }
+  },
+  {
+    "call": "event pr checks number: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pr.checks must be a string"
+      }
+    }
+  },
+  {
+    "call": "event pr autoMerge string: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "pr.autoMerge must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "event task not object: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "task must be an object"
+      }
+    }
+  },
+  {
+    "call": "event task id bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "task.id must be a T-<n> id"
+      }
+    }
+  },
+  {
+    "call": "event task title missing: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "task.title must be a string"
+      }
+    }
+  },
+  {
+    "call": "event task from bad: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "task.from must be a task status"
+      }
+    }
+  },
+  {
+    "call": "event unknown ws: POST /workspaces/ffffffffffffffff/timeline/events",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "event append: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 201,
+    "body": {
+      "event": {
+        "type": "pr.opened",
+        "actor": "hub",
+        "boxId": "box-1",
+        "boxName": "smoke",
+        "branch": "feat/x",
+        "text": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+        "key": "pr:acme/app#7",
+        "at": "<iso>",
+        "boxRunning": true,
+        "taskIds": [
+          "T-1"
+        ],
+        "pr": {
+          "repo": "acme/app",
+          "number": 7,
+          "title": "Checkout",
+          "url": "https://github.com/acme/app/pull/7",
+          "base": "",
+          "head": "feat/x",
+          "additions": 3,
+          "deletions": 1,
+          "checks": "pass",
+          "autoMerge": false
+        },
+        "task": {
+          "id": "T-1",
+          "title": "Checkout copy",
+          "from": "todo",
+          "to": "done"
+        },
+        "id": "<eventId#22>"
+      }
+    }
+  },
+  {
+    "call": "event deduped: POST /workspaces/<hex16#1>/timeline/events",
+    "status": 200,
+    "body": {
+      "deduped": true
+    }
+  },
+  {
+    "call": "timeline after events: GET /workspaces/<hex16#1>/timeline?sync=0",
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "type": "manager.stopped",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#4>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "text": "hello",
+          "id": "<eventId#3>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.message",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "text": "Approve it",
+          "pr": {
+            "repo": "acme/app",
+            "number": 12,
+            "title": "",
+            "url": "",
+            "base": "",
+            "head": ""
+          },
+          "id": "<eventId#2>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "Split the checkout",
+          "noteKind": "replan",
+          "id": "<eventId#1>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#10>",
+          "agent": "opencode",
+          "id": "<eventId#5>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#9>",
+          "agent": "claude",
+          "id": "<eventId#6>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.started",
+          "actor": "human",
+          "managerId": "<hex16#7>",
+          "agent": "codex",
+          "id": "<eventId#7>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "blocked",
+            "to": "done"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "boxId": "box-1",
+          "id": "<eventId#8>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box"
+          }
+        },
+        {
+          "type": "task.unassigned",
+          "actor": "human",
+          "taskIds": [
+            "T-2"
+          ],
+          "task": {
+            "id": "T-2",
+            "title": "Payment page"
+          },
+          "id": "<eventId#9>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxId": "box-2",
+          "boxRunning": false,
+          "id": "<eventId#10>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-2",
+            "kind": "box",
+            "from": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "human",
+          "taskIds": [
+            "T-3"
+          ],
+          "task": {
+            "id": "T-3",
+            "title": "Third"
+          },
+          "boxRunning": false,
+          "id": "<eventId#11>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "one box",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#12>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.assigned",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "taskIds": [
+            "T-1",
+            "T-2"
+          ],
+          "boxId": "box-1",
+          "boxRunning": false,
+          "id": "<eventId#13>",
+          "at": "<iso>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "human",
+          "text": "priorities",
+          "noteKind": "replan",
+          "taskIds": [
+            "T-3",
+            "T-1",
+            "T-2"
+          ],
+          "id": "<eventId#14>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "blocked on api",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#15>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.status",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy v2",
+            "from": "todo",
+            "to": "blocked"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#16>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "task": {
+            "id": "T-3",
+            "title": "Third",
+            "to": "in_progress"
+          },
+          "taskIds": [
+            "T-3"
+          ],
+          "id": "<eventId#17>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "human",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-2",
+            "title": "Payment page",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-2"
+          ],
+          "projectId": "proj-1",
+          "id": "<eventId#18>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.note",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "text": "first",
+          "noteKind": "note",
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#19>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "task.created",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy",
+            "to": "todo"
+          },
+          "taskIds": [
+            "T-1"
+          ],
+          "id": "<eventId#20>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "manager.joined",
+          "actor": "manager",
+          "managerId": "<hex16#6>",
+          "agent": "claude",
+          "id": "<eventId#21>",
+          "at": "<iso>",
+          "lane": {
+            "id": "trunk",
+            "kind": "trunk"
+          }
+        },
+        {
+          "type": "pr.opened",
+          "actor": "hub",
+          "boxId": "box-1",
+          "boxName": "smoke",
+          "branch": "feat/x",
+          "text": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "key": "pr:acme/app#7",
+          "at": "<iso>",
+          "boxRunning": true,
+          "taskIds": [
+            "T-1"
+          ],
+          "pr": {
+            "repo": "acme/app",
+            "number": 7,
+            "title": "Checkout",
+            "url": "https://github.com/acme/app/pull/7",
+            "base": "",
+            "head": "feat/x",
+            "additions": 3,
+            "deletions": 1,
+            "checks": "pass",
+            "autoMerge": false
+          },
+          "task": {
+            "id": "T-1",
+            "title": "Checkout copy",
+            "from": "todo",
+            "to": "done"
+          },
+          "id": "<eventId#22>",
+          "lane": {
+            "id": "box:box-1",
+            "kind": "box",
+            "from": "trunk",
+            "branch": "feat/x"
+          },
+          "branchUrl": "https://github.com/acme/app/tree/feat/x"
+        }
+      ],
+      "live": [],
+      "github": "unavailable"
+    }
+  },
+  {
+    "call": "task delete unknown: DELETE /workspaces/<hex16#1>/tasks/T-99",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown task T-99"
+      }
+    }
+  },
+  {
+    "call": "task delete: DELETE /workspaces/<hex16#1>/tasks/T-2",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "task delete unknown ws: DELETE /workspaces/ffffffffffffffff/tasks/T-1",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "manager delete running: DELETE /managers/<hex16#6>",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "manager <hex16#6> is running; stop it before forgetting it (or force it)"
+      }
+    }
+  },
+  {
+    "call": "manager delete force: DELETE /managers/<hex16#6>?force=1",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "manager delete unknown: DELETE /managers/eeeeeeeeeeeeeeee?force=true",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown manager eeeeeeeeeeeeeeee"
+      }
+    }
+  },
+  {
+    "call": "manager delete stopped: DELETE /managers/<hex16#10>",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "ws delete running: DELETE /workspaces/<hex16#1>",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "a manager of this workspace is running; stop it before removing the workspace (or force it)"
+      }
+    }
+  },
+  {
+    "call": "ws delete force: DELETE /workspaces/<hex16#1>?force=1",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "ws delete unknown: DELETE /workspaces/ffffffffffffffff",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "ws list after: GET /workspaces",
+    "status": 200,
+    "body": {
+      "workspaces": [
+        {
+          "id": "<hex16#4>",
+          "name": "other",
+          "projects": [
+            {
+              "id": "<hex16#5>",
+              "name": "api"
+            }
+          ],
+          "hosts": {
+            "<otherMachine>": {
+              "root": "/home/dev/other",
+              "projectRoots": {
+                "<hex16#5>": "/home/dev/other/api"
+              },
+              "seenAt": "<iso>",
+              "label": "other-pc"
+            }
+          },
+          "projectIds": [
+            "<hex16#5>"
+          ],
+          "createdAt": "<iso>",
+          "updatedAt": "<iso>",
+          "taskCounts": {
+            "open": 0,
+            "done": 0
+          },
+          "managers": {
+            "running": 0,
+            "total": 0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "registry ws add: POST /workspaces",
+    "status": 200,
+    "body": {
+      "id": "<hex16#11>",
+      "name": "second",
+      "projects": [],
+      "hosts": {
+        "<machineId>": {
+          "root": "<root>",
+          "projectRoots": {},
+          "seenAt": "<iso>",
+          "label": "laptop"
+        }
+      },
+      "root": "<root>",
+      "projectIds": [],
+      "createdAt": "<iso>",
+      "updatedAt": "<iso>",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "managers": {
+        "running": 0,
+        "total": 0
+      }
+    }
+  },
+  {
+    "call": "registry detect service: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, plug"
+      }
+    }
+  },
+  {
+    "call": "registry detect codex: POST /managers/detect",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, plug"
+      }
+    }
+  },
+  {
+    "call": "registry detect plugin: POST /managers/detect",
+    "status": 201,
+    "body": {
+      "manager": {
+        "id": "<hex16#12>",
+        "workspaceId": "<hex16#11>",
+        "agent": "plug",
+        "kind": "external",
+        "cwd": "<root>",
+        "sessionId": "<S3>",
+        "host": "laptop",
+        "machineId": "<machineId>",
+        "boxIds": [],
+        "boxJobIds": [],
+        "createdAt": "<iso>",
+        "lastSeenAt": "<iso>",
+        "status": "running",
+        "hostIsHub": true,
+        "resumable": false,
+        "resumeBlockedBy": "running",
+        "workspaceName": "second",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        }
+      },
+      "workspace": {
+        "id": "<hex16#11>",
+        "name": "second",
+        "projects": [],
+        "hosts": {
+          "<machineId>": {
+            "root": "<root>",
+            "projectRoots": {},
+            "seenAt": "<iso>",
+            "label": "<hostname>"
+          }
+        },
+        "root": "<root>",
+        "projectIds": [],
+        "createdAt": "<iso>",
+        "updatedAt": "<iso>",
+        "taskCounts": {
+          "open": 0,
+          "done": 0
+        },
+        "managers": {
+          "running": 1,
+          "total": 1
+        }
+      }
+    }
+  },
+  {
+    "call": "registry start service: POST /workspaces/<hex16#11>/managers/start",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, plug"
+      }
+    }
+  },
+  {
+    "call": "registry start not installed: POST /workspaces/<hex16#11>/managers/start",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "plug is not set up on laptop, where this manager would run; installed here: claude"
+      }
+    }
+  },
+  {
+    "call": "registry register service: POST /workspaces/<hex16#11>/managers/register",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agent must be one of claude, plug"
+      }
+    }
+  },
+  {
+    "call": "registry register plugin: POST /workspaces/<hex16#11>/managers/register",
+    "status": 200,
+    "body": {
+      "id": "<hex16#13>",
+      "workspaceId": "<hex16#11>",
+      "agent": "plug",
+      "kind": "tmux",
+      "cwd": "/home/dev/other",
+      "host": "other-pc",
+      "boxIds": [],
+      "boxJobIds": [],
+      "createdAt": "<iso>",
+      "lastSeenAt": "<iso>",
+      "tmuxSession": "agentbox-manager-<hex16#8>",
+      "startedAt": "<iso>",
+      "machineId": "<otherMachine>",
+      "status": "running",
+      "hostIsHub": false,
+      "resumable": false,
+      "resumeBlockedBy": "running",
+      "workspaceName": "second",
+      "taskCounts": {
+        "open": 0,
+        "done": 0
+      },
+      "attachCommand": "tmux attach -t =agentbox-manager-<hex16#8>"
+    }
+  }
+]

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { bakeVerdict, describeHubBuild, isBaked, type ProviderBake } from '../lib/system-info';
+import {
+  bakeVerdict,
+  describeHubBuild,
+  isBaked,
+  type ProviderBake,
+} from '../app/(system)/lib/system-info';
 
 describe('describeHubBuild', () => {
   it('classifies a plain version as stable', () => {

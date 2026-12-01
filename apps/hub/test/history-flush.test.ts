@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxRecord } from '@agentbox/core';
-import { flushBoxHistory } from '../lib/backend/history-flush';
+import { flushBoxHistory } from '../app/(history)/lib/history-flush';
 
 const box = (provider: string): BoxRecord =>
   ({ id: 'b1', name: 'smoke', provider }) as unknown as BoxRecord;

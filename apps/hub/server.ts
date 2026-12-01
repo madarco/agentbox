@@ -20,7 +20,7 @@ import {
   loadEffectiveConfig,
   tryGetMachineId,
 } from '@agentbox/config';
-import { primaryAgent } from '@agentbox/core';
+import { ALL_ORGANIZATIONS, primaryAgent } from '@agentbox/core';
 import {
   makeStore,
   FsCustodyStore,
@@ -48,7 +48,7 @@ import {
 } from '@agentbox/sandbox-core';
 import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
 import type { HubBackend } from './lib/boxes/backend-types';
-import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
+import { HEARTBEAT_INTERVAL_MS } from './app/(workspaces)/lib/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
 import { createLimitWatch, type OnLimit } from './app/(subscriptions)/lib/account-limit-watch';
@@ -64,7 +64,7 @@ import {
   resolveControlBox,
 } from '@agentbox/relay';
 import { startActivityPrSweep } from './app/(approvals)/lib/activity';
-import { defaultGhExec } from './lib/backend/github-prs';
+import { defaultGhExec } from './app/(workspaces)/lib/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
 import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
@@ -84,42 +84,42 @@ import {
   createHistoryService,
   type BoxPlacement,
   type HistoryService,
-} from './lib/backend/history';
-import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
-import { createPerfService, type PerfService } from './lib/backend/perf';
-import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
-import { placementFromLedger, placementOfBox } from './lib/backend/perf-placement';
+} from './app/(history)/lib/history';
+import { createMemoryService, type MemoryService } from './app/(history)/lib/history-memory';
+import { createPerfService, type PerfService } from './app/(benchmarks)/lib/perf';
+import { createPerfTurnsService, type PerfTurnsService } from './app/(benchmarks)/lib/perf-turns';
+import { placementFromLedger, placementOfBox } from './app/(benchmarks)/lib/perf-placement';
 import {
   createBenchShareService,
   fileBenchShareStore,
   type BenchShareConfig,
   type BenchSource,
   type BoxPlace,
-} from './lib/backend/bench-share';
-import { createSessionMaterializer } from './lib/backend/history-materialize';
+} from './app/(benchmarks)/lib/bench-share';
+import { createSessionMaterializer } from './app/(history)/lib/history-materialize';
 import {
   createLabService,
   type LabConfig,
   type LabScheduleConfig,
   type LabService,
-} from './lib/backend/bench-lab';
+} from './app/(benchmarks)/lib/bench-lab';
 import { ensureLabProjectDir } from './lib/bench-lab-project';
-import { createLabSender } from './lib/backend/bench-lab-send';
-import { pluginCell } from './lib/backend/bench-lab-matrix';
+import { createLabSender } from './app/(benchmarks)/lib/bench-lab-send';
+import { pluginCell } from './app/(benchmarks)/lib/bench-lab-matrix';
 import {
   createDockerMachine,
   engineClassFromFacts,
   type EngineClass,
-} from './lib/backend/docker-machine';
+} from './app/(benchmarks)/lib/docker-machine';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
-import { historyMcpTools } from './lib/backend/mcp-history';
+import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import {
   buildContribution,
   ContributionStore,
   createContributionPusher,
-} from './lib/backend/usage-contrib';
+} from './app/(usage)/lib/usage-contrib';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number.parseInt(process.env.AGENTBOX_HUB_PORT ?? '8787', 10);
@@ -279,7 +279,7 @@ async function benchPlaceOf(boxId: string): Promise<BoxPlace | null> {
 
 /** The anonymous benchmark sender (benchmark Phase 5); idle while bench.share is off. */
 function openBenchShare(dbPath: string): void {
-  let labRefsRepo: Promise<import('./lib/backend/bench-lab').LabRepo> | null = null;
+  let labRefsRepo: Promise<import('./app/(benchmarks)/lib/bench-lab').LabRepo> | null = null;
   let source: Promise<BenchSource | null> | null = null;
   const service = createBenchShareService({
     store: fileBenchShareStore(path.join(path.dirname(dbPath), 'bench-share.json')),
@@ -306,7 +306,7 @@ function openBenchShare(dbPath: string): void {
     exclude: async () => {
       labRefsRepo ??= import('./lib/bench-lab-sqlite').then((m) => m.openSqliteLabRepo(dbPath));
       try {
-        return (await labRefsRepo).labRefs();
+        return (await labRefsRepo).labRefs(ALL_ORGANIZATIONS);
       } catch (e) {
         labRefsRepo = null;
         throw e;
@@ -399,8 +399,14 @@ async function openBenchLab(
     })().finally(() => {
       registering = null;
     }));
+  // The lab measures its own boxes by id, whichever organization's they are.
   const turnRows = (boxId: string, sinceMs: number) =>
-    perfTurns?.rows({ sinceMs, untilMs: Date.now() + 60_000, boxId }) ?? {
+    perfTurns?.rows({
+      sinceMs,
+      untilMs: Date.now() + 60_000,
+      boxId,
+      tenant: ALL_ORGANIZATIONS,
+    }) ?? {
       turns: [],
       errors: [],
     };
@@ -409,6 +415,7 @@ async function openBenchLab(
       boxId,
       Math.max(sinceMs, Date.now() - perf.retentionDays * 86_400_000),
       Date.now() + 60_000,
+      ALL_ORGANIZATIONS,
     ) ?? null;
   const repo = await openSqliteLabRepo(dbPath);
   let source: Promise<BenchSource | null> | null = null;
@@ -431,7 +438,7 @@ async function openBenchLab(
     token: () =>
       readSecretsEnvValue('AGENTBOX_BENCH_LAB_TOKEN') ?? process.env.AGENTBOX_BENCH_LAB_TOKEN,
     unbuilt: () => {
-      const done = repo.listRuns(50).filter((r) => r.state !== 'running');
+      const done = repo.listRuns(50, ALL_ORGANIZATIONS).filter((r) => r.state !== 'running');
       const built = repo.sendStates(done.map((r) => r.id));
       return done
         .filter((r) => !built.has(r.id))
@@ -792,7 +799,11 @@ async function main(): Promise<void> {
   };
   globalThis.__AGENTBOX_HUB_MCP = {
     handle: (message, opts) =>
-      mcpServer.handle(message, { ...hubMcpScope, skillBytes: opts?.skillBytes === true }),
+      mcpServer.handle(message, {
+        ...hubMcpScope,
+        skillBytes: opts?.skillBytes === true,
+        ...(opts?.tenant ? { tenant: opts.tenant } : {}),
+      }),
   };
 
   const daemon = await startRelayDaemon({

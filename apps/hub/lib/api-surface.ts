@@ -39,6 +39,7 @@ export const API_PUBLIC = new Set([
   '/api/rpc/iam/previewInvitation',
   '/api/rpc/iam/registerInvitation',
   '/api/rpc/iam/acceptInvitation',
+  '/api/rpc/system/health',
 ]);
 
 export function isApiSurface(pathname: string): boolean {

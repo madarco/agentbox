@@ -1,27 +1,41 @@
 // The hub API contract. One file per domain (`<domain>.ts`) exports its
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
+import { benchmarksContract } from './benchmarks.js';
 import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
 import { iamContract } from './iam.js';
 import { userContract } from './user.js';
+import { historyContract } from './history.js';
+import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
+import { systemContract } from './system.js';
+import { managersContract, tasksContract, workspacesContract } from './workspaces.js';
 
 export const hubApiContract = {
   devices: devicesContract,
+  benchmarks: benchmarksContract,
   approvals: approvalsContract,
   activity: activityContract,
   accounts: accountsContract,
+  history: historyContract,
+  usage: usageContract,
   skills: skillsContract,
   projects: projectsContract,
   iam: iamContract,
   user: userContract,
+  system: systemContract,
+  workspaces: workspacesContract,
+  managers: managersContract,
+  tasks: tasksContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
-export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export { asIs, hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export * from './history.js';
+export * from './usage.js';
 export {
   API_ERROR_STATUS,
   apiError,
@@ -96,6 +110,17 @@ export {
 } from './projects.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
 export {
+  benchmarksComponents,
+  benchmarksContract,
+  labRequestProblem,
+  perfBootSchema,
+  perfBoxesSchema,
+  perfThroughputSchema,
+  perfTurnsSchema,
+  type LabScheduleInput,
+  type LabStartInput,
+} from './benchmarks.js';
+export {
   accountsContract,
   accountAgentSchema,
   accountAuthSchema,
@@ -123,3 +148,14 @@ export {
   type AccountPolicy,
   type AccountRenew,
 } from './accounts.js';
+export { asReturned } from './as-returned.js';
+export {
+  BAKEABLE_AGENTS,
+  HOST_ALIAS_RE,
+  systemCommonSchemas,
+  systemContract,
+  type AgentInfo,
+  type ProviderInfo,
+  type SystemInfo,
+} from './system.js';
+export * from './workspaces.js';

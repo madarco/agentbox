@@ -3,7 +3,7 @@
 // `hub`) and a box's `agentbox-ctl mcp` relayed as `mcp.message` (scope
 // `box`). Tools come in sets; history registers the first, and skills
 // (docs/hub-skills-plan.md, Phase 7) adds its own set next to it.
-import type { McpApprovalRequest, McpBoxScope, MemoryOrigin } from '@agentbox/core';
+import type { McpApprovalRequest, McpBoxScope, MemoryOrigin, TenantScope } from '@agentbox/core';
 
 /** A hub-credential caller: sees every repo; a write still asks a human. */
 export interface McpHubScope {
@@ -15,6 +15,8 @@ export interface McpHubScope {
    * tray and every thin client.
    */
   skillBytes?: boolean;
+  /** The caller's organization and team (from the gate); absent = the default. */
+  tenant?: TenantScope;
   origin: MemoryOrigin;
   approve(req: McpApprovalRequest): Promise<boolean>;
   redact(bytes: Uint8Array): Promise<Uint8Array>;

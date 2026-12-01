@@ -19,14 +19,14 @@ import {
   parseGitAccountInput,
   upsertGitAccount,
   type GitHubUserResult,
-} from '../lib/backend/git-accounts';
+} from '../app/(system)/lib/git-accounts';
 import {
   createGitAccountLoginBackend,
   ghLoginArgs,
   ghLoginEnv,
   gitLoginFolderExists,
   parseGhLoginOutput,
-} from '../lib/backend/git-account-login';
+} from '../app/(system)/lib/git-account-login';
 
 // Made-up names only: `acme` is the second account's owner, `second-user` its login.
 const TOKEN = 'ghp_SECONDUSERtoken000000000000000000000';

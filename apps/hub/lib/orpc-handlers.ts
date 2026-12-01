@@ -4,6 +4,7 @@
 import { ORPCError } from '@orpc/server';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { RPCHandler } from '@orpc/server/fetch';
+import { ResponseHeadersPlugin } from '@orpc/server/plugins';
 import { apiError, toApiError } from '@agentbox/hub-api';
 import { contextFromRequest } from './orpc';
 import { hubRouter } from './orpc-router';
@@ -39,12 +40,14 @@ const errorInterceptor = async <T>({ next }: { next: () => Promise<T> }): Promis
 
 const restHandler = new OpenAPIHandler(hubRouter, {
   clientInterceptors: [errorInterceptor],
+  plugins: [new ResponseHeadersPlugin()],
   // Also reached by errors raised before a procedure runs (an unparseable body).
   customErrorResponseBodyEncoder: (error) => toApiError(error).body,
 });
 
 const rpcHandler = new RPCHandler(hubRouter, {
   clientInterceptors: [errorInterceptor],
+  plugins: [new ResponseHeadersPlugin()],
 });
 
 function notFound(message: string): Response {

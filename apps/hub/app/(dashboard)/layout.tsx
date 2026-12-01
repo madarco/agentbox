@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { getShellIdentity } from '@/app/(iam)/lib/shell-identity';
 import { HubShell } from '@/components/hub-shell';
 import { headers } from 'next/headers';
-import { redactBoxesForRole } from '@/lib/box-redaction';
+import { redactHubStateForRole } from '@/lib/box-redaction';
 import { getDashboardData } from '@/lib/boxes/source';
 import { scopeFromHeaders } from '@/lib/request-scope';
 
@@ -20,7 +20,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const { role } = scopeFromHeaders(new Headers(await headers()));
   return (
     <HubShell
-      data={{ ...data, boxes: redactBoxesForRole(data.boxes, role) }}
+      data={redactHubStateForRole(data, role)}
       identity={identity.kind === 'member' ? identity : null}
     >
       {children}

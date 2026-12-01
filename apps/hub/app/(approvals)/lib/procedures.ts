@@ -4,6 +4,7 @@
 import { ACTIVITY_EVENT_TYPE_VALUES, apiError } from '@agentbox/hub-api';
 import type { ActivityType } from '@agentbox/relay';
 import { timeParam } from '@/app/(dashboard)/api/v1/lib/time-param';
+import { redactRepoUrlsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { readApprovals } from './approvals-source';
 
@@ -123,7 +124,7 @@ export const activityRouter = hub.activity.router({
     return {
       since: window.sinceMs !== undefined ? new Date(window.sinceMs).toISOString() : null,
       until: window.untilMs !== undefined ? new Date(window.untilMs).toISOString() : null,
-      events,
+      events: redactRepoUrlsForRole(events, context.role),
       truncated: events.length === limit,
     };
   }),
