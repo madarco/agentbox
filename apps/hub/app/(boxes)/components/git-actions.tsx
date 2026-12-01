@@ -17,17 +17,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import {
-  gitBranchAction,
-  gitCheckoutAction,
-  gitPullAction,
-  gitPushAction,
-  gitPushHostAction,
-} from '@/app/(boxes)/lib/actions';
-import type { BoxOpResult, GitInfo } from '@/lib/boxes/backend-types';
+import type { GitInfo } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
 import { cn } from '@/lib/utils';
 import { useToasts, ToastStack, type Toast } from '@/components/toasts';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 function GitOpRow({
@@ -79,6 +73,8 @@ function OpButton({
   );
 }
 
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 // First non-empty line of the command output (stdout preferred, else stderr) —
 // git puts "Switched to…" on stderr, the host-only landing note on stdout.
 function firstLine(stdout?: string, stderr?: string): string | undefined {
@@ -91,6 +87,7 @@ export function GitActions({ box }: { box: Box }) {
   const { toasts, push, dismiss } = useToasts();
   const [git, setGit] = useState<GitInfo | null>(null);
   const [modal, setModal] = useState<'change' | 'new' | null>(null);
+  const denied = useDenied('manageBoxes');
   const offline = box.status !== 'running';
 
   const loadGit = useCallback(async () => {
@@ -113,13 +110,13 @@ export function GitActions({ box }: { box: Box }) {
     router.refresh();
   };
 
-  const runOp = async (title: string, fn: () => Promise<BoxOpResult>) => {
-    const res = await fn();
-    if (res.ok) {
+  const runOp = async (title: string, op: 'pull' | 'push' | 'push-host') => {
+    try {
+      const res = await hubRpc.boxes.git.run({ params: { id: box.id, op }, body: {} });
       push({ title, detail: firstLine(res.stdout, res.stderr) });
       refresh();
-    } else {
-      push({ variant: 'error', title: `${title} failed`, detail: res.error });
+    } catch (e) {
+      push({ variant: 'error', title: `${title} failed`, detail: errText(e) });
     }
   };
 
@@ -128,7 +125,9 @@ export function GitActions({ box }: { box: Box }) {
       <Card
         className={cn('divide-y divide-border/60 overflow-hidden', offline ? 'opacity-90' : '')}
       >
-        {offline ? (
+        {denied ? (
+          <DeniedNote permission="manageBoxes" className="px-4.5 p-2.5" />
+        ) : offline ? (
           <div className="flex items-center gap-2.5 bg-[var(--amber-soft)] px-4.5 p-2.5 text-[12.5px] text-[var(--amber)]">
             <Icons.warn className="size-3.5 flex-none" />
             Box is {box.status} — git operations need a running box.
@@ -137,32 +136,42 @@ export function GitActions({ box }: { box: Box }) {
         <GitOpRow label="Sync" desc={`origin ↔ ${branch}`}>
           <OpButton
             icon={Icons.arrowL}
-            disabled={offline}
-            onRun={() => runOp('Pulled from origin', () => gitPullAction(box.id))}
+            disabled={offline || Boolean(denied)}
+            onRun={() => runOp('Pulled from origin', 'pull')}
           >
             Pull
           </OpButton>
           <OpButton
             icon={Icons.ext}
-            disabled={offline}
-            onRun={() => runOp('Pushed to origin', () => gitPushAction(box.id))}
+            disabled={offline || Boolean(denied)}
+            onRun={() => runOp('Pushed to origin', 'push')}
           >
             Push
           </OpButton>
           <OpButton
             icon={Icons.host}
-            disabled={offline}
-            onRun={() => runOp('Pushed to host', () => gitPushHostAction(box.id))}
+            disabled={offline || Boolean(denied)}
+            onRun={() => runOp('Pushed to host', 'push-host')}
           >
             Push to host
           </OpButton>
         </GitOpRow>
         <GitOpRow label="Branch" desc={`currently on ${branch}`}>
-          <Button variant="outline" size="sm" disabled={offline} onClick={() => setModal('change')}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={offline || Boolean(denied)}
+            onClick={() => setModal('change')}
+          >
             <Icons.branch />
             Change branch
           </Button>
-          <Button variant="outline" size="sm" disabled={offline} onClick={() => setModal('new')}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={offline || Boolean(denied)}
+            onClick={() => setModal('new')}
+          >
             <Icons.plus />
             New branch
           </Button>
@@ -342,13 +351,16 @@ function ChangeBranchModal({
     setBusy(true);
     setError(null);
     void (async () => {
-      const res = await gitCheckoutAction(box.id, value.trim());
-      if (res.ok) {
+      try {
+        const res = await hubRpc.boxes.git.run({
+          params: { id: box.id, op: 'checkout' },
+          body: { branch: value.trim() },
+        });
         onDone({ title: 'Branch changed', detail: firstLine(res.stdout, res.stderr) });
         onClose();
         onRefresh();
-      } else {
-        setError(res.error);
+      } catch (e) {
+        setError(errText(e));
         setBusy(false);
       }
     })();
@@ -418,13 +430,16 @@ function NewBranchModal({
     setBusy(true);
     setError(null);
     void (async () => {
-      const res = await gitBranchAction(box.id, name.trim(), from.trim() || undefined);
-      if (res.ok) {
+      try {
+        const res = await hubRpc.boxes.git.run({
+          params: { id: box.id, op: 'branch' },
+          body: { name: name.trim(), ...(from.trim() ? { from: from.trim() } : {}) },
+        });
         onDone({ title: 'Branch created', detail: firstLine(res.stdout, res.stderr) });
         onClose();
         onRefresh();
-      } else {
-        setError(res.error);
+      } catch (e) {
+        setError(errText(e));
         setBusy(false);
       }
     })();

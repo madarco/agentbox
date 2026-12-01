@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { asReturned } from './as-returned.js';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
+import { shareNameInput } from './forms.js';
 
 const optionalQuery = asReturned(z.string().optional());
 const RANGE_IDS = ['7d', '30d', 'month', '90d', 'year'] as const;
@@ -253,10 +254,7 @@ export const usageContract = {
     .input(
       asReturned(
         z.object({
-          name: z
-            .string()
-            .regex(/^[a-z0-9-]{1,39}$/)
-            .optional(),
+          name: z.optional(shareNameInput),
           preview: z.boolean().optional(),
           since: z.string().optional(),
           until: z.string().optional(),

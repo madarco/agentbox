@@ -65,8 +65,8 @@ export type * from '../../app/(projects)/lib/backend-types';
 
 // The host-facing backend. Assembled in lib/hub-backend.ts (Node-only, imports
 // the sandbox/relay toolchain) and constructed by the custom server, which sets
-// it on `globalThis.__AGENTBOX_HUB_BACKEND`. Next server code (source.ts /
-// actions.ts) reaches it ONLY through that global, so the heavy Node/docker
+// it on `globalThis.__AGENTBOX_HUB_BACKEND`. Next server code (source.ts,
+// the procedures) reaches it ONLY through that global, so the heavy Node/docker
 // packages never enter Next's bundle. This is a pure-type module (no runtime
 // imports) so both the implementation and the ambient global can share it.
 export interface HubBackend

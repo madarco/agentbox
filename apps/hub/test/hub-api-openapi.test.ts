@@ -52,7 +52,7 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
 const BORN_ON_CONTRACT = new Set(['iam', 'user']);
 
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
-const ADDED_SINCE: readonly string[] = [];
+const ADDED_SINCE: readonly string[] = ['get /folders'];
 
 function deref(doc: Json, s: unknown): unknown {
   const ref = (s as Json | undefined)?.$ref;

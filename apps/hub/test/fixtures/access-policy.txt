@@ -57,6 +57,7 @@ GET    /api/v1/custody/blob/:path*                                admin
 GET    /api/v1/devices                                            member
 GET    /api/v1/devices/pending                                    admin
 GET    /api/v1/docs                                               public
+GET    /api/v1/folders                                            admin
 GET    /api/v1/health                                             public
 GET    /api/v1/history/host                                       member
 GET    /api/v1/history/memory                                     member

@@ -4,8 +4,8 @@
 // the PC, grouped for people (project files, agent logins, skills, bakes, box
 // keys). Read-only. The custody manifest (system.custody.list) is metadata only
 // (path, size, sha256, mtime), never a value; project and box names come from
-// the store, account labels from GET /api/v1/accounts, machine names from GET
-// /api/v1/devices. None returns contents.
+// the store, account labels from accounts.list, machine names from devices.list.
+// None returns contents.
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
@@ -20,6 +20,7 @@ import {
   type FilesGroupId,
   type FilesRow,
 } from '@/app/(system)/lib/files-view';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import { EmptyBox } from '@/components/empty-box';
@@ -40,14 +41,9 @@ interface DevicesResponse {
   devices?: { id: string; label: string }[];
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url, { credentials: 'same-origin' });
-  if (!r.ok) throw new Error(`request failed (${String(r.status)})`);
-  return (await r.json()) as T;
-}
-
 export default function FilesPage() {
   const { state } = useStore();
+  const denied = useDenied('readCustody');
   const [data, setData] = useState<CustodyResponse | null>(null);
   const [accounts, setAccounts] = useState<AccountsResponse>({});
   const [machines, setMachines] = useState<DevicesResponse['devices']>([]);
@@ -55,6 +51,7 @@ export default function FilesPage() {
   const [only, setOnly] = useState<FilesGroupId | null>(null);
 
   useEffect(() => {
+    if (denied) return;
     let alive = true;
     hubRpc.system.custody
       .list({})
@@ -66,20 +63,22 @@ export default function FilesPage() {
       });
     // Names only, both optional: without them a row shows ids. A local hub has
     // no device service (503).
-    getJson<AccountsResponse>('/api/v1/accounts')
+    hubRpc.accounts
+      .list({})
       .then((j) => {
         if (alive) setAccounts(j);
       })
       .catch(() => {});
-    getJson<DevicesResponse>('/api/v1/devices')
+    hubRpc.devices
+      .list()
       .then((j) => {
-        if (alive) setMachines(j.devices ?? []);
+        if (alive) setMachines(j.devices);
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, []);
+  }, [denied]);
 
   const groups = useMemo(
     () =>
@@ -111,7 +110,11 @@ export default function FilesPage() {
         is created (with your stash), straight from the PC.
       </div>
 
-      {error ? (
+      {denied ? (
+        <div className="mt-6">
+          <EmptyBox>{denied} to see what this hub holds.</EmptyBox>
+        </div>
+      ) : error ? (
         <div className="mt-6">
           <EmptyBox>
             <div>Couldn’t load the hub’s files.</div>

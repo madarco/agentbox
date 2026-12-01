@@ -24,6 +24,7 @@ import {
 import { ShareDialog } from './share-dialog';
 import { useSubscriptionFilter } from './subscription-filter';
 import { UsageHeader } from './usage-header';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 const REFRESH_MS = 60_000;
@@ -69,6 +70,7 @@ export function UsageDashboard() {
   const { subscription, setSubscription, options, unknown } = useSubscriptionFilter();
   const [stats, setStats] = useState<UsageStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const shareDenied = useDenied('shareUsage');
   const [sharing, setSharing] = useState(false);
   // The answer to an older query must not replace a newer one.
   const seq = useRef(0);
@@ -146,15 +148,19 @@ export function UsageDashboard() {
       <UsageHeader
         view="work"
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!stats || usageIsEmpty(stats)}
-            onClick={() => setSharing(true)}
-          >
-            <Icons.share />
-            Share
-          </Button>
+          shareDenied ? (
+            <span className="text-[12px] text-muted-foreground">{shareDenied} to share</span>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!stats || usageIsEmpty(stats)}
+              onClick={() => setSharing(true)}
+            >
+              <Icons.share />
+              Share
+            </Button>
+          )
         }
       />
     </div>

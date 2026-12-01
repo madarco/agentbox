@@ -292,7 +292,7 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
 
   return {
     ...botRestoreBackend,
-    browseDir: (dir) => browseDirHost(dir),
+    browseDir: (dir, scope) => browseDirHost(dir, { outsideHome: scope.outsideHome }),
     async listBranches(projectId: string): Promise<BranchList> {
       const repo = await resolveProjectPath(projectId);
       if (!repo) return { ok: false, error: `unknown project ${projectId}` };

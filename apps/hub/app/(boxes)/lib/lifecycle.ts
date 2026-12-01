@@ -192,8 +192,8 @@ export function createLifecycleBackend(
     },
     async rename(id, displayName): Promise<ActionResult> {
       // Pure state mutation — no provider round-trip. Empty/blank clears the label.
-      // Enforce the same 60-char cap the CLI + REST route apply here, so the web
-      // server action (which calls this directly, bypassing parseRenameBox) can't
+      // Enforce the same 60-char cap the CLI + REST route apply here too, so a caller
+      // that bypasses parseRenameBox can't
       // persist an over-long label.
       try {
         if (displayName.trim().length > DISPLAY_NAME_MAX) {

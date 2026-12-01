@@ -9,6 +9,7 @@ import { Icons } from '@/components/icons';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import { emailInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { getAssignableRoles, getRoleDescription, getRoleDisplayName } from '@/lib/permissions';
 import { useIdentity } from './identity';
@@ -69,7 +70,7 @@ export function InviteDialog({
       onClose={onClose}
       onSubmit={async () => {
         const res = await hubRpc.iam.createInvitation({
-          email: email.trim(),
+          email: parseForm(emailInput, email.trim()),
           role,
           ...(teamId ? { teamId } : {}),
           expiresInDays: days,

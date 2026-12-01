@@ -130,8 +130,9 @@ export interface ProjectsBackend {
     ref: string | null;
   }): Promise<CheckpointDefaultResult>;
   // List a directory on the hub host for the folder picker. `dir` defaults to the
-  // user's home; entries are the immediate subdirectories.
-  browseDir(dir?: string): Promise<BrowseDirResult>;
+  // user's home; entries are the immediate subdirectories. Outside the home only
+  // with `outsideHome`.
+  browseDir(dir: string | undefined, scope: { outsideHome: boolean }): Promise<BrowseDirResult>;
   // Every bot a project holds a backup of, each with its stamps newest first and
   // its manifest folded in — the restore picker's source. Read-only.
   listBots(projectId: string): Promise<BotsResult>;
@@ -163,10 +164,10 @@ export interface DirEntry {
 }
 
 // Listing of one directory on the hub host: the resolved absolute path, its
-// parent (null at the filesystem root), and its immediate subdirectories.
+// parent (null when there is none the caller may list), and its immediate subdirectories.
 export type BrowseDirResult =
   | { ok: true; path: string; parent: string | null; entries: DirEntry[] }
-  | { ok: false; error: string };
+  | { ok: false; error: string; forbidden?: true };
 
 export type BotsResult =
   | {

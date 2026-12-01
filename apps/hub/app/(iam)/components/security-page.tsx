@@ -16,6 +16,12 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { passkey } from '@/lib/auth.client';
+import {
+  currentPasswordInput,
+  formProblem,
+  parseForm,
+  totpCodeInput,
+} from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
@@ -195,7 +201,7 @@ function SecurityInner() {
           note="Signing in will need only your password."
           onClose={() => setOpen(null)}
           onSubmit={async (code, password) => {
-            await hubRpc.iam.disableTwoFactor({ code, password });
+            await hubRpc.iam.disableTwoFactor(confirmation(code, password));
             await changed();
           }}
         />
@@ -207,7 +213,7 @@ function SecurityInner() {
           note="Your old backup codes stop working."
           onClose={() => setOpen(null)}
           onSubmit={async (code, password) => {
-            const res = await hubRpc.iam.regenerateBackupCodes({ code, password });
+            const res = await hubRpc.iam.regenerateBackupCodes(confirmation(code, password));
             setOpen({ kind: 'new-codes', codes: res.backupCodes });
             await load();
           }}
@@ -261,6 +267,13 @@ export default function SecurityPage() {
   );
 }
 
+function confirmation(code: string, password: string) {
+  return {
+    code: parseForm(totpCodeInput, code),
+    password: parseForm(currentPasswordInput, password),
+  };
+}
+
 function CodePasswordDialog({
   title,
   submitLabel,
@@ -285,7 +298,7 @@ function CodePasswordDialog({
       description="confirm it's you"
       submitLabel={submitLabel}
       destructive={destructive}
-      canSubmit={code.replace(/\s+/g, '').length === 6 && password.length > 0}
+      canSubmit={formProblem(totpCodeInput, code) === null && password.length > 0}
       onClose={onClose}
       onSubmit={() => onSubmit(code, password)}
     >
@@ -328,7 +341,7 @@ function AddPasskeyDialog({
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const ready = password.length > 0 && (!needsCode || code.replace(/\s+/g, '').length === 6);
+  const ready = password.length > 0 && (!needsCode || formProblem(totpCodeInput, code) === null);
   return (
     <FormDialog
       icon={Icons.key}
@@ -339,7 +352,10 @@ function AddPasskeyDialog({
       canSubmit={ready}
       onClose={onClose}
       onSubmit={async () => {
-        await hubRpc.iam.authorizePasskey({ password, ...(needsCode ? { code } : {}) });
+        await hubRpc.iam.authorizePasskey({
+          password: parseForm(currentPasswordInput, password),
+          ...(needsCode ? { code: parseForm(totpCodeInput, code) } : {}),
+        });
         const res = await passkey.addPasskey({ name: name.trim() || undefined });
         if (res?.error) throw new Error(res.error.message ?? 'The passkey was not added.');
         await onAdded();

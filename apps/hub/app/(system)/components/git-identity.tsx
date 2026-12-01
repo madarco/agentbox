@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { gitEmailInput, gitNameInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 
 interface Identity {
@@ -32,6 +34,7 @@ export function GitIdentityCard() {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const denied = useDenied('manageSettings');
 
   useEffect(() => {
     let alive = true;
@@ -57,6 +60,10 @@ export function GitIdentityCard() {
     setSaving(true);
     setError(null);
     try {
+      if (identity) {
+        parseForm(gitNameInput, identity.name);
+        parseForm(gitEmailInput, identity.email);
+      }
       setSaved((await hubRpc.system.settings.setGitIdentity({ identity })).identity);
       return true;
     } catch (e) {
@@ -94,32 +101,35 @@ export function GitIdentityCard() {
             )}
           </div>
         </div>
-        <div className="flex flex-none items-center gap-2">
-          {saved ? (
+        {denied ? null : (
+          <div className="flex flex-none items-center gap-2">
+            {saved ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={saving}
+                onClick={() => void save(null)}
+              >
+                Clear
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
-              variant="ghost"
-              disabled={saving}
-              onClick={() => void save(null)}
+              variant="outline"
+              disabled={loading || saving}
+              onClick={() => {
+                setError(null);
+                setEditing(true);
+              }}
             >
-              Clear
+              <Icons.pencil /> {saved ? 'Edit identity' : 'Set identity'}
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={loading || saving}
-            onClick={() => {
-              setError(null);
-              setEditing(true);
-            }}
-          >
-            <Icons.pencil /> {saved ? 'Edit identity' : 'Set identity'}
-          </Button>
-        </div>
+          </div>
+        )}
       </div>
+      <DeniedNote permission="manageSettings" className="mt-3" />
       {error && !editing ? (
         <div className="mt-3 text-[12.5px] text-destructive">{error}</div>
       ) : null}

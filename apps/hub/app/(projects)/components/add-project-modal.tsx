@@ -15,40 +15,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { addProjectAction, browseDirAction, createProjectAction } from '@/app/(boxes)/lib/actions';
+import { formProblem, projectNameInput } from '@agentbox/hub-api/forms';
+import { hubRpc } from '@/lib/orpc-client';
 import type { DirEntry } from '@/lib/boxes/backend-types';
-import { PROJECT_NAME_RE } from '@/app/(projects)/lib/project-name-re';
-
-// Button + modal to register a folder on this machine as a project, so a box can
-// be created in it even before it has any box — or to create a brand-new empty
-// folder first, for a project that has no workspace yet (hosting a service bot).
-export function AddProjectButton({
-  variant,
-  trigger,
-}: {
-  variant?: 'default' | 'outline';
-  /** A custom anchor (the sidebar's "+"); gets the opener. */
-  trigger?: (open: () => void) => ReactNode;
-} = {}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      {trigger ? (
-        trigger(() => setOpen(true))
-      ) : (
-        <Button variant={variant} onClick={() => setOpen(true)}>
-          {variant === 'outline' ? <Icons.folder /> : <Icons.plus />}
-          New project
-        </Button>
-      )}
-      {open ? <AddProjectModal onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
 
 type Mode = 'existing' | 'create';
 
-function AddProjectModal({ onClose }: { onClose: () => void }) {
+export function AddProjectModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [mode, setMode] = useState<Mode>('existing');
@@ -66,16 +39,16 @@ function AddProjectModal({ onClose }: { onClose: () => void }) {
   const browse = useCallback(async (dir?: string) => {
     setLoading(true);
     setError(null);
-    const res = await browseDirAction(dir);
-    if (!res.ok) {
-      setError(res.error);
+    try {
+      const res = await hubRpc.projects.browse(dir ? { path: dir } : {});
+      setPath(res.path);
+      setParent(res.parent);
+      setEntries(res.entries);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
       setLoading(false);
-      return;
     }
-    setPath(res.path);
-    setParent(res.parent);
-    setEntries(res.entries);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -83,7 +56,7 @@ function AddProjectModal({ onClose }: { onClose: () => void }) {
   }, [browse]);
 
   const trimmedName = name.trim();
-  const nameValid = PROJECT_NAME_RE.test(trimmedName);
+  const nameProblem = formProblem(projectNameInput, trimmedName);
 
   const submit = () => {
     setError(null);
@@ -92,17 +65,17 @@ function AddProjectModal({ onClose }: { onClose: () => void }) {
       setError('choose a folder');
       return;
     }
-    if (mode === 'create' && !nameValid) {
-      setError('name must be a single folder name (letters, digits, . _ -; no leading dot)');
+    if (mode === 'create' && nameProblem) {
+      setError(nameProblem);
       return;
     }
     startTransition(async () => {
-      const res =
-        mode === 'existing'
-          ? await addProjectAction(p)
-          : await createProjectAction({ parent: p, name: trimmedName, git });
-      if (!res.ok) {
-        setError(res.error);
+      try {
+        await hubRpc.projects.add(
+          mode === 'existing' ? { path: p } : { parent: p, name: trimmedName, git },
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
         return;
       }
       router.refresh();
@@ -233,7 +206,10 @@ function AddProjectModal({ onClose }: { onClose: () => void }) {
         <Button variant="outline" onClick={onClose} disabled={pending}>
           Cancel
         </Button>
-        <Button onClick={submit} disabled={pending || loading || (mode === 'create' && !nameValid)}>
+        <Button
+          onClick={submit}
+          disabled={pending || loading || (mode === 'create' && nameProblem !== null)}
+        >
           {mode === 'existing'
             ? pending
               ? 'Adding…'

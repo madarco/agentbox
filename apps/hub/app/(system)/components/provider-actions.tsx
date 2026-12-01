@@ -22,6 +22,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Icons } from '@/components/icons';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { credentialFieldsInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/lib/boxes/store';
@@ -115,11 +117,14 @@ export function ProvidersSection() {
   return (
     // Anchor target: the System page links here ("Bake in Settings") so a stale
     // row leads to the control that fixes it.
-    <Card id="providers" className="scroll-mt-6 divide-y divide-border/60 overflow-hidden">
-      {state.providers.map((p) => (
-        <ProviderRow key={p.id} provider={{ ...p, ...freshness[p.id] }} />
-      ))}
-    </Card>
+    <>
+      <DeniedNote permission="manageSettings" className="mb-2" />
+      <Card id="providers" className="scroll-mt-6 divide-y divide-border/60 overflow-hidden">
+        {state.providers.map((p) => (
+          <ProviderRow key={p.id} provider={{ ...p, ...freshness[p.id] }} />
+        ))}
+      </Card>
+    </>
   );
 }
 
@@ -172,6 +177,7 @@ const MASK = '••••••••••••';
 
 function ProviderRow({ provider: p }: { provider: ProviderOption }) {
   const router = useRouter();
+  const denied = useDenied('manageSettings');
   const fields = credFields(p);
   const [credsOpen, setCredsOpen] = useState(false);
   // remote-docker's host list: always collapsed until its row is clicked.
@@ -255,7 +261,7 @@ function ProviderRow({ provider: p }: { provider: ProviderOption }) {
           >
             Manage on the control box ↗
           </a>
-        ) : isRD ? null : (
+        ) : isRD || denied ? null : (
           <div className="flex flex-none items-center gap-2" onClick={(e) => e.stopPropagation()}>
             {hasFields ? (
               <Button
@@ -362,7 +368,10 @@ function CredentialsDialog({
         const v = (values[f.key] ?? '').trim();
         if (v) body[f.key] = v;
       }
-      await hubRpc.system.providers.credentials({ params: { id: p.id }, body });
+      await hubRpc.system.providers.credentials({
+        params: { id: p.id },
+        body: parseForm(credentialFieldsInput, body),
+      });
       onSaved();
     } catch (err) {
       setCredError(err instanceof Error ? err.message : String(err));

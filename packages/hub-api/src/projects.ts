@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { asReturned } from './as-returned.js';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
+import { PROJECT_NAME_MESSAGE, PROJECT_NAME_RE } from './forms.js';
 import { normalizeProjectSubdirLocal } from './helpers.js';
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -303,8 +304,7 @@ export const checkpointDefaultResultSchema = z.object({
 
 // ── POST /projects ──
 
-// One path segment: letters, digits, `.`, `_`, `-`; no leading dot; max 100 chars.
-export const PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export { PROJECT_NAME_RE };
 
 /** `{ path }` registers a folder that exists; `{ parent, name, git? }` creates `<parent>/<name>` first. */
 function parseProject(
@@ -332,8 +332,7 @@ function parseProject(
   if (typeof name !== 'string' || !PROJECT_NAME_RE.test(name)) {
     return {
       ok: false,
-      message:
-        'name must be a single folder name (letters, digits, . _ -; no leading dot, no slashes)',
+      message: PROJECT_NAME_MESSAGE,
     };
   }
   const g = optionalBool(git, 'git');
@@ -1031,6 +1030,32 @@ export const projectsContract = {
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
     .input(idParams)
     .output(asReturned(branchListSchema)),
+
+  browse: hubContract
+    .route({
+      method: 'GET',
+      path: '/folders',
+      tags: ['Projects'],
+      summary: "List a folder on the hub's machine",
+      description:
+        "The immediate subfolders of `path` (default: the hub user's home), for the folder picker that registers a project. Hidden folders are left out. Names only, never file contents. Admins and owners: a signed-in session, the hub token or the API key; a device token is refused (403). Outside the hub user's home (after resolving symlinks) only the owner may list, and a path through a hidden folder is refused for everyone (403).",
+      successDescription: 'The folder and its subfolders',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable'))
+    .input(z.object({ path: z.string().optional().describe('Absolute path.') }))
+    .output(
+      z.object({
+        path: z.string().describe('The folder listed, absolute.'),
+        parent: z.string().nullable().describe('Null when there is none the caller may list.'),
+        entries: z.array(
+          z.object({
+            name: z.string(),
+            path: z.string(),
+            isProject: z.boolean().describe('It holds a `.git` or an `agentbox.yaml`.'),
+          }),
+        ),
+      }),
+    ),
 
   createPreflight: hubContract
     .route({

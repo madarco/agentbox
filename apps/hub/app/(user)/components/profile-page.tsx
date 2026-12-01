@@ -12,6 +12,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { changePassword, signOut } from '@/lib/auth.client';
+import { nameInput, newPasswordInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
@@ -159,7 +160,9 @@ function NameDialog({
       busyLabel="Saving…"
       canSubmit={next.length > 0 && next !== name}
       onClose={onClose}
-      onSubmit={async () => onDone(await hubRpc.user.updateMe({ name: next }))}
+      onSubmit={async () =>
+        onDone(await hubRpc.user.updateMe({ name: parseForm(nameInput, next) }))
+      }
     >
       <div>
         <Label htmlFor="profile-name">Name</Label>
@@ -193,7 +196,7 @@ function PasswordDialog({ onClose, onDone }: { onClose: () => void; onDone: () =
       onSubmit={async () => {
         const { error } = await changePassword({
           currentPassword: current,
-          newPassword: next,
+          newPassword: parseForm(newPasswordInput, next),
           revokeOtherSessions: true,
         });
         if (error) throw new Error(error.message ?? 'The password was not changed.');

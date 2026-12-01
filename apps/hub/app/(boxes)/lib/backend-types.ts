@@ -7,7 +7,7 @@ import type { TimelineMeta } from '../../(workspaces)/lib/backend-types';
 import type { HubState } from '../../../lib/boxes/types';
 import type { AddBoxAgentResult } from './box-agents';
 
-// Result of a lifecycle server action.
+// Result of a lifecycle operation.
 // `refused`: the hub said no before trying (an unknown box, a box mid account
 // switch, an op the provider lacks). Not a lifecycle failure, so the activity
 // ledger keeps it out of the failure rates (benchmark Phase 1).

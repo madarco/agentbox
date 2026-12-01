@@ -30,6 +30,7 @@ import {
 } from '@/app/(subscriptions)/lib/accounts-client';
 import { groupSubscriptions, subscriptionKey } from '@/lib/subscriptions';
 import { useStore } from '@/lib/boxes/store';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import { EmptyBox } from '@/components/empty-box';
@@ -46,13 +47,7 @@ function fmtTokens(n: number): string {
 
 /** Tokens per subscription over the last 7 days, keyed `agent/account`; null = history off. */
 async function loadWeekTokens(): Promise<Map<string, number> | null> {
-  const r = await fetch('/api/v1/usage?by=account&since=7d&limit=1000', {
-    credentials: 'same-origin',
-  });
-  if (!r.ok) return null;
-  const body = (await r.json()) as {
-    groups: Array<{ keys: { account?: string | null }; totalTokens: number }>;
-  };
+  const body = await hubRpc.usage.tokens({ by: 'account', since: '7d', limit: '1000' });
   const m = new Map<string, number>();
   for (const g of body.groups) if (g.keys.account) m.set(g.keys.account, g.totalTokens);
   return m;
@@ -63,6 +58,7 @@ export default function SubscriptionsPage() {
   const [weekTokens, setWeekTokens] = useState<Map<string, number> | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const denied = useDenied('manageSubscriptions');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   // The add dialog open, and the sign-in in progress (add or renew).
   const [adding, setAdding] = useState<'login' | 'key' | null>(null);
@@ -133,8 +129,9 @@ export default function SubscriptionsPage() {
             agent&apos;s plain login. A box that borrows another agent&apos;s login counts under
             that login.
           </div>
+          <DeniedNote permission="manageSubscriptions" className="mt-2" />
         </div>
-        {accounts ? (
+        {accounts && !denied ? (
           <div className="flex flex-none flex-wrap items-center gap-2 pt-1">
             <Button
               size="sm"
@@ -212,14 +209,16 @@ export default function SubscriptionsPage() {
                       confirming={confirmRemove === subscriptionKey(a)}
                       boxHref={boxHref}
                       onRenew={
-                        a.kind === 'login'
+                        a.kind === 'login' && !denied
                           ? () => setSignIn({ agent: a.agent, account: a.id, mode: 'renew' })
                           : undefined
                       }
                       onMakeDefault={
-                        agents.some((x) => x.id === a.agent) ? () => void makeDefault(a) : undefined
+                        !denied && agents.some((x) => x.id === a.agent)
+                          ? () => void makeDefault(a)
+                          : undefined
                       }
-                      onAskRemove={() => setConfirmRemove(subscriptionKey(a))}
+                      onAskRemove={denied ? undefined : () => setConfirmRemove(subscriptionKey(a))}
                       onKeep={() => setConfirmRemove(null)}
                       onRemove={() => void remove(a)}
                     />
@@ -292,7 +291,8 @@ function SubscriptionCard({
   onRenew: (() => void) | undefined;
   /** Absent for an agent with no `<agent>.account` setting. */
   onMakeDefault: (() => void) | undefined;
-  onAskRemove: () => void;
+  /** Absent for someone who may not remove accounts. */
+  onAskRemove: (() => void) | undefined;
   onKeep: () => void;
   onRemove: () => void;
 }) {
@@ -391,7 +391,7 @@ function SubscriptionCard({
               Make default
             </Button>
           )}
-          {named && !confirming ? (
+          {named && onAskRemove && !confirming ? (
             <Button
               size="icon-sm"
               variant="ghost"
@@ -436,9 +436,11 @@ function SubscriptionCard({
                 {a.auth.since ? ` (${new Date(a.auth.since).toLocaleString()})` : ''}.{' '}
               </>
             ) : null}
-            {onRenew
-              ? 'Renew signs it in again and pushes the new login to its boxes.'
-              : 'Replace its token with a new one.'}
+            {!onAskRemove
+              ? 'An admin can renew it.'
+              : onRenew
+                ? 'Renew signs it in again and pushes the new login to its boxes.'
+                : 'Replace its token with a new one.'}
           </span>
         </div>
       ) : null}

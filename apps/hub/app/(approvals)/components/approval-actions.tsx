@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 // Approve / Deny for one pending host-action approval. Answering resolves the
@@ -19,6 +20,7 @@ import { hubRpc } from '@/lib/orpc-client';
 export function ApprovalActions({ id, url }: { id: string; url?: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const denied = useDenied('answerApprovals');
 
   const answer = (a: 'y' | 'n') => {
     startTransition(async () => {
@@ -42,6 +44,10 @@ export function ApprovalActions({ id, url }: { id: string; url?: string }) {
         router.refresh();
       });
   };
+
+  if (denied) {
+    return <span className="text-[12px] text-muted-foreground">{denied} to answer</span>;
+  }
 
   if (url) {
     return (

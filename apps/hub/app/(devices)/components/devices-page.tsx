@@ -27,6 +27,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { deviceLabelInput, deviceUserCodeInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import type { Device, PendingCode as Pending } from '@agentbox/hub-api';
 import { EmptyBox } from '@/components/empty-box';
@@ -47,17 +49,23 @@ export default function DevicesPage() {
   const [approving, setApproving] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Device | null>(null);
   const [origin, setOrigin] = useState('');
+  const denied = useDenied('manageDevices');
+  // Who waits for a code is an admin's to see.
+  const pendingDenied = useDenied('readPendingDevices');
 
   const load = useCallback(async () => {
     try {
-      const [d, p] = await Promise.all([hubRpc.devices.list(), hubRpc.devices.pending()]);
+      const [d, p] = await Promise.all([
+        hubRpc.devices.list(),
+        pendingDenied ? { pending: [] } : hubRpc.devices.pending(),
+      ]);
       setDevices(d.devices);
       setPending(p.pending);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, []);
+  }, [pendingDenied]);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('code');
@@ -86,7 +94,9 @@ export default function DevicesPage() {
   };
 
   const decide = (userCode: string, verb: 'approve' | 'deny') =>
-    act(`${verb}:${userCode}`, () => hubRpc.devices[verb]({ userCode }));
+    act(`${verb}:${userCode}`, () =>
+      hubRpc.devices[verb]({ userCode: parseForm(deviceUserCodeInput, userCode) }),
+    );
 
   const revoke = (d: Device) => {
     if (!window.confirm(`Revoke ${d.label}? Its next request to this hub will be refused.`)) return;
@@ -94,7 +104,9 @@ export default function DevicesPage() {
   };
 
   const rename = (d: Device, label: string) =>
-    act(`rename:${d.id}`, () => hubRpc.devices.rename({ id: d.id, label }));
+    act(`rename:${d.id}`, () =>
+      hubRpc.devices.rename({ id: d.id, label: parseForm(deviceLabelInput, label) }),
+    );
 
   // Drop a `?code=` the dialog was opened from, so a reload does not reopen it.
   const closeApprove = () => {
@@ -134,68 +146,82 @@ export default function DevicesPage() {
             <div className="mt-4 font-mono text-xs text-red-400">{actionError}</div>
           ) : null}
 
-          <SectionLabel>Approve a computer</SectionLabel>
-          <Card className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap">
-            <div className="min-w-0 flex-1 text-[13px] text-muted-foreground">
-              Enter the code `agentbox hub login` printed on the computer you want to add.
-            </div>
-            <Button
-              size="sm"
-              disabled={busy !== null}
-              onClick={() => {
-                setActionError(null);
-                setApproving('');
-              }}
-            >
-              <Icons.check /> Approve a computer
-            </Button>
-          </Card>
-
-          <SectionLabel
-            right={
-              pending.length > 0 ? (
+          <DeniedNote permission="manageDevices" className="mt-4" />
+          {denied ? null : (
+            <>
+              <SectionLabel>Approve a computer</SectionLabel>
+              <Card className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap">
+                <div className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+                  Enter the code `agentbox hub login` printed on the computer you want to add.
+                </div>
                 <Button
                   size="sm"
-                  variant="ghost"
                   disabled={busy !== null}
-                  onClick={() => void act('clear', () => hubRpc.devices.clearPending())}
+                  onClick={() => {
+                    setActionError(null);
+                    setApproving('');
+                  }}
                 >
-                  Deny all
+                  <Icons.check /> Approve a computer
                 </Button>
-              ) : null
-            }
-          >
-            Waiting
-          </SectionLabel>
-          {pending.length === 0 ? (
-            <EmptyBox>
-              <div>No device is waiting.</div>
-              <div className="mt-1.5 font-mono text-xs text-muted-foreground">
-                Run `agentbox hub login {origin}` on the computer you want to add.
-              </div>
-            </EmptyBox>
-          ) : (
-            <Card className="divide-y divide-border/60 overflow-hidden">
-              {pending.map((p) => (
-                <div key={p.userCode} className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap">
-                  <div className="min-w-0 flex-1">
-                    <PendingDetails p={p} />
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy !== null}
-                    onClick={() => void decide(p.userCode, 'deny')}
-                  >
-                    Deny
-                  </Button>
-                </div>
-              ))}
-            </Card>
+              </Card>
+            </>
           )}
-          <div className="mt-2 text-[12px] text-muted-foreground">
-            Codes are not shown here on purpose: approve only one you can read on your own screen.
-          </div>
+          {pendingDenied ? null : (
+            <>
+              <SectionLabel
+                right={
+                  pending.length > 0 && !denied ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy !== null}
+                      onClick={() => void act('clear', () => hubRpc.devices.clearPending())}
+                    >
+                      Deny all
+                    </Button>
+                  ) : null
+                }
+              >
+                Waiting
+              </SectionLabel>
+              {pending.length === 0 ? (
+                <EmptyBox>
+                  <div>No device is waiting.</div>
+                  <div className="mt-1.5 font-mono text-xs text-muted-foreground">
+                    Run `agentbox hub login {origin}` on the computer you want to add.
+                  </div>
+                </EmptyBox>
+              ) : (
+                <Card className="divide-y divide-border/60 overflow-hidden">
+                  {pending.map((p) => (
+                    <div
+                      key={p.userCode}
+                      className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <PendingDetails p={p} />
+                      </div>
+                      {denied ? null : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy !== null}
+                          onClick={() => void decide(p.userCode, 'deny')}
+                        >
+                          Deny
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </Card>
+              )}
+              <div className="mt-2 text-[12px] text-muted-foreground">
+                Codes are not shown here on purpose: approve only one you can read on your own
+                screen.
+              </div>
+            </>
+          )}
 
           <SectionLabel
             right={
@@ -214,11 +240,15 @@ export default function DevicesPage() {
             <DeviceList
               devices={active}
               busy={busy}
-              onRename={(d) => {
-                setActionError(null);
-                setRenaming(d);
-              }}
-              onRevoke={revoke}
+              {...(denied
+                ? {}
+                : {
+                    onRename: (d: Device) => {
+                      setActionError(null);
+                      setRenaming(d);
+                    },
+                    onRevoke: revoke,
+                  })}
             />
           )}
 
@@ -232,7 +262,7 @@ export default function DevicesPage() {
       )}
       {/* Opened only once the waiting codes are loaded, so a `?code=` link never
           flashes "no waiting code matches" for a valid code. */}
-      {approving !== null && devices ? (
+      {approving !== null && devices && !denied ? (
         <ApproveDialog
           initial={approving}
           pending={pending}

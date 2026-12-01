@@ -30,6 +30,7 @@ export const permissions = {
   // Enrolled PCs: approving one hands out a hub credential, so owners only.
   manageDevices: ['owner'],
   viewDevices: ['owner', 'admin', 'member'],
+  readPendingDevices: ['owner', 'admin'],
 
   // Boxes: create, start, stop, destroy, git, services, checkpoints.
   manageBoxes: ['owner', 'admin'],
@@ -56,6 +57,7 @@ export const permissions = {
 
   // Usage, history and benchmarks.
   viewUsage: ['owner', 'admin', 'member'],
+  shareUsage: ['owner', 'admin'],
   viewHistory: ['owner', 'admin', 'member'],
   manageBenchmarks: ['owner', 'admin'],
   viewBenchmarks: ['owner', 'admin', 'member'],
@@ -63,6 +65,8 @@ export const permissions = {
   // Hub settings: providers, git accounts, files, system.
   manageSettings: ['owner', 'admin'],
   viewSettings: ['owner', 'admin', 'member'],
+  // What custody holds (agent credentials, project secrets, keys), names included.
+  readCustody: ['owner', 'admin'],
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof permissions;
@@ -75,6 +79,16 @@ export const LEAST_PRIVILEGED_ROLE: MemberRole = 'member';
 
 export function hasPermission(role: MemberRole, permission: Permission): boolean {
   return (permissions[permission] as readonly MemberRole[]).includes(role);
+}
+
+/**
+ * Why `role` may not use a control that needs `permission`, for the page to show;
+ * undefined when it may.
+ */
+export function deniedReason(role: MemberRole, permission: Permission): string | undefined {
+  if (hasPermission(role, permission)) return undefined;
+  const least = (['member', 'admin', 'owner'] as const).find((r) => hasPermission(r, permission));
+  return `Needs the ${getRoleDisplayName(least ?? 'owner')} role`;
 }
 
 export function isRoleHigherOrEqual(a: MemberRole, b: MemberRole): boolean {

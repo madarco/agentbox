@@ -16,6 +16,7 @@ import {
 import type { Box } from '@/lib/boxes/types';
 import { DRow } from '@/components/d-row';
 import { useToasts, ToastStack } from '@/components/toasts';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 const KIND_TEXT: Record<Account['kind'], string> = {
@@ -45,6 +46,7 @@ function AgentAccountRow({
   const current = box.accounts?.[agent] ?? 'default';
   const [target, setTarget] = useState(current);
   const [busy, setBusy] = useState(false);
+  const denied = useDenied('manageBoxes');
   const rows = accounts.some((a) => a.id === current)
     ? accounts
     : [{ agent, id: current, kind: 'login', hasSecret: false, boxes: [] } as Account, ...accounts];
@@ -84,7 +86,7 @@ function AgentAccountRow({
           <Select
             aria-label={`${agent} account`}
             value={target}
-            disabled={busy}
+            disabled={busy || Boolean(denied)}
             onChange={(e) => setTarget(e.target.value)}
             wrapperClassName="min-w-0 max-w-full"
             className="font-mono"
@@ -95,14 +97,18 @@ function AgentAccountRow({
               </option>
             ))}
           </Select>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || target === current}
-            onClick={() => void run()}
-          >
-            {busy ? 'Switching…' : 'Switch'}
-          </Button>
+          {denied ? (
+            <span className="text-[12px] text-muted-foreground">{denied} to switch</span>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || target === current}
+              onClick={() => void run()}
+            >
+              {busy ? 'Switching…' : 'Switch'}
+            </Button>
+          )}
         </div>
       }
     />

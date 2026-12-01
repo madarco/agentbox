@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { nameInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
@@ -180,7 +181,7 @@ function RenameDialog({
       canSubmit={next.length > 0 && next !== org.name}
       onClose={onClose}
       onSubmit={async () => {
-        await hubRpc.iam.updateOrganization({ name: next });
+        await hubRpc.iam.updateOrganization({ name: parseForm(nameInput, next) });
         await onDone();
       }}
     >

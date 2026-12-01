@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { Icons } from '@/components/icons';
 import { Select } from '@/components/ui/select';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 /** The parts of `GET /api/v1/perf/share/preview` the dialog reads. */
@@ -66,6 +67,7 @@ export function BenchShareDialog({
 }) {
   const [share, setShare] = useState<'on' | 'off'>(preview.share);
   const [alsoDelete, setAlsoDelete] = useState(false);
+  const denied = useDenied('manageBenchmarks');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -202,7 +204,7 @@ export function BenchShareDialog({
             id="bench-share"
             value={share}
             onChange={(e) => setShare(e.target.value as 'on' | 'off')}
-            disabled={busy}
+            disabled={busy || Boolean(denied)}
             wrapperClassName="w-[220px]"
           >
             <option value="off">Off, send nothing</option>
@@ -216,7 +218,7 @@ export function BenchShareDialog({
               className="mt-[3px] accent-[hsl(var(--primary))]"
               checked={alsoDelete}
               onChange={(e) => setAlsoDelete(e.target.checked)}
-              disabled={busy}
+              disabled={busy || Boolean(denied)}
             />
             <span>Also delete what this hub already sent to {site}</span>
           </label>
@@ -229,6 +231,7 @@ export function BenchShareDialog({
           {preview.lastError ? ` · last error: ${preview.lastError}` : ''}
           {preview.endpointError ? ` · endpoint: ${preview.endpointError}` : ''}
         </p>
+        <DeniedNote permission="manageBenchmarks" />
         {notice ? <p className="text-[var(--amber)]">{notice}</p> : null}
         {error ? <p className="text-destructive">{error}</p> : null}
       </DialogBody>
@@ -236,7 +239,11 @@ export function BenchShareDialog({
         <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
           {notice ? 'Close' : 'Cancel'}
         </Button>
-        <Button type="button" onClick={() => void save()} disabled={busy || !changed}>
+        <Button
+          type="button"
+          onClick={() => void save()}
+          disabled={busy || !changed || Boolean(denied)}
+        >
           {busy ? 'Saving…' : 'Save'}
         </Button>
       </DialogFooter>

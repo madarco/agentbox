@@ -4,8 +4,7 @@
 // last served and whether it is behind the library, "Sync now", and a per-box
 // on/off/inherit for every library skill (a box-scope skill binding, which
 // outranks the project, workspace and global ones and the create flags).
-// Pure /api/v1 client: GET /boxes/{id}/skills, POST /boxes/{id}/skills/sync,
-// GET /skills, GET|PUT /skill-bindings?scope=box&scopeId={id}.
+// Calls boxes.skills.*, skills.list and skills.bindings.
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -14,9 +13,9 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import {
-  api,
   errText,
   short,
   type BindingMode,
@@ -47,12 +46,12 @@ function BoxSkills({ id, running }: { id: string; running: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const enc = encodeURIComponent(id);
+  const denied = useDenied('manageSkills');
 
   const load = useCallback(async () => {
     try {
       const [box, library, b] = await Promise.all([
-        api<BoxSkills>(`/boxes/${enc}/skills`),
+        hubRpc.boxes.skills.status({ params: { id } }) as Promise<unknown> as Promise<BoxSkills>,
         hubRpc.skills.list(),
         hubRpc.skills.bindings({ scope: 'box', scopeId: id }) as Promise<ScopeBindings>,
       ]);
@@ -61,7 +60,7 @@ function BoxSkills({ id, running }: { id: string; running: boolean }) {
     } catch (err) {
       setError(errText(err));
     }
-  }, [enc, id]);
+  }, [id]);
 
   useEffect(() => {
     void load();
@@ -71,7 +70,7 @@ function BoxSkills({ id, running }: { id: string; running: boolean }) {
     setBusy('sync');
     setNotice(null);
     try {
-      const r = await api<SyncOutcome>(`/boxes/${enc}/skills/sync`, { method: 'POST' });
+      const r = (await hubRpc.boxes.skills.sync({ params: { id } })) as unknown as SyncOutcome;
       setNotice({
         text:
           r.status === 'synced'
@@ -149,17 +148,21 @@ function BoxSkills({ id, running }: { id: string; running: boolean }) {
               Library
             </Link>
           </span>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy !== null || !running}
-            onClick={() => void sync()}
-            title={
-              running ? 'Run agentbox-ctl skills sync in the box' : 'The box syncs when it starts'
-            }
-          >
-            <Icons.refresh /> {busy === 'sync' ? 'Syncing…' : 'Sync now'}
-          </Button>
+          {denied ? (
+            <span className="text-xs text-muted-foreground">{denied} to change these</span>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy !== null || !running}
+              onClick={() => void sync()}
+              title={
+                running ? 'Run agentbox-ctl skills sync in the box' : 'The box syncs when it starts'
+              }
+            >
+              <Icons.refresh /> {busy === 'sync' ? 'Syncing…' : 'Sync now'}
+            </Button>
+          )}
         </div>
         {notice ? (
           <div
@@ -205,7 +208,7 @@ function BoxSkills({ id, running }: { id: string; running: boolean }) {
                     <Select
                       aria-label={`${name} in this box`}
                       value={choice}
-                      disabled={busy !== null}
+                      disabled={busy !== null || Boolean(denied)}
                       onChange={(e) => void bind(name, e.target.value as Choice)}
                       size="sm"
                       className="bg-card text-secondary-foreground"

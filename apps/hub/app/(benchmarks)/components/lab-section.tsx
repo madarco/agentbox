@@ -21,6 +21,7 @@ import { Icons } from '@/components/icons';
 import { Select } from '@/components/ui/select';
 import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 type CellState =
@@ -154,6 +155,7 @@ export function LabSection() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [planOpen, setPlanOpen] = useState(false);
+  const denied = useDenied('manageBenchmarks');
   const load = useCallback(async () => {
     try {
       const [r, s] = await Promise.all([
@@ -181,7 +183,7 @@ export function LabSection() {
     <>
       <SectionLabel
         right={
-          runs ? (
+          runs && !denied ? (
             <Button
               size="sm"
               variant="outline"
@@ -210,6 +212,7 @@ export function LabSection() {
         <div className="text-sm text-muted-foreground">Loading…</div>
       ) : (
         <div className="flex flex-col gap-3">
+          <DeniedNote permission="manageBenchmarks" />
           <ScheduleCard schedule={schedule} onChanged={load} />
           {runs.length === 0 ? (
             <EmptyBox>
@@ -242,6 +245,7 @@ export function LabSection() {
 }
 
 function ScheduleCard({ schedule, onChanged }: { schedule: LabSchedule; onChanged: () => void }) {
+  const denied = useDenied('manageBenchmarks');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(next: { schedule: LabSchedule['schedule']; at: number }): Promise<void> {
@@ -265,7 +269,7 @@ function ScheduleCard({ schedule, onChanged }: { schedule: LabSchedule; onChange
         id="lab-schedule"
         size="sm"
         value={schedule.schedule}
-        disabled={busy}
+        disabled={busy || Boolean(denied)}
         onChange={(e) =>
           void save({ schedule: e.target.value as LabSchedule['schedule'], at: schedule.at })
         }
@@ -282,7 +286,7 @@ function ScheduleCard({ schedule, onChanged }: { schedule: LabSchedule; onChange
         id="lab-at"
         size="sm"
         value={String(schedule.at)}
-        disabled={busy}
+        disabled={busy || Boolean(denied)}
         onChange={(e) => void save({ schedule: schedule.schedule, at: Number(e.target.value) })}
         wrapperClassName="w-[110px]"
       >
@@ -595,10 +599,11 @@ function RunNowDialog({
 /** Where the run's data went, and Send now (posts it again; the site replaces a run by id). */
 function SendLine({ runId, view }: { runId: string; view: LabSendView }) {
   const [v, setV] = useState(view);
+  const denied = useDenied('manageBenchmarks');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setV(view), [view]);
-  const canSend = v.state === 'pending' || v.state === 'sent' || v.state === 'refused';
+  const canSend = !denied && (v.state === 'pending' || v.state === 'sent' || v.state === 'refused');
   async function send(): Promise<void> {
     setBusy(true);
     setError(null);

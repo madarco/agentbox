@@ -17,6 +17,8 @@ packages/hub-api/src/
   errors.ts      the envelope: API_ERROR_STATUS, apiError, apiErrors, toApiError, fromApiErrorBody
   routes.ts      contractRoutes(): every procedure with its REST and RPC path
   as-returned.ts asReturned(): a schema that documents without checking or reshaping
+  forms.ts       the field rules web forms share with the contract (zod/mini), its own entry
+                 `@agentbox/hub-api/forms`: pages import values from there (or `helpers`), types from the root
   <domain>.ts    <domain>Contract + the domain's schemas
   index.ts       hubApiContract = { <domain>: <domain>Contract, ... }
 

@@ -11,8 +11,10 @@ import { apiError, type CreatePreflight } from '@agentbox/hub-api';
 import { actionErrorCode } from '@/lib/envelope';
 import { backendOrNull, readState } from '@/lib/api-state';
 import { redactProjectsForRole } from '@/lib/box-redaction';
-import { hub } from '@/lib/orpc';
+import { hub, requireRole } from '@/lib/orpc';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
+import type { RequestActor } from '@/lib/request-actor';
 import { restoreCreateInput } from './restore-create';
 import { getProjectSeedStatus, seedSlugsFor } from './seed-status';
 
@@ -42,6 +44,23 @@ async function projectExists(id: string, tenant: TenantScope): Promise<boolean> 
   const { projects } = await readState({ tenant });
   return projects.some((p) => p.id === id);
 }
+
+/** Who may list the hub machine's folders: a person or the owner's key, never an enrolled PC. */
+const HOST_BROWSERS: ReadonlySet<RequestActor['kind']> = new Set([
+  'session',
+  'hub-token',
+  'api-key',
+  'open',
+]);
+const hostBrowser = hub.middleware(async ({ context, next }) => {
+  if (!HOST_BROWSERS.has(context.actor.kind)) {
+    throw apiError(
+      'forbidden',
+      "listing the hub's folders needs a signed-in admin or owner, the hub token or the API key (a device token is refused)",
+    );
+  }
+  return next();
+});
 
 const p = hub.projects;
 
@@ -112,6 +131,18 @@ export const projectsRouter = hub.projects.router({
     if (!res.ok) throw apiError('invalid_request', res.error);
     return { current: res.current, branches: res.branches };
   }),
+
+  browse: p.browse
+    .use(requireRole('admin'))
+    .use(hostBrowser)
+    .use(withBackend)
+    .handler(async ({ context, input }) => {
+      const res = await context.backend.browseDir(input.path, {
+        outsideHome: isRoleHigherOrEqual(context.role, 'owner'),
+      });
+      if (!res.ok) throw apiError(res.forbidden ? 'forbidden' : 'invalid_request', res.error);
+      return { path: res.path, parent: res.parent, entries: res.entries };
+    }),
 
   createPreflight: p.createPreflight
     .use(withBackend)

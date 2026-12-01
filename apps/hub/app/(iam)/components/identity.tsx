@@ -11,11 +11,13 @@ import { Icons } from '@/components/icons';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
 import { hubRpc } from '@/lib/orpc-client';
 import {
+  deniedReason,
   getRoleDisplayName,
   hasPermission,
   type MemberRole,
   type Permission,
 } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { TWO_FACTOR_SETUP_PATH, TWO_FACTOR_SETUP_URL } from '@/lib/two-factor-paths';
 
 export interface ShellIdentity {
@@ -47,6 +49,37 @@ export function useIdentity(): ShellIdentity | null {
 export function useCan(permission: Permission): boolean {
   const id = useIdentity();
   return id ? hasPermission(id.role, permission) : false;
+}
+
+/**
+ * Why the person may not use a control that needs `permission`; undefined when
+ * they may. What the gate (lib/access-policy.ts) would answer, shown before the
+ * call: a hub without users acts as its owner, and someone who owes a second
+ * factor as a member.
+ */
+export function useDenied(permission: Permission): string | undefined {
+  const id = useIdentity();
+  if (!id) return undefined;
+  if (!id.setupRequired) return deniedReason(id.role, permission);
+  return deniedReason('member', permission) ? 'Needs two-step sign-in set up first' : undefined;
+}
+
+/** One line that says why the controls of a page or section are missing or off. */
+export function DeniedNote({
+  permission,
+  className,
+}: {
+  permission: Permission;
+  className?: string;
+}) {
+  const denied = useDenied(permission);
+  if (!denied) return null;
+  return (
+    <div className={cn('flex items-center gap-1.5 text-[12.5px] text-muted-foreground', className)}>
+      <Icons.lock className="size-3.5 flex-none" />
+      <span>{denied} to change this.</span>
+    </div>
+  );
 }
 
 /** The part of an email before the `@`, as the avatar's seed and a fallback name. */

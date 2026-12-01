@@ -8,6 +8,13 @@
 import { z } from 'zod';
 import { hubContract, NO_SECURITY } from './base.js';
 import { apiErrors } from './errors.js';
+import {
+  currentPasswordInput,
+  emailInput,
+  nameInput,
+  newPasswordInput,
+  totpCodeInput,
+} from './forms.js';
 
 const isoDate = z.iso.datetime();
 
@@ -15,9 +22,6 @@ export const memberRoleSchema = z.enum(['owner', 'admin', 'member']);
 export type MemberRoleName = z.infer<typeof memberRoleSchema>;
 
 const okSchema = z.object({ ok: z.literal(true) });
-
-const NAME = 'name must be a non-empty string of at most 64 characters';
-const nameInput = z.string({ error: NAME }).trim().min(1, NAME).max(64, NAME);
 
 const ROLE = 'role must be owner, admin or member';
 const roleInput = z.enum(['owner', 'admin', 'member'], { error: ROLE });
@@ -116,9 +120,6 @@ const linkOutput = z
     'The invitation link relative to the hub, `/invite/<token>`. It is the only proof the invitee needs, so it is shown only here: the hub keeps a hash of it.',
   );
 
-const EMAIL = 'email must be an email address';
-const PASSWORD = 'password must be 8 to 128 characters';
-
 // --- security ---
 
 export const passkeySchema = z.object({
@@ -146,14 +147,6 @@ export const securityOverviewSchema = z.object({
     .describe('The organization requires a second factor the caller does not have yet'),
 });
 export type SecurityOverview = z.infer<typeof securityOverviewSchema>;
-
-const CODE = 'code must be the 6-digit code from your authenticator app';
-const totpCodeInput = z
-  .string({ error: CODE })
-  .transform((v) => v.replace(/\s+/g, ''))
-  .pipe(z.string().regex(/^\d{6}$/, CODE));
-const CURRENT_PASSWORD = 'password must be your current password';
-const currentPasswordInput = z.string({ error: CURRENT_PASSWORD }).min(1, CURRENT_PASSWORD);
 
 const SESSION = 'A signed-in session: a localhost hub has no users and answers 404.';
 
@@ -187,7 +180,7 @@ export const iamContract = {
     .input(
       z.object(
         {
-          name: nameInput.optional(),
+          name: z.optional(nameInput),
           requireTwoFactor: z.boolean({ error: 'requireTwoFactor must be a boolean' }).optional(),
         },
         { error: 'body must be a JSON object {name?, requireTwoFactor?}' },
@@ -419,7 +412,7 @@ export const iamContract = {
     .input(
       z.object(
         {
-          email: z.email({ error: EMAIL }),
+          email: emailInput,
           role: roleInput,
           teamId: z.string().min(1).optional(),
           expiresInDays: z
@@ -526,7 +519,7 @@ export const iamContract = {
         {
           token: tokenInput,
           name: nameInput,
-          password: z.string({ error: PASSWORD }).min(8, PASSWORD).max(128, PASSWORD),
+          password: newPasswordInput,
         },
         { error: 'body must be {token, name, password}' },
       ),
@@ -578,7 +571,7 @@ export const iamContract = {
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'rate_limited'))
     .input(
       z.object(
-        { password: currentPasswordInput, code: totpCodeInput.optional() },
+        { password: currentPasswordInput, code: z.optional(totpCodeInput) },
         { error: 'body must be {password, code?}' },
       ),
     )

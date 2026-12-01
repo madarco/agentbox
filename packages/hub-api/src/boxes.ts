@@ -15,7 +15,9 @@ import { z } from 'zod';
 import { asReturned } from './as-returned.js';
 import { hubContract } from './base.js';
 import { perfTurnGroupSchema } from './benchmarks.js';
+import { describe as describeMini } from 'zod/mini';
 import { apiErrors } from './errors.js';
+import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema } from './projects.js';
 import { gitIdentitySchema } from './system.js';
 
@@ -1062,7 +1064,9 @@ export const boxesContract = {
         z.object({
           params: z.object({ id: z.string() }),
           body: z.object({
-            displayName: z.string().describe('New label (max 60 chars); empty string clears it.'),
+            displayName: boxDisplayNameInput.check(
+              describeMini('New label (max 60 chars); empty string clears it.'),
+            ),
           }),
         }),
         { check: z.object({ params: z.object({ id: z.string() }) }) },

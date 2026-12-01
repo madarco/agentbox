@@ -4,6 +4,7 @@
 // account reaches its plan limit.
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 
@@ -26,6 +27,7 @@ export function LimitPolicyCard() {
   const [value, setValue] = useState<OnLimit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const denied = useDenied('manageSubscriptions');
 
   useEffect(() => {
     let alive = true;
@@ -41,7 +43,7 @@ export function LimitPolicyCard() {
   }, []);
 
   const choose = async (next: OnLimit) => {
-    if (next === value || saving) return;
+    if (next === value || saving || denied) return;
     setSaving(true);
     setError(null);
     try {
@@ -73,7 +75,7 @@ export function LimitPolicyCard() {
             type="button"
             role="radio"
             aria-checked={value === c.value}
-            disabled={value === null || saving}
+            disabled={value === null || saving || Boolean(denied)}
             onClick={() => void choose(c.value)}
             className={cn(
               'flex cursor-pointer flex-col items-start justify-start rounded-lg border p-3.5 text-left transition-colors disabled:cursor-default',
@@ -87,6 +89,7 @@ export function LimitPolicyCard() {
           </button>
         ))}
       </div>
+      <DeniedNote permission="manageSubscriptions" className="mt-3" />
       {error ? <div className="mt-3 text-[12.5px] text-destructive">{error}</div> : null}
     </Card>
   );

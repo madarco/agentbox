@@ -12,18 +12,22 @@
 import { z } from 'zod';
 import { asReturned } from './as-returned.js';
 import { hubContract, NO_SECURITY } from './base.js';
+import { describe as describeMini } from 'zod/mini';
 import { apiErrors } from './errors.js';
+import {
+  BODY_OBJECT,
+  credentialFieldsInput,
+  gitEmailInput,
+  gitNameInput,
+  HOST_ALIAS_RE,
+  hostAliasInput,
+  hostSshInput,
+  jsonObjectBody,
+} from './forms.js';
 
 const isoDate = z.iso.datetime();
 
 // ── messages of the hand-written guards ──
-
-const BODY_JSON = 'body must be valid JSON';
-const BODY_OBJECT = 'body must be a JSON object';
-/** A body the route reads with `req.json()`: absent or unparseable, or not an object. */
-const jsonObjectBody = {
-  error: (iss: { input?: unknown }) => (iss.input === undefined ? BODY_JSON : BODY_OBJECT),
-};
 
 const optionalString = (field: string) =>
   z.string({ error: `${field} must be a string` }).optional();
@@ -34,8 +38,7 @@ const nonBlank = (s: string) => s.trim().length > 0;
 /** Agents a base can be baked with (mirrors @agentbox/core's bakeable agents). */
 export const BAKEABLE_AGENTS = ['claude', 'codex', 'opencode', 'pi'] as const;
 
-/** Mirrors isValidAlias in @agentbox/sandbox-remote-docker. */
-export const HOST_ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export { HOST_ALIAS_RE };
 /** A private key large enough to be one, small enough not to be an upload. */
 const MAX_IDENTITY_BYTES = 16 * 1024;
 
@@ -380,8 +383,8 @@ const custodySchema = z.object({
 });
 
 export const gitIdentitySchema = z.object({
-  name: z.string().max(256),
-  email: z.string().max(256),
+  name: gitNameInput,
+  email: gitEmailInput,
 });
 const gitIdentitySettingSchema = z.object({
   identity: gitIdentitySchema.nullable(),
@@ -469,8 +472,6 @@ export const systemCommonSchemas = {
 
 // ── inputs ──
 
-const HOST_ALIAS = 'alias must be a plain name (letters, digits, ., _, -; no @, :, /)';
-const HOST_SSH = 'ssh is required (an ~/.ssh/config alias or [user@]host[:port])';
 const CONN_HOST = 'connection.host is required when connection is given';
 const CONN_USER = 'connection.user must be a non-empty string';
 const CONN_PORT = 'connection.port must be a port number';
@@ -479,11 +480,8 @@ const IDENTITY = 'identity must be a PEM-encoded private key';
 export const hostAddSchema = z
   .object(
     {
-      alias: z.string({ error: HOST_ALIAS }).regex(HOST_ALIAS_RE, HOST_ALIAS),
-      ssh: z
-        .string({ error: HOST_SSH })
-        .refine(nonBlank, HOST_SSH)
-        .describe('an ~/.ssh/config alias or [user@]host[:port]'),
+      alias: hostAliasInput,
+      ssh: hostSshInput.check(describeMini('an ~/.ssh/config alias or [user@]host[:port]')),
       default: optionalBool('default'),
       connection: z
         .object(
@@ -526,16 +524,11 @@ export const hostAddSchema = z
   );
 
 /** Provider-specific credential fields; each provider's setter checks its own. */
-const credentialsBodySchema = z
-  .record(
-    z.string(),
-    z.string({ error: (iss) => `field ${String(iss.path?.at(-1))} must be a string` }),
-    jsonObjectBody,
-  )
-  .refine((r) => Object.keys(r).length > 0, 'at least one credential field is required')
-  .describe(
+const credentialsBodySchema = credentialFieldsInput.check(
+  describeMini(
     'Provider-specific fields, e.g. { apiKey } (e2b), { token } (hetzner), { apiKey } or { jwtToken, organizationId } (daytona), { token, teamId?, projectId? } (vercel).',
-  );
+  ),
+);
 
 export const sizeCheckBodySchema = z
   .object(

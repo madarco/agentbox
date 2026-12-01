@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { signIn, signOut } from '@/lib/auth.client';
+import { formProblem, nameInput, newPasswordInput } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { getRoleDisplayName } from '@/lib/permissions';
 
@@ -169,7 +170,10 @@ export function InviteAccept({
   }
 
   const mismatch = confirm.length > 0 && confirm !== password;
-  const ready = name.trim().length > 0 && password.length >= 8 && password === confirm;
+  const ready =
+    formProblem(nameInput, name) === null &&
+    formProblem(newPasswordInput, password) === null &&
+    password === confirm;
 
   return (
     <form
@@ -219,7 +223,13 @@ export function InviteAccept({
           onChange={(e) => setPassword(e.target.value)}
           required
         />
-        <div className="mt-1 text-[12px] text-muted-foreground">At least 8 characters.</div>
+        {password.length > 128 ? (
+          <div className="mt-1 text-[12px] text-red-400">
+            {formProblem(newPasswordInput, password)}
+          </div>
+        ) : (
+          <div className="mt-1 text-[12px] text-muted-foreground">At least 8 characters.</div>
+        )}
       </div>
       <div>
         <Label htmlFor="invite-confirm">Repeat password</Label>

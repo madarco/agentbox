@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { errText, short, type SkillDiff, type SkillDiffFile, type SkillRow } from './api';
 import { Findings } from './findings';
@@ -110,6 +111,7 @@ export function UpdateDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = skill.pending;
+  const denied = useDenied('manageSkills');
 
   useEffect(() => {
     if (!pending) return;
@@ -172,14 +174,15 @@ export function UpdateDialog({
           <span className="mr-auto font-mono text-xs text-red-400">{error}</span>
         ) : (
           <span className="mr-auto text-xs text-muted-foreground">
-            Approving makes it current; running boxes that hold it sync now. An agent picks it up at
-            its next session.
+            {denied
+              ? `${denied} to approve it.`
+              : 'Approving makes it current; running boxes that hold it sync now. An agent picks it up at its next session.'}
           </span>
         )}
         <Button variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button disabled={!pending || busy} onClick={() => void approve()}>
+        <Button disabled={!pending || busy || Boolean(denied)} onClick={() => void approve()}>
           {busy ? 'Approving…' : 'Approve update'}
         </Button>
       </DialogFooter>

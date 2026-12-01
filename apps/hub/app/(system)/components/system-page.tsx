@@ -14,6 +14,7 @@ import { Icons } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import {
@@ -68,6 +69,7 @@ interface CustodyResponse {
 }
 
 export default function SystemPage() {
+  const denied = useDenied('readCustody');
   const [data, setData] = useState<SystemResponse | null>(null);
   const [custody, setCustody] = useState<CustodyResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +84,11 @@ export default function SystemPage() {
       .catch((err: unknown) => {
         if (alive) setError(err instanceof Error ? err.message : String(err));
       });
+    if (denied) {
+      return () => {
+        alive = false;
+      };
+    }
     // Failure here isn't fatal: the section falls back to plain host-carried mode.
     hubRpc.system.custody
       .list({})
@@ -94,7 +101,7 @@ export default function SystemPage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [denied]);
 
   const staleCount = (data?.providers ?? []).filter((p) => p.baseStatus === 'stale').length;
 
@@ -196,7 +203,14 @@ export default function SystemPage() {
             ))}
           </Card>
 
-          <CarriedSection hostCarried={data.hostCarried} custody={custody} />
+          {denied ? (
+            <>
+              <SectionLabel>Carried into boxes</SectionLabel>
+              <EmptyBox>{denied} to see what this hub holds.</EmptyBox>
+            </>
+          ) : (
+            <CarriedSection hostCarried={data.hostCarried} custody={custody} />
+          )}
         </>
       )}
     </div>

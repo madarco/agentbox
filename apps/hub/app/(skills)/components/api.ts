@@ -1,7 +1,6 @@
 // Client-side types and helpers for the skills UI. The library's shapes come
 // from the contract (@agentbox/hub-api), type-only, so the client bundle never
-// pulls the backend modules (and @agentbox/sandbox-core) in. `api()` remains
-// for the box routes the box page's skills panel calls.
+// pulls the backend modules (and @agentbox/sandbox-core) in.
 import type {
   AddSkillsResult,
   CompareRow,
@@ -57,37 +56,6 @@ export interface SyncOutcome {
   boxId: string;
   status: 'synced' | 'failed' | 'not-running';
   detail?: string;
-}
-
-export class ApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-/** `fetch` an `/api/v1` path and unwrap the envelope's error. */
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api/v1${path}`, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      ...(init?.body ? { 'content-type': 'application/json' } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
-  const body = (await r.json().catch(() => ({}))) as {
-    error?: { code?: string; message?: string };
-  };
-  if (!r.ok) {
-    throw new ApiError(
-      body.error?.code ?? String(r.status),
-      body.error?.message ?? `request failed (${String(r.status)})`,
-    );
-  }
-  return body as T;
 }
 
 export const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
