@@ -303,6 +303,41 @@ export interface CreateCheckpointOptions {
   onLog?: (line: string) => void;
 }
 
+const CLEANUP_SCRIPT = '/usr/local/bin/agentbox-checkpoint-cleanup';
+/** A line in the script; an image without it deletes through bind mounts. */
+export const CLEANUP_MOUNT_SAFE_MARKER = 'AGENTBOX_CLEANUP_MOUNT_SAFE=1';
+/** Exit status of {@link cleanupCommand} when it refused to run the script. */
+export const CLEANUP_REFUSED = 75;
+
+/**
+ * Run the box's baked cleanup script, unless the script predates the mount
+ * guard AND the box has a mount under a dir that script sweeps (a repo in /tmp
+ * has its `.git` there): that script would delete the host's files. Boxes and
+ * checkpoints keep their old image after an upgrade, so the script fix alone
+ * does not reach them. Unreadable mounts count as a mount.
+ */
+export function cleanupCommand(
+  script = CLEANUP_SCRIPT,
+  mountinfo = '/proc/self/mountinfo',
+): string[] {
+  const noMountInSweep =
+    '$5 == "/" { root = 1 } ' +
+    '$5 ~ "^/(tmp|var/tmp|var/log|var/lib/apt/lists)(/|$)" { swept = 1 } ' +
+    '$5 ~ "^/var(/lib(/apt)?)?$" { swept = 1 } ' +
+    'END { exit (root && !swept) ? 0 : 1 }';
+  return [
+    'sh',
+    '-c',
+    'if grep -q "$3" "$1" || awk "$4" "$2" 2>/dev/null; then exec "$1"; fi; ' +
+      `exit ${String(CLEANUP_REFUSED)}`,
+    'sh',
+    script,
+    mountinfo,
+    CLEANUP_MOUNT_SAFE_MARKER,
+    noMountInSweep,
+  ];
+}
+
 /**
  * Run the pre-commit cleanup in the box. Script is image-baked at
  * /usr/local/bin/agentbox-checkpoint-cleanup. Best-effort: a non-zero exit
@@ -310,10 +345,13 @@ export interface CreateCheckpointOptions {
  * is also `set +e` for the same reason).
  */
 async function runCleanup(container: string, log: (line: string) => void): Promise<void> {
-  const r = await execInBox(container, ['/usr/local/bin/agentbox-checkpoint-cleanup'], {
-    user: 'root',
-  });
-  if (r.exitCode !== 0) {
+  const r = await execInBox(container, cleanupCommand(), { user: 'root' });
+  if (r.exitCode === CLEANUP_REFUSED) {
+    log(
+      "warning: checkpoint cleanup skipped: this box's image predates the mount-safe cleanup " +
+        'and the box has a mount under /tmp, /var/tmp or /var; recreate the box on a current image',
+    );
+  } else if (r.exitCode !== 0) {
     log(`warning: checkpoint cleanup exited ${String(r.exitCode)}: ${r.stderr.slice(0, 200)}`);
   }
 }
