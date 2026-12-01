@@ -1,7 +1,9 @@
 // GET  /api/v1/boxes  — list boxes (topology-agnostic read), or resolve one by
 //                       `?ref=` (server-side box-ref resolution).
 // POST /api/v1/boxes  — create a box (async; enqueues a build job, returns jobId).
+import { redactBoxesForRole } from '@/lib/box-redaction';
 import { resolveBoxRefView } from '@/lib/boxes/resolve';
+import { requireOrg } from '@/lib/request-scope';
 import { backendOrNull, readState } from '../lib/backend';
 import { timelineMeta } from '../lib/actor';
 import { fail, failFromAction, ok } from '../lib/envelope';
@@ -23,7 +25,8 @@ export async function GET(req: Request): Promise<Response> {
   if (ref !== null) {
     const project = params.get('project') ?? undefined;
     const { boxes } = await readState();
-    return ok({ boxes: resolveBoxRefView(boxes, ref, project) });
+    const visible = redactBoxesForRole(boxes, requireOrg(req).role);
+    return ok({ boxes: resolveBoxRefView(visible, ref, project) });
   }
 
   // `?live=1` (opt-in, expensive — mirrors GET /api/v1/providers?freshness=1):
@@ -32,7 +35,7 @@ export async function GET(req: Request): Promise<Response> {
   // backend can probe; the read-only Postgres/plane path silently ignores it.
   const live = params.get('live') === '1';
   const { boxes } = await readState({ live });
-  return ok({ boxes });
+  return ok({ boxes: redactBoxesForRole(boxes, requireOrg(req).role) });
 }
 
 export async function POST(req: Request): Promise<Response> {

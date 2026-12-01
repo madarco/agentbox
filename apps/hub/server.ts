@@ -51,7 +51,7 @@ import type { HubBackend } from './lib/boxes/backend-types';
 import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
-import { createLimitWatch, type OnLimit } from './lib/backend/account-limit-watch';
+import { createLimitWatch, type OnLimit } from './app/(subscriptions)/lib/account-limit-watch';
 import {
   askPrompt,
   askMcpApproval,
@@ -63,7 +63,7 @@ import {
   openActivityLedger,
   resolveControlBox,
 } from '@agentbox/relay';
-import { startActivityPrSweep } from './lib/backend/activity';
+import { startActivityPrSweep } from './app/(approvals)/lib/activity';
 import { defaultGhExec } from './lib/backend/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
@@ -71,12 +71,15 @@ import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-au
 import { cloudBackendLoader } from './lib/provider-importers';
 import {
   DEVICE_ID_HEADER,
+  DEVICE_ORGANIZATION_HEADER,
+  DEVICE_TEAM_HEADER,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './lib/backend/devices';
-import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
+import { stripGateHeaders } from './lib/request-scope';
+import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
   createHistoryService,
   type BoxPlacement,
@@ -110,8 +113,8 @@ import {
 } from './lib/backend/docker-machine';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
-import { skillsMcpTools } from './lib/backend/mcp-skills';
-import { createSkillProposals } from './lib/backend/skill-proposals';
+import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
+import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import {
   buildContribution,
   ContributionStore,
@@ -849,8 +852,17 @@ async function main(): Promise<void> {
         Array.isArray(xff) ? xff.join(',') : xff,
       );
       delete req.headers[DEVICE_ID_HEADER];
+      delete req.headers[DEVICE_ORGANIZATION_HEADER];
+      delete req.headers[DEVICE_TEAM_HEADER];
+      // proxy.ts overwrites these on what it gates; the paths outside its
+      // matcher must not receive a client's copy either.
+      stripGateHeaders(req.headers);
       const device = devices?.verifyToken(bearerOf(req.headers.authorization));
-      if (device) req.headers[DEVICE_ID_HEADER] = device.id;
+      if (device) {
+        req.headers[DEVICE_ID_HEADER] = device.id;
+        req.headers[DEVICE_ORGANIZATION_HEADER] = device.organizationId;
+        if (device.teamId) req.headers[DEVICE_TEAM_HEADER] = device.teamId;
+      }
       void handle(req, res);
     },
   });

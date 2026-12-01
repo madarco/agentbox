@@ -2,10 +2,10 @@
 // renaming and revoking the PCs enrolled on this hub. Served at
 // /api/v1/devices/* and /api/rpc/devices/* (lib/orpc-handlers.ts).
 import { apiError } from '@agentbox/hub-api';
-import type { DeviceRecord } from '@/lib/backend/devices';
-import { hub } from '@/lib/orpc';
+import type { DeviceRecord, DeviceService } from '@/lib/backend/devices';
+import { hub, memberProcedure, requireRole } from '@/lib/orpc';
 import { SOURCE_IP_HEADER } from '@/lib/peer';
-import { canApproveDevices, canManageDevice } from '@/lib/request-actor';
+import { canApproveDevices, canManageDevice } from '@/lib/permissions';
 
 /** The service the custom server built; a hub without one (a local single-PC hub, or vercel) answers 503. */
 const withDevices = hub.middleware(async ({ next }) => {
@@ -20,14 +20,14 @@ const withDevices = hub.middleware(async ({ next }) => {
 });
 
 /**
- * Owner only: the signed-in browser, or the API key together with the admin
+ * Owner only: a signed-in owner, or the API key together with the admin
  * token. Never the API key alone (it travels to the tray and thin clients, and
  * a device token is an elevated credential) and never a device token (a stolen
  * laptop must not be able to enroll a spare before it is revoked).
  */
 function ownerOnly(action: string) {
   return hub.middleware(async ({ context, next }) => {
-    if (!canApproveDevices(context.actor, { adminToken: context.adminToken })) {
+    if (!canApproveDevices(context, { adminToken: context.adminToken })) {
       throw apiError(
         'forbidden',
         `only the hub owner (signed in, or the API key with the admin token) can ${action}`,
@@ -42,7 +42,7 @@ function ownerOrSelf(verb: string) {
   return hub.middleware(async ({ context, next }, input: unknown) => {
     const id = (input as { id?: unknown } | undefined)?.id;
     if (
-      !canManageDevice(context.actor, typeof id === 'string' ? id : '', {
+      !canManageDevice(context, typeof id === 'string' ? id : '', {
         adminToken: context.adminToken,
       })
     ) {
@@ -53,6 +53,15 @@ function ownerOrSelf(verb: string) {
     }
     return next();
   });
+}
+
+/**
+ * A device of another organization: answered as missing. Only an owner of that
+ * organization manages it, and its existence is not theirs to learn.
+ */
+function foreign(devices: DeviceService, id: string, organizationId: string): boolean {
+  const d = devices.list().find((x) => x.id === id);
+  return d !== undefined && d.organizationId !== organizationId;
 }
 
 /** The wire shape: epoch-ms fields as ISO strings, nulls kept. */
@@ -71,8 +80,11 @@ function deviceJson(d: DeviceRecord) {
 const d = hub.devices;
 
 export const devicesRouter = hub.devices.router({
-  list: d.list.use(withDevices).handler(({ context }) => ({
-    devices: context.devices.list().map(deviceJson),
+  list: memberProcedure.devices.list.use(withDevices).handler(({ context }) => ({
+    devices: context.devices
+      .list()
+      .filter((x) => x.organizationId === context.organizationId)
+      .map(deviceJson),
     current: context.actor.kind === 'device' ? context.actor.deviceId : null,
   })),
 
@@ -107,13 +119,16 @@ export const devicesRouter = hub.devices.router({
     }
   }),
 
-  pending: d.pending.use(withDevices).handler(({ context }) => ({
-    pending: context.devices.listPending().map((p) => ({
-      ...p,
-      createdAt: new Date(p.createdAt).toISOString(),
-      expiresAt: new Date(p.expiresAt).toISOString(),
+  pending: d.pending
+    .use(withDevices)
+    .use(requireRole('admin'))
+    .handler(({ context }) => ({
+      pending: context.devices.listPending().map((p) => ({
+        ...p,
+        createdAt: new Date(p.createdAt).toISOString(),
+        expiresAt: new Date(p.expiresAt).toISOString(),
+      })),
     })),
-  })),
 
   clearPending: d.clearPending
     .use(withDevices)
@@ -124,7 +139,7 @@ export const devicesRouter = hub.devices.router({
     .use(withDevices)
     .use(ownerOnly('approve devices'))
     .handler(({ context, input }) => {
-      const res = context.devices.approve(input.userCode);
+      const res = context.devices.approve(input.userCode, context.tenant);
       if (!res.ok) throw apiError('not_found', res.error);
       return { device: deviceJson(res.device) };
     }),
@@ -143,6 +158,9 @@ export const devicesRouter = hub.devices.router({
     .use(withDevices)
     .use(ownerOrSelf('rename'))
     .handler(({ context, input }) => {
+      if (foreign(context.devices, input.id, context.organizationId)) {
+        throw apiError('not_found', 'device not found');
+      }
       const res = context.devices.rename(input.id, input.label);
       if (!res.ok) {
         throw apiError(
@@ -157,7 +175,12 @@ export const devicesRouter = hub.devices.router({
     .use(withDevices)
     .use(ownerOrSelf('revoke'))
     .handler(({ context, input }) => {
-      if (!context.devices.revoke(input.id)) throw apiError('not_found', `no device ${input.id}`);
+      if (
+        foreign(context.devices, input.id, context.organizationId) ||
+        !context.devices.revoke(input.id)
+      ) {
+        throw apiError('not_found', `no device ${input.id}`);
+      }
       return { ok: true as const };
     }),
 });

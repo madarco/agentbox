@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeviceService, createMemoryDeviceRepo } from '../lib/backend/devices';
 import { adminTokenMatches } from '../lib/admin-token';
-import { skillContentReadAuthorized } from '../lib/skill-auth';
+import { skillContentReadAuthorized } from '../app/(skills)/lib/skill-auth';
 import { custodyByteReadAuthorized } from '../lib/custody-auth';
 
 const ADMIN = 'admin-token-0123456789abcdef';
@@ -17,6 +17,10 @@ function req(actor: string, opts: { admin?: string; body?: unknown } = {}): Requ
     headers: {
       'content-type': 'application/json',
       'x-agentbox-actor': actor,
+      // proxy.ts stamps the hub's signed-in owner so; other actors get their own role.
+      ...(actor === 'session'
+        ? { 'x-agentbox-organization': 'org_default', 'x-agentbox-role': 'owner' }
+        : {}),
       ...(opts.admin ? { 'x-agentbox-admin-token': opts.admin } : {}),
     },
     body: JSON.stringify(opts.body ?? {}),
@@ -68,6 +72,11 @@ describe('POST /devices/approve (#422 hole)', () => {
   it('accepts the API key plus the admin token', async () => {
     const res = await approve(req('api-key', { admin: ADMIN, body: { userCode: code() } }));
     expect(res.status).toBe(200);
+  });
+  it('refuses a signed-in session that is not the owner', async () => {
+    const r = req('session', { body: { userCode: code() } });
+    r.headers.set('x-agentbox-role', 'admin');
+    expect((await approve(r)).status).toBe(403);
   });
   it('accepts a signed-in session', async () => {
     const res = await approve(req('session', { body: { userCode: code() } }));
@@ -150,9 +159,11 @@ describe('skillBytesReadAllowed on a password hub (the route gate)', () => {
     });
 
   it('lets a session read and refuses the API key alone', async () => {
-    const { skillBytesReadAllowed } = await import('../app/(dashboard)/api/v1/skills/_service');
-    expect(skillBytesReadAllowed(read('session'))).toBe(true);
-    expect(skillBytesReadAllowed(read('api-key'))).toBe(false);
-    expect(skillBytesReadAllowed(read('api-key', ADMIN))).toBe(true);
+    const { skillBytesReadAllowed } = await import('../app/(skills)/lib/http');
+    const { requestActor } = await import('../lib/request-actor');
+    const allowed = (req: Request) => skillBytesReadAllowed(requestActor(req), req.headers);
+    expect(allowed(read('session'))).toBe(true);
+    expect(allowed(read('api-key'))).toBe(false);
+    expect(allowed(read('api-key', ADMIN))).toBe(true);
   });
 });

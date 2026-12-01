@@ -1,12 +1,15 @@
-// Who an `(iam)` or `(user)` procedure acts for. The one place these modules
-// read the caller: Phase 3 moves the organization onto `context.tenant`, and
-// only this file changes.
+// Who an `(iam)` or `(user)` procedure acts for, and the one place these
+// modules read the caller. The person comes from their better-auth session;
+// the organization, team and role from the request scope the gate (proxy.ts)
+// resolved and stamped for this very request (`lib/request-scope.ts`).
 import { apiError } from '@agentbox/hub-api';
 import { authMode } from '@/lib/auth-config';
 import { type AuthDb, getAuthDb } from '@/lib/db/index';
-import { hub } from '@/lib/orpc';
+import { and, eq } from 'drizzle-orm';
+import { teamIdsIn } from '@/lib/auth-tenant';
+import { hub, type HubRpcContext } from '@/lib/orpc';
 import { hasPermission, type Permission } from '@/lib/permissions';
-import { getSession, type HubSession, type HubSessionUser } from '@/lib/session';
+import type { HubSession, HubSessionUser } from '@/lib/session';
 import { twoFactorRequirementUnmet } from '@/lib/two-factor-requirement';
 
 export type SignedInSession = HubSession & { user: HubSessionUser };
@@ -21,12 +24,29 @@ function requireUsers(): void {
   if (authMode() !== 'password') throw apiError('not_found', NO_USERS);
 }
 
-/** The signed-in member, in their active organization. */
-export async function memberSession(headers: Headers): Promise<SignedInSession> {
+/** The signed-in member, in the organization this request acts in. */
+export async function memberSession(context: HubRpcContext): Promise<SignedInSession> {
   requireUsers();
-  const session = await getSession(headers);
-  if (!session?.user) throw apiError('unauthorized', SIGN_IN);
-  return session as SignedInSession;
+  const user = await currentUser(context.headers);
+  if (!user) throw apiError('unauthorized', SIGN_IN);
+  const authDb = await getAuthDb();
+  const { db, t } = authDb;
+  // The gate already refuses a session in no organization; this holds for a call
+  // that never passed through it, whose scope is the default organization.
+  const rows = await db
+    .select({ id: t.member.id })
+    .from(t.member)
+    .where(and(eq(t.member.userId, user.id), eq(t.member.organizationId, context.organizationId)))
+    .limit(1);
+  if (rows.length === 0) throw apiError('unauthorized', SIGN_IN);
+  const teamIds = await teamIdsIn(authDb, user.id, context.organizationId);
+  return {
+    user,
+    organizationId: context.organizationId,
+    memberRole: context.role,
+    teamIds,
+    teamId: context.teamId,
+  };
 }
 
 /**
@@ -60,7 +80,7 @@ export interface MemberOptions {
 /** Gate a procedure on a signed-in member, a permission and the two-factor requirement. */
 export function member(opts: MemberOptions = {}) {
   return hub.middleware(async ({ context, next }) => {
-    const session = await memberSession(context.headers);
+    const session = await memberSession(context);
     if (opts.permission && !hasPermission(session.memberRole, opts.permission)) {
       throw apiError('forbidden', ROLE_FORBIDS);
     }

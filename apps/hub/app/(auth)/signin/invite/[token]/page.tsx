@@ -1,6 +1,5 @@
-// An invitation link opened signed out. Lives under /signin because the gate
-// lets only those pages through without a session; `/invite/<id>` lands here
-// by way of the sign-in redirect.
+// The same invitation page under /signin, from before the gate left `/invite/*`
+// open: a link that went through the sign-in redirect keeps working.
 import { notFound } from 'next/navigation';
 import { authMode } from '@/lib/auth-config';
 import { AuthCard } from '../../../components/auth-card';

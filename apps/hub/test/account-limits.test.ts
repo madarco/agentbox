@@ -9,8 +9,8 @@ import {
   freshLimits,
   type AccountLimits,
   windowLabel,
-} from '../lib/backend/account-limits';
-import { boxesOnSubscription } from '../lib/backend/accounts';
+} from '../app/(subscriptions)/lib/account-limits';
+import { boxesOnSubscription } from '../app/(subscriptions)/lib/accounts';
 
 const WINDOWS = [
   { id: 'weekly_all', label: 'Weekly, all models', pct: 64, windowMinutes: 10080 },

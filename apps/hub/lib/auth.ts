@@ -22,6 +22,7 @@ import { organization, twoFactor } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { hubAccessControl, hubRoles } from './auth-access';
 import { assertMaySignIn, hubAuthGuards } from './auth-guards';
+import { hubScopePlugin } from './auth-scope';
 import { cookieSecure, hubProfile, passkeyOrigin } from './auth-config';
 import { ensureDefaultTenant, resolveMembership } from './auth-tenant';
 import { type AuthDb, getAuthDb } from './db/index';
@@ -81,6 +82,10 @@ function authOptions(authDb: AuthDb) {
     // the sign-up endpoint either.
     emailAndPassword: { enabled: true, disableSignUp: true },
     session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+    // The gate asks `/hub-scope` on every request of a signed-in user, over
+    // loopback, so every user shares one client address: the per-IP limiter
+    // would deny them all as soon as a few dashboards poll.
+    rateLimit: { customRules: { '/hub-scope': false as const } },
     advanced: {
       // Rate limits key on the address server.ts stamps (the socket peer, or the
       // last X-Forwarded-For hop Caddy or a tunnel appended), never on a header
@@ -164,6 +169,7 @@ function authOptions(authDb: AuthDb) {
         authenticatorSelection: { userVerification: 'required' },
       }),
       hubAuthGuards(authDb),
+      hubScopePlugin(authDb),
       nextCookies(),
     ],
   };

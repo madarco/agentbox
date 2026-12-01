@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SKILL_PROPOSAL_LIMITS, writeTar, type TarFile } from '@agentbox/sandbox-core';
-import { createSkillProposals } from '../lib/backend/skill-proposals';
-import { SkillsError } from '../lib/backend/skills';
+import { createSkillProposals } from '../app/(skills)/lib/skill-proposals';
+import { SkillsError } from '../app/(skills)/lib/skills';
 import { memStore } from './_skills-mem-store';
 
 // A pending proposal's tarball waits in the hub's memory until someone answers

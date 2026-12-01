@@ -100,6 +100,13 @@ that was there becomes an owner of the organization. Renaming the organization s
 and a restart never changes who belongs to it, except that the seeded admin is made an owner again
 if it no longer is a member.
 
+Each account has a role in the organization. An **owner** does everything, including members and
+enrolled computers. An **admin** makes every other change: boxes, projects, approvals, settings.
+A **member** reads: they see the boxes, projects, approvals, usage and history and open a box's web
+page, but every change is refused, and custody, sign-ins in progress and VNC stay closed to them.
+A role change or a removal applies to that person's next request. The API key acts as an owner and
+an enrolled computer as an admin; see [Roles](/docs/api#roles) for the full table.
+
 The hub's sign-in also supports **two-factor sign-in** with an authenticator app (with one-time
 backup codes) and **passkeys**. Once an account has an authenticator app, its password alone no
 longer signs it in, on any of the hub's sign-in paths. Passkeys need the hub on https: a Vercel hub
@@ -147,7 +154,8 @@ browser that was trusted to skip the code.
 
 An owner can **require two-step sign-in** for everyone from **Team > Organization**, once they
 have it themselves. Members without an authenticator app or a passkey are then sent to Security
-and can read but not change anything until they set one up; nobody is signed out. Someone whose only
+and can read but not change anything until they set one up (the hub refuses their writes on every
+route, the API included); nobody is signed out. Someone whose only
 second step is a passkey must then sign in with it, not with the password. A local hub has
 no accounts and shows none of these pages.
 

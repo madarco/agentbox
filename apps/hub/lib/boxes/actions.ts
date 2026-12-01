@@ -1,6 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
+import { isRoleHigherOrEqual } from '../permissions';
+import { scopeFromHeaders } from '../request-scope';
 import type {
   ActionResult,
   BoxOpResult,
@@ -14,12 +17,26 @@ import type {
 
 // Thin server actions. The lifecycle work runs in the Node-only backend on
 // globalThis (set by the custom server); here we just dispatch and revalidate.
+
+/**
+ * The backend, for an admin or owner; otherwise the refusal to show. Every
+ * action here writes or reads the hub host (the folder picker), so none is a
+ * member's. proxy.ts refuses a member's server action first; this holds for an
+ * action that reaches here some other way.
+ */
+async function adminBackend(): Promise<
+  NonNullable<typeof globalThis.__AGENTBOX_HUB_BACKEND> | string
+> {
+  const { role } = scopeFromHeaders(new Headers(await headers()));
+  if (!isRoleHigherOrEqual(role, 'admin')) return 'this needs the Admin role in the organization';
+  return globalThis.__AGENTBOX_HUB_BACKEND ?? 'hub backend unavailable (run the hub server)';
+}
 async function dispatch(
   op: 'pause' | 'resume' | 'stop' | 'destroy',
   id: string,
 ): Promise<ActionResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend[op](id);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
@@ -41,17 +58,9 @@ export async function destroyBoxAction(id: string): Promise<ActionResult> {
 // Rename a box: set its cosmetic display label (empty string clears it). Pure
 // state — the container/branch/URL are untouched.
 export async function renameBoxAction(id: string, displayName: string): Promise<ActionResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.rename(id, displayName);
-  if (res.ok) revalidatePath('/', 'layout');
-  return res;
-}
-
-export async function answerApprovalAction(id: string, answer: 'y' | 'n'): Promise<ActionResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
-  const res = await backend.answerApproval(id, answer);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
 }
@@ -59,8 +68,8 @@ export async function answerApprovalAction(id: string, answer: 'y' | 'n'): Promi
 // Enqueue a background create job for a registered project. Returns the jobId so
 // the UI can stream the per-job log; the box appears as `creating` immediately.
 export async function createBoxAction(input: CreateBoxInput): Promise<CreateBoxResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.create(input);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
@@ -69,15 +78,15 @@ export async function createBoxAction(input: CreateBoxInput): Promise<CreateBoxR
 // Read-only: list a project's branches for the create-box base-branch picker.
 // No revalidate (nothing mutates).
 export async function listBranchesAction(projectId: string): Promise<BranchList> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   return backend.listBranches(projectId);
 }
 
 // Register a folder (absolute path) as a project so boxes can be created in it.
 export async function addProjectAction(absPath: string): Promise<ProjectResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.addProject(absPath);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
@@ -86,8 +95,8 @@ export async function addProjectAction(absPath: string): Promise<ProjectResult> 
 // Create `<parent>/<name>` (empty, or `git: true` for a fresh repo) and register
 // it — the "I have no workspace yet" path, e.g. hosting a service bot.
 export async function createProjectAction(input: CreateProjectInput): Promise<ProjectResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.createProject(input);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
@@ -96,8 +105,8 @@ export async function createProjectAction(input: CreateProjectInput): Promise<Pr
 // Unregister a project (by id) from the hub. The backend refuses if it still has
 // boxes; on success the project drops off the dashboard + sidebar.
 export async function removeProjectAction(projectId: string): Promise<ActionResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.removeProject(projectId);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
@@ -106,8 +115,8 @@ export async function removeProjectAction(projectId: string): Promise<ActionResu
 // Read-only: list a directory on the hub host for the folder picker. No
 // revalidate (nothing mutates).
 export async function browseDirAction(dir?: string): Promise<BrowseDirResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   return backend.browseDir(dir);
 }
 
@@ -117,8 +126,8 @@ export async function browseDirAction(dir?: string): Promise<BrowseDirResult> {
 async function opDispatch(
   fn: (backend: NonNullable<typeof globalThis.__AGENTBOX_HUB_BACKEND>) => Promise<BoxOpResult>,
 ): Promise<BoxOpResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await fn(backend);
   if (res.ok) revalidatePath('/', 'layout');
   return res;
@@ -153,8 +162,8 @@ export async function gitPushHostAction(
   return opDispatch((b) => b.gitPushHost(id, input));
 }
 export async function restartServiceAction(id: string, name?: string): Promise<ActionResult> {
-  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-  if (!backend) return { ok: false, error: 'hub backend unavailable (run the hub server)' };
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.restartService(id, name);
   if (res.ok) revalidatePath('/', 'layout');
   return res.ok ? { ok: true } : { ok: false, error: res.error };

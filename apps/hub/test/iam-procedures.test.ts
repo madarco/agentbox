@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The (iam) and (user) procedures over REST, signed in as real better-auth
 // sessions: invitations end to end, the role rules (the last owner stays, an
@@ -14,6 +14,16 @@ process.env.AGENTBOX_HUB_ADMIN_PASSWORD = 'owner-password-123';
 const { ensureAuthReady, getAuth } = await import('../lib/auth');
 const { getAuthDb } = await import('../lib/db/index');
 const { handleRest } = await import('../lib/orpc-handlers');
+const { proxy } = await import('../proxy');
+const { NextRequest } = await import('next/server');
+
+// The gate asks the session store over loopback (/api/auth/get-session and
+// /api/auth/hub-scope): answer it with this test's own better-auth.
+vi.stubGlobal('fetch', async (input: URL | string, init?: RequestInit) => {
+  const u = new URL(String(input));
+  if (!u.pathname.startsWith('/api/auth/')) throw new Error(`unexpected fetch ${u.href}`);
+  return (await getAuth()).handler(new Request(u, init));
+});
 
 const ORIGIN = 'http://localhost:3000';
 
@@ -27,23 +37,41 @@ async function signIn(email: string, password: string): Promise<string> {
     .join('; ');
 }
 
+/**
+ * One request as a browser makes it: through the real gate (proxy.ts), whose
+ * calls to the session store reach this test's better-auth, then, when the gate
+ * lets it through, to the route with the actor and scope the gate stamped.
+ */
 async function api(
   cookie: string | null,
   method: string,
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await handleRest(
-    new Request(`${ORIGIN}/api/v1${path}`, {
-      method,
-      headers: {
-        ...(cookie ? { cookie } : {}),
-        'x-agentbox-actor': cookie ? 'session' : 'anonymous',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  );
+  const url = `${ORIGIN}/api/v1${path}`;
+  const headers: Record<string, string> = {
+    ...(cookie ? { cookie } : {}),
+    origin: ORIGIN,
+    'sec-fetch-site': 'same-origin',
+    host: new URL(ORIGIN).host,
+    ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+  };
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  if (payload) headers['content-length'] = String(Buffer.byteLength(payload));
+  const gated = await proxy(new NextRequest(url, { method, headers, body: payload }));
+  if (!gated.headers.get('x-middleware-next')) {
+    const text = await gated.text();
+    return {
+      status: gated.status,
+      body: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+    };
+  }
+  const forwarded = new Headers(headers);
+  for (const name of (gated.headers.get('x-middleware-override-headers') ?? '').split(',')) {
+    const v = gated.headers.get(`x-middleware-request-${name}`);
+    if (name && v !== null) forwarded.set(name, v);
+  }
+  const res = await handleRest(new Request(url, { method, headers: forwarded, body: payload }));
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
@@ -221,7 +249,16 @@ describe('roles', () => {
     expect(((await api(bob, 'GET', '/me')).body as { role: string }).role).toBe('admin');
 
     expect((await api(owner, 'DELETE', `/members/${bobId}`)).status).toBe(200);
-    expect((await api(bob, 'GET', '/me')).status).toBe(401);
+    // The gate reads the membership on every request: refused at once, with no
+    // 5-minute cookie-cache window, and a page goes back to sign-in.
+    const after = await api(bob, 'GET', '/me');
+    expect(after.status).toBe(403);
+    expect((after.body.error as { message: string }).message).toMatch(/not a member/);
+    const page = await proxy(
+      new NextRequest(`${ORIGIN}/settings/members`, { headers: { cookie: bob } }),
+    );
+    expect(page.status).toBe(307);
+    expect(page.headers.get('location')).toContain('/signin?reason=signed-out');
     const { db, t } = await getAuthDb();
     const { eq } = await import('drizzle-orm');
     const users = await db.select().from(t.user).where(eq(t.user.email, 'bob@example.com'));
@@ -753,3 +790,99 @@ function totpNow(uri: string): string {
   const o = h[19]! & 15;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
+
+describe('the gate (phase 3 follow-up)', () => {
+  /** A raw call through the gate only: its status and message. */
+  async function gate(cookie: string, method: string, path: string, body?: unknown) {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const res = await proxy(
+      new NextRequest(`${ORIGIN}${path}`, {
+        method,
+        headers: {
+          cookie,
+          origin: ORIGIN,
+          'sec-fetch-site': 'same-origin',
+          host: new URL(ORIGIN).host,
+          ...(payload
+            ? { 'content-type': 'application/json', 'content-length': String(payload.length) }
+            : {}),
+        },
+        body: payload,
+      }),
+    );
+    const passed = Boolean(res.headers.get('x-middleware-next'));
+    const text = passed ? '' : await res.text();
+    return { passed, status: res.status, text };
+  }
+
+  it('refuses the writes of someone owing a second factor, everywhere but enrolment', async () => {
+    const mo = await onboard(owner, 'mo@example.com', 'admin');
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: true })).status).toBe(
+      200,
+    );
+    try {
+      for (const [method, path] of [
+        ['POST', '/api/v1/teams'],
+        ['POST', '/api/rpc/iam/createTeam'],
+        ['POST', '/api/v1/boxes/some-box/stop'],
+        ['POST', '/api/v1/projects'],
+        ['POST', '/settings/members'],
+      ] as const) {
+        const r = await gate(mo, method, path, {});
+        expect(r.passed, `${method} ${path}`).toBe(false);
+        expect(r.status, `${method} ${path}`).toBe(403);
+        expect(r.text, `${method} ${path}`).toMatch(/two-step/);
+      }
+      for (const [method, path] of [
+        ['GET', '/api/v1/teams'],
+        ['GET', '/settings/security'],
+        ['POST', '/api/rpc/user/me'],
+        ['PATCH', '/api/v1/me'],
+        ['POST', '/api/v1/me/passkeys/authorize'],
+        ['POST', '/api/rpc/iam/authorizePasskey'],
+        ['POST', '/api/v1/members/leave'],
+      ] as const) {
+        const b = method === 'GET' ? undefined : {};
+        expect((await gate(mo, method, path, b)).passed, `${method} ${path}`).toBe(true);
+      }
+      // The owner, who has a passkey, writes as before.
+      expect((await gate(owner, 'POST', '/api/v1/teams', { name: 'x' })).passed).toBe(true);
+    } finally {
+      await api(owner, 'PATCH', '/organization', { requireTwoFactor: false });
+    }
+    expect((await gate(mo, 'POST', '/api/v1/teams', {})).passed).toBe(true);
+  });
+
+  it('holds the iam and user routes to their levels', async () => {
+    const nia = await onboard(owner, 'nia@example.com', 'member');
+    const ola = await signIn('mo@example.com', 'admin-password-123');
+    const target = `/api/v1/members/${await memberId(owner, 'nia@example.com')}`;
+    // A member edits their own name, leaves, switches, accepts.
+    expect((await api(nia, 'PATCH', '/me', { name: 'Nia' })).status).toBe(200);
+    for (const [m, p] of [
+      ['POST', '/api/v1/organizations/active'],
+      ['POST', '/api/v1/members/leave'],
+      ['POST', '/api/v1/invitations/accept'],
+      ['POST', '/api/v1/me/two-factor/backup-codes'],
+    ] as const) {
+      expect((await gate(nia, m, p, {})).passed, `${m} ${p}`).toBe(true);
+    }
+    // Role changes are the owner's; an admin is refused at the gate.
+    const byAdmin = await gate(ola, 'PATCH', target, { role: 'admin' });
+    expect(byAdmin.passed).toBe(false);
+    expect(byAdmin.text).toMatch(/Owner role/);
+    expect((await gate(owner, 'PATCH', target, { role: 'admin' })).passed).toBe(true);
+    // A member does not list invitations, nor invite.
+    expect((await gate(nia, 'GET', '/api/v1/invitations')).passed).toBe(false);
+    expect((await gate(nia, 'POST', '/api/v1/invitations', {})).passed).toBe(false);
+  });
+
+  it('leaves invitation links open to signed-out visitors', async () => {
+    const { config } = await import('../proxy');
+    const matcher = new RegExp(`^${config.matcher[0]}$`);
+    expect(matcher.test('/invite/some-token')).toBe(false);
+    expect(matcher.test('/settings/invitations')).toBe(true);
+    expect(matcher.test('/inviteX')).toBe(true);
+    expect(matcher.test('/api/v1/invitations')).toBe(true);
+  });
+});

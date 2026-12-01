@@ -23,11 +23,11 @@ export function SignInForm({ passkeys }: { passkeys: boolean }) {
   const cleared = useRef(false);
 
   useEffect(() => {
-    // The gate sends a signed-out invitee here; their page is the invitation's
-    // own, where they set or enter a password.
+    // An invitation link that still came through sign-in: its own page takes a
+    // signed-out invitee.
     const invite = inviteIdFromReturn(returnUrl);
     if (invite) {
-      router.replace(`/signin/invite/${encodeURIComponent(invite)}`);
+      router.replace(`/invite/${encodeURIComponent(invite)}`);
       return;
     }
     // The shell found the session ended or without an organization: drop the

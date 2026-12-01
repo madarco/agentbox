@@ -1,8 +1,8 @@
-// An invitation link opened by someone already signed in. A signed-out visitor
-// never reaches this page: the gate sends them to sign-in, which forwards them
-// to /signin/invite/<id>.
+// An invitation link. The gate leaves `/invite/*` open (proxy.ts matcher): a
+// signed-out visitor sets a password or enters theirs, a signed-in one accepts.
+// The token is the only proof; every procedure behind the page checks it.
 import { headers } from 'next/headers';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import { currentUser } from '@/app/(iam)/lib/context';
 import { authMode } from '@/lib/auth-config';
 import { AuthCard } from '../../components/auth-card';
@@ -14,10 +14,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (authMode() !== 'password') notFound();
   const { token } = await params;
   const user = await currentUser(new Headers(await headers()));
-  if (!user) redirect(`/signin/invite/${encodeURIComponent(token)}`);
   return (
     <AuthCard subtitle="Accept your invitation">
-      <InviteAccept token={token} signedInEmail={user.email} />
+      <InviteAccept token={token} signedInEmail={user?.email ?? null} />
     </AuthCard>
   );
 }

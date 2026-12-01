@@ -1,9 +1,20 @@
 import { timingSafeEqual } from 'node:crypto';
+import { DEFAULT_ORGANIZATION_ID, DEFAULT_TEAM_ID } from '@agentbox/core';
 import { NextResponse, type NextRequest } from 'next/server';
 import { authMode, cookieSecure, hubProfile, HUB_TOKEN_COOKIE } from '@/lib/auth-config';
+import { requiredLevel, roleAllows, allowedWhileTwoFactorOwed } from '@/lib/access-policy';
 import { API_PUBLIC, isApiSurface } from '@/lib/api-surface';
-import { DEVICE_ID_HEADER } from '@/lib/peer';
+import { getRoleDisplayName, LEAST_PRIVILEGED_ROLE, toMemberRole } from '@/lib/permissions';
+import { DEVICE_ID_HEADER, DEVICE_ORGANIZATION_HEADER, DEVICE_TEAM_HEADER } from '@/lib/peer';
 import { ACTOR_HEADER } from '@/lib/request-actor';
+import {
+  gateScope,
+  HUB_SCOPE_PATH,
+  stampScope,
+  type DeviceTenant,
+  type RequestScope,
+  type SessionMembership,
+} from '@/lib/request-scope';
 import { readCookieEvidence } from '@/lib/session-cookie';
 import {
   csrfOutcome,
@@ -47,6 +58,17 @@ function apiUnauthorized(): NextResponse {
     },
     { status: 401 },
   );
+}
+
+/** The organization server.ts stamped for the verified device, if any. */
+function deviceTenantOf(request: NextRequest): DeviceTenant | null {
+  if (hubProfile() === 'vercel') return null;
+  const organizationId = (request.headers.get(DEVICE_ORGANIZATION_HEADER) ?? '').trim();
+  if (!organizationId) return null;
+  return {
+    organizationId,
+    teamId: (request.headers.get(DEVICE_TEAM_HEADER) ?? '').trim() || null,
+  };
 }
 
 /** Everything the gate can read synchronously off the request and the env. */
@@ -138,6 +160,79 @@ async function probeSession(
   }
 }
 
+/**
+ * The signed-in caller's organization, team and role, from `/api/auth/hub-scope`
+ * (lib/auth-scope.ts) over the same loopback as {@link probeSession}. Runs on
+ * every request of a session, never cached here: the cookie cache would keep a
+ * removed member's role for five minutes. `null` is a user in no organization,
+ * `signed-out` a session the store no longer knows (denied like a failed probe),
+ * `error` a store that did not answer (503: the user may well be signed in).
+ */
+async function sessionMembership(request: NextRequest): Promise<{
+  membership: SessionMembership | null | 'signed-out' | 'error';
+  setCookie: string[];
+}> {
+  const cookie = request.headers.get('cookie');
+  if (!cookie) return { membership: 'error', setCookie: [] };
+  const origin = sessionProbeOrigin({
+    profile: hubProfile(),
+    requestOrigin: request.nextUrl.origin,
+    hubPort: process.env.AGENTBOX_HUB_PORT,
+  });
+  try {
+    const res = await fetch(new URL(HUB_SCOPE_PATH, origin), {
+      headers: { cookie, [PROBE_HEADER]: '1', accept: 'application/json' },
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    // better-auth's session middleware refuses a session it does not know.
+    if (res.status === 401) return { membership: 'signed-out', setCookie: [] };
+    if (!res.ok) return { membership: 'error', setCookie: [] };
+    const body = (await res.json()) as Partial<SessionMembership> | null;
+    const membership =
+      body && typeof body.organizationId === 'string' && body.organizationId
+        ? {
+            organizationId: body.organizationId,
+            teamId: typeof body.teamId === 'string' && body.teamId ? body.teamId : null,
+            role: toMemberRole(body.role),
+            twoFactorOwed: body.twoFactorOwed === true,
+          }
+        : null;
+    return { membership, setCookie: res.headers.getSetCookie() };
+  } catch {
+    return { membership: 'error', setCookie: [] };
+  }
+}
+
+function membershipUnavailable(request: NextRequest): NextResponse {
+  const message = 'The hub could not read your organization membership in time. Retry in a moment.';
+  const path = request.nextUrl.pathname;
+  if (path === '/api/rpc' || path.startsWith('/api/rpc/')) {
+    return NextResponse.json(
+      { json: { defined: false, code: 'backend_unavailable', status: 503, message } },
+      { status: 503 },
+    );
+  }
+  return isApiSurface(path)
+    ? NextResponse.json({ error: { code: 'backend_unavailable', message } }, { status: 503 })
+    : new NextResponse(message, { status: 503, headers: { 'content-type': 'text/plain' } });
+}
+
+function forbidden(request: NextRequest, message: string): NextResponse {
+  const path = request.nextUrl.pathname;
+  // `/api/rpc` answers in oRPC's RPC error body, which the pages' RPCLink decodes.
+  if (path === '/api/rpc' || path.startsWith('/api/rpc/')) {
+    return NextResponse.json(
+      { json: { defined: false, code: 'forbidden', status: 403, message } },
+      { status: 403 },
+    );
+  }
+  return isApiSurface(path)
+    ? NextResponse.json({ error: { code: 'forbidden', message } }, { status: 403 })
+    : new NextResponse(message, { status: 403, headers: { 'content-type': 'text/plain' } });
+}
+
 function csrfRefusal(kind: 'cross-site' | 'not-json'): NextResponse {
   return kind === 'cross-site'
     ? NextResponse.json(
@@ -161,36 +256,97 @@ function csrfRefusal(kind: 'cross-site' | 'not-json'): NextResponse {
       );
 }
 
-function render(
+function csrfCheck(request: NextRequest, input: GateInput): 'ok' | 'cross-site' | 'not-json' {
+  return csrfOutcome({
+    credential: gateCredential(input),
+    method: request.method,
+    origin: request.headers.get('origin'),
+    secFetchSite: request.headers.get('sec-fetch-site'),
+    host: request.headers.get('x-forwarded-host') ?? request.headers.get('host'),
+    contentType: request.headers.get('content-type'),
+    hasBody:
+      request.headers.has('transfer-encoding') ||
+      Number(request.headers.get('content-length') ?? '0') > 0,
+    surface: input.surface,
+  });
+}
+
+/**
+ * An allowed request: resolve the caller's organization, team and role, refuse
+ * it when the role is below what the route needs (lib/access-policy.ts), and
+ * forward it with the actor and the scope stamped. The stamps always overwrite,
+ * so a client-sent copy of any of them never reaches a route.
+ */
+async function forward(
   request: NextRequest,
   input: GateInput,
-  outcome: GateOutcome,
+  deviceTenant: DeviceTenant | null,
   refreshed: string[],
-): NextResponse {
+): Promise<NextResponse> {
+  const csrf = csrfCheck(request, input);
+  if (csrf !== 'ok') return csrfRefusal(csrf);
+
+  const actor = gateActor(input);
+  const level = requiredLevel(request.method, request.nextUrl.pathname, {
+    publicPath: input.publicPath,
+  });
+  const cookies = [...refreshed];
+  let scope: RequestScope | null;
+  if (actor === 'session' && level !== 'public') {
+    const m = await sessionMembership(request);
+    // The user is signed in; the session store did not answer in time. A 503
+    // says "retry", where a 401 or /signin would wrongly say "signed out".
+    if (m.membership === 'error') return membershipUnavailable(request);
+    if (m.membership === 'signed-out') {
+      return render(request, gateOutcome({ ...input, probe: 'invalid' }));
+    }
+    cookies.push(...m.setCookie);
+    scope = gateScope({ actor, membership: m.membership });
+    if (!scope) {
+      // A page goes back to sign-in, which clears the cookies of a removed member.
+      if (input.surface === 'page') {
+        return NextResponse.redirect(new URL('/signin?reason=signed-out', request.url));
+      }
+      return forbidden(request, 'Your account is not a member of any organization on this hub.');
+    }
+    if (
+      m.membership?.twoFactorOwed &&
+      !allowedWhileTwoFactorOwed(request.method, request.nextUrl.pathname)
+    ) {
+      return forbidden(
+        request,
+        'Your organization requires two-step sign-in. Set it up in Settings > Security first.',
+      );
+    }
+  } else {
+    scope = gateScope({ actor, device: deviceTenant }) ?? {
+      organizationId: DEFAULT_ORGANIZATION_ID,
+      teamId: DEFAULT_TEAM_ID,
+      role: LEAST_PRIVILEGED_ROLE,
+    };
+  }
+  if (!roleAllows(scope.role, level)) {
+    return forbidden(
+      request,
+      `This needs the ${getRoleDisplayName(level === 'public' ? 'member' : level)} role; you are ${getRoleDisplayName(scope.role)}.`,
+    );
+  }
+
+  const headers = new Headers(request.headers);
+  headers.set(ACTOR_HEADER, actor);
+  stampScope(headers, scope);
+  const res = NextResponse.next({ request: { headers } });
+  // Carry the probe's refreshed session-data cookie back to the browser, so a
+  // steady session costs one probe per cookie-cache window, not one per request.
+  for (const c of cookies) res.headers.append('set-cookie', c);
+  return res;
+}
+
+function render(request: NextRequest, outcome: GateOutcome): NextResponse {
   switch (outcome.kind) {
     case 'allow': {
-      const csrf = csrfOutcome({
-        credential: gateCredential(input),
-        method: request.method,
-        origin: request.headers.get('origin'),
-        secFetchSite: request.headers.get('sec-fetch-site'),
-        host: request.headers.get('x-forwarded-host') ?? request.headers.get('host'),
-        contentType: request.headers.get('content-type'),
-        hasBody:
-          request.headers.has('transfer-encoding') ||
-          Number(request.headers.get('content-length') ?? '0') > 0,
-        surface: input.surface,
-      });
-      if (csrf !== 'ok') return csrfRefusal(csrf);
-      // Tell the route who is calling. Always set, so a client-sent copy of the
-      // header is overwritten rather than trusted.
-      const headers = new Headers(request.headers);
-      headers.set(ACTOR_HEADER, gateActor(input));
-      const res = NextResponse.next({ request: { headers } });
-      // Carry the probe's refreshed session-data cookie back to the browser, so a
-      // steady session costs one probe per cookie-cache window, not one per request.
-      for (const c of refreshed) res.headers.append('set-cookie', c);
-      return res;
+      // Unreachable: the caller lets an allowed request through with `forward`.
+      return apiUnauthorized();
     }
     case 'api-401':
       return apiUnauthorized();
@@ -260,7 +416,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     refreshed = probe.setCookie;
     outcome = gateOutcome({ ...input, probe: probe.result });
   }
-  return render(request, input, outcome, refreshed);
+  if (outcome.kind === 'allow') return forward(request, input, deviceTenantOf(request), refreshed);
+  return render(request, outcome);
 }
 
 // Proxy always runs on the Node.js runtime in Next 16, so `getSessionCookie`
@@ -271,11 +428,14 @@ export const config = {
   // /signin and the sign-in page renders a broken image. Same reasoning as
   // favicon.ico — public static assets are not gated.
   //
+  // `invite/` is an invitation link: a signed-out person must reach it to set a
+  // password. The page and its procedures take only the link's token as proof.
+  //
   // `api/auth` staying excluded is now load-bearing for correctness, not just for
   // the sign-in page: `probeSession` calls `/api/auth/get-session`, and gating
   // that path would make the probe recurse into itself. The PROBE_HEADER guard
   // catches it, but only by denying.
   matcher: [
-    '/((?!api/auth|signin|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
+    '/((?!api/auth|signin|invite/|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
   ],
 };
