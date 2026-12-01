@@ -118,8 +118,12 @@ export function createDashboardState(deps: {
     // backend produces everything else.
     async getData(opts): Promise<Omit<HubState, 'authMode'>> {
       const tenant = opts?.tenant ?? DEFAULT_TENANT_SCOPE;
-      const [records, jobs] = await Promise.all([listBoxes(), loadQueue()]);
-      const visible = await boxScope.visible(records, tenant);
+      const [records, jobs, registrations] = await Promise.all([
+        listBoxes(),
+        loadQueue(),
+        handle.store.listBoxes(tenant).catch(() => []),
+      ]);
+      const visible = await boxScope.visible(records, tenant, registrations);
       const listed = records.filter((b) => visible.has(b.id));
       // Workspace facts for the two payload fields they own. Read once here so
       // the mapping below stays synchronous.
@@ -161,11 +165,10 @@ export function createDashboardState(deps: {
           jobBoxes.push(withTasks(mapJobToBox(j, 'creating')));
         else if (j.status === 'failed') jobBoxes.push(withTasks(mapJobToBox(j, 'error')));
       }
-      const allRegistrations = await handle.store.listBoxes(tenant).catch(() => []);
       // Boxes the Store holds but this VPS's local state doesn't — i.e.
       // registered from a PC. Deduped by box id AND sandbox id (a box the
       // control box created locally is in both, under possibly different ids).
-      const registered = allRegistrations.filter(
+      const registered = registrations.filter(
         (r) => !liveIds.has(r.boxId) && !(r.sandboxId && liveSandboxIds.has(r.sandboxId)),
       );
       const registeredBoxes = registered.map(mapRegistrationToBox);
@@ -174,7 +177,7 @@ export function createDashboardState(deps: {
       // under. Its own registration carries the durable identity — the repo — so
       // regroup it there, which is also what gives the card the repo's name
       // instead of the clone dir's.
-      const regByBoxId = new Map(allRegistrations.map((r) => [r.boxId, r]));
+      const regByBoxId = new Map(registrations.map((r) => [r.boxId, r]));
       const repoGrouped = new Map<string, ProjectRegrouping>();
       for (const b of listed) {
         const root = projectRootOf(b);

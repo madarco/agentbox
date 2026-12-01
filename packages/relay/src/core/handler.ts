@@ -128,8 +128,8 @@ export async function handleRelayRequest(
   if (req.method === 'GET' && req.path === '/healthz') {
     return ok({
       ok: true,
-      boxes: await store.countBoxes(),
-      events: await store.countEvents(),
+      boxes: await store.countBoxes(ALL_ORGANIZATIONS),
+      events: await store.countEvents(ALL_ORGANIZATIONS),
       controlPlane: true,
     });
   }

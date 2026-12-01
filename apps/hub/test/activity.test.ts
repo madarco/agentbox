@@ -344,6 +344,45 @@ describe('GET /api/v1/activity', () => {
 });
 
 describe('the PR sweep for boxes outside a workspace', () => {
+  it("files another organization's PRs under it", async () => {
+    const other = { organizationId: 'org_other', teamId: null };
+    await store.append(
+      [
+        {
+          id: 'w-other',
+          type: 'git.push',
+          at: new Date(Date.now() - 86_400_000).toISOString(),
+          boxId: 'box-o',
+          branch: 'agentbox/o',
+          repoUrl: 'git@github.com:acme/o.git',
+          projectKey: 'github.com/acme/o',
+          source: 'live',
+        },
+      ],
+      other,
+    );
+    const gh: GhExec = async () => ({
+      exitCode: 0,
+      stderr: '',
+      stdout: JSON.stringify([
+        {
+          number: 1,
+          title: 't',
+          url: 'https://github.com/acme/o/pull/1',
+          headRefName: 'agentbox/o',
+          baseRefName: 'main',
+          state: 'OPEN',
+          createdAt: new Date().toISOString(),
+        },
+      ]),
+    });
+    expect(await sweepActivityPrs({ ledger: store, gh })).toBe(1);
+    expect(await store.list({ types: ['pr.opened'] })).toEqual([]);
+    expect((await store.list({ types: ['pr.opened'] }, other)).map((e) => e.boxId)).toEqual([
+      'box-o',
+    ]);
+  });
+
   it('records the PRs of the branches the ledger knows, once, under the sync keys', async () => {
     await store.append([
       {

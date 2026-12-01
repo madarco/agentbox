@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { asReturned } from './as-returned.js';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
+import { normalizeProjectSubdirLocal } from './helpers.js';
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
 
@@ -594,20 +595,6 @@ const CHECKPOINT_SEGMENT_RE = /^[0-9a-f]{16}-[a-z0-9_]{1,32}$/;
 /** A checkpoint name as a path segment of the store: no separators, no `.`/`..`. */
 function isCheckpointName(v: string): boolean {
   return v.length > 0 && v.length <= 200 && !/[/\\\0]/.test(v) && v !== '.' && v !== '..';
-}
-
-/**
- * Mirrors `normalizeProjectSubdir` in @agentbox/config, which this package may
- * not import; `apps/hub/test/checkpoints-slice.test.ts` holds the two to the
- * same answers.
- */
-export function normalizeProjectSubdirLocal(raw: string): string | null {
-  const s = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  if (s.length === 0) return '';
-  if (s.length > 512 || raw.startsWith('/') || /[\0-\x1f]/.test(s)) return null;
-  const parts = s.split('/');
-  if (parts.some((p) => p === '' || p === '.' || p === '..')) return null;
-  return parts.join('/');
 }
 
 /** A project's folder inside its repo: optional, relative, no traversal. `''` reads as absent. */

@@ -105,6 +105,11 @@ export function restRoute(path: `/${string}`) {
   return async (req: Request, ctx?: RouteContext): Promise<Response> => {
     const params = (await ctx?.params) ?? {};
     const url = new URL(req.url);
+    // oRPC reads `a[]` and `a[b]` as structure and merges them into `a`; to the
+    // routes (`URLSearchParams.get`) they are other, unknown keys.
+    for (const key of [...url.searchParams.keys()]) {
+      if (key.includes('[')) url.searchParams.delete(key);
+    }
     url.pathname = `/api/v1${path.replace(/\{(\w+)\}/g, (_m, k: string) =>
       encodeURIComponent(String(params[k] ?? '')),
     )}`;

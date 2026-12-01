@@ -444,6 +444,13 @@ export class SqliteActivityStore implements ActivityStore {
     return Promise.resolve(firstPerBranch(rows));
   }
 
+  organizations(): Promise<string[]> {
+    const rows = this.open()
+      .prepare('SELECT DISTINCT organization_id AS org FROM activity_events')
+      .all() as Array<{ org: string }>;
+    return Promise.resolve(rows.map((r) => r.org));
+  }
+
   getMeta(key: string): Promise<string | undefined> {
     const row = this.open().prepare('SELECT value FROM activity_meta WHERE key = ?').get(key) as
       | { value: string }
@@ -597,6 +604,12 @@ export class PostgresActivityStore implements ActivityStore {
       params,
     );
     return firstPerBranch(r.rows as Record<string, unknown>[]);
+  }
+
+  async organizations(): Promise<string[]> {
+    const pool = await this.ready();
+    const r = await pool.query('SELECT DISTINCT organization_id AS org FROM activity_events');
+    return (r.rows as Array<{ org: string }>).map((x) => x.org);
   }
 
   async getMeta(key: string): Promise<string | undefined> {

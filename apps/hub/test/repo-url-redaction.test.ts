@@ -45,6 +45,38 @@ beforeEach(() => {
       projects: [{ folder: '/w/r', repoUrl: URL_WITH_TOKEN, mode: 'allow', allowed: true }],
     }),
   } as unknown as typeof globalThis.__AGENTBOX_HUB_BACKEND;
+  const session = {
+    key: 'k',
+    sessionId: 's',
+    agent: 'claude',
+    boxId: 'b',
+    boxName: 'b',
+    provider: 'docker',
+    hostId: null,
+    projectRepoUrl: URL_WITH_TOKEN,
+    account: null,
+    parentSessionId: null,
+    title: null,
+    firstTs: null,
+    lastTs: null,
+    turns: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  globalThis.__AGENTBOX_HUB_HISTORY = {
+    listSessions: async () => [session],
+    resolveSession: async () => ({ ok: true, key: 'k' }),
+    sessionDetail: async () => ({
+      session,
+      files: [],
+      turns: 0,
+      tools: [],
+      firstPrompt: null,
+      lastReply: null,
+    }),
+  } as unknown as typeof globalThis.__AGENTBOX_HUB_HISTORY;
   globalThis.__AGENTBOX_HUB_ACTIVITY = {
     list: async () => [
       {
@@ -60,6 +92,7 @@ beforeEach(() => {
 afterEach(() => {
   delete globalThis.__AGENTBOX_HUB_BACKEND;
   delete globalThis.__AGENTBOX_HUB_ACTIVITY;
+  delete globalThis.__AGENTBOX_HUB_HISTORY;
 });
 
 function headers(actor: string, role?: string): Record<string, string> {
@@ -82,19 +115,36 @@ async function rpc(proc: string, actor: string, role?: string): Promise<string> 
     new Request(`http://hub.test/api/rpc/${proc}`, {
       method: 'POST',
       headers: { ...headers(actor, role), 'content-type': 'application/json' },
-      body: JSON.stringify({ json: proc === 'workspaces/get' ? { params: { id: 'ws1' } } : {} }),
+      body: JSON.stringify({
+        json:
+          proc === 'workspaces/get'
+            ? { params: { id: 'ws1' } }
+            : proc === 'history/session'
+              ? { ref: 's' }
+              : {},
+      }),
     }),
   );
   expect(res.status, proc).toBe(200);
   return res.text();
 }
 
-const REST_PATHS = ['/projects', '/workspaces', '/workspaces/ws1', '/history/host', '/activity'];
+const REST_PATHS = [
+  '/projects',
+  '/workspaces',
+  '/workspaces/ws1',
+  '/history/host',
+  '/history/sessions',
+  '/history/sessions/s',
+  '/activity',
+];
 const RPC_PROCS = [
   'projects/list',
   'workspaces/list',
   'workspaces/get',
   'history/host',
+  'history/sessions',
+  'history/session',
   'activity/list',
 ];
 

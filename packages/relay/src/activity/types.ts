@@ -144,6 +144,8 @@ export interface ActivityStore {
    * still worth asking about. Newest first, at most `limit`.
    */
   openBranches(sinceMs: number, limit: number, filter?: TenantFilter): Promise<ActivityEvent[]>;
+  /** Every organization with a row: what a sweep that writes rows back goes through. */
+  organizations?(): Promise<string[]>;
   /** Hub-wide bookkeeping (creation time, backfill marks), not per organization. */
   getMeta(key: string): Promise<string | undefined>;
   setMeta(key: string, value: string): Promise<void>;

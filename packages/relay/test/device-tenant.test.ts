@@ -1,0 +1,116 @@
+// A device enrolled for another organization reaches that organization's boxes
+// on the relay's admin surfaces, and nothing else. The admin token reaches all.
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import type { TenantScope } from '@agentbox/core';
+import { startRelayServer, type RelayServerHandle } from '../src/server.js';
+import { SqliteStore } from '../src/store/sqlite-store.js';
+
+const ADMIN = 'admin-token';
+const DEVICE = 'device-of-other';
+const OTHER: TenantScope = { organizationId: 'org_other', teamId: 'team_x' };
+const home = process.env.HOME;
+let dir: string;
+let handle: RelayServerHandle;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'device-tenant-'));
+  process.env.HOME = dir;
+  handle = await startRelayServer({
+    port: 0,
+    host: '127.0.0.1',
+    controlPlane: true,
+    adminToken: ADMIN,
+    store: new SqliteStore({ path: ':memory:' }),
+    deviceAuth: {
+      verify: (t) => (t === DEVICE ? { id: 'd1', label: 'pc', tenant: OTHER } : null),
+      onRevoked: () => () => {},
+    },
+  });
+  await call('POST', '/admin/register-box', ADMIN, { boxId: 'mine', token: 't1', name: 'm' });
+});
+afterEach(async () => {
+  handle.hostReach?.stop();
+  await handle.close();
+  process.env.HOME = home;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// `x-forwarded-for` makes the request not local end to end, as behind a proxy.
+async function call(
+  method: string,
+  path: string,
+  token: string,
+  body?: unknown,
+): Promise<{ status: number; body: unknown }> {
+  const { port } = handle.server.address() as AddressInfo;
+  const res = await fetch(`http://127.0.0.1:${String(port)}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'x-forwarded-for': '203.0.113.9',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+}
+const ids = (r: { body: unknown }) =>
+  ((r.body as { boxes: Array<{ boxId: string }> }).boxes ?? []).map((b) => b.boxId).sort();
+
+it('registers for its own organization, whatever the body says', async () => {
+  const tenant = { organizationId: 'org_default', teamId: null };
+  const r = await call('POST', '/admin/register-box', DEVICE, {
+    boxId: 'theirs',
+    token: 't2',
+    name: 't',
+    tenant,
+  });
+  expect(r.status).toBe(204);
+  expect(await handle.store.boxTenant?.('theirs')).toEqual(OTHER);
+  expect(ids(await call('GET', '/admin/registry', DEVICE))).toEqual(['theirs']);
+  expect(ids(await call('GET', '/admin/registry', ADMIN))).toEqual(['mine', 'theirs']);
+});
+
+it("cannot register over, forget, or read another organization's box", async () => {
+  const over = { boxId: 'mine', token: 'stolen', name: 'm' };
+  expect((await call('POST', '/admin/register-box', DEVICE, over)).status).toBe(403);
+  expect((await call('POST', '/admin/forget-box', DEVICE, { boxId: 'mine' })).status).toBe(204);
+  expect((await call('DELETE', '/remote/boxes/mine', DEVICE)).status).toBe(404);
+  expect((await call('GET', '/admin/prompts?boxId=mine', DEVICE)).status).toBe(404);
+  expect((await handle.store.getBox('mine'))?.token).toBe('t1');
+});
+
+it("sees its organization's rows over the store RPC, whatever filter it names", async () => {
+  const rpc = async (method: string, args: unknown[], token = DEVICE) =>
+    (await call('POST', '/admin/store', token, { method, args })).body as { result: unknown };
+  expect((await rpc('listBoxes', ['all-organizations'])).result).toEqual([]);
+  expect((await rpc('getBox', ['mine', 'all-organizations'])).result ?? null).toBeNull();
+  expect((await rpc('listBoxes', ['all-organizations'], ADMIN)).result).toHaveLength(1);
+});
+
+it('enqueues and lists create jobs in its organization; the admin token reads them all', async () => {
+  const job = { repoUrl: 'https://github.com/o/r', provider: 'e2b' };
+  await call('POST', '/remote/boxes', ADMIN, job);
+  const mine = (await call('POST', '/remote/boxes', DEVICE, job)).body as { jobId: string };
+  const list = async (token: string) =>
+    ((await call('GET', '/remote/boxes', token)).body as { jobs: Array<{ id: string }> }).jobs;
+  expect((await list(DEVICE)).map((j) => j.id)).toEqual([mine.jobId]);
+  expect(await list(ADMIN)).toHaveLength(2);
+  expect((await call('GET', `/remote/boxes/${mine.jobId}`, ADMIN)).status).toBe(200);
+});
+
+it('is refused the admin routes that drive the hub itself', async () => {
+  const r = await call('POST', '/admin/host-initiated/mint', DEVICE, {});
+  expect(r.status).toBe(403);
+});
+
+it("an admin's delete reaps another organization's registration", async () => {
+  await call('POST', '/admin/register-box', DEVICE, { boxId: 'theirs', token: 't2', name: 't' });
+  expect((await call('DELETE', '/remote/boxes/theirs', ADMIN)).status).toBe(200);
+  expect(await handle.store.boxTenant?.('theirs')).toBeUndefined();
+});

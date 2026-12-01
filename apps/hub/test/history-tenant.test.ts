@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import { createHistoryService } from '../app/(history)/lib/history';
+import { historyMcpTools } from '../app/(history)/lib/mcp-history';
 import { createMemoryService } from '../app/(history)/lib/history-memory';
 import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
 import { memArchive, registerTestClaude, transcriptFrames } from './_history-fixture';
@@ -234,5 +235,61 @@ describe('history scoped by organization', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('what the relay hands over for a box of another organization', () => {
+  it('is filed there: the session without the URL credential, the memory, and MCP reads it', async () => {
+    const path = join(dir, 'box.db');
+    const repo = await openSqliteHistoryRepo(path);
+    const svc = createHistoryService({ repo, archive: memArchive(), retentionDays: 90 });
+    const origin = {
+      boxId: 'box-b',
+      boxName: 'b',
+      projectRepoUrl: 'https://user:ghp_SECRET@github.com/o/r.git',
+    };
+    for (const f of transcriptFrames(origin, SB, '2026-11-21')) await svc.ingest(f, B);
+    expect(await svc.listSessions({ limit: 10 }, A)).toEqual([]);
+    expect((await svc.listSessions({ limit: 10 }, B)).map((s) => s.projectRepoUrl)).toEqual([
+      'https://github.com/o/r.git',
+    ]);
+
+    const memory = createMemoryService({ repo: await openSqliteMemoryRepo(path) });
+    const key = { repoKey: 'github.com/o/r', agent: 'claude', scope: 'project' as const };
+    await memory.memoryPut({
+      ...key,
+      path: 'MEMORY.md',
+      bytes: Buffer.from('theirs'),
+      origin: { boxId: 'box-b' },
+      tenant: B,
+    });
+    expect(await memory.list(key, A)).toEqual([]);
+    expect((await memory.list(key, B)).map((f) => f.path)).toEqual(['MEMORY.md']);
+    const seed = (tenant?: TenantScope) =>
+      memory.memorySeed({
+        ...key,
+        hostFiles: [],
+        origin: { boxId: null },
+        ...(tenant ? { tenant } : {}),
+      });
+    expect(await seed()).toEqual([]);
+    expect((await seed(B)).map((f) => f.path)).toEqual(['MEMORY.md']);
+
+    const list = historyMcpTools({ history: () => svc, memory: () => memory }).find(
+      (t) => t.name === 'memory_list',
+    );
+    const box = {
+      kind: 'box' as const,
+      boxId: 'box-b',
+      boxName: 'b',
+      repoKey: key.repoKey,
+      origin: { boxId: 'box-b' },
+      approve: async () => false,
+      redact: async (x: Uint8Array) => x,
+    };
+    const listed = async (tenant: TenantScope) =>
+      JSON.stringify(await list!.run({}, { ...box, tenant }));
+    expect(await listed(B)).toContain('MEMORY.md');
+    expect(await listed(A)).not.toContain('MEMORY.md');
   });
 });

@@ -46,6 +46,7 @@ import {
   parseServiceRestart,
   type Parsed,
 } from './input';
+import { loginForRole } from './job-login';
 import { resolveBoxRefView } from './resolve';
 import { parseVncTtl } from './vnc-link';
 
@@ -109,6 +110,8 @@ function refuseJobRow(id: string, what: string, withJobId = true): void {
 function queryParam(query: object | undefined, key: string): string | undefined {
   const v = (query as Record<string, unknown> | undefined)?.[key];
   const first: unknown = Array.isArray(v) ? v[0] : v;
+  // A typed RPC caller sends a number where a URL has its digits.
+  if (typeof first === 'number') return String(first);
   return typeof first === 'string' ? first : undefined;
 }
 
@@ -127,20 +130,20 @@ export const boxesRouter = hub.boxes.router({
   list: read.boxes.list.handler(async ({ context, input }) => {
     // `?ref=<id|name|index>` answers the match SET, so an ambiguous prefix is
     // expressed rather than narrowed. It matches identity, not runtime state.
-    const ref = queryParam(input.query, 'ref');
+    const ref = queryParam(input?.query, 'ref');
     if (ref !== undefined) {
       const { boxes } = await stateFor(context);
       const visible = redactBoxesForRole(boxes, context.role);
-      return { boxes: resolveBoxRefView(visible, ref, queryParam(input.query, 'project')) };
+      return { boxes: resolveBoxRefView(visible, ref, queryParam(input?.query, 'project')) };
     }
     // `?live=1`: an SDK probe per cloud box instead of the persisted state.
-    const { boxes } = await stateFor(context, { live: queryParam(input.query, 'live') === '1' });
+    const { boxes } = await stateFor(context, { live: queryParam(input?.query, 'live') === '1' });
     return { boxes: redactBoxesForRole(boxes, context.role) };
   }),
 
   create: write.boxes.create.handler(async ({ context, input }) => {
     const backend = requireBackend();
-    const body = bodyOf(context, input.body);
+    const body = bodyOf(context, input?.body);
     // What the registry knows (plugin agents included): GET /agents offers them.
     const sys = globalThis.__AGENTBOX_HUB_SYSTEM;
     const value = valueOf(
@@ -277,11 +280,11 @@ export const boxesRouter = hub.boxes.router({
     const { id } = input.params;
     refuseJobRow(id, 'its desktop is not available yet');
     const backend = await backendForBox(context, id);
-    const ttl = parseVncTtl(queryParam(input.query, 'ttl') ?? null);
+    const ttl = parseVncTtl(queryParam(input?.query, 'ttl') ?? null);
     if (!ttl.ok) throw apiError('invalid_request', ttl.message);
     const res = await backend.vncUrl(id, {
       ...(ttl.ttl === undefined ? {} : { ttl: ttl.ttl }),
-      loopback: queryParam(input.query, 'loopback') === '1',
+      loopback: queryParam(input?.query, 'loopback') === '1',
     });
     if (!res.ok) throw refusal(res.error);
     neverCache(context);
@@ -357,11 +360,11 @@ export const boxesRouter = hub.boxes.router({
     const perf = globalThis.__AGENTBOX_HUB_PERF;
     if (!perf) throw apiError('backend_unavailable', 'the perf store is not enabled on this hub');
     const { sinceMs, untilMs } = perfWindow(
-      { since: queryParam(input.query, 'since'), until: queryParam(input.query, 'until') },
+      { since: queryParam(input?.query, 'since'), until: queryParam(input?.query, 'until') },
       3_600_000,
       perf.retentionDays,
     );
-    const minTokens = minTokensParam(queryParam(input.query, 'minTokens'), DEFAULT_MIN_TOKENS);
+    const minTokens = minTokensParam(queryParam(input?.query, 'minTokens'), DEFAULT_MIN_TOKENS);
     const known = async () => (await stateFor(context)).boxes.some((b) => b.id === id);
     let report: object | null;
     try {
@@ -528,7 +531,7 @@ export const jobsRouter = hub.jobs.router({
       id,
       status: job.status,
       ...(job.boxId ? { boxId: job.boxId } : {}),
-      ...(job.login ? { login: job.login } : {}),
+      ...(job.login ? { login: loginForRole(job.login, context.role) } : {}),
       ...(job.error ? { error: job.error } : {}),
       ...(job.warnings?.length ? { warnings: job.warnings } : {}),
       ...(job.provider ? { provider: job.provider } : {}),

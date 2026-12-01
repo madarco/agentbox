@@ -7,8 +7,10 @@ import { repoKey } from '@agentbox/config';
 import {
   ALL_ORGANIZATIONS,
   classifyLifecycleError,
+  DEFAULT_ORGANIZATION_ID,
   DEFAULT_TENANT_SCOPE,
   type TenantFilter,
+  type TenantScope,
 } from '@agentbox/core';
 import {
   activityLedger,
@@ -332,20 +334,35 @@ export async function workspaceRepoKeys(): Promise<Set<string>> {
  * open (repo, branch) pairs the ledger holds for boxes and pushes. The keys are
  * the sync's (`pr:<repo>#<n>:<kind>`), so a PR both see lands once.
  */
-export async function sweepActivityPrs(opts: {
+export async function sweepActivityPrs(opts: PrSweepOptions): Promise<number> {
+  // Each organization's branches, its PR rows filed back under it.
+  const orgs = (await opts.ledger.organizations?.()) ?? [DEFAULT_ORGANIZATION_ID];
+  let recorded = 0;
+  for (const organizationId of orgs) {
+    recorded += await sweepOrganizationPrs(
+      opts,
+      organizationId === DEFAULT_ORGANIZATION_ID
+        ? DEFAULT_TENANT_SCOPE
+        : { organizationId, teamId: null },
+    );
+  }
+  return recorded;
+}
+
+interface PrSweepOptions {
   ledger: ActivityStore;
   gh: GhExec;
   now?: number;
   /** Repo keys (`repoKey`) to leave to the workspace sync. */
   skipRepos?: ReadonlySet<string>;
-}): Promise<number> {
+}
+
+async function sweepOrganizationPrs(opts: PrSweepOptions, tenant: TenantScope): Promise<number> {
   const now = opts.now ?? Date.now();
   const since = now - PR_SWEEP_WINDOW_MS;
   // A branch whose PR was merged or closed after its last work is not open;
   // work after that (a new PR from the same branch) opens it again.
-  // A background job: the PR rows it records land in the default organization
-  // (recordActivity), so it reads that organization's branches.
-  const rows = await opts.ledger.openBranches(since, PR_SWEEP_BRANCH_LIMIT, DEFAULT_TENANT_SCOPE);
+  const rows = await opts.ledger.openBranches(since, PR_SWEEP_BRANCH_LIMIT, tenant);
   /** projectKey -> repoUrl, branch -> its newest box. */
   const repos = new Map<string, { repoUrl: string; branches: Map<string, SweepBranch> }>();
   for (const r of rows) {
@@ -411,6 +428,7 @@ export async function sweepActivityPrs(opts: {
           repoUrl: repo.repoUrl,
           pr: { repo: parsed.repo, number: pr.number, url: pr.url },
           ...who,
+          tenant,
         });
       }
     }

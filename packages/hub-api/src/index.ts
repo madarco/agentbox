@@ -99,7 +99,6 @@ export {
   checkpointRemoveResultSchema,
   checkpointsContract,
   createPreflightSchema,
-  normalizeProjectSubdirLocal,
   PROJECT_NAME_RE,
   projectSchema,
   projectsCommonSchemas,
@@ -136,7 +135,6 @@ export {
   accountPolicySchema,
   accountRenewSchema,
   accountSchema,
-  newAccountName,
   type Account,
   type AccountAgent,
   type AccountAuth,
@@ -162,3 +160,4 @@ export {
 } from './system.js';
 export * from './workspaces.js';
 export * from './boxes.js';
+export { newAccountName, normalizeProjectSubdirLocal } from './helpers.js';

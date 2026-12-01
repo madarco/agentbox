@@ -19,6 +19,8 @@ export interface BoxScope {
   visible(
     boxes: ReadonlyArray<{ id: string; tenant?: TenantScope }>,
     filter: TenantFilter,
+    /** The registrations of `filter`, when the caller read them already. */
+    own?: ReadonlyArray<{ boxId: string }>,
   ): Promise<Set<string>>;
   /** Whether the box (or the synthetic `job:` row) `id` belongs to `filter`'s organization. */
   owns(id: string, filter: TenantFilter): Promise<boolean>;
@@ -66,11 +68,11 @@ export function createBoxScope(deps: {
   return {
     tenantOf,
 
-    async visible(boxes, filter) {
+    async visible(boxes, filter, registrations) {
       const org = organizationOf(filter);
       if (org === null) return new Set(boxes.map((b) => b.id));
       const [own, all] = await Promise.all([
-        store.listBoxes(filter).catch(() => []),
+        registrations ?? store.listBoxes(filter).catch(() => []),
         store.listBoxes(ALL_ORGANIZATIONS).catch(() => []),
       ]);
       const ownIds = new Set(own.map((r) => r.boxId));

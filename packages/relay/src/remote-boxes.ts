@@ -167,7 +167,7 @@ export async function handleRemoteBoxesRequest(
     if (!store.listCreateJobs) {
       return { status: 501, body: { error: 'create-job queue not available on this store' } };
     }
-    const jobs = await store.listCreateJobs({ limit: 100 });
+    const jobs = await store.listCreateJobs({ limit: 100 }, ALL_ORGANIZATIONS);
     return { status: 200, body: { jobs: jobs.map(jobBody) } };
   }
 
@@ -195,7 +195,7 @@ export async function handleRemoteBoxesRequest(
       return { status: 501, body: { error: 'create-job queue not available on this store' } };
     }
     const id = decodeURIComponent(req.path.slice(`${REMOTE_BOXES_PREFIX}/`.length));
-    const job = await store.getCreateJob(id);
+    const job = await store.getCreateJob(id, ALL_ORGANIZATIONS);
     return job
       ? { status: 200, body: jobBody(job) }
       : { status: 404, body: { error: 'no such job' } };
