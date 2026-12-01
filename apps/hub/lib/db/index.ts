@@ -51,6 +51,8 @@ export interface AuthDb {
   /** The schema keyed by better-auth model name, for its Drizzle adapter. */
   schema: typeof pgAuthSchema | typeof sqliteAuthSchema;
   raw: unknown;
+  /** Postgres only: for the bootstrap lock's own connection (`./auth-ddl.ts`). */
+  connectionString?: string;
 }
 
 /**
@@ -142,6 +144,7 @@ async function openPostgres(connectionString: string): Promise<AuthDb> {
     meta: pgAuthMeta,
     schema: pgAuthSchema,
     raw,
+    connectionString,
   };
 }
 

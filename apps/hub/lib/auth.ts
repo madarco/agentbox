@@ -66,7 +66,8 @@ function authOptions(authDb: AuthDb) {
   return {
     database: drizzleAdapter(authDb.db, { provider: authDb.dialect, schema: authDb.schema }),
     secret: process.env.BETTER_AUTH_SECRET,
-    baseURL: process.env.BETTER_AUTH_URL,
+    // `||`: docker compose passes an unset variable through as an empty string.
+    baseURL: process.env.BETTER_AUTH_URL || undefined,
     // Sign-in only. better-auth's catch-all route serves `/api/auth/sign-up/email`
     // whenever email+password is enabled, and `/api/auth` is necessarily outside
     // the gate's matcher (it is how sign-in works) — so without this flag anyone
@@ -124,9 +125,17 @@ function authOptions(authDb: AuthDb) {
         twoFactorCookieMaxAge: TWO_FACTOR_CHALLENGE_MAX_AGE_SECONDS,
         accountLockout: { enabled: true, maxFailedAttempts: 10, durationSeconds: 900 },
       }),
-      // A passkey is both factors in one gesture, so signing in with one is not
-      // challenged for a TOTP code.
-      passkey({ rpName: AUTH_APP_NAME, ...passkeyRelyingParty() }),
+      // A passkey is both factors in one gesture (something you hold, unlocked by
+      // a PIN or biometric), so signing in with one is not challenged for a TOTP
+      // code. That holds only if the authenticator verified the person: `required`
+      // asks for it in the options and makes both verify endpoints refuse an
+      // assertion without the UV flag (a PIN-less security key would otherwise be
+      // a single factor).
+      passkey({
+        rpName: AUTH_APP_NAME,
+        ...passkeyRelyingParty(),
+        authenticatorSelection: { userVerification: 'required' },
+      }),
       passkeysOnlyWhenAvailable(),
       nextCookies(),
     ],

@@ -44,4 +44,11 @@ describe('permissions', () => {
     expect(toMemberRole('superuser')).toBe('member');
     expect(toMemberRole(null)).toBe('member');
   });
+
+  it('takes the highest role of a comma list, as better-auth stores several', () => {
+    expect(toMemberRole('owner,admin')).toBe('owner');
+    expect(toMemberRole('member, admin')).toBe('admin');
+    expect(toMemberRole('admin,superuser')).toBe('admin');
+    expect(toMemberRole('superuser,')).toBe('member');
+  });
 });

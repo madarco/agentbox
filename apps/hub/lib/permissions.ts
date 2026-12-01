@@ -82,9 +82,18 @@ export function isValidRole(role: string | null | undefined): role is MemberRole
   return role === 'owner' || role === 'admin' || role === 'member';
 }
 
-/** Coerce whatever the database holds into a role, defaulting to the least privileged. */
+/**
+ * Coerce whatever the database holds into a role, defaulting to the least
+ * privileged. better-auth stores a member with several roles as a comma list
+ * (`"owner,admin"`); the highest one counts.
+ */
 export function toMemberRole(role: string | null | undefined): MemberRole {
-  return isValidRole(role) ? role : LEAST_PRIVILEGED_ROLE;
+  let best: MemberRole | null = null;
+  for (const part of (role ?? '').split(',')) {
+    const r = part.trim();
+    if (isValidRole(r) && (best === null || roleHierarchy[r] > roleHierarchy[best])) best = r;
+  }
+  return best ?? LEAST_PRIVILEGED_ROLE;
 }
 
 export function getRoleDisplayName(role: MemberRole): string {
