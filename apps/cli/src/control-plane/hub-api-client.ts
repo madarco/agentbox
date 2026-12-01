@@ -1440,9 +1440,11 @@ export class HubApiClient {
     extraHeaders: Record<string, string> = {},
   ): Promise<T> {
     const { contractClient } = await import('./hub-contract-client.js');
+    // Before `fn`: a call's timeout must not spend itself on detecting the session.
+    const headers = { ...(await this.requestHeaders()), ...extraHeaders };
     const api = contractClient(this.base, {
       fetchImpl: this.fetchImpl,
-      headers: async () => ({ ...(await this.requestHeaders()), ...extraHeaders }),
+      headers: () => headers,
       settle: settleAnswer,
     });
     return fn(api);
@@ -1649,7 +1651,7 @@ export class HubApiClient {
   /**
    * Stream a job's log lines until the server closes the SSE stream.
    *
-   * Deliberately NOT routed through `request`: the response is an event stream,
+   * Deliberately NOT routed through `call`: the response is an event stream,
    * not JSON, and consuming it as text would buffer the whole bake (minutes of
    * silence) before printing anything. Resolves when the stream ends; the caller
    * still polls {@link getJob} for the terminal verdict, since a dropped
@@ -2284,7 +2286,7 @@ export class HubApiClient {
    * hub closes the stream. Resolves with the terminal status (from the `end` event,
    * or 'gone' if the stream dropped). A non-2xx answer (e.g. box not found) throws
    * a {@link HubApiError} so `withOwningHub` can retry the other hub — mirrors
-   * {@link streamJobLog}, which deliberately bypasses `request` for the same reason.
+   * {@link streamJobLog}, which deliberately bypasses `call` for the same reason.
    */
   async streamBoxLog(
     id: string,
@@ -2298,7 +2300,7 @@ export class HubApiClient {
     );
     if (!res.ok) {
       // The route answers a bad request / missing box with the JSON error envelope,
-      // not an SSE stream — surface it as a HubApiError like `request` does.
+      // not an SSE stream — surface it as a HubApiError like `call` does.
       const text = await res.text().catch(() => '');
       let body: ApiErrorBody = {};
       try {
