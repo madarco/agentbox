@@ -27,9 +27,9 @@ import {
   type BenchInputs,
   type BenchShareConfig,
   type BenchSource,
-} from '../lib/backend/bench-share';
-import type { PerfBucketData } from '../lib/backend/perf';
-import type { MachineInfo } from '../lib/backend/docker-machine';
+} from '../app/(benchmarks)/lib/bench-share';
+import type { PerfBucketData } from '../app/(benchmarks)/lib/perf';
+import type { MachineInfo } from '../app/(benchmarks)/lib/docker-machine';
 
 const DAY = '2026-11-27';
 const T0 = Date.parse(`${DAY}T10:00:00Z`);

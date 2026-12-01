@@ -39,7 +39,8 @@ function shape(doc: Json, raw: unknown): unknown {
     return { anyOf: branches };
   }
   let type = s.type;
-  let nullable = false;
+  // `nullable: true` is how parts of the hand-written document spell it (OpenAPI 3.0).
+  let nullable = s.nullable === true;
   if (Array.isArray(type)) {
     nullable = type.includes('null');
     const rest = type.filter((t) => t !== 'null');
@@ -85,7 +86,7 @@ describe('generated OpenAPI matches the hand-written description', async () => {
 
     const params = (o: Json) =>
       ((o.parameters as Json[] | undefined) ?? [])
-        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required)}`)
+        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required ?? false)}`)
         .sort();
     expect(params(g)).toEqual(params(h));
 

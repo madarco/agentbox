@@ -148,5 +148,31 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
 - **Proxy.** `/api/rpc` is the API surface in `lib/api-surface.ts`: JSON 401,
   Bearer and device tokens accepted, CSRF on cookie writes. Nothing else to do
   per domain except public paths.
+- **"body is not valid JSON".** Routes built on `readJson()` answered an
+  unparseable body with that message before any shape check. `restRoute` drops
+  such a body and sets `context.invalidJsonBody`; a middleware placed after the
+  gates throws the old message (`rejectInvalidJson` in `app/(benchmarks)/lib/procedures.ts`).
+  An empty body was `{}` to `readJson()` but is `undefined` to a schema.
+- **Response headers on errors** (`Retry-After`): set `context.resHeaders`
+  (oRPC's `ResponseHeadersPlugin`, on both handlers) before throwing.
+- **Two success statuses on one route** (a run answers 202, its dry-run plan
+  200): `outputStructure: 'detailed'` and return `{ status, body }`. The RPC
+  client then gets the same `{ status, body }`.
+- **Owner-only routes kept out of the document** (the bench lab):
+  `.meta({ unlisted: true })`. Served over REST and RPC, left out of the
+  generated document and of `restRoutes()`.
+- **A query parameter the document must not list** (the lab-only `source` of
+  `/perf/ranking`): a `z.looseObject` input keeps it in the input without a
+  property in the schema.
+- **A bare `{ type: 'object' }` response** in the hand-written document: a
+  `z.record(z.string(), z.any())` output keeps every key, in its order, and
+  compares equal. `z.any()` (not `unknown`) lets a service's interface fit it.
+- **Nested objects the hand-written document left unrequired** get optional
+  fields, or the comparison sees extra `required` keys. The comparison treats
+  `nullable: true` and an absent `required` on a parameter as the hand-written
+  document meant them.
+- **Server-only imports.** `lib/orpc-router.ts` is loaded by every domain's
+  tests, so a procedure file must not import `server-only` modules (the box
+  state reader, `lib/boxes/source.ts`) at the top: import them where used.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.

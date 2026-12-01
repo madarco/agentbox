@@ -1,20 +1,20 @@
 // Routes a /api/v1/perf/* or /api/v1/bench/lab/* request to its App-Router
 // handler the way Next would, so a test exercises the real route modules
 // without a Next runtime.
-import * as boot from '../app/(dashboard)/api/v1/perf/boot/route';
-import * as boxes from '../app/(dashboard)/api/v1/perf/boxes/route';
-import * as ranking from '../app/(dashboard)/api/v1/perf/ranking/route';
-import * as throughput from '../app/(dashboard)/api/v1/perf/throughput/route';
-import * as turns from '../app/(dashboard)/api/v1/perf/turns/route';
-import * as share from '../app/(dashboard)/api/v1/perf/share/route';
-import * as preview from '../app/(dashboard)/api/v1/perf/share/preview/route';
-import * as send from '../app/(dashboard)/api/v1/perf/share/send/route';
-import * as runs from '../app/(dashboard)/api/v1/bench/lab/runs/route';
-import * as schedule from '../app/(dashboard)/api/v1/bench/lab/schedule/route';
-import * as token from '../app/(dashboard)/api/v1/bench/lab/token/route';
-import * as run from '../app/(dashboard)/api/v1/bench/lab/runs/[id]/route';
-import * as cancel from '../app/(dashboard)/api/v1/bench/lab/runs/[id]/cancel/route';
-import * as runSend from '../app/(dashboard)/api/v1/bench/lab/runs/[id]/send/route';
+import * as boot from '../app/(benchmarks)/api/v1/perf/boot/route';
+import * as boxes from '../app/(benchmarks)/api/v1/perf/boxes/route';
+import * as ranking from '../app/(benchmarks)/api/v1/perf/ranking/route';
+import * as throughput from '../app/(benchmarks)/api/v1/perf/throughput/route';
+import * as turns from '../app/(benchmarks)/api/v1/perf/turns/route';
+import * as share from '../app/(benchmarks)/api/v1/perf/share/route';
+import * as preview from '../app/(benchmarks)/api/v1/perf/share/preview/route';
+import * as send from '../app/(benchmarks)/api/v1/perf/share/send/route';
+import * as runs from '../app/(benchmarks)/api/v1/bench/lab/runs/route';
+import * as schedule from '../app/(benchmarks)/api/v1/bench/lab/schedule/route';
+import * as token from '../app/(benchmarks)/api/v1/bench/lab/token/route';
+import * as run from '../app/(benchmarks)/api/v1/bench/lab/runs/[id]/route';
+import * as cancel from '../app/(benchmarks)/api/v1/bench/lab/runs/[id]/cancel/route';
+import * as runSend from '../app/(benchmarks)/api/v1/bench/lab/runs/[id]/send/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

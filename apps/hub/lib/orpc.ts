@@ -19,6 +19,14 @@ export interface HubRpcContext {
    * the hub's one default tenant.
    */
   tenant: TenantScope;
+  /**
+   * The request carried a body that is not JSON. `restRoute` drops it (so the
+   * input schema's own message answers); a route whose hand-written version
+   * answered "body is not valid JSON" first reads this.
+   */
+  invalidJsonBody?: boolean;
+  /** Headers added to the response, error or not (oRPC's ResponseHeadersPlugin fills it). */
+  resHeaders?: Headers;
 }
 
 export function contextFromRequest(req: Request): HubRpcContext {

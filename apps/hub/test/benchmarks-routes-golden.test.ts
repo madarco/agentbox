@@ -12,8 +12,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ActivityEvent, ActivityQuery } from '@agentbox/relay';
 import type { BoxResources } from '@agentbox/core';
-import { createPerfService, foldSample, minuteOf } from '../lib/backend/perf';
-import { createPerfTurnsService } from '../lib/backend/perf-turns';
+import { createPerfService, foldSample, minuteOf } from '../app/(benchmarks)/lib/perf';
+import { createPerfTurnsService } from '../app/(benchmarks)/lib/perf-turns';
 import { openSqlitePerfRepo } from '../lib/perf-sqlite';
 import { openSqlitePerfTurnsRepo } from '../lib/perf-turns-sqlite';
 import { dispatchBenchmarks } from './_benchmarks-dispatch';
@@ -111,7 +111,7 @@ const EVENTS: ActivityEvent[] = [
     size: 'cx23',
     errorCategory: 'provider',
     steps: [{ step: 'server', ms: 9000, ok: false }],
-  } as ActivityEvent,
+  } as unknown as ActivityEvent,
   {
     id: 'f2',
     type: 'box.failed',
