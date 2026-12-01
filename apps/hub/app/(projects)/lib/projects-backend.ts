@@ -55,7 +55,7 @@ export interface ProjectsBackendDeps {
   resolveProjectPath(projectId: string): Promise<string | null>;
   /** A repo's branches and current HEAD. */
   branchListHost(repo: string): Promise<BranchList>;
-  projectRootOf(b: ListedBox): string;
+  localFolderOf(b: ListedBox): string | undefined;
   /** Shared with box checkpoint capture, which files a worker-built box's checkpoint by repo. */
   repoCheckpoints: ReturnType<typeof createRepoCheckpoints>;
   allCloudBackends(): Promise<string[]>;
@@ -66,7 +66,7 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
   const {
     resolveProjectPath,
     branchListHost,
-    projectRootOf,
+    localFolderOf,
     repoCheckpoints,
     allCloudBackends,
     cloudProviderForBackend,
@@ -334,7 +334,10 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
         // unless a live box already superseded it and its status is queued/running
         // ('creating') or failed ('error'). done/cancelled never surface.
         const [boxes, jobs] = await Promise.all([listBoxes(), loadQueue()]);
-        const hasBox = boxes.some((b) => hashProjectPath(projectRootOf(b)) === projectId);
+        const hasBox = boxes.some((b) => {
+          const root = localFolderOf(b);
+          return root !== undefined && hashProjectPath(root) === projectId;
+        });
         const liveIds = new Set(boxes.map((b) => b.id));
         const hasJob = jobs.some(
           (j) =>

@@ -11,6 +11,8 @@ import { boxLabel } from '../box-label.js';
 import { hyperlink } from '../hyperlink.js';
 import {
   hubBoxAgentStatus,
+  hubBoxFolder,
+  hubBoxProjectKey,
   hubBoxProjectName,
   hubBoxState,
 } from '../control-plane/hub-api-client.js';
@@ -183,9 +185,10 @@ export function webLinkTarget(b: HubApiBox, hub: HubLinkTarget | undefined): str
 /** The project's name, linked to its folder when that is on this machine. */
 function projectCell(b: HubApiBox, target: number, stream: NodeJS.WriteStream): Cell {
   const display = middleTruncate(hubBoxProjectName(b) ?? '', target);
-  if (!b.projectRoot || !existsSync(b.projectRoot)) return plain(display);
+  const folder = hubBoxFolder(b);
+  if (!folder || !existsSync(folder)) return plain(display);
   return {
-    text: hyperlink(display, pathToFileURL(b.projectRoot).href, stream),
+    text: hyperlink(display, pathToFileURL(folder).href, stream),
     width: display.length,
   };
 }
@@ -391,7 +394,7 @@ export function renderCmuxRows(
 ): string {
   const groups = new Map<string, HubApiBox[]>();
   for (const b of boxes) {
-    const key = b.projectId ?? b.projectRoot ?? '';
+    const key = hubBoxProjectKey(b);
     const arr = groups.get(key);
     if (arr) arr.push(b);
     else groups.set(key, [b]);

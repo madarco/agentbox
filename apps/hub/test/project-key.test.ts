@@ -137,7 +137,12 @@ describe('the /workspace a PC sends for a box it adopted with no checkout', () =
     expect(projectBaseName(registrationNameSource(reg))).toBe('o/r');
   });
 
-  it('stays a folder for a docker box', () => {
+  it('stays a folder for a docker box, or one made from a folder called that', () => {
+    expect(
+      projectBaseName(
+        registrationNameSource({ ...adopted, backend: 'e2b', originFolder: '/workspace' }),
+      ),
+    ).toBe('workspace');
     expect(projectBaseName(registrationNameSource({ ...adopted, backend: 'docker' }))).toBe(
       'workspace',
     );

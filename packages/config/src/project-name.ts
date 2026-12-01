@@ -131,7 +131,8 @@ export function projectNames(sources: readonly ProjectNameSource[]): Map<string,
     }
     // Every row of a clash moves together, so neither keeps the bare name.
     const longer = [...taken.values()]
-      .filter((clash) => clash.length > 1)
+      // Same folder or repo under two ids: no longer name tells them apart.
+      .filter((clash) => new Set(clash.map((r) => r.names.at(-1))).size > 1)
       .flat()
       .filter((r) => r.at < r.names.length - 1);
     if (longer.length === 0) break;

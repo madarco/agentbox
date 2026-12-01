@@ -7,7 +7,9 @@ import { BOX_WORKSPACE } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { boxPushLineStat, type HostArg, type PushLineStat } from '@agentbox/relay';
 import { subscriptionOf } from '../../(subscriptions)/lib/accounts';
+import { registrationProjectKey } from '../../(projects)/lib/project-key';
 import { hubMachine, type DiffStat, type TimelineBoxFact } from '../../../lib/backend-deps';
+import { localFolderOf, registrationOfRecord } from './box-view';
 import { parseShortstat } from '../../(workspaces)/lib/timeline';
 
 export interface BoxFactSources {
@@ -32,6 +34,12 @@ export function boxFactOf(
   extra: { originUrl?: string; host?: HostArg } = {},
 ): TimelineBoxFact {
   const root = b.projectRoot ?? b.workspacePath ?? b.id;
+  // The project id the Box payload carries: the repo's, when there is no folder.
+  const projectId = localFolderOf(b)
+    ? hashProjectPath(root)
+    : registrationProjectKey(
+        registrationOfRecord(extra.originUrl ? { ...b, originUrl: extra.originUrl } : b),
+      ).id;
   const tree = b.gitWorktrees?.[0];
   const branches = [
     tree?.sanctionedBranch,
@@ -49,7 +57,7 @@ export function boxFactOf(
     provider: b.provider ?? 'docker',
     ...(agent ? { account: subscriptionOf(b, agent) } : {}),
     projectRoot: root,
-    projectId: hashProjectPath(root),
+    projectId,
     ...(extra.originUrl ? { originUrl: extra.originUrl } : {}),
     ...(extra.host ? { host: extra.host } : {}),
   };

@@ -8,6 +8,7 @@ import {
   resolveBoxImage,
   resolveDefaultCheckpoint,
   agentSettings,
+  projectBaseName,
 } from '@agentbox/config';
 import {
   buildShellSessionAttachArgv,
@@ -114,9 +115,9 @@ function providerSupportsKeepAlive(provider: BoxRecord['provider']): boolean {
   return provider === 'vercel' || provider === 'e2b';
 }
 
-/** What the sidebar groups a box under: the hub's project name, else its folder. */
+/** What the sidebar groups a box under. */
 function projectGroup(b: DashboardBox): string | undefined {
-  return b.projectName ?? b.projectRoot;
+  return b.projectKey ?? b.projectRoot;
 }
 
 /**
@@ -125,6 +126,9 @@ function projectGroup(b: DashboardBox): string | undefined {
  */
 function sortBoxes(boxes: DashboardBox[]): DashboardBox[] {
   return [...boxes].sort((a, b) => {
+    const an = a.projectName ?? a.projectRoot ?? '';
+    const bn = b.projectName ?? b.projectRoot ?? '';
+    if (an !== bn) return an.localeCompare(bn);
     const ap = projectGroup(a) ?? '';
     const bp = projectGroup(b) ?? '';
     if (ap !== bp) return ap.localeCompare(bp);
@@ -180,6 +184,15 @@ function toSidebar(b: DashboardBox): SidebarBox {
     sessionTitle: agent.sessionTitle,
     index: b.projectIndex,
     project: projectGroup(b),
+    projectName:
+      b.projectName ??
+      (b.projectRoot
+        ? projectBaseName({
+            folder: b.projectRoot,
+            originUrl: b.originUrl,
+            fallback: b.projectRoot,
+          })
+        : undefined),
     // Only claude's hooks carry a question payload today; gated on
     // `claudeActivity === 'question'` upstream (lifecycle.listBoxes) so it is
     // undefined otherwise.

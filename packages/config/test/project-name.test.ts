@@ -69,6 +69,15 @@ describe('projectNames', () => {
     ).toEqual({ a: 'github.com/o/r', b: 'gitlab.com/o/r' });
   });
 
+  it('keeps the short name when one repo has two ids', () => {
+    expect(
+      named(
+        { id: 'a', originUrl: 'https://github.com/o/r' },
+        { id: 'b', originUrl: 'git@github.com:o/r.git' },
+      ),
+    ).toEqual({ a: 'o/r', b: 'o/r' });
+  });
+
   it('takes the source with a folder when an id has several, and stops on an unbreakable tie', () => {
     expect(
       named({ id: 'a', originUrl: 'https://github.com/o/r' }, { id: 'a', folder: '/x/app' }),

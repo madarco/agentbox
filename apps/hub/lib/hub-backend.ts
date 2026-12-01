@@ -27,7 +27,7 @@ import { createBoxScope } from '../app/(boxes)/lib/box-scope';
 import { createBoxPrLookup } from '../app/(boxes)/lib/box-prs';
 import { createBoxServicesBackend } from '../app/(boxes)/lib/box-services';
 import { createBoxTransferBackend } from '../app/(boxes)/lib/box-transfer';
-import { projectRootOf } from '../app/(boxes)/lib/box-view';
+import { localFolderOf } from '../app/(boxes)/lib/box-view';
 import { createBoxCreateBackend } from '../app/(boxes)/lib/create';
 import { createDashboardState } from '../app/(boxes)/lib/dashboard-state';
 import { createJobsBackend } from '../app/(boxes)/lib/jobs';
@@ -142,7 +142,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   const projectRegistry = createProjectsBackend({
     resolveProjectPath,
     branchListHost,
-    projectRootOf,
+    localFolderOf,
     repoCheckpoints,
     allCloudBackends,
     cloudProviderForBackend,

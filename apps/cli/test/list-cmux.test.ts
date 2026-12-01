@@ -220,6 +220,18 @@ describe('hubBoxProjectName against a hub that sends none', () => {
     expect(hubBoxProjectName(box({ projectRoot: '/workspace', originUrl }))).toBe('workspace');
     expect(hubBoxProjectName(box({}))).toBeUndefined();
   });
+
+  it('keeps two adopted repos apart although they share a project id', () => {
+    const adopted = (repo: string) =>
+      box({
+        provider: 'e2b',
+        projectId: 'hash-of-/workspace',
+        projectRoot: '/workspace',
+        originUrl: `https://github.com/o/${repo}`,
+      });
+    const rows = renderCmuxRows([adopted('a'), adopted('b')], false, 40);
+    expect(rows.split('\n').filter((l) => l.startsWith('──'))).toEqual(['── o/a ──', '── o/b ──']);
+  });
 });
 
 describe('cmuxEmptyMessage', () => {

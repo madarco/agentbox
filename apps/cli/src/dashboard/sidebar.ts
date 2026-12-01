@@ -37,8 +37,9 @@ export interface SidebarBox {
   /** 1-based per-project box number, shown as `[N]`; undefined for
    *  pre-feature boxes and the synthetic "+ New box" entry. */
   index?: number;
-  /** The project to group under: the hub's name for it, or its folder's
-   *  absolute path when no hub named it. Undefined for pre-feature boxes and the synthetic "+ New box" entry. */
+  /** What the project is called, for the group header. */
+  projectName?: string;
+  /** The project to group under (an id, or a folder's absolute path). Undefined for pre-feature boxes and the synthetic "+ New box" entry. */
   project?: string;
   /** This box has an unanswered relay `prompt-ask` event (e.g. agentbox-ctl
    *  git push / cp / download waiting for user confirmation). The compositor
@@ -140,7 +141,7 @@ function center(s: string, w: number): string {
   return ' '.repeat(leftPad) + s + ' '.repeat(pad - leftPad);
 }
 
-/** The group header: a name as is (`app/src`, `owner/repo`), a path as its basename. */
+/** The group header of a box nobody named: its folder's basename. */
 function projectLabel(project: string | undefined): string {
   if (!project) return '(no project)';
   return project.startsWith('/')
@@ -210,7 +211,7 @@ export function sidebarLines(
       continue;
     }
     if (!seenGroup || b.project !== prevProject) {
-      push(center(` ── ${projectLabel(b.project)} ── `, w), null, true);
+      push(center(` ── ${b.projectName ?? projectLabel(b.project)} ── `, w), null, true);
       prevProject = b.project;
       seenGroup = true;
     }

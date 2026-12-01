@@ -11,7 +11,7 @@
  * fleet operation (list, lifecycle, git, approvals, custody) goes through here.
  */
 import { parseAgentStatusEntry } from '@agentbox/core';
-import { projectBaseName } from '@agentbox/config';
+import { isEphemeralWorkerClone, projectBaseName } from '@agentbox/config';
 import { BOX_WORKSPACE, openOnHost } from '@agentbox/sandbox-core';
 import type { AgentId, AgentLiveUsageView, AgentMode, AgentStatusMap } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
@@ -122,18 +122,36 @@ export interface HubApiBox {
 /**
  * What to call a hub row's project, or undefined when nothing says. A hub that
  * predates `projectName` gets the same rules minus the tie-break, which needs
- * the whole project list. Its `/workspace` on a cloud box is the path inside the
- * box (a box adopted with no local checkout), not a project folder.
+ * the whole project list.
  */
 export function hubBoxProjectName(b: HubApiBox): string | undefined {
   if (b.projectName) return b.projectName;
-  const inBox = b.projectRoot === BOX_WORKSPACE && b.provider !== 'docker' && b.originUrl;
   const name = projectBaseName({
-    folder: inBox ? undefined : b.projectRoot,
+    folder: hubBoxFolder(b),
     originUrl: b.originUrl,
     fallback: '',
   });
   return name || undefined;
+}
+
+/**
+ * The project folder a hub row names, on whichever machine. Not the `/workspace`
+ * of a cloud box adopted with no checkout (its path inside the box), nor a
+ * worker's throwaway clone.
+ */
+export function hubBoxFolder(b: HubApiBox): string | undefined {
+  if (!b.projectRoot || isEphemeralWorkerClone(b.projectRoot)) return undefined;
+  const inBox = b.projectRoot === BOX_WORKSPACE && b.provider !== 'docker' && b.originUrl;
+  return inBox ? undefined : b.projectRoot;
+}
+
+/**
+ * What to group a hub row under. An older hub gives every box adopted with no
+ * checkout one project id, so there the repo tells them apart.
+ */
+export function hubBoxProjectKey(b: HubApiBox): string {
+  if (!b.projectName && !hubBoxFolder(b)) return hubBoxProjectName(b) ?? '';
+  return b.projectId ?? b.projectRoot ?? '';
 }
 
 /**

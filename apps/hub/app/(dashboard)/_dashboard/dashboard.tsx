@@ -229,6 +229,9 @@ export function Dashboard() {
   const statusOpts = (['running', 'paused', 'creating', 'stopped', 'error'] as BoxStatus[])
     .map((s) => ({ value: s, label: s, count: boxes.filter((b) => b.status === s).length }))
     .filter((o) => o.count || status.includes(o.value));
+  // A lab benchmark box, or one whose folder is gone, belongs to no listed project.
+  const listedProjects = new Set(state.projects.map((p) => p.id));
+  const unlisted = filtered.filter((b) => !listedProjects.has(b.projectId));
   const projOpts = state.projects.map((p) => ({
     value: p.id,
     label: p.name,
@@ -647,7 +650,7 @@ export function Dashboard() {
             <div className="mt-1">Try clearing a filter.</div>
           </EmptyBox>
         )
-      ) : state.projects.length === 0 ? (
+      ) : state.projects.length === 0 && unlisted.length === 0 ? (
         <EmptyBox>
           <div className="font-medium text-foreground">No projects yet</div>
           <div className="mt-1">
@@ -657,45 +660,55 @@ export function Dashboard() {
           </div>
         </EmptyBox>
       ) : (
-        state.projects
-          .filter((p) => !projects.length || projects.includes(p.id))
-          .map((p) => ({ p, all: boxesFor(p.id).length }))
-          // Projects with boxes first; the source order within each group.
-          .sort((a, b) => Number(a.all === 0) - Number(b.all === 0))
-          .map(({ p, all }) => {
-            const bs = filtered.filter((b) => b.projectId === p.id);
-            return (
-              <div className="mb-6" key={p.id}>
-                <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
-                  <Link
-                    className="flex items-center gap-2 text-sm font-semibold hover:text-primary"
-                    href={'/projects/' + p.id}
-                  >
-                    <span className="grid size-[22px] place-items-center rounded-md border border-[var(--green-line)] bg-[var(--green-soft)] text-[var(--green-ink)]">
-                      <Icons.folder className="size-3" />
+        <>
+          {state.projects
+            .filter((p) => !projects.length || projects.includes(p.id))
+            .map((p) => ({ p, all: boxesFor(p.id).length }))
+            // Projects with boxes first; the source order within each group.
+            .sort((a, b) => Number(a.all === 0) - Number(b.all === 0))
+            .map(({ p, all }) => {
+              const bs = filtered.filter((b) => b.projectId === p.id);
+              return (
+                <div className="mb-6" key={p.id}>
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2.5">
+                    <Link
+                      className="flex items-center gap-2 text-sm font-semibold hover:text-primary"
+                      href={'/projects/' + p.id}
+                    >
+                      <span className="grid size-[22px] place-items-center rounded-md border border-[var(--green-line)] bg-[var(--green-soft)] text-[var(--green-ink)]">
+                        <Icons.folder className="size-3" />
+                      </span>
+                      {p.name}
+                    </Link>
+                    <span className="truncate font-mono text-xs text-muted-foreground">
+                      {p.repo}
                     </span>
-                    {p.name}
-                  </Link>
-                  <span className="truncate font-mono text-xs text-muted-foreground">{p.repo}</span>
-                  <span className="flex-1" />
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    {plural(bs.length, 'box', 'boxes')}
-                  </span>
-                  {all === 0 ? (
-                    <DeleteProjectButton project={p} size="sm" className="font-mono text-xs" />
-                  ) : null}
-                  <CreateBoxButton project={p} variant="outline" size="sm" label="New box" />
-                </div>
-                {bs.length ? (
-                  <BoxTable boxes={bs} />
-                ) : (
-                  <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                    No boxes{filtering ? ' match' : ' yet'}.
+                    <span className="flex-1" />
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {plural(bs.length, 'box', 'boxes')}
+                    </span>
+                    {all === 0 ? (
+                      <DeleteProjectButton project={p} size="sm" className="font-mono text-xs" />
+                    ) : null}
+                    <CreateBoxButton project={p} variant="outline" size="sm" label="New box" />
                   </div>
-                )}
-              </div>
-            );
-          })
+                  {bs.length ? (
+                    <BoxTable boxes={bs} />
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
+                      No boxes{filtering ? ' match' : ' yet'}.
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          {unlisted.length ? (
+            <div className="mb-6">
+              <div className="mb-2.5 text-sm font-semibold">Other boxes</div>
+              <BoxTable boxes={unlisted} />
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   );
