@@ -224,7 +224,11 @@ function SecurityInner() {
         </InfoDialog>
       ) : null}
       {open === 'add-passkey' ? (
-        <AddPasskeyDialog onClose={() => setOpen(null)} onAdded={changed} />
+        <AddPasskeyDialog
+          needsCode={Boolean(data?.twoFactorEnabled)}
+          onClose={() => setOpen(null)}
+          onAdded={changed}
+        />
       ) : null}
       {open && typeof open === 'object' && open.kind === 'delete-passkey' ? (
         <FormDialog
@@ -313,27 +317,58 @@ function CodePasswordDialog({
 }
 
 function AddPasskeyDialog({
+  needsCode,
   onClose,
   onAdded,
 }: {
+  needsCode: boolean;
   onClose: () => void;
   onAdded: () => Promise<void>;
 }) {
   const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const ready = password.length > 0 && (!needsCode || code.replace(/\s+/g, '').length === 6);
   return (
     <FormDialog
       icon={Icons.key}
       title="Add passkey"
-      description="your browser asks for your device"
+      description="confirm it's you, then your browser asks for your device"
       submitLabel="Add passkey"
       busyLabel="Waiting for your device…"
+      canSubmit={ready}
       onClose={onClose}
       onSubmit={async () => {
+        await hubRpc.iam.authorizePasskey({ password, ...(needsCode ? { code } : {}) });
         const res = await passkey.addPasskey({ name: name.trim() || undefined });
         if (res?.error) throw new Error(res.error.message ?? 'The passkey was not added.');
         await onAdded();
       }}
     >
+      <div>
+        <Label htmlFor="pk-password">Password</Label>
+        <Input
+          id="pk-password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoFocus
+        />
+      </div>
+      {needsCode ? (
+        <div>
+          <Label htmlFor="pk-code">Code from your app</Label>
+          <Input
+            id="pk-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="font-mono tracking-widest"
+          />
+        </div>
+      ) : null}
       <div>
         <Label htmlFor="pk-name">Name</Label>
         <Input
@@ -342,7 +377,6 @@ function AddPasskeyDialog({
           value={name}
           maxLength={64}
           onChange={(e) => setName(e.target.value)}
-          autoFocus
         />
       </div>
     </FormDialog>

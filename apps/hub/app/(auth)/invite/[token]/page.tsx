@@ -10,14 +10,14 @@ import { InviteAccept } from '../../components/invite-accept';
 
 export const dynamic = 'force-dynamic';
 
-export default async function InvitePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   if (authMode() !== 'password') notFound();
-  const { id } = await params;
+  const { token } = await params;
   const user = await currentUser(new Headers(await headers()));
-  if (!user) redirect(`/signin/invite/${encodeURIComponent(id)}`);
+  if (!user) redirect(`/signin/invite/${encodeURIComponent(token)}`);
   return (
     <AuthCard subtitle="Accept your invitation">
-      <InviteAccept invitationId={id} signedInEmail={user.email} />
+      <InviteAccept token={token} signedInEmail={user.email} />
     </AuthCard>
   );
 }

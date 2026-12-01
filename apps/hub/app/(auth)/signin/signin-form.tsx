@@ -24,9 +24,9 @@ export function SignInForm({ passkeys }: { passkeys: boolean }) {
 
   useEffect(() => {
     // The gate sends a signed-out invitee here; their page is the invitation's
-    // own, where they choose a password. `account=1` means they have one.
+    // own, where they set or enter a password.
     const invite = inviteIdFromReturn(returnUrl);
-    if (invite && params.get('account') !== '1') {
+    if (invite) {
       router.replace(`/signin/invite/${encodeURIComponent(invite)}`);
       return;
     }

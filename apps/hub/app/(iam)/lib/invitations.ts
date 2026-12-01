@@ -1,8 +1,10 @@
 // Invitations to the caller's organization. The hub sends no email: the inviter
-// copies the link (`/invite/<id>`) and hands it over. The id is the only proof
-// the invitee needs, so it is long and random, works once, and expires.
-import { randomBytes } from 'node:crypto';
-import { and, desc, eq, gt, lte } from 'drizzle-orm';
+// copies the link (`/invite/<token>`) and hands it over. The token is the only
+// proof a new invitee needs, so it is long and random, works once, expires, and
+// is kept only as a hash: the invitation's id is a handle that registers nothing,
+// and the link is shown once, to someone who may make that invitation.
+import { createHash, randomBytes } from 'node:crypto';
+import { and, desc, eq, gt, inArray, lte } from 'drizzle-orm';
 import { DEFAULT_TEAM_ID } from '@agentbox/core';
 import { apiError, type Invitation, type InvitationPreview } from '@agentbox/hub-api';
 import type { AuthDb } from '@/lib/db/index';
@@ -17,8 +19,17 @@ import { addToTeam } from './teams';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function invitationPath(id: string): string {
-  return `/invite/${encodeURIComponent(id)}`;
+export function invitationPath(token: string): string {
+  return `/invite/${encodeURIComponent(token)}`;
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function newToken(): { token: string; tokenHash: string } {
+  const token = randomBytes(24).toString('base64url');
+  return { token, tokenHash: hashToken(token) };
 }
 
 type InvitationRow = {
@@ -35,19 +46,17 @@ type InvitationRow = {
 
 function effectiveStatus(row: { status: string; expiresAt: Date }): Invitation['status'] {
   if (row.status === 'pending' && new Date(row.expiresAt).getTime() <= Date.now()) return 'expired';
+  // better-auth writes `canceled`; anything unknown reads as canceled too.
   return (
-    ['pending', 'accepted', 'rejected', 'cancelled'].includes(row.status) ? row.status : 'cancelled'
+    ['pending', 'accepted', 'rejected', 'canceled'].includes(row.status) ? row.status : 'canceled'
   ) as Invitation['status'];
 }
 
-/**
- * `viewerRole` decides which links are shown: the link is enough to create the
- * invited account, so an admin must not see the link of an owner invitation.
- */
+/** `viewerRole` decides `canManage`: an admin never manages an owner invitation. */
 export async function listInvitations(
   authDb: AuthDb,
   organizationId: string,
-  status: 'pending' | 'accepted' | 'cancelled' | 'expired' | 'all' = 'pending',
+  status: 'pending' | 'accepted' | 'canceled' | 'expired' | 'all' = 'pending',
   viewerRole: MemberRole = 'owner',
 ): Promise<Invitation[]> {
   const assignable = getAssignableRoles(viewerRole);
@@ -58,6 +67,8 @@ export async function listInvitations(
     conditions.push(eq(t.invitation.status, 'pending'), gt(t.invitation.expiresAt, now));
   } else if (status === 'expired') {
     conditions.push(eq(t.invitation.status, 'pending'), lte(t.invitation.expiresAt, now));
+  } else if (status === 'canceled') {
+    conditions.push(inArray(t.invitation.status, ['canceled', 'cancelled']));
   } else if (status !== 'all') {
     conditions.push(eq(t.invitation.status, status));
   }
@@ -89,7 +100,6 @@ export async function listInvitations(
     inviterName: r.inviterName ?? null,
     createdAt: new Date(r.createdAt).toISOString(),
     expiresAt: new Date(r.expiresAt).toISOString(),
-    path: assignable.includes(toMemberRole(r.role)) ? invitationPath(r.id) : null,
   }));
 }
 
@@ -97,7 +107,7 @@ export async function createInvitation(
   authDb: AuthDb,
   session: SignedInSession,
   input: { email: string; role: MemberRole; teamId?: string; expiresInDays?: number },
-): Promise<Invitation> {
+): Promise<{ invitation: Invitation; path: string }> {
   if (!hasPermission(session.memberRole, 'inviteMembers')) {
     throw apiError('forbidden', "Your role can't invite people.");
   }
@@ -147,10 +157,12 @@ export async function createInvitation(
     teamId = input.teamId;
   }
 
-  const id = randomBytes(24).toString('base64url');
+  const id = `inv_${randomBytes(12).toString('hex')}`;
+  const { token, tokenHash } = newToken();
   const now = new Date();
   await db.insert(t.invitation).values({
     id,
+    tokenHash,
     organizationId,
     email,
     role: input.role,
@@ -164,7 +176,49 @@ export async function createInvitation(
     (i) => i.id === id,
   );
   if (!created) throw apiError('internal', 'The invitation was not saved.');
-  return created;
+  return { invitation: created, path: invitationPath(token) };
+}
+
+/** A new link for a pending invitation; the old one stops working. */
+export async function reissueInvitationLink(
+  authDb: AuthDb,
+  session: SignedInSession,
+  id: string,
+): Promise<string> {
+  const row = await managedPending(authDb, session, id);
+  const { db, t } = authDb;
+  if (new Date(row.expiresAt).getTime() <= Date.now()) {
+    throw apiError('conflict', 'This invitation has expired. Invite them again.');
+  }
+  const { token, tokenHash } = newToken();
+  await db.update(t.invitation).set({ tokenHash }).where(eq(t.invitation.id, id));
+  return invitationPath(token);
+}
+
+/** A pending invitation of this organization the caller may manage (its role is one they could give). */
+async function managedPending(authDb: AuthDb, session: SignedInSession, id: string) {
+  if (!hasPermission(session.memberRole, 'inviteMembers')) {
+    throw apiError('forbidden', "Your role can't manage invitations.");
+  }
+  const { db, t } = authDb;
+  const rows = await db
+    .select({
+      status: t.invitation.status,
+      role: t.invitation.role,
+      expiresAt: t.invitation.expiresAt,
+    })
+    .from(t.invitation)
+    .where(and(eq(t.invitation.id, id), eq(t.invitation.organizationId, session.organizationId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) throw apiError('not_found', 'No such invitation.');
+  if (!getAssignableRoles(session.memberRole).includes(toMemberRole(row.role))) {
+    throw apiError('forbidden', 'Only an owner can manage an owner invitation.');
+  }
+  if (row.status !== 'pending') {
+    throw apiError('conflict', `This invitation is already ${effectiveStatus(row)}.`);
+  }
+  return row;
 }
 
 /**
@@ -191,7 +245,7 @@ export async function cancelInvitationsBy(
     );
   for (const r of rows) {
     if (allowed.includes(toMemberRole(r.role))) continue;
-    await db.update(t.invitation).set({ status: 'cancelled' }).where(eq(t.invitation.id, r.id));
+    await db.update(t.invitation).set({ status: 'canceled' }).where(eq(t.invitation.id, r.id));
   }
 }
 
@@ -200,32 +254,21 @@ export async function revokeInvitation(
   session: SignedInSession,
   id: string,
 ): Promise<void> {
-  if (!hasPermission(session.memberRole, 'inviteMembers')) {
-    throw apiError('forbidden', "Your role can't revoke invitations.");
-  }
+  await managedPending(authDb, session, id);
   const { db, t } = authDb;
-  const rows = await db
-    .select({ status: t.invitation.status, role: t.invitation.role })
-    .from(t.invitation)
-    .where(and(eq(t.invitation.id, id), eq(t.invitation.organizationId, session.organizationId)))
-    .limit(1);
-  if (!rows[0]) throw apiError('not_found', 'No such invitation.');
-  if (!getAssignableRoles(session.memberRole).includes(toMemberRole(rows[0].role))) {
-    throw apiError('forbidden', 'Only an owner can revoke an owner invitation.');
-  }
-  if (rows[0].status !== 'pending') {
-    throw apiError('conflict', `This invitation is already ${rows[0].status}.`);
-  }
-  await db.update(t.invitation).set({ status: 'cancelled' }).where(eq(t.invitation.id, id));
+  await db
+    .update(t.invitation)
+    .set({ status: 'canceled', tokenHash: null })
+    .where(eq(t.invitation.id, id));
 }
 
 /** A usable invitation, or a 404 that says why not. */
-async function usableInvitation(authDb: AuthDb, id: string): Promise<InvitationRow> {
+async function usableInvitation(authDb: AuthDb, token: string): Promise<InvitationRow> {
   const { db, t } = authDb;
   const rows = (await db
     .select()
     .from(t.invitation)
-    .where(eq(t.invitation.id, id))
+    .where(eq(t.invitation.tokenHash, hashToken(token)))
     .limit(1)) as InvitationRow[];
   const row = rows[0];
   if (!row) throw apiError('not_found', "This invitation link doesn't work. Ask for a new one.");
@@ -251,8 +294,8 @@ async function userByEmail(authDb: AuthDb, email: string) {
   return rows[0] ?? null;
 }
 
-export async function previewInvitation(authDb: AuthDb, id: string): Promise<InvitationPreview> {
-  const row = await usableInvitation(authDb, id);
+export async function previewInvitation(authDb: AuthDb, token: string): Promise<InvitationPreview> {
+  const row = await usableInvitation(authDb, token);
   const { db, t } = authDb;
   const [org, team, inviter, account] = await Promise.all([
     db
@@ -301,7 +344,7 @@ async function claim(
   }
   const claimed = await db
     .update(t.invitation)
-    .set({ status: 'accepted' })
+    .set({ status: 'accepted', tokenHash: null })
     .where(
       and(
         eq(t.invitation.id, row.id),
@@ -341,19 +384,44 @@ async function claim(
   return { organizationId: row.organizationId, role };
 }
 
+/**
+ * Join with an existing account: a signed-in session of the invited address,
+ * or, signed out, that account's password. The second is how someone who was
+ * removed comes back: with no membership they cannot get a session at all.
+ */
 export async function acceptInvitation(
   authDb: AuthDb,
-  user: { id: string; email: string },
-  id: string,
+  token: string,
+  who: { user: { id: string; email: string } } | { password: string },
 ): Promise<{ organizationId: string; role: MemberRole }> {
-  const row = await usableInvitation(authDb, id);
-  if (row.email.toLowerCase() !== user.email.toLowerCase()) {
-    throw apiError(
-      'forbidden',
-      `This invitation is for ${row.email}. Sign out and open the link again.`,
-    );
+  const row = await usableInvitation(authDb, token);
+  if ('user' in who) {
+    if (row.email.toLowerCase() !== who.user.email.toLowerCase()) {
+      throw apiError(
+        'forbidden',
+        `This invitation is for ${row.email}. Sign out and open the link again.`,
+      );
+    }
+    return claim(authDb, row, who.user.id);
   }
-  return claim(authDb, row, user.id);
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ userId: t.user.id, hash: t.account.password })
+    .from(t.user)
+    .innerJoin(
+      t.account,
+      and(eq(t.account.userId, t.user.id), eq(t.account.providerId, 'credential')),
+    )
+    .where(eq(t.user.email, row.email.toLowerCase()))
+    .limit(1);
+  const account = rows[0];
+  const { getAuth } = await import('@/lib/auth');
+  const ctx = await (await getAuth()).$context;
+  const ok =
+    account?.hash != null &&
+    (await ctx.password.verify({ hash: account.hash, password: who.password }));
+  if (!account || !ok) throw apiError('unauthorized', "That password isn't right.");
+  return claim(authDb, row, account.userId);
 }
 
 /**
@@ -363,9 +431,9 @@ export async function acceptInvitation(
  */
 export async function registerFromInvitation(
   authDb: AuthDb,
-  input: { invitationId: string; name: string; password: string },
+  input: { token: string; name: string; password: string },
 ): Promise<{ email: string }> {
-  const row = await usableInvitation(authDb, input.invitationId);
+  const row = await usableInvitation(authDb, input.token);
   if (await userByEmail(authDb, row.email)) {
     throw apiError('conflict', 'This address already has an account. Sign in to accept.');
   }

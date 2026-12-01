@@ -1,8 +1,9 @@
 'use client';
 
 // Accepting an invitation. Signed out, a new person chooses their name and
-// password, which creates their account (sign-up is otherwise off) and signs
-// them in. Signed in, the person whose address was invited joins in one click.
+// password, which creates their account (sign-up is otherwise off), and someone
+// with an account enters its password; both are then signed in. Signed in, the
+// person whose address was invited joins in one click.
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -35,10 +36,10 @@ function Summary({ inv }: { inv: InvitationPreview }) {
 }
 
 export function InviteAccept({
-  invitationId,
+  token,
   signedInEmail,
 }: {
-  invitationId: string;
+  token: string;
   /** The signed-in user's address, or null on the signed-out page. */
   signedInEmail: string | null;
 }) {
@@ -53,10 +54,10 @@ export function InviteAccept({
 
   useEffect(() => {
     hubRpc.iam
-      .previewInvitation({ invitationId })
+      .previewInvitation({ token })
       .then((r) => setInv(r.invitation))
       .catch((e: unknown) => setLoadError(message(e)));
-  }, [invitationId]);
+  }, [token]);
 
   if (loadError) {
     return (
@@ -70,8 +71,6 @@ export function InviteAccept({
   }
   if (!inv) return <div className="text-[13px] text-muted-foreground">Loading…</div>;
 
-  const signInUrl = `/signin?account=1&returnUrl=${encodeURIComponent(`/invite/${invitationId}`)}`;
-
   if (signedInEmail !== null) {
     if (signedInEmail.toLowerCase() !== inv.email.toLowerCase()) {
       return (
@@ -84,7 +83,7 @@ export function InviteAccept({
             variant="outline"
             onClick={() => {
               void signOut().then(() => {
-                window.location.assign(`/signin/invite/${encodeURIComponent(invitationId)}`);
+                window.location.assign(`/signin/invite/${encodeURIComponent(token)}`);
               });
             }}
           >
@@ -103,7 +102,7 @@ export function InviteAccept({
             setBusy(true);
             setError(null);
             hubRpc.iam
-              .acceptInvitation({ id: invitationId })
+              .acceptInvitation({ token })
               .then(() => {
                 window.location.assign('/');
               })
@@ -121,13 +120,51 @@ export function InviteAccept({
 
   if (inv.accountExists) {
     return (
-      <div className="flex flex-col gap-4">
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!password || busy) return;
+          setBusy(true);
+          setError(null);
+          void (async () => {
+            try {
+              await hubRpc.iam.acceptInvitation({ token, password });
+              const res = await signIn.email({ email: inv.email, password });
+              if (res.error) throw new Error(res.error.message ?? 'Sign in failed');
+              if (res.data && 'twoFactorRedirect' in res.data && res.data.twoFactorRedirect) {
+                window.location.assign('/signin/two-factor?returnUrl=%2F');
+                return;
+              }
+              window.location.assign('/');
+            } catch (err) {
+              setError(message(err));
+              setBusy(false);
+            }
+          })();
+        }}
+      >
         <Summary inv={inv} />
         <p className="text-[13px] text-muted-foreground">
-          {inv.email} already has an account. Sign in to accept.
+          {inv.email} already has an account. Enter its password to join.
         </p>
-        <Button onClick={() => router.push(signInUrl)}>Sign in to accept</Button>
-      </div>
+        <div>
+          <Label htmlFor="invite-existing-password">Password</Label>
+          <Input
+            id="invite-existing-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            autoFocus
+          />
+        </div>
+        {error ? <p className="text-[12.5px] text-destructive">{error}</p> : null}
+        <Button type="submit" disabled={busy || !password}>
+          {busy ? 'Joining…' : `Join ${inv.organizationName}`}
+        </Button>
+      </form>
     );
   }
 
@@ -145,7 +182,7 @@ export function InviteAccept({
         void (async () => {
           try {
             const { email } = await hubRpc.iam.registerInvitation({
-              invitationId,
+              token,
               name: name.trim(),
               password,
             });
@@ -202,12 +239,6 @@ export function InviteAccept({
       <Button type="submit" disabled={busy || !ready}>
         {busy ? 'Creating account…' : 'Create account and join'}
       </Button>
-      <a
-        className="text-center text-[12.5px] text-muted-foreground hover:text-foreground"
-        href={signInUrl}
-      >
-        I already have an account
-      </a>
     </form>
   );
 }

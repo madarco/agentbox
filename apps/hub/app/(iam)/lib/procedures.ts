@@ -6,6 +6,7 @@ import { assertWritable, member, signedInUser, withAuthDb } from './context';
 import {
   createInvitation,
   acceptInvitation,
+  reissueInvitationLink,
   listInvitations,
   previewInvitation,
   registerFromInvitation,
@@ -32,8 +33,12 @@ import {
   removeTeamMember,
   renameTeam,
 } from './teams';
-import { disableTwoFactor, regenerateBackupCodes, securityOverview } from './two-factor';
-import { getAuthDb } from '@/lib/db/index';
+import {
+  authorizePasskey,
+  disableTwoFactor,
+  regenerateBackupCodes,
+  securityOverview,
+} from './two-factor';
 
 const p = hub.iam;
 const ok = { ok: true as const };
@@ -143,8 +148,14 @@ export const iamRouter = hub.iam.router({
 
   createInvitation: p.createInvitation
     .use(member({ permission: 'inviteMembers', write: true }))
+    .handler(async ({ context, input }) =>
+      createInvitation(context.authDb, context.session, input),
+    ),
+
+  reissueInvitationLink: p.reissueInvitationLink
+    .use(member({ permission: 'inviteMembers', write: true }))
     .handler(async ({ context, input }) => ({
-      invitation: await createInvitation(context.authDb, context.session, input),
+      path: await reissueInvitationLink(context.authDb, context.session, input.id),
     })),
 
   revokeInvitation: p.revokeInvitation
@@ -154,14 +165,18 @@ export const iamRouter = hub.iam.router({
       return ok;
     }),
 
-  // A signed-in user, member or not: someone removed earlier can join again.
-  acceptInvitation: p.acceptInvitation.handler(async ({ context, input }) => {
+  // A signed-in user of the invited address, or that account's password when
+  // signed out: someone removed earlier cannot get a session to accept with.
+  acceptInvitation: p.acceptInvitation.use(withAuthDb).handler(async ({ context, input }) => {
+    if (input.password !== undefined) {
+      return acceptInvitation(context.authDb, input.token, { password: input.password });
+    }
     const user = await signedInUser(context.headers);
-    return acceptInvitation(await getAuthDb(), user, input.id);
+    return acceptInvitation(context.authDb, input.token, { user });
   }),
 
   previewInvitation: p.previewInvitation.use(withAuthDb).handler(async ({ context, input }) => ({
-    invitation: await previewInvitation(context.authDb, input.invitationId),
+    invitation: await previewInvitation(context.authDb, input.token),
   })),
 
   registerInvitation: p.registerInvitation
@@ -176,6 +191,12 @@ export const iamRouter = hub.iam.router({
     await disableTwoFactor(context.authDb, context.session, { ...input, headers: context.headers });
     return ok;
   }),
+
+  authorizePasskey: p.authorizePasskey
+    .use(member())
+    .handler(async ({ context, input }) =>
+      authorizePasskey(context.authDb, context.session, { ...input, headers: context.headers }),
+    ),
 
   regenerateBackupCodes: p.regenerateBackupCodes
     .use(member())

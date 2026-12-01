@@ -124,6 +124,7 @@ export const sqliteInvitation = sq.sqliteTable('invitation', {
   expiresAt: sqDate('expiresAt').notNull(),
   createdAt: sqDate('createdAt').notNull(),
   inviterId: sq.text('inviterId').notNull(),
+  tokenHash: sq.text('tokenHash'),
 });
 
 export const sqliteTwoFactor = sq.sqliteTable('twoFactor', {
@@ -248,6 +249,7 @@ export const pgInvitation = pg.pgTable('invitation', {
   expiresAt: pgDate('expiresAt').notNull(),
   createdAt: pgDate('createdAt').notNull(),
   inviterId: pg.text('inviterId').notNull(),
+  tokenHash: pg.text('tokenHash'),
 });
 
 export const pgTwoFactor = pg.pgTable('twoFactor', {

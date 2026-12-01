@@ -1,6 +1,6 @@
 // Members of the caller's active organization: list, change a role, remove,
 // leave. Every query is scoped to `session.organizationId`.
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { apiError, type Member } from '@agentbox/hub-api';
 import type { AuthDb } from '@/lib/db/index';
 import {
@@ -10,6 +10,7 @@ import {
   toMemberRole,
   type MemberRole,
 } from '@/lib/permissions';
+import { forgetTrustedBrowsers } from '@/lib/auth-guards';
 import type { SignedInSession } from './context';
 import { cancelInvitationsBy } from './invitations';
 
@@ -59,19 +60,31 @@ export async function endSessions(
     );
 }
 
-/** An organization always keeps an owner. */
-async function assertNotLastOwner(
+/**
+ * The condition under which `memberId` may stop being an owner: it is not one,
+ * or another owner stays. Part of the same UPDATE or DELETE, so the check and
+ * the write cannot be split by a concurrent one (SQLite serialises writes;
+ * Postgres also takes {@link withOwnerLock}).
+ */
+function keepsAnOwner(authDb: AuthDb, organizationId: string, memberId: string) {
+  const { t } = authDb;
+  return sql`(${t.member.role} not like '%owner%' or exists (select 1 from "member" as "m2" where "m2"."organizationId" = ${organizationId} and "m2"."id" <> ${memberId} and "m2"."role" like '%owner%'))`;
+}
+
+/**
+ * Run `fn` holding a per-organization lock on Postgres, where two concurrent
+ * demotions would each still see the other owner in their snapshot.
+ */
+async function withOwnerLock<T>(
   authDb: AuthDb,
   organizationId: string,
-  excludingMemberId: string,
-  message: string,
-): Promise<void> {
-  const { db, t } = authDb;
-  const others = await db
-    .select({ id: t.member.id, role: t.member.role })
-    .from(t.member)
-    .where(and(eq(t.member.organizationId, organizationId), ne(t.member.id, excludingMemberId)));
-  if (!others.some((o) => toMemberRole(o.role) === 'owner')) throw apiError('conflict', message);
+  fn: (db: AuthDb) => Promise<T>,
+): Promise<T> {
+  if (authDb.dialect !== 'pg') return fn(authDb);
+  return authDb.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`owners:${organizationId}`}))`);
+    return fn({ ...authDb, db: tx as unknown as AuthDb['db'] });
+  });
 }
 
 async function findMember(authDb: AuthDb, organizationId: string, id: string) {
@@ -169,17 +182,26 @@ export async function updateMemberRole(
   if (!getAssignableRoles(session.memberRole).includes(role)) {
     throw apiError('forbidden', "You can't give that role.");
   }
-  if (current === 'owner' && role !== 'owner') {
-    await assertNotLastOwner(
-      authDb,
-      session.organizationId,
-      target.id,
-      'The organization needs at least one owner. Make someone else an owner first.',
-    );
-  }
   if (current !== role) {
-    const { db, t } = authDb;
-    await db.update(t.member).set({ role }).where(eq(t.member.id, target.id));
+    await withOwnerLock(authDb, session.organizationId, async (adb) => {
+      const { db, t } = adb;
+      const changed = await db
+        .update(t.member)
+        .set({ role })
+        .where(
+          and(
+            eq(t.member.id, target.id),
+            role === 'owner' ? sql`1 = 1` : keepsAnOwner(adb, session.organizationId, target.id),
+          ),
+        )
+        .returning({ id: t.member.id });
+      if (changed.length === 0) {
+        throw apiError(
+          'conflict',
+          'The organization needs at least one owner. Make someone else an owner first.',
+        );
+      }
+    });
     await cancelInvitationsBy(authDb, session.organizationId, target.userId, role);
   }
   const all = await listMembers(authDb, session);
@@ -192,10 +214,17 @@ async function dropMembership(
   authDb: AuthDb,
   organizationId: string,
   target: { id: string; userId: string },
+  lastOwnerMessage: string,
 ): Promise<void> {
   const { db, t } = authDb;
   const teamIds = await orgTeamIds(authDb, organizationId);
-  await db.delete(t.member).where(eq(t.member.id, target.id));
+  await withOwnerLock(authDb, organizationId, async (adb) => {
+    const gone = await adb.db
+      .delete(adb.t.member)
+      .where(and(eq(adb.t.member.id, target.id), keepsAnOwner(adb, organizationId, target.id)))
+      .returning({ id: adb.t.member.id });
+    if (gone.length === 0) throw apiError('conflict', lastOwnerMessage);
+  });
   if (teamIds.length > 0) {
     await db
       .delete(t.teamMember)
@@ -203,6 +232,7 @@ async function dropMembership(
     await syncTeamCounts(authDb, teamIds);
   }
   await cancelInvitationsBy(authDb, organizationId, target.userId, null);
+  await forgetTrustedBrowsers(authDb, target.userId);
   await endSessions(authDb, target.userId, organizationId);
 }
 
@@ -222,15 +252,12 @@ export async function removeMember(
   if (!canManageMember(session.memberRole, role)) {
     throw apiError('forbidden', "You can't remove that member.");
   }
-  if (role === 'owner') {
-    await assertNotLastOwner(
-      authDb,
-      session.organizationId,
-      target.id,
-      "The organization's last owner can't be removed.",
-    );
-  }
-  await dropMembership(authDb, session.organizationId, target);
+  await dropMembership(
+    authDb,
+    session.organizationId,
+    target,
+    "The organization's last owner can't be removed.",
+  );
 }
 
 export async function leaveOrganization(authDb: AuthDb, session: SignedInSession): Promise<void> {
@@ -247,13 +274,10 @@ export async function leaveOrganization(authDb: AuthDb, session: SignedInSession
     .limit(1);
   const self = rows[0];
   if (!self) throw apiError('not_found', 'You are not a member of this organization.');
-  if (toMemberRole(self.role) === 'owner') {
-    await assertNotLastOwner(
-      authDb,
-      session.organizationId,
-      self.id,
-      "You are the last owner, so you can't leave. Make someone else an owner first.",
-    );
-  }
-  await dropMembership(authDb, session.organizationId, self);
+  await dropMembership(
+    authDb,
+    session.organizationId,
+    self,
+    "You are the last owner, so you can't leave. Make someone else an owner first.",
+  );
 }

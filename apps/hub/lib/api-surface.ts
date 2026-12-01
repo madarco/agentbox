@@ -31,11 +31,14 @@ export const API_PUBLIC = new Set([
   '/api/v1/devices/token',
   '/api/rpc/devices/code',
   '/api/rpc/devices/token',
-  // An invitee has no account yet: the invitation id in the link is the proof.
+  // An invitee may have no session (no account yet, or removed and unable to
+  // sign in): the token in the link is the proof, with a password to accept.
   '/api/v1/invitations/lookup',
   '/api/v1/invitations/register',
+  '/api/v1/invitations/accept',
   '/api/rpc/iam/previewInvitation',
   '/api/rpc/iam/registerInvitation',
+  '/api/rpc/iam/acceptInvitation',
 ]);
 
 export function isApiSurface(pathname: string): boolean {

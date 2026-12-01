@@ -36,7 +36,7 @@ export function InviteDialog({
   const [teamId, setTeamId] = useState('');
   const [days, setDays] = useState<1 | 7 | 30>(7);
   const [teams, setTeams] = useState<Team[]>([]);
-  const [created, setCreated] = useState<Invitation | null>(null);
+  const [created, setCreated] = useState<{ invitation: Invitation; path: string } | null>(null);
 
   useEffect(() => {
     void hubRpc.iam
@@ -46,31 +46,15 @@ export function InviteDialog({
   }, []);
 
   if (created) {
-    const url = invitationUrl(created.path ?? '');
     return (
-      <InfoDialog
-        icon={Icons.link}
-        title="Share the invitation link"
-        description={created.email}
+      <LinkDialog
+        invitation={created.invitation}
+        path={created.path}
         onClose={() => {
           onInvited();
           onClose();
         }}
-      >
-        <div className="text-[13px] text-muted-foreground">
-          The hub sends no email. Send this link to {created.email} yourself. It works once, until{' '}
-          {expiryText(created.expiresAt)}.
-        </div>
-        <div className="flex items-center gap-2">
-          <Input
-            readOnly
-            value={url}
-            className="font-mono text-xs"
-            onFocus={(e) => e.target.select()}
-          />
-          <CopyButton text={url} label="Copy link" />
-        </div>
-      </InfoDialog>
+      />
     );
   }
 
@@ -90,7 +74,7 @@ export function InviteDialog({
           ...(teamId ? { teamId } : {}),
           expiresInDays: days,
         });
-        setCreated(res.invitation);
+        setCreated(res);
       }}
     >
       <div>
@@ -154,5 +138,41 @@ export function InviteDialog({
         </div>
       </div>
     </FormDialog>
+  );
+}
+
+/** The invitation link, shown once: the hub keeps only its hash. */
+export function LinkDialog({
+  invitation,
+  path,
+  onClose,
+}: {
+  invitation: Invitation;
+  path: string;
+  onClose: () => void;
+}) {
+  const url = invitationUrl(path);
+  return (
+    <InfoDialog
+      icon={Icons.link}
+      title="Share the invitation link"
+      description={invitation.email}
+      onClose={onClose}
+    >
+      <div className="text-[13px] text-muted-foreground">
+        The hub sends no email. Send this link to {invitation.email} yourself. It works once, until{' '}
+        {expiryText(invitation.expiresAt)}. Copy it now: it isn’t shown again. You can make a new
+        one from Invitations.
+      </div>
+      <div className="flex items-center gap-2">
+        <Input
+          readOnly
+          value={url}
+          className="font-mono text-xs"
+          onFocus={(e) => e.target.select()}
+        />
+        <CopyButton text={url} label="Copy link" />
+      </div>
+    </InfoDialog>
   );
 }

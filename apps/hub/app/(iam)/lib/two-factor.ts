@@ -2,8 +2,14 @@
 // that weaken an account (turning the authenticator app off, replacing the
 // backup codes). Turning it on and adding a passkey stay between the browser
 // and better-auth, which alone holds the secret.
-import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, lte, sql } from 'drizzle-orm';
 import { apiError, type SecurityOverview } from '@agentbox/hub-api';
+import { randomBytes } from 'node:crypto';
+import {
+  forgetTrustedBrowsers,
+  PASSKEY_PROOF_PREFIX,
+  PASSKEY_PROOF_TTL_MS,
+} from '@/lib/auth-guards';
 import { passkeysAvailable } from '@/lib/auth-config';
 import type { AuthDb } from '@/lib/db/index';
 import {
@@ -95,6 +101,10 @@ const LOCKOUT_MS = 15 * 60 * 1000;
  * Check a current authenticator code for a signed-in user. better-auth applies
  * its lockout only to a sign-in, so a code checked with a live session gets
  * the same budget here, kept in the plugin's own columns so the two share it.
+ *
+ * The attempt is reserved before the code is checked, by one conditional
+ * increment: of any number of guesses fired at once, only the ones that find
+ * the counter under the limit are evaluated at all.
  */
 export async function requireCurrentCode(
   authDb: AuthDb,
@@ -102,12 +112,7 @@ export async function requireCurrentCode(
 ): Promise<void> {
   const { db, t } = authDb;
   const rows = await db
-    .select({
-      id: t.twoFactor.id,
-      failed: t.twoFactor.failedVerificationCount,
-      lockedUntil: t.twoFactor.lockedUntil,
-      verified: t.twoFactor.verified,
-    })
+    .select({ id: t.twoFactor.id, verified: t.twoFactor.verified })
     .from(t.twoFactor)
     .where(eq(t.twoFactor.userId, input.userId))
     .limit(1);
@@ -117,48 +122,62 @@ export async function requireCurrentCode(
   if (!row || row.verified === false) {
     throw apiError('invalid_request', 'This account has no authenticator app set up.');
   }
-  if (row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now()) {
+  // A lock that ran out takes its count with it, or the next typo re-locks.
+  await db
+    .update(t.twoFactor)
+    .set({ failedVerificationCount: 0, lockedUntil: null })
+    .where(and(eq(t.twoFactor.id, row.id), lte(t.twoFactor.lockedUntil, new Date())));
+  const reserved = await db
+    .update(t.twoFactor)
+    .set({ failedVerificationCount: sql`coalesce(${t.twoFactor.failedVerificationCount}, 0) + 1` })
+    .where(
+      and(
+        eq(t.twoFactor.id, row.id),
+        isNull(t.twoFactor.lockedUntil),
+        sql`coalesce(${t.twoFactor.failedVerificationCount}, 0) < ${MAX_FAILED_CODES}`,
+      ),
+    )
+    .returning({ failed: t.twoFactor.failedVerificationCount });
+  if (reserved.length === 0) {
+    await lock(authDb, row.id);
     throw apiError('rate_limited', 'Too many wrong codes. Try again in 15 minutes.');
   }
-  if (row.lockedUntil) {
-    // A lock that ran out takes its count with it, or the next typo re-locks.
-    await db
-      .update(t.twoFactor)
-      .set({ failedVerificationCount: 0, lockedUntil: null })
-      .where(and(eq(t.twoFactor.id, row.id), lte(t.twoFactor.lockedUntil, new Date())));
-  }
-  let ok = false;
+  let ok: boolean;
   try {
     await (await auth()).api.verifyTOTP({ body: { code: input.code }, headers: input.headers });
     ok = true;
   } catch (e) {
     // Only a wrong code spends the budget; anything else (a secret that won't
-    // decrypt, the database) is not the caller guessing.
-    if ((e as { body?: { code?: string } } | null)?.body?.code !== 'INVALID_CODE') throw e;
+    // decrypt, the database) is not the caller guessing: give the attempt back.
+    if ((e as { body?: { code?: string } } | null)?.body?.code !== 'INVALID_CODE') {
+      await db
+        .update(t.twoFactor)
+        .set({
+          failedVerificationCount: sql`case when coalesce(${t.twoFactor.failedVerificationCount}, 0) > 0 then ${t.twoFactor.failedVerificationCount} - 1 else 0 end`,
+        })
+        .where(eq(t.twoFactor.id, row.id))
+        .catch(() => undefined);
+      throw e;
+    }
     ok = false;
   }
-  if (!ok) {
-    // Incremented in SQL: ten wrong codes fired at once must reach the limit.
-    await db
-      .update(t.twoFactor)
-      .set({
-        failedVerificationCount: sql`coalesce(${t.twoFactor.failedVerificationCount}, 0) + 1`,
-      })
-      .where(eq(t.twoFactor.id, row.id));
-    await db
-      .update(t.twoFactor)
-      .set({ lockedUntil: new Date(Date.now() + LOCKOUT_MS) })
-      .where(
-        and(eq(t.twoFactor.id, row.id), gte(t.twoFactor.failedVerificationCount, MAX_FAILED_CODES)),
-      );
-    throw apiError('invalid_request', "That code didn't match. Try the next one your app shows.");
-  }
-  if ((row.failed ?? 0) !== 0 || row.lockedUntil) {
+  if (ok) {
     await db
       .update(t.twoFactor)
       .set({ failedVerificationCount: 0, lockedUntil: null })
       .where(eq(t.twoFactor.id, row.id));
+    return;
   }
+  if ((reserved[0]?.failed ?? 0) >= MAX_FAILED_CODES) await lock(authDb, row.id);
+  throw apiError('invalid_request', "That code didn't match. Try the next one your app shows.");
+}
+
+async function lock(authDb: AuthDb, id: string): Promise<void> {
+  const { db, t } = authDb;
+  await db
+    .update(t.twoFactor)
+    .set({ lockedUntil: new Date(Date.now() + LOCKOUT_MS) })
+    .where(and(eq(t.twoFactor.id, id), isNull(t.twoFactor.lockedUntil)));
 }
 
 export async function disableTwoFactor(
@@ -190,6 +209,8 @@ export async function disableTwoFactor(
   } catch {
     throw apiError('invalid_request', "That password isn't right.");
   }
+  // A browser trusted under the old factor must not skip a new one.
+  await forgetTrustedBrowsers(authDb, session.user.id);
 }
 
 export async function regenerateBackupCodes(
@@ -213,4 +234,58 @@ export async function regenerateBackupCodes(
   } catch {
     throw apiError('invalid_request', "That password isn't right.");
   }
+}
+
+/** Whether `password` is the user's current password. */
+async function passwordMatches(authDb: AuthDb, userId: string, password: string): Promise<boolean> {
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ hash: t.account.password })
+    .from(t.account)
+    .where(and(eq(t.account.userId, userId), eq(t.account.providerId, 'credential')))
+    .limit(1);
+  const hash = rows[0]?.hash;
+  if (!hash) return false;
+  const ctx = await (await auth()).$context;
+  return ctx.password.verify({ hash, password });
+}
+
+/**
+ * Let this person add a passkey for the next few minutes, after the password
+ * and (with an authenticator app on) a current code. The better-auth passkey
+ * registration endpoints refuse a browser without it (lib/auth-guards.ts).
+ */
+export async function authorizePasskey(
+  authDb: AuthDb,
+  session: SignedInSession,
+  input: { password: string; code?: string; headers: Headers },
+): Promise<{ expiresAt: string }> {
+  const userId = session.user.id;
+  if (!(await passwordMatches(authDb, userId, input.password))) {
+    throw apiError('invalid_request', "That password isn't right.");
+  }
+  const { db, t } = authDb;
+  const totp = await db
+    .select({ verified: t.twoFactor.verified })
+    .from(t.twoFactor)
+    .where(eq(t.twoFactor.userId, userId))
+    .limit(1);
+  if (totp.length > 0 && totp[0]!.verified !== false) {
+    if (!input.code)
+      throw apiError('invalid_request', 'Enter the code from your authenticator app.');
+    await requireCurrentCode(authDb, { userId, code: input.code, headers: input.headers });
+  }
+  const identifier = `${PASSKEY_PROOF_PREFIX}${userId}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + PASSKEY_PROOF_TTL_MS);
+  await db.delete(t.verification).where(eq(t.verification.identifier, identifier));
+  await db.insert(t.verification).values({
+    id: `vrf_${randomBytes(12).toString('hex')}`,
+    identifier,
+    value: userId,
+    expiresAt,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { expiresAt: expiresAt.toISOString() };
 }

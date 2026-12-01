@@ -8,12 +8,16 @@ import { InviteAccept } from '../../../components/invite-accept';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SignedOutInvitePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SignedOutInvitePage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
   if (authMode() !== 'password') notFound();
-  const { id } = await params;
+  const { token } = await params;
   return (
     <AuthCard subtitle="Accept your invitation">
-      <InviteAccept invitationId={id} signedInEmail={null} />
+      <InviteAccept token={token} signedInEmail={null} />
     </AuthCard>
   );
 }

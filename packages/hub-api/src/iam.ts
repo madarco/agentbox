@@ -3,7 +3,7 @@
 // person's own second factor. Served at /api/v1/{organization,organizations,
 // members,teams,invitations,me/security,me/two-factor} and /api/rpc/iam/*.
 //
-// Every procedure but the two invitation ones a signed-out invitee calls needs
+// Every procedure but the invitation ones a signed-out invitee calls needs
 // a signed-in session: a localhost hub has no users and answers 404.
 import { z } from 'zod';
 import { hubContract, NO_SECURITY } from './base.js';
@@ -71,7 +71,7 @@ export const invitationStatusSchema = z.enum([
   'pending',
   'accepted',
   'rejected',
-  'cancelled',
+  'canceled',
   'expired',
 ]);
 
@@ -85,13 +85,9 @@ export const invitationSchema = z.object({
   inviterName: z.string().nullable(),
   createdAt: isoDate,
   expiresAt: isoDate,
-  canManage: z.boolean().describe('The caller may copy or revoke it (an admin never an owner one)'),
-  path: z
-    .string()
-    .nullable()
-    .describe(
-      'The link to hand the invitee, relative to the hub: `/invite/<id>`. Null when the caller could not have made it',
-    ),
+  canManage: z
+    .boolean()
+    .describe('The caller may make a new link for it or revoke it (an admin never an owner one)'),
 });
 export type Invitation = z.infer<typeof invitationSchema>;
 
@@ -110,8 +106,15 @@ export const invitationPreviewSchema = z.object({
 });
 export type InvitationPreview = z.infer<typeof invitationPreviewSchema>;
 
-const INVITATION_ID = 'invitationId must be a non-empty string';
-const invitationIdInput = z.string({ error: INVITATION_ID }).min(1, INVITATION_ID);
+const TOKEN = 'token must be the secret from the invitation link';
+const tokenInput = z.string({ error: TOKEN }).min(16, TOKEN);
+
+/** The link to hand over: shown once, when it is made. */
+const linkOutput = z
+  .string()
+  .describe(
+    'The invitation link relative to the hub, `/invite/<token>`. It is the only proof the invitee needs, so it is shown only here: the hub keeps a hash of it.',
+  );
 
 const EMAIL = 'email must be an email address';
 const PASSWORD = 'password must be 8 to 128 characters';
@@ -393,8 +396,8 @@ export const iamContract = {
     .input(
       z.object({
         status: z
-          .enum(['pending', 'accepted', 'cancelled', 'expired', 'all'], {
-            error: 'status must be pending, accepted, cancelled, expired or all',
+          .enum(['pending', 'accepted', 'canceled', 'expired', 'all'], {
+            error: 'status must be pending, accepted, canceled, expired or all',
           })
           .optional(),
       }),
@@ -409,7 +412,7 @@ export const iamContract = {
       tags: tag('Invitations'),
       summary: 'Invite someone',
       description:
-        'Owners and admins; an admin cannot invite an owner. The hub sends no email: hand the invitee the link in `path`. It works once, until `expiresAt`.',
+        'Owners and admins; an admin cannot invite an owner. The hub sends no email: hand the invitee the link in `path`, which is shown only in this answer. It works once, until `expiresAt`.',
       successDescription: 'Created',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
@@ -429,7 +432,21 @@ export const iamContract = {
         { error: 'body must be {email, role, teamId?, expiresInDays?}' },
       ),
     )
-    .output(z.object({ invitation: invitationSchema })),
+    .output(z.object({ invitation: invitationSchema, path: linkOutput })),
+
+  reissueInvitationLink: hubContract
+    .route({
+      method: 'POST',
+      path: '/invitations/{id}/link',
+      tags: tag('Invitations'),
+      summary: 'Make a new link for an invitation',
+      description:
+        'For a pending invitation whose link was lost. The previous link stops working. Owners and admins, for a role they could invite (an admin never an owner invitation).',
+      successDescription: 'The new link',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'conflict'))
+    .input(z.object({ id: z.string().min(1) }))
+    .output(z.object({ path: linkOutput })),
 
   revokeInvitation: hubContract
     .route({
@@ -445,16 +462,24 @@ export const iamContract = {
     .output(okSchema),
 
   acceptInvitation: hubContract
+    .meta({ access: 'public' })
     .route({
       method: 'POST',
-      path: '/invitations/{id}/accept',
+      path: '/invitations/accept',
       tags: tag('Invitations'),
-      summary: 'Accept an invitation',
-      description: 'A signed-in user whose email is the invited one joins the organization.',
+      summary: 'Accept an invitation with an existing account',
+      description:
+        "The link token plus either a signed-in session of the invited address, or (signed out) that account's `password`. Joins the organization; then sign in.",
       successDescription: 'Joined',
+      spec: NO_SECURITY,
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
-    .input(z.object({ id: z.string().min(1) }))
+    .input(
+      z.object(
+        { token: tokenInput, password: z.string().min(1).optional() },
+        { error: 'body must be {token, password?}' },
+      ),
+    )
     .output(z.object({ organizationId: z.string(), role: memberRoleSchema })),
 
   previewInvitation: hubContract
@@ -465,12 +490,12 @@ export const iamContract = {
       tags: tag('Invitations'),
       summary: 'Read an invitation from its link',
       description:
-        'Unauthenticated: the invitation id in the link is the proof. Answers 404 for an unknown, revoked, used or expired invitation.',
+        'Unauthenticated: the token in the link is the proof. Answers 404 for an unknown, revoked, used or expired invitation.',
       successDescription: 'The invitation',
       spec: NO_SECURITY,
     })
     .errors(apiErrors('invalid_request', 'not_found'))
-    .input(z.object({ invitationId: invitationIdInput }, { error: 'body must be {invitationId}' }))
+    .input(z.object({ token: tokenInput }, { error: 'body must be {token}' }))
     .output(z.object({ invitation: invitationPreviewSchema })),
 
   registerInvitation: hubContract
@@ -482,7 +507,7 @@ export const iamContract = {
       tags: tag('Invitations'),
       summary: 'Create an account from an invitation',
       description:
-        'Unauthenticated: the invitation id is the proof. Creates the invited address an account with this name and password and joins it to the organization; then sign in. Refused when the address already has an account. This is the only way to create an account: sign-up is off.',
+        'Unauthenticated: the token in the link is the proof. Creates the invited address an account with this name and password and joins it to the organization; then sign in. Refused when the address already has an account. This is the only way to create an account: sign-up is off.',
       successDescription: 'Account created',
       spec: NO_SECURITY,
     })
@@ -490,11 +515,11 @@ export const iamContract = {
     .input(
       z.object(
         {
-          invitationId: invitationIdInput,
+          token: tokenInput,
           name: nameInput,
           password: z.string({ error: PASSWORD }).min(8, PASSWORD).max(128, PASSWORD),
         },
-        { error: 'body must be {invitationId, name, password}' },
+        { error: 'body must be {token, name, password}' },
       ),
     )
     .output(z.object({ email: z.string() })),
@@ -530,6 +555,25 @@ export const iamContract = {
       ),
     )
     .output(okSchema),
+
+  authorizePasskey: hubContract
+    .route({
+      method: 'POST',
+      path: '/me/passkeys/authorize',
+      tags: tag('Security'),
+      summary: 'Confirm it is you before adding a passkey',
+      description:
+        'The password, and a current code when an authenticator app is on. For the next 5 minutes this session may add a passkey through `/api/auth/passkey/*`; without it those endpoints refuse.',
+      successDescription: 'Authorized until `expiresAt`',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'rate_limited'))
+    .input(
+      z.object(
+        { password: currentPasswordInput, code: totpCodeInput.optional() },
+        { error: 'body must be {password, code?}' },
+      ),
+    )
+    .output(z.object({ expiresAt: isoDate })),
 
   regenerateBackupCodes: hubContract
     .route({

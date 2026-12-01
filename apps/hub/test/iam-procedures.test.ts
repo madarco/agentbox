@@ -47,6 +47,10 @@ async function api(
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
+/** The secret from an invitation link (`/invite/<token>`). */
+const tokenOf = (r: { body: Record<string, unknown> }) =>
+  decodeURIComponent(String(r.body.path).replace('/invite/', ''));
+
 const errorCode = (r: { body: Record<string, unknown> }) =>
   (r.body.error as { code?: string } | undefined)?.code;
 
@@ -58,9 +62,8 @@ async function onboard(
 ): Promise<string> {
   const inv = await api(inviter, 'POST', '/invitations', { email, role });
   expect(inv.status).toBe(201);
-  const id = (inv.body.invitation as { id: string }).id;
   const reg = await api(null, 'POST', '/invitations/register', {
-    invitationId: id,
+    token: tokenOf(inv),
     name: email.split('@')[0],
     password: `${role}-password-123`,
   });
@@ -90,12 +93,30 @@ describe('invitations', () => {
       expiresInDays: 1,
     });
     expect(inv.status).toBe(201);
-    const invitation = inv.body.invitation as { id: string; path: string; email: string };
+    const invitation = inv.body.invitation as { id: string; email: string };
     expect(invitation.email).toBe('bob@example.com');
-    expect(invitation.path).toBe(`/invite/${invitation.id}`);
-
+    const token = tokenOf(inv);
+    // The id is a handle: nothing in the link, the listing or the hub's rows gives the token back.
+    expect(token).not.toContain(invitation.id);
     const listed = await api(owner, 'GET', '/invitations');
+    expect(JSON.stringify(listed.body)).not.toContain(token);
     expect((listed.body.invitations as { id: string }[]).map((i) => i.id)).toContain(invitation.id);
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    expect(
+      JSON.stringify(
+        await db.select().from(t.invitation).where(eq(t.invitation.id, invitation.id)),
+      ),
+    ).not.toContain(token);
+    expect(
+      (
+        await api(null, 'POST', '/invitations/register', {
+          token: invitation.id,
+          name: 'x',
+          password: 'x-password-123',
+        })
+      ).status,
+    ).toBe(404);
 
     const again = await api(owner, 'POST', '/invitations', {
       email: 'bob@example.com',
@@ -104,7 +125,7 @@ describe('invitations', () => {
     expect(again.status).toBe(409);
 
     const preview = await api(null, 'POST', '/invitations/lookup', {
-      invitationId: invitation.id,
+      token,
     });
     expect(preview.status).toBe(200);
     expect(preview.body.invitation).toMatchObject({
@@ -115,14 +136,14 @@ describe('invitations', () => {
     });
 
     const reg = await api(null, 'POST', '/invitations/register', {
-      invitationId: invitation.id,
+      token,
       name: 'Bob',
       password: 'bob-password-123',
     });
     expect(reg.status).toBe(201);
 
     const used = await api(null, 'POST', '/invitations/register', {
-      invitationId: invitation.id,
+      token,
       name: 'Bob',
       password: 'bob-password-123',
     });
@@ -147,11 +168,13 @@ describe('invitations', () => {
       role: 'member',
     });
     const id = (inv.body.invitation as { id: string }).id;
+    const token = tokenOf(inv);
     expect((await api(owner, 'POST', `/invitations/${id}/revoke`)).status).toBe(200);
-    expect((await api(null, 'POST', '/invitations/lookup', { invitationId: id })).status).toBe(404);
-    expect((await api(null, 'POST', '/invitations/lookup', { invitationId: 'nope' })).status).toBe(
-      404,
-    );
+    expect((await api(null, 'POST', '/invitations/lookup', { token })).status).toBe(404);
+    expect(
+      (await api(null, 'POST', '/invitations/lookup', { token: 'nope-nope-nope-nope-nope' }))
+        .status,
+    ).toBe(404);
     expect((await api(owner, 'POST', `/invitations/${id}/revoke`)).status).toBe(409);
   });
 
@@ -161,8 +184,7 @@ describe('invitations', () => {
       email: 'dave@example.com',
       role: 'member',
     });
-    const id = (inv.body.invitation as { id: string }).id;
-    const res = await api(carol, 'POST', `/invitations/${id}/accept`);
+    const res = await api(carol, 'POST', '/invitations/accept', { token: tokenOf(inv) });
     expect(res.status).toBe(403);
     expect(errorCode(res)).toBe('forbidden');
   });
@@ -367,11 +389,21 @@ describe('review fixes', () => {
     const admin = await signIn('admin@example.com', 'admin-password-123');
     const list = (await api(admin, 'GET', '/invitations')).body.invitations as {
       id: string;
-      path: string | null;
       canManage: boolean;
     }[];
-    expect(list.find((i) => i.id === id)).toMatchObject({ path: null, canManage: false });
+    expect(list.find((i) => i.id === id)).toMatchObject({ canManage: false });
+    expect(JSON.stringify(list)).not.toContain(tokenOf(inv));
+    expect((await api(admin, 'POST', `/invitations/${id}/link`)).status).toBe(403);
     expect((await api(admin, 'POST', `/invitations/${id}/revoke`)).status).toBe(403);
+    // An owner re-issues it: the old link stops working, the new one works.
+    const fresh = await api(owner, 'POST', `/invitations/${id}/link`);
+    expect(fresh.status).toBe(200);
+    expect((await api(null, 'POST', '/invitations/lookup', { token: tokenOf(inv) })).status).toBe(
+      404,
+    );
+    expect((await api(null, 'POST', '/invitations/lookup', { token: tokenOf(fresh) })).status).toBe(
+      200,
+    );
     expect((await api(owner, 'POST', `/invitations/${id}/revoke`)).status).toBe(200);
   });
 
@@ -381,13 +413,13 @@ describe('review fixes', () => {
       email: 'eve2@example.com',
       role: 'admin',
     });
-    const id = (inv.body.invitation as { id: string }).id;
+    const token = tokenOf(inv);
     await api(owner, 'DELETE', `/members/${await memberId(owner, 'eve@example.com')}`);
-    expect((await api(null, 'POST', '/invitations/lookup', { invitationId: id })).status).toBe(404);
+    expect((await api(null, 'POST', '/invitations/lookup', { token })).status).toBe(404);
     expect(
       (
         await api(null, 'POST', '/invitations/register', {
-          invitationId: id,
+          token,
           name: 'Eve',
           password: 'eve-password-123',
         })
@@ -462,3 +494,262 @@ describe('review fixes', () => {
     );
   });
 });
+
+describe('second review', () => {
+  async function signInStatus(email: string, password: string): Promise<number> {
+    const auth = await getAuth();
+    const res = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+    return res.status;
+  }
+
+  async function authCall(
+    path: string,
+    init: { cookie?: string; body?: unknown; headers?: Record<string, string> } = {},
+  ): Promise<Response> {
+    const auth = await getAuth();
+    return auth.handler(
+      new Request(`${ORIGIN}/api/auth${path}`, {
+        method: init.body === undefined ? 'GET' : 'POST',
+        headers: {
+          origin: ORIGIN,
+          ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(init.cookie ? { cookie: init.cookie } : {}),
+          ...init.headers,
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      }),
+    );
+  }
+
+  it('refuses a session to someone removed, who can still come back with a new invitation', async () => {
+    await onboard(owner, 'gina@example.com', 'member');
+    await api(owner, 'DELETE', `/members/${await memberId(owner, 'gina@example.com')}`);
+    expect(await signInStatus('gina@example.com', 'member-password-123')).toBe(403);
+
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'gina@example.com',
+      role: 'member',
+    });
+    const token = tokenOf(inv);
+    const preview = await api(null, 'POST', '/invitations/lookup', { token });
+    expect((preview.body.invitation as { accountExists: boolean }).accountExists).toBe(true);
+    expect(
+      (await api(null, 'POST', '/invitations/accept', { token, password: 'wrong-password' }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await api(null, 'POST', '/invitations/accept', { token, password: 'member-password-123' }))
+        .status,
+    ).toBe(200);
+    expect(await signInStatus('gina@example.com', 'member-password-123')).toBe(200);
+  });
+
+  it('never hands the live TOTP secret to a browser, nor a code oracle to a session', async () => {
+    const harry = await onboard(owner, 'harry@example.com', 'member');
+    const auth = await getAuth();
+    const res = (await auth.api.enableTwoFactor({
+      body: { password: 'member-password-123' },
+      headers: new Headers({ cookie: harry }),
+    })) as { totpURI: string };
+    expect(
+      (
+        await authCall('/two-factor/get-totp-uri', {
+          cookie: harry,
+          body: { password: 'member-password-123' },
+        })
+      ).status,
+    ).toBe(403);
+    // Unconfirmed: verify-totp finishes the enrolment, as the UI does.
+    const enrolled = await authCall('/two-factor/verify-totp', {
+      cookie: harry,
+      body: { code: totpNow(res.totpURI) },
+    });
+    expect(enrolled.status).toBe(200);
+    const cookie = enrolled.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    // Confirmed: with a session it would only answer "is this code right".
+    expect(
+      (await authCall('/two-factor/verify-totp', { cookie, body: { code: '000000' } })).status,
+    ).toBe(403);
+  });
+
+  it('evaluates no more wrong codes than the limit, however many arrive at once', async () => {
+    const ivy = await onboard(owner, 'ivy@example.com', 'member');
+    const auth = await getAuth();
+    const res = (await auth.api.enableTwoFactor({
+      body: { password: 'member-password-123' },
+      headers: new Headers({ cookie: ivy }),
+    })) as { totpURI: string };
+    const enrolled = await auth.api.verifyTOTP({
+      body: { code: totpNow(res.totpURI) },
+      headers: new Headers({ cookie: ivy }),
+      asResponse: true,
+    });
+    const cookie = enrolled.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    const answers = await Promise.all(
+      Array.from({ length: 40 }, () =>
+        api(cookie, 'POST', '/me/two-factor/backup-codes', {
+          code: '000000',
+          password: 'member-password-123',
+        }),
+      ),
+    );
+    const evaluated = answers.filter((a) => a.status === 400).length;
+    expect(evaluated).toBeLessThanOrEqual(10);
+    expect(answers.filter((a) => a.status === 429).length).toBe(40 - evaluated);
+    // Locked now, even for the right code.
+    expect(
+      (
+        await api(cookie, 'POST', '/me/two-factor/backup-codes', {
+          code: totpNow(res.totpURI),
+          password: 'member-password-123',
+        })
+      ).status,
+    ).toBe(429);
+  });
+
+  it('refuses the password sign-in of a passkey-only person while two-step is required', async () => {
+    await onboard(owner, 'jay@example.com', 'member');
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    const [jay] = await db.select().from(t.user).where(eq(t.user.email, 'jay@example.com'));
+    await db.insert(t.passkey).values({
+      id: 'pk-jay',
+      name: 'key',
+      publicKey: 'x',
+      userId: jay!.id,
+      credentialID: 'cred-jay',
+      counter: 0,
+      deviceType: 'singleDevice',
+      backedUp: false,
+      createdAt: new Date(),
+    });
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: true })).status).toBe(
+      200,
+    );
+    try {
+      expect(await signInStatus('jay@example.com', 'member-password-123')).toBe(403);
+    } finally {
+      await api(owner, 'PATCH', '/organization', { requireTwoFactor: false });
+    }
+    expect(await signInStatus('jay@example.com', 'member-password-123')).toBe(200);
+  });
+
+  it('forgets trusted browsers on removal and password change, and signs out other sessions', async () => {
+    const kim = await onboard(owner, 'kim@example.com', 'member');
+    const other = await signIn('kim@example.com', 'member-password-123');
+    const { db, t } = await getAuthDb();
+    const { eq, like, and } = await import('drizzle-orm');
+    const [user] = await db.select().from(t.user).where(eq(t.user.email, 'kim@example.com'));
+    const trust = async () => {
+      const now = new Date();
+      await db.insert(t.verification).values({
+        id: `v-${Math.random()}`,
+        identifier: `trust-device-${Math.random()}`,
+        value: user!.id,
+        expiresAt: new Date(now.getTime() + 60_000),
+        createdAt: now,
+        updatedAt: now,
+      });
+    };
+    const trusted = async () =>
+      (
+        await db
+          .select()
+          .from(t.verification)
+          .where(
+            and(
+              like(t.verification.identifier, 'trust-device-%'),
+              eq(t.verification.value, user!.id),
+            ),
+          )
+      ).length;
+
+    await trust();
+    const changed = await authCall('/change-password', {
+      cookie: kim,
+      body: { currentPassword: 'member-password-123', newPassword: 'kim-new-password-1' },
+    });
+    expect(changed.status).toBe(200);
+    expect(await trusted()).toBe(0);
+    // The caller asked nothing, and their other session still ended.
+    expect((await api(other, 'GET', '/me')).status).toBe(401);
+
+    await trust();
+    await api(owner, 'DELETE', `/members/${await memberId(owner, 'kim@example.com')}`);
+    expect(await trusted()).toBe(0);
+  });
+
+  it('trusts only the pinned origin when BETTER_AUTH_URL is set', async () => {
+    // better-auth turns its own origin check off under vitest, so the list is checked directly.
+    const { trustedOrigins } = await import('../lib/auth');
+    const req = (origin: string, loopback = false) =>
+      new Request(`${ORIGIN}/api/auth/update-user`, {
+        method: 'POST',
+        headers: { origin, ...(loopback ? { 'x-agentbox-peer-loopback': '1' } : {}) },
+      });
+    expect(trustedOrigins(req('https://evil.example'))).toEqual(['https://evil.example']);
+    process.env.BETTER_AUTH_URL = 'https://hub.example.com';
+    try {
+      expect(trustedOrigins(req('https://evil.example'))).toEqual(['https://hub.example.com']);
+      expect(trustedOrigins(req('http://127.0.0.1:8787'))).toEqual(['https://hub.example.com']);
+      expect(trustedOrigins(req('http://127.0.0.1:8787', true))).toEqual([
+        'https://hub.example.com',
+        'http://127.0.0.1:8787',
+      ]);
+      expect(trustedOrigins(req('https://evil.example', true))).toEqual([
+        'https://hub.example.com',
+      ]);
+    } finally {
+      delete process.env.BETTER_AUTH_URL;
+    }
+  });
+
+  it('keeps an owner when two owners demote each other at once', async () => {
+    const second = await onboard(owner, 'owner2@example.com', 'owner');
+    const [a, b] = await Promise.all([
+      api(owner, 'PATCH', `/members/${await memberId(owner, 'owner2@example.com')}`, {
+        role: 'admin',
+      }),
+      api(second, 'PATCH', `/members/${await memberId(owner, 'owner@example.com')}`, {
+        role: 'admin',
+      }),
+    ]);
+    expect([a.status, b.status].filter((x) => x === 200).length).toBeLessThanOrEqual(1);
+    const { db, t } = await getAuthDb();
+    const owners = (await db.select().from(t.member)).filter((m) => m.role === 'owner');
+    expect(owners.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('reads both spellings of a canceled invitation as canceled', async () => {
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'lee@example.com',
+      role: 'member',
+    });
+    const id = (inv.body.invitation as { id: string }).id;
+    await api(owner, 'POST', `/invitations/${id}/revoke`);
+    const list = (await api(owner, 'GET', '/invitations?status=canceled')).body.invitations as {
+      id: string;
+      status: string;
+    }[];
+    expect(list.find((i) => i.id === id)?.status).toBe('canceled');
+  });
+});
+
+function totpNow(uri: string): string {
+  const secret = new URL(uri).searchParams.get('secret')!;
+  const al = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of secret.replace(/=+$/, '')) bits += al.indexOf(c).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const ctr = Buffer.alloc(8);
+  ctr.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac('sha1', key).update(ctr).digest();
+  const o = h[19]! & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+}
