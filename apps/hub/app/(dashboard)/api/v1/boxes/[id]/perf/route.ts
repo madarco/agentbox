@@ -12,8 +12,8 @@
 // A destroyed box's buckets stay readable until retention drops them.
 import { readState } from '../../../lib/backend';
 import { fail, ok } from '../../../lib/envelope';
-import { minTokensParam, perfWindow, storeError } from '../../../perf/_window';
-import { DEFAULT_MIN_TOKENS } from '@/lib/backend/perf-turns';
+import { minTokensParam, perfWindow, storeError } from '@/app/(benchmarks)/lib/window';
+import { DEFAULT_MIN_TOKENS } from '@/app/(benchmarks)/lib/perf-turns';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,10 +26,19 @@ export async function GET(
   const perf = globalThis.__AGENTBOX_HUB_PERF;
   if (!perf) return fail('backend_unavailable', 'the perf store is not enabled on this hub');
   const p = new URL(req.url).searchParams;
-  const w = perfWindow(p, 3_600_000, perf.retentionDays);
-  if (w instanceof Response) return w;
-  const minTokens = minTokensParam(p, DEFAULT_MIN_TOKENS);
-  if (minTokens instanceof Response) return minTokens;
+  let w: { sinceMs: number; untilMs: number };
+  let minTokens: number;
+  try {
+    // The perf procedures' own parsers, which throw the envelope's invalid_request.
+    w = perfWindow(
+      { since: p.get('since') ?? undefined, until: p.get('until') ?? undefined },
+      3_600_000,
+      perf.retentionDays,
+    );
+    minTokens = minTokensParam(p.get('minTokens') ?? undefined, DEFAULT_MIN_TOKENS);
+  } catch (e) {
+    return fail('invalid_request', (e as Error).message);
+  }
   const { sinceMs: from, untilMs: until } = w;
   try {
     const report = perf.read(id, from, until);
@@ -45,6 +54,6 @@ export async function GET(
         : report,
     );
   } catch (e) {
-    return storeError(e, 'the perf store');
+    return fail('backend_unavailable', storeError(e, 'the perf store').message);
   }
 }

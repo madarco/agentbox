@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
@@ -6,7 +7,7 @@ import {
   type HistoryFrame,
   type HistoryRecord,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 
 // Its own file: it re-registers the `reparse-test` agent's parser at a newer
@@ -95,16 +96,21 @@ describe('history re-parse job', () => {
     };
     expect(await svc.ingest(frame)).toMatchObject({ ok: true });
     const key = `${AGENT}:${SID}`;
-    expect((await svc.sessionTurns(key, 0, 10)).map((t) => t.text)).toEqual(['say hi']);
+    expect((await svc.sessionTurns(key, 0, 10, ALL_ORGANIZATIONS)).map((t) => t.text)).toEqual([
+      'say hi',
+    ]);
     expect(await svc.reparse()).toBe(0); // nothing stale
 
     registerAgentHistoryModule(moduleAt(2));
     expect(await svc.reparse()).toBe(1);
-    expect((await svc.sessionTurns(key, 0, 10)).map((t) => t.text)).toEqual(['SAY HI', 'HI THERE']);
-    const session = await repo.getSession(key);
+    expect((await svc.sessionTurns(key, 0, 10, ALL_ORGANIZATIONS)).map((t) => t.text)).toEqual([
+      'SAY HI',
+      'HI THERE',
+    ]);
+    const session = await repo.getSession(key, ALL_ORGANIZATIONS);
     expect(session).toMatchObject({ parserVersion: 2, title: 'v2 title', turns: 2 });
     // The partial tail is in the stored parse state, so the next frame completes it.
-    const file = (await repo.filesOfSession(key))[0]!;
+    const file = (await repo.filesOfSession(key, ALL_ORGANIZATIONS))[0]!;
     expect(typeof file.parseState?.partial).toBe('string');
     expect(await svc.reparse()).toBe(0);
   });
@@ -134,11 +140,14 @@ describe('history re-parse job', () => {
     t = 2_000;
     await svc.ingest(frame(`sessions/${SID}/child.jsonl`, body));
     const key = `${AGENT}:${SID}`;
-    expect((await repo.getSession(key))?.parserVersion).toBe(1);
-    const before = (await repo.getSession(key))!.updatedAt;
+    expect((await repo.getSession(key, ALL_ORGANIZATIONS))?.parserVersion).toBe(1);
+    const before = (await repo.getSession(key, ALL_ORGANIZATIONS))!.updatedAt;
     t = 9_000;
     expect(await svc.reparse()).toBe(1);
-    expect(await repo.getSession(key)).toMatchObject({ parserVersion: 2, updatedAt: before });
+    expect(await repo.getSession(key, ALL_ORGANIZATIONS)).toMatchObject({
+      parserVersion: 2,
+      updatedAt: before,
+    });
   });
 
   it('leaves a session stale when its raw cannot be read, and moves on', async () => {
@@ -161,10 +170,10 @@ describe('history re-parse job', () => {
       throw new Error('gone');
     };
     expect(await svc.reparse()).toBe(0);
-    expect((await repo.getSession(`${AGENT}:${SID}`))?.parserVersion).toBe(1);
+    expect((await repo.getSession(`${AGENT}:${SID}`, ALL_ORGANIZATIONS))?.parserVersion).toBe(1);
     // The usage the old parser stored survives the failed re-parse.
-    const u = await svc.usage({ by: [], tzOffsetMin: 0, limit: 10 });
+    const u = await svc.usage({ scope: ALL_ORGANIZATIONS, by: [], tzOffsetMin: 0, limit: 10 });
     expect(u.totals).toMatchObject({ inputTokens: 7, messages: 1 });
-    expect((await repo.getSession(`${AGENT}:${SID}`))?.inputTokens).toBe(7);
+    expect((await repo.getSession(`${AGENT}:${SID}`, ALL_ORGANIZATIONS))?.inputTokens).toBe(7);
   });
 });

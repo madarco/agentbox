@@ -8,10 +8,12 @@ import {
   accountPolicySchema,
   API_ERROR_STATUS,
   approvalSchema,
+  benchmarksComponents,
   contractRoutes,
   deviceSchema,
   hubApiContract,
   projectsCommonSchemas,
+  workspacesCommonSchemas,
   skillsCommonSchemas,
   type HubApiMeta,
 } from '@agentbox/hub-api';
@@ -19,9 +21,14 @@ import { buildOpenApi } from '@/app/(dashboard)/api/v1/lib/openapi';
 
 type Json = Record<string, unknown>;
 
-/** The procedures REST serves (all but the ones the contract marks private). */
+/** Left out of the published document: private (RPC only) and unlisted (owner-only) procedures. */
+function published(meta: HubApiMeta): boolean {
+  return meta.access !== 'private' && meta.unlisted !== true;
+}
+
+/** The procedures the published document describes. */
 export function restRoutes() {
-  return contractRoutes(hubApiContract).filter((r) => r.access !== 'private');
+  return contractRoutes(hubApiContract).filter((r) => r.access !== 'private' && !r.unlisted);
 }
 
 let generated: Promise<Json> | undefined;
@@ -30,12 +37,14 @@ let generated: Promise<Json> | undefined;
 export function contractOpenApi(): Promise<Json> {
   generated ??= new OpenAPIGenerator({ schemaConverters: [new ZodToJsonSchemaConverter()] })
     .generate(hubApiContract, {
-      filter: ({ contract }) => (contract['~orpc'].meta as HubApiMeta).access !== 'private',
+      filter: ({ contract }) => published(contract['~orpc'].meta as HubApiMeta),
       // Named the way the hand-written document names them, so a `$ref` reads the same.
       commonSchemas: {
         Device: { schema: deviceSchema },
         Approval: { schema: approvalSchema },
         AccountPolicy: { schema: accountPolicySchema },
+        ...benchmarksComponents,
+        ...workspacesCommonSchemas,
         ...skillsCommonSchemas,
         ...projectsCommonSchemas,
       },

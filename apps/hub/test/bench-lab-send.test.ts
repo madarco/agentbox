@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { BENCH_LAB_RUN_RE, parseBenchLabBody } from '@agentbox/usage-view';
 import type { ActivityEvent } from '@agentbox/relay';
-import type { LabCellRow, LabRunRow } from '../lib/backend/bench-lab';
+import type { LabCellRow, LabRunRow } from '../app/(benchmarks)/lib/bench-lab';
 import {
   buildLabSubmission,
   createLabSender,
   runRefs,
   type LabSendDeps,
   type LabSendRow,
-} from '../lib/backend/bench-lab-send';
-import type { BenchSource } from '../lib/backend/bench-share';
+} from '../app/(benchmarks)/lib/bench-lab-send';
+import type { BenchSource } from '../app/(benchmarks)/lib/bench-share';
 import { openSqliteLabRepo } from '../lib/bench-lab-sqlite';
 
 const T0 = Date.parse('2026-11-29T15:00:00Z');

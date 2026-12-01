@@ -73,10 +73,17 @@ describe('contractRoutes', () => {
       path: '/devices/{id}/revoke',
       rpcPath: '/devices/revoke',
       access: 'gated',
+      unlisted: false,
+    });
+    // The owner-only bench lab is served but left out of the published document.
+    expect(routes.find((r) => r.name === 'benchmarks.labRun')).toMatchObject({
+      path: '/bench/lab/runs/{id}',
+      unlisted: true,
     });
     expect(routes.filter((r) => r.access === 'public').map((r) => r.name)).toEqual([
       'devices.code',
       'devices.token',
+      'system.health',
     ]);
   });
 });

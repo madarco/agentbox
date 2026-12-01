@@ -31,6 +31,7 @@ export const API_PUBLIC = new Set([
   '/api/v1/devices/token',
   '/api/rpc/devices/code',
   '/api/rpc/devices/token',
+  '/api/rpc/system/health',
 ]);
 
 export function isApiSurface(pathname: string): boolean {

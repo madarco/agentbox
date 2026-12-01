@@ -37,6 +37,8 @@ export interface HubRpcContext {
    * refuses on this instead.
    */
   nonObjectJsonBody?: boolean;
+  /** Headers added to the response, error or not (oRPC's ResponseHeadersPlugin fills it). */
+  resHeaders?: Headers;
 }
 
 export function contextFromRequest(req: Request): HubRpcContext {

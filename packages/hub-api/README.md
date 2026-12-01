@@ -16,6 +16,7 @@ packages/hub-api/src/
   base.ts        hubContract (oc with HubApiMeta), NO_SECURITY
   errors.ts      the envelope: API_ERROR_STATUS, apiError, apiErrors, toApiError, fromApiErrorBody
   routes.ts      contractRoutes(): every procedure with its REST and RPC path
+  as-returned.ts asReturned(): a schema that documents without reshaping
   <domain>.ts    <domain>Contract + the domain's schemas
   index.ts       hubApiContract = { <domain>: <domain>Contract, ... }
 
@@ -38,6 +39,8 @@ apps/cli/src/control-plane/hub-contract-client.ts   hubApiClient + hubCall
 ```
 
 Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
+System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
+`detailed` input structure and pass-through outputs.
 
 ## Scope
 
@@ -139,6 +142,7 @@ changes that file in review. Regenerate it with
      zod strips unknown keys, so a missing key silently disappears from the wire.
    - Shared shapes that the hand-written document names (`Device`) go in
      `commonSchemas` in `lib/orpc-openapi.ts`, so `$ref`s keep their names.
+
    Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
 
 3. **Write `app/(<domain>)/lib/procedures.ts`.** Build on `hub.<domain>.<proc>`:
@@ -151,6 +155,7 @@ changes that file in review. Regenerate it with
    - Read the caller from `context.actor` / `context.role` / `context.adminToken`,
      never from headers. Use `context.tenant` for anything organization-scoped
      (see Scope above).
+
    Add the router to `lib/orpc-router.ts`.
 
 4. **Replace the route files.** Delete `app/(dashboard)/api/v1/<domain>/`, and
@@ -231,6 +236,24 @@ changes that file in review. Regenerate it with
 - **Proxy.** `/api/rpc` is the API surface in `lib/api-surface.ts`: JSON 401,
   Bearer and device tokens accepted, CSRF on cookie writes. Nothing else to do
   per domain except public paths.
+- **Response headers on errors** (`Retry-After`): set `context.resHeaders`
+  (oRPC's `ResponseHeadersPlugin`, on both handlers) before throwing.
+- **Two success statuses on one route** (a run answers 202, its dry-run plan
+  200): `outputStructure: 'detailed'` and return `{ status, body }`. The RPC
+  client then gets the same `{ status, body }`.
+- **Owner-only routes kept out of the document** (the bench lab):
+  `.meta({ unlisted: true })`. Served over REST and RPC, left out of the
+  generated document and of `restRoutes()`.
+- **A query parameter the document must not list** (the lab-only `source` of
+  `/perf/ranking`): a `z.looseObject` input keeps it in the input without a
+  property in the schema.
+- **A bare `{ type: 'object' }` response** in the hand-written document: a
+  `z.record(z.string(), z.any())` output keeps every key, in its order, and
+  compares equal. `z.any()` (not `unknown`) lets a service's interface fit it.
+- **Nested objects the hand-written document left unrequired** get optional
+  fields, or the comparison sees extra `required` keys. The comparison treats
+  `nullable: true` and an absent `required` on a parameter as the hand-written
+  document meant them.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
 - **A backend that validates `unknown` itself** (accounts): its messages and
@@ -243,7 +266,8 @@ changes that file in review. Regenerate it with
 - **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
   route that answered that message (the hand-written `readJson()`) checks
   `context.invalidJsonBody` in a middleware after its 503 gate (projects:
-  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot.
+  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot. An empty body
+  was `{}` to `readJson()` but is `undefined` to a schema.
 - **A DELETE (or any non-GET) with query parameters** needs
   `inputStructure: 'detailed'`: a compact input is read from the query only on
   a GET, from the body otherwise. The input is then `{ params, query }`.
@@ -294,3 +318,45 @@ changes that file in review. Regenerate it with
   argument: `(opts, input, output) => output(value)`.
 - **`server-only`.** A procedure that reaches `lib/boxes/source.ts` imports it;
   vitest resolves it to `test/_server-only-shim.ts`.
+- **Pass-through payloads: `asReturned(schema)`** (`src/as-returned.ts`). Unlike
+  `asIs` or `lenient`, a value that matches is not rebuilt either: zod would
+  put its keys in schema order and drop unlisted ones. For a payload the
+  contract does not own (a provider row read from a control box, a descriptor
+  another package builds, records whose key order varies row to row) wrap the
+  top-level schema: the document and the client types follow the schema, the
+  value goes out as the handler returned it, unvalidated. On an input it
+  documents a body the backend parses (and words the errors for) itself. Only
+  the top level is affected. `system.ts` and `workspaces.ts` use it for every output; `apps/hub/test/workspaces-wire.test.ts` holds such a schema to the wire by parsing every recorded success body against it.
+- **A body that is absent, `null` or not an object on a path with params**
+  reaches a compact input as the params alone, and a body key named like a
+  param is overwritten. Where the route words those cases apart ("body must be
+  valid JSON" vs "body must be a JSON object"), use `inputStructure: 'detailed'`
+  (`{ params, query, body }`); the RPC client then passes `{ params, body }`.
+- **The hand-written section may need completing.** It is the reference, but
+  it forgot keys some routes always sent (`version` on `/health`, `deploy`'s
+  fields on `/system`). Add them there rather than leave them out of the
+  contract; write a `z.literal(true)` field there as `{ const: true }`.
+- **Only files, no tables?** A domain whose state is files under
+  `~/.agentbox` (system) has nothing to scope: files stay hub-wide.
+- **Agent accept-lists from the registry** (workspaces): the contract cannot
+  import the hub, so `setManagerAgents(fn)` lets the hub supply the list the
+  schema and its message read at validation time.
+- **`asIs` lives in `base.ts`** (`accounts.ts` still has its own copy). For a
+  GET, wrap each query parameter rather than the whole input: a parameter sent
+  twice arrives as an array, and the handler reads the first value the way
+  `URLSearchParams.get` did (`queryParam` in `app/(history)/lib/procedures.ts`).
+  A required parameter (`required: true` in the document) is `asIs(z.string())`:
+  it still documents as required, and its absence reaches the handler's own check.
+- **Two success statuses** (a preview answering 200, a post 201): use
+  `outputStructure: 'detailed'` with a union of `{ status: z.literal(...), body }`.
+  The RPC client gets the same `{ status, body }` back.
+- **A response header** (`Retry-After` on a 429): a procedure sets none; wrap
+  the route file's handler (`app/(usage)/lib/retry-after.ts`).
+- **A byte cap read before the body is parsed** (`POST /history/chunks`,
+  `POST /usage/contributions`) cannot be a procedure: `restRoute` parses first.
+  Such a route stays a plain handler next to the converted ones and takes the
+  organization from `contextFromRequest(req).tenant`.
+- **The hand-written document was loose** about `required` and left out keys
+  the routes always sent. Where the comparison test reports them, fix the
+  hand-written entry to the real wire (the golden test says what that is)
+  rather than loosening the schema.

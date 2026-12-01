@@ -9,7 +9,7 @@ import {
   isRejectedTokenError,
   resolveGitAccessMode,
   type GitAccessDeps,
-} from '../lib/backend/git-access';
+} from '../app/(system)/lib/git-access';
 
 const TOKEN = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
 const APP = { appId: '42', privateKeyPem: 'unused-in-these-tests' };

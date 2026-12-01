@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,16 +14,16 @@ import {
   createHistoryService,
   type BoxPlacement,
   type HistoryArchive,
-} from '../lib/backend/history';
-import type { PerfBucketView } from '../lib/backend/perf';
+} from '../app/(history)/lib/history';
+import type { PerfBucketView } from '../app/(benchmarks)/lib/perf';
 import {
   aggregateTurns,
   createPerfTurnsService,
   mergeSpans,
   withAgentShare,
   type PerfTurnRow,
-} from '../lib/backend/perf-turns';
-import { placementFromLedger, placementOfBox } from '../lib/backend/perf-placement';
+} from '../app/(benchmarks)/lib/perf-turns';
+import { placementFromLedger, placementOfBox } from '../app/(benchmarks)/lib/perf-placement';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 import { openSqlitePerfTurnsRepo } from '../lib/perf-turns-sqlite';
 
@@ -151,7 +152,7 @@ describe('perf turns store', () => {
         tps: { p10: 80, p50: 80, p90: 80 },
       }),
     ]);
-    expect((await repo.getSession(`${AGENT}:${SID}`))?.outputTokens).toBe(800);
+    expect((await repo.getSession(`${AGENT}:${SID}`, ALL_ORGANIZATIONS))?.outputTokens).toBe(800);
   });
 
   it('counts API errors by category with the placement, and skips rows past retention', async () => {

@@ -15,6 +15,11 @@ type Json = Record<string, unknown>;
  * out, each one a status the route always answered.
  */
 const DOCUMENTED_NOW: Record<string, string[]> = {
+  // The workspaces writes below answered 503 without a backend, like every sibling.
+  'post /workspaces/{id}/managers/register': ['503'],
+  'post /managers/{id}/pin': ['503'],
+  'post /managers/{id}/heartbeat': ['503'],
+  'post /managers/{id}/attach-box': ['503'],
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
   'get /activity': ['401'],
@@ -36,6 +41,10 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'get /accounts/{agent}/{id}/login': ['400', '500', '503'],
   'delete /accounts/{agent}/{id}/login': ['400', '500', '503'],
   'post /accounts/{agent}/{id}/login/code': ['500', '503'],
+  // A refused remove or bake is a 409, an unknown provider plugin's bake a 404.
+  'delete /hosts/{alias}': ['409'],
+  'post /hosts/{alias}/bake': ['409'],
+  'post /providers/{id}/prepare': ['404'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -67,6 +76,8 @@ function shape(doc: Json, raw: unknown): unknown {
     const rest = type.filter((t) => t !== 'null');
     type = rest.length === 1 ? rest[0] : rest;
   }
+  // An integer is a number on the wire; the hand-written document said `number` for both.
+  if (type === 'integer') type = 'number';
   const out: Json = { type };
   if (nullable) out.nullable = true;
   if (s.format) out.format = s.format;

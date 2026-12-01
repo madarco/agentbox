@@ -19,7 +19,7 @@ const SESSION_TURN_RE = /^(\d{1,9})(?:;(.*))?$/s;
 const HUMAN: TimelineStamp = { actor: 'human' };
 
 export async function sessionActor(
-  req: Request,
+  req: Pick<Request, 'headers'>,
   backend: Pick<HubBackend, 'timelineStamp'>,
   wsId?: string,
 ): Promise<TimelineStamp> {
@@ -29,7 +29,7 @@ export async function sessionActor(
   return stamp ?? HUMAN;
 }
 
-function sessionRef(req: Request): TimelineSessionRef | undefined {
+function sessionRef(req: Pick<Request, 'headers'>): TimelineSessionRef | undefined {
   const raw = req.headers.get(SESSION_HEADER)?.trim();
   const m = raw ? SESSION_VALUE_RE.exec(raw) : null;
   if (!m) return undefined;
@@ -37,7 +37,7 @@ function sessionRef(req: Request): TimelineSessionRef | undefined {
 }
 
 /** The turn the caller read from its own transcript, when it sent a usable one. */
-function reportedTurn(req: Request): { turn?: number; prompt?: string } {
+function reportedTurn(req: Pick<Request, 'headers'>): { turn?: number; prompt?: string } {
   const raw = req.headers.get(SESSION_TURN_HEADER)?.trim();
   const m = raw ? SESSION_TURN_RE.exec(raw) : null;
   if (!m) return {};
@@ -60,7 +60,7 @@ function reportedTurn(req: Request): { turn?: number; prompt?: string } {
  * another workspace is never stamped into this one's log.
  */
 export async function timelineMeta(
-  req: Request,
+  req: Pick<Request, 'headers'>,
   backend: Pick<HubBackend, 'timelineStamp'>,
   opts: { wsId?: string; note?: string } = {},
 ): Promise<TimelineMeta> {

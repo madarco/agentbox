@@ -1,5 +1,6 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { describe, expect, it } from 'vitest';
-import { createMemoryService, type MemoryKey } from '../lib/backend/history-memory';
+import { createMemoryService, type MemoryKey } from '../app/(history)/lib/history-memory';
 import { openSqliteMemoryRepo } from '../lib/history-sqlite';
 
 const key: MemoryKey = { repoKey: 'github.com/o/r', agent: 'claude', scope: 'project' };
@@ -47,14 +48,12 @@ describe('memory service', () => {
     await m.memoryPut({ ...key, path: 'MEMORY.md', bytes: b('box v2'), origin: box('a') });
     const after = await seed('host v3, edited on the PC');
     expect(Buffer.from(after[0]!.bytes).toString()).toBe('host v3, edited on the PC');
-    expect((await m.versions(key, 'MEMORY.md')).map((v) => v.origin.provider)).toEqual([
-      'host',
-      'docker',
-      'host',
-    ]);
+    expect(
+      (await m.versions(key, 'MEMORY.md', ALL_ORGANIZATIONS)).map((v) => v.origin.provider),
+    ).toEqual(['host', 'docker', 'host']);
     // Seeding again with the same host bytes adds nothing.
     await seed('host v3, edited on the PC');
-    expect(await m.versions(key, 'MEMORY.md')).toHaveLength(3);
+    expect(await m.versions(key, 'MEMORY.md', ALL_ORGANIZATIONS)).toHaveLength(3);
   });
 
   it('a host edit brings back a path a box deleted; an unchanged host file does not', async () => {
@@ -81,27 +80,27 @@ describe('memory service', () => {
       changed: false,
     });
     await m.memoryPut({ ...key, path: 'a.md', bytes: b('2'), origin: box('b') });
-    const vs = await m.versions(key, 'a.md');
+    const vs = await m.versions(key, 'a.md', ALL_ORGANIZATIONS);
     expect(vs.map((v) => [v.version, v.origin.boxId])).toEqual([
       [1, 'a'],
       [2, 'b'],
     ]);
-    expect((await m.file(key, 'a.md'))?.bytes.toString()).toBe('2');
-    expect((await m.file(key, 'a.md', 1))?.bytes.toString()).toBe('1');
+    expect((await m.file(key, 'a.md', undefined, ALL_ORGANIZATIONS))?.bytes.toString()).toBe('2');
+    expect((await m.file(key, 'a.md', 1, ALL_ORGANIZATIONS))?.bytes.toString()).toBe('1');
   });
 
   it('a tombstone hides the path from list and file', async () => {
     const m = await service();
     await m.memoryPut({ ...key, path: 'x.md', bytes: b('x'), origin: box('a') });
     await m.memoryPut({ ...key, path: 'x.md', bytes: null, origin: box('a') });
-    expect(await m.list(key)).toEqual([]);
-    expect(await m.file(key, 'x.md')).toBeNull();
+    expect(await m.list(key, ALL_ORGANIZATIONS)).toEqual([]);
+    expect(await m.file(key, 'x.md', undefined, ALL_ORGANIZATIONS)).toBeNull();
     // The seed carries the tombstone (with its time) so a box can order it
     // against a file it holds; it carries no bytes.
     expect(await m.memorySeed({ ...key, hostFiles: [], origin: host })).toEqual([
       { path: 'x.md', bytes: new Uint8Array(), sha256: '', deleted: true, updatedAt: 1001 },
     ]);
-    expect((await m.sets())[0]).toMatchObject({ ...key, files: 0, versions: 2 });
+    expect((await m.sets(ALL_ORGANIZATIONS))[0]).toMatchObject({ ...key, files: 0, versions: 2 });
   });
 
   it('refuses a path that escapes the dir', async () => {
@@ -114,8 +113,8 @@ describe('memory service', () => {
   it('separates repos and agents', async () => {
     const m = await service();
     await m.memoryPut({ ...key, path: 'a.md', bytes: b('1'), origin: box('a') });
-    expect(await m.list({ ...key, repoKey: 'github.com/o/other' })).toEqual([]);
-    expect(await m.list({ ...key, agent: 'codex' })).toEqual([]);
-    expect((await m.list(key)).map((f) => f.path)).toEqual(['a.md']);
+    expect(await m.list({ ...key, repoKey: 'github.com/o/other' }, ALL_ORGANIZATIONS)).toEqual([]);
+    expect(await m.list({ ...key, agent: 'codex' }, ALL_ORGANIZATIONS)).toEqual([]);
+    expect((await m.list(key, ALL_ORGANIZATIONS)).map((f) => f.path)).toEqual(['a.md']);
   });
 });

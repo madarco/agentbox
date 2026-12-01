@@ -23,7 +23,7 @@ import {
   createGitIdentity,
   createGitIdentityBackend,
   readHubGitIdentity,
-} from '../lib/backend/git-identity';
+} from '../app/(system)/lib/git-identity';
 import { controlPlaneCreateRequest } from '../lib/boxes/control-plane-create';
 
 const ADA = { name: 'Ada Lovelace', email: 'ada@example.com' };

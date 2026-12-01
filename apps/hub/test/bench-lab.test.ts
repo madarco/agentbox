@@ -11,7 +11,7 @@ import {
   type LabHub,
   type LabJob,
   type LabMeasure,
-} from '../lib/backend/bench-lab';
+} from '../app/(benchmarks)/lib/bench-lab';
 import {
   LAB_MAX_CELLS,
   parseCell,
@@ -19,9 +19,9 @@ import {
   planCells,
   pluginCell,
   presetCells,
-} from '../lib/backend/bench-lab-matrix';
+} from '../app/(benchmarks)/lib/bench-lab-matrix';
 import { openSqliteLabRepo } from '../lib/bench-lab-sqlite';
-import { withoutLab, type BenchInputs } from '../lib/backend/bench-share';
+import { withoutLab, type BenchInputs } from '../app/(benchmarks)/lib/bench-share';
 
 describe('lab matrix', () => {
   it('parses cells, presets and remote-docker hosts', () => {

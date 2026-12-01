@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createHostSessionsBackend } from '../lib/backend/history-host';
-import { parseHostSessionsPatch } from '../lib/backend/history-host-patch';
+import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
+import { parseHostSessionsPatch } from '../app/(history)/lib/history-host-patch';
 
 describe('PUT /history/host body', () => {
   it('accepts enabled and/or one project', () => {

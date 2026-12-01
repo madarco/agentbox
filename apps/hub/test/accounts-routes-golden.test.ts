@@ -41,7 +41,7 @@ import type { AccountLoginBackend, AccountLoginView } from '../app/(subscription
 import { accountLoginView } from '../app/(subscriptions)/lib/account-login';
 import type { AccountLimits, LimitsSource } from '../app/(subscriptions)/lib/account-limits';
 import { createAccountBackend } from '../app/(subscriptions)/lib/accounts';
-import type { HistoryAccountAuth } from '../lib/backend/history';
+import type { HistoryAccountAuth } from '../app/(history)/lib/history';
 import { dispatchAccounts } from './_accounts-dispatch';
 
 const FIXTURE = join(

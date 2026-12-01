@@ -1,16 +1,16 @@
 import type { ActivityStore, Store } from '@agentbox/relay';
 import type { HubBackend } from './lib/boxes/backend-types';
 import type { DeviceService } from './lib/backend/devices';
-import type { HistoryService } from './lib/backend/history';
-import type { MemoryService } from './lib/backend/history-memory';
-import type { PerfService } from './lib/backend/perf';
-import type { PerfTurnsService } from './lib/backend/perf-turns';
-import type { BenchShareService } from './lib/backend/bench-share';
-import type { LabService } from './lib/backend/bench-lab';
-import type { LabSender } from './lib/backend/bench-lab-send';
+import type { HistoryService } from './app/(history)/lib/history';
+import type { MemoryService } from './app/(history)/lib/history-memory';
+import type { PerfService } from './app/(benchmarks)/lib/perf';
+import type { PerfTurnsService } from './app/(benchmarks)/lib/perf-turns';
+import type { BenchShareService } from './app/(benchmarks)/lib/bench-share';
+import type { LabService } from './app/(benchmarks)/lib/bench-lab';
+import type { LabSender } from './app/(benchmarks)/lib/bench-lab-send';
 import type { SkillProposals } from './app/(skills)/lib/skill-proposals';
-import type { ShareStore } from './lib/backend/usage-share';
-import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
+import type { ShareStore } from './app/(usage)/lib/usage-share';
+import type { ContributionPusher, ContributionStore } from './app/(usage)/lib/usage-contrib';
 
 declare global {
   // Set by the custom server (server.ts) after the relay daemon is constructed,
@@ -78,7 +78,12 @@ declare global {
   // custom server; boxes reach the same server through the relay.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_MCP:
-    | { handle(message: unknown, opts?: { skillBytes?: boolean }): Promise<unknown> }
+    | {
+        handle(
+          message: unknown,
+          opts?: { skillBytes?: boolean; tenant?: import('@agentbox/core').TenantScope },
+        ): Promise<unknown>;
+      }
     | undefined;
 
   // Skill proposals from boxes (docs/hub-skills-plan.md, Phase 7), set by the

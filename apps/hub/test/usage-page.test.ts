@@ -7,7 +7,7 @@ import {
   usageShareBody,
   usageStatsQuery,
   withShareName,
-} from '../lib/usage-page';
+} from '../app/(usage)/lib/usage-page';
 
 describe('usageStatsQuery', () => {
   it('runs this month to its last day, so the rest is forecast', () => {

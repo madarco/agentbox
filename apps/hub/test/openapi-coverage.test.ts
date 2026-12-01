@@ -79,7 +79,7 @@ describe('OpenAPI documents the location fields', () => {
   const at = (o: unknown, ...keys: string[]): Obj =>
     keys.reduce<Obj>((acc, k) => (acc?.[k] ?? {}) as Obj, o as Obj);
 
-  it('size-check body names every key parseSizeCheck reads', () => {
+  it('size-check body names every key the contract reads', () => {
     const body = at(
       buildOpenApi(),
       'paths',
