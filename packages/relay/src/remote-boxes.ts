@@ -10,6 +10,7 @@
  * store without the create-job queue → 501.
  */
 
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -208,9 +209,9 @@ export async function handleRemoteBoxesRequest(
   if (req.method === 'DELETE' && req.path.startsWith(`${REMOTE_BOXES_PREFIX}/`)) {
     const boxId = decodeURIComponent(req.path.slice(`${REMOTE_BOXES_PREFIX}/`.length));
     if (boxId.length === 0) return { status: 404, body: { error: 'no such box' } };
-    const reg = await store.getBox(boxId);
-    const existed = await store.forgetBox(boxId);
-    await store.deleteStatus(boxId);
+    const reg = await store.getBox(boxId, ALL_ORGANIZATIONS);
+    const existed = await store.forgetBox(boxId, ALL_ORGANIZATIONS);
+    await store.deleteStatus(boxId, ALL_ORGANIZATIONS);
     let custodyRemoved = 0;
     if (deps.custody) {
       // Keyed by sandboxId on disk + in custody; fall back to boxId for

@@ -53,12 +53,9 @@ export function createBoxScope(deps: {
       const found = findBox(ref, await readState());
       return found.kind === 'ok' ? found.box : undefined;
     });
-  const registered = async (id: string): Promise<TenantScope | undefined> =>
-    store.boxTenant?.(id).catch(() => undefined);
+  const registered = async (id: string): Promise<TenantScope | undefined> => store.boxTenant?.(id);
 
   async function tenantOf(id: string): Promise<TenantScope | undefined> {
-    // A store that cannot answer leaves the record, which names any other
-    // organization a box was created for here.
     const tenant = await registered(id);
     if (tenant) return tenant;
     const rec = await record(id).catch(() => undefined);
@@ -90,9 +87,17 @@ export function createBoxScope(deps: {
       if (org === null) return true;
       if (id.startsWith('job:')) {
         const job = await readJob(id.slice('job:'.length)).catch(() => null);
-        return job ? ownsQueueJob(job, filter) : org === DEFAULT_ORGANIZATION_ID;
+        // Already dismissed: nothing is left to keep from anyone.
+        return job ? ownsQueueJob(job, filter) : true;
       }
-      return sameOrg(await tenantOf(id), org);
+      try {
+        return sameOrg(await tenantOf(id), org);
+      } catch {
+        // The store cannot answer. A record here names any other organization
+        // it was created for; a box known only by its registration is nobody's.
+        const rec = await record(id).catch(() => undefined);
+        return rec ? sameOrg(rec.tenant, org) : false;
+      }
     },
   };
 }

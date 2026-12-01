@@ -681,7 +681,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const custodyAdminToken = opts.adminToken ?? '';
   const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
   /** The enrolled device this request's Bearer belongs to, if any. */
-  const deviceOf = (req: IncomingMessage): { id: string; label: string } | null => {
+  const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {
     const b = bearerToken(req);
     return b && deviceAuth ? deviceAuth.verify(b) : null;
   };
@@ -1267,7 +1267,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           onSetStatus: (boxId, snapshot) => {
             if (!isValidBoxStatus(snapshot)) return;
             const status = normalizeBoxStatus(snapshot);
-            void tenantOfBox(store, boxId).then((t) => notifyBoxStatus(boxId, status, t));
+            void tenantOfBox(store, boxId)
+              .then((t) => notifyBoxStatus(boxId, status, t))
+              .catch(() => {});
           },
         },
       );
@@ -2229,7 +2231,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             : undefined,
         ...mergeRegistrationOrigin(body, existingReg),
       };
-      await store.registerBox(reg, parseTenant(body.tenant));
+      // A PC registers for the organization it was enrolled in, whatever it says.
+      await store.registerBox(reg, deviceOf(req)?.tenant ?? parseTenant(body.tenant));
       log(
         `registered ${kind} box ${reg.boxId} (${reg.name})` +
           (worktrees && worktrees.length > 0
@@ -2242,6 +2245,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       if (kind === 'cloud' && reg.previewUrl && reg.bridgeToken) {
         try {
           const set = await getPollers();
+          let statusWrites = Promise.resolve();
           set.start(reg.boxId, {
             boxId: reg.boxId,
             previewUrl: reg.previewUrl,
@@ -2281,10 +2285,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             onStatus: (status) => {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
-                void tenantOfBox(store, reg.boxId).then((tenant) => {
-                  notifyBoxStatus(reg.boxId, snapshot, tenant);
-                  return store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
-                });
+                // One after another, so a slow lookup cannot store an old status last.
+                statusWrites = statusWrites
+                  .then(async () => {
+                    const tenant = await tenantOfBox(store, reg.boxId);
+                    notifyBoxStatus(reg.boxId, snapshot, tenant);
+                    await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+                  })
+                  .catch((err: unknown) => {
+                    log(
+                      `box-status box=${reg.boxId} not stored: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                  });
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);

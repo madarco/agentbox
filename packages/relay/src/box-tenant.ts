@@ -8,8 +8,8 @@ const known = new WeakMap<object, Map<string, TenantScope>>();
 /**
  * The organization and team a box's rows (status, events, prompts) are stamped
  * with: those its registration was stored under. A box the store does not know,
- * or a store that cannot say (a remote plane older than the method), is the
- * default organization's.
+ * or a store without the method, is the default organization's. A store that
+ * fails fails the write: a row filed under the wrong organization never moves.
  */
 export async function tenantOfBox(
   store: Pick<Store, 'boxTenant'>,
@@ -18,14 +18,11 @@ export async function tenantOfBox(
   let cache = known.get(store);
   const hit = cache?.get(boxId);
   if (hit) return hit;
-  let scope: TenantScope | undefined;
-  try {
-    scope = await store.boxTenant?.(boxId);
-  } catch {
-    scope = undefined;
-  }
+  const scope = await store.boxTenant?.(boxId);
   if (!scope) return DEFAULT_TENANT_SCOPE;
   if (!cache) known.set(store, (cache = new Map()));
+  // A bound, not an eviction policy: a resident hub sees boxes come and go.
+  if (cache.size >= 5_000) cache.clear();
   cache.set(boxId, scope);
   return scope;
 }

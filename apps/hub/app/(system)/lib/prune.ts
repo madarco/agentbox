@@ -1,6 +1,11 @@
 // `agentbox prune`: the docker sweep, and a cloud provider's untracked sandboxes.
 import { pruneOrphanProjectConfigs } from '@agentbox/config';
-import { type CloudSandboxSummary, ALL_ORGANIZATIONS } from '@agentbox/core';
+import {
+  ALL_ORGANIZATIONS,
+  DEFAULT_TENANT_SCOPE,
+  type CloudSandboxSummary,
+  type TenantFilter,
+} from '@agentbox/core';
 import type { RelayServerHandle } from '@agentbox/relay';
 import { readState } from '@agentbox/sandbox-core';
 import { listBoxes, pruneBoxes } from '@agentbox/sandbox-docker';
@@ -37,7 +42,10 @@ async function pruneGeneral(all: boolean, dryRun: boolean): Promise<PruneView> {
  * delete + reap. The filter keeps only sandboxes whose name carries our
  * friendly-name marker, so a co-tenant's sandboxes are never touched.
  */
-async function enumerateCloudOrphans(provider: string): Promise<
+async function enumerateCloudOrphans(
+  provider: string,
+  notOurs: ReadonlySet<string>,
+): Promise<
   | {
       ok: true;
       backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
@@ -56,7 +64,7 @@ async function enumerateCloudOrphans(provider: string): Promise<
       knownIds.add(b.cloud.sandboxId);
   }
   const orphans = listed.list.filter(
-    (sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0,
+    (sb) => !knownIds.has(sb.sandboxId) && !notOurs.has(sb.sandboxId) && (sb.name ?? '').length > 0,
   );
   return { ok: true, backend: listed.backend, orphans };
 }
@@ -83,6 +91,19 @@ export async function listProviderSandboxes(provider: string): Promise<{
   };
 }
 
+/** Sandboxes registered by another organization: never this caller's orphans. */
+async function sandboxesOfOthers(
+  store: RelayServerHandle['store'],
+  filter: TenantFilter,
+): Promise<Set<string>> {
+  const [own, all] = await Promise.all([
+    store.listBoxes(filter),
+    store.listBoxes(ALL_ORGANIZATIONS),
+  ]);
+  const ours = new Set(own.map((r) => r.boxId));
+  return new Set(all.flatMap((r) => (!ours.has(r.boxId) && r.sandboxId ? [r.sandboxId] : [])));
+}
+
 function orphanView(sb: CloudSandboxSummary): CloudOrphanView {
   return { sandboxId: sb.sandboxId, name: sb.name, state: sb.state, createdAt: sb.createdAt };
 }
@@ -94,7 +115,7 @@ export function createPruneBackend(deps: {
 }): Pick<HubBackend, 'pruneFleet'> {
   const { handle } = deps;
   return {
-    async pruneFleet(opts): Promise<PruneView> {
+    async pruneFleet(opts, filter = DEFAULT_TENANT_SCOPE): Promise<PruneView> {
       try {
         const dryRun = opts.dryRun === true;
         const provider = opts.provider;
@@ -115,7 +136,10 @@ export function createPruneBackend(deps: {
           }
           return view;
         }
-        const enumRes = await enumerateCloudOrphans(provider);
+        const enumRes = await enumerateCloudOrphans(
+          provider,
+          await sandboxesOfOthers(handle.store, filter),
+        );
         if (!enumRes.ok) return { kind: 'error', error: enumRes.error };
         const orphanViews = enumRes.orphans.map(orphanView);
         if (dryRun || enumRes.orphans.length === 0) {

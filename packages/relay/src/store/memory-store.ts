@@ -1,5 +1,6 @@
 import {
   DEFAULT_TENANT_SCOPE,
+  explicitTenant,
   organizationOf,
   type TenantFilter,
   type TenantScope,
@@ -56,7 +57,7 @@ export class MemoryStore implements Store {
   private stamp(table: string, id: string | number, scope: TenantScope): void {
     const key = `${table}:${String(id)}`;
     if (this.orgs.has(key) || this.has(table, id)) return;
-    if (scope.organizationId !== DEFAULT_TENANT_SCOPE.organizationId) {
+    if (explicitTenant(scope)) {
       this.orgs.set(key, scope);
     }
   }

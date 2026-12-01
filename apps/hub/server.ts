@@ -20,7 +20,7 @@ import {
   loadEffectiveConfig,
   tryGetMachineId,
 } from '@agentbox/config';
-import { ALL_ORGANIZATIONS, primaryAgent } from '@agentbox/core';
+import { ALL_ORGANIZATIONS, primaryAgent, type TenantScope } from '@agentbox/core';
 import {
   makeStore,
   FsCustodyStore,
@@ -170,13 +170,19 @@ function bearerOf(header: string | undefined): string {
 
 /** The devices service in the relay's terms (it carries no hub types). */
 function relayDeviceAuth(devices: DeviceService): {
-  verify(token: string): { id: string; label: string } | null;
+  verify(token: string): { id: string; label: string; tenant: TenantScope } | null;
   onRevoked(listener: (deviceId: string) => void): () => void;
 } {
   return {
     verify: (token) => {
       const d = devices.verifyToken(token);
-      return d ? { id: d.id, label: d.label } : null;
+      return d
+        ? {
+            id: d.id,
+            label: d.label,
+            tenant: { organizationId: d.organizationId, teamId: d.teamId },
+          }
+        : null;
     },
     onRevoked: (l) => devices.onRevoked(l),
   };

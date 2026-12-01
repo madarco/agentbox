@@ -94,6 +94,9 @@ describe('box ownership', () => {
     });
     expect([...(await down.visible(records, OTHER))]).toEqual(['their-record']);
     expect(await down.owns('their-record', DEFAULT_TENANT_SCOPE)).toBe(false);
+    expect(await down.owns('unregistered', DEFAULT_TENANT_SCOPE)).toBe(true);
+    // Known only by its registration: nobody's until the store answers.
+    expect(await down.owns('registered-only', DEFAULT_TENANT_SCOPE)).toBe(false);
   });
 });
 
