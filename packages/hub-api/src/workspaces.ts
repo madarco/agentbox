@@ -695,7 +695,7 @@ export const workspacesContract = {
       successDescription: 'Workspaces',
     })
     .errors(apiErrors('unauthorized'))
-    .input(z.object({}))
+    .input(orEmpty(z.object({})))
     .output(wire(z.object({ workspaces: z.array(workspaceSchema) }))),
 
   add: ws
@@ -1296,14 +1296,18 @@ export const managersContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized'))
     .input(
-      z.object({
-        query: z.object({
-          workspaceId: z.string().optional(),
-          status: z
-            .enum(MANAGER_STATUSES, { error: (iss) => `unknown status ${String(iss.input)}` })
-            .optional(),
+      orEmpty(
+        z.object({
+          query: orEmpty(
+            z.object({
+              workspaceId: z.string().optional(),
+              status: z
+                .enum(MANAGER_STATUSES, { error: (iss) => `unknown status ${String(iss.input)}` })
+                .optional(),
+            }),
+          ),
         }),
-      }),
+      ),
     )
     .output(wire(managersOut)),
 
@@ -1667,15 +1671,19 @@ export const tasksContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized'))
     .input(
-      z.object({
-        query: z.object({
-          workspaceId: z.string().optional(),
-          projectId: z.string().optional(),
-          boxId: z.string().optional(),
-          managerId: z.string().optional(),
-          status: taskStatusQuery,
+      orEmpty(
+        z.object({
+          query: orEmpty(
+            z.object({
+              workspaceId: z.string().optional(),
+              projectId: z.string().optional(),
+              boxId: z.string().optional(),
+              managerId: z.string().optional(),
+              status: taskStatusQuery,
+            }),
+          ),
         }),
-      }),
+      ),
     )
     .output(wire(tasksOut)),
 };
