@@ -14,15 +14,15 @@ import {
   type BoxPlacement,
   type HistoryArchive,
 } from '../lib/backend/history';
-import type { PerfBucketView } from '../lib/backend/perf';
+import type { PerfBucketView } from '../app/(benchmarks)/lib/perf';
 import {
   aggregateTurns,
   createPerfTurnsService,
   mergeSpans,
   withAgentShare,
   type PerfTurnRow,
-} from '../lib/backend/perf-turns';
-import { placementFromLedger, placementOfBox } from '../lib/backend/perf-placement';
+} from '../app/(benchmarks)/lib/perf-turns';
+import { placementFromLedger, placementOfBox } from '../app/(benchmarks)/lib/perf-placement';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 import { openSqlitePerfTurnsRepo } from '../lib/perf-turns-sqlite';
 

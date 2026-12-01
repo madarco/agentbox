@@ -17,7 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { addProjectAction, browseDirAction, createProjectAction } from '@/lib/boxes/actions';
 import type { DirEntry } from '@/lib/boxes/backend-types';
-import { PROJECT_NAME_RE } from '@/app/(dashboard)/api/v1/lib/validate';
+import { PROJECT_NAME_RE } from '@/app/(projects)/lib/project-name-re';
 
 // Button + modal to register a folder on this machine as a project, so a box can
 // be created in it even before it has any box — or to create a brand-new empty

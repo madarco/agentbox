@@ -1,12 +1,7 @@
 // Hand-rolled request validation for the public API boundary. The repo has no zod
 // convention (validation is typeof-guards throughout); these mirror that style and
 // return a discriminated result so routes stay a flat parse-then-act.
-import type {
-  CloneBoxInput,
-  CreateBoxInput,
-  CreateBoxOpts,
-  RestoreProjectInput,
-} from '@/lib/boxes/backend-types';
+import type { CloneBoxInput, CreateBoxInput, CreateBoxOpts } from '@/lib/boxes/backend-types';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; details?: unknown };
 
@@ -17,12 +12,6 @@ export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; d
 // Hardcoded for the same reason PROVIDERS below is: importing @agentbox/* here
 // would pull it into the Next bundle.
 export const AGENTS = ['claude', 'codex', 'opencode', 'pi', 'none'] as const;
-/**
- * Agents that can be baked into a base. `AGENTS` includes the sentinel `none`,
- * which is a create-time "no agent" marker, not something installable — an
- * agentless base is an empty `agents` list, not `['none']`.
- */
-const BAKEABLE_AGENTS = ['claude', 'codex', 'opencode', 'pi'] as const;
 // Sandbox providers (mirrors @agentbox/config PROVIDER_NAMES; hardcoded to keep
 // that package out of the Next bundle, like AGENTS above). The backend enforces
 // that the chosen provider is actually configured on the host.
@@ -380,31 +369,6 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
   return { ok: true, value: out };
 }
 
-// Body of POST /api/v1/projects/:id/create-preflight. The project comes from the
-// path (resolved server-side, never a client path); the agent decides which
-// agent-specific gates run.
-export function parseCreatePreflight(
-  body: unknown,
-): Parsed<{ agent: string; provider?: string; carryAsk?: boolean }> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const agent = typeof body.agent === 'string' ? body.agent.trim() : '';
-  if (agent.length === 0) return { ok: false, message: 'agent is required (string)' };
-  const provider = optionalString(body.provider, 'provider');
-  if (!provider.ok) return provider;
-  // `carryAsk` re-opens a carry approval this project already gave, so a client
-  // can show the table again — the preflight is where a GUI would offer that.
-  const carryAsk = optionalBool(body.carryAsk, 'carryAsk');
-  if (!carryAsk.ok) return carryAsk;
-  return {
-    ok: true,
-    value: {
-      agent,
-      ...(provider.value !== undefined ? { provider: provider.value } : {}),
-      ...(carryAsk.value !== undefined ? { carryAsk: carryAsk.value } : {}),
-    },
-  };
-}
-
 // Rename a box: set (or clear, with an empty string) its cosmetic display label.
 // The backend trims + clears on blank; here we only enforce the shape + a length
 // cap (matching the CLI's --set-name cap).
@@ -423,33 +387,6 @@ export function parseRenameBox(body: unknown): Parsed<{ displayName: string }> {
   return { ok: true, value: { displayName } };
 }
 
-export function parseAnswer(
-  body: unknown,
-): Parsed<{ answer: 'y' | 'n'; cancelled?: boolean; openedByClient?: boolean }> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { answer, cancelled, openedByClient } = body;
-  if (answer !== 'y' && answer !== 'n') return { ok: false, message: "answer must be 'y' or 'n'" };
-  // `open-link` only: the client opened the URL itself, so the host must not
-  // open it again (on a control box that would pop a tab nobody can see).
-  if (openedByClient !== undefined && typeof openedByClient !== 'boolean') {
-    return { ok: false, message: 'openedByClient must be a boolean when present' };
-  }
-  // `cancelled` marks a *dismissal* distinctly from a plain deny in the audit
-  // trail (the `agent approve --cancel` capability). Optional; still resolves the
-  // parked action as not-approved, so a missing/false value is a normal deny/allow.
-  if (cancelled !== undefined && typeof cancelled !== 'boolean') {
-    return { ok: false, message: 'cancelled must be a boolean when present' };
-  }
-  return {
-    ok: true,
-    value: {
-      answer,
-      ...(cancelled === true ? { cancelled: true } : {}),
-      ...(openedByClient === true ? { openedByClient: true } : {}),
-    },
-  };
-}
-
 export function parseLoginCode(body: unknown): Parsed<{ code: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { code } = body;
@@ -457,48 +394,6 @@ export function parseLoginCode(body: unknown): Parsed<{ code: string }> {
     return { ok: false, message: 'code is required (non-empty string)' };
   }
   return { ok: true, value: { code: code.trim() } };
-}
-
-// `POST /projects` takes exactly one of two bodies: `{ path }` registers a folder
-// that already exists; `{ parent, name, git? }` creates `<parent>/<name>` first.
-export type ProjectRequest =
-  | { kind: 'register'; path: string }
-  | { kind: 'create'; parent: string; name: string; git: boolean };
-
-// One path segment: letters, digits, `.`, `_`, `-`; no leading dot; max 100 chars.
-// Duplicated from `lib/boxes/create-project.ts` on purpose — this module imports
-// nothing (see the header) so the client-side modal can share it.
-export const PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-
-export function parseProject(body: unknown): Parsed<ProjectRequest> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { path, parent, name, git } = body;
-  const hasPath = typeof path === 'string' && path.length > 0;
-  const hasCreate = parent !== undefined || name !== undefined || git !== undefined;
-  // Exactly one shape: `path` would otherwise win and silently skip the create.
-  if (hasPath && hasCreate) {
-    return { ok: false, message: 'send either { path } or { parent, name }, not both' };
-  }
-  if (hasPath) return { ok: true, value: { kind: 'register', path } };
-  if (!hasCreate) {
-    return {
-      ok: false,
-      message: 'path (register a folder) or parent + name (create one) is required',
-    };
-  }
-  if (typeof parent !== 'string' || parent.length === 0) {
-    return { ok: false, message: 'parent is required (absolute directory path)' };
-  }
-  if (typeof name !== 'string' || !PROJECT_NAME_RE.test(name)) {
-    return {
-      ok: false,
-      message:
-        'name must be a single folder name (letters, digits, . _ -; no leading dot, no slashes)',
-    };
-  }
-  const g = optionalBool(git, 'git');
-  if (!g.ok) return g;
-  return { ok: true, value: { kind: 'create', parent, name, git: g.value ?? false } };
 }
 
 /**
@@ -589,212 +484,6 @@ export function isLifecycleAction(v: string): v is LifecycleAction {
   return (LIFECYCLE_ACTIONS as readonly string[]).includes(v);
 }
 
-// ── provider install / bake ──
-// A community provider has credentials to set and (often) a base to bake, so
-// rejecting unknown names here would leave a registered plugin creatable but
-// unconfigurable. Same treatment as `parseCreateBox`: check only the SHAPE of an
-// unknown name — the plugin registry lives behind @agentbox/sandbox-core, which
-// stays out of the Next bundle — and let the backend resolve it against the
-// registry and reject it there with a precise message.
-export function isProviderId(v: string): boolean {
-  return (PROVIDERS as readonly string[]).includes(v) || /^[a-z][a-z0-9-]{0,39}$/.test(v);
-}
-
-// Credential fields are a provider-specific record of string values (e.g.
-// { apiKey }, { token }, { token, teamId?, projectId? }). We only enforce the
-// generic shape here; each provider's setter validates the specific fields.
-export function parseProviderCredentials(body: unknown): Parsed<Record<string, string>> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(body)) {
-    if (typeof v !== 'string') return { ok: false, message: `field ${k} must be a string` };
-    out[k] = v;
-  }
-  if (Object.keys(out).length === 0) {
-    return { ok: false, message: 'at least one credential field is required' };
-  }
-  return { ok: true, value: out };
-}
-
-// A size is an opaque, provider-specific string (`cx43`, `4`, `4-8-10`) — the
-// provider's own parser is the only thing that can judge it, so this checks
-// nothing but presence.
-export interface SizeCheckQuery {
-  size: string;
-  location?: string;
-  /** The create's agent: picks the variant snapshot whose regions/disk are checked. */
-  agent?: string;
-  /** The create's project: its config supplies the default size. */
-  projectId?: string;
-}
-
-export function parseSizeCheck(body: unknown): Parsed<SizeCheckQuery> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const size = optionalString(body['size'], 'size');
-  if (!size.ok) return size;
-  const location = optionalString(body['location'], 'location');
-  if (!location.ok) return location;
-  const agent = optionalString(body['agent'], 'agent');
-  if (!agent.ok) return agent;
-  const projectId = optionalString(body['projectId'], 'projectId');
-  if (!projectId.ok) return projectId;
-  const where = location.value?.trim();
-  // `location` alone is a valid question: "can the DEFAULT size go there?".
-  if (size.value === undefined && !where) {
-    return { ok: false, message: 'size or location is required' };
-  }
-  return {
-    ok: true,
-    value: {
-      size: size.value ?? '',
-      ...(where ? { location: where } : {}),
-      ...(agent.value?.trim() ? { agent: agent.value.trim() } : {}),
-      ...(projectId.value?.trim() ? { projectId: projectId.value.trim() } : {}),
-    },
-  };
-}
-
-export function parseProviderPrepare(body: unknown): Parsed<{
-  force?: boolean;
-  agentSettings?: Record<string, Record<string, string | boolean>>;
-  agents?: string[];
-  build?: boolean;
-  size?: string;
-  location?: string;
-  name?: string;
-}> {
-  // An empty/absent body is valid (bake with defaults).
-  if (body === undefined || body === null) return { ok: true, value: {} };
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { force, agentSettings, agents, build, size, location, name } = body;
-  const fb = optionalBool(force, 'force');
-  if (!fb.ok) return fb;
-  const settings = optionalAgentSettings(agentSettings);
-  if (!settings.ok) return settings;
-  const ag = optionalStringArray(agents, 'agents');
-  if (!ag.ok) return ag;
-  // Reject an unknown agent rather than baking a base that silently lacks it.
-  const badAgent = (ag.value ?? []).find(
-    (a) => !BAKEABLE_AGENTS.includes(a as (typeof BAKEABLE_AGENTS)[number]),
-  );
-  if (badAgent !== undefined) {
-    return { ok: false, message: `agents must each be one of ${BAKEABLE_AGENTS.join(', ')}` };
-  }
-  // Bake inputs (not routing): `--build` forces a local docker build; size /
-  // location / name are the fixed-at-bake-time knobs threaded from the CLI. Each
-  // falls back to the hub's effective config in the worker when absent here.
-  const bb = optionalBool(build, 'build');
-  if (!bb.ok) return bb;
-  const sz = optionalString(size, 'size');
-  if (!sz.ok) return sz;
-  const loc = optionalString(location, 'location');
-  if (!loc.ok) return loc;
-  const nm = optionalString(name, 'name');
-  if (!nm.ok) return nm;
-  return {
-    ok: true,
-    value: {
-      force: fb.value,
-      agentSettings: settings.value,
-      agents: ag.value,
-      build: bb.value,
-      size: sz.value,
-      location: loc.value,
-      name: nm.value,
-    },
-  };
-}
-
-// ── remote-docker host aliases ──
-// Mirrors isValidAlias in @agentbox/sandbox-remote-docker; replicated (not imported)
-// to keep that package out of the Next bundle, like PROVIDERS/AGENTS above.
-const HOST_ALIAS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-
-export function isValidHostAlias(v: string): boolean {
-  return HOST_ALIAS_RE.test(v);
-}
-
-/** A private key large enough to be one, small enough not to be an upload. */
-const MAX_IDENTITY_BYTES = 16 * 1024;
-
-export interface HostUpsert {
-  alias: string;
-  ssh: string;
-  default?: boolean;
-  /**
-   * The portable expansion of `ssh`, for a host shared BY another machine: an
-   * `~/.ssh/config` alias means nothing here, so a sharing client sends what
-   * `ssh -G` resolved.
-   */
-  connection?: { host: string; user?: string; port?: number };
-  /**
-   * PEM of the private key this hub should dial with. Written to the hub's own
-   * key dir; never stored in the registry and never echoed back.
-   */
-  identity?: string;
-}
-
-export function parseHostUpsert(body: unknown): Parsed<HostUpsert> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { alias, ssh, default: dflt, connection, identity } = body;
-  if (typeof alias !== 'string' || !isValidHostAlias(alias)) {
-    return {
-      ok: false,
-      message: 'alias must be a plain name (letters, digits, ., _, -; no @, :, /)',
-    };
-  }
-  if (typeof ssh !== 'string' || ssh.trim().length === 0) {
-    return { ok: false, message: 'ssh is required (an ~/.ssh/config alias or [user@]host[:port])' };
-  }
-  const db = optionalBool(dflt, 'default');
-  if (!db.ok) return db;
-
-  const value: HostUpsert = { alias, ssh: ssh.trim(), default: db.value };
-
-  if (connection !== undefined) {
-    if (!isObject(connection)) return { ok: false, message: 'connection must be an object' };
-    const { host, user, port } = connection;
-    if (typeof host !== 'string' || host.trim().length === 0) {
-      return { ok: false, message: 'connection.host is required when connection is given' };
-    }
-    // A host that is itself an alias would defeat the point of sending one.
-    if (/[@/\s]/.test(host.trim())) {
-      return { ok: false, message: 'connection.host must be a hostname or IP' };
-    }
-    const conn: NonNullable<HostUpsert['connection']> = { host: host.trim() };
-    if (user !== undefined) {
-      if (typeof user !== 'string' || user.trim().length === 0) {
-        return { ok: false, message: 'connection.user must be a non-empty string' };
-      }
-      conn.user = user.trim();
-    }
-    if (port !== undefined) {
-      if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
-        return { ok: false, message: 'connection.port must be a port number' };
-      }
-      conn.port = port;
-    }
-    value.connection = conn;
-  }
-
-  if (identity !== undefined) {
-    if (typeof identity !== 'string' || !identity.includes('PRIVATE KEY')) {
-      return { ok: false, message: 'identity must be a PEM-encoded private key' };
-    }
-    if (Buffer.byteLength(identity, 'utf8') > MAX_IDENTITY_BYTES) {
-      return { ok: false, message: 'identity is too large to be a private key' };
-    }
-    if (!value.connection) {
-      // Without the expansion the key has nothing to authenticate against: the
-      // `ssh` string may be an alias this machine cannot resolve.
-      return { ok: false, message: 'identity requires connection (send the ssh -G expansion)' };
-    }
-    value.identity = identity;
-  }
-
-  return { ok: true, value };
-}
-
 // ── git operations ──
 export const GIT_OPS = ['checkout', 'branch', 'pull', 'push', 'push-host'] as const;
 export type GitOp = (typeof GIT_OPS)[number];
@@ -873,28 +562,6 @@ function optionalStringArray(v: unknown, field: string): Parsed<string[] | undef
  * perfectly valid bake. The bake itself resolves each value through the agent's
  * own declaration, where an unknown key is simply not consumed.
  */
-function optionalAgentSettings(
-  v: unknown,
-): Parsed<Record<string, Record<string, string | boolean>> | undefined> {
-  if (v === undefined) return { ok: true, value: undefined };
-  const bad = {
-    ok: false as const,
-    message: 'agentSettings must be an object of {agent: {key: string|boolean}}',
-  };
-  if (!isObject(v)) return bad;
-  const out: Record<string, Record<string, string | boolean>> = {};
-  for (const [agent, values] of Object.entries(v)) {
-    if (!isObject(values)) return bad;
-    const block: Record<string, string | boolean> = {};
-    for (const [key, value] of Object.entries(values)) {
-      if (typeof value !== 'string' && typeof value !== 'boolean') return bad;
-      block[key] = value;
-    }
-    out[agent] = block;
-  }
-  return { ok: true, value: Object.keys(out).length > 0 ? out : undefined };
-}
-
 export function parseGitCheckout(body: unknown): Parsed<{ branch: string; args?: string[] }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { branch } = body;
@@ -1029,67 +696,6 @@ export function parseBoxBackup(body: unknown): Parsed<{
   };
 }
 
-// ── restore ──
-// Bring a backed-up bot back as a new box. `bot` is the only required field: the
-// stamp defaults to whatever `latest` points at, which is the answer a user
-// clicking "restore" almost always means.
-export function parseRestoreProject(body: unknown): Parsed<RestoreProjectInput> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  if (typeof body.bot !== 'string' || body.bot.trim().length === 0) {
-    return { ok: false, message: 'bot is required (string)' };
-  }
-  const stamp = optionalString(body.stamp, 'stamp');
-  if (!stamp.ok) return stamp;
-  const name = optionalString(body.name, 'name');
-  if (!name.ok) return name;
-  const provider = optionalString(body.provider, 'provider');
-  if (!provider.ok) return provider;
-  const into = optionalString(body.into, 'into');
-  if (!into.ok) return into;
-  // Absolute-only, for the same reason clone's `into` is: a working directory is
-  // client state that does not travel over an API, and the hub daemon's cwd is
-  // wherever it happened to be started.
-  if (into.value !== undefined && into.value.length > 0 && !into.value.startsWith('/')) {
-    return { ok: false, message: 'into must be an absolute path' };
-  }
-  const force = optionalBool(body.force, 'force');
-  if (!force.ok) return force;
-  const persistent = optionalBool(body.persistent, 'persistent');
-  if (!persistent.ok) return persistent;
-  return {
-    ok: true,
-    value: {
-      bot: body.bot.trim(),
-      stamp: stamp.value,
-      name: name.value,
-      provider: provider.value,
-      into: into.value,
-      force: force.value,
-      persistent: persistent.value,
-    },
-  };
-}
-
-// ── prune ──
-// Fleet cleanup. Without `provider` (or provider === 'docker'): remove orphan
-// docker records/resources (+ project configs with `all`). With a cloud provider
-// name: enumerate untracked sandboxes, deleting them when !dryRun.
-export function parsePrune(body: unknown): Parsed<{
-  all?: boolean;
-  dryRun?: boolean;
-  provider?: string;
-}> {
-  if (body === undefined || body === null) return { ok: true, value: {} };
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const all = optionalBool(body.all, 'all');
-  if (!all.ok) return all;
-  const dryRun = optionalBool(body.dryRun, 'dryRun');
-  if (!dryRun.ok) return dryRun;
-  const provider = optionalString(body.provider, 'provider');
-  if (!provider.ok) return provider;
-  return { ok: true, value: { all: all.value, dryRun: dryRun.value, provider: provider.value } };
-}
-
 // Read + JSON-parse a request body, tolerating an empty body as {}.
 export async function readJson(req: Request): Promise<Parsed<unknown>> {
   const text = await req.text();
@@ -1183,91 +789,6 @@ function isRepoKey(v: unknown): v is string {
   );
 }
 
-export interface CheckoutReportInput {
-  machineId: string;
-  label: string;
-  entries: { repoKey: string; folder: string; head?: string }[];
-  removed: { repoKey: string; folder: string }[];
-}
-
-function parseCheckoutRows(
-  v: unknown,
-  field: string,
-): Parsed<{ repoKey: string; folder: string; head?: string }[]> {
-  if (v === undefined) return { ok: true, value: [] };
-  if (!Array.isArray(v)) return { ok: false, message: `${field} must be an array` };
-  if (v.length > 500) return { ok: false, message: `too many ${field} (max 500)` };
-  const out: { repoKey: string; folder: string; head?: string }[] = [];
-  for (const raw of v) {
-    if (!isObject(raw)) return { ok: false, message: `each of ${field} must be an object` };
-    const { repoKey, folder, head } = raw;
-    if (!isRepoKey(repoKey)) {
-      return { ok: false, message: `${field}[].repoKey must be a repo key (host/path or local:…)` };
-    }
-    if (typeof folder !== 'string' || !folder.startsWith('/') || folder.length > 4096) {
-      return { ok: false, message: `${field}[].folder must be an absolute path` };
-    }
-    const parsedHead = optionalString(head, `${field}[].head`);
-    if (!parsedHead.ok) return parsedHead;
-    out.push({
-      repoKey,
-      folder,
-      ...(parsedHead.value ? { head: parsedHead.value.slice(0, 255) } : {}),
-    });
-  }
-  return { ok: true, value: out };
-}
-
-/**
- * `PUT /checkouts`: one machine's report. A report with no machine id is
- * refused: a hostname alone vouches for nothing (`machineKeyIn`'s rule), and
- * there is no legacy hostname-keyed data to adopt.
- */
-export function parseCheckoutReport(body: unknown): Parsed<CheckoutReportInput> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { machineId, label, entries, removed } = body;
-  if (typeof machineId !== 'string' || !MACHINE_ID_RE.test(machineId)) {
-    return {
-      ok: false,
-      message: 'machineId is required (a lowercase UUID); a hostname alone is not accepted',
-    };
-  }
-  if (typeof label !== 'string' || label.trim().length === 0 || label.length > 255) {
-    return { ok: false, message: 'label is required (the reporting machine’s hostname)' };
-  }
-  const parsedEntries = parseCheckoutRows(entries, 'entries');
-  if (!parsedEntries.ok) return parsedEntries;
-  const parsedRemoved = parseCheckoutRows(removed, 'removed');
-  if (!parsedRemoved.ok) return parsedRemoved;
-  return {
-    ok: true,
-    value: {
-      machineId,
-      label,
-      entries: parsedEntries.value,
-      removed: parsedRemoved.value.map(({ repoKey, folder }) => ({ repoKey, folder })),
-    },
-  };
-}
-
-/** `GET /checkouts?repoKey=&machineId=` filters. */
-export function parseCheckoutFilter(
-  params: URLSearchParams,
-): Parsed<{ repoKey?: string; machineId?: string }> {
-  const repoKey = params.get('repoKey') ?? undefined;
-  const machineId = params.get('machineId') ?? undefined;
-  if (repoKey !== undefined && !isRepoKey(repoKey)) {
-    return { ok: false, message: 'repoKey must be a repo key (host/path or local:…)' };
-  }
-  if (machineId !== undefined && !MACHINE_ID_RE.test(machineId)) {
-    return { ok: false, message: 'machineId must be a machine id (a lowercase UUID)' };
-  }
-  return {
-    ok: true,
-    value: { ...(repoKey ? { repoKey } : {}), ...(machineId ? { machineId } : {}) },
-  };
-}
-
 /**
  * The folders are the CLIENT's: it scans them and posts the facts, so a hub that
  * holds no checkout (a control box) registers the same workspace. Nothing here
@@ -1309,110 +830,7 @@ export function gitIdentityFieldProblem(value: unknown, field: string): string |
  */
 export const ACCOUNT_ID_RE = /^[a-z0-9](?:[a-z0-9_-]{0,30}[a-z0-9])?$/;
 
-// ── checkpoint store queries (GET|DELETE /checkpoints, PUT /checkpoints/default) ──
-
-const CHECKPOINT_PROVIDER_RE = /^[a-z][a-z0-9-]{0,39}$/;
-const CHECKPOINT_SEGMENT_RE = /^[0-9a-f]{16}-[a-z0-9_]{1,32}$/;
-
 /** A checkpoint name as a path segment of the store: no separators, no `.`/`..`. */
 function isCheckpointName(v: string): boolean {
   return v.length > 0 && v.length <= 200 && !/[/\\\0]/.test(v) && v !== '.' && v !== '..';
-}
-
-export interface CheckpointScopeQuery {
-  project?: string;
-  repo?: string;
-  subdir?: string;
-  segment?: string;
-}
-
-/**
- * Which store a checkpoint query names: `project` (an absolute project root on
- * the hub's machine), `repo` (+ `subdir`: the checkpoints of boxes the hub's
- * worker built from that repo), or `segment` (an unmatched `-g` group; DELETE
- * only). Exactly one.
- */
-export function parseCheckpointScopeQuery(
-  params: URLSearchParams,
-  opts: { allowSegment: boolean },
-): Parsed<CheckpointScopeQuery> {
-  const project = params.get('project') ?? undefined;
-  const repo = params.get('repo') ?? undefined;
-  const segment = params.get('segment') ?? undefined;
-  const given = [project, repo, opts.allowSegment ? segment : undefined].filter(
-    (v) => v !== undefined && v.length > 0,
-  );
-  if (given.length !== 1) {
-    return {
-      ok: false,
-      message: opts.allowSegment
-        ? 'send exactly one of project (an absolute project root), repo (a repo URL) or segment'
-        : 'send exactly one of project (an absolute project root) or repo (a repo URL)',
-    };
-  }
-  if (repo !== undefined && repo.length > 1024) {
-    return { ok: false, message: 'repo too long (max 1024 chars)' };
-  }
-  if (segment && !CHECKPOINT_SEGMENT_RE.test(segment)) {
-    return { ok: false, message: 'segment must be a checkpoint store segment (<hash>-<name>)' };
-  }
-  const sub = parseProjectSubdir(params.get('subdir') ?? undefined, 'subdir');
-  if (!sub.ok) return sub;
-  if (sub.value && !repo) return { ok: false, message: 'subdir is only valid with repo' };
-  return {
-    ok: true,
-    value: {
-      ...(project ? { project } : {}),
-      ...(repo ? { repo } : {}),
-      ...(sub.value ? { subdir: sub.value } : {}),
-      ...(segment && opts.allowSegment ? { segment } : {}),
-    },
-  };
-}
-
-export function parseCheckpointRef(v: string | null | undefined): Parsed<string> {
-  if (!v) return { ok: false, message: 'ref is required (the checkpoint name)' };
-  if (!isCheckpointName(v)) return { ok: false, message: 'ref is not a checkpoint name' };
-  return { ok: true, value: v };
-}
-
-export function parseCheckpointProvider(v: string | null | undefined): Parsed<string | undefined> {
-  if (v === undefined || v === null || v === '') return { ok: true, value: undefined };
-  if (!CHECKPOINT_PROVIDER_RE.test(v))
-    return { ok: false, message: 'provider is not a provider name' };
-  return { ok: true, value: v };
-}
-
-/** Body of PUT /checkpoints/default: `{repo, subdir?, provider, ref: string | null}`. */
-export function parseCheckpointDefault(body: unknown): Parsed<{
-  repo: string;
-  subdir?: string;
-  provider: string;
-  ref: string | null;
-}> {
-  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { repo, subdir, provider, ref } = body;
-  if (typeof repo !== 'string' || repo.length === 0 || repo.length > 1024) {
-    return { ok: false, message: 'repo is required (a repo URL, max 1024 chars)' };
-  }
-  if (typeof provider !== 'string' || !CHECKPOINT_PROVIDER_RE.test(provider)) {
-    return { ok: false, message: 'provider is required (a provider name)' };
-  }
-  if (provider === 'docker') {
-    return { ok: false, message: 'docker checkpoints are not stored by repo' };
-  }
-  if (ref !== null && (typeof ref !== 'string' || !isCheckpointName(ref))) {
-    return { ok: false, message: 'ref must be a checkpoint name, or null to clear the default' };
-  }
-  const sub = parseProjectSubdir(subdir, 'subdir');
-  if (!sub.ok) return sub;
-  return {
-    ok: true,
-    value: {
-      repo,
-      ...(sub.value ? { subdir: sub.value } : {}),
-      provider,
-      ref: ref as string | null,
-    },
-  };
 }

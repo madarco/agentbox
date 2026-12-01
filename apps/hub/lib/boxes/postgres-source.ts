@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { PostgresStore } from '@agentbox/relay/control-plane';
 import { LEGACY_AGENT_STATUS_KEYS, normalizeAgentStatus } from '@agentbox/core';
-import type { AgentStatusEntry, AgentStatusMap } from '@agentbox/core';
+import type { AgentStatusEntry, AgentStatusMap, TenantFilter } from '@agentbox/core';
 import { repoNameFromRegistration } from './project-name';
 import { lastUsedFromRegistrations, type LastUsedRegistration } from './project-defaults';
 import { seedSlugsFor } from './seed-slug';
@@ -252,6 +252,19 @@ function getStore(url: string): Promise<PostgresStore> {
     });
   }
   return storePromise;
+}
+
+/** The poll-mode approvals of one organization's boxes (`GET /api/v1/approvals` on this path). */
+export async function getPostgresApprovals(filter: TenantFilter): Promise<Approval[]> {
+  const url = process.env.POSTGRES_URL ?? process.env.RELAY_STORE_URL;
+  if (!url) throw new Error('hub: POSTGRES_URL required for the hosted source');
+  const store = await getStore(url);
+  const approvals: Approval[] = [];
+  for (const r of await store.listBoxes(filter)) {
+    const pending = (await store.listPendingPrompts(r.boxId, filter)) as unknown as PromptRow[];
+    for (const row of pending) approvals.push(mapApproval(r.boxId, row));
+  }
+  return approvals;
 }
 
 export async function getPostgresDashboardData(): Promise<Omit<HubState, 'authMode'>> {

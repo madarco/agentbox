@@ -85,13 +85,13 @@ import {
   toQueueKind,
   type ResolvedCarryEntry,
 } from '@agentbox/core';
-import { createGitIdentity } from './backend/git-identity.js';
+import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
 import {
   rememberRepoScope,
   repoScopeInfo,
   repoScopeLabel,
   resolveWorkerCheckpoint,
-} from './backend/checkpoints.js';
+} from '../app/(projects)/lib/checkpoints.js';
 import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';

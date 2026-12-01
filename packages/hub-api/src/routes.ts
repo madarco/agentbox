@@ -13,6 +13,8 @@ export interface ContractRoute {
   /** The RPC path under `/api/rpc`, e.g. `/devices/code`. */
   rpcPath: string;
   access: NonNullable<HubApiMeta['access']> | 'gated';
+  /** Left out of the published OpenAPI document (`HubApiMeta.unlisted`). */
+  unlisted: boolean;
 }
 
 export function contractRoutes(router: AnyContractRouter, prefix: string[] = []): ContractRoute[] {
@@ -26,6 +28,7 @@ export function contractRoutes(router: AnyContractRouter, prefix: string[] = [])
         path: def.route.path ?? `/${prefix.join('/')}`,
         rpcPath: `/${prefix.join('/')}`,
         access: meta.access ?? 'gated',
+        unlisted: meta.unlisted === true,
       },
     ];
   }

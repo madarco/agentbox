@@ -9,7 +9,7 @@ import {
   detectLabRole,
   DOCKER_MACHINE_RE,
   machineLabel,
-} from '../lib/backend/docker-machine';
+} from '../app/(benchmarks)/lib/docker-machine';
 
 const GiB = 1024 ** 3;
 

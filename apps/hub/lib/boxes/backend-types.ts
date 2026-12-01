@@ -3,9 +3,10 @@ import type { AddBoxAgentResult } from '../backend/box-agents';
 import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
-import type { HubState, ProviderOption, ProviderSizeCheck } from './types';
+import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
+import type { HubState } from './types';
 import type { AgentId } from '@agentbox/core';
-import type { GitAccountView } from '@agentbox/relay';
+import type { CheckoutBackend, ProjectsBackend } from '../../app/(projects)/lib/backend-types';
 import type {
   ManagerBackend,
   TimelineBackend,
@@ -13,9 +14,55 @@ import type {
   WorkspaceBackend,
 } from '../../app/(workspaces)/lib/backend-types';
 
-import type { CheckoutFilter, CheckoutRecord, CheckoutReport } from '@agentbox/relay';
-
 export type * from '../../app/(workspaces)/lib/backend-types';
+// The system domain's types live with it (app/(system)/lib/backend-types.ts).
+import type {
+  OpenTargetInfo,
+  OpenTargetsReport,
+  OpenTargets,
+  PruneResultView,
+  PruneGeneralView,
+  CloudOrphanView,
+  PruneCloudView,
+  PruneView,
+  RemoteDockerHostView,
+  GitIdentityView,
+  GitIdentityBackend,
+  GitAccessInstallation,
+  GitAccessApp,
+  GitAccessView,
+  GitAccessBackend,
+  GitAccountsListView,
+  GitAccountCheckView,
+  GitAccountAddView,
+  GitAccountRemoveView,
+  GitAccountLoginView,
+  GitAccountsBackend,
+  SystemBackend,
+} from '../../app/(system)/lib/backend-types';
+export type {
+  OpenTargetInfo,
+  OpenTargetsReport,
+  OpenTargets,
+  PruneResultView,
+  PruneGeneralView,
+  CloudOrphanView,
+  PruneCloudView,
+  PruneView,
+  RemoteDockerHostView,
+  GitIdentityView,
+  GitIdentityBackend,
+  GitAccessInstallation,
+  GitAccessApp,
+  GitAccessView,
+  GitAccessBackend,
+  GitAccountsListView,
+  GitAccountCheckView,
+  GitAccountAddView,
+  GitAccountRemoveView,
+  GitAccountLoginView,
+  GitAccountsBackend,
+};
 
 // Result of a lifecycle server action.
 // `refused`: the hub said no before trying (an unknown box, a box mid account
@@ -23,19 +70,18 @@ export type * from '../../app/(workspaces)/lib/backend-types';
 // ledger keeps it out of the failure rates (benchmark Phase 1).
 export type ActionResult = { ok: true } | { ok: false; error: string; refused?: true };
 
-// Result of registering or creating a project: the registry id (hash of the
-// canonical root) and that root, so a client can select the project without a
-// second `GET /projects`.
-export type ProjectResult = { ok: true; id: string; path: string } | { ok: false; error: string };
-
-// `POST /projects` create shape: make `<parent>/<name>` and register it.
-export interface CreateProjectInput {
-  parent: string;
-  name: string;
-  // `git init` + a `.gitignore` (`.agentbox/`) + an initial commit on `main`, so
-  // an in-container worktree has a HEAD to branch from. Off = an empty folder.
-  git: boolean;
-}
+export type {
+  BranchList,
+  CheckoutBackend,
+  CheckpointDefaultResult,
+  CheckpointItemView,
+  CheckpointListing,
+  CheckpointProjectView,
+  CheckpointRemoveResult,
+  CreateProjectInput,
+  ProjectResult,
+  ProjectsBackend,
+} from '../../app/(projects)/lib/backend-types';
 
 // Result of a box git/service operation that runs a command in the box. On
 // success it carries the command's stdout/stderr so the UI can surface git's
@@ -52,26 +98,6 @@ export type BoxOpResult =
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
 // @agentbox/* packages out of the Next bundle, like AGENTS/PROVIDERS in validate.ts.
 export type OpenInApp = 'claude' | 'codex' | 'herdr' | 'cmux' | 'vscode' | 'iterm2' | 'finder';
-
-// One app's install/eligibility, as reported by the CLI's `open --targets --json`.
-// `providers` (when present) limits the app to boxes on those providers (e.g.
-// codex -> ['hetzner']); omitted means any provider.
-export interface OpenTargetInfo {
-  available: boolean;
-  /** Why the app is unavailable (install hint); present only when !available. */
-  reason?: string;
-  providers?: string[];
-}
-
-export type OpenTargetsReport = Record<OpenInApp, OpenTargetInfo>;
-
-// `supported` is false when the hub can't launch host GUI apps at all (a remote
-// hub profile, or a non-macOS host) — the UI then shows no Open-in controls.
-// `targets` is null in that case, or when the host probe failed.
-export interface OpenTargets {
-  supported: boolean;
-  targets: OpenTargetsReport | null;
-}
 
 // One supervised service, normalized from either a live `agentbox-ctl status`
 // pull or the persisted box-status snapshot. Fields absent in the persisted
@@ -370,12 +396,6 @@ export interface CreateBoxInput {
   managerId?: string;
 }
 
-// Branch listing for a project's create-box base-branch picker: the current
-// HEAD (the default base) plus local + remote branch names.
-export type BranchList =
-  | { ok: true; current: string | null; branches: string[] }
-  | { ok: false; error: string };
-
 // Create returns immediately with the background job id — the box is built by a
 // detached queue worker; progress streams over the per-job log SSE.
 export type CreateBoxResult = { ok: true; jobId: string } | { ok: false; error: string };
@@ -486,108 +506,6 @@ export type CheckpointCreateResult =
     }
   | { ok: false; error: string; refused?: true };
 
-// One checkpoint row for the listing (docker or a cloud backend). `provider` is
-// 'docker' or the backend name; `isDefault` is resolved server-side against the
-// project's effective config so the CLI need not re-resolve it.
-export interface CheckpointItemView {
-  name: string;
-  provider: string;
-  kind: string;
-  sourceBoxName: string;
-  createdAt: string;
-  isDefault: boolean;
-}
-
-// A project's checkpoints, grouped for the `-g` (all-projects) listing. `label`
-// is the display name (project basename, or the store segment when the project
-// config was GC'd); `projectRoot` is absent for an orphan segment.
-export interface CheckpointProjectView {
-  segment: string;
-  projectRoot?: string;
-  label: string;
-  // Set for the checkpoints of boxes a hub worker built from a repo: the repo
-  // (`host/path`) and the project's folder inside it (docs/hub-checkpoints-plan.md).
-  repo?: string;
-  subdir?: string;
-  // A group with neither a project config nor a repo (an old worker clone's
-  // path): removable only by `segment`.
-  unmatched?: boolean;
-  items: CheckpointItemView[];
-}
-
-export interface CheckpointListing {
-  projects: CheckpointProjectView[];
-}
-
-// Result of deleting a checkpoint from every store that had it. `removed` lists
-// the providers it was deleted from; `clearedKeys` / `warnedKeys` are the default-
-// checkpoint config pointers this delete swept (cleared in the project layer, or
-// warned when the dangling pointer lives in a layer we can't auto-edit).
-export type CheckpointRemoveResult =
-  | {
-      ok: true;
-      removed: string[];
-      clearedKeys: string[];
-      warnedKeys: string[];
-      // Providers whose hub repo default named the removed checkpoint (cleared).
-      clearedHubDefaults?: string[];
-    }
-  | { ok: false; error: string };
-
-// Result of setting / clearing the hub's default checkpoint for a repo + provider.
-export type CheckpointDefaultResult =
-  | {
-      ok: true;
-      provider: string;
-      ref: string | null;
-      repo: string;
-      subdir?: string;
-      previous?: string;
-    }
-  | { ok: false; error: string };
-
-// ── prune (fleet cleanup) ──
-
-// Local (docker) prune outcome — mirrors sandbox-docker's PruneResult (duplicated
-// to keep @agentbox/* out of the Next bundle, like OPEN_IN_APPS above) plus the
-// orphan per-project config dirs the --all tier removes.
-export interface PruneResultView {
-  removedRecords: string[];
-  removedContainers: string[];
-  removedVolumes: string[];
-  removedSnapshotDirs: string[];
-  removedBoxDirs: string[];
-  removedCheckpointImages: string[];
-  dryRun: boolean;
-}
-
-export interface PruneGeneralView {
-  kind: 'general';
-  result: PruneResultView;
-  projectConfigs: string[];
-}
-
-// One untracked cloud sandbox the credentials can see but this fleet doesn't track.
-export interface CloudOrphanView {
-  sandboxId: string;
-  name?: string;
-  state?: string;
-  createdAt?: string;
-}
-
-export interface PruneCloudView {
-  kind: 'cloud';
-  provider: string;
-  dryRun: boolean;
-  orphans: CloudOrphanView[];
-  deleted: number;
-  failed: number;
-  // Control-box registrations reaped for the deleted sandboxes (0 on a dry run).
-  reaped: number;
-}
-
-export type PruneView = PruneGeneralView | PruneCloudView | { kind: 'error'; error: string };
-
 // ── agent state ──
 
 // The box's in-box coding-agent status snapshot. Bodies are typed `unknown` here
@@ -623,12 +541,12 @@ export interface HubBackend
     ManagerBackend,
     TimelineBackend,
     CheckoutBackend,
+    ProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
-    GitIdentityBackend,
-    GitAccessBackend,
-    GitAccountsBackend,
+    SystemBackend,
     HubSkillsBackend,
+    ApprovalsBackend,
     HostSessionsBackend {
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
@@ -671,76 +589,12 @@ export interface HubBackend
   // token is an exec into the box, and it is a live credential that has no
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
-  // Answer a pending host-action approval; resolves the parked in-box RPC.
-  // `cancelled` marks a dismissal distinctly from a plain deny in the audit
-  // trail (the `agent approve --cancel` capability); both resolve as not-approved.
-  // `openedByClient` is for `open-link` only: the caller already opened the URL
-  // on its own machine, so the host must not open it again. Answering is also
-  // the CLAIM — `ok: false` means another surface got there first.
-  answerApproval(
-    id: string,
-    answer: 'y' | 'n',
-    cancelled?: boolean,
-    openedByClient?: boolean,
-  ): Promise<ActionResult>;
-  // Provider list enriched with base-image freshness (`baseStatus`/
-  // `baseStaleReason`). Off the getData() hot path — computing it loads provider
-  // code + hashes the runtime build context (memoized with a short TTL). Backs
-  // GET /api/v1/providers?freshness=1 so the default endpoint stays fast.
-  // `expandRemoteDockerHosts` (create pickers only) replaces the single
-  // remote-docker entry with one `docker:<alias>` option per registered host.
-  providersWithFreshness(opts?: { expandRemoteDockerHosts?: boolean }): Promise<ProviderOption[]>;
   // Enqueue a background create job for a registered project; returns the jobId.
   create(input: CreateBoxInput, meta?: TimelineMeta): Promise<CreateBoxResult>;
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
   createPreflight(input: CreatePreflightInput): Promise<CreatePreflightResult>;
-  // Persist a provider's credentials (validated against the cloud, then written
-  // to ~/.agentbox/secrets.env). `fields` is provider-specific (e.g. { apiKey },
-  // { token }, { token, teamId?, projectId? }). Never returns secret values.
-  setProviderCredentials(id: string, fields: Record<string, string>): Promise<ActionResult>;
-  // Would creating a box at `size` on this provider actually get that size?
-  // Most backends honour a size per create and answer `false`. Daytona and e2b
-  // fix resources when the base is baked and discard anything else, so they
-  // answer `true` with the sentence to show the user — which is what lets a
-  // create form re-bake only when it has to, instead of on every size change.
-  // A provider with no `sizeIgnoredReason` hook answers `false`.
-  // With `location`, also asks the provider's live catalog (`checkPlacement`)
-  // whether that size (empty = the configured default) exists there.
-  checkProviderSize(
-    id: string,
-    size: string,
-    where?: { location?: string; agent?: string; projectId?: string },
-  ): Promise<ProviderSizeCheck>;
-  // Enqueue a background image-bake (prepare) job for a provider; returns the
-  // jobId (progress streams over the per-job log SSE, like create). Reuses an
-  // in-flight bake for the same provider if one exists.
-  prepareProvider(
-    id: string,
-    opts?: {
-      force?: boolean;
-      /** Each agent's declared settings, keyed by agent id. */
-      agentSettings?: Readonly<Record<string, Readonly<Record<string, string | boolean>>>>;
-      /** Agents to bake into the base. Omitted/empty = agentless. */
-      agents?: string[];
-      build?: boolean;
-      size?: string;
-      location?: string;
-      name?: string;
-    },
-  ): Promise<CreateBoxResult>;
-  // List a project's branches (local + remote) + its current HEAD, for the
-  // create-box base-branch picker. Resolves the project by id server-side.
-  listBranches(projectId: string): Promise<BranchList>;
-  // Register a folder (absolute path) as a project so it can host boxes.
-  addProject(absPath: string): Promise<ProjectResult>;
-  // Create `<parent>/<name>` (empty, or a fresh git repo) and register it.
-  // Refuses an existing target and a parent that sits inside another project.
-  createProject(input: CreateProjectInput): Promise<ProjectResult>;
-  // Unregister a project by id (hash). Refuses if the project still has boxes or
-  // in-flight create jobs — only an empty project can be removed.
-  removeProject(projectId: string): Promise<ActionResult>;
   // List a directory on the hub host for the folder picker. `dir` defaults to the
   // user's home; entries are the immediate subdirectories.
   browseDir(dir?: string): Promise<BrowseDirResult>;
@@ -805,43 +659,6 @@ export interface HubBackend
     id: string,
     opts: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean },
   ): Promise<CheckpointCreateResult>;
-  // List a project's checkpoints (docker + every cloud backend), or all projects'
-  // when `global`. `project` is an absolute project root on the hub's machine.
-  // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
-  // built from that repo instead (docs/hub-checkpoints-plan.md).
-  listCheckpoints(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    global?: boolean;
-  }): Promise<CheckpointListing>;
-  // Delete a checkpoint from every store that has it (or just `provider`'s store),
-  // clearing any dangling default-checkpoint config pointer. Exactly one of
-  // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
-  removeCheckpoint(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    segment?: string;
-    ref: string;
-    provider?: string;
-  }): Promise<CheckpointRemoveResult>;
-  // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
-  // (+ folder) and provider: what a worker create from that repo starts from
-  // when the requester sends no snapshot.
-  setCheckpointDefault(opts: {
-    repo: string;
-    subdir?: string;
-    provider: string;
-    ref: string | null;
-  }): Promise<CheckpointDefaultResult>;
-
-  // ── prune (fleet cleanup) ──
-  // Without `provider` (or provider === 'docker'): remove orphan docker records/
-  // resources (`pruneBoxes`) + orphan project configs. With a cloud provider:
-  // enumerate untracked sandboxes, and (when !dryRun) delete them + reap their
-  // control-box registrations.
-  pruneFleet(opts: { all?: boolean; dryRun?: boolean; provider?: string }): Promise<PruneView>;
 
   // ── agent state ──
   // The box's in-box coding-agent status snapshot (from the persisted status
@@ -870,45 +687,10 @@ export interface HubBackend
   ): Promise<BoxLogAttachSpec>;
 
   // ── host "open in" launchers (localhost hub on macOS only) ──
-  // Which host apps are installed + provider-eligible, for the detail-page menu.
-  // `supported: false` when the hub can't launch host GUIs (remote/non-macOS).
-  openTargets(): Promise<OpenTargets>;
   // Launch the box in a host app by re-shelling the installed `agentbox open
   // <id> --in <app>` (which owns all the SSH-alias / deep-link / terminal-spawn
   // logic). Refuses when openTargets() would report unsupported.
   openIn(id: string, app: OpenInApp): Promise<ActionResult>;
-
-  // ── remote-docker host aliases (~/.agentbox/remote-docker-hosts.json) ──
-  // List the registered remote-docker host aliases with their baked/default state.
-  listRemoteDockerHosts(): Promise<RemoteDockerHostView[]>;
-  // Register an alias -> SSH connection: validates + probes the host (ssh + docker)
-  // before saving. Does NOT bake the image (would block for minutes). `default`
-  // also pins it as box.remoteDockerHost (global).
-  //
-  // `connection` + `identity` arrive when another machine SHARES one of its
-  // engines with this hub: the ssh string may be an alias only that machine can
-  // resolve, so the sender includes the `ssh -G` expansion and a private key
-  // minted for us. The key is written to this hub's own key dir (0600) and the
-  // probe runs with it, so success means WE can reach the engine.
-  addRemoteDockerHost(
-    alias: string,
-    ssh: string,
-    opts?: {
-      default?: boolean;
-      connection?: { host: string; user?: string; port?: number };
-      identity?: string;
-    },
-  ): Promise<ActionResult>;
-  // Forget an alias: drops it from the registry + baked-image record, clears the
-  // global default if it pointed here. Returns the box names created against the
-  // alias (now unreachable) so the caller can warn. Local record only.
-  removeRemoteDockerHost(
-    alias: string,
-  ): Promise<{ ok: true; boxesAffected: string[] } | { ok: false; error: string }>;
-  // Enqueue a background bake of the box image on one host (async; returns the
-  // jobId — progress streams over GET /jobs/{id}/logs, like prepareProvider).
-  // Reuses an in-flight bake for the same host if one exists.
-  bakeRemoteDockerHost(alias: string): Promise<CreateBoxResult>;
 
   // ── workspace sync / clone (host <-> live box) ──
 
@@ -1123,162 +905,6 @@ export type PrepareCloneResult =
     }
   | { ok: false; error: string };
 
-// One remote-docker host alias, as surfaced by the hub API.
-export interface RemoteDockerHostView {
-  alias: string;
-  /** The SSH connection string the alias resolves to. */
-  ssh: string;
-  /** Whether the box image is baked on this host (from the prepared-state record). */
-  baked: boolean;
-  bakedImageRef?: string;
-  /** Whether this alias is the configured default (box.remoteDockerHost). */
-  default: boolean;
-  /**
-   * True when this hub holds its own key for the host — i.e. the entry was
-   * shared with it rather than registered from its own `~/.ssh/config`.
-   */
-  managedKey?: boolean;
-}
-
-/** The checkouts registry (`apps/hub/lib/backend/checkouts.ts`). */
-export interface CheckoutBackend {
-  listCheckouts(filter?: CheckoutFilter): Promise<CheckoutRecord[]>;
-  /** Apply one machine's report (idempotent; only its own rows are touched). */
-  reportCheckouts(
-    report: CheckoutReport,
-  ): Promise<{ ok: true; checkouts: CheckoutRecord[] } | { ok: false; error: string }>;
-  /** Record folders on THIS hub's own disk (project registration). Best-effort. */
-  recordLocalCheckouts(folders: readonly string[]): Promise<void>;
-}
-
 export type AccountResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict'; error: string };
-
-/** `GET/PUT /api/v1/settings/git-identity`: the hub's default committer identity. */
-export interface GitIdentityView {
-  identity: { name: string; email: string } | null;
-  /** Set on an `ifUnset` write that found an identity already in force. */
-  unchanged?: true;
-}
-
-export interface GitIdentityBackend {
-  getHubGitIdentity(): Promise<GitIdentityView>;
-  /** `{ identity: {name, email} | null, ifUnset? }`. */
-  setHubGitIdentity(input: unknown): Promise<AccountResult<GitIdentityView>>;
-}
-
-/** Where a GitHub App is installed (`GET /app/installations`). */
-export interface GitAccessInstallation {
-  account: string;
-  repositories: 'all' | 'selected';
-}
-
-export interface GitAccessApp {
-  id: string;
-  name?: string;
-  slug?: string;
-  url?: string;
-  owner?: string;
-  installations?: GitAccessInstallation[];
-}
-
-/**
- * `GET /api/v1/settings/git-access`: how this hub reaches GitHub. `local` = the
- * PC's own git and `gh`; `gh` = a token `hub setup` copied to the control box;
- * `app` = a GitHub App leasing 1-hour single-repo tokens. Never carries a token.
- */
-export interface GitAccessView {
-  mode: 'local' | 'gh' | 'app';
-  /** The GitHub host the credential is for (`github.com` unless `GH_HOST`). */
-  host: string;
-  /** `local`: the PC's `gh` login; `gh`: the account the hub's token resolves to. */
-  login?: string;
-  /** `gh` only: whether the hub holds a token at all. */
-  tokenPresent?: boolean;
-  /** `gh` only: GitHub answered 401 for the token. */
-  tokenRejected?: true;
-  /**
-   * `app`: the App boxes lease from. `gh`: present (id only) when an App is
-   * configured too, because the create worker clones through it.
-   */
-  app?: GitAccessApp;
-  /** Why `login` / `app` details are missing, when a lookup failed. */
-  error?: string;
-}
-
-export interface GitAccessBackend {
-  getGitAccess(): Promise<GitAccessView>;
-}
-
-/** `GET /api/v1/settings/git-accounts` (docs/hub-git-accounts-plan.md). Never a token. */
-export interface GitAccountsListView {
-  /** False off a control box in `hub.gitAuth=gh` mode; `reason` says why. */
-  available: boolean;
-  reason?: string;
-  accounts: GitAccountView[];
-}
-
-/** What GitHub said about a token, before anything is stored. */
-export interface GitAccountCheckView {
-  host: string;
-  login: string;
-  /** Classic token scopes (`X-OAuth-Scopes`); empty for fine-grained tokens. */
-  scopes: string[];
-  /** The scopes far beyond what the hub needs. */
-  overbroad: string[];
-  /** Read access to the known repos of the named owners. */
-  access: { repo: string; ok: boolean; status: number }[];
-  warnings: string[];
-}
-
-export interface GitAccountAddView {
-  account: GitAccountView;
-  check: GitAccountCheckView;
-  warnings: string[];
-  /** Owners `replace` moved off another login. */
-  moved: { owner: string; from: string }[];
-}
-
-export interface GitAccountRemoveView {
-  host: string;
-  login: string;
-  owners: string[];
-  /** The whole account went (not just one owner). */
-  accountRemoved: boolean;
-}
-
-/** A hub-run `gh auth login` device sign-in. Never carries the token. */
-export interface GitAccountLoginView {
-  session: string;
-  host: string;
-  owners: string[];
-  /**
-   * `starting` until gh prints the code; `waiting` for the user to approve it;
-   * `saving` while the token is checked and stored; then `done`, `error` or
-   * `cancelled`.
-   */
-  state: 'starting' | 'waiting' | 'saving' | 'done' | 'error' | 'cancelled';
-  userCode?: string;
-  url?: string;
-  /** Set on `done`. */
-  result?: GitAccountAddView;
-  error?: string;
-  startedAt: string;
-  updatedAt: string;
-  expiresAt: string;
-}
-
-export interface GitAccountsBackend {
-  listGitAccounts(): Promise<GitAccountsListView>;
-  checkGitAccountToken(input: unknown): Promise<AccountResult<GitAccountCheckView>>;
-  addGitAccount(input: unknown): Promise<AccountResult<GitAccountAddView>>;
-  removeGitAccount(
-    host: string,
-    login: string,
-    owner?: string,
-  ): Promise<AccountResult<GitAccountRemoveView>>;
-  startGitAccountLogin(input: unknown): Promise<AccountResult<GitAccountLoginView>>;
-  getGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
-  cancelGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
-}

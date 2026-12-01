@@ -1,5 +1,5 @@
-// The workspaces, managers and tasks outputs are `wire()`: served untouched,
-// documented by a zod schema nothing runs at request time. This holds the
+// The workspaces, managers and tasks outputs are `asReturned()`: served
+// untouched, documented by a zod schema nothing runs at request time. This holds the
 // documentation to the wire: every success body the golden test recorded must
 // parse against the schema its procedure documents.
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ContractProcedure } from '@orpc/contract';
-import { contractRoutes, hubApiContract, isWireSchema } from '@agentbox/hub-api';
+import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
 
 interface Recorded {
   call: string;
@@ -63,11 +63,13 @@ describe('workspaces wire outputs match their documented schemas', () => {
       outputSchema?: unknown;
       route: { outputStructure?: string };
     };
-    expect(isWireSchema(def.outputSchema)).toBe(true);
-    if (!isWireSchema(def.outputSchema)) return;
+    // `asReturned` only replaces `~standard`; zod's own parse still checks the shape.
+    const schema = def.outputSchema as {
+      safeParse(v: unknown): { success: boolean; error?: { issues: unknown[] } };
+    };
     const body = withUuids(r.body);
     const value = def.route.outputStructure === 'detailed' ? { status: r.status, body } : body;
-    const parsed = def.outputSchema.doc.safeParse(value);
+    const parsed = schema.safeParse(value);
     expect(parsed.success, JSON.stringify(parsed.error?.issues.slice(0, 3))).toBe(true);
   });
 });

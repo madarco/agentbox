@@ -22,6 +22,12 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'post /managers/{id}/attach-box': ['503'],
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  'get /activity': ['401'],
+  'get /checkouts': ['500'],
+  'put /checkouts': ['403', '500'],
+  'get /checkpoints': ['404', '409'],
+  'delete /checkpoints': ['409'],
+  'put /checkpoints/default': ['409'],
   'get /accounts': ['500'],
   'post /accounts': ['500', '503'],
   'post /accounts/import': ['403', '500', '503'],
@@ -35,6 +41,10 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'get /accounts/{agent}/{id}/login': ['400', '500', '503'],
   'delete /accounts/{agent}/{id}/login': ['400', '500', '503'],
   'post /accounts/{agent}/{id}/login/code': ['500', '503'],
+  // A refused remove or bake is a 409, an unknown provider plugin's bake a 404.
+  'delete /hosts/{alias}': ['409'],
+  'post /hosts/{alias}/bake': ['409'],
+  'post /providers/{id}/prepare': ['404'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -48,10 +58,10 @@ function deref(doc: Json, s: unknown): unknown {
 function shape(doc: Json, raw: unknown): unknown {
   const s = deref(doc, raw) as Json | undefined;
   if (!s) return undefined;
-  // `oneOf` of a value and null reads the same as `anyOf`.
-  const union = s.anyOf ?? s.oneOf;
+  // `oneOf` and `anyOf` accept the same bodies here (the branches never overlap).
+  const union = (s.anyOf ?? s.oneOf) as Json[] | undefined;
   if (Array.isArray(union)) {
-    const branches = (union as Json[]).map((b) => shape(doc, b) as Json);
+    const branches = union.map((b) => shape(doc, b) as Json);
     const nonNull = branches.filter((b) => b.type !== 'null');
     if (nonNull.length === 1 && branches.length === 2) {
       return { ...nonNull[0], nullable: true };
@@ -59,7 +69,8 @@ function shape(doc: Json, raw: unknown): unknown {
     return { anyOf: branches };
   }
   let type = s.type;
-  let nullable = false;
+  // OpenAPI 3.0's `nullable: true` spells the same as a `'null'` type.
+  let nullable = s.nullable === true;
   if (Array.isArray(type)) {
     nullable = type.includes('null');
     const rest = type.filter((t) => t !== 'null');
@@ -68,8 +79,7 @@ function shape(doc: Json, raw: unknown): unknown {
   // An integer is a number on the wire; the hand-written document said `number` for both.
   if (type === 'integer') type = 'number';
   const out: Json = { type };
-  // OpenAPI 3.0's `nullable: true`, which parts of the hand-written document use.
-  if (nullable || s.nullable === true) out.nullable = true;
+  if (nullable) out.nullable = true;
   if (s.format) out.format = s.format;
   if (s.properties) {
     out.properties = Object.fromEntries(

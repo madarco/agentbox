@@ -2,16 +2,17 @@
 // (app/(dashboard)/api/v1/lib/openapi.ts) with every path the contract serves
 // replaced by the generated description of that procedure. Phase 4 of the
 // multi-user plan converts the rest domain by domain, then drops openapi.ts.
-import { OpenAPIGenerator, type ConditionalSchemaConverter } from '@orpc/openapi';
-import type { AnySchema } from '@orpc/contract';
+import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import {
   accountPolicySchema,
   API_ERROR_STATUS,
+  approvalSchema,
+  benchmarksComponents,
   contractRoutes,
   deviceSchema,
   hubApiContract,
-  isWireSchema,
+  projectsCommonSchemas,
   workspacesCommonSchemas,
   skillsCommonSchemas,
   type HubApiMeta,
@@ -20,33 +21,32 @@ import { buildOpenApi } from '@/app/(dashboard)/api/v1/lib/openapi';
 
 type Json = Record<string, unknown>;
 
-/** The procedures REST serves (all but the ones the contract marks private). */
-export function restRoutes() {
-  return contractRoutes(hubApiContract).filter((r) => r.access !== 'private');
+/** Left out of the published document: private (RPC only) and unlisted (owner-only) procedures. */
+function published(meta: HubApiMeta): boolean {
+  return meta.access !== 'private' && meta.unlisted !== true;
 }
 
-const zodConverter = new ZodToJsonSchemaConverter();
-
-/** A `wire()` output is documented by the zod schema it carries (packages/hub-api/src/wire.ts). */
-const wireConverter: ConditionalSchemaConverter = {
-  condition: (schema) => isWireSchema(schema),
-  convert: (schema, options) =>
-    zodConverter.convert(isWireSchema(schema) ? (schema.doc as AnySchema) : schema, options),
-};
+/** The procedures the published document describes. */
+export function restRoutes() {
+  return contractRoutes(hubApiContract).filter((r) => r.access !== 'private' && !r.unlisted);
+}
 
 let generated: Promise<Json> | undefined;
 
 /** The contract's own OpenAPI document (paths relative to `/api/v1`). Built once. */
 export function contractOpenApi(): Promise<Json> {
-  generated ??= new OpenAPIGenerator({ schemaConverters: [wireConverter, zodConverter] })
+  generated ??= new OpenAPIGenerator({ schemaConverters: [new ZodToJsonSchemaConverter()] })
     .generate(hubApiContract, {
-      filter: ({ contract }) => (contract['~orpc'].meta as HubApiMeta).access !== 'private',
+      filter: ({ contract }) => published(contract['~orpc'].meta as HubApiMeta),
       // Named the way the hand-written document names them, so a `$ref` reads the same.
       commonSchemas: {
         Device: { schema: deviceSchema },
+        Approval: { schema: approvalSchema },
         AccountPolicy: { schema: accountPolicySchema },
+        ...benchmarksComponents,
         ...workspacesCommonSchemas,
         ...skillsCommonSchemas,
+        ...projectsCommonSchemas,
       },
       customErrorResponseBodySchema: () => ({ $ref: '#/components/schemas/Error' }),
     })

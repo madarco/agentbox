@@ -7,12 +7,12 @@
 // the hand-written validators' messages, in the order those checked them, so a
 // single bad field answers the same text as before.
 //
-// Outputs are `wire()`: the records are spread from files and patched over time,
+// Outputs are `asReturned()`: the records are spread from files and patched over time,
 // so their key order is data, and the wire must keep it.
 import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
-import { wire } from './wire.js';
+import { asReturned } from './as-returned.js';
 
 // ── shared input pieces ──
 
@@ -206,7 +206,7 @@ const taskStatusQuery = z
 const forceQuery = (description: string) =>
   z.object({ force: z.string().optional().describe(description) });
 
-// ── output documentation (the shapes `openapi.ts` named; see `wire()`) ──
+// ── output documentation (the shapes `openapi.ts` named; see `asReturned()`) ──
 
 const counts = z.object({ open: z.number(), done: z.number() });
 
@@ -696,7 +696,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized'))
     .input(orEmpty(z.object({})))
-    .output(wire(z.object({ workspaces: z.array(workspaceSchema) }))),
+    .output(asReturned(z.object({ workspaces: z.array(workspaceSchema) }))),
 
   add: ws
     .route({
@@ -744,7 +744,7 @@ export const workspacesContract = {
         }),
       }),
     )
-    .output(wire(workspaceSchema)),
+    .output(asReturned(workspaceSchema)),
 
   get: ws
     .route({
@@ -756,7 +756,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found'))
     .input(z.object({ params: workspaceIdParams }))
-    .output(wire(workspaceSchema)),
+    .output(asReturned(workspaceSchema)),
 
   remove: ws
     .route({
@@ -775,7 +775,7 @@ export const workspacesContract = {
         query: forceQuery('Remove it even while one of its managers reads as running.'),
       }),
     )
-    .output(wire(okTrue)),
+    .output(asReturned(okTrue)),
 
   rename: ws
     .route({
@@ -797,7 +797,7 @@ export const workspacesContract = {
         }),
       }),
     )
-    .output(wire(workspaceSchema)),
+    .output(asReturned(workspaceSchema)),
 
   listTasks: ws
     .route({
@@ -821,7 +821,7 @@ export const workspacesContract = {
         }),
       }),
     )
-    .output(wire(tasksOut)),
+    .output(asReturned(tasksOut)),
 
   addTask: ws
     .route({
@@ -864,7 +864,7 @@ export const workspacesContract = {
         }).superRefine((v, ctx) => exactlyOneBox(v, ctx, false)),
       }),
     )
-    .output(wire(workTaskSchema)),
+    .output(asReturned(workTaskSchema)),
 
   reorderTasks: ws
     .route({
@@ -883,7 +883,7 @@ export const workspacesContract = {
         body: body({ ids: taskIds('ids'), note: note() }),
       }),
     )
-    .output(wire(tasksOut)),
+    .output(asReturned(tasksOut)),
 
   assignTasks: ws
     .route({
@@ -906,7 +906,7 @@ export const workspacesContract = {
         ),
       }),
     )
-    .output(wire(tasksOut)),
+    .output(asReturned(tasksOut)),
 
   getTask: ws
     .route({
@@ -918,7 +918,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found'))
     .input(z.object({ params: taskParams }))
-    .output(wire(workTaskSchema)),
+    .output(asReturned(workTaskSchema)),
 
   updateTask: ws
     .route({
@@ -984,7 +984,7 @@ export const workspacesContract = {
         ),
       }),
     )
-    .output(wire(workTaskSchema)),
+    .output(asReturned(workTaskSchema)),
 
   removeTask: ws
     .route({
@@ -997,7 +997,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
     .input(z.object({ params: taskParams }))
-    .output(wire(okTrue)),
+    .output(asReturned(okTrue)),
 
   completeTask: ws
     .route({
@@ -1009,7 +1009,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
     .input(z.object({ params: taskParams }))
-    .output(wire(workTaskSchema)),
+    .output(asReturned(workTaskSchema)),
 
   assignTask: ws
     .route({
@@ -1041,7 +1041,7 @@ export const workspacesContract = {
         ),
       }),
     )
-    .output(wire(workTaskSchema)),
+    .output(asReturned(workTaskSchema)),
 
   unassignTask: ws
     .route({
@@ -1054,7 +1054,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
     .input(z.object({ params: taskParams }))
-    .output(wire(workTaskSchema)),
+    .output(asReturned(workTaskSchema)),
 
   timeline: ws
     .route({
@@ -1104,7 +1104,7 @@ export const workspacesContract = {
         }),
       }),
     )
-    .output(wire(timelineSchema)),
+    .output(asReturned(timelineSchema)),
 
   recordEvent: ws
     .route({
@@ -1119,7 +1119,7 @@ export const workspacesContract = {
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found'))
     .input(z.object({ params: workspaceIdParams, body: timelineEventInputSchema }))
     .output(
-      wire(
+      asReturned(
         z.union([
           z.object({
             status: z.literal(201).describe('Recorded'),
@@ -1143,7 +1143,7 @@ export const workspacesContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found'))
     .input(z.object({ params: workspaceIdParams }))
-    .output(wire(managersOut)),
+    .output(asReturned(managersOut)),
 
   startManager: ws
     .route({
@@ -1184,7 +1184,7 @@ export const workspacesContract = {
         }),
       }),
     )
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   registerManager: ws
     .route({
@@ -1244,7 +1244,7 @@ export const workspacesContract = {
         }),
       }),
     )
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   managerSessions: ws
     .route({
@@ -1264,7 +1264,7 @@ export const workspacesContract = {
       }),
     )
     .output(
-      wire(
+      asReturned(
         z.object({
           agent: z.string(),
           supported: z.boolean(),
@@ -1309,7 +1309,7 @@ export const managersContract = {
         }),
       ),
     )
-    .output(wire(managersOut)),
+    .output(asReturned(managersOut)),
 
   detect: ws
     .route({
@@ -1384,7 +1384,7 @@ export const managersContract = {
       }),
     )
     .output(
-      wire(
+      asReturned(
         z.union([
           z.object({ status: z.literal(200).describe('Refreshed'), body: detectOut }),
           z.object({ status: z.literal(201).describe('Created'), body: detectOut }),
@@ -1402,7 +1402,7 @@ export const managersContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found'))
     .input(z.object({ params: managerIdParams }))
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   remove: ws
     .route({
@@ -1421,7 +1421,7 @@ export const managersContract = {
         query: forceQuery('Forget it regardless of status.'),
       }),
     )
-    .output(wire(z.object({ ok: z.boolean() }))),
+    .output(asReturned(z.object({ ok: z.boolean() }))),
 
   stop: ws
     .route({
@@ -1436,7 +1436,7 @@ export const managersContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host', 'backend_unavailable'))
     .input(z.object({ params: managerIdParams }))
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   pin: ws
     .route({
@@ -1463,7 +1463,7 @@ export const managersContract = {
         ),
       }),
     )
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   resume: ws
     .route({
@@ -1477,7 +1477,7 @@ export const managersContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host', 'backend_unavailable'))
     .input(z.object({ params: managerIdParams }))
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   attach: ws
     .route({
@@ -1491,7 +1491,7 @@ export const managersContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host', 'backend_unavailable'))
     .input(z.object({ params: managerIdParams }))
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   notes: ws
     .route({
@@ -1518,7 +1518,7 @@ export const managersContract = {
         }),
       }),
     )
-    .output(wire(timelineEventSchema)),
+    .output(asReturned(timelineEventSchema)),
 
   heartbeat: ws
     .route({
@@ -1583,7 +1583,7 @@ export const managersContract = {
         }),
       }),
     )
-    .output(wire(managerSchema)),
+    .output(asReturned(managerSchema)),
 
   attachBox: ws
     .route({
@@ -1602,7 +1602,7 @@ export const managersContract = {
         body: body(boxTarget).superRefine((v, ctx) => exactlyOneBox(v, ctx, true)),
       }),
     )
-    .output(wire(z.object({ ok: z.boolean().optional() }))),
+    .output(asReturned(z.object({ ok: z.boolean().optional() }))),
 
   message: ws
     .route({
@@ -1648,7 +1648,7 @@ export const managersContract = {
       }),
     )
     .output(
-      wire(
+      asReturned(
         z.object({
           delivered: z.enum(['session', 'pane', 'resumed']),
           manager: managerSchema,
@@ -1685,7 +1685,7 @@ export const tasksContract = {
         }),
       ),
     )
-    .output(wire(tasksOut)),
+    .output(asReturned(tasksOut)),
 };
 
 /** The shapes the hand-written document names, so the generated `$ref`s keep those names. */
