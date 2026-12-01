@@ -3,45 +3,13 @@
 // `{ error: { code, message, details? } }` with a correct HTTP status — never the
 // exit-code-coupled statuses the internal relay surface uses.
 
-export type ApiErrorCode =
-  | 'invalid_request'
-  | 'not_found'
-  | 'unauthorized'
-  | 'backend_unavailable'
-  | 'conflict'
-  | 'manager_unreachable'
-  | 'wrong_host'
-  | 'forbidden'
-  | 'rate_limited'
-  | 'payload_too_large'
-  // A site the hub calls on the caller's behalf (agent-box.sh for a usage share) failed.
-  | 'upstream_error'
-  // Device enrollment (RFC 8628 vocabulary): the CLI's poll keeps going on the
-  // first, and stops on the other two.
-  | 'authorization_pending'
-  | 'access_denied'
-  | 'expired_token'
-  | 'internal';
+import { API_ERROR_STATUS, type ApiErrorCode } from '@agentbox/hub-api';
 
-const STATUS_HINT: Record<ApiErrorCode, number> = {
-  invalid_request: 400,
-  unauthorized: 401,
-  forbidden: 403,
-  not_found: 404,
-  rate_limited: 429,
-  payload_too_large: 413,
-  authorization_pending: 400,
-  access_denied: 400,
-  expired_token: 400,
-  conflict: 409,
-  manager_unreachable: 409,
-  // The op is fine, this hub is the wrong machine for it: `details.host` names
-  // the one that runs the manager, and the client retries there.
-  wrong_host: 409,
-  backend_unavailable: 503,
-  upstream_error: 502,
-  internal: 500,
-};
+export type { ApiErrorCode };
+
+// One table for the hand-written routes and the contract handlers alike
+// (packages/hub-api/src/errors.ts).
+const STATUS_HINT: Record<ApiErrorCode, number> = API_ERROR_STATUS;
 
 export function ok(data: unknown, status = 200): Response {
   return Response.json(data, { status });

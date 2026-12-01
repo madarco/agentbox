@@ -1,0 +1,140 @@
+// The generated description of every converted route against the hand-written
+// one it replaces in the served document (lib/orpc-openapi.ts). Wording may
+// differ; the wire may not: same paths and methods, same request and success
+// shapes, same success status, the same error statuses or more, and the same
+// public operations.
+import { describe, expect, it } from 'vitest';
+import { API_ERROR_STATUS } from '@agentbox/hub-api';
+import { buildOpenApi } from '../app/(dashboard)/api/v1/lib/openapi';
+import { contractOpenApi, restRoutes, servedOpenApi } from '../lib/orpc-openapi';
+
+type Json = Record<string, unknown>;
+
+/**
+ * Error statuses the generated document lists that the hand-written one left
+ * out, each one a status the route always answered.
+ */
+const DOCUMENTED_NOW: Record<string, string[]> = {
+  'patch /devices/{id}': ['403'],
+  'post /devices/{id}/revoke': ['403'],
+};
+
+function deref(doc: Json, s: unknown): unknown {
+  const ref = (s as Json | undefined)?.$ref;
+  if (typeof ref !== 'string') return s;
+  const name = ref.replace('#/components/schemas/', '');
+  return ((doc.components as Json).schemas as Json)[name];
+}
+
+/** A schema reduced to what decides the wire: types, nullability, keys, required, items. */
+function shape(doc: Json, raw: unknown): unknown {
+  const s = deref(doc, raw) as Json | undefined;
+  if (!s) return undefined;
+  if (Array.isArray(s.anyOf)) {
+    const branches = (s.anyOf as Json[]).map((b) => shape(doc, b) as Json);
+    const nonNull = branches.filter((b) => b.type !== 'null');
+    if (nonNull.length === 1 && branches.length === 2) {
+      return { ...nonNull[0], nullable: true };
+    }
+    return { anyOf: branches };
+  }
+  let type = s.type;
+  let nullable = false;
+  if (Array.isArray(type)) {
+    nullable = type.includes('null');
+    const rest = type.filter((t) => t !== 'null');
+    type = rest.length === 1 ? rest[0] : rest;
+  }
+  const out: Json = { type };
+  if (nullable) out.nullable = true;
+  if (s.format) out.format = s.format;
+  if (s.properties) {
+    out.properties = Object.fromEntries(
+      Object.entries(s.properties as Json).map(([k, v]) => [k, shape(doc, v)]),
+    );
+    out.required = [...((s.required as string[] | undefined) ?? [])].sort();
+  }
+  if (s.items) out.items = shape(doc, s.items);
+  return out;
+}
+
+function jsonSchemaOf(content: unknown): unknown {
+  return ((content as Json | undefined)?.['application/json'] as Json | undefined)?.schema;
+}
+
+describe('generated OpenAPI matches the hand-written description', async () => {
+  const hand = buildOpenApi();
+  const gen = await contractOpenApi();
+  const served = await servedOpenApi();
+
+  const ops = restRoutes().map((r) => ({ key: `${r.method.toLowerCase()} ${r.path}`, r }));
+
+  it('covers the routes the contract serves, and only those', () => {
+    const genOps = Object.entries(gen.paths as Json).flatMap(([p, o]) =>
+      Object.keys(o as Json).map((m) => `${m} ${p}`),
+    );
+    expect(genOps.sort()).toEqual(ops.map((o) => o.key).sort());
+  });
+
+  it.each(ops)('$key', ({ r }) => {
+    const method = r.method.toLowerCase();
+    const h = ((hand.paths as Json)[r.path] as Json | undefined)?.[method] as Json | undefined;
+    const g = ((gen.paths as Json)[r.path] as Json)[method] as Json;
+    expect(h, `hand-written openapi.ts has no ${method} ${r.path}`).toBeDefined();
+    if (!h) return;
+
+    const params = (o: Json) =>
+      ((o.parameters as Json[] | undefined) ?? [])
+        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required)}`)
+        .sort();
+    expect(params(g)).toEqual(params(h));
+
+    const body = (doc: Json, o: Json) => {
+      const rb = o.requestBody as Json | undefined;
+      return rb ? { required: rb.required, schema: shape(doc, jsonSchemaOf(rb.content)) } : null;
+    };
+    expect(body(gen, g)).toEqual(body(hand, h));
+
+    const responses = (o: Json) => o.responses as Record<string, Json>;
+    const success = (o: Json) => Object.keys(responses(o)).filter((s) => Number(s) < 400);
+    expect(success(g)).toEqual(success(h));
+    const status = success(h)[0] ?? '';
+    const hs = jsonSchemaOf(responses(h)[status]?.content);
+    // A hand-written `{ description }`-only success left the body undocumented.
+    if (hs)
+      expect(shape(gen, jsonSchemaOf(responses(g)[status]?.content))).toEqual(shape(hand, hs));
+
+    const errors = (o: Json) =>
+      Object.keys(responses(o))
+        .filter((s) => Number(s) >= 400)
+        .sort();
+    const extra = DOCUMENTED_NOW[`${method} ${r.path}`] ?? [];
+    expect(errors(g)).toEqual([...errors(h), ...extra].sort());
+    for (const s of errors(g)) {
+      expect(jsonSchemaOf(responses(g)[s]?.content)).toEqual({
+        $ref: '#/components/schemas/Error',
+      });
+    }
+
+    expect(g.security).toEqual(h.security);
+    expect(g.tags).toEqual(h.tags);
+  });
+
+  it('serves the generated operations in place of the hand-written ones', () => {
+    for (const { r } of ops) {
+      const m = r.method.toLowerCase();
+      expect(((served.paths as Json)[r.path] as Json)[m]).toBe(
+        ((gen.paths as Json)[r.path] as Json)[m],
+      );
+    }
+    expect(Object.keys(served.paths as Json).sort()).toEqual(
+      Object.keys(hand.paths as Json).sort(),
+    );
+  });
+
+  it('lists every envelope code in the served Error schema', () => {
+    const error = ((served.components as Json).schemas as Json).Error as Json;
+    const code = (((error.properties as Json).error as Json).properties as Json).code as Json;
+    expect(code.enum).toEqual(Object.keys(API_ERROR_STATUS));
+  });
+});
