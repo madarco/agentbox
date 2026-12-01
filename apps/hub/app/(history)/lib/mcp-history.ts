@@ -9,6 +9,8 @@ import {
   safeMemoryPath,
   type TenantScope,
 } from '@agentbox/core';
+import { hubApiContract } from '@agentbox/hub-api';
+import { procedureInput } from '../../../lib/mcp-input';
 import type { HistoryService, HistorySessionRow, HistoryTurnRow } from './history';
 import type { MemoryKey, MemoryService } from './history-memory';
 import { McpToolError, type McpScope, type McpTool } from '../../../lib/backend/mcp';
@@ -127,6 +129,21 @@ const repoProp = {
   },
 };
 
+const sessionsInput = procedureInput(hubApiContract.history.sessions);
+const searchInput = procedureInput(hubApiContract.history.search);
+const turnsInput = procedureInput(hubApiContract.history.turns);
+const memoryInput = procedureInput(hubApiContract.history.memory);
+const memoryFileInput = procedureInput(hubApiContract.history.memoryFile);
+
+/** A page size of the tool's own: smaller than the route's, so a reply fits a context. */
+const pageSize = (def: number, max: number) => ({
+  type: 'integer',
+  minimum: 1,
+  maximum: max,
+  default: def,
+  description: `Default ${String(def)}, max ${String(max)}.`,
+});
+
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
 
 export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
@@ -160,10 +177,10 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        agent: { type: 'string', description: 'Only this agent (claude, codex, pi, opencode).' },
-        box: { type: 'string', description: 'Only sessions from this box (name or id).' },
-        since: { type: 'string', description: 'ISO-8601 timestamp: last activity at or after.' },
-        limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+        agent: sessionsInput('agent'),
+        box: sessionsInput('box'),
+        since: sessionsInput('since'),
+        limit: sessionsInput('limit', pageSize(20, 100)),
         offset: { type: 'integer', minimum: 0, default: 0, description: 'For the next page.' },
         ...repoProp,
       },
@@ -217,8 +234,8 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Words to search for.' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+        query: searchInput('q'),
+        limit: searchInput('limit', pageSize(10, 50)),
         ...repoProp,
       },
       required: ['query'],
@@ -260,13 +277,10 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        id: {
-          type: 'string',
-          description: 'Session id, <agent>:<id>, or an id prefix of at least 8 characters.',
-        },
+        id: turnsInput('ref'),
         detail: { type: 'string', enum: ['condensed', 'full'], default: 'condensed' },
-        from: { type: 'integer', minimum: 0, default: 0, description: 'First turn index.' },
-        to: { type: 'integer', minimum: 0, description: 'Last turn index (inclusive).' },
+        from: turnsInput('from', { type: 'integer', minimum: 0, default: 0 }),
+        to: turnsInput('to', { type: 'integer', minimum: 0 }),
       },
       required: ['id'],
       additionalProperties: false,
@@ -339,7 +353,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       'The agent memory files the hub holds for this repository (latest version of each path). Use memory_get to read one. agent defaults to claude.',
     inputSchema: {
       type: 'object',
-      properties: { agent: { type: 'string', default: 'claude' }, ...repoProp },
+      properties: { agent: memoryInput('agent', { default: 'claude' }), ...repoProp },
       additionalProperties: false,
     },
     annotations: READ_ONLY,
@@ -370,9 +384,9 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Relative path, as memory_list shows it.' },
-        version: { type: 'integer', minimum: 1 },
-        agent: { type: 'string', default: 'claude' },
+        path: memoryFileInput('path'),
+        version: memoryFileInput('version', { type: 'integer', minimum: 1 }),
+        agent: memoryFileInput('agent', { default: 'claude' }),
         ...repoProp,
       },
       required: ['path'],

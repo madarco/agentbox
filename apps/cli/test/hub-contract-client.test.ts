@@ -9,9 +9,9 @@ describe('hub contract client', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('calls the REST path with the Bearer and admin token, and returns the body', async () => {
-    const seen: Request[] = [];
-    vi.stubGlobal('fetch', async (req: Request) => {
-      seen.push(req);
+    const seen: [string, RequestInit][] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      seen.push([url, init]);
       return answer(200, JSON.stringify({ ok: true }));
     });
     const res = await hubCall(
@@ -21,11 +21,16 @@ describe('hub contract client', () => {
       }),
     );
     expect(res).toEqual({ ok: true, data: { ok: true } });
-    expect(seen[0]?.method).toBe('PATCH');
-    expect(seen[0]?.url).toBe('https://hub.example/api/v1/devices/a%20b');
-    expect(seen[0]?.headers.get('authorization')).toBe('Bearer tok');
-    expect(seen[0]?.headers.get('x-agentbox-admin-token')).toBe('adm');
-    expect(await seen[0]?.json()).toEqual({ label: 'x' });
+    const [url, init] = seen[0]!;
+    expect(url).toBe('https://hub.example/api/v1/devices/a%20b');
+    expect(init.method).toBe('PATCH');
+    const headers = new Headers(init.headers);
+    expect(headers.get('authorization')).toBe('Bearer tok');
+    expect(headers.get('x-agentbox-admin-token')).toBe('adm');
+    expect(headers.get('content-type')).toBe('application/json');
+    expect(JSON.parse(init.body as string)).toEqual({ label: 'x' });
+    // A proxy that upgrades http:// to https:// must be followed, not answered.
+    expect(init.redirect).toBeUndefined();
   });
 
   it('reads the error envelope into status, code and message', async () => {

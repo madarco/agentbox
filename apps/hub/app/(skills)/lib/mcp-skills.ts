@@ -12,7 +12,9 @@ import {
   resolveSkillDecisions,
   type SkillBindingContext,
 } from '@agentbox/core';
+import { hubApiContract } from '@agentbox/hub-api';
 import { readTar } from '@agentbox/sandbox-core';
+import { procedureInput } from '../../../lib/mcp-input';
 import { McpToolError, type McpScope, type McpTool } from '../../../lib/backend/mcp';
 import { putSkillBindings } from './skill-bindings';
 import { readSkillMeta, SEEDED_MARKER, SKILLS_SCOPE, type SkillsStore } from './skills';
@@ -28,6 +30,7 @@ const SKILL_FILE = 'SKILL.md';
 /** Custody's default blob cap: a stored skill never legitimately unpacks past it. */
 const MAX_UNPACKED_BYTES = 100 * 1024 * 1024;
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const readMdInput = procedureInput(hubApiContract.skills.readMd);
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false };
 
 const str = (v: unknown): string | undefined =>
@@ -157,7 +160,7 @@ export function skillsMcpTools(deps: SkillsMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Skill name, from skills_list.' },
+        name: readMdInput('name', { description: 'Skill name, from skills_list.' }),
         path: { type: 'string', description: 'File inside the skill (default SKILL.md).' },
         offset: { type: 'integer', minimum: 0, default: 0 },
       },

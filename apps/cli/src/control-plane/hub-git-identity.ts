@@ -50,24 +50,23 @@ export async function offerHubGitIdentity(opts: {
   // PC's identity, not a project's.
   const identity = (opts.readIdentity ?? readGlobalGitIdentity)();
   if (!identity) return { outcome: 'no-local-identity' };
-  const res = await (opts.fetch ?? fetch)(
-    `${opts.url.replace(/\/+$/, '')}/api/v1/settings/git-identity`,
-    {
-      method: 'PUT',
-      headers: {
-        accept: 'application/json',
-        'content-type': 'application/json',
-        authorization: `Bearer ${opts.bearer}`,
-      },
-      body: JSON.stringify({ identity, ifUnset: true }),
-      signal: AbortSignal.timeout(15_000),
-    },
-  );
-  if (res.status !== 200) return { outcome: 'unsupported', status: res.status };
-  const body = (await res.json().catch(() => ({}))) as {
-    identity?: GitIdentity | null;
-    unchanged?: boolean;
-  };
+  const [{ contractClient }, { HubApiError, settleAnswer }] = await Promise.all([
+    import('./hub-contract-client.js'),
+    import('./hub-api-client.js'),
+  ]);
+  const api = contractClient(opts.url, {
+    fetchImpl: opts.fetch,
+    headers: () => ({ accept: 'application/json', authorization: `Bearer ${opts.bearer}` }),
+    timeoutMs: 15_000,
+    settle: settleAnswer,
+  });
+  let body;
+  try {
+    body = await api.system.settings.setGitIdentity({ identity, ifUnset: true });
+  } catch (err) {
+    if (err instanceof HubApiError) return { outcome: 'unsupported', status: err.status };
+    throw err;
+  }
   const inForce = body.identity ?? identity;
   return body.unchanged ? { outcome: 'kept', identity: inForce } : { outcome: 'set', identity };
 }
