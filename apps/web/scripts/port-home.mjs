@@ -220,7 +220,7 @@ function hubDemo(require) {
     ],
     { cwd: tmp, stdio: 'inherit' },
   );
-  const sheets = [...page.matchAll(/<link rel="stylesheet" href="(hub-team\/[^"]+)" \/>/g)].map(
+  const sheets = [...page.matchAll(/<link rel="stylesheet" href="(?!https?:)([^"]+)" \/>/g)].map(
     (m) => m[1],
   );
   const style = [/<style>([\s\S]*?)<\/style>/.exec(page)[1], ...sheets.map(read)].join('\n');
