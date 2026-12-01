@@ -17,11 +17,15 @@
 import type { Box } from './boxes/types';
 import { isRoleHigherOrEqual, type MemberRole } from './permissions';
 
-/** `https://user:token@host/x` -> `https://host/x`; anything unparseable is returned as is. */
+/**
+ * `https://user:token@host/x` -> `https://host/x`. The bare login of an ssh URL
+ * (`ssh://git@host/x`) is no secret and stays; anything unparseable is returned
+ * as is.
+ */
 export function stripUserinfo(url: string): string {
   try {
     const u = new URL(url);
-    if (!u.username && !u.password) return url;
+    if (!u.password && (!u.username || !/^https?:$/.test(u.protocol))) return url;
     u.username = '';
     u.password = '';
     return u.toString();

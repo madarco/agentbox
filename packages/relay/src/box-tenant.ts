@@ -1,4 +1,5 @@
 import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
+import { readState } from '@agentbox/sandbox-core';
 import type { Store } from './store/store.js';
 
 // A box never moves between organizations, so an answer is kept: every box
@@ -25,6 +26,29 @@ export async function tenantOfBox(
   if (cache.size >= 5_000) cache.clear();
   cache.set(boxId, scope);
   return scope;
+}
+
+/**
+ * Whose box `boxId` is already, for a caller about to register it: its
+ * registration's organization, else its record's on this machine (the default
+ * one when the record names none). Undefined: nobody's yet.
+ */
+export async function boxOwner(
+  store: Pick<Store, 'boxTenant'>,
+  boxId: string,
+): Promise<TenantScope | undefined> {
+  const registered = await store.boxTenant?.(boxId);
+  if (registered) return registered;
+  const record = (await readState()).boxes.find((b) => b.id === boxId);
+  return record ? (record.tenant ?? DEFAULT_TENANT_SCOPE) : undefined;
+}
+
+/** A registration by a caller whose organization is not the box's. */
+export class BoxOfAnotherOrganizationError extends Error {
+  constructor() {
+    super('the box is registered by another organization');
+    this.name = 'BoxOfAnotherOrganizationError';
+  }
 }
 
 /** The `tenant` of a registration body, or undefined for an absent or malformed one. */

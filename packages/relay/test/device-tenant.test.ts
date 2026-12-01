@@ -4,10 +4,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TenantScope } from '@agentbox/core';
 import { startRelayServer, type RelayServerHandle } from '../src/server.js';
 import { SqliteStore } from '../src/store/sqlite-store.js';
+
+// This machine's box records, which the state file would hold.
+const state = vi.hoisted(() => ({ boxes: [] as unknown[] }));
+vi.mock('@agentbox/sandbox-core', async (actual) => ({
+  ...(await actual<typeof import('@agentbox/sandbox-core')>()),
+  readState: async () => ({ version: 1, boxes: state.boxes }),
+}));
 
 const ADMIN = 'admin-token';
 const DEVICE = 'device-of-other';
@@ -17,6 +24,7 @@ let dir: string;
 let handle: RelayServerHandle;
 
 beforeEach(async () => {
+  state.boxes = [];
   dir = mkdtempSync(join(tmpdir(), 'device-tenant-'));
   process.env.HOME = dir;
   handle = await startRelayServer({
@@ -83,6 +91,24 @@ it("cannot register over, forget, or read another organization's box", async () 
   expect((await call('DELETE', '/remote/boxes/mine', DEVICE)).status).toBe(404);
   expect((await call('GET', '/admin/prompts?boxId=mine', DEVICE)).status).toBe(404);
   expect((await handle.store.getBox('mine'))?.token).toBe('t1');
+});
+
+it('cannot claim a box this machine has a record of and no registration', async () => {
+  state.boxes = [{ id: 'recorded' }, { id: 'own', tenant: OTHER }];
+  const reg = (boxId: string) => ({ boxId, token: 'x', name: 'n' });
+  const rpc = (boxId: string) =>
+    call('POST', '/admin/store', DEVICE, {
+      method: 'registerBox',
+      args: [{ ...reg(boxId), registeredAt: new Date().toISOString() }],
+    });
+  expect((await call('POST', '/admin/register-box', DEVICE, reg('recorded'))).status).toBe(403);
+  expect((await rpc('recorded')).status).toBe(403);
+  expect((await rpc('mine')).status).toBe(403);
+  expect(await handle.store.boxTenant?.('recorded')).toBeUndefined();
+  // Its own record, and a box nobody has, are its to register.
+  expect((await call('POST', '/admin/register-box', DEVICE, reg('own'))).status).toBe(204);
+  expect((await rpc('new')).status).toBe(200);
+  expect(await handle.store.boxTenant?.('new')).toEqual(OTHER);
 });
 
 it("sees its organization's rows over the store RPC, whatever filter it names", async () => {

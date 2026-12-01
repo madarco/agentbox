@@ -1,4 +1,5 @@
 import type { TenantScope } from '@agentbox/core';
+import { boxOwner, BoxOfAnotherOrganizationError } from '../box-tenant.js';
 import type { Store } from './store.js';
 
 /**
@@ -10,10 +11,10 @@ import type { Store } from './store.js';
 export function scopedStore(store: Store, scope: TenantScope): Store {
   const s: Store = {
     registerBox: async (reg) => {
-      const tenant = await store.boxTenant?.(reg.boxId);
-      // An upsert by id: never over another organization's registration.
-      if (tenant && tenant.organizationId !== scope.organizationId) {
-        throw new Error(`box ${reg.boxId} is registered elsewhere`);
+      const owner = await boxOwner(store, reg.boxId);
+      // An upsert by id: never over another organization's box.
+      if (owner && owner.organizationId !== scope.organizationId) {
+        throw new BoxOfAnotherOrganizationError();
       }
       return store.registerBox(reg, scope);
     },
