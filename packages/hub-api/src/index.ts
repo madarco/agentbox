@@ -1,10 +1,19 @@
 // The hub API contract. One file per domain (`<domain>.ts`) exports its
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
+import { activityContract, approvalsContract } from './approvals.js';
+import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { projectsContract } from './projects.js';
+import { skillsContract } from './skills.js';
 
 export const hubApiContract = {
   devices: devicesContract,
+  approvals: approvalsContract,
+  activity: activityContract,
+  accounts: accountsContract,
+  skills: skillsContract,
+  projects: projectsContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -27,4 +36,64 @@ export {
   type Device,
   type PendingCode,
 } from './devices.js';
+export {
+  ACTIVITY_EVENT_TYPE_VALUES,
+  activityContract,
+  activityEventSchema,
+  approvalsContract,
+  approvalSchema,
+  type ActivityEventView,
+  type ApprovalView,
+} from './approvals.js';
+export * from './skills.js';
+export { opaque, tolerant, unchecked } from './lenient.js';
+export {
+  branchListSchema,
+  checkoutsContract,
+  checkoutSchema,
+  checkpointDefaultResultSchema,
+  checkpointItemSchema,
+  checkpointListingSchema,
+  checkpointRemoveResultSchema,
+  checkpointsContract,
+  createPreflightSchema,
+  normalizeProjectSubdirLocal,
+  PROJECT_NAME_RE,
+  projectSchema,
+  projectsCommonSchemas,
+  projectsContract,
+  projectSeedSchema,
+  promptRequestSchema,
+  type Checkout,
+  type CreatePreflight,
+  type Project,
+} from './projects.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
+export {
+  accountsContract,
+  accountAgentSchema,
+  accountAuthSchema,
+  accountDefaultSchema,
+  accountIdentitySchema,
+  accountImportResultSchema,
+  accountKindSchema,
+  accountLimitsSchema,
+  accountLimitWindowSchema,
+  accountLoginSchema,
+  accountPolicySchema,
+  accountRenewSchema,
+  accountSchema,
+  newAccountName,
+  type Account,
+  type AccountAgent,
+  type AccountAuth,
+  type AccountDefault,
+  type AccountIdentity,
+  type AccountImportResult,
+  type AccountKind,
+  type AccountLimits,
+  type AccountLimitWindow,
+  type AccountLogin,
+  type AccountPolicy,
+  type AccountRenew,
+} from './accounts.js';

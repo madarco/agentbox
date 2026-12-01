@@ -22,7 +22,10 @@ import {
   tryGetMachineId,
   withFileLock,
 } from '@agentbox/config';
-import { createAccountImporter, resolveHubCreateAccounts } from './backend/account-import.js';
+import {
+  createAccountImporter,
+  resolveHubCreateAccounts,
+} from '../app/(subscriptions)/lib/account-import.js';
 import {
   cloneRepoWithLfs,
   drainCreateJobs,
@@ -88,7 +91,7 @@ import {
   repoScopeInfo,
   repoScopeLabel,
   resolveWorkerCheckpoint,
-} from './backend/checkpoints.js';
+} from '../app/(projects)/lib/checkpoints.js';
 import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';

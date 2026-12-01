@@ -12,8 +12,8 @@ import {
   listSkills,
   readSkillMeta,
   setSkillPolicy,
-} from '../lib/backend/skills';
-import { diffFileSets, diffSkillVersions } from '../lib/backend/skill-diff';
+} from '../app/(skills)/lib/skills';
+import { diffFileSets, diffSkillVersions } from '../app/(skills)/lib/skill-diff';
 import {
   addFromGit,
   addFromMarketplace,
@@ -22,8 +22,8 @@ import {
   parseGitSpec,
   refreshSkill,
   resolvePluginLocation,
-} from '../lib/backend/skill-sources';
-import { boxSkillsStatus, syncSkillBoxes } from '../lib/backend/skill-boxes';
+} from '../app/(skills)/lib/skill-sources';
+import { boxSkillsStatus, syncSkillBoxes } from '../app/(skills)/lib/skill-boxes';
 import { memStore } from './_skills-mem-store';
 import { fixtureBody, fixtureSha } from './_skill-tar';
 
@@ -472,7 +472,7 @@ describe('box sync', () => {
 
 describe('skills backend', () => {
   it('lets a loopback caller add a file:// source (validated before the fetch)', async () => {
-    const { createSkillsBackend } = await import('../lib/backend/skills-backend');
+    const { createSkillsBackend } = await import('../app/(skills)/lib/skills-backend');
     const b = createSkillsBackend({
       store: () => memStore(),
       boxIds: () => Promise.resolve([]),
@@ -524,7 +524,7 @@ describe('review fixes', () => {
   });
 
   it('resolves a printed version prefix', async () => {
-    const { resolveSkillVersion } = await import('../lib/backend/skills');
+    const { resolveSkillVersion } = await import('../app/(skills)/lib/skills');
     const store = memStore();
     await importSkill(store, { name: 's', meta: meta(sha('a')), body: body('A') });
     expect(await resolveSkillVersion(store, 's', sha('a').slice(0, 12))).toBe(sha('a'));

@@ -84,6 +84,10 @@ const ADDED_COLUMNS: ReadonlyArray<readonly [string, 'TEXT' | 'INTEGER']> = [
 
 const TENANT_TABLES = ['activity_events', 'activity_meta'] as const;
 
+/** What `list` reads by: one organization's rows in a time window. */
+const ORG_AT_INDEX =
+  'CREATE INDEX IF NOT EXISTS activity_events_org_at ON activity_events(organization_id, at)';
+
 /** The insert's column list: the event's columns, then its tenant. */
 const INSERT_COLUMNS = [...COLUMNS, 'organization_id', 'team_id'] as const;
 
@@ -365,9 +369,10 @@ export class SqliteActivityStore implements ActivityStore {
         if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
       }
     }
-    // No organization index: nothing reads the ledger by organization yet, and
-    // building one on a large ledger would hold the open (and, on Postgres, writers).
+    // Not the helper's plain `organization_id` index: every read filters the
+    // organization and a time window, so the index leads with both.
     ensureTenantColumns(db as unknown as SqliteTenantDb, TENANT_TABLES, { index: false });
+    db.exec(ORG_AT_INDEX);
     db.prepare('INSERT OR IGNORE INTO activity_meta (key, value) VALUES (?, ?)').run(
       CREATED_AT,
       String(Date.now()),
@@ -504,6 +509,12 @@ export class PostgresActivityStore implements ActivityStore {
       await withPgClient(pool, (client) =>
         ensureTenantColumnsPg(client, TENANT_TABLES, { index: false }),
       );
+      // CONCURRENTLY: a large ledger must not hold every writer while it
+      // builds. Best effort, as the reads work without it: a build that loses
+      // a race with another process's is that one's to finish.
+      await pool
+        .query(ORG_AT_INDEX.replace('CREATE INDEX', 'CREATE INDEX CONCURRENTLY'))
+        .catch(() => {});
       await pool.query(
         'INSERT INTO activity_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
         [CREATED_AT, String(Date.now())],

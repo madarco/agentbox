@@ -198,6 +198,16 @@ changes that file in review. Regenerate it with
   "Malformed request". `restRoute` reads the body as JSON whatever its content
   type and drops it when unparseable, which is what the hand-written
   `jsonBody()` did, so the schema's own message answers instead.
+- **A body that is not a JSON object disappears.** Compact input merges path
+  params and body keys, so a `[]`, `null`, `"y"` or `5` body reaches the schema
+  as `{ id }` and answers the first missing field's message, not "body must be
+  a JSON object". An old route that refused those with that message checks
+  `context.nonObjectJsonBody` (REST only) in a middleware after its 503 gate,
+  next to `invalidJsonBody`; see `jsonObjectBody` in
+  `app/(approvals)/lib/procedures.ts`.
+- **A repeated query key arrives as an array.** `?type=a&type=b` is
+  `['a', 'b']`, which a `z.string()` refuses; `URLSearchParams.get` took the
+  first. Keep that with `z.preprocess((v) => (Array.isArray(v) ? v[0] : v), ...)`.
 - **Route files are bound to their contract path.** `restRoute(path)` fills the
   path from Next's `ctx.params`, not from the request URL. Next already matched
   the file. This also keeps tests that call a handler with a made-up URL working.
@@ -218,3 +228,64 @@ changes that file in review. Regenerate it with
   per domain except public paths.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
+- **A backend that validates `unknown` itself** (accounts): its messages and
+  their order (an unknown agent before a bad kind, per-item refusals in a list)
+  cannot be restated in a schema without drifting. Wrap the input in
+  `asIs(schema)` (`src/accounts.ts`): the schema documents and types the wire,
+  and a value it does not match reaches the handler unchanged for the backend
+  to refuse. Outputs read from user-editable files (accounts.json) go through
+  it too, so an unforeseen row answers as before instead of a 500.
+- **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
+  route that answered that message (the hand-written `readJson()`) checks
+  `context.invalidJsonBody` in a middleware after its 503 gate (projects:
+  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot.
+- **A DELETE (or any non-GET) with query parameters** needs
+  `inputStructure: 'detailed'`: a compact input is read from the query only on
+  a GET, from the body otherwise. The input is then `{ params, query }`.
+- **`z.literal(true)` has no `type`** in the generated schema (only `const`);
+  use `z.boolean()` where the hand-written document says `type: boolean`.
+- **Path-level `parameters`** in the hand-written document apply to each
+  operation; the comparison test merges them.
+- **Record the wire as text.** zod emits an object's keys in schema order, so
+  an output schema must list them in the order the backend builds them. Compare
+  the golden fixture as text (`JSON.stringify`), not with `toEqual`, or a
+  reordered key passes (`apps/hub/test/skills-routes-golden.test.ts`).
+- **`opaque<T>()` for an answer documented as `{type: object}`.** It passes the
+  object through untouched (keys and order) and types it for clients, and the
+  document still says `{type: object}`. Use a full schema only where the
+  hand-written document lists properties, and then list every key the route
+  sends (add the ones the document forgot to both).
+- **`unchecked(schema)` when the old route's checks can't be a schema.** The
+  document shows `schema`; the handler gets the raw value and runs the old code
+  (a list it filtered before "needs names", a query error that must beat a body
+  error). `.catch` is transparent to the OpenAPI converter.
+- **A path param plus a non-object body.** oRPC's compact input then drops the
+  body and passes the params alone, so a field's "missing" message must equal
+  the route's "body must be ..." message (it usually is the same check). Where
+  it is not, use `inputStructure: 'detailed'` (projects: restore, preflight).
+- **Query and body on one non-GET route** (`PUT /skill-bindings?scope=`): compact
+  input ignores the query there; use `inputStructure: 'detailed'` and read
+  `input.query` / `input.body`.
+- **Hand-written parameters.** The comparison test reads an operation's own
+  `parameters`, not the path item's, and oRPC writes an optional query param
+  without `required`. Give each converted operation its params, with
+  `required: true` on path params only.
+- **Moved backend files that `server.ts` imports** (directly or through
+  `lib/hub-backend.ts`) keep relative imports: the custom server is bundled by
+  esbuild outside Next.
+- **Gates that need more than `context.adminToken`.** Custody's elevated read
+  (skills' diff, SKILL.md, the machine gates) also accepts an enrolled device's
+  token in the admin-token header and the server's loopback stamp. Those come
+  from `context.headers` through the same helper the plain routes use
+  (`app/(skills)/lib/http.ts`), so both paths decide alike.
+- **Cross-field checks keep their order and messages** when the input is
+  `z.preprocess(parse, schema)`: `parse` is the old validator (first message
+  wins, value normalized), `schema` documents the wire (projects: `checked()`).
+- **Outputs that keep unknown keys**: `z.looseObject`, typed as `z.ZodObject`
+  so a backend interface without an index signature satisfies it (projects:
+  `open()`). Known keys still come out in schema order.
+- **Middleware short-circuit.** A route that answered before reading its input
+  (`GET /checkouts` with no backend answers `[]`) uses the middleware's third
+  argument: `(opts, input, output) => output(value)`.
+- **`server-only`.** A procedure that reaches `lib/boxes/source.ts` imports it;
+  vitest resolves it to `test/_server-only-shim.ts`.

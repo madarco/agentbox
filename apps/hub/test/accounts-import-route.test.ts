@@ -1,24 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import type { HubBackend } from '../lib/boxes/backend-types';
 
-// The route reaches the backend through this module (the real one pulls in the
-// Next-only `@/lib/boxes/source`); a backend that records what it was handed.
-const { calls } = vi.hoisted(() => ({ calls: [] as unknown[] }));
-vi.mock('../app/(dashboard)/api/v1/lib/backend', () => ({
-  backendOrNull: () => ({
-    importAccounts: (input: unknown) => {
-      calls.push(input);
-      return Promise.resolve({ ok: true, value: [] });
-    },
-  }),
-}));
-const { POST } = await import('../app/(dashboard)/api/v1/accounts/import/route');
+// A backend that records what it was handed.
+const calls: unknown[] = [];
+globalThis.__AGENTBOX_HUB_BACKEND = {
+  importAccounts: (input: unknown) => {
+    calls.push(input);
+    return Promise.resolve({ ok: true, value: [] });
+  },
+} as unknown as HubBackend;
+const { POST } = await import('../app/(subscriptions)/api/v1/accounts/import/route');
 
 const req = (items: unknown[], device?: string) =>
   new Request('http://hub/api/v1/accounts/import', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      ...(device ? { 'x-agentbox-device-id': device } : {}),
+      // The gate stamps the device's actor from its verified token.
+      ...(device ? { 'x-agentbox-actor': `device:${device}`, 'x-agentbox-device-id': device } : {}),
     },
     body: JSON.stringify({ items }),
   });

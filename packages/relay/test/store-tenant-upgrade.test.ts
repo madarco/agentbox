@@ -131,7 +131,9 @@ describe('SqliteActivityStore upgrade of a pre-tenant database', () => {
       // Strip the columns back off, as a database from before this change.
       const { DatabaseSync } = loadSqlite();
       const db = new DatabaseSync(path);
-      db.exec('DROP INDEX IF EXISTS activity_events_org; DROP INDEX IF EXISTS activity_meta_org');
+      db.exec(
+        'DROP INDEX IF EXISTS activity_events_org; DROP INDEX IF EXISTS activity_meta_org; DROP INDEX IF EXISTS activity_events_org_at',
+      );
       for (const t of ['activity_events', 'activity_meta']) {
         db.exec(`ALTER TABLE ${t} DROP COLUMN organization_id`);
         db.exec(`ALTER TABLE ${t} DROP COLUMN team_id`);
@@ -149,6 +151,15 @@ describe('SqliteActivityStore upgrade of a pre-tenant database', () => {
       older.close();
       expect((await store.list()).map((e) => e.id)).toEqual(['a1', 'a2']);
       expect(await store.list({}, { organizationId: 'org_other', teamId: null })).toEqual([]);
+      // The upgrade also built the index the organization's time-window reads use.
+      const reader = new DatabaseSync(path);
+      const plan = reader
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT * FROM activity_events WHERE organization_id = 'org_default' AND at >= 0 ORDER BY at LIMIT 10",
+        )
+        .all() as Array<{ detail: string }>;
+      reader.close();
+      expect(plan.map((p) => p.detail).join(' ')).toMatch(/activity_events_org_at/);
       await store.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

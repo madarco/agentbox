@@ -17,7 +17,7 @@ const HOME = vi.hoisted(() => {
 });
 
 import { AGENT_SYNC_SPECS, upsertAccount } from '@agentbox/sandbox-core';
-import { createAccountBackend } from '../lib/backend/accounts';
+import { createAccountBackend } from '../app/(subscriptions)/lib/accounts';
 
 let dir: string;
 let project: string;

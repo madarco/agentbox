@@ -17,6 +17,25 @@ type Json = Record<string, unknown>;
 const DOCUMENTED_NOW: Record<string, string[]> = {
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  'get /activity': ['401'],
+  'get /checkouts': ['500'],
+  'put /checkouts': ['403', '500'],
+  'get /checkpoints': ['404', '409'],
+  'delete /checkpoints': ['409'],
+  'put /checkpoints/default': ['409'],
+  'get /accounts': ['500'],
+  'post /accounts': ['500', '503'],
+  'post /accounts/import': ['403', '500', '503'],
+  'get /accounts/default': ['409', '500'],
+  'put /accounts/default': ['409', '500', '503'],
+  'get /accounts/policy': ['500'],
+  'put /accounts/policy': ['500'],
+  'delete /accounts/{agent}/{id}': ['500', '503'],
+  'post /accounts/{agent}/{id}/renew': ['500', '503'],
+  'post /accounts/{agent}/{id}/login': ['500', '503'],
+  'get /accounts/{agent}/{id}/login': ['400', '500', '503'],
+  'delete /accounts/{agent}/{id}/login': ['400', '500', '503'],
+  'post /accounts/{agent}/{id}/login/code': ['500', '503'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -30,8 +49,10 @@ function deref(doc: Json, s: unknown): unknown {
 function shape(doc: Json, raw: unknown): unknown {
   const s = deref(doc, raw) as Json | undefined;
   if (!s) return undefined;
-  if (Array.isArray(s.anyOf)) {
-    const branches = (s.anyOf as Json[]).map((b) => shape(doc, b) as Json);
+  // `oneOf` and `anyOf` accept the same bodies here (the branches never overlap).
+  const union = (s.anyOf ?? s.oneOf) as Json[] | undefined;
+  if (Array.isArray(union)) {
+    const branches = union.map((b) => shape(doc, b) as Json);
     const nonNull = branches.filter((b) => b.type !== 'null');
     if (nonNull.length === 1 && branches.length === 2) {
       return { ...nonNull[0], nullable: true };
@@ -39,7 +60,8 @@ function shape(doc: Json, raw: unknown): unknown {
     return { anyOf: branches };
   }
   let type = s.type;
-  let nullable = false;
+  // OpenAPI 3.0's `nullable: true` spells the same as a `'null'` type.
+  let nullable = s.nullable === true;
   if (Array.isArray(type)) {
     nullable = type.includes('null');
     const rest = type.filter((t) => t !== 'null');
@@ -83,11 +105,22 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     expect(h, `hand-written openapi.ts has no ${method} ${r.path}`).toBeDefined();
     if (!h) return;
 
-    const params = (o: Json) =>
-      ((o.parameters as Json[] | undefined) ?? [])
-        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required)}`)
-        .sort();
-    expect(params(g)).toEqual(params(h));
+    // A path item's own `parameters` apply to each of its operations, which may
+    // repeat one to override it.
+    const params = (item: Json, o: Json) => {
+      const byName = new Map<string, string>();
+      for (const p of [
+        ...((item.parameters as Json[] | undefined) ?? []),
+        ...((o.parameters as Json[] | undefined) ?? []),
+      ]) {
+        const id = `${String(p.in)}:${String(p.name)}`;
+        byName.set(id, `${id}:${String(p.required === true)}`);
+      }
+      return [...byName.values()].sort();
+    };
+    expect(params((gen.paths as Json)[r.path] as Json, g)).toEqual(
+      params((hand.paths as Json)[r.path] as Json, h),
+    );
 
     const body = (doc: Json, o: Json) => {
       const rb = o.requestBody as Json | undefined;

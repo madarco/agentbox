@@ -4,7 +4,7 @@
 // Two steps, one route: `prepareClone` exports the workspace into a new host
 // project dir, then the normal create enqueues the box. Returns the create job
 // so the CLI, the web UI and the tray all stream the same progress.
-import { copyBoxBindingsWhenCreated } from '@/lib/backend/skill-bindings';
+import { copyBoxBindingsWhenCreated } from '@/app/(skills)/lib/skill-bindings';
 import { cloneCreateInput } from '@/lib/boxes/clone-create';
 import { backendOrNull } from '../../../lib/backend';
 import { fail, failFromAction, ok } from '../../../lib/envelope';

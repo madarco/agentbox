@@ -17,7 +17,7 @@ import {
   writeCredentialBackup,
 } from '@agentbox/sandbox-core';
 import { boxCredentialFile, writeBoxCredentialFile } from '@agentbox/sandbox-docker';
-import { cliPropagate } from './accounts';
+import { cliPropagate } from '../../app/(subscriptions)/lib/accounts';
 
 export async function writeBoxLogin(
   provider: Provider,

@@ -65,14 +65,6 @@ export async function renameBoxAction(id: string, displayName: string): Promise<
   return res;
 }
 
-export async function answerApprovalAction(id: string, answer: 'y' | 'n'): Promise<ActionResult> {
-  const backend = await adminBackend();
-  if (typeof backend === 'string') return { ok: false, error: backend };
-  const res = await backend.answerApproval(id, answer);
-  if (res.ok) revalidatePath('/', 'layout');
-  return res;
-}
-
 // Enqueue a background create job for a registered project. Returns the jobId so
 // the UI can stream the per-job log; the box appears as `creating` immediately.
 export async function createBoxAction(input: CreateBoxInput): Promise<CreateBoxResult> {

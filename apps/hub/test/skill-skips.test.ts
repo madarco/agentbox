@@ -7,18 +7,18 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { executePcSkillsAction, isPcSkillsMethod } from '@agentbox/relay';
 import { treeHash, writeTar, type AgentSkillDirs } from '@agentbox/sandbox-core';
-import { importSkill, listSkills, SkillsError } from '../lib/backend/skills';
-import { createPcSkillsBackend, type PcReach } from '../lib/backend/skills-pc';
-import { assertNotSkipped, listSkippedSkills, setSkillSkipped } from '../lib/backend/skill-skips';
-import { boxSkillsStatus, syncSkillBoxes } from '../lib/backend/skill-boxes';
-import { previewSkillSet } from '../lib/backend/skill-bindings';
-import { skillsView } from '../lib/backend/mcp-skills';
+import { importSkill, listSkills, SkillsError } from '../app/(skills)/lib/skills';
+import { createPcSkillsBackend, type PcReach } from '../app/(skills)/lib/skills-pc';
 import {
-  rowMoves,
-  statusLabel,
-  syncPlan,
-} from '../app/(dashboard)/settings/skills/components/pc-sync';
-import type { CompareRow } from '../app/(dashboard)/settings/skills/components/api';
+  assertNotSkipped,
+  listSkippedSkills,
+  setSkillSkipped,
+} from '../app/(skills)/lib/skill-skips';
+import { boxSkillsStatus, syncSkillBoxes } from '../app/(skills)/lib/skill-boxes';
+import { previewSkillSet } from '../app/(skills)/lib/skill-bindings';
+import { skillsView } from '../app/(skills)/lib/mcp-skills';
+import { rowMoves, statusLabel, syncPlan } from '../app/(skills)/components/pc-sync';
+import type { CompareRow } from '../app/(skills)/components/api';
 import { memStore } from './_skills-mem-store';
 
 const AGENTS: AgentSkillDirs[] = [{ id: 'codex', dirs: ['.agents/skills'] }];
