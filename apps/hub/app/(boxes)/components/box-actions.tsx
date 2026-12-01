@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
 import type { Box } from '@/lib/boxes/types';
 import { useDenied } from '@/app/(iam)/components/identity';
-import { boxDisplayNameInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 
@@ -38,6 +37,8 @@ function useBoxOps(box: Box) {
     if (next === null) return;
     startTransition(async () => {
       try {
+        // On demand: the box table is on most pages, a rename is rare.
+        const { boxDisplayNameInput, parseForm } = await import('@agentbox/hub-api/forms');
         await hubRpc.boxes.rename({
           params: { id: box.id },
           body: { displayName: parseForm(boxDisplayNameInput, next.trim()) },

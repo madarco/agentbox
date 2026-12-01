@@ -29,7 +29,7 @@ import { formatTokenCount, liveActivity, primaryLive, usageTotal } from '@/app/(
 import { subscriptionKey, usageKeyLabel } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 import { ApprovalBanner } from '@/app/(approvals)/components/approval-banner';
-import { AddProjectButton } from '../../(projects)/components/add-project-modal';
+import { AddProjectButton } from '../../(projects)/components/add-project-button';
 import { DeleteProjectButton } from '../../(projects)/components/delete-project-button';
 import { BoxTable } from '../../(boxes)/components/box-table';
 import { CreateBoxButton } from '../../(boxes)/components/create-box-modal';

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { useId, useState, type ReactNode } from 'react';
-import { AddProjectButton } from '@/app/(projects)/components/add-project-modal';
+import { AddProjectButton } from '@/app/(projects)/components/add-project-button';
 import { loginOf, OrgSwitcher, useIdentity } from '@/app/(iam)/components/identity';
 import { Icons, type Icon } from '@/components/icons';
 import { PixelAvatar } from '@/components/pixel';

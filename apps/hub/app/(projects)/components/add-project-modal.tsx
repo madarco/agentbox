@@ -15,43 +15,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { useDenied } from '@/app/(iam)/components/identity';
 import { formProblem, projectNameInput } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import type { DirEntry } from '@/lib/boxes/backend-types';
 
-// Button + modal to register a folder on this machine as a project, so a box can
-// be created in it even before it has any box — or to create a brand-new empty
-// folder first, for a project that has no workspace yet (hosting a service bot).
-export function AddProjectButton({
-  variant,
-  trigger,
-}: {
-  variant?: 'default' | 'outline';
-  /** A custom anchor (the sidebar's "+"); gets the opener. */
-  trigger?: (open: () => void) => ReactNode;
-} = {}) {
-  const [open, setOpen] = useState(false);
-  const denied = useDenied('manageProjects');
-  if (denied) return null;
-  return (
-    <>
-      {trigger ? (
-        trigger(() => setOpen(true))
-      ) : (
-        <Button variant={variant} onClick={() => setOpen(true)}>
-          {variant === 'outline' ? <Icons.folder /> : <Icons.plus />}
-          New project
-        </Button>
-      )}
-      {open ? <AddProjectModal onClose={() => setOpen(false)} /> : null}
-    </>
-  );
-}
-
 type Mode = 'existing' | 'create';
 
-function AddProjectModal({ onClose }: { onClose: () => void }) {
+export function AddProjectModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [mode, setMode] = useState<Mode>('existing');
