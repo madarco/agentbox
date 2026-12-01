@@ -7,6 +7,8 @@ export type {
   SandboxProvider,
   StartBoxOptions,
 } from './types.js';
+export type { TenantScope } from './tenant.js';
+export { DEFAULT_ORGANIZATION_ID, DEFAULT_TEAM_ID, DEFAULT_TENANT_SCOPE } from './tenant.js';
 export { parseProviderWarning, providerWarning } from './provider-warning.js';
 export type { AgentLauncher } from './agent.js';
 export { resolveAgentLauncher } from './agent.js';
