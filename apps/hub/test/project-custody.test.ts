@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProjectCustodySlugs } from '../lib/backend/project-custody';
+import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
 import { matchProjects } from '../app/(system)/lib/files-view';
 
 describe('project custody slugs', () => {

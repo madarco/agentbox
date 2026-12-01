@@ -10,7 +10,7 @@ import { apiError, type ApiErrorCode } from '@agentbox/hub-api';
 import { actionErrorCode } from '@/app/(dashboard)/api/v1/lib/envelope';
 import { hubProfile } from '@/lib/auth-config';
 import type { HubBackend } from '@/lib/boxes/backend-types';
-import { hub, UNPARSEABLE_BODY_HEADER } from '@/lib/orpc';
+import { hub } from '@/lib/orpc';
 import { markDefaultProvider } from './provider-default';
 import { systemView } from './system-view';
 
@@ -24,7 +24,7 @@ const withBackend = hub.middleware(async ({ next }) => {
 
 /** The routes that read their body with `readJson` told an unparseable body from an absent one. */
 const jsonBody = hub.middleware(async ({ context, next }) => {
-  if (context.headers.get(UNPARSEABLE_BODY_HEADER)) {
+  if (context.invalidJsonBody) {
     throw apiError('invalid_request', 'body is not valid JSON');
   }
   return next();

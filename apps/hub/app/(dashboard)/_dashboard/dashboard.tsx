@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Tabs } from '@/components/ui/tabs';
-import { useAccounts } from '@/lib/accounts-client';
+import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { useStore } from '@/lib/boxes/store';
 import type { Box, BoxStatus } from '@/lib/boxes/types';
 import {
@@ -28,7 +28,7 @@ import {
 import { formatTokenCount, liveActivity, primaryLive, usageTotal } from '@/lib/live-status-view';
 import { subscriptionKey, usageKeyLabel } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
-import { ApprovalBanner } from '../approvals/components/approval-banner';
+import { ApprovalBanner } from '@/app/(approvals)/components/approval-banner';
 import { AddProjectButton } from '../boxes/components/add-project-modal';
 import { DeleteProjectButton } from '../boxes/components/delete-project-button';
 import { BoxTable } from '../boxes/components/box-table';

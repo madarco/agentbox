@@ -91,6 +91,29 @@ When it finishes, open `https://<ip>.sslip.io`, sign in with those credentials, 
   later does not rotate its password.
 </Callout>
 
+### The organization and its owner
+
+A deployed hub has one **organization**, named "Default", with one **team**. The seeded admin is
+its **owner**. A hub that already had accounts before this arrived keeps them when it upgrades:
+the accounts, their passwords and their signed-in browsers stay as they were, and every account
+that was there becomes an owner of the organization. Renaming the organization survives updates,
+and a restart never changes who belongs to it, except that the seeded admin is made an owner again
+if it no longer is a member.
+
+The hub's sign-in also supports **two-factor sign-in** with an authenticator app (with one-time
+backup codes) and **passkeys**. Once an account has an authenticator app, its password alone no
+longer signs it in, on any of the hub's sign-in paths. Passkeys need the hub on https: a Vercel hub
+always is, and a VPS hub offers them only when `BETTER_AUTH_URL` is an `https://` address. To turn
+them on for a control box, add its address to `~/.agentbox/control-plane/control-plane.env` and
+run `agentbox hub update`:
+
+```sh
+BETTER_AUTH_URL=https://<ip>.sslip.io
+```
+
+On plain http the passkey endpoints answer 404. A passkey must verify you (a PIN or a biometric)
+each time it is used: a security key with no PIN set cannot be added or used.
+
 The deploy also mints a headless **API key** (`AGENTBOX_HUB_API_KEY`) and records it alongside the other deploy secrets in `~/.agentbox/control-plane/control-plane.env` (mode `0600`). It's the `Authorization: Bearer` credential for the hub's public [REST API](/docs/api) on the control box — so scripts and the menu-bar app can call `/api/v1` on the deployed hub without a browser login. It gates only `/api/v1`, never the web UI (that still needs your admin password).
 
 ### Which build the control box runs

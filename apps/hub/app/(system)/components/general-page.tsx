@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
 import { GitAccessCard } from './git-access';
 import { GitIdentityCard } from './git-identity';
-import { LimitPolicyCard } from '@/app/(dashboard)/settings/components/limit-policy';
+import { LimitPolicyCard } from '@/app/(subscriptions)/components/limit-policy';
 import { hubRpc } from '@/lib/orpc-client';
 import { ProvidersSection } from './provider-actions';
 

@@ -145,7 +145,7 @@ describe('workspace PR sync', () => {
 
 describe('activity PR sweep', () => {
   it('passes the recorded repo URL so the account serves its repos', async () => {
-    const { sweepActivityPrs } = await import('../lib/backend/activity');
+    const { sweepActivityPrs } = await import('../app/(approvals)/lib/activity');
     const repoUrls: (string | undefined)[] = [];
     const ledger = {
       openBranches: async () => [

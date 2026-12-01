@@ -51,7 +51,7 @@ export function failFromAction(error: string, details?: unknown): Response {
   return fail(actionErrorCode(error), error, details);
 }
 
-/** The envelope code of a backend ActionResult error (see failFromAction). */
+/** The code `failFromAction` answers a backend refusal with, for contract handlers. */
 export function actionErrorCode(error: string): 'not_found' | 'conflict' {
   const notFound =
     /\b(not found|no such|does not exist)\b/i.test(error) ||

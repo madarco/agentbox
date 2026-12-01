@@ -1,16 +1,15 @@
 import type { HostSessionsBackend } from '../backend/history-host';
 import type { AddBoxAgentResult } from '../backend/box-agents';
-import type { SwitchRequest, SwitchResult } from '../backend/account-switch';
-import type { SkillsBackend } from '../backend/skills-backend';
-import type { PcSkillsBackend } from '../backend/skills-pc';
+import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
+import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
+import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
+import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
 import type { HubState, ManagerView, WorkspaceView } from './types';
 import type { AgentId } from '@agentbox/core';
+import type { CheckoutBackend, ProjectsBackend } from '../../app/(projects)/lib/backend-types';
 import type {
   AddWorkspaceInput,
   BoxTaskSummary,
-  CheckoutFilter,
-  CheckoutRecord,
-  CheckoutReport,
   HostSession,
   ManagerBoxTarget,
   ManagerHeartbeat,
@@ -82,19 +81,18 @@ export type {
 // ledger keeps it out of the failure rates (benchmark Phase 1).
 export type ActionResult = { ok: true } | { ok: false; error: string; refused?: true };
 
-// Result of registering or creating a project: the registry id (hash of the
-// canonical root) and that root, so a client can select the project without a
-// second `GET /projects`.
-export type ProjectResult = { ok: true; id: string; path: string } | { ok: false; error: string };
-
-// `POST /projects` create shape: make `<parent>/<name>` and register it.
-export interface CreateProjectInput {
-  parent: string;
-  name: string;
-  // `git init` + a `.gitignore` (`.agentbox/`) + an initial commit on `main`, so
-  // an in-container worktree has a HEAD to branch from. Off = an empty folder.
-  git: boolean;
-}
+export type {
+  BranchList,
+  CheckoutBackend,
+  CheckpointDefaultResult,
+  CheckpointItemView,
+  CheckpointListing,
+  CheckpointProjectView,
+  CheckpointRemoveResult,
+  CreateProjectInput,
+  ProjectResult,
+  ProjectsBackend,
+} from '../../app/(projects)/lib/backend-types';
 
 // Result of a box git/service operation that runs a command in the box. On
 // success it carries the command's stdout/stderr so the UI can surface git's
@@ -409,12 +407,6 @@ export interface CreateBoxInput {
   managerId?: string;
 }
 
-// Branch listing for a project's create-box base-branch picker: the current
-// HEAD (the default base) plus local + remote branch names.
-export type BranchList =
-  | { ok: true; current: string | null; branches: string[] }
-  | { ok: false; error: string };
-
 // Create returns immediately with the background job id — the box is built by a
 // detached queue worker; progress streams over the per-job log SSE.
 export type CreateBoxResult = { ok: true; jobId: string } | { ok: false; error: string };
@@ -525,66 +517,6 @@ export type CheckpointCreateResult =
     }
   | { ok: false; error: string; refused?: true };
 
-// One checkpoint row for the listing (docker or a cloud backend). `provider` is
-// 'docker' or the backend name; `isDefault` is resolved server-side against the
-// project's effective config so the CLI need not re-resolve it.
-export interface CheckpointItemView {
-  name: string;
-  provider: string;
-  kind: string;
-  sourceBoxName: string;
-  createdAt: string;
-  isDefault: boolean;
-}
-
-// A project's checkpoints, grouped for the `-g` (all-projects) listing. `label`
-// is the display name (project basename, or the store segment when the project
-// config was GC'd); `projectRoot` is absent for an orphan segment.
-export interface CheckpointProjectView {
-  segment: string;
-  projectRoot?: string;
-  label: string;
-  // Set for the checkpoints of boxes a hub worker built from a repo: the repo
-  // (`host/path`) and the project's folder inside it (docs/hub-checkpoints-plan.md).
-  repo?: string;
-  subdir?: string;
-  // A group with neither a project config nor a repo (an old worker clone's
-  // path): removable only by `segment`.
-  unmatched?: boolean;
-  items: CheckpointItemView[];
-}
-
-export interface CheckpointListing {
-  projects: CheckpointProjectView[];
-}
-
-// Result of deleting a checkpoint from every store that had it. `removed` lists
-// the providers it was deleted from; `clearedKeys` / `warnedKeys` are the default-
-// checkpoint config pointers this delete swept (cleared in the project layer, or
-// warned when the dangling pointer lives in a layer we can't auto-edit).
-export type CheckpointRemoveResult =
-  | {
-      ok: true;
-      removed: string[];
-      clearedKeys: string[];
-      warnedKeys: string[];
-      // Providers whose hub repo default named the removed checkpoint (cleared).
-      clearedHubDefaults?: string[];
-    }
-  | { ok: false; error: string };
-
-// Result of setting / clearing the hub's default checkpoint for a repo + provider.
-export type CheckpointDefaultResult =
-  | {
-      ok: true;
-      provider: string;
-      ref: string | null;
-      repo: string;
-      subdir?: string;
-      previous?: string;
-    }
-  | { ok: false; error: string };
-
 // ── agent state ──
 
 // The box's in-box coding-agent status snapshot. Bodies are typed `unknown` here
@@ -620,11 +552,12 @@ export interface HubBackend
     ManagerBackend,
     TimelineBackend,
     CheckoutBackend,
+    ProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
     SystemBackend,
-    SkillsBackend,
-    PcSkillsBackend,
+    HubSkillsBackend,
+    ApprovalsBackend,
     HostSessionsBackend {
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
@@ -667,35 +600,12 @@ export interface HubBackend
   // token is an exec into the box, and it is a live credential that has no
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
-  // Answer a pending host-action approval; resolves the parked in-box RPC.
-  // `cancelled` marks a dismissal distinctly from a plain deny in the audit
-  // trail (the `agent approve --cancel` capability); both resolve as not-approved.
-  // `openedByClient` is for `open-link` only: the caller already opened the URL
-  // on its own machine, so the host must not open it again. Answering is also
-  // the CLAIM — `ok: false` means another surface got there first.
-  answerApproval(
-    id: string,
-    answer: 'y' | 'n',
-    cancelled?: boolean,
-    openedByClient?: boolean,
-  ): Promise<ActionResult>;
   // Enqueue a background create job for a registered project; returns the jobId.
   create(input: CreateBoxInput, meta?: TimelineMeta): Promise<CreateBoxResult>;
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
   createPreflight(input: CreatePreflightInput): Promise<CreatePreflightResult>;
-  // List a project's branches (local + remote) + its current HEAD, for the
-  // create-box base-branch picker. Resolves the project by id server-side.
-  listBranches(projectId: string): Promise<BranchList>;
-  // Register a folder (absolute path) as a project so it can host boxes.
-  addProject(absPath: string): Promise<ProjectResult>;
-  // Create `<parent>/<name>` (empty, or a fresh git repo) and register it.
-  // Refuses an existing target and a parent that sits inside another project.
-  createProject(input: CreateProjectInput): Promise<ProjectResult>;
-  // Unregister a project by id (hash). Refuses if the project still has boxes or
-  // in-flight create jobs — only an empty project can be removed.
-  removeProject(projectId: string): Promise<ActionResult>;
   // List a directory on the hub host for the folder picker. `dir` defaults to the
   // user's home; entries are the immediate subdirectories.
   browseDir(dir?: string): Promise<BrowseDirResult>;
@@ -760,36 +670,6 @@ export interface HubBackend
     id: string,
     opts: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean },
   ): Promise<CheckpointCreateResult>;
-  // List a project's checkpoints (docker + every cloud backend), or all projects'
-  // when `global`. `project` is an absolute project root on the hub's machine.
-  // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
-  // built from that repo instead (docs/hub-checkpoints-plan.md).
-  listCheckpoints(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    global?: boolean;
-  }): Promise<CheckpointListing>;
-  // Delete a checkpoint from every store that has it (or just `provider`'s store),
-  // clearing any dangling default-checkpoint config pointer. Exactly one of
-  // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
-  removeCheckpoint(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    segment?: string;
-    ref: string;
-    provider?: string;
-  }): Promise<CheckpointRemoveResult>;
-  // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
-  // (+ folder) and provider: what a worker create from that repo starts from
-  // when the requester sends no snapshot.
-  setCheckpointDefault(opts: {
-    repo: string;
-    subdir?: string;
-    provider: string;
-    ref: string | null;
-  }): Promise<CheckpointDefaultResult>;
 
   // ── agent state ──
   // The box's in-box coding-agent status snapshot (from the persisted status
@@ -1425,17 +1305,6 @@ export interface ManagerBackend {
  * monolithic backend so new domains land in their own file; `HubBackend`
  * extends it, so callers still see one object.
  */
-/** The checkouts registry (`apps/hub/lib/backend/checkouts.ts`). */
-export interface CheckoutBackend {
-  listCheckouts(filter?: CheckoutFilter): Promise<CheckoutRecord[]>;
-  /** Apply one machine's report (idempotent; only its own rows are touched). */
-  reportCheckouts(
-    report: CheckoutReport,
-  ): Promise<{ ok: true; checkouts: CheckoutRecord[] } | { ok: false; error: string }>;
-  /** Record folders on THIS hub's own disk (project registration). Best-effort. */
-  recordLocalCheckouts(folders: readonly string[]): Promise<void>;
-}
-
 export interface WorkspaceBackend {
   listWorkspaces(): Promise<WorkspaceView[]>;
   getWorkspace(id: string): Promise<WorkspaceView | null>;
@@ -1485,232 +1354,6 @@ export interface WorkspaceBackend {
   }>;
 }
 
-// Named LLM accounts (docs/llm-accounts-plan.md, Phase 5): `/api/v1/accounts`.
-// The accounts of the machine whose store this hub owns. Never a secret.
-/** One account as the API shows it. */
-export interface AccountView {
-  agent: string;
-  id: string;
-  kind: AccountKind;
-  identity?: AccountIdentity;
-  /** Whether a secret is stored for it (a login whose capture failed has none). */
-  hasSecret: boolean;
-  /**
-   * Names of the boxes whose usage counts under this account: running it
-   * (the default account included), or borrowing it as model auth.
-   */
-  boxes: string[];
-  /**
-   * Plan limits, one window per limit the source reports (hub settings 3b).
-   * Absent = no data (an API key, a claude login with no running box yet, a
-   * codex account with no session), never 0%.
-   */
-  limits?: AccountLimits;
-  /** Whether the credential works, from what the boxes saw (docs/credentials-tui-plan.md). */
-  auth: AccountAuthView;
-  /** Set when this account is the agent's default for new boxes, per config layer. */
-  default?: { global?: true; project?: true };
-  /**
-   * The PC accounts imported into this hub account (llm-accounts Phase 9):
-   * the PC's machine id, its label, and the PC's own name for it. Absent on a
-   * hub nothing was imported into (a local hub).
-   */
-  importedFrom?: Array<{ machine: string; machineLabel?: string; id: string }>;
-}
-
-/** One item's outcome of `POST /api/v1/accounts/import`. */
-export interface AccountImportResultView {
-  agent: string;
-  /** The PC's own name. */
-  id: string;
-  /** The hub account it is now (absent when refused or removed). */
-  hubId?: string;
-  action: 'created' | 'merged' | 'updated' | 'kept' | 'renamed' | 'removed' | 'refused';
-  reason: string;
-}
-
-/**
- * `revoked`: a box's agent had the credential refused, and no real reply or new
- * secret has landed since. `expiring`: a setup token within 30 days of its
- * one-year life. `ok`: no evidence against it.
- */
-export interface AccountAuthView {
-  state: 'ok' | 'expiring' | 'revoked';
-  /** ISO time of the evidence (the refusal, or the token's expiry). */
-  since?: string;
-  /** The box whose agent saw the refusal. */
-  box?: string;
-  /** The agent's own error code (`authentication_failed`), or `credentials-dead`. */
-  detail?: string;
-  /**
-   * The signal: `transcript` (the agent's refusal on a turn) or `box` (ctl saw
-   * the box's login file signed out, no turn needed).
-   */
-  source?: 'transcript' | 'box';
-}
-
-/** Where a new box's account for one agent comes from (`credentials use`). */
-export interface AccountDefaultView {
-  account: string;
-  source: 'project' | 'global' | 'default';
-  project?: string;
-  global?: string;
-}
-
-/** `PUT /api/v1/accounts/default`. */
-export interface SetAccountDefaultInput {
-  agent: string;
-  /** null clears the setting in that layer. */
-  account: string | null;
-  scope: 'global' | 'project';
-  /** The project folder (absolute), for `scope: 'project'`. */
-  project?: string;
-}
-
-/** `POST /api/v1/accounts/:agent/:id/renew`: the fan-out's outcome. */
-export interface AccountRenewView {
-  pushed: number;
-  failed: number;
-  /** The fan-out's own lines (one per target). */
-  output: string[];
-}
-
-/**
- * A hub-driven sign-in (`/api/v1/accounts/:agent/:id/login`). `state`:
- * `starting` (preparing the login container) → `awaiting-code` (open `url`,
- * then post the code) or `awaiting-approval` (open `url`, enter `userCode`;
- * nothing to post) → `exchanging` → `pushing` (stored; fanning it out to the
- * account's boxes) → `done`; or `error` (`error` says why; `cancelled` after a
- * DELETE). Never carries a secret.
- */
-export interface AccountLoginView {
-  session: string;
-  agent: string;
-  account: string;
-  /** `add`: a new account; `renew`: a new login for an existing one. */
-  mode: 'add' | 'renew';
-  state:
-    | 'starting'
-    | 'awaiting-code'
-    | 'awaiting-approval'
-    | 'exchanging'
-    | 'pushing'
-    | 'done'
-    | 'error';
-  url?: string;
-  userCode?: string;
-  /** With `awaiting-code`: the browser's code, or a secret the agent asks for. */
-  input?: { kind: 'code' } | { kind: 'secret'; label: string };
-  /** A refused code; the sign-in still waits for a fresh one. */
-  lastError?: string;
-  error?: string;
-  identity?: AccountIdentity;
-  /**
-   * With `error`: the browser signed in another identity than the account
-   * holds; nothing was stored. Start again with `replace: true` to store it.
-   */
-  mismatch?: { stored: AccountIdentity; signedIn: AccountIdentity };
-  /** With `done`: the fan-out to the account's boxes. */
-  renew?: AccountRenewView & { error?: string };
-  startedAt: string;
-  updatedAt: string;
-}
-
-export interface AccountLoginBackend {
-  /**
-   * Body `{ mode?: 'add' | 'renew', replace?: boolean }`; a new name is
-   * normalized like `POST /accounts`. `replace` stores a login of another
-   * identity than the account's (refused otherwise).
-   */
-  startAccountLogin(
-    agent: string,
-    id: string,
-    input: unknown,
-  ): Promise<AccountResult<AccountLoginView>>;
-  getAccountLogin(
-    agent: string,
-    id: string,
-    session?: string,
-  ): Promise<AccountResult<AccountLoginView>>;
-  /** Body `{ code, session? }`; answers once the code is taken, refused or failed. */
-  submitAccountLoginCode(
-    agent: string,
-    id: string,
-    input: unknown,
-  ): Promise<AccountResult<AccountLoginView>>;
-  /** `session`: cancel only that sign-in (another client's stays). */
-  cancelAccountLogin(
-    agent: string,
-    id: string,
-    session?: string,
-  ): Promise<AccountResult<AccountLoginView>>;
-}
-
-/** An agent that can hold named accounts, and which kinds. */
-export interface AccountAgentView {
-  id: string;
-  kinds: readonly AccountKind[];
-}
-
 export type AccountResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict'; error: string };
-
-/** What the hub does when a box's account is at its limit. */
-export interface AccountPolicyView {
-  onLimit: 'ask' | 'switch';
-}
-
-export interface AccountBackend {
-  /** `project`: an absolute folder, to mark (and report) that project's defaults too. */
-  listAccounts(opts?: { project?: string }): Promise<{
-    accounts: AccountView[];
-    agents: AccountAgentView[];
-    /** Per agent, the account a new box gets and where that comes from. */
-    defaults?: Record<string, AccountDefaultView>;
-    /** Set instead of `defaults` when the config can't be read. */
-    defaultsError?: string;
-    /**
-     * `accounts.json` exists but cannot be trusted (the message names the file).
-     * Only the `default`s are listed then, and every change is refused.
-     */
-    storeError?: string;
-    /** The machine id these accounts belong to (custody keys named accounts by it). */
-    machine?: string;
-  }>;
-  getAccountDefaults(opts?: {
-    project?: string;
-  }): Promise<AccountResult<Record<string, AccountDefaultView>>>;
-  setAccountDefault(input: unknown): Promise<AccountResult<Record<string, AccountDefaultView>>>;
-  /** Fan the account's stored login out to the boxes on it. */
-  renewAccount(agent: string, id: string): Promise<AccountResult<AccountRenewView>>;
-  /** `accounts.onLimit` from this machine's global config (hub settings 3c). */
-  getAccountPolicy(): Promise<AccountPolicyView>;
-  setAccountPolicy(input: unknown): Promise<AccountResult<AccountPolicyView>>;
-  /** A pasteable kind (`api-key` / `setup-token`); a login is interactive only. */
-  addPastedAccount(input: unknown): Promise<AccountResult<AccountView>>;
-  /** A PC's logins and keys into this hub's store (Phase 9). */
-  importAccounts(input: unknown): Promise<AccountResult<AccountImportResultView[]>>;
-  removeAccount(
-    agent: string,
-    id: string,
-  ): Promise<
-    AccountResult<{
-      volumeRemoved: boolean;
-      volumeError?: string;
-      defaultsCleared?: string[];
-      defaultsError?: string;
-    }>
-  >;
-}
-
-export type AccountKind = 'login' | 'setup-token' | 'api-key';
-
-export type { AccountLimits, AccountLimitWindow } from '../backend/account-limits';
-import type { AccountLimits } from '../backend/account-limits';
-
-export interface AccountIdentity {
-  email?: string;
-  org?: string;
-  plan?: string;
-}

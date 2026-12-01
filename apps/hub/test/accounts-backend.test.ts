@@ -3,13 +3,10 @@ import {
   borrowingAgentIds,
   setDefaultCheckpointRefusal,
   subscriptionOf,
-} from '../lib/backend/accounts';
+} from '../app/(subscriptions)/lib/accounts';
 import { accountIdProblem, normalizeAccountName } from '@agentbox/core';
-import {
-  ACCOUNT_ID_RE,
-  newAccountName,
-  parseCreateBox,
-} from '../app/(dashboard)/api/v1/lib/validate';
+import { newAccountName } from '@agentbox/hub-api';
+import { ACCOUNT_ID_RE, parseCreateBox } from '../app/(dashboard)/api/v1/lib/validate';
 
 describe('setDefaultCheckpointRefusal (#437-7)', () => {
   it('refuses a box on a named account, naming it', () => {

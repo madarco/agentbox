@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { agoText, rankInUse, resetText, topPct, type Account } from '../lib/accounts-client';
+import {
+  agoText,
+  rankInUse,
+  resetText,
+  topPct,
+  type Account,
+} from '@/app/(subscriptions)/lib/accounts-client';
 
 const acc = (id: string, boxes: string[], pcts?: number[], atLimit = false): Account => ({
   agent: 'claude',

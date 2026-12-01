@@ -51,7 +51,7 @@ import type { HubBackend } from './lib/boxes/backend-types';
 import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
-import { createLimitWatch, type OnLimit } from './lib/backend/account-limit-watch';
+import { createLimitWatch, type OnLimit } from './app/(subscriptions)/lib/account-limit-watch';
 import {
   askPrompt,
   askMcpApproval,
@@ -63,7 +63,7 @@ import {
   openActivityLedger,
   resolveControlBox,
 } from '@agentbox/relay';
-import { startActivityPrSweep } from './lib/backend/activity';
+import { startActivityPrSweep } from './app/(approvals)/lib/activity';
 import { defaultGhExec } from './lib/backend/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
@@ -76,7 +76,7 @@ import {
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './lib/backend/devices';
-import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
+import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
   createHistoryService,
   type BoxPlacement,
@@ -110,8 +110,8 @@ import {
 } from './lib/backend/docker-machine';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
-import { skillsMcpTools } from './lib/backend/mcp-skills';
-import { createSkillProposals } from './lib/backend/skill-proposals';
+import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
+import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import {
   buildContribution,
   ContributionStore,

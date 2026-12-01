@@ -1,3 +1,4 @@
+import type { TenantFilter, TenantScope } from '@agentbox/core';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
 import type { PromptRow, Store } from './store.js';
@@ -46,33 +47,36 @@ export class RemoteStore implements Store {
     return body.result as R;
   }
 
-  registerBox(reg: BoxRegistration): Promise<void> {
-    return this.call('registerBox', [reg]);
+  registerBox(reg: BoxRegistration, scope?: TenantScope): Promise<void> {
+    return this.call('registerBox', [reg, scope]);
   }
-  getBox(boxId: string): Promise<BoxRegistration | undefined> {
-    return this.call<BoxRegistration | null>('getBox', [boxId]).then((r) => r ?? undefined);
+  getBox(boxId: string, filter?: TenantFilter): Promise<BoxRegistration | undefined> {
+    return this.call<BoxRegistration | null>('getBox', [boxId, filter]).then((r) => r ?? undefined);
   }
-  authenticateBox(token: string): Promise<BoxRegistration | null> {
-    return this.call('authenticateBox', [token]);
+  authenticateBox(token: string, filter?: TenantFilter): Promise<BoxRegistration | null> {
+    return this.call('authenticateBox', [token, filter]);
   }
-  listBoxes(): Promise<BoxRegistration[]> {
-    return this.call('listBoxes', []);
+  listBoxes(filter?: TenantFilter): Promise<BoxRegistration[]> {
+    return this.call('listBoxes', [filter]);
   }
-  forgetBox(boxId: string): Promise<boolean> {
-    return this.call('forgetBox', [boxId]);
+  forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean> {
+    return this.call('forgetBox', [boxId, filter]);
   }
-  countBoxes(): Promise<number> {
-    return this.call('countBoxes', []);
+  countBoxes(filter?: TenantFilter): Promise<number> {
+    return this.call('countBoxes', [filter]);
   }
 
-  appendEvent(input: Omit<RelayEvent, 'id' | 'receivedAt'>): Promise<RelayEvent> {
-    return this.call('appendEvent', [input]);
+  appendEvent(
+    input: Omit<RelayEvent, 'id' | 'receivedAt'>,
+    scope?: TenantScope,
+  ): Promise<RelayEvent> {
+    return this.call('appendEvent', [input, scope]);
   }
-  listEvents(since: number, boxId?: string): Promise<RelayEvent[]> {
-    return this.call('listEvents', [since, boxId]);
+  listEvents(since: number, boxId?: string, filter?: TenantFilter): Promise<RelayEvent[]> {
+    return this.call('listEvents', [since, boxId, filter]);
   }
-  countEvents(): Promise<number> {
-    return this.call('countEvents', []);
+  countEvents(filter?: TenantFilter): Promise<number> {
+    return this.call('countEvents', [filter]);
   }
 
   setStatus(
@@ -80,32 +84,42 @@ export class RemoteStore implements Store {
     name: string,
     projectIndex: number | undefined,
     status: BoxStatusSnapshot,
+    scope?: TenantScope,
   ): Promise<void> {
-    return this.call('setStatus', [boxId, name, projectIndex, status]);
+    return this.call('setStatus', [boxId, name, projectIndex, status, scope]);
   }
-  getStatus(boxId: string): Promise<BoxStatusSnapshot | undefined> {
-    return this.call<BoxStatusSnapshot | null>('getStatus', [boxId]).then((r) => r ?? undefined);
+  getStatus(boxId: string, filter?: TenantFilter): Promise<BoxStatusSnapshot | undefined> {
+    return this.call<BoxStatusSnapshot | null>('getStatus', [boxId, filter]).then(
+      (r) => r ?? undefined,
+    );
   }
-  deleteStatus(boxId: string): Promise<void> {
-    return this.call('deleteStatus', [boxId]);
+  deleteStatus(boxId: string, filter?: TenantFilter): Promise<void> {
+    return this.call('deleteStatus', [boxId, filter]);
   }
-  listStatuses(): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
-    return this.call('listStatuses', []);
+  listStatuses(
+    filter?: TenantFilter,
+  ): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
+    return this.call('listStatuses', [filter]);
   }
 
-  createPrompt(row: PromptRow): Promise<void> {
-    return this.call('createPrompt', [row]);
+  createPrompt(row: PromptRow, scope?: TenantScope): Promise<void> {
+    return this.call('createPrompt', [row, scope]);
   }
-  getPrompt(promptId: string): Promise<PromptRow | null> {
-    return this.call('getPrompt', [promptId]);
+  getPrompt(promptId: string, filter?: TenantFilter): Promise<PromptRow | null> {
+    return this.call('getPrompt', [promptId, filter]);
   }
-  answerPrompt(promptId: string, answer: 'y' | 'n', cancelled?: boolean): Promise<boolean> {
-    return this.call('answerPrompt', [promptId, answer, cancelled]);
+  answerPrompt(
+    promptId: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    filter?: TenantFilter,
+  ): Promise<boolean> {
+    return this.call('answerPrompt', [promptId, answer, cancelled, filter]);
   }
-  listPendingPrompts(boxId: string): Promise<PromptRow[]> {
-    return this.call('listPendingPrompts', [boxId]);
+  listPendingPrompts(boxId: string, filter?: TenantFilter): Promise<PromptRow[]> {
+    return this.call('listPendingPrompts', [boxId, filter]);
   }
-  setPromptResult(promptId: string, result: GitRpcResult): Promise<void> {
-    return this.call('setPromptResult', [promptId, result]);
+  setPromptResult(promptId: string, result: GitRpcResult, filter?: TenantFilter): Promise<void> {
+    return this.call('setPromptResult', [promptId, result, filter]);
   }
 }

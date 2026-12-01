@@ -6,14 +6,6 @@ import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import { adminTokenPresented } from './admin-token';
 import { requestActor, type RequestActor } from './request-actor';
 
-/**
- * Set on the request a procedure sees (`context.headers`) when the body was
- * there but not JSON. The body itself reaches the procedure as absent, which is
- * what most routes answered; the ones that told the two apart
- * (`body is not valid JSON`) read this.
- */
-export const UNPARSEABLE_BODY_HEADER = 'x-agentbox-unparseable-body';
-
 /** What every procedure knows about its caller. Built from the request by {@link contextFromRequest}. */
 export interface HubRpcContext {
   /** Who the gate (proxy.ts) let through. */
@@ -27,6 +19,20 @@ export interface HubRpcContext {
    * the hub's one default tenant.
    */
   tenant: TenantScope;
+  /**
+   * The REST request carried a body that is not JSON. It reaches the procedure
+   * as absent (so a schema's own message answers); a domain whose old routes
+   * answered `body is not valid JSON` refuses on this instead.
+   */
+  invalidJsonBody?: boolean;
+  /**
+   * The REST request's body is JSON but not an object (`[]`, `null`, `5`).
+   * Compact input merges a body into the path params only when it is an
+   * object, so on a route with path params such a body reaches the schema as
+   * absent; a domain whose old route answered `body must be a JSON object`
+   * refuses on this instead.
+   */
+  nonObjectJsonBody?: boolean;
 }
 
 export function contextFromRequest(req: Request): HubRpcContext {

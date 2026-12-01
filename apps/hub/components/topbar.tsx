@@ -7,7 +7,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { CommandPalette } from '@/components/command-palette';
 import { Icons } from '@/components/icons';
 import { toggleNav, toggleSidebar } from '@/components/shell-state';
-import { SubsIndicator } from '@/components/subs-indicator';
+import { SubsIndicator } from '@/app/(subscriptions)/components/subs-indicator';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { LiveStrip, Px } from '@/components/pixel';

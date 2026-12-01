@@ -21,11 +21,8 @@ import {
   writeCarryGrant,
   resolveDefaultCheckpoint,
   setConfigValue,
-  unregisterProject,
   parseProviderSpec,
   sanitizeMnemonic,
-  unsetConfigValue,
-  type ProviderKind,
 } from '@agentbox/config';
 import {
   IDENTITY_RULE_SET,
@@ -53,20 +50,24 @@ import { createLiveStatus } from './backend/live-status';
 import { createGithubPrSync } from './backend/github-prs';
 import { createManagerBackend } from './backend/managers';
 import { createTimelineBackend, withBoxTimeline } from './backend/timeline';
-import { installActivityBoxContext, withBoxActivity } from './backend/activity';
+import { installActivityBoxContext, withBoxActivity } from '../app/(approvals)/lib/activity';
+import { answerApproval, listApprovals, mapApproval } from '../app/(approvals)/lib/approvals';
 import { createWorkspaceBackend } from './backend/workspaces';
 import { lifecycleHistoryFlush } from './backend/history-flush';
 import { refreshUsageAfterFlush } from './backend/usage-stats';
-import { createCheckoutBackend } from './backend/checkouts';
-import { createRepoCheckpoints } from './backend/checkpoints';
+import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
+import { createRepoCheckpoints } from '../app/(projects)/lib/checkpoints';
+import { createProjectsBackend } from '../app/(projects)/lib/projects-backend';
 import { createHostSessionsBackend } from './backend/history-host';
 import { addBoxAgent } from './backend/box-agents';
-import { isSwitchingAccount, switchBoxAccount, withRecordAccounts } from './backend/account-switch';
+import {
+  isSwitchingAccount,
+  switchBoxAccount,
+  withRecordAccounts,
+} from '../app/(subscriptions)/lib/account-switch';
 import { captureBoxLogin, writeBoxLogin } from './backend/box-login';
 import { restartBoxAgent } from './backend/agent-restart';
-import { createSkillsBackend } from './backend/skills-backend';
-import { createPcSkillsBackend } from './backend/skills-pc';
-import { pcSkillsDeps } from './backend/skills-pc-wiring';
+import { createHubSkillsBackend } from '../app/(skills)/lib/hub-skills';
 import type { BackendDeps } from './backend/deps';
 import {
   configureBoxPushStat,
@@ -86,7 +87,6 @@ import {
   writeQueueLoginCode,
   type BoxRegistration,
   type CustodyStore,
-  type PendingApproval,
   type QueueAgentKind,
   type QueueJob,
   type QueueJobCreateOpts,
@@ -152,7 +152,6 @@ import {
   listProviderDescriptors,
   resolveProviderDescriptor,
   readAccounts,
-  readAccountSecret,
   resolveLlmProxyRecord,
   accountEnvPolicy,
   findBox as findBoxRecord,
@@ -169,13 +168,9 @@ import {
   baseFreshnessFromFingerprints,
   withSkillsFreshness,
   currentCloudBaseFingerprint,
-  listAllCloudCheckpoints,
   listCloudBackendDirs,
-  listCloudCheckpoints,
   openWebAppOnVncScreen,
-  resolveCloudCheckpoint,
   type BaseStatus,
-  type CloudCheckpointInfo,
   rewriteCloudAgentEnv,
 } from '@agentbox/sandbox-cloud';
 import {
@@ -183,17 +178,13 @@ import {
   createCheckpoint,
   ensureBoxBrowserShowingApp,
   generateRelayToken,
-  listAllCheckpoints,
   listBoxes,
-  listCheckpoints,
   mintHostInitiatedToken,
   pruneBoxes,
   readBoxStatus,
   registerBoxWithRelay,
-  removeCheckpoint as removeDockerCheckpoint,
   resolveVncViewerUrl,
   setRelayNotice,
-  type CheckpointInfo,
   type ListedBox,
 } from '@agentbox/sandbox-docker';
 import type {
@@ -204,16 +195,10 @@ import type {
   BranchList,
   BrowseDirResult,
   CheckpointCreateResult,
-  CheckpointDefaultResult,
-  CheckpointItemView,
-  CheckpointListing,
-  CheckpointProjectView,
-  CheckpointRemoveResult,
   CloudOrphanView,
   CreateBoxInput,
   CreateBoxResult,
   CreatePreflightResult,
-  CreateProjectInput,
   DirEntry,
   GitInfo,
   HubBackend,
@@ -226,7 +211,6 @@ import type {
   BackupBoxResult,
   BotsResult,
   PrepareRestoreResult,
-  ProjectResult,
   PruneView,
   ServicesResult,
   UploadBoxResult,
@@ -237,22 +221,18 @@ import { hubProfile } from './auth-config';
 import {
   accountsInfoOf,
   subscriptionsOf,
-  cliPropagate,
-  createAccountBackend,
   resolveCreateAccounts,
   setDefaultCheckpointRefusal,
-} from './backend/accounts';
-import { createLimitsSource } from './backend/account-limits';
-import { createAccountLoginBackend } from './backend/account-login';
+} from '../app/(subscriptions)/lib/accounts';
+import { createSubscriptionsBackend } from '../app/(subscriptions)/lib/backend';
 import { custodyIdentityFromRegistration } from './boxes/seed-slug';
-import { createProjectCustodySlugs } from './backend/project-custody';
+import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
 import { controlPlaneCreateRequest } from './boxes/control-plane-create';
 import { createGitAccessBackend } from '../app/(system)/lib/git-access';
 import { createGitAccountLoginBackend } from '../app/(system)/lib/git-account-login';
 import { createGitAccountsBackend } from '../app/(system)/lib/git-accounts';
 import { createGitIdentity, createGitIdentityBackend } from '../app/(system)/lib/git-identity';
 import { createSystemBackend, loadRemoteDockerHostViews } from '../app/(system)/lib/system-backend';
-import { createProjectDir } from './boxes/create-project';
 import { isHubWorkerClone, registrationProjectKey } from './boxes/project-key';
 
 /**
@@ -268,7 +248,6 @@ function normalizeAgents(agents: readonly string[] | undefined): string {
 import type {
   AgentStatusWire,
   BakeDiff,
-  Approval,
   Box,
   BoxStatus,
   BoxTaskSummary,
@@ -1357,23 +1336,6 @@ function currentUser(): User {
   return { login, name: login };
 }
 
-function mapApproval(p: PendingApproval): Approval {
-  return {
-    id: p.id,
-    boxId: p.boxId,
-    kind: p.ev.kind,
-    message: p.ev.message,
-    detail: p.ev.detail,
-    command: p.ev.context?.command,
-    cwd: p.ev.context?.cwd,
-    argv: p.ev.context?.argv,
-    defaultAnswer: p.ev.defaultAnswer ?? 'n',
-    createdAt: Date.parse(p.createdAt) || Date.now(),
-    ...(p.ev.url !== undefined ? { url: p.ev.url } : {}),
-    ...(p.ev.autoOpen === true ? { autoOpen: true } : {}),
-  };
-}
-
 // A folder "looks like a project" if it already carries a git repo or an
 // agentbox.yaml — the same signals `findProjectRoot` walks up to.
 async function looksLikeProject(dir: string): Promise<boolean> {
@@ -1852,224 +1814,6 @@ const repoCheckpoints = createRepoCheckpoints({
   warn: (line) => console.warn(`[hub] ${line}`),
 });
 
-function dockerItemView(c: CheckpointInfo, def: string): CheckpointItemView {
-  return {
-    name: c.name,
-    provider: 'docker',
-    kind: c.manifest.type,
-    sourceBoxName: c.manifest.sourceBoxName,
-    createdAt: c.manifest.createdAt,
-    isDefault: c.name === def,
-  };
-}
-
-function cloudItemView(c: CloudCheckpointInfo, backend: string, def: string): CheckpointItemView {
-  return {
-    name: c.name,
-    provider: backend,
-    kind: 'snapshot',
-    sourceBoxName: c.manifest.sourceBoxName,
-    createdAt: c.manifest.createdAt,
-    isDefault: c.name === def,
-  };
-}
-
-/** One project's checkpoint rows (docker + every cloud backend), defaults marked. */
-async function listSingleProjectCheckpointItems(
-  projectRoot: string,
-): Promise<CheckpointItemView[]> {
-  const cfg = await loadEffectiveConfig(projectRoot).catch(() => null);
-  const items: CheckpointItemView[] = [];
-  const defDocker = cfg ? resolveDefaultCheckpoint(cfg.effective, 'docker') : '';
-  for (const c of await listCheckpoints(projectRoot)) items.push(dockerItemView(c, defDocker));
-  for (const backend of await allCloudBackends()) {
-    const def = cfg ? resolveDefaultCheckpoint(cfg.effective, backend as ProviderKind) : '';
-    for (const c of await listCloudCheckpoints(projectRoot, backend)) {
-      items.push(cloudItemView(c, backend, def));
-    }
-  }
-  return items;
-}
-
-/**
- * Every project's checkpoints (docker + cloud), grouped by store segment. The
- * checkpoint dirs are the source of truth (a checkpoint can outlive its project's
- * config); `listProjectsConfigured` only supplies the human root for labeling +
- * per-project default resolution.
- */
-async function buildGlobalCheckpointListing(): Promise<CheckpointProjectView[]> {
-  const projects = await listProjectsConfigured();
-  const rootByHash = new Map(projects.map((p) => [p.hash, p.originalPath]));
-
-  const dockerGroups = await listAllCheckpoints();
-  const cloudGroups = await Promise.all(
-    (await allCloudBackends()).map(async (backend) => ({
-      backend,
-      groups: await listAllCloudCheckpoints(backend),
-    })),
-  );
-
-  interface Merged {
-    projectRoot?: string;
-    docker: CheckpointInfo[];
-    cloud: { backend: string; items: CloudCheckpointInfo[] }[];
-  }
-  const bySegment = new Map<string, Merged>();
-  const ensure = (segment: string): Merged => {
-    let m = bySegment.get(segment);
-    if (!m) {
-      m = { projectRoot: rootByHash.get(segment.slice(0, 16)), docker: [], cloud: [] };
-      bySegment.set(segment, m);
-    }
-    return m;
-  };
-  for (const g of dockerGroups) ensure(g.segment).docker = g.items;
-  for (const { backend, groups } of cloudGroups) {
-    for (const g of groups) ensure(g.segment).cloud.push({ backend, items: g.items });
-  }
-
-  const repoGroupOf = await repoCheckpoints.repoGroups();
-  const out: CheckpointProjectView[] = [];
-  for (const [segment, m] of bySegment) {
-    let defDocker = '';
-    const defCloud = new Map<string, string>();
-    const repoGroup = repoGroupOf(segment, m.cloud);
-    if (repoGroup) {
-      out.push(repoGroup);
-      continue;
-    }
-    if (m.projectRoot) {
-      const cfg = await loadEffectiveConfig(m.projectRoot).catch(() => null);
-      if (cfg) {
-        defDocker = resolveDefaultCheckpoint(cfg.effective, 'docker');
-        for (const { backend } of m.cloud) {
-          defCloud.set(backend, resolveDefaultCheckpoint(cfg.effective, backend as ProviderKind));
-        }
-      }
-    }
-    const items: CheckpointItemView[] = [];
-    for (const c of m.docker) items.push(dockerItemView(c, defDocker));
-    for (const { backend, items: cItems } of m.cloud) {
-      for (const c of cItems) items.push(cloudItemView(c, backend, defCloud.get(backend) ?? ''));
-    }
-    out.push({
-      segment,
-      projectRoot: m.projectRoot,
-      label: m.projectRoot ? path.basename(m.projectRoot) : segment,
-      // No project config and no repo: removable only by segment.
-      ...(m.projectRoot ? {} : { unmatched: true }),
-      items,
-    });
-  }
-  out.sort((a, b) => a.label.localeCompare(b.label) || a.segment.localeCompare(b.segment));
-  return out;
-}
-
-/**
- * Clear a now-deleted checkpoint's dangling default-checkpoint config pointers.
- * Sweeps the global + per-provider keys; clears whichever the PROJECT layer set to
- * `ref`, and warns for one set in a layer we can't auto-edit (global / yaml). The
- * exact sweep the CLI's `rmSub` did — moved server-side with the delete.
- */
-async function sweepDanglingDefaults(
-  projectRoot: string,
-  ref: string,
-): Promise<{ clearedKeys: string[]; warnedKeys: string[] }> {
-  const clearedKeys: string[] = [];
-  const warnedKeys: string[] = [];
-  const cfg = await loadEffectiveConfig(projectRoot).catch(() => null);
-  if (!cfg) return { clearedKeys, warnedKeys };
-  const projectBox = cfg.layers.project.values.box;
-  const eff = cfg.effective.box;
-  const defKeys = [
-    ['box.defaultCheckpoint', projectBox?.defaultCheckpoint, eff.defaultCheckpoint],
-    [
-      'box.defaultCheckpointDocker',
-      projectBox?.defaultCheckpointDocker,
-      eff.defaultCheckpointDocker,
-    ],
-    [
-      'box.defaultCheckpointDaytona',
-      projectBox?.defaultCheckpointDaytona,
-      eff.defaultCheckpointDaytona,
-    ],
-    [
-      'box.defaultCheckpointHetzner',
-      projectBox?.defaultCheckpointHetzner,
-      eff.defaultCheckpointHetzner,
-    ],
-    [
-      'box.defaultCheckpointVercel',
-      projectBox?.defaultCheckpointVercel,
-      eff.defaultCheckpointVercel,
-    ],
-    ['box.defaultCheckpointE2b', projectBox?.defaultCheckpointE2b, eff.defaultCheckpointE2b],
-  ] as const;
-  for (const [key, projectValue, effectiveValue] of defKeys) {
-    if (projectValue === ref) {
-      await unsetConfigValue('project', key, projectRoot).catch(() => {});
-      clearedKeys.push(key);
-    } else if (effectiveValue === ref) {
-      warnedKeys.push(key);
-    }
-  }
-  return { clearedKeys, warnedKeys };
-}
-
-/**
- * Delete a checkpoint from every store that has it (or just `provider`'s), then
- * clear any dangling default-checkpoint pointer. Docker is always a candidate
- * (removeDockerCheckpoint no-ops when absent); cloud backends are pre-resolved so
- * we only act on the ones that actually have `ref`. No confirm here — the CLI owns
- * the TTY confirm before calling.
- */
-async function removeCheckpointEverywhere(
-  projectRoot: string,
-  ref: string,
-  provider?: string,
-): Promise<CheckpointRemoveResult> {
-  const wantDocker = !provider || provider === 'docker';
-  const cloudHits: string[] = [];
-  for (const backend of await allCloudBackends()) {
-    if (provider && provider !== backend) continue;
-    if (await resolveCloudCheckpoint(projectRoot, backend, ref)) cloudHits.push(backend);
-  }
-
-  const removed: string[] = [];
-  const failedBackends: string[] = [];
-  if (wantDocker && (await removeDockerCheckpoint(projectRoot, ref))) removed.push('docker');
-  for (const backend of cloudHits) {
-    try {
-      const cp = await cloudProviderForBackend(backend);
-      // `cloudHits` means the checkpoint IS on disk for this backend, so a missing
-      // provider / checkpoint hook (e.g. a plugin backend not bundled in the hub)
-      // is a genuine can't-remove — record it as failed, NOT removed. Reporting a
-      // delete that didn't happen would leave the snapshot on disk while the CLI
-      // says it's gone.
-      if (!cp?.checkpoint) {
-        failedBackends.push(backend);
-        continue;
-      }
-      await cp.checkpoint.remove(projectRoot, ref);
-      removed.push(backend);
-    } catch {
-      failedBackends.push(backend);
-    }
-  }
-
-  if (removed.length === 0) {
-    if (failedBackends.length > 0) {
-      return {
-        ok: false,
-        error: `failed to remove checkpoint ${ref} from: ${failedBackends.join(', ')}`,
-      };
-    }
-    return { ok: false, error: `checkpoint not found: ${ref}` };
-  }
-  const { clearedKeys, warnedKeys } = await sweepDanglingDefaults(projectRoot, ref);
-  return { ok: true, removed, clearedKeys, warnedKeys };
-}
-
 /** Live project roots whose per-project config must survive `prune --all`. */
 async function liveProjectRootsForPrune(): Promise<string[]> {
   try {
@@ -2295,9 +2039,15 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   configureBoxPushStat(backendDeps.boxPushStat ?? null);
   installActivityBoxContext(backendDeps, handle.store);
   const checkouts = createCheckoutBackend(backendDeps);
-  const skills = createSkillsBackend({
-    store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
-    maxTarballBytes: () => globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES,
+  const projectRegistry = createProjectsBackend({
+    resolveProjectPath,
+    branchListHost,
+    projectRootOf,
+    repoCheckpoints,
+    allCloudBackends,
+    cloudProviderForBackend,
+  });
+  const skills = createHubSkillsBackend(handle, {
     boxIds: async () => [...(await backendDeps.liveBoxIds())],
     async probeState(id) {
       const rp = await resolveBoxProvider(id, hydrate);
@@ -2308,52 +2058,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       if (!rp) throw new Error(`box ${id} not found`);
       return rp.provider.exec(rp.box, argv, { user: 'vscode' });
     },
-    log: (m) => console.warn(`[hub] ${m}`),
   });
-  const pcSkills = createPcSkillsBackend(
-    pcSkillsDeps(handle, {
-      store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
-      maxTarballBytes: () => globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES,
-      skillsChanged: (names) => skills.skillsChanged(names),
-      skillsRepaired: (names) => skills.skillsRepaired(names),
-    }),
-  );
-  // One per hub: it caches each account's last usage-endpoint read.
-  const accountLimits = createLimitsSource({
-    readSecret: (agent, id) => readAccountSecret(agent, id),
-    transcriptLimits: async (subscription) =>
-      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountLimits(subscription)) ?? null,
-    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
-  });
-  // A box records its account in state.json AND in its relay registration;
-  // a Store-only box has only the latter, and must still block `credentials rm`.
-  const accounts = createAccountBackend({
-    limits: accountLimits,
-    // On the relay's per-(agent, account) chain: a renew never pushes at the
-    // same time as a box's refresh fan-out of that account.
-    runPropagate: (agent, id) =>
-      handle.credentialsFanout
-        ? handle.credentialsFanout.runExclusive(agent, id, () => cliPropagate(agent, id))
-        : cliPropagate(agent, id),
-    // Imports mirror a login into the hub's custody; `rm` drops its copies.
-    custody: () => handle.custody ?? null,
-    authEvidence: async (subscription) =>
-      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountAuth(subscription)) ?? null,
-    // A local box is in both: its state.json record (the richer one) wins.
-    boxes: async () => {
-      const local = (await readState()).boxes;
-      const seen = new Set(local.map((b) => b.id));
-      return [
-        ...local,
-        ...(await handle.store.listBoxes().catch(() => []))
-          .filter((r) => !seen.has(r.boxId))
-          .map((r) => ({ name: r.name, ...(r.accounts ? { accounts: r.accounts } : {}) })),
-      ];
-    },
-  });
-  const accountLogin = createAccountLoginBackend({
-    renew: (agent, id) => accounts.renewAccount(agent, id),
-  });
+  const subscriptions = createSubscriptionsBackend(handle);
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what
     // workspaces name, never anything a client sends.
@@ -2467,11 +2173,10 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   const hub: HubBackend = {
     ...createSystemBackend({ pokeQueue: () => handle.pokeQueue(), resolveProjectPath }),
     ...checkouts,
+    ...projectRegistry,
     ...skills,
-    ...pcSkills,
     ...createHostSessionsBackend(),
-    ...accounts,
-    ...accountLogin,
+    ...subscriptions,
     ...createGitIdentityBackend(),
     ...createGitAccessBackend(),
     ...gitAccounts,
@@ -2796,20 +2501,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         return { ok: false, error: errMsg(err) };
       }
     },
-    // Mirror POST /admin/prompts/answer's block branch, in-process: resolving
-    // the entry fulfills the Promise the /rpc handler is awaiting (box unblocks),
-    // and the broadcast clears any attached-terminal footer.
-    answerApproval(id, answer, cancelled, openedByClient): Promise<ActionResult> {
-      const boxId = handle.prompts.boxFor(id);
-      if (!boxId) return Promise.resolve({ ok: false, error: 'no pending approval' });
-      // The bool is the claim: several surfaces may race to open the same
-      // `open-link`, and only the first one through here gets `ok: true`.
-      if (!handle.prompts.resolve(id, answer, cancelled, openedByClient)) {
-        return Promise.resolve({ ok: false, error: 'no pending approval' });
-      }
-      handle.subscribers.broadcast(boxId, 'prompt-resolved', { id });
-      return Promise.resolve({ ok: true });
-    },
+    listApprovals: (filter) => listApprovals(handle, filter),
+    answerApproval: (...args) => answerApproval(handle, ...args),
     async create(input: CreateBoxInput): Promise<CreateBoxResult> {
       try {
         // The canonical fork (same route, behavior differs inside): a `repoUrl`
@@ -3188,65 +2881,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       );
       return run;
     },
-    async listBranches(projectId: string): Promise<BranchList> {
-      const repo = await resolveProjectPath(projectId);
-      if (!repo) return { ok: false, error: `unknown project ${projectId}` };
-      return branchListHost(repo);
-    },
-    async addProject(absPath: string): Promise<ProjectResult> {
-      try {
-        if (!absPath || !path.isAbsolute(absPath)) {
-          return { ok: false, error: 'an absolute path is required' };
-        }
-        const st = await stat(absPath).catch(() => null);
-        if (!st || !st.isDirectory()) return { ok: false, error: `not a directory: ${absPath}` };
-        // Canonicalize to a project root (walks up to an agentbox.yaml if any),
-        // matching how create resolves the workspace.
-        const root = (await findProjectRoot(absPath)).root;
-        await registerProject(root);
-        return { ok: true, id: hashProjectPath(root), path: root };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    },
-    async createProject(input: CreateProjectInput): Promise<ProjectResult> {
-      // The folder work is the pure module's; only the registry write is here.
-      const made = await createProjectDir(input);
-      if (!made.ok) return made;
-      try {
-        await registerProject(made.root);
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-      return { ok: true, id: hashProjectPath(made.root), path: made.root };
-    },
-    async removeProject(projectId: string): Promise<ActionResult> {
-      try {
-        // Empty-only: refuse if any live box OR any create job that still SURFACES
-        // as a box in getData() belongs to this project — otherwise DELETE would
-        // unregister a project the dashboard still lists (and the UI hides Delete
-        // for). Mirror getData()'s exact surfacing predicate: a job shows as a box
-        // unless a live box already superseded it and its status is queued/running
-        // ('creating') or failed ('error'). done/cancelled never surface.
-        const [boxes, jobs] = await Promise.all([listBoxes(), loadQueue()]);
-        const hasBox = boxes.some((b) => hashProjectPath(projectRootOf(b)) === projectId);
-        const liveIds = new Set(boxes.map((b) => b.id));
-        const hasJob = jobs.some(
-          (j) =>
-            j.kind !== 'prepare' && // a bake isn't a project box
-            !(j.boxId && liveIds.has(j.boxId)) &&
-            (j.status === 'queued' || j.status === 'running' || j.status === 'failed') &&
-            hashProjectPath(j.createOpts.workspace) === projectId,
-        );
-        if (hasBox || hasJob) return { ok: false, error: 'project has boxes; delete them first' };
-        // Idempotent: unregisterProject returns false when already gone — still ok,
-        // the goal state is "not registered".
-        await unregisterProject(projectId);
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    },
     browseDir: (dir) => browseDirHost(dir),
     async getJob(id) {
       const job = await readJob(id);
@@ -3604,47 +3238,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         return isRefusalError(err)
           ? { ok: false, error: errMsg(err), refused: true }
           : { ok: false, error: errMsg(err) };
-      }
-    },
-    async listCheckpoints(opts): Promise<CheckpointListing> {
-      if (opts.repo) return { projects: [await repoCheckpoints.list(opts.repo, opts.subdir)] };
-      await repoCheckpoints.adopt();
-      if (opts.global) return { projects: await buildGlobalCheckpointListing() };
-      // The route requires `?project=` for the scoped listing (the hub's cwd is
-      // not the user's project), so `project` is present here.
-      const projectRoot = opts.project ?? (await findProjectRoot(process.cwd())).root;
-      const items = await listSingleProjectCheckpointItems(projectRoot);
-      return {
-        projects: [
-          {
-            segment: hashProjectPath(projectRoot),
-            projectRoot,
-            label: path.basename(projectRoot),
-            items,
-          },
-        ],
-      };
-    },
-    async removeCheckpoint(opts): Promise<CheckpointRemoveResult> {
-      try {
-        if (opts.repo || opts.segment) {
-          const where = opts.repo
-            ? { repo: opts.repo, ...(opts.subdir ? { subdir: opts.subdir } : {}) }
-            : { segment: opts.segment as string };
-          return await repoCheckpoints.remove(where, opts.ref, opts.provider);
-        }
-        await repoCheckpoints.adopt();
-        if (!opts.project) return { ok: false, error: 'project, repo or segment is required' };
-        return await removeCheckpointEverywhere(opts.project, opts.ref, opts.provider);
-      } catch (err) {
-        return { ok: false, error: errMsg(err) };
-      }
-    },
-    async setCheckpointDefault(opts): Promise<CheckpointDefaultResult> {
-      try {
-        return await repoCheckpoints.setDefault(opts);
-      } catch (err) {
-        return { ok: false, error: errMsg(err) };
       }
     },
 

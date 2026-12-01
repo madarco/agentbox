@@ -1,6 +1,7 @@
 // The lab benchmark journal and results on `node:sqlite`, in the hub's history
 // database (own connection and tables, as perf does): docs/bench-lab-plan.md,
 // Phase 1. Imported only by server.ts, dynamically.
+import { ensureTenantColumns } from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { LabCellRow, LabRepo, LabRunRow } from './backend/bench-lab';
@@ -63,6 +64,11 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 2000');
   db.exec(SCHEMA);
+  ensureTenantColumns(
+    db,
+    ['bench_lab_runs', 'bench_lab_cells', 'bench_lab_sends', 'bench_lab_meta'],
+    { index: false },
+  );
 
   const putRun = db.prepare(
     'INSERT OR REPLACE INTO bench_lab_runs (id, created_at, state, data) VALUES (?, ?, ?, ?)',

@@ -672,7 +672,9 @@ describe('busy spans in the store', () => {
       raw.exec(
         'UPDATE history_turns SET auto = NULL; DELETE FROM history_meta; DELETE FROM history_spans',
       );
-      raw.exec("INSERT INTO history_spans VALUES ('claude:s1', 0, 1)");
+      raw.exec(
+        "INSERT INTO history_spans (session_key, start_ms, last_ms) VALUES ('claude:s1', 0, 1)",
+      );
       raw.close();
       const again = await openSqliteHistoryRepo(file);
       const check = new DatabaseSync(file);

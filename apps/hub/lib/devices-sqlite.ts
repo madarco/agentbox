@@ -5,6 +5,7 @@
 //
 // Imported only by server.ts (dynamically, password profile), never by a Next
 // route — those reach the service through `globalThis.__AGENTBOX_HUB_DEVICES`.
+import { ensureTenantColumns } from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { DeviceRecord, DeviceRepo } from './backend/devices';
@@ -44,6 +45,7 @@ export async function openSqliteDeviceRepo(path: string): Promise<DeviceRepo> {
     revoked_at INTEGER,
     user_id TEXT
   )`);
+  ensureTenantColumns(db, ['devices'], { index: false });
 
   const getStmt = db.prepare(`SELECT ${COLS} FROM devices WHERE id = ?`);
   const listStmt = db.prepare(`SELECT ${COLS} FROM devices ORDER BY created_at`);

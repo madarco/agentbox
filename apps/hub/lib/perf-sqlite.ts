@@ -2,6 +2,7 @@
 // connection and tables, as agent memory is): per-box minute buckets and work
 // scores (docs/sandbox-benchmark-plan.md, Phase 2). Imported only by server.ts,
 // dynamically.
+import { ensureTenantColumns } from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { bucketView, type PerfBucketData, type PerfBucketRow, type PerfRepo } from './backend/perf';
@@ -61,10 +62,16 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path) as unknown as Db;
   db.exec('PRAGMA journal_mode = WAL');
+  // A long wait for the schema and the one-time upgrade only: a second process
+  // opening the file at once must queue behind it rather than fail its open.
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(SCHEMA);
+  ensureTenantColumns(db, ['perf_buckets', 'perf_meta', 'perf_scores', 'perf_io'], {
+    index: false,
+  });
   // Short: the writer runs on the relay's heartbeat path. A write that loses
   // the lock throws, and the next sample rewrites the whole open minute anyway.
   db.exec('PRAGMA busy_timeout = 250');
-  db.exec(SCHEMA);
   const cols = (db.prepare('PRAGMA table_info(perf_buckets)').all() as Row[]).map((r) =>
     String(r.name),
   );

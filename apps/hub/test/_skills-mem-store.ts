@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import type { SkillsStore, SkillsStoreEntry } from '../lib/backend/skills';
+import type { SkillsStore, SkillsStoreEntry } from '../app/(skills)/lib/skills';
 
 /** In-memory stand-in for the custody store, with the same segment-prefix listing. */
 export function memStore(): SkillsStore & { paths(): string[] } {
