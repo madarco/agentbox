@@ -94,7 +94,7 @@ export function BoxTable({
                 <TableCell className="max-lg:hidden">
                   <span className="inline-flex max-w-[160px] items-center gap-1.5 text-[13px]">
                     <Icons.folder className="size-3.5 flex-none text-muted-foreground" />
-                    <span className="truncate">{p ? p.name : '—'}</span>
+                    <span className="truncate">{p?.name ?? box.projectName ?? '—'}</span>
                   </span>
                 </TableCell>
               ) : null}

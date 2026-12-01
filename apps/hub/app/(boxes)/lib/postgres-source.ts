@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { projectNames } from '@agentbox/config';
 import type { PostgresStore } from '@agentbox/relay/control-plane';
 import { LEGACY_AGENT_STATUS_KEYS, normalizeAgentStatus } from '@agentbox/core';
 import type { AgentStatusEntry, AgentStatusMap, TenantFilter } from '@agentbox/core';
@@ -68,6 +69,13 @@ function repoName(r: Registration): string {
     projectSlug: r.projectSlug,
     name: r.name,
   });
+}
+
+/** The name of every project these boxes make, by id (see `projectNames`). */
+function projectNamesOf(regs: readonly Registration[]): Map<string, string> {
+  return projectNames(
+    regs.map((r) => ({ id: projectKey(r), originUrl: r.originUrl, fallback: repoName(r) })),
+  );
 }
 
 /** Project identity for grouping — the repo (origin) when known, else the box name. */
@@ -167,7 +175,7 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
   };
 }
 
-function deriveProjects(regs: Registration[]): Project[] {
+function deriveProjects(regs: Registration[], names: Map<string, string>): Project[] {
   const byKey = new Map<
     string,
     {
@@ -206,7 +214,7 @@ function deriveProjects(regs: Registration[]): Project[] {
   return [...byKey.values()]
     .map((p) => ({
       id: p.key,
-      name: p.name,
+      name: names.get(p.key) ?? p.name,
       repo: p.name,
       defaultBranch: 'main',
       provider: 'cloud',
@@ -288,13 +296,17 @@ export async function getPostgresDashboardData(
     for (const row of pending) approvals.push(mapApproval(r.boxId, row));
   }
 
+  const names = projectNamesOf(regs);
   return {
     user: { login: 'hub', name: 'hub' },
     // Workspaces (and their tasks) are host-machine state: the hosted DB view
     // holds none, and an empty list is the honest answer, not a missing field.
     workspaces: [],
-    projects: deriveProjects(regs),
-    boxes: regs.map((r) => mapBox(r, statusByBox.get(r.boxId))),
+    projects: deriveProjects(regs, names),
+    boxes: regs.map((r) => ({
+      ...mapBox(r, statusByBox.get(r.boxId)),
+      projectName: names.get(projectKey(r)),
+    })),
     approvals,
     // The hosted control box IS the control plane — it doesn't operate through
     // another one.

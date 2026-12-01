@@ -1,3 +1,4 @@
+import { projectBaseName } from '@agentbox/config';
 import type { AgentQuestionPayload } from '@agentbox/ctl';
 
 /** macOS keyboards label the key Option; everyone else's says Alt. */
@@ -36,8 +37,8 @@ export interface SidebarBox {
   /** 1-based per-project box number, shown as `[N]`; undefined for
    *  pre-feature boxes and the synthetic "+ New box" entry. */
   index?: number;
-  /** Absolute project root; used to group boxes under a project header.
-   *  Undefined for pre-feature boxes and the synthetic "+ New box" entry. */
+  /** The project to group under: the hub's name for it, or its folder's
+   *  absolute path when no hub named it. Undefined for pre-feature boxes and the synthetic "+ New box" entry. */
   project?: string;
   /** This box has an unanswered relay `prompt-ask` event (e.g. agentbox-ctl
    *  git push / cp / download waiting for user confirmation). The compositor
@@ -139,11 +140,12 @@ function center(s: string, w: number): string {
   return ' '.repeat(leftPad) + s + ' '.repeat(pad - leftPad);
 }
 
-/** `basename` of an absolute project root, for the group header label. */
+/** The group header: a name as is (`app/src`, `owner/repo`), a path as its basename. */
 function projectLabel(project: string | undefined): string {
   if (!project) return '(no project)';
-  const parts = project.split('/').filter(Boolean);
-  return parts[parts.length - 1] ?? project;
+  return project.startsWith('/')
+    ? projectBaseName({ folder: project, fallback: project })
+    : project;
 }
 
 /** Strip the leading decoration Claude prepends to its terminal title (the

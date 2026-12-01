@@ -21,7 +21,7 @@ import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import type { BoxRuntimeState, BoxState } from '@agentbox/core';
 
 import { fetchBoxListing } from '../control-plane/hub-list.js';
-import { hubBoxAgentStatus } from '../control-plane/hub-api-client.js';
+import { hubBoxAgentStatus, hubBoxProjectName } from '../control-plane/hub-api-client.js';
 import type { HubApiBox } from '../control-plane/hub-api-client.js';
 
 /** Where a row's truth comes from, for the sidebar. */
@@ -40,6 +40,8 @@ export interface DashboardBox extends ListedBox {
   /** The box repo's origin URL, from the hub row — an un-adopted box has no local
    *  `projectRoot`, so this is what project-scoped views can filter on. */
   originUrl?: string;
+  /** The hub's name for the box's project; absent when no hub listed the box. */
+  projectName?: string;
 }
 
 /**
@@ -79,7 +81,9 @@ export function mergeApiBoxes(
   const rows: DashboardBox[] = local.map((b) => {
     // Docker boxes live on the laptop's loopback relay; a remote hub's listing
     // never contains them, so their absence there means nothing.
-    if ((b.provider ?? 'docker') === 'docker') return { ...b, source: 'local' as const };
+    if ((b.provider ?? 'docker') === 'docker') {
+      return { ...b, ...projectNameField(byId.get(b.id)), source: 'local' as const };
+    }
     const hb =
       (b.cloud?.sandboxId ? bySandboxId.get(b.cloud.sandboxId) : undefined) ?? byId.get(b.id);
     if (!hb) {
@@ -91,7 +95,7 @@ export function mergeApiBoxes(
     claimed.add(hb);
     // The local record wins for rendering: it carries endpoints, live shell
     // sessions and agent activity the hub row doesn't have.
-    return { ...b, source: 'hub' as const };
+    return { ...b, ...projectNameField(hb), source: 'hub' as const };
   });
 
   for (const hb of hubBoxes) {
@@ -142,6 +146,11 @@ function hubAgentFields(
   };
 }
 
+function projectNameField(hb: HubApiBox | undefined): Pick<DashboardBox, 'projectName'> {
+  const projectName = hb && hubBoxProjectName(hb);
+  return projectName ? { projectName } : {};
+}
+
 function synthesizeRow(hb: HubApiBox): DashboardBox {
   const sandboxId = hb.sandboxId ?? hb.id;
   const state: BoxState = hb.state ?? 'running';
@@ -179,6 +188,7 @@ function synthesizeRow(hb: HubApiBox): DashboardBox {
     shellSessions: [],
     codexSession: null,
     opencodeSession: null,
+    ...projectNameField(hb),
     source: 'hub',
     needsAdopt: true,
     ...(hb.originUrl ? { originUrl: hb.originUrl } : {}),

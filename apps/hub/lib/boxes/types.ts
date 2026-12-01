@@ -91,6 +91,8 @@ export interface AgentStatusWire {
 export interface Box {
   id: string;
   projectId: string;
+  /** What to call the project: its card's `name`, unique over the listing. */
+  projectName?: string;
   repo: string;
   branch: string;
   task: string;

@@ -11,11 +11,11 @@
  * ({@link custodySlugCandidates}) so custody written before the change keeps
  * answering; writers write the new slug only.
  */
-import { basename } from 'node:path';
 import {
   custodySlugForRepoKey,
   expandRemoteUrl,
   getMachineLabel,
+  isEphemeralWorkerClone,
   ownerRepoFromOriginUrl,
   repoKey,
   sshHostOfRemote,
@@ -25,7 +25,12 @@ import {
 import { resolveSshConfigTarget } from './ssh-config-probe.js';
 
 export {
+  CP_WORKER_CLONE_PREFIX,
+  HUB_WORKER_CLONE_PREFIX,
   custodySlugCandidates,
+  deriveRepoLabel,
+  isEphemeralWorkerClone,
+  isHubWorkerClone,
   legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
 } from '@agentbox/config';
@@ -194,54 +199,6 @@ export async function repoKeyAtEdge(
       : {},
   );
   return repoKey(expanded, machineId ? { machineId } : {});
-}
-
-/**
- * Prefix of the per-job clone a control box builds every box from
- * (`$TMPDIR/agentbox-hub-worker-<jobId>`), deleted the moment the create
- * returns. Exported so the producer (`hub-worker.ts`'s `tmpDir`) and every
- * consumer can't drift — a rename on one side silently resurrects the ghost
- * project cards this is used to filter out.
- *
- * Lives here, in a package both `apps/hub` and `apps/cli` depend on, because
- * both sides have to recognize the path: the hub to key a project by its repo
- * instead of a directory that no longer exists, the CLI to avoid printing that
- * directory in `agentbox ls`.
- */
-export const HUB_WORKER_CLONE_PREFIX = 'agentbox-hub-worker-';
-
-/**
- * Prefix of the per-job clone the Postgres control-plane worker (`agentbox
- * control-plane worker`, `$TMPDIR/agentbox-cp-worker-<jobId>`) builds from and
- * deletes the same way.
- */
-export const CP_WORKER_CLONE_PREFIX = 'agentbox-cp-worker-';
-
-/**
- * True for EITHER worker's throwaway per-job clone: a folder that is gone once
- * the create returns, so no machine can be asked for files from it later.
- */
-export function isEphemeralWorkerClone(dir: string): boolean {
-  const name = basename(dir);
-  return name.startsWith(HUB_WORKER_CLONE_PREFIX) || name.startsWith(CP_WORKER_CLONE_PREFIX);
-}
-
-/**
- * True for a control box's throwaway per-job checkout.
- *
- * Deliberately a NAME test, not an existence test: during the minute a create is
- * running the directory is still there, and a PC-created box's `hostMainRepo`
- * legitimately doesn't exist on the control box while still being a real,
- * durable folder on the PC that we do want to group by.
- */
-export function isHubWorkerClone(dir: string): boolean {
-  return basename(dir).startsWith(HUB_WORKER_CLONE_PREFIX);
-}
-
-/** `owner/repo` from a clone URL, else the URL unchanged. */
-export function deriveRepoLabel(originUrl: string): string {
-  const parsed = ownerRepoFromOriginUrl(originUrl);
-  return parsed ? `${parsed.owner}/${parsed.repo}` : originUrl;
 }
 
 /**

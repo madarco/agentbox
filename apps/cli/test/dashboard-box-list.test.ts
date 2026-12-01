@@ -33,6 +33,17 @@ function hub(over: Partial<HubApiBox> & { id: string }): HubApiBox {
 }
 
 describe('mergeApiBoxes', () => {
+  it('carries the hub project name onto local and hub-only rows', () => {
+    const merged = mergeApiBoxes(
+      [local({ id: 'a', name: 'docker-box' })],
+      [
+        hub({ id: 'a', provider: 'docker', projectName: 'app/src' }),
+        hub({ id: 'h', projectName: 'o/r' }),
+      ],
+    );
+    expect(merged.map((b) => b.projectName)).toEqual(['app/src', 'o/r']);
+  });
+
   it('leaves every box local when the hub listing is null (unreachable)', () => {
     const boxes = [
       local({ id: 'a', name: 'docker-box' }),

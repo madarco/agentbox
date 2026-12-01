@@ -9,10 +9,11 @@
 // with no origin, no `agentbox.yaml` and no seed. Worse, the card is then a
 // projection of that one box, so destroying the box makes the "project"
 // disappear. The repo is the durable identity; use it.
-import { hashProjectPath } from '@agentbox/config';
+import { hashProjectPath, type ProjectNameSource } from '@agentbox/config';
 import { repoProjectKey } from '@agentbox/relay';
-import { deriveRepoLabel, isHubWorkerClone } from '@agentbox/sandbox-core';
+import { BOX_WORKSPACE, deriveRepoLabel, isHubWorkerClone } from '@agentbox/sandbox-core';
 import path from 'node:path';
+import { isLabProjectDir } from '../../../lib/bench-lab-project';
 
 // These three moved to @agentbox/sandbox-core so `apps/cli` can recognize a
 // hub-worker clone too (it must not print that dead path in `agentbox ls`).
@@ -24,7 +25,21 @@ export interface ProjectKeyRegistration {
   name: string;
   originUrl?: string | null;
   projectSlug?: string | null;
+  backend?: string;
   worktrees?: { hostMainRepo?: string }[];
+}
+
+/**
+ * The host folder a registration names. A worker's throwaway clone is not one,
+ * nor is the `/workspace` a PC sends when it resumes a cloud box it adopted with
+ * no local checkout: that is the path inside the box.
+ */
+function registrationFolder(reg: ProjectKeyRegistration): string | undefined {
+  const folder = reg.worktrees?.[0]?.hostMainRepo;
+  if (!folder?.startsWith('/') || isHubWorkerClone(folder)) return undefined;
+  const inBox =
+    folder === BOX_WORKSPACE && reg.originUrl && reg.backend && reg.backend !== 'docker';
+  return inBox ? undefined : folder;
 }
 
 /**
@@ -43,8 +58,8 @@ export interface ProjectKeyRegistration {
  * card stops vanishing when its last box is destroyed.
  */
 export function registrationProjectKey(reg: ProjectKeyRegistration): { id: string; repo: string } {
-  const hostFolder = reg.worktrees?.[0]?.hostMainRepo;
-  if (hostFolder && hostFolder.startsWith('/') && !isHubWorkerClone(hostFolder)) {
+  const hostFolder = registrationFolder(reg);
+  if (hostFolder) {
     return { id: hashProjectPath(hostFolder), repo: path.basename(hostFolder) };
   }
   // The ORIGIN first, through the one repo-key helper a workspace record uses:
@@ -55,4 +70,24 @@ export function registrationProjectKey(reg: ProjectKeyRegistration): { id: strin
   const byRepo = reg.originUrl ? repoProjectKey(reg.originUrl) : undefined;
   const repo = reg.originUrl ? deriveRepoLabel(reg.originUrl) : (reg.projectSlug ?? reg.name);
   return { id: byRepo ?? hashProjectPath(reg.projectSlug ?? reg.name), repo };
+}
+
+/** The folder a project is named after: the lab's is called after its parent, not `project`. */
+export function namingFolder(folder: string | undefined): string | undefined {
+  return folder && isLabProjectDir(folder) ? path.dirname(folder) : folder;
+}
+
+/** What names the project {@link registrationProjectKey} keys. */
+export function registrationNameSource(reg: ProjectKeyRegistration): ProjectNameSource {
+  return {
+    id: registrationProjectKey(reg).id,
+    folder: namingFolder(registrationFolder(reg)),
+    originUrl: reg.originUrl,
+    fallback: reg.projectSlug ?? reg.name,
+  };
+}
+
+/** Is this box a lab benchmark's, whose folder is not listed as a project? */
+export function isLabRegistration(reg: ProjectKeyRegistration): boolean {
+  return isLabProjectDir(reg.worktrees?.[0]?.hostMainRepo ?? '');
 }

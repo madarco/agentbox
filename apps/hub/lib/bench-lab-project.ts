@@ -4,6 +4,7 @@
 // box. Registered as a project, so `hub.create` takes the file-queue path with a
 // local folder: docker builds a worktree, the clouds seed from a git bundle, and
 // no repo host or token is involved.
+import { STATE_DIR } from '@agentbox/config';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -23,6 +24,19 @@ from this folder, runs one short agent turn, measures the box and destroys it.
 Nothing here is edited by the runs; deleting the folder is safe (the hub
 recreates it).
 `;
+
+/** The lab project's folder on this machine, under the hub's state dir. */
+const LAB_PROJECT_DIR = path.join(STATE_DIR, 'hub', 'bench-lab', 'project');
+const LAB_PROJECT_SUFFIX = '/.agentbox/hub/bench-lab/project';
+
+/**
+ * Is `dir` a hub's lab folder, this one's or another machine's (a lab box a PC
+ * registered here)? It is a project only so that a create can build from it, so
+ * it is never listed as one.
+ */
+export function isLabProjectDir(dir: string): boolean {
+  return dir === LAB_PROJECT_DIR || dir.endsWith(LAB_PROJECT_SUFFIX);
+}
 
 /** Make the lab project folder if it is missing; its path. */
 export async function ensureLabProjectDir(root: string): Promise<string> {

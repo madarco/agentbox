@@ -157,7 +157,7 @@ export default function BoxDetailPage() {
               <DRow k="Box ID" v={box.id} mono />
               <DRow
                 k="Project"
-                v={proj ? proj.name : '—'}
+                v={proj?.name ?? box.projectName ?? '—'}
                 link={proj ? '/projects/' + box.projectId : null}
               />
               <DRow k="Repository" v={box.repo} mono />

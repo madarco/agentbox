@@ -11,7 +11,8 @@
  * fleet operation (list, lifecycle, git, approvals, custody) goes through here.
  */
 import { parseAgentStatusEntry } from '@agentbox/core';
-import { openOnHost } from '@agentbox/sandbox-core';
+import { projectBaseName } from '@agentbox/config';
+import { BOX_WORKSPACE, openOnHost } from '@agentbox/sandbox-core';
 import type { AgentId, AgentLiveUsageView, AgentMode, AgentStatusMap } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
@@ -53,6 +54,9 @@ export interface HubApiBox {
   /** Normalized lifecycle status (running | paused | stopped | creating | error). */
   status: string;
   branch: string;
+  projectId?: string;
+  /** What to call the box's project; read it through `hubBoxProjectName` (older hubs send none). */
+  projectName?: string;
   /** Absolute host path of the box's project — host topology only. */
   projectRoot?: string;
   projectIndex?: number;
@@ -113,6 +117,23 @@ export interface HubApiBox {
   /** Other agents' logins this box borrows as model auth. */
   borrowedCredentials?: string[];
   topology?: string;
+}
+
+/**
+ * What to call a hub row's project, or undefined when nothing says. A hub that
+ * predates `projectName` gets the same rules minus the tie-break, which needs
+ * the whole project list. Its `/workspace` on a cloud box is the path inside the
+ * box (a box adopted with no local checkout), not a project folder.
+ */
+export function hubBoxProjectName(b: HubApiBox): string | undefined {
+  if (b.projectName) return b.projectName;
+  const inBox = b.projectRoot === BOX_WORKSPACE && b.provider !== 'docker' && b.originUrl;
+  const name = projectBaseName({
+    folder: inBox ? undefined : b.projectRoot,
+    originUrl: b.originUrl,
+    fallback: '',
+  });
+  return name || undefined;
 }
 
 /**

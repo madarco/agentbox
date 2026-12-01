@@ -17,6 +17,7 @@ CLI, not the raw commits.
 
 ### Fixed
 
+- **One project name in the CLI, hub and tray.** Boxes with no local folder show their repo, same-named folders get their parent (`app/src`), and the lab benchmark folder is no longer listed as a project.
 - **Hetzner and DigitalOcean checkpoints keep files written just before the capture.**
 
 ## [0.34.0] - 2026-11-30

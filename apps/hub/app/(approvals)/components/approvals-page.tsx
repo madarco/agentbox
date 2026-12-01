@@ -72,7 +72,7 @@ export default function ApprovalsPage() {
                         <div className="text-[13.5px] font-medium">{a.boxId}</div>
                       )}
                       <div className="mt-0.5 font-mono text-[11px] text-[var(--faint)]">
-                        {box ? box.repo : a.boxId}
+                        {box ? (box.projectName ?? box.repo) : a.boxId}
                       </div>
                     </TableCell>
                     <TableCell>

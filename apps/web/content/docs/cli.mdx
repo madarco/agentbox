@@ -136,6 +136,8 @@ agentbox dashboard
 
 Add `--print` to `url`, `screen`, or `code` to print the URL instead of opening it. `url`/`screen` accept `--loopback` (docker: use `127.0.0.1` instead of the OrbStack/Portless URL) and `--ttl <seconds>` (cloud signed-URL expiry). `shell` has `attach`, `ls`, and `kill` subcommands.
 
+The PROJECT column of `agentbox ls` names each box's project the same way the hub and the menu-bar app do: the folder's name, or `owner/repo` for a box built on a control box or adopted with no local checkout. Two projects that would share a name get their parent folder too (`app/src`, `lib/src`). When the folder is on this machine the name links to it.
+
 `agentbox ls` also links each box's desktop: the URL column carries a `(VNC)` hyperlink next to the box's web URL. On docker and hetzner it points straight at the box; on the cloud providers it points at the hub, which mints a fresh signed URL when you click (their signed URLs expire, so a printed one would be dead by then).
 
 `url` and `screen` resolve the box's live endpoint through the hub, so they work the same against a local hub and a remote control box — on every provider. `--loopback` is the one exception: it means "the `127.0.0.1` URL on _this_ machine", which a remote control box can't answer, so it resolves locally against the provider. If the box is **paused or stopped**, they start it first (a stale preview URL would 404 and a stopped box serves nothing) and print a one-line notice to **stderr** — so `--print` output on stdout stays clean and pipeable while the side effect stays visible.

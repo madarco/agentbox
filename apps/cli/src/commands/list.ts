@@ -1,15 +1,19 @@
 import { log } from '@clack/prompts';
 import { LEGACY_AGENT_STATUS_KEYS, type AgentStatusEntry } from '@agentbox/core';
 import { execa } from 'execa';
-import { findProjectRoot, loadEffectiveConfig } from '@agentbox/config';
+import { findProjectRoot, loadEffectiveConfig, projectBaseName } from '@agentbox/config';
 import { repoMatchKey } from '@agentbox/relay';
-import { deriveRepoLabel, isHubWorkerClone, serviceAgentForBox } from '@agentbox/sandbox-core';
+import { serviceAgentForBox } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { boxLabel } from '../box-label.js';
 import { hyperlink } from '../hyperlink.js';
-import { hubBoxAgentStatus, hubBoxState } from '../control-plane/hub-api-client.js';
+import {
+  hubBoxAgentStatus,
+  hubBoxProjectName,
+  hubBoxState,
+} from '../control-plane/hub-api-client.js';
 import { clip } from '../lib/sessions-format.js';
 import type { HubApiBox } from '../control-plane/hub-api-client.js';
 import { cacheAge, fetchBoxListing, type BoxListing } from '../control-plane/hub-list.js';
@@ -176,16 +180,14 @@ export function webLinkTarget(b: HubApiBox, hub: HubLinkTarget | undefined): str
   return `${base}/boxes/${encodeURIComponent(b.id)}/web${q}`;
 }
 
-/** Workspace path truncated to `target` and linked to its `file://` URL. */
-function workspaceCell(path: string, target: number, stream: NodeJS.WriteStream): Cell {
-  const display = middleTruncate(path, target);
-  let url: string;
-  try {
-    url = pathToFileURL(path).href;
-  } catch {
-    return { text: display, width: display.length };
-  }
-  return { text: hyperlink(display, url, stream), width: display.length };
+/** The project's name, linked to its folder when that is on this machine. */
+function projectCell(b: HubApiBox, target: number, stream: NodeJS.WriteStream): Cell {
+  const display = middleTruncate(hubBoxProjectName(b) ?? '', target);
+  if (!b.projectRoot || !existsSync(b.projectRoot)) return plain(display);
+  return {
+    text: hyperlink(display, pathToFileURL(b.projectRoot).href, stream),
+    width: display.length,
+  };
 }
 
 /**
@@ -368,13 +370,6 @@ export function cmuxStatusCell(b: HubApiBox, color: boolean): string {
   return color ? colorize(text, v.bucket) : text;
 }
 
-/** basename of a project root, for a group header (`other` for pre-feature
- *  boxes with no recorded project). */
-function projectLabel(root: string): string {
-  if (!root) return 'other';
-  return root.split('/').filter(Boolean).pop() ?? root;
-}
-
 /** Dim, dashed group header: `── name ──`, head-truncated to the panel width. */
 function projectHeader(label: string, color: boolean, width: number): string {
   const max = Math.max(1, width - 6); // room for the `── ` + ` ──` frame
@@ -396,17 +391,17 @@ export function renderCmuxRows(
 ): string {
   const groups = new Map<string, HubApiBox[]>();
   for (const b of boxes) {
-    const key = b.projectRoot ?? '';
+    const key = b.projectId ?? b.projectRoot ?? '';
     const arr = groups.get(key);
     if (arr) arr.push(b);
     else groups.set(key, [b]);
   }
   const lines: string[] = [];
   let first = true;
-  for (const [root, group] of groups) {
+  for (const group of groups.values()) {
     if (!first) lines.push('');
     first = false;
-    lines.push(projectHeader(projectLabel(root), color, width));
+    lines.push(projectHeader(hubBoxProjectName(group[0]!) ?? 'other', color, width));
     for (const b of group) {
       const idx = b.projectIndex ? `${String(b.projectIndex)} ` : '';
       const disp = tailKeep(boxLabelOf(b), Math.max(1, width - idx.length));
@@ -494,9 +489,9 @@ function renderTable(
     'SHELLS',
     'PROVIDER',
     'URL',
-    'WORKSPACE',
+    'PROJECT',
   ];
-  const wsCol = header.length - 1;
+  const projectCol = header.length - 1;
   const lead: Cell[][] = boxes.map((b) => [
     plain(typeof b.projectIndex === 'number' ? String(b.projectIndex) : ''),
     plain(boxLabelOf(b)),
@@ -510,40 +505,30 @@ function renderTable(
     providerCell(b, mutedIds.has(b.id), color),
     urlCell(b, stream, hub),
   ]);
-  const leadHeader = header.slice(0, wsCol).map(plain);
+  const leadHeader = header.slice(0, projectCol).map(plain);
 
-  // Widths for the fixed columns (everything but WORKSPACE).
+  // Widths for the fixed columns (everything but PROJECT).
   const fixedCols = leadHeader.map((_, i) => i);
   const fixedWidths = fixedCols.map((col) =>
     Math.max(leadHeader[col]?.width ?? 0, ...lead.map((r) => r[col]?.width ?? 0)),
   );
 
-  // WORKSPACE budget: whatever's left of the terminal after the fixed columns
+  // PROJECT budget: whatever's left of the terminal after the fixed columns
   // + the 2-space separators. Never below a usable floor.
   const term = stream.columns && stream.columns > 0 ? stream.columns : 120;
   const fixedTotal = fixedWidths.reduce((a, b) => a + b, 0) + header.length * 2;
-  // A control box builds every box from a per-job clone under
-  // `/tmp/agentbox-hub-worker-<jobId>` and deletes it as soon as the create
-  // returns, so printing that path names a directory nobody can visit and says
-  // nothing about the project. The repo is the durable identity — same
-  // substitution `registrationProjectKey` makes when grouping project cards.
-  const workspaceOf = (b: HubApiBox): string => {
-    const root = b.projectRoot ?? '';
-    if (b.originUrl && root && isHubWorkerClone(root)) return deriveRepoLabel(b.originUrl);
-    return root;
-  };
-  const naturalWs = Math.max(
-    header[wsCol]?.length ?? 0,
-    ...boxes.map((b) => workspaceOf(b).length),
+  const naturalProject = Math.max(
+    header[projectCol]?.length ?? 0,
+    ...boxes.map((b) => (hubBoxProjectName(b) ?? '').length),
   );
-  const wsWidth = Math.min(naturalWs, Math.max(16, term - fixedTotal));
+  const projectWidth = Math.min(naturalProject, Math.max(16, term - fixedTotal));
 
-  const widths = [...fixedWidths, wsWidth];
+  const widths = [...fixedWidths, projectWidth];
   const rows: Cell[][] = boxes.map((b, idx) => [
     ...(lead[idx] as Cell[]),
-    workspaceCell(workspaceOf(b), wsWidth, stream),
+    projectCell(b, projectWidth, stream),
   ]);
-  const all: Cell[][] = [[...leadHeader, plain(header[wsCol] as string)], ...rows];
+  const all: Cell[][] = [[...leadHeader, plain(header[projectCol] as string)], ...rows];
 
   const padCell = (cell: Cell, col: number): string => {
     const target = widths[col] ?? 0;
@@ -671,8 +656,9 @@ async function buildListText(all: boolean, live: boolean): Promise<string> {
   }
   const table = renderTable(boxes, process.stdout, muted.ids, listing.target);
   if (!scoped) return table + note;
-  // basename of projectRoot — matches dashboard sidebar's projectLabel().
-  const name = projectRoot.split('/').filter(Boolean).pop() ?? projectRoot;
+  const here = boxes.find((b) => b.projectRoot === projectRoot);
+  const name =
+    (here && hubBoxProjectName(here)) ?? projectBaseName({ folder: projectRoot, fallback: '/' });
   return `Project: ${name}\n${table}${note}`;
 }
 
