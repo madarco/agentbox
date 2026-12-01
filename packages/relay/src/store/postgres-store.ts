@@ -23,6 +23,7 @@ import {
   rowToPrompt,
 } from './schema.js';
 import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import { withPgClient } from './pg-client.js';
 import { tenantWhere } from './tenant.js';
 
 /**
@@ -86,12 +87,7 @@ export class PostgresStore implements Store {
   async migrate(): Promise<void> {
     const pool = await this.pool();
     await pool.query(PG_SCHEMA_SQL);
-    const client = await pool.connect();
-    try {
-      await ensureTenantColumnsPg(client, STORE_TENANT_TABLES);
-    } finally {
-      client.release();
-    }
+    await withPgClient(pool, (client) => ensureTenantColumnsPg(client, STORE_TENANT_TABLES));
   }
 
   /** Release the pool (tests / graceful shutdown). No-op for an injected pool. */

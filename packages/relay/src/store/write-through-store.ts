@@ -86,9 +86,13 @@ export class WriteThroughStore implements Store {
 
   async forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean> {
     const existed = await this.inner.forgetBox(boxId, filter);
-    // The mirror is tenant-blind: it drops only what the durable store did, or
-    // a hydrate after a restart would bring the box back.
-    if (existed) this.registry.forget(boxId);
+    // The mirror is tenant-blind and follows the durable store: it drops the
+    // box once no organization holds it there, whether this call deleted it or
+    // another process (the hub and the relay share the file) already had. A box
+    // the filter could not see stays, or a hydrate would disagree with it.
+    if ((await this.inner.getBox(boxId, ALL_ORGANIZATIONS)) === undefined) {
+      this.registry.forget(boxId);
+    }
     return existed;
   }
 
@@ -135,9 +139,11 @@ export class WriteThroughStore implements Store {
   }
 
   async deleteStatus(boxId: string, filter?: TenantFilter): Promise<void> {
-    const visible = (await this.inner.getStatus(boxId, filter)) !== undefined;
     await this.inner.deleteStatus(boxId, filter);
-    if (visible) this.statusStore.delete(boxId);
+    // Same rule as forgetBox: the mirror follows what the durable store holds.
+    if ((await this.inner.getStatus(boxId, ALL_ORGANIZATIONS)) === undefined) {
+      this.statusStore.delete(boxId);
+    }
   }
 
   listStatuses(

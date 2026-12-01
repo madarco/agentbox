@@ -20,6 +20,7 @@ import {
   type TenantFilter,
   type TenantScope,
 } from '@agentbox/core';
+import { withPgClient } from '../store/pg-client.js';
 import {
   ACTIVITY_OPS,
   ACTIVITY_QUERY_MAX,
@@ -500,12 +501,9 @@ export class PostgresActivityStore implements ActivityStore {
         const pgType = type === 'INTEGER' ? 'BIGINT' : 'TEXT';
         await pool.query(`ALTER TABLE activity_events ADD COLUMN IF NOT EXISTS ${col} ${pgType}`);
       }
-      const client = await pool.connect();
-      try {
-        await ensureTenantColumnsPg(client, TENANT_TABLES, { index: false });
-      } finally {
-        client.release();
-      }
+      await withPgClient(pool, (client) =>
+        ensureTenantColumnsPg(client, TENANT_TABLES, { index: false }),
+      );
       await pool.query(
         'INSERT INTO activity_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
         [CREATED_AT, String(Date.now())],
@@ -524,34 +522,33 @@ export class PostgresActivityStore implements ActivityStore {
   ): Promise<number> {
     if (events.length === 0) return 0;
     const pool = await this.ready();
-    const client = await pool.connect();
     let inserted = 0;
-    try {
-      await client.query('BEGIN');
-      for (let i = 0; i < events.length; i += PG_INSERT_CHUNK) {
-        const chunk = events.slice(i, i + PG_INSERT_CHUNK);
-        const params: Cell[] = [];
-        const tuples = chunk.map((ev) => {
-          const row = insertRow(ev, scope);
-          const marks = row.map((cell) => {
-            params.push(cell);
-            return `$${String(params.length)}`;
+    await withPgClient(pool, async (client) => {
+      try {
+        await client.query('BEGIN');
+        for (let i = 0; i < events.length; i += PG_INSERT_CHUNK) {
+          const chunk = events.slice(i, i + PG_INSERT_CHUNK);
+          const params: Cell[] = [];
+          const tuples = chunk.map((ev) => {
+            const row = insertRow(ev, scope);
+            const marks = row.map((cell) => {
+              params.push(cell);
+              return `$${String(params.length)}`;
+            });
+            return `(${marks.join(', ')})`;
           });
-          return `(${marks.join(', ')})`;
-        });
-        const r = await client.query(
-          `INSERT INTO activity_events (${INSERT_COLUMNS.join(', ')}) VALUES ${tuples.join(', ')} ON CONFLICT (id) DO NOTHING`,
-          params,
-        );
-        inserted += r.rowCount ?? 0;
+          const r = await client.query(
+            `INSERT INTO activity_events (${INSERT_COLUMNS.join(', ')}) VALUES ${tuples.join(', ')} ON CONFLICT (id) DO NOTHING`,
+            params,
+          );
+          inserted += r.rowCount ?? 0;
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
       }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
     return inserted;
   }
 
