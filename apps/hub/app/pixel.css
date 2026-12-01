@@ -1,0 +1,240 @@
+/*
+ * The pixel layer (components/pixel.tsx). Sprites are drawn there; this colours
+ * and places them. Every colour is a theme token, so light and dark both hold:
+ * the ink (`k`) is the foreground, so outlines turn light on the dark theme.
+ */
+.pxl {
+  display: block;
+  flex: none;
+}
+.pxl-k {
+  fill: hsl(var(--foreground));
+}
+.pxl-w {
+  fill: hsl(var(--card));
+}
+.pxl-c {
+  fill: var(--c, hsl(var(--brand)));
+}
+.pxl-d {
+  fill: color-mix(in srgb, var(--c, hsl(var(--brand))) 72%, #000);
+}
+.pxl-g {
+  fill: hsl(var(--brand));
+}
+.pxl-a {
+  fill: var(--amber);
+}
+.pxl-v {
+  fill: var(--violet);
+}
+.pxl-l {
+  fill: hsl(var(--border));
+}
+.pxl-m {
+  fill: var(--faint);
+}
+.pxl-E {
+  fill: #16181c;
+  animation: pxl-blink 4.6s steps(1) infinite;
+  animation-delay: calc(var(--i, 0) * -770ms);
+}
+/* head3's eyes sit on a card-coloured visor, which is near black on the dark theme */
+.dark .pxl-head3 .pxl-E {
+  fill: hsl(var(--foreground));
+}
+.pxl-L {
+  fill: var(--led, var(--green));
+  animation: pxl-led 1.7s steps(1) infinite;
+  animation-delay: calc(var(--i, 0) * -290ms);
+}
+@keyframes pxl-led {
+  0%,
+  62% {
+    opacity: 1;
+  }
+  63%,
+  100% {
+    opacity: 0.25;
+  }
+}
+@keyframes pxl-blink {
+  0%,
+  95% {
+    opacity: 1;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* avatars: a pixel head when large, a notched initials tile when small */
+.pxl-av {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  vertical-align: middle;
+}
+.pxl-in {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: hsl(var(--brand));
+  color: hsl(var(--brand-foreground));
+  font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  clip-path: polygon(
+    0 var(--n),
+    var(--n) var(--n),
+    var(--n) 0,
+    calc(100% - var(--n)) 0,
+    calc(100% - var(--n)) var(--n),
+    100% var(--n),
+    100% calc(100% - var(--n)),
+    calc(100% - var(--n)) calc(100% - var(--n)),
+    calc(100% - var(--n)) 100%,
+    var(--n) 100%,
+    var(--n) calc(100% - var(--n)),
+    0 calc(100% - var(--n))
+  );
+}
+
+/* top bar: a dashed rule and the strip of running boxes */
+.pxl-rule {
+  background-image: linear-gradient(90deg, hsl(var(--border)) 50%, transparent 0);
+  background-size: 8px 2px;
+  background-position: 0 100%;
+  background-repeat: repeat-x;
+}
+.pxl-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  outline: none;
+}
+.pxl-strip:hover {
+  background: hsl(var(--accent));
+}
+.pxl-strip:focus-visible {
+  box-shadow: 0 0 0 2px hsl(var(--ring));
+}
+.pxl-strip span {
+  margin-left: 6px;
+  font-family: var(--font-pixelify-sans), var(--font-ibm-plex-mono), monospace;
+  font-size: 13px;
+  line-height: 1;
+  color: hsl(var(--muted-foreground));
+  white-space: nowrap;
+}
+
+/* footer: the user's double and their boxes on a ground line */
+.pxl-foot {
+  padding: 44px 24px 14px;
+}
+.pxl-parade {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 6px 6px;
+  overflow: hidden;
+  background:
+    linear-gradient(hsl(var(--foreground)), hsl(var(--foreground))) 0 calc(100% - 3px) / 100% 3px
+      no-repeat,
+    linear-gradient(90deg, hsl(var(--foreground)) 50%, transparent 0) 0 100% / 6px 3px repeat-x;
+}
+.pxl-crew {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+}
+.pxl-crew a {
+  display: block;
+  border-radius: 2px;
+  outline: none;
+}
+.pxl-crew a:hover {
+  transform: translateY(-3px);
+}
+.pxl-crew a:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.pxl-hop {
+  display: block;
+  animation: pxl-hop 3.4s steps(1) infinite;
+}
+.pxl-float {
+  margin-bottom: 30px;
+}
+@keyframes pxl-hop {
+  0%,
+  84% {
+    transform: none;
+  }
+  85%,
+  93% {
+    transform: translateY(-6px);
+  }
+  94%,
+  100% {
+    transform: none;
+  }
+}
+.pxl-foot-text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  font-size: 11.5px;
+  color: hsl(var(--muted-foreground));
+}
+.pxl-foot-text b {
+  font-family: var(--font-pixelify-sans), var(--font-ibm-plex-mono), monospace;
+  font-size: 14px;
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+.pxl-foot-text span {
+  display: flex;
+  gap: 16px;
+}
+.pxl-foot-text a:hover {
+  color: hsl(var(--primary));
+}
+.pxl-foot-text a:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+@media (max-width: 640px) {
+  .pxl-foot {
+    padding: 32px 16px 12px;
+  }
+  .pxl-parade > .pxl:nth-last-child(-n + 2) {
+    display: none;
+  }
+  .pxl-crew a:nth-of-type(n + 4) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pxl-E,
+  .pxl-L,
+  .pxl-hop {
+    animation: none;
+  }
+  .pxl-crew a:hover {
+    transform: none;
+  }
+}

@@ -223,7 +223,7 @@ export function LabSection() {
         <div className="flex flex-col gap-3">
           <ScheduleCard schedule={schedule} onChanged={load} />
           {runs.length === 0 ? (
-            <EmptyBox icon={Icons.zap}>
+            <EmptyBox>
               <div>No lab run yet.</div>
               <div className="mt-1.5 max-w-[34rem] text-xs text-muted-foreground">
                 Run now shows what a run would create and its cost before it starts. Or from a

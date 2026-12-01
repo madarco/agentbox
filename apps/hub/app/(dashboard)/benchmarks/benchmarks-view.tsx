@@ -299,17 +299,9 @@ function Problem({ title, error }: { title: string; error: string }) {
   );
 }
 
-function Empty({
-  icon,
-  title,
-  children,
-}: {
-  icon?: typeof Icons.box;
-  title: string;
-  children: ReactNode;
-}) {
+function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <EmptyBox icon={icon}>
+    <EmptyBox>
       <div>{title}</div>
       <div className="mt-1.5 max-w-[34rem] text-xs text-muted-foreground">{children}</div>
     </EmptyBox>
@@ -474,7 +466,7 @@ function BootSection({ range }: { range: string }) {
       ) : !data ? (
         <div className="text-sm text-muted-foreground">Loading…</div>
       ) : data.groups.length === 0 && data.failures.length === 0 ? (
-        <Empty icon={Icons.box} title="No box created in this window.">
+        <Empty title="No box created in this window.">
           Every create is timed step by step. Create a box (<code>agentbox create</code> or New box)
           and its boot time shows here, by provider, size and location.
         </Empty>
@@ -689,7 +681,7 @@ function ThroughputSection({ range }: { range: string }) {
       ) : !turns.data ? (
         <div className="text-sm text-muted-foreground">Loading…</div>
       ) : groups.length === 0 ? (
-        <Empty icon={Icons.zap} title="No agent turn in this window.">
+        <Empty title="No agent turn in this window.">
           Throughput comes from the session transcripts the hub records. Run an agent turn in a box,
           or record this PC&apos;s own sessions with <code>agentbox sessions host on</code>.
         </Empty>
@@ -939,7 +931,7 @@ function BoxSection({ boxId, onBox }: { boxId: string | null; onBox: (id: string
       ) : !list.data ? (
         <div className="text-sm text-muted-foreground">Loading…</div>
       ) : boxes.length === 0 && !id ? (
-        <Empty icon={Icons.gauge} title="No box reported samples in the last 24 hours.">
+        <Empty title="No box reported samples in the last 24 hours.">
           Every running box samples its CPU, steal, throttling, pressure, memory and disk every 15
           seconds. Start a box and its timeline appears here within a minute.
         </Empty>
@@ -979,7 +971,7 @@ function BoxSection({ boxId, onBox }: { boxId: string | null; onBox: (id: string
           ) : !perf.data ? (
             <div className="text-sm text-muted-foreground">Loading…</div>
           ) : perf.data.buckets.length === 0 ? (
-            <Empty icon={Icons.gauge} title="No sample in this window.">
+            <Empty title="No sample in this window.">
               The box has not reported in the last {range}. Pick a longer window, or start the box.
             </Empty>
           ) : (
