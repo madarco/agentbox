@@ -17,6 +17,10 @@ type Json = Record<string, unknown>;
 const DOCUMENTED_NOW: Record<string, string[]> = {
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  // A refused remove or bake is a 409, an unknown provider plugin's bake a 404.
+  'delete /hosts/{alias}': ['409'],
+  'post /hosts/{alias}/bake': ['409'],
+  'post /providers/{id}/prepare': ['404'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -30,15 +34,18 @@ function deref(doc: Json, s: unknown): unknown {
 function shape(doc: Json, raw: unknown): unknown {
   const s = deref(doc, raw) as Json | undefined;
   if (!s) return undefined;
-  if (Array.isArray(s.anyOf)) {
-    const branches = (s.anyOf as Json[]).map((b) => shape(doc, b) as Json);
+  // zod unions come out as anyOf; the hand-written document says oneOf.
+  const alternatives = s.anyOf ?? s.oneOf;
+  if (Array.isArray(alternatives)) {
+    const branches = (alternatives as Json[]).map((b) => shape(doc, b) as Json);
     const nonNull = branches.filter((b) => b.type !== 'null');
     if (nonNull.length === 1 && branches.length === 2) {
       return { ...nonNull[0], nullable: true };
     }
     return { anyOf: branches };
   }
-  let type = s.type;
+  // A bare `const: true` (z.literal) is the boolean `enum: [true]` says.
+  let type = s.type ?? (s.const === undefined ? undefined : typeof s.const);
   let nullable = false;
   if (Array.isArray(type)) {
     nullable = type.includes('null');
@@ -85,7 +92,7 @@ describe('generated OpenAPI matches the hand-written description', async () => {
 
     const params = (o: Json) =>
       ((o.parameters as Json[] | undefined) ?? [])
-        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required)}`)
+        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required === true)}`)
         .sort();
     expect(params(g)).toEqual(params(h));
 

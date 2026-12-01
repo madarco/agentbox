@@ -52,6 +52,14 @@ function notFound(message: string): Response {
 }
 
 /**
+ * Set on the request a procedure sees (`context.headers`) when the body was
+ * there but not JSON. The body itself reaches the procedure as absent, which is
+ * what most routes answered; the ones that told the two apart
+ * (`body is not valid JSON`) read this.
+ */
+export const UNPARSEABLE_BODY_HEADER = 'x-agentbox-unparseable-body';
+
+/**
  * The hand-written routes read the body as JSON whatever its content type, and
  * treated an unparseable one as absent. The contract's input schemas then
  * answer their own "body must be ..." message instead of oRPC's generic
@@ -61,16 +69,20 @@ async function withLenientJsonBody(req: Request): Promise<Request> {
   if (req.method === 'GET' || req.method === 'HEAD') return req;
   const text = await req.text();
   let json: string | undefined;
+  let unparseable = false;
   if (text.trim() !== '') {
     try {
       JSON.parse(text);
       json = text;
     } catch {
       json = undefined;
+      unparseable = true;
     }
   }
   const headers = new Headers(req.headers);
   headers.delete('content-length');
+  headers.delete(UNPARSEABLE_BODY_HEADER);
+  if (unparseable) headers.set(UNPARSEABLE_BODY_HEADER, '1');
   if (json === undefined) headers.delete('content-type');
   else headers.set('content-type', 'application/json');
   return new Request(req.url, { method: req.method, headers, body: json, signal: req.signal });
@@ -96,7 +108,7 @@ export function restRoute(path: `/${string}`) {
     const routed = await withLenientJsonBody(new Request(url, req));
     const { matched, response } = await restHandler.handle(routed, {
       prefix: '/api/v1',
-      context: contextFromRequest(req),
+      context: contextFromRequest(routed),
     });
     return matched && response ? response : notFound(`no ${req.method} route at this path`);
   };
@@ -104,9 +116,10 @@ export function restRoute(path: `/${string}`) {
 
 /** Serves any `/api/v1` request the contract has a route for, matched by its URL. */
 export async function handleRest(req: Request): Promise<Response> {
-  const { matched, response } = await restHandler.handle(await withLenientJsonBody(req), {
+  const routed = await withLenientJsonBody(req);
+  const { matched, response } = await restHandler.handle(routed, {
     prefix: '/api/v1',
-    context: contextFromRequest(req),
+    context: contextFromRequest(routed),
   });
   return matched && response ? response : notFound(`no ${req.method} route at this path`);
 }

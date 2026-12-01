@@ -2,26 +2,26 @@
 // /open-targets, /prune, /providers, /hosts, /custody, /settings/git-*) to its
 // App-Router handler the way Next would, so a test exercises the real route
 // modules without a Next runtime.
-import * as system from '../app/(dashboard)/api/v1/system/route';
-import * as health from '../app/(dashboard)/api/v1/health/route';
-import * as agents from '../app/(dashboard)/api/v1/agents/route';
-import * as openTargets from '../app/(dashboard)/api/v1/open-targets/route';
-import * as prune from '../app/(dashboard)/api/v1/prune/route';
-import * as providers from '../app/(dashboard)/api/v1/providers/route';
-import * as providerCredentials from '../app/(dashboard)/api/v1/providers/[id]/credentials/route';
-import * as providerSizeCheck from '../app/(dashboard)/api/v1/providers/[id]/size-check/route';
-import * as providerPrepare from '../app/(dashboard)/api/v1/providers/[id]/prepare/route';
-import * as hosts from '../app/(dashboard)/api/v1/hosts/route';
-import * as host from '../app/(dashboard)/api/v1/hosts/[alias]/route';
-import * as hostBake from '../app/(dashboard)/api/v1/hosts/[alias]/bake/route';
-import * as custody from '../app/(dashboard)/api/v1/custody/route';
-import * as gitIdentity from '../app/(dashboard)/api/v1/settings/git-identity/route';
-import * as gitAccess from '../app/(dashboard)/api/v1/settings/git-access/route';
-import * as gitAccounts from '../app/(dashboard)/api/v1/settings/git-accounts/route';
-import * as gitAccountCheck from '../app/(dashboard)/api/v1/settings/git-accounts/check/route';
-import * as gitAccountLogin from '../app/(dashboard)/api/v1/settings/git-accounts/login/route';
-import * as gitAccountLoginSession from '../app/(dashboard)/api/v1/settings/git-accounts/login/[session]/route';
-import * as gitAccount from '../app/(dashboard)/api/v1/settings/git-accounts/[host]/[login]/route';
+import * as system from '../app/(system)/api/v1/system/route';
+import * as health from '../app/(system)/api/v1/health/route';
+import * as agents from '../app/(system)/api/v1/agents/route';
+import * as openTargets from '../app/(system)/api/v1/open-targets/route';
+import * as prune from '../app/(system)/api/v1/prune/route';
+import * as providers from '../app/(system)/api/v1/providers/route';
+import * as providerCredentials from '../app/(system)/api/v1/providers/[id]/credentials/route';
+import * as providerSizeCheck from '../app/(system)/api/v1/providers/[id]/size-check/route';
+import * as providerPrepare from '../app/(system)/api/v1/providers/[id]/prepare/route';
+import * as hosts from '../app/(system)/api/v1/hosts/route';
+import * as host from '../app/(system)/api/v1/hosts/[alias]/route';
+import * as hostBake from '../app/(system)/api/v1/hosts/[alias]/bake/route';
+import * as custody from '../app/(system)/api/v1/custody/route';
+import * as gitIdentity from '../app/(system)/api/v1/settings/git-identity/route';
+import * as gitAccess from '../app/(system)/api/v1/settings/git-access/route';
+import * as gitAccounts from '../app/(system)/api/v1/settings/git-accounts/route';
+import * as gitAccountCheck from '../app/(system)/api/v1/settings/git-accounts/check/route';
+import * as gitAccountLogin from '../app/(system)/api/v1/settings/git-accounts/login/route';
+import * as gitAccountLoginSession from '../app/(system)/api/v1/settings/git-accounts/login/[session]/route';
+import * as gitAccount from '../app/(system)/api/v1/settings/git-accounts/[host]/[login]/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

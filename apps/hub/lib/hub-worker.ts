@@ -82,7 +82,7 @@ import {
   toQueueKind,
   type ResolvedCarryEntry,
 } from '@agentbox/core';
-import { createGitIdentity } from './backend/git-identity.js';
+import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
 import {
   rememberRepoScope,
   repoScopeInfo,

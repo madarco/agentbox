@@ -14,7 +14,6 @@ import {
   isProviderKind,
   listProjectsConfigured,
   loadEffectiveConfig,
-  resolveBoxSize,
   pruneOrphanProjectConfigs,
   recordProjectLastUsed,
   registerProject,
@@ -229,7 +228,6 @@ import type {
   PrepareRestoreResult,
   ProjectResult,
   PruneView,
-  RemoteDockerHostView,
   ServicesResult,
   UploadBoxResult,
   VncUrlResult,
@@ -249,10 +247,11 @@ import { createAccountLoginBackend } from './backend/account-login';
 import { custodyIdentityFromRegistration } from './boxes/seed-slug';
 import { createProjectCustodySlugs } from './backend/project-custody';
 import { controlPlaneCreateRequest } from './boxes/control-plane-create';
-import { createGitAccessBackend } from './backend/git-access';
-import { createGitAccountLoginBackend } from './backend/git-account-login';
-import { createGitAccountsBackend } from './backend/git-accounts';
-import { createGitIdentity, createGitIdentityBackend } from './backend/git-identity';
+import { createGitAccessBackend } from '../app/(system)/lib/git-access';
+import { createGitAccountLoginBackend } from '../app/(system)/lib/git-account-login';
+import { createGitAccountsBackend } from '../app/(system)/lib/git-accounts';
+import { createGitIdentity, createGitIdentityBackend } from '../app/(system)/lib/git-identity';
+import { createSystemBackend, loadRemoteDockerHostViews } from '../app/(system)/lib/system-backend';
 import { createProjectDir } from './boxes/create-project';
 import { isHubWorkerClone, registrationProjectKey } from './boxes/project-key';
 
@@ -276,7 +275,6 @@ import type {
   HubState,
   Project,
   ProviderOption,
-  ProviderSizeCheck,
   User,
 } from './boxes/types';
 
@@ -1322,41 +1320,6 @@ async function providerBakeDiff(id: string): Promise<BakeDiff | undefined> {
     // Best-effort: the row still renders its stale verdict without the detail.
     return undefined;
   }
-}
-
-/** The registered remote-docker host aliases as create/settings-facing views. */
-async function loadRemoteDockerHostViews(): Promise<RemoteDockerHostView[]> {
-  const rd = await import('@agentbox/sandbox-remote-docker');
-  const prepared = rd.readPreparedState();
-  const cfg = await loadEffectiveConfig(os.homedir());
-  const dflt = (cfg.effective.box.remoteDockerHost || '').trim();
-  return rd.listHostAliases().map(({ alias, entry }) => {
-    const baked = prepared?.hosts[alias];
-    return {
-      alias,
-      // Report the connection when there is one: the ssh string can be an alias
-      // from the machine that shared the host, which reads as nonsense here.
-      ssh: entry.connection ? describeHostConnection(entry.connection) : entry.ssh,
-      baked: Boolean(baked),
-      ...(baked ? { bakedImageRef: baked.imageRef } : {}),
-      default: alias === dflt,
-      ...(entry.connection?.identityFile ? { managedKey: true } : {}),
-    };
-  });
-}
-
-/** How the hub dials a shared host: the `ssh -G` expansion plus our own key. */
-interface HostDialConnection {
-  host: string;
-  user?: string;
-  port?: number;
-  identityFile?: string;
-}
-
-/** `[user@]host[:port]` for a resolved connection. IPv6 keeps its brackets. */
-function describeHostConnection(conn: HostDialConnection): string {
-  const host = conn.host.includes(':') ? `[${conn.host}]` : conn.host;
-  return `${conn.user ? `${conn.user}@` : ''}${host}${conn.port !== undefined ? `:${String(conn.port)}` : ''}`;
 }
 
 /**
@@ -2502,6 +2465,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     return { ok: true, jobId: id };
   }
   const hub: HubBackend = {
+    ...createSystemBackend({ pokeQueue: () => handle.pokeQueue(), resolveProjectPath }),
     ...checkouts,
     ...skills,
     ...pcSkills,
@@ -3176,63 +3140,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             { topic: 'carry', reason: err instanceof Error ? err.message : String(err) },
           ],
         };
-      }
-    },
-    async setProviderCredentials(id, fields): Promise<ActionResult> {
-      try {
-        if (!isRuntimeProviderName(id)) return { ok: false, error: `unknown provider ${id}` };
-        // Nothing to store for a provider that declares no credential fields
-        // (docker; remote-docker connects as you over your own ssh config).
-        if (resolveProviderDescriptor(id)?.credentials.fields.length === 0) return { ok: true };
-        const mod = await loadProviderModuleByName(id);
-        if (!mod.setCredentials) {
-          return { ok: false, error: `provider ${id} does not support credential setup` };
-        }
-        const res = await mod.setCredentials(fields);
-        // Never surface secret values; only ok/error.
-        return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'invalid credentials' };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    },
-    async checkProviderSize(id, size, query): Promise<ProviderSizeCheck> {
-      const spec = size.trim();
-      const where = query?.location?.trim() ?? '';
-      if (spec.length === 0 && where.length === 0) return { rebakeRequired: false };
-      // Advisory, never fatal: an unknown provider, a plugin that fails to
-      // import, or a backend without the hook all mean "nothing to say", and a
-      // create form must not be blocked by a question it only asked to be
-      // helpful. Mirrors `apps/cli/src/lib/size-advisory.ts`.
-      try {
-        if (!isRuntimeProviderName(id)) return { rebakeRequired: false };
-        const mod = await loadProviderModuleByName(id);
-        const reason = spec ? (mod.sizeIgnoredReason?.(spec) ?? null) : null;
-        const out: ProviderSizeCheck = reason
-          ? { rebakeRequired: true, reason }
-          : { rebakeRequired: false };
-        if (where && mod.checkPlacement) {
-          // An empty size is what the create would use: the project's
-          // configured one (global when no project), else the provider's own
-          // default, which the hook applies.
-          const root = query?.projectId ? await resolveProjectPath(query.projectId) : null;
-          const effective =
-            spec ||
-            (await loadEffectiveConfig(root ?? os.homedir())
-              .then((c) => resolveBoxSize(c.effective, id))
-              .catch(() => ''));
-          const verdict = await mod.checkPlacement({
-            size: effective,
-            location: where,
-            ...(query?.agent && query.agent !== 'none' ? { agents: [query.agent] } : {}),
-          });
-          if (verdict) {
-            out.offered = verdict.offered;
-            if (!verdict.offered && verdict.reason) out.offeredReason = verdict.reason;
-          }
-        }
-        return out;
-      } catch {
-        return { rebakeRequired: false };
       }
     },
     prepareProvider(id, opts): Promise<CreateBoxResult> {
@@ -3982,118 +3889,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         // rather than execFile's generic "Command failed: node …".
         const e = err as { stderr?: string; stdout?: string; message?: string };
         return { ok: false, error: cleanCliError(e) };
-      }
-    },
-
-    // ── remote-docker host aliases ──
-    async listRemoteDockerHosts(): Promise<RemoteDockerHostView[]> {
-      return loadRemoteDockerHostViews();
-    },
-    async addRemoteDockerHost(alias, ssh, opts): Promise<ActionResult> {
-      try {
-        const rd = await import('@agentbox/sandbox-remote-docker');
-        const trimmedSsh = ssh.trim();
-        if (!rd.isValidAlias(alias)) {
-          return {
-            ok: false,
-            error: `invalid host alias "${alias}" — use a plain name (letters, digits, ., _, -; no @, :, /)`,
-          };
-        }
-        if (!trimmedSsh) return { ok: false, error: 'SSH connection is required' };
-        if (rd.getHostAlias(alias)) {
-          return { ok: false, error: `host alias "${alias}" already exists` };
-        }
-        // A shared host arrives with its own key. Write it before probing — the
-        // probe has to run as the registered entry will, or a 201 would only
-        // prove that whatever ssh picked by default happened to work.
-        // Structural, not the package's exported type: the remote-docker package
-        // is only ever dynamically imported here, to keep it out of the bundle.
-        let connection: HostDialConnection | undefined = opts?.connection
-          ? { ...opts.connection }
-          : undefined;
-        if (opts?.identity) {
-          if (!connection) {
-            return { ok: false, error: 'identity requires connection (the ssh -G expansion)' };
-          }
-          const dir = rd.hostKeyDir(alias);
-          await mkdir(dir, { recursive: true, mode: 0o700 });
-          const keyPath = path.join(dir, 'id_ed25519');
-          const body = opts.identity.endsWith('\n') ? opts.identity : `${opts.identity}\n`;
-          await writeFile(keyPath, body, { mode: 0o600 });
-          // writeFile's mode is umask-masked; ssh refuses a group-readable key.
-          await chmod(keyPath, 0o600);
-          connection = { ...connection, identityFile: keyPath };
-        }
-        // Probe before saving so an unreachable host / missing docker is rejected.
-        // With a connection, probe THAT — the ssh string may be an alias only the
-        // sharing machine can resolve.
-        const probeSpec = connection ? describeHostConnection(connection) : trimmedSsh;
-        const probe = await rd.probeRemoteEngine(
-          probeSpec,
-          connection?.identityFile
-            ? {
-                identity: connection.identityFile,
-                knownHosts: path.join(rd.hostKeyDir(alias), 'known_hosts'),
-              }
-            : undefined,
-        );
-        if (!probe.ok)
-          return { ok: false, error: probe.error ?? `${probeSpec}: remote engine unusable` };
-        rd.upsertHostAlias(alias, trimmedSsh, connection);
-        if (opts?.default) {
-          await setConfigValue('global', 'box.remoteDockerHost', alias, os.homedir(), {
-            raw: true,
-          });
-        }
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    },
-    async removeRemoteDockerHost(alias) {
-      try {
-        const rd = await import('@agentbox/sandbox-remote-docker');
-        rd.removeHostAlias(alias);
-        rd.removePreparedHost(alias);
-        // Clear the global default if it pointed at this alias.
-        const cfg = await loadEffectiveConfig(os.homedir());
-        if (cfg.layers.global.values.box?.remoteDockerHost === alias) {
-          await unsetConfigValue('global', 'box.remoteDockerHost', os.homedir());
-        }
-        // Boxes whose sandbox id was baked against this alias are now unreachable.
-        const { boxes } = await readState();
-        const boxesAffected = boxes
-          .filter(
-            (b) =>
-              b.provider === 'remote-docker' &&
-              typeof b.cloud?.sandboxId === 'string' &&
-              b.cloud.sandboxId.startsWith(`${alias}/`),
-          )
-          .map((b) => b.name);
-        return { ok: true, boxesAffected };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    },
-    async bakeRemoteDockerHost(alias): Promise<CreateBoxResult> {
-      try {
-        const rd = await import('@agentbox/sandbox-remote-docker');
-        if (!rd.getHostAlias(alias)) return { ok: false, error: `no such host alias ${alias}` };
-        // The `docker:<alias>` spec bakes THIS host (the worker parses it out).
-        const spec = `docker:${alias}`;
-        // Reuse an in-flight bake for the same host if present.
-        const existing = (await loadQueue()).find(
-          (j) =>
-            j.kind === 'prepare' &&
-            j.providerName === spec &&
-            (j.status === 'queued' || j.status === 'running'),
-        );
-        if (existing) return { ok: true, jobId: existing.id };
-        const { job } = await enqueuePrepareJob({ providerName: spec });
-        handle.pokeQueue();
-        return { ok: true, jobId: job.id };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     },
 
