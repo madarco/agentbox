@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { fmtBytes } from '@/lib/boxes/format';
 import { useStore } from '@/lib/boxes/store';
-import { ApprovalActions } from '../../approvals/components/approval-actions';
+import { ApprovalActions } from '@/app/(approvals)/components/approval-actions';
 import { EmptyBox } from '../../boxes/components/empty-box';
 import { AddSourceDialog } from './components/add-source-dialog';
 import {

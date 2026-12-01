@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
-import { answerApprovalAction } from '@/lib/boxes/actions';
+import { hubRpc } from '@/lib/orpc-client';
 
 // Approve / Deny for one pending host-action approval. Answering resolves the
 // parked in-box RPC on the relay; the SSE `change` refresh then drops the row.
@@ -22,8 +22,11 @@ export function ApprovalActions({ id, url }: { id: string; url?: string }) {
 
   const answer = (a: 'y' | 'n') => {
     startTransition(async () => {
-      const res = await answerApprovalAction(id, a);
-      if (!res.ok) window.alert(`Failed: ${res.error}`);
+      try {
+        await hubRpc.approvals.answer({ id, answer: a });
+      } catch (e) {
+        window.alert(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
       router.refresh();
     });
   };
@@ -32,11 +35,8 @@ export function ApprovalActions({ id, url }: { id: string; url?: string }) {
   // another surface claimed the link first — harmless, the tab is already
   // opening and this row is about to disappear.
   const claim = () => {
-    void fetch(`/api/v1/approvals/${encodeURIComponent(id)}/answer`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ answer: 'y', openedByClient: true }),
-    })
+    void hubRpc.approvals
+      .answer({ id, answer: 'y', openedByClient: true })
       .catch(() => undefined)
       .finally(() => {
         router.refresh();

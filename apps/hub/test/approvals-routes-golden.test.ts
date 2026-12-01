@@ -9,16 +9,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  MemoryStore,
   PendingPrompts,
   SqliteActivityStore,
   type ActivityEvent,
   type ActivityStore,
-  type PendingApproval,
   type PromptAskEvent,
   type PromptResolution,
+  type RelayServerHandle,
 } from '@agentbox/relay';
+import { answerApproval, listApprovals } from '../app/(approvals)/lib/approvals';
 import type { HubBackend } from '../lib/boxes/backend-types';
-import type { Approval } from '../lib/boxes/types';
 import { dispatchApprovals } from './_approvals-dispatch';
 
 // The list reads through lib/boxes/source.ts, a server-only module Next provides.
@@ -45,43 +46,16 @@ interface Recorded {
   body: unknown;
 }
 
-function mapApproval(p: PendingApproval): Approval {
-  return {
-    id: p.id,
-    boxId: p.boxId,
-    kind: p.ev.kind,
-    message: p.ev.message,
-    detail: p.ev.detail,
-    command: p.ev.context?.command,
-    cwd: p.ev.context?.cwd,
-    argv: p.ev.context?.argv,
-    defaultAnswer: p.ev.defaultAnswer ?? 'n',
-    createdAt: Date.parse(p.createdAt) || Date.now(),
-    ...(p.ev.url !== undefined ? { url: p.ev.url } : {}),
-    ...(p.ev.autoOpen === true ? { autoOpen: true } : {}),
-  };
-}
-
 /** The approvals slice of the in-process backend, over a real prompt mailbox. */
 function approvalsBackend(prompts: PendingPrompts): HubBackend {
+  const handle = {
+    prompts,
+    store: new MemoryStore(),
+    subscribers: { broadcast: () => {} },
+  } as unknown as RelayServerHandle;
   const backend: Partial<HubBackend> = {
-    getData: () =>
-      Promise.resolve({
-        user: { login: 'u', name: 'u' },
-        projects: [],
-        workspaces: [],
-        boxes: [],
-        approvals: prompts.all().map(mapApproval),
-        providers: [],
-        controlPlane: null,
-      }),
-    answerApproval(id, answer, cancelled, openedByClient) {
-      if (!prompts.boxFor(id)) return Promise.resolve({ ok: false, error: 'no pending approval' });
-      if (!prompts.resolve(id, answer, cancelled, openedByClient)) {
-        return Promise.resolve({ ok: false, error: 'no pending approval' });
-      }
-      return Promise.resolve({ ok: true });
-    },
+    listApprovals: (filter) => listApprovals(handle, filter),
+    answerApproval: (...args) => answerApproval(handle, ...args),
   };
   return backend as HubBackend;
 }

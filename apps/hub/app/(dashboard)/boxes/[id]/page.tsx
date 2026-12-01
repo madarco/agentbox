@@ -14,7 +14,7 @@ import { useStore } from '@/lib/boxes/store';
 import type { Box } from '@/lib/boxes/types';
 import { boxRunning, formatTokenCount, primaryLive, usageTotal } from '@/lib/live-status-view';
 import { safeDecode } from '@/lib/utils';
-import { BoxApprovals } from '../../approvals/components/box-approvals';
+import { BoxApprovals } from '@/app/(approvals)/components/box-approvals';
 import { AccountRows } from '../components/account-switcher';
 import { Access } from '../components/access';
 import { agentLiveRows } from '../components/agent-live';

@@ -6,6 +6,7 @@ import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import {
   API_ERROR_STATUS,
+  approvalSchema,
   contractRoutes,
   deviceSchema,
   hubApiContract,
@@ -28,7 +29,10 @@ export function contractOpenApi(): Promise<Json> {
     .generate(hubApiContract, {
       filter: ({ contract }) => (contract['~orpc'].meta as HubApiMeta).access !== 'private',
       // Named the way the hand-written document names them, so a `$ref` reads the same.
-      commonSchemas: { Device: { schema: deviceSchema } },
+      commonSchemas: {
+        Device: { schema: deviceSchema },
+        Approval: { schema: approvalSchema },
+      },
       customErrorResponseBodySchema: () => ({ $ref: '#/components/schemas/Error' }),
     })
     .then((doc) => {

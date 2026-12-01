@@ -63,7 +63,7 @@ import {
   openActivityLedger,
   resolveControlBox,
 } from '@agentbox/relay';
-import { startActivityPrSweep } from './lib/backend/activity';
+import { startActivityPrSweep } from './app/(approvals)/lib/activity';
 import { defaultGhExec } from './lib/backend/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';

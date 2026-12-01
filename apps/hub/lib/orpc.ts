@@ -19,7 +19,16 @@ export interface HubRpcContext {
    * the hub's one default tenant.
    */
   tenant: TenantScope;
+  /**
+   * REST only, when the request carried a body: its JSON value, or
+   * `unparseable`. Compact input drops a body that is not a JSON object (and
+   * restRoute an unparseable one), so a procedure whose old route refused those
+   * with their own message reads them here.
+   */
+  restBody?: RestBody;
 }
+
+export type RestBody = { json: unknown } | 'unparseable';
 
 export function contextFromRequest(req: Request): HubRpcContext {
   return {

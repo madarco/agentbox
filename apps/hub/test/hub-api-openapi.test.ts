@@ -17,6 +17,7 @@ type Json = Record<string, unknown>;
 const DOCUMENTED_NOW: Record<string, string[]> = {
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  'get /activity': ['401'],
 };
 
 function deref(doc: Json, s: unknown): unknown {

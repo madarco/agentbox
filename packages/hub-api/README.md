@@ -130,6 +130,16 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   "Malformed request". `restRoute` reads the body as JSON whatever its content
   type and drops it when unparseable, which is what the hand-written
   `jsonBody()` did, so the schema's own message answers instead.
+- **A body that is not a JSON object disappears.** Compact input merges path
+  params and body keys, so a `[]`, `null`, `"y"` or `5` body reaches the schema
+  as `{ id }` and answers the first missing field's message, not "body must be
+  a JSON object". An old route that refused those (and an unparseable body)
+  with their own message reads the raw body from `context.restBody` (`{ json }`
+  or `'unparseable'`, REST only) in a middleware placed after its 503 gate; see
+  `jsonObjectBody` in `app/(approvals)/lib/procedures.ts`.
+- **A repeated query key arrives as an array.** `?type=a&type=b` is
+  `['a', 'b']`, which a `z.string()` refuses; `URLSearchParams.get` took the
+  first. Keep that with `z.preprocess((v) => (Array.isArray(v) ? v[0] : v), ...)`.
 - **Route files are bound to their contract path.** `restRoute(path)` fills the
   path from Next's `ctx.params`, not from the request URL. Next already matched
   the file. This also keeps tests that call a handler with a made-up URL working.

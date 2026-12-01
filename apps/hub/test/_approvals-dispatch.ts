@@ -1,9 +1,9 @@
 // Routes an /api/v1/approvals or /api/v1/activity request to its App-Router
 // handler the way Next would, so a test exercises the real route modules
 // without a Next runtime.
-import * as list from '../app/(dashboard)/api/v1/approvals/route';
-import * as answer from '../app/(dashboard)/api/v1/approvals/[id]/answer/route';
-import * as activity from '../app/(dashboard)/api/v1/activity/route';
+import * as list from '../app/(approvals)/api/v1/approvals/route';
+import * as answer from '../app/(approvals)/api/v1/approvals/[id]/answer/route';
+import * as activity from '../app/(approvals)/api/v1/activity/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

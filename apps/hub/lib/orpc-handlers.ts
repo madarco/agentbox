@@ -5,7 +5,7 @@ import { ORPCError } from '@orpc/server';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { RPCHandler } from '@orpc/server/fetch';
 import { apiError, toApiError } from '@agentbox/hub-api';
-import { contextFromRequest } from './orpc';
+import { contextFromRequest, type HubRpcContext, type RestBody } from './orpc';
 import { hubRouter } from './orpc-router';
 
 /**
@@ -57,15 +57,17 @@ function notFound(message: string): Response {
  * answer their own "body must be ..." message instead of oRPC's generic
  * "Malformed request".
  */
-async function withLenientJsonBody(req: Request): Promise<Request> {
-  if (req.method === 'GET' || req.method === 'HEAD') return req;
+async function withLenientJsonBody(req: Request): Promise<{ req: Request; body?: RestBody }> {
+  if (req.method === 'GET' || req.method === 'HEAD') return { req };
   const text = await req.text();
   let json: string | undefined;
+  let body: RestBody | undefined;
   if (text.trim() !== '') {
     try {
-      JSON.parse(text);
+      body = { json: JSON.parse(text) as unknown };
       json = text;
     } catch {
+      body = 'unparseable';
       json = undefined;
     }
   }
@@ -73,7 +75,15 @@ async function withLenientJsonBody(req: Request): Promise<Request> {
   headers.delete('content-length');
   if (json === undefined) headers.delete('content-type');
   else headers.set('content-type', 'application/json');
-  return new Request(req.url, { method: req.method, headers, body: json, signal: req.signal });
+  return {
+    req: new Request(req.url, { method: req.method, headers, body: json, signal: req.signal }),
+    ...(body === undefined ? {} : { body }),
+  };
+}
+
+/** The procedure context of a REST request, with its body when it carried one. */
+function restContext(req: Request, body: RestBody | undefined): HubRpcContext {
+  return { ...contextFromRequest(req), ...(body === undefined ? {} : { restBody: body }) };
 }
 
 interface RouteContext {
@@ -94,9 +104,9 @@ export function restRoute(path: `/${string}`) {
       encodeURIComponent(String(params[k] ?? '')),
     )}`;
     const routed = await withLenientJsonBody(new Request(url, req));
-    const { matched, response } = await restHandler.handle(routed, {
+    const { matched, response } = await restHandler.handle(routed.req, {
       prefix: '/api/v1',
-      context: contextFromRequest(req),
+      context: restContext(req, routed.body),
     });
     return matched && response ? response : notFound(`no ${req.method} route at this path`);
   };
@@ -104,9 +114,10 @@ export function restRoute(path: `/${string}`) {
 
 /** Serves any `/api/v1` request the contract has a route for, matched by its URL. */
 export async function handleRest(req: Request): Promise<Response> {
-  const { matched, response } = await restHandler.handle(await withLenientJsonBody(req), {
+  const routed = await withLenientJsonBody(req);
+  const { matched, response } = await restHandler.handle(routed.req, {
     prefix: '/api/v1',
-    context: contextFromRequest(req),
+    context: restContext(req, routed.body),
   });
   return matched && response ? response : notFound(`no ${req.method} route at this path`);
 }
