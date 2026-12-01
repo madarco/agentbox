@@ -18,6 +18,8 @@
  * catches it inside its own callback before it reaches the mapper here.
  */
 import { log } from '@clack/prompts';
+import type { BoxRecord } from '@agentbox/core';
+import { isDockerProvider } from './remote-hub.js';
 import { hubUnauthorizedHint } from './unauthorized-hint.js';
 import type { HubTarget } from '../commands/hub.js';
 import { HubApiClient, HubApiError, SUPPORTED_HUB_API_VERSIONS } from './hub-api-client.js';
@@ -27,9 +29,9 @@ export interface WithHubOptions {
   url?: string;
   /**
    * Prefer the hub on THIS machine even when a remote control box is configured
-   * (the which-hub principle, Step 1). A docker box is always local-owned, so a
-   * docker op sets this to avoid hitting a remote hub that never owned it (it
-   * would answer `not_found`). Reuses Step 0's exposed-loopback-first ladder.
+   * (the which-hub principle, Step 1). A box op passes
+   * {@link boxOwningHubIsLocal}, so a locally owned box never reaches a remote hub
+   * that does not know it (it would answer `not_found`). Reuses Step 0's exposed-loopback-first ladder.
    */
   preferLocal?: boolean;
 }
@@ -232,20 +234,55 @@ export async function withHubTargetQuiet<T>(
  * Whether the hub that OWNS this box runs on THIS machine — the `preferLocal`
  * answer for any box op. **The one ownership predicate**: a lifecycle/destroy op
  * can only be served by the hub that owns the box, and getting this wrong sends
- * the op to a hub that never registered the box (→ `not_found`). True for the
+ * the op to a hub that never registered the box (→ `not_found`), or worse to one
+ * that only holds an ADOPTED copy of its record and answers for it. True for the
  * provider families the LOCAL hub drives directly:
  *   - `docker` — a container on this machine.
  *   - `remote-docker` — a container on another machine's engine, but the box
  *     registers with the LOCAL relay (the local hub drives the remote engine over
- *     SSH), so its owner is still local.
+ *     SSH), so its owner is still local — unless a control box BUILT it (its own
+ *     engine `docker:hub`, or one shared with it). Adoption writes that box into
+ *     this machine's state.json, and the local hub can often dial the same engine,
+ *     so a destroy sent here removed the container and left the control box
+ *     listing it as running. The recorded plane tells the two apart.
+ * A plane on a box this machine seeded itself (`hostSeeded`: an inline create next
+ * to a control box) is only its relay: the control box may have no way to dial
+ * that engine, so the compute stays with the hub here.
+ *
  * Cloud providers (e2b/vercel/hetzner/daytona/digitalocean) are owned by whichever
  * hub is configured, so they are NOT local-owned. Every caller MUST use this rather
  * than an inline `provider === 'docker'` check — five copies drift; a new provider
- * is classified here once.
+ * is classified here once. Pass the whole record: a narrowed object without `cloud`
+ * loses the half of the answer above.
  */
-export function boxOwningHubIsLocal(box: { provider?: string }): boolean {
-  const p = box.provider ?? 'docker';
-  return p === 'docker' || p === 'remote-docker';
+export function boxOwningHubIsLocal(box: HubOwned): boolean {
+  if (!isDockerProvider(box.provider ?? 'docker')) return false;
+  return !box.cloud?.controlPlaneUrl || box.cloud.hostSeeded === true;
+}
+
+/** The bits of a box that decide which hub owns it. */
+export type HubOwned = Pick<BoxRecord, 'provider'> & {
+  cloud?: Pick<NonNullable<BoxRecord['cloud']>, 'controlPlaneUrl' | 'hostSeeded'>;
+};
+
+/**
+ * True for a remote-docker box a control box owns, whose URLs this machine must
+ * resolve itself. A remote engine publishes nothing: every URL is a 127.0.0.1
+ * port forward opened by whoever asks, so the owning hub could only answer with a
+ * loopback port on ITS machine. `url` / `screen` take the provider path for these.
+ */
+export function boxUrlsResolveHere(box: HubOwned): boolean {
+  return box.provider === 'remote-docker' && !boxOwningHubIsLocal(box);
+}
+
+/**
+ * The `preferLocal` answer for an op that reads THIS machine's files. It follows
+ * who can dial the box, not who owns it: the local hub reaches any remote
+ * docker engine registered here, so it pushes your tree into a `docker:hub` box too,
+ * where the owning control box could only push its own clone.
+ */
+export function hostFileHubIsLocal(box: HubOwned): boolean {
+  return boxOwningHubIsLocal(box) || box.provider === 'remote-docker';
 }
 
 /**
@@ -262,11 +299,11 @@ export function boxOwningHubIsLocal(box: { provider?: string }): boolean {
  * Returns the message to print; the caller sets the exit code.
  */
 export async function remoteHubHostFileRefusal(
-  box: { name: string; provider?: string },
+  box: { name: string } & HubOwned,
   what: string,
 ): Promise<string | null> {
   const { resolveHubTarget } = await import('../commands/hub.js');
-  const target = await resolveHubTarget(undefined, { preferLocal: boxOwningHubIsLocal(box) });
+  const target = await resolveHubTarget(undefined, { preferLocal: hostFileHubIsLocal(box) });
   if (target.onThisMachine) return null;
   return (
     `\`${what}\` reads files from the machine running the hub, and the hub that owns ${box.name} is ` +
@@ -280,9 +317,9 @@ export async function remoteHubHostFileRefusal(
 export type OwningHubOutcome = 'ok' | 'not-found' | undefined;
 
 /**
- * Run a box op against the hub that OWNS the box (local for docker/remote-docker,
- * the configured hub for cloud — see {@link boxOwningHubIsLocal}), retrying the
- * OTHER distinct hub on `not_found`. A box can legitimately be unknown to the
+ * Run a box op against the hub that OWNS the box (see {@link boxOwningHubIsLocal}:
+ * the local hub for a docker/remote-docker box built here, the configured hub for
+ * cloud and for a box a control box built), retrying the OTHER distinct hub on `not_found`. A box can legitimately be unknown to the
  * first hub — e.g. a docker box whose op reached a configured remote hub that
  * never owned it — so a single `not_found` is not proof it belongs to no hub.
  * Returns:
@@ -293,7 +330,7 @@ export type OwningHubOutcome = 'ok' | 'not-found' | undefined;
  *                     + set the exit code).
  */
 export async function withOwningHub(
-  box: { id: string; provider?: string },
+  box: { id: string } & HubOwned,
   op: (client: HubApiClient) => Promise<void>,
 ): Promise<OwningHubOutcome> {
   const ownerLocal = boxOwningHubIsLocal(box);
@@ -328,7 +365,7 @@ export async function withOwningHub(
  *                     so the caller treats the box as owned by no known hub.
  */
 async function runOpOnOtherHub(
-  box: { id: string; provider?: string },
+  box: { id: string } & HubOwned,
   op: (client: HubApiClient) => Promise<void>,
   preferLocalOther: boolean,
 ): Promise<'ok' | 'error' | 'not-found'> {

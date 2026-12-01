@@ -9,7 +9,7 @@
  */
 import { homedir } from 'node:os';
 import type { LlmProxyRecord } from '@agentbox/core';
-import { resolveLlmProxyRecord } from '@agentbox/sandbox-core';
+import { expandRemoteUrlAtEdge, resolveLlmProxyRecord } from '@agentbox/sandbox-core';
 import { edgeLlmProxyMode, parseLlmProxyFlag } from '../../lib/llm-proxy-flag.js';
 import {
   findProjectRoot,
@@ -688,7 +688,9 @@ export async function runAgentCreate(
     });
     // The repo the job belongs to: the only workspace key that still joins when
     // the job's folder is not one the recording hub knows.
-    const queueRepoUrl = await readGitOriginUrl(projectRoot).catch(() => undefined);
+    // Expanded like the workspace scan, or an aliased origin would not match.
+    const originForQueue = await readGitOriginUrl(projectRoot).catch(() => undefined);
+    const queueRepoUrl = originForQueue ? await expandRemoteUrlAtEdge(originForQueue) : undefined;
     const result = await submitQueueJob({
       agent: a.spec.wireId ?? a.id,
       boxName: opts.name ?? '',

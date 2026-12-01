@@ -29,7 +29,7 @@ export default function ProjectDetailPage() {
     return (
       <div className="mx-auto w-full max-w-[1180px] px-6 pb-16 pt-6 max-sm:px-4">
         <BackLink to="/">All boxes</BackLink>
-        <EmptyBox icon={Icons.folder}>Project not found.</EmptyBox>
+        <EmptyBox>Project not found.</EmptyBox>
       </div>
     );
   }

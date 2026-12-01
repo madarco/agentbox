@@ -1,7 +1,7 @@
 import type { BoxRegistry, EventBuffer } from '../registry.js';
 import type { BoxStatusSnapshot, BoxStatusStore } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
-import type { CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
 
 export interface WriteThroughParts {
   registry: BoxRegistry;
@@ -179,11 +179,7 @@ export class WriteThroughStore implements Store {
     return this.inner.claimNextCreateJob?.(workerId) ?? Promise.resolve(null);
   }
 
-  completeCreateJob(
-    id: string,
-    status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
-  ): Promise<void> {
+  completeCreateJob(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void> {
     if (!this.inner.completeCreateJob) return Promise.resolve();
     return this.inner.completeCreateJob(id, status, result);
   }

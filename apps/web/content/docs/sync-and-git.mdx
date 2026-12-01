@@ -442,6 +442,8 @@ What still needs your PC: `agentbox cp`/`download`, `checkpoint`, and pull-reque
 
 This is about the box's **outbound** git — it does **not** open the firewall or make the box reachable. To connect _to_ the box from another device (a phone) with the laptop off, see [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline) (`agentbox inbound` + `agentbox connect`) — an independent axis you can combine with `--dangerously-with-credentials`.
 
+If your `origin` uses an `~/.ssh/config` host alias (`git@github-work:org/repo`), the box is set up to reach the real host the alias points to, since the box has no copy of your ssh config.
+
 Notes: **token** mode can't sign commits (a token authenticates, it doesn't sign) — pick **ssh** if you need signed commits. In **ssh** mode the key must be passphrase-less (there's no ssh-agent in the box); a passphrase-protected signing key leaves signing off so commits never fail.
 
 ## Pull requests
@@ -466,7 +468,7 @@ Only **destructive and irreversible** actions are blocked; ordinary agent work r
 
 `git push` follows the same rule. Publishing commits — to the box's own scratch branch, the branch you put it on with `agentbox git checkout`/`branch`/`pull`, or any other branch the agent names — is ordinary, revertable work and runs silently. A push asks only when it does something you cannot undo: deleting a remote branch or tag (`--delete`, `:branch`), force-pushing a branch that is not the box's own `agentbox/*` scratch branch (`--force`, a `+` refspec), `--mirror`/`--prune`, overwriting a tag, redirecting the push elsewhere (`--repo`, `--receive-pack`) — or using any flag the gate does not recognise, which it treats as "ask". `--force-with-lease` and `--force-if-includes` are the safe force spellings and stay silent, since they refuse to clobber work they have not seen. The one push-shaped exception is `agentbox-ctl git lease-token` (hosted control plane): it hands the box a credential it can push _anything_ with, so it asks for any branch but the box's own.
 
-Outside git, `gh pr checkout` (it moves your working tree) and any file transfer that escapes the project folder or touches a secret (`.env`, keys, credentials) still raise a host-side approval prompt and proceed only on a `y`. Read-only ops (`status`, `pr view`/`list`/`diff`) never prompt. This is the safe-by-default promise: the agent inside the box can act freely within its own sandbox, a human approves anything that reaches beyond it, and the credentials never leave the host. Set `box.autoApproveSafeHostActions=false` to prompt for _every_ `gh`, file-transfer and host-tool write op (`git push` is judged by what it does, so that key does not change it), or `box.autoApproveHostActions=true` to auto-approve _everything_, destructive pushes included. See [core concepts](/docs/core-concepts) for the security model and [configuration](/docs/configuration) for the keys. Env knobs for unattended boxes (`AGENTBOX_GH_NO_SUB`, …) are documented in [CLI commands](/docs/cli) and [background & parallel](/docs/background-and-parallel).
+Outside git, `gh pr checkout` (it moves your working tree) and any file transfer that escapes the project folder or touches a secret (`.env`, keys, credentials) still raise a host-side approval prompt and proceed only on a `y`. Read-only ops (`status`, `pr view`/`list`/`diff`) never prompt. This is the safe-by-default promise: the agent inside the box can act freely within its own sandbox, a human approves anything that reaches beyond it, and the credentials never leave the host. Set `box.autoApproveSafeHostActions=false` to prompt for _every_ `gh`, file-transfer and host-tool write op (`git push` is judged by what it does, so that key does not change it), or `box.autoApproveHostActions=true` to auto-approve _everything_, destructive pushes included. See [core concepts](/docs/core-concepts) for the security model and [configuration](/docs/configuration) for the keys. On every provider an approval waits in the hub's approvals list when no terminal is attached (up to 10 minutes on a cloud or remote-docker box); the env knobs that change that (`AGENTBOX_GH_NO_SUB`, `AGENTBOX_GIT_PUSH_NO_SUB`) are in [environment variables](/docs/environment).
 
 <Callout title="TIP">
   Running a remote-write command yourself from the host auto-approves via a one-time token — no
@@ -484,6 +486,6 @@ Outside git, `gh pr checkout` (it moves your working tree) and any file transfer
 
 - [Core concepts](/docs/core-concepts) — the worktree, shared `.git/`, and relay security model
 - [Checkpoints & pausing](/docs/checkpoints-and-pausing) — a checkpoint preserves the box's full state; `download` extracts files
-- [Background & parallel](/docs/background-and-parallel) — reusing a box via `git pull <branch>`; `AGENTBOX_GH_NO_SUB` for unattended boxes
+- [Background & parallel](/docs/background-and-parallel) — reusing a box via `git pull <branch>`; answering approvals of unattended boxes
 - [CLI reference](/docs/cli) — full flags for `download`, `upload`, `clone`, `cp`, `git`, and `relay`
 - [Configuration](/docs/configuration) — relay management and related config keys

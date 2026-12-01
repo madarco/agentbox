@@ -99,6 +99,7 @@ import {
   accountSecretPath,
   isDefaultAccount,
   namedAccounts,
+  type LifecycleStep,
   type LlmProxyRecord,
   type ResolvedGitIdentity,
   type ResolvedCarryEntry,
@@ -196,6 +197,8 @@ export interface CreateBoxOptions {
   /** Registry repo for the base-image pull. Defaults to `BOX_IMAGE_REGISTRY`; empty disables. */
   imageRegistry?: string;
   onLog?: (line: string) => void;
+  /** A create step began (`CreateBoxRequest.onStep`); the caller owns the clock. */
+  onStep?: (step: LifecycleStep) => void;
   /**
    * Which agents this box is FOR. When set, it is authoritative: only these
    * agents get a config volume, a mount, a credential seed, or a home dir, so a
@@ -459,6 +462,8 @@ async function buildIdentityMounts(): Promise<string[]> {
 
 export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   const log = opts.onLog ?? (() => {});
+  const step = opts.onStep ?? (() => {});
+  step('preflight');
   const workspace = resolve(opts.workspacePath);
   if (!(await pathExists(workspace))) {
     throw new Error(`workspace does not exist: ${workspace}`);
@@ -484,6 +489,8 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
 
   await dockerInfo();
   log('docker daemon reachable');
+
+  step('image');
 
   // Checkpoint resolution happens *before* image ensure because a checkpoint
   // image replaces the base image as the docker-run base. resolveCheckpoint
@@ -573,6 +580,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   // Always re-push known box tokens after ensure: the relay's registry is
   // in-memory, so a daemon restart or `docker restart agentbox-relay` between
   // CLI invocations leaves it empty. Repushing is idempotent and cheap.
+  step('prepare-workspace');
   let relayUp = false;
   try {
     await ensureRelay({ onLog: log });
@@ -752,6 +760,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   );
   const ide = buildIdeMounts(id);
 
+  step('push-credentials');
   // Agent config volumes (claude/codex/agents/opencode). Each is
   // host-authoritative and additively synced from the host on every create (a
   // new login/skill/MCP on the host flows into the next box; box-only state like
@@ -1136,6 +1145,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     createdAt,
   };
 
+  step('provision');
   try {
     await runBox({
       name: containerName,
@@ -1164,6 +1174,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     throw err;
   }
   log(`container ${containerName} started`);
+  step('seed-workspace');
   // First thing in the running box: GIT_CONFIG_GLOBAL points at a file this
   // writes, and until it exists git sees no global config at all (not even the
   // mounted ~/.gitconfig it includes), so every in-box git step comes after.
@@ -1290,6 +1301,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   await repairIdeOwnership(containerName);
   log('.vscode-server + .cursor-server ownership verified');
 
+  step('carry');
   if (opts.withEnv) {
     log('copying host env/config files into /workspace (--with-env)');
     const { copied } = await sync.seedEnvFiles(syncCtx, DEFAULT_ENV_PATTERNS);
@@ -1350,6 +1362,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     if (result.errors.length > 0) throw new CarryCopyError(result.errors);
   }
 
+  step('bootstrap');
   // dockerd: always-on, mirrors launchVncDaemon. Launched (and awaited ready)
   // BEFORE the ctl supervisor: the supervisor starts agentbox.yaml services as
   // soon as it's up, so a `docker run`/`docker compose` service must not race a

@@ -14,22 +14,12 @@ import type { ActivityType } from '@agentbox/relay';
 import { fail, ok } from '../lib/envelope';
 import { ACTIVITY_EVENT_TYPES } from '../lib/openapi';
 import { intParam } from '../history/_service';
+import { timeParam } from '../lib/time-param';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 const MAX_LIMIT = 50_000;
-
-/** A duration back from `now`, or an ISO-8601 time; null for anything else (a bare `7`). */
-function timeParam(raw: string, now: number): number | null {
-  const v = raw.trim();
-  const rel = /^(\d+)([mhdw])$/.exec(v);
-  if (rel) return now - Number(rel[1]) * UNIT_MS[rel[2]!]!;
-  if (!/^\d{4}-\d{2}-\d{2}/.test(v)) return null;
-  const ms = Date.parse(v);
-  return Number.isNaN(ms) ? null : ms;
-}
 
 export async function GET(req: Request): Promise<Response> {
   const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;

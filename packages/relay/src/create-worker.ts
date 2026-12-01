@@ -1,4 +1,13 @@
-import type { CreateJobRequest, Store } from './store/store.js';
+import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
+import { sshHostOfRemote } from '@agentbox/config';
+import {
+  activeGitAccountsFile,
+  gitAccountForRemote,
+  gitAccountPinEnv,
+  remoteHostOwner,
+} from './git-accounts.js';
+import { parseGitRemote } from './git-pat.js';
+import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
 /**
  * A resolved `carry:` entry, spelled structurally so the relay core stays free
@@ -30,7 +39,9 @@ export interface CarryEntryLike {
 export type CreateBoxFn = (
   request: CreateJobRequest,
   jobId: string,
-) => Promise<{ boxId: string; agentStartError?: string }>;
+  /** A create step began (`CreateBoxRequest.onStep`); the drain owns the clock. */
+  onStep?: (step: LifecycleStep) => void,
+) => Promise<{ boxId: string; agentStartError?: string; warnings?: string[] }>;
 
 /**
  * Side-effecting steps a {@link makeControlPlaneCreateBox} needs, all injected
@@ -79,6 +90,8 @@ export interface CreateBoxDeps {
     repoKey?: string;
     /** The PC the box is built for (CreateJobRequest.requester). */
     requester?: { machineId: string; label?: string; folder?: string };
+    /** The project's folder inside the repo (CreateJobRequest.projectSubdir). */
+    projectSubdir?: string;
     provider: string;
     /**
      * Agent the box is being created for. Registered on the control plane so a
@@ -95,7 +108,9 @@ export interface CreateBoxDeps {
     /** Box-shaping flags the CLI resolved (snapshot/image/withEnv/...); see CreateJobRequestOpts. */
     opts?: CreateJobRequest['opts'];
     onLog?: (line: string) => void;
-  }): Promise<{ id: string; agentStartError?: string }>;
+    /** Pass to `provider.create` as `onStep`, and mark the agent start with it. */
+    onStep?: (step: LifecycleStep) => void;
+  }): Promise<{ id: string; agentStartError?: string; warnings?: string[] }>;
   /** Make a per-job temp dir path. */
   tmpDir(jobId: string): string;
   /** Remove the temp checkout (best-effort). */
@@ -176,10 +191,15 @@ export async function cloneRepoWithLfs(
   branch?: string,
   log: (line: string) => void = () => {},
 ): Promise<void> {
+  // The repo's GitHub account, when the hub has one for its owner
+  // (docs/hub-git-accounts-plan.md); `{}` otherwise. The clone and the LFS pull
+  // are the hub's own spawns, so the request's URL is the one to trust.
+  const pin = gitAccountPinEnv(repoUrl);
   await runGit(
     branch ? ['clone', '--branch', branch, authedUrl, dest] : ['clone', authedUrl, dest],
     {
       GIT_LFS_SKIP_SMUDGE: '1',
+      ...pin,
     },
   );
   // Fetch the real LFS bytes over the forced HTTPS endpoint (best-effort). A repo
@@ -192,6 +212,7 @@ export async function cloneRepoWithLfs(
       {
         GIT_TERMINAL_PROMPT: '0',
         GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o StrictHostKeyChecking=no',
+        ...pin,
       },
       120_000,
     );
@@ -204,24 +225,128 @@ export async function cloneRepoWithLfs(
 }
 
 /**
+ * The error for a hub clone (or token lease) that failed on a remote whose PC
+ * spells it with an `~/.ssh/config` alias, else null.
+ *
+ * The PC expanded the alias (`repoUrl`), so the hub reached the real host, but
+ * with ITS credential: an alias exists to pick another key, so a repo only that
+ * key reaches is exactly what fails here. Say so, by name, before any box is
+ * built, instead of a bare git error. A request without the as-written form
+ * (an older CLI, a hub-local folder) whose host did not resolve gets the same
+ * advice as a guess. See docs/ssh-alias-remotes-plan.md.
+ */
+export function aliasCloneError(
+  request: Pick<CreateJobRequest, 'repoUrl' | 'repoUrlAsWritten'>,
+  err: unknown,
+): Error | null {
+  const cause = (err instanceof Error ? err.message : String(err)).trim();
+  const reason = gitFailureReason(cause);
+  const workaround =
+    'Create the box from your PC instead, where git uses your ssh config: `agentbox create --local` ' +
+    '(or set `cloud.viaHub: false` for this project).';
+  const asWritten = request.repoUrlAsWritten;
+  const accessFailure = ACCESS_FAILURE.test(cause) && !/remote branch .* not found/i.test(cause);
+  // On a hub that holds per-owner GitHub accounts, the fix that keeps the hub
+  // path: give the owner's account to the hub (docs/hub-git-accounts-plan.md).
+  const ho = remoteHostOwner(request.repoUrl);
+  const hostFlag = ho && ho.host !== 'github.com' ? ` --host ${ho.host}` : '';
+  const existing = gitAccountForRemote(request.repoUrl);
+  const accountFix =
+    !ho || !activeGitAccountsFile()
+      ? ''
+      : existing
+        ? `Repos of \`${ho.owner}\` already use the hub's account @${existing.login}, which cannot read this one: ` +
+          `give @${existing.login} access to it, or sign in with the account that can: ` +
+          `\`agentbox hub git-account add --owner ${ho.owner}${hostFlag} --replace\`. `
+        : `To let the control box reach repos of \`${ho.owner}\`, add the GitHub account that can read them: ` +
+          `\`agentbox hub git-account add --owner ${ho.owner}${hostFlag}\`. `;
+  // Only an access failure is the alias's doing; a missing branch or a network
+  // error keeps its own message.
+  if (asWritten && asWritten !== request.repoUrl && accessFailure) {
+    const alias = sshHostOfRemote(asWritten) ?? asWritten;
+    const host = sshHostOfRemote(request.repoUrl) ?? request.repoUrl;
+    return new Error(
+      `the control box could not clone ${request.repoUrl}: ${reason}\n` +
+        `Your origin ${asWritten} uses the ssh alias \`${alias}\` (${host}), which picks a different ` +
+        `ssh key on your PC. The control box reaches ${host} with its own credential, which most ` +
+        `likely cannot read this repo. ${accountFix}${workaround}`,
+      { cause: err },
+    );
+  }
+  if (accessFailure && accountFix) {
+    return new Error(
+      `the control box could not clone ${request.repoUrl}: ${reason}\n` +
+        (existing
+          ? ''
+          : `Its GitHub credential for ${ho!.host} most likely cannot read repos of \`${ho!.owner}\`. `) +
+        `${accountFix}${workaround}`,
+      { cause: err },
+    );
+  }
+  if (/could not resolve host/i.test(cause)) {
+    let host: string | undefined;
+    try {
+      host = parseGitRemote(request.repoUrl).host;
+    } catch {
+      host = undefined;
+    }
+    if (host) {
+      return new Error(
+        `the control box could not clone ${request.repoUrl}: ${reason}\n` +
+          `\`${host}\` does not resolve here. If it is an ~/.ssh/config alias, only your PC can resolve it. ` +
+          `Create from your PC with an up-to-date agentbox (it expands the alias), or: ${workaround}`,
+        { cause: err },
+      );
+    }
+  }
+  return null;
+}
+
+/** git/GitHub answers that mean "this credential cannot reach the repo". */
+const ACCESS_FAILURE =
+  /repository not found|not found|permission denied|authentication failed|could not read username|terminal prompts disabled|\b40[13]\b|not installed|not accessible|access denied|does not exist or you do not have/i;
+
+/**
+ * The line of a failed git command worth showing: git's own `fatal:` /
+ * `remote:` / `error:` line when there is one (the first line of an exec error
+ * is just the command), with any credential in a URL masked.
+ */
+function gitFailureReason(message: string): string {
+  const lines = message
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  const said = lines.filter((l) => /^(fatal|error|remote):/i.test(l));
+  const line = said.length > 0 ? said.join(' ') : (lines[0] ?? message);
+  return line.replace(/(\/\/)[^/@\s]+@/g, '$1***@');
+}
+
+/**
  * Build a {@link CreateBoxFn} from injected side-effecting steps: lease a push
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
 export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
-  return async (request, jobId) => {
+  return async (request, jobId, onStep) => {
     const log = deps.logFor?.(jobId) ?? deps.log ?? (() => {});
+    const step = onStep ?? (() => {});
     const dir = deps.tmpDir(jobId);
     try {
+      // The account preflight is a few file reads; it times with the clone.
+      step('clone-repo');
       const preflight = deps.preflight ? await deps.preflight(request) : undefined;
-      log(`leasing a push token for ${request.repoUrl}`);
-      const authedUrl = await deps.leaseRemoteUrl(request.repoUrl);
       // `useBranch` reuses an existing branch instead of forking a new one, so
       // the clone must actually HAVE that ref: the box is seeded from this tree,
       // and a clone of the default branch alone would fail the checkout rather
       // than quietly fork.
       const cloneRef = request.opts?.useBranch ?? request.branch;
-      log(`cloning ${request.repoUrl}${cloneRef ? `@${cloneRef}` : ''} into ${dir}`);
-      await deps.cloneRepo(authedUrl, request.repoUrl, dir, cloneRef);
+      try {
+        log(`leasing a push token for ${request.repoUrl}`);
+        const authedUrl = await deps.leaseRemoteUrl(request.repoUrl);
+        log(`cloning ${request.repoUrl}${cloneRef ? `@${cloneRef}` : ''} into ${dir}`);
+        await deps.cloneRepo(authedUrl, request.repoUrl, dir, cloneRef);
+      } catch (err) {
+        throw aliasCloneError(request, err) ?? err;
+      }
       let carry: CarryEntryLike[] | undefined;
       if (deps.fetchSeedMaterial) {
         try {
@@ -265,6 +390,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         repoUrl: request.repoUrl,
         ...(request.repoKey ? { repoKey: request.repoKey } : {}),
         ...(request.requester ? { requester: request.requester } : {}),
+        ...(request.projectSubdir ? { projectSubdir: request.projectSubdir } : {}),
         provider: request.provider,
         ...(carry ? { carry } : {}),
         // Carry the job's agent through to the box record + its plane
@@ -281,9 +407,14 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         // with defaults where the user asked for a snapshot / image / env / etc.
         opts: request.opts,
         onLog: log,
+        onStep: step,
       });
       log(`created box ${box.id}`);
-      return { boxId: box.id, agentStartError: box.agentStartError };
+      return {
+        boxId: box.id,
+        agentStartError: box.agentStartError,
+        ...(box.warnings?.length ? { warnings: box.warnings } : {}),
+      };
     } finally {
       await deps.cleanup(dir);
     }
@@ -293,7 +424,8 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
 /**
  * Claim + run ONE queued create job. Returns the processed job id, or null when
  * the queue is empty (or the store has no create-job support). A throwing
- * `createBox` marks the job failed (never throws out of here).
+ * `createBox` marks the job failed; only a store that throws while completing
+ * the job propagates.
  */
 export async function drainOneCreateJob(
   store: Store,
@@ -303,20 +435,54 @@ export async function drainOneCreateJob(
   if (!store.claimNextCreateJob || !store.completeCreateJob) return null;
   const job = await store.claimNextCreateJob(workerId);
   if (!job) return null;
+  // Step timing (docs/sandbox-benchmark-plan.md, Phase 1): the create marks its
+  // phases, this drain closes the last one and records them on the job.
+  const clock = createStepClock();
+  // Decide the outcome first and complete the job once, outside the try: a
+  // store that throws while completing must not be retried as a create failure
+  // (which would drop the box id and add a second failed step).
+  let outcome: { status: 'done' | 'failed'; result: CreateJobResult };
   try {
-    const { boxId, agentStartError } = await createBox(job.request, job.id);
-    // The box was created; if starting the agent in-box failed, fail the job but
-    // keep the box id so it's adoptable/attachable (the user re-logins + retries).
+    const { boxId, agentStartError, warnings } = await createBox(job.request, job.id, (s) =>
+      clock.begin(s),
+    );
+    const warned = warnings?.length ? { warnings } : {};
     if (agentStartError) {
-      await store.completeCreateJob(job.id, 'failed', { boxId, error: agentStartError });
+      // The box was created; starting the agent in-box failed. Fail the job but
+      // keep the box id so it's adoptable/attachable (the user re-logins + retries).
+      // A create that did not mark its agent start still failed there, not in
+      // its last provider step.
+      clock.begin('agent-start');
+      clock.end(false);
+      outcome = {
+        status: 'failed',
+        result: {
+          boxId,
+          error: agentStartError,
+          errorCategory: classifyLifecycleError(agentStartError, { step: 'agent-start' }),
+          steps: clock.steps(),
+          ...warned,
+        },
+      };
     } else {
-      await store.completeCreateJob(job.id, 'done', { boxId });
+      clock.end(true);
+      outcome = { status: 'done', result: { boxId, steps: clock.steps(), ...warned } };
     }
   } catch (err) {
-    await store.completeCreateJob(job.id, 'failed', {
-      error: err instanceof Error ? err.message : String(err),
-    });
+    // A failed job always ends on an `ok: false` step, even with none open.
+    if (!clock.current()) clock.begin(clock.steps().length > 0 ? 'finalize' : 'preflight');
+    const failedStep = clock.current();
+    clock.end(false);
+    outcome = {
+      status: 'failed',
+      result: {
+        error: err instanceof Error ? err.message : String(err),
+        errorCategory: classifyLifecycleError(err, failedStep ? { step: failedStep } : {}),
+        steps: clock.steps(),
+      },
+    };
   }
+  await store.completeCreateJob(job.id, outcome.status, outcome.result);
   return job.id;
 }
 

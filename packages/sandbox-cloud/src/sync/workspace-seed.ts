@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { CloudBackend, CloudHandle, ResyncResult } from '@agentbox/core';
 import {
+  gitAccountPinEnvForRepo,
   detectGitRepos,
   dropHostOnlyPaths,
   resolveCarryAll,
@@ -820,8 +821,11 @@ async function seedCloneLfsObjects(
   if (tracked.exitCode !== 0 || tracked.stdout.trim().length === 0) return;
 
   // Warm the host object cache for the checkout ref (uses the host's creds).
+  // On a control box this checkout is the hub's own clone, whose origin it set:
+  // the pin lets a per-owner GitHub account serve it (docs/hub-git-accounts-plan.md).
   const fetched = await execa('git', ['-C', hostRepo, 'lfs', 'fetch', 'origin', ref], {
     reject: false,
+    env: await gitAccountPinEnvForRepo(hostRepo),
   });
   if (fetched.exitCode !== 0) {
     const msg = (fetched.stderr || fetched.stdout || `exit ${String(fetched.exitCode ?? '?')}`)
@@ -869,7 +873,10 @@ async function maybeBuildDeltaLfsTar(
 
   // Warm the host cache for the target ref, then keep only the oids whose blob
   // actually exists on disk (a missed fetch just ships fewer objects).
-  await execa('git', ['-C', hostRepo, 'lfs', 'fetch', 'origin', target], { reject: false });
+  await execa('git', ['-C', hostRepo, 'lfs', 'fetch', 'origin', target], {
+    reject: false,
+    env: await gitAccountPinEnvForRepo(hostRepo),
+  });
   const gitDir = join(hostRepo, '.git');
   const relPaths: string[] = [];
   for (const oid of deltaOids) {

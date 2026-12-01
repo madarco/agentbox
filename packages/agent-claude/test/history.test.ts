@@ -289,3 +289,168 @@ describe('claude refused credential (credentials-tui Phase 1)', () => {
     expect(records.some((r) => r.kind === 'auth')).toBe(false);
   });
 });
+
+describe('claude throughput and API errors (benchmark Phase 3)', () => {
+  const path = `projects/-workspace/${S}.jsonl`;
+  const asst = (
+    ts: string,
+    extra: Record<string, unknown>,
+    out: number,
+    model = 'claude-opus-5-5',
+  ) => ({
+    type: 'assistant',
+    sessionId: S,
+    timestamp: ts,
+    requestRef: 'req-1',
+    message: {
+      id: 'msg_1',
+      model,
+      content: [{ type: 'text', text: 'x' }],
+      usage: { input_tokens: 3, output_tokens: out },
+    },
+    ...extra,
+  });
+  const parse = (lines: object[], state = {}) =>
+    m.parse({ path, offset: 0, bytes: enc(lines) }, state);
+  const pick = (lines: object[]) =>
+    parse(lines).records.filter((r) => r.kind === 'throughput' || r.kind === 'api-error');
+
+  it('one record per content-block line, keyed by (message.id, requestRef), started at its api-request', () => {
+    const out = pick([
+      { type: 'api-request', id: 'req-1', sessionId: S, timestamp: '2026-11-28T10:00:00.000Z' },
+      // An older claude counts only the first block on its first line.
+      asst('2026-11-28T10:00:02.000Z', {}, 7),
+      asst('2026-11-28T10:00:10.000Z', {}, 800),
+    ]);
+    expect(out).toEqual([
+      expect.objectContaining({
+        kind: 'throughput',
+        turnId: 'msg_1:req-1',
+        outputTokens: 7,
+        startMs: Date.parse('2026-11-28T10:00:00.000Z'),
+        endMs: Date.parse('2026-11-28T10:00:02.000Z'),
+      }),
+      expect.objectContaining({
+        turnId: 'msg_1:req-1',
+        outputTokens: 800,
+        endMs: Date.parse('2026-11-28T10:00:10.000Z'),
+      }),
+    ]);
+  });
+
+  it('carries the api-request time across chunks, and falls back to the previous user line', () => {
+    const first = parse([
+      { type: 'api-request', id: 'req-1', sessionId: S, timestamp: '2026-11-28T10:00:00.000Z' },
+    ]);
+    const second = m.parse(
+      { path, offset: 100, bytes: enc([asst('2026-11-28T10:00:05.000Z', {}, 500)]) },
+      first.state,
+    );
+    expect(second.records.find((r) => r.kind === 'throughput')).toMatchObject({
+      startMs: Date.parse('2026-11-28T10:00:00.000Z'),
+    });
+    const fallback = pick([
+      {
+        type: 'user',
+        sessionId: S,
+        timestamp: '2026-11-28T10:00:01.000Z',
+        message: { content: 'hi' },
+      },
+      asst('2026-11-28T10:00:05.000Z', { requestRef: undefined }, 500),
+    ]);
+    expect(fallback[0]).toMatchObject({
+      turnId: 'msg_1:',
+      startMs: Date.parse('2026-11-28T10:00:01.000Z'),
+    });
+  });
+
+  it('skips <synthetic> and copied lines', () => {
+    expect(
+      pick([
+        {
+          type: 'user',
+          sessionId: S,
+          timestamp: '2026-11-28T10:00:01.000Z',
+          message: { content: 'hi' },
+        },
+        asst('2026-11-28T10:00:05.000Z', {}, 500, '<synthetic>'),
+        asst('2026-11-28T10:00:06.000Z', { sessionId: P }, 500),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('classifies API errors: plan limit apart from overloaded and connection, never the text', () => {
+    const out = pick([
+      asst('2026-11-28T10:00:05.000Z', {}, 500),
+      {
+        type: 'system',
+        subtype: 'api_error',
+        sessionId: S,
+        timestamp: '2026-11-28T10:01:00.000Z',
+        error: { cause: { code: 'ECONNRESET' }, message: 'Connection error.' },
+        retryAttempt: 1,
+      },
+      {
+        type: 'system',
+        subtype: 'api_error',
+        sessionId: S,
+        timestamp: '2026-11-28T10:01:01.000Z',
+        error: { status: 529, error: { type: 'error', error: { type: 'overloaded_error' } } },
+      },
+      {
+        type: 'assistant',
+        sessionId: S,
+        timestamp: '2026-11-28T10:02:00.000Z',
+        isApiErrorMessage: true,
+        error: 'rate_limit',
+        message: {
+          id: 'e1',
+          model: '<synthetic>',
+          content: [{ type: 'text', text: "You've hit your limit · resets 3pm" }],
+          usage: { input_tokens: 0, output_tokens: 0 },
+        },
+      },
+      {
+        type: 'assistant',
+        sessionId: S,
+        timestamp: '2026-11-28T10:03:00.000Z',
+        isApiErrorMessage: true,
+        error: 'server_error',
+        message: {
+          id: 'e2',
+          model: '<synthetic>',
+          content: [
+            { type: 'text', text: 'API Error: 500 {"type":"error","error":{"type":"api_error"}}' },
+          ],
+        },
+      },
+    ]).filter((r) => r.kind === 'api-error');
+    expect(out).toEqual([
+      expect.objectContaining({ category: 'connection', fatal: false, model: 'claude-opus-5-5' }),
+      expect.objectContaining({ category: 'overloaded', fatal: false, status: 529 }),
+      expect.objectContaining({ category: 'plan-limit', fatal: true, model: 'claude-opus-5-5' }),
+      expect.objectContaining({ category: 'server-error', fatal: true, status: 500 }),
+    ]);
+    expect(JSON.stringify(out)).not.toMatch(/limit ·|Connection error/);
+  });
+
+  it('reads error: rate_limit as plan-limit only with the limit text, else rate-limit', () => {
+    const refusal = (text: string) => ({
+      type: 'assistant',
+      sessionId: S,
+      timestamp: '2026-11-28T10:02:00.000Z',
+      isApiErrorMessage: true,
+      error: 'rate_limit',
+      message: { id: 'e', model: '<synthetic>', content: [{ type: 'text', text }] },
+    });
+    const cat = (text: string) =>
+      pick([refusal(text)]).find((r) => r.kind === 'api-error') as { category: string } | undefined;
+    expect(cat("You've hit your limit · resets 3pm")?.category).toBe('plan-limit');
+    expect(cat('Claude AI usage limit reached|1764000000')?.category).toBe('plan-limit');
+    expect(
+      cat(
+        'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}',
+      )?.category,
+    ).toBe('rate-limit');
+  });
+});

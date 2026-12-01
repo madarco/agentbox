@@ -171,6 +171,24 @@ export async function recordLastAgent(
   );
 }
 
+/** Stamp a finished create's `readyAt`. No-op when the box isn't in state. */
+export async function recordBoxReady(
+  boxId: string,
+  readyAt: string = new Date().toISOString(),
+  path: string = STATE_FILE,
+): Promise<void> {
+  // Skip the write for a box this machine has no record of (a control-box job's
+  // box lives in the plane's Store, a mock create has none at all).
+  if (!(await readState(path)).boxes.some((b) => b.id === boxId)) return;
+  await mutateState(
+    (state) => ({
+      version: 1,
+      boxes: state.boxes.map((b) => (b.id === boxId ? { ...b, readyAt } : b)),
+    }),
+    path,
+  );
+}
+
 /**
  * Record that `agent` in a box now runs on `account` (hub settings 3c): moves
  * `accounts` (a `default` account leaves no entry) and appends `entry` to the

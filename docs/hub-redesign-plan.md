@@ -73,6 +73,13 @@ Open items and data gaps live in [`hub-redesign-backlog.md`](./hub-redesign-back
 - Mine / Team scope on the Dashboard, owner columns and avatars, "Who's shipping".
 - Per-member pages, MCPs settings page.
 
+### Pixel layer (done)
+
+The "Hub Team v2" design's pixel art: sprites as data in `components/pixel-sprites.ts`, drawn
+by `components/pixel.tsx` (`Px`, `PixelAvatar`, `LiveStrip`, `PixelFooter`) and coloured by
+theme tokens in `app/pixel.css`; Pixelify Sans self-hosted. Owner colours are the brand green
+until multi-user; the `bolt` sprite (Triggers) is ported but unused.
+
 ### Phase 3 — data the hub does not serve yet (not started)
 
 Each item in the backlog's "data gaps" section needs a backend change first: per-box token

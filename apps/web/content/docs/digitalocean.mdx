@@ -205,7 +205,7 @@ To reach a box from **another device** (a phone over Terminus/Blink, with your l
 The box's standard capabilities work as on any provider, with a few DigitalOcean specifics:
 
 - **Web apps / preview URLs.** `agentbox url <box>` returns a URL, and the in-box portless proxy mirrors it so `https://<box-name>.localhost` resolves the same content from your host browser and from inside the box. `agentbox screen` works too. See [web apps & tunnels](/docs/web-apps-and-tunnels) and [browser & screen](/docs/browser-and-screen).
-- **Checkpoints** map to DigitalOcean Droplet snapshots. Set a per-provider default with `agentbox checkpoint set-default --provider digitalocean <ref>`. See [checkpoints & pausing](/docs/checkpoints-and-pausing).
+- **Checkpoints** map to DigitalOcean Droplet snapshots. A running box's disk is flushed first; if that fails the checkpoint is refused, so retry or stop the box and checkpoint it while it is off. Set a per-provider default with `agentbox checkpoint set-default --provider digitalocean <ref>`. See [checkpoints & pausing](/docs/checkpoints-and-pausing).
 - **Docker-in-Docker works** unmodified. See [Docker-in-Docker](/docs/docker-in-docker).
 - **Services & tasks** from `agentbox.yaml` run via the in-box supervisor. See [services & tasks](/docs/services-and-tasks).
 

@@ -1,0 +1,299 @@
+import { ImageResponse } from 'next/og';
+import type { ReactElement } from 'react';
+import {
+  pluginOf,
+  benchProvider,
+  benchProviderName,
+  type RankMetric,
+  type Rankings,
+} from '@agentbox/usage-view';
+import { OG, boxMark, loadOgFonts } from '@/lib/og';
+import { PROVIDER } from '@/lib/share/og';
+import { mbps, ms, noPrice, place, score, usdHour } from './format';
+import { loadBench } from './load';
+import { benchHref, providerHref } from './meta';
+import { providerViews, type ProviderView } from './provider';
+import type { BenchSource } from './view';
+
+/** What the image's numbers come from, under the title (nothing for all data). */
+const FROM: Record<BenchSource, string | null> = {
+  all: null,
+  users: 'User data only',
+  lab: 'Lab runs only',
+};
+
+function SourceTag({ source }: { source: BenchSource }) {
+  const t = FROM[source];
+  if (!t) return null;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        marginLeft: 22,
+        padding: '6px 16px',
+        borderRadius: 30,
+        backgroundColor: OG.accentSoft,
+        color: OG.accent,
+        fontFamily: mono,
+        fontSize: 24,
+      }}
+    >
+      {t}
+    </div>
+  );
+}
+
+export const BENCH_OG_SIZE = { width: 1200, height: 630 } as const;
+export const BENCH_OG_ALT =
+  'AgentBox sandbox benchmark: the leading provider for boot time, CPU speed, disk speed and cost';
+export { PROVIDER_OG_ALT } from './meta';
+
+const sans = 'IBM Plex Sans';
+const mono = 'IBM Plex Mono';
+
+/** Plugins have no brand mark here: a neutral disc with the name's first letter. */
+function PluginMark({ id, size }: { id: string; size: number }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        width: size,
+        height: size,
+        borderRadius: size,
+        backgroundColor: OG.ink,
+        color: OG.paper,
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontFamily: mono,
+        fontWeight: 600,
+        fontSize: Math.round(size * 0.5),
+      }}
+    >
+      {benchProviderName(id).charAt(0).toUpperCase()}
+    </div>
+  );
+}
+
+function Mark({ id, size }: { id: string; size: number }) {
+  const p = PROVIDER[id as keyof typeof PROVIDER];
+  if (!p) return pluginOf(id) ? <PluginMark id={id} size={size} /> : null;
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="12" fill={p.bg} />
+      {p.mark}
+    </svg>
+  );
+}
+
+function Frame({ children, path }: { children: ReactElement | ReactElement[]; path: string }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        width: '100%',
+        height: '100%',
+        padding: '64px 72px',
+        backgroundColor: OG.paper,
+        fontFamily: sans,
+        borderBottom: `20px solid ${OG.accent}`,
+      }}
+    >
+      {children}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 16,
+          marginTop: 'auto',
+          paddingTop: 28,
+          borderTop: `2px solid ${OG.line}`,
+        }}
+      >
+        {boxMark(OG.ink, 44)}
+        <div style={{ fontFamily: mono, fontWeight: 600, fontSize: 32, color: OG.ink }}>
+          agentbox
+        </div>
+        <div style={{ marginLeft: 'auto', fontFamily: mono, fontSize: 24, color: OG.accent }}>
+          {path}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Tile({
+  label,
+  value,
+  note,
+  mark,
+  small,
+}: {
+  label: string;
+  value: string;
+  note: string;
+  mark?: string;
+  /** Four across: a smaller value so it stays on one line. */
+  small?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        padding: '22px 24px',
+        backgroundColor: OG.panel,
+        border: `2px solid ${OG.line}`,
+        borderRadius: 14,
+      }}
+    >
+      <div style={{ fontFamily: mono, fontSize: 20, color: OG.muted, textTransform: 'uppercase' }}>
+        {label}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10 }}>
+        {mark ? <Mark id={mark} size={small ? 30 : 40} /> : null}
+        <div
+          style={{
+            fontFamily: mono,
+            fontWeight: 600,
+            fontSize: small ? 30 : 46,
+            color: OG.ink,
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {value}
+        </div>
+      </div>
+      <div style={{ fontSize: 20, color: OG.muted, marginTop: 8 }}>{note}</div>
+    </div>
+  );
+}
+
+async function render(el: ReactElement): Promise<ImageResponse> {
+  const fonts = await loadOgFonts();
+  return new ImageResponse(el, { ...BENCH_OG_SIZE, fonts: fonts.length ? fonts : undefined });
+}
+
+const LEADER: Record<RankMetric, { label: string; fmt: (v: number) => string }> = {
+  boot: { label: 'Fastest boot', fmt: ms },
+  cpu: { label: 'Fastest CPU', fmt: score },
+  io: { label: 'Fastest disk', fmt: mbps },
+  cost: { label: 'Cheapest', fmt: usdHour },
+};
+
+/** /bench: the leader of each ranking metric, or the provider list while there is none. */
+export function renderBenchOg(
+  rankings: Rankings | null,
+  views: readonly ProviderView[],
+  source: BenchSource = 'all',
+): Promise<ImageResponse> {
+  const leaders = (Object.keys(LEADER) as RankMetric[]).flatMap((m) => {
+    const bar = rankings?.[m].bars[0];
+    return bar ? [{ m, bar }] : [];
+  });
+  return render(
+    <Frame path={`agent-box.sh${benchHref(source)}`}>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <div style={{ fontSize: 72, fontWeight: 600, color: OG.ink, letterSpacing: '-0.02em' }}>
+          Sandbox benchmark
+        </div>
+        <SourceTag source={source} />
+      </div>
+      <div style={{ fontSize: 30, color: OG.muted, marginTop: 14 }}>
+        Boot time, CPU, disk and cost of dev sandboxes, from real use.
+      </div>
+      {leaders.length ? (
+        <div style={{ display: 'flex', gap: 18, marginTop: 44 }}>
+          {leaders.map(({ m, bar }) => (
+            <Tile
+              key={m}
+              label={LEADER[m].label}
+              value={LEADER[m].fmt(bar.value)}
+              note={benchProviderName(bar.provider)}
+              mark={bar.provider}
+              small
+            />
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 48 }}>
+          {views.map((v) => (
+            <div
+              key={v.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '10px 18px 10px 12px',
+                backgroundColor: OG.panel,
+                border: `2px solid ${OG.line}`,
+                borderRadius: 40,
+                fontSize: 26,
+                color: OG.ink,
+              }}
+            >
+              <Mark id={v.id} size={34} />
+              {benchProviderName(v.id)}
+            </div>
+          ))}
+        </div>
+      )}
+    </Frame>,
+  );
+}
+
+/** /bench/<provider>: boot p50, work score and list price. */
+export function renderProviderOg(v: ProviderView): Promise<ImageResponse> {
+  const p = benchProvider(v.id);
+  const at = (h: { size: string | null; location: string | null } | null) =>
+    h ? place(v.id, h.size, h.location) : 'no data yet';
+  return render(
+    <Frame path={`agent-box.sh${providerHref(v.id, v.source)}`}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
+        <Mark id={v.id} size={76} />
+        <div style={{ fontSize: 76, fontWeight: 600, color: OG.ink, letterSpacing: '-0.02em' }}>
+          {p.name}
+        </div>
+        <SourceTag source={v.source} />
+      </div>
+      <div style={{ fontSize: 30, color: OG.muted, marginTop: 16 }}>{p.tagline}</div>
+      {p.plugin ? (
+        <div style={{ fontFamily: mono, fontSize: 22, color: OG.faint, marginTop: 8 }}>
+          {`community plugin · ${p.plugin.package}`}
+        </div>
+      ) : (
+        <div style={{ display: 'flex' }} />
+      )}
+      <div style={{ display: 'flex', gap: 18, marginTop: 44 }}>
+        <Tile
+          label="Boot p50"
+          value={v.headline.boot ? ms(v.headline.boot.value) : '-'}
+          note={at(v.headline.boot)}
+        />
+        <Tile
+          label="CPU score"
+          value={v.headline.cpu ? score(v.headline.cpu.value) : '-'}
+          note={at(v.headline.cpu)}
+        />
+        <Tile
+          label="List price"
+          value={v.price ? usdHour(v.price.usdPerHour) : p.plugin ? 'None' : noPrice(v.id).value}
+          note={
+            v.price
+              ? `${v.price.size}, busy`
+              : p.plugin
+                ? 'no public per-box rate'
+                : noPrice(v.id).note
+          }
+        />
+      </div>
+    </Frame>,
+  );
+}
+
+/** /bench, /bench/users or /bench/lab, from that page's cached view. */
+export async function renderBenchOgFor(source: BenchSource): Promise<ImageResponse> {
+  const bench = await loadBench(source);
+  return renderBenchOg(bench?.rankings ?? null, providerViews(bench, source), source);
+}

@@ -8,23 +8,32 @@ documentation. Deployed on Vercel as a single Next.js app.
 - A **Next.js 16 App Router** app (`@agentbox/web`), pnpm workspace member.
 - **Docs** are authored as `.md` files under `content/docs/` and rendered by
   **Fumadocs** (`fumadocs-ui` / `fumadocs-core` / `fumadocs-mdx`) at `/docs`.
-- The **marketing home** is a hand-authored static page (the "Home v4" design),
+- The **marketing home** is a static page ported from the "Home v7" design,
   served at `public/home.html` at `/` (see rewrites below). It keeps its inline
-  `<style>` and inline `<script>` (the hero app/terminal mockup, the animated
-  orchestration-loop grid, the provisioning manifest, the access switcher) —
-  that's why it stays a static document instead of being ported to React. The
-  design source lives in the sibling `../agentbox-design` repo
-  (`AgentBox Home v4.html` + `feature-widgets.css`/`feature-widgets.js`, which
-  are inlined into `home.html` here); the agent glyphs live in
-  `public/assets/agent-*.png`.
+  `<style>` and inline `<script>` (the hero figure, the box tabs, the pixel
+  sprites) — that's why it stays a static document instead of being ported to
+  React. **Don't edit `home.html` by hand**: the design source is the sibling
+  `../agentbox-design` folder (`AgentBox Home v7.html` + `home-v7.css`/`.js`,
+  `pixels-v7.js`, `feature-widgets.*`), and `node scripts/port-home.mjs` writes
+  `home.html`, `public/hub-demo/` and `public/assets/brands/` from it. The
+  canonical/social `<head>` tags live in that script.
+- The home's hub section frames **`public/hub-demo/`**, the hub prototype
+  (`hub-embed-v7.html`) compiled to static files by the same script. Sample data
+  only; its GitHub links all point at this repo.
 - Theme matches the AgentBox Docs design mockup (`AgentBox Docs.html`, kept in
-  this folder as a non-served reference): light, green accent `#128a4f`, IBM
-  Plex Sans/Mono.
+  this folder as a non-served reference): light, green accent `#128a4f`, with a
+  pixel-art layer (sprites, stepped corners, dashed rules, the page-head scene
+  and footer). The docs pages use Geist + Geist Mono with Pixelify Sans for
+  labels, set by `app/docs/layout.tsx` only while a docs page is mounted; the
+  rest of the site (`/bench`, `/s`) keeps IBM Plex Sans/Mono. The design is
+  light only: the docs' dark theme is derived from the site's dark tokens. The
+  home uses the same palette with Geist + Pixelify Sans.
 
 ## Layout
 
 - `app/` — root layout (`RootProvider` + IBM Plex fonts), `app/docs/**` (docs
-  shell + `[[...slug]]` renderer), `app/api/version` (version JSON endpoint).
+  shell with its own fonts + `[[...slug]]` renderer; `app/docs/pixel.css` is
+  the pixel layer), `app/api/version` (version JSON endpoint).
 - `app/global.css` — imports the Fumadocs preset, then maps the Fumadocs
   `--color-fd-*` variables onto the AgentBox design tokens. Edit theme here.
 - `content/docs/` — the `.md` docs sources + `meta.json` (sidebar order).
@@ -33,6 +42,11 @@ documentation. Deployed on Vercel as a single Next.js app.
 - `components/version-badge.tsx` — the version pill (docs nav).
 - `components/figure.tsx` — `<Figure src? caption />`: a docs screenshot/diagram;
   renders a dashed placeholder until a `src` is added.
+- `components/pixel/` — the docs pixel art: sprites as data (`sprites.ts`),
+  `<Px>`, the page-head scene and footer parade (`px.tsx`), the shimmering
+  canvas behind the title (`hero-field.tsx`). Callouts get a pixel icon through
+  the `Callout` wrapper in `mdx-components.tsx` (`head` for notes, `key` for
+  warnings).
 - `public/` — Next public root: `home.html` (the marketing page) + assets
   (`logo.svg`, favicons, `cover.jpg`, …) + generated `schema/` + `screenshots/`
   (docs figure images).
@@ -45,6 +59,43 @@ documentation. Deployed on Vercel as a single Next.js app.
   before ISR caches them. Tests:
   `SHARE_TEST_DATABASE_URL=postgres://… pnpm test` against a `postgres:16` container
   (skipped without it). See `docs/usage-dashboard-plan.md` Phase 5.
+- `app/bench` + `app/api/bench` + `lib/bench/` — the public sandbox benchmark
+  (`/bench`, `POST /api/bench`, `DELETE /api/bench/<submitter>` with the
+  submitter's secret). Schema `BenchSubmission` in `@agentbox/usage-view`
+  (`bench.ts`); tables `BENCH_DDL` in `db/schema.mjs`, same database as shares
+  but its own IP salt, `BENCH_IP_SALT`. **Deploy prerequisites:** set
+  `BENCH_IP_SALT` on Vercel (without it `POST`/`DELETE /api/bench` answer 503),
+  and run `pnpm db:migrate` before deploying (it creates the bench tables and
+  replaces the earlier pre-review shapes; until then `/bench` shows its empty
+  state). Rollup cells are keyed by display values (`displayRow` in
+  `lib/bench/catalog.ts`) and hold every hub's part, so one address counts as
+  one capped hub per cell (`cellData` in `lib/bench/store.ts`). The page is
+  rebuilt once a day from closed days only (no on-demand revalidation by a user post, on
+  purpose); cells under 3 distinct hubs and addresses per day never leave the
+  server (`lib/bench/view.ts`). What it may display is allowlisted in
+  `lib/bench/catalog.ts`; the Cost ranking's list prices are in
+  `lib/bench/prices.ts` (dated, with sources: update both when providers change).
+  The ranking hero is `components/bench-ranking.tsx`.
+  Provider pages `/bench/<provider>` (plus `/users` and `/lab` views;
+  `app/bench/[provider]`, `components/bench/`, `lib/bench/provider.ts`) read the
+  same cached view per source; their capabilities come from `bench-providers.ts`
+  in usage-view, whose generated half is written from `PROVIDERS` by
+  `pnpm gen:bench-providers` (a config test fails when stale). OG/Twitter images
+  per bench route (`lib/bench/og.tsx`), `app/sitemap.ts` and `app/robots.ts`.
+  Community plugins with a page (`islo`, `sprites`, `tenki`) are
+  `BENCH_PLUGIN_PROVIDERS` in usage-view's `bench.ts`; their facts are kept by
+  hand in `PLUGIN_PROVIDERS` (`bench-providers.ts`) from each npm package.
+  **Lab runs** (`docs/bench-lab-plan.md` Phase 3): `POST /api/bench/lab` and
+  `DELETE /api/bench/lab/<runId>` (`lib/bench/lab.ts`) take our own hub's
+  scheduled runs (`BenchLabSubmission`), authorized by `BENCH_LAB_TOKEN` (set it
+  on Vercel Production only; `BENCH_LAB_TOKEN_NEXT` is also accepted during a
+  rotation; unset means 503). Stored in `bench_lab_runs`, one row per run,
+  replaced on a re-post: no submitter, no IP hash, never in `bench_rollup`.
+  Pages `/bench` (all), `/bench/users`, `/bench/lab` share `app/bench/bench-page.tsx`;
+  `benchView` thresholds user cells before adding lab cells (Phase 4), and a lab
+  post revalidates `/bench` and `/bench/lab` only. Tests in
+  `test/bench.test.ts` and `test/bench-lab.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
+  Phases 5, 6 and 6b.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).
 - `next.config.mjs` — `createMDX()` + rewrites.
 - [`images.md`](./images.md) — **how to (re)capture every docs figure**: the one
@@ -91,8 +142,10 @@ Latest AgentBox version, shown on both home and docs. Source of truth is
 
 ## Conventions
 
-- Theme via the `--color-fd-*` overrides + `--agb-*` tokens in `app/global.css`;
-  reuse the existing tokens, don't invent new colors.
+- Theme via the `--color-fd-*` overrides + `--agb-*` tokens in `app/global.css`
+  (the pixel layer's own `--agb-px-*` / `--agb-dash` tokens, light and dark,
+  are at the top of `app/docs/pixel.css`); reuse the existing tokens, don't
+  invent new colors.
 - New docs pages: add a `.md` under `content/docs/` and list it in `meta.json`.
 - Docs figures: use `<Figure caption="…" />` (placeholder) and fill `src` from
   `public/screenshots/`; capture/recapture per [`images.md`](./images.md).

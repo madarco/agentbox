@@ -14,6 +14,7 @@ export {
   revertAccountSwitch,
   recordAgentAdded,
   recordLastAgent,
+  recordBoxReady,
   removeBoxRecord,
   reserveProjectIndex,
   resolveBoxRef,
@@ -176,7 +177,15 @@ export {
   type PlacementCheck,
   type ProviderModule,
 } from './doctor.js';
-export { maskSecret, secretsEnvPath, writeManagedSecrets } from './secrets.js';
+export {
+  benchLabEnabled,
+  maskSecret,
+  parseEnvFile,
+  readSecretsEnvValue,
+  resetBenchLabFlagCache,
+  secretsEnvPath,
+  writeManagedSecrets,
+} from './secrets.js';
 export {
   publishManagedCredentials,
   setCredentialPublisher,
@@ -326,13 +335,16 @@ export {
   isEphemeralWorkerClone,
   isHubWorkerClone,
   custodySlugCandidates,
+  expandRemoteUrlAtEdge,
   legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
   projectSlugAtEdge,
   projectSlugFromOriginUrl,
   registrationOrigin,
+  remoteAliasOf,
   repoKeyAtEdge,
   type RegistrationOrigin,
+  type RemoteAlias,
   type RequesterOrigin,
 } from './project-slug.js';
 
@@ -527,3 +539,11 @@ export {
   type AccountLoginWorkerPhase,
   type AccountLoginWorkerState,
 } from './account-login-session.js';
+export {
+  GIT_ACCOUNT_PIN_ENV,
+  GIT_ACCOUNTS_FILE_ENV,
+  gitAccountPin,
+  gitAccountPinEnv,
+  gitAccountPinEnvForRepo,
+  remoteHostOwner,
+} from './git-account-pin.js';

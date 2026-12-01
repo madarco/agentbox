@@ -38,6 +38,13 @@ export interface StoreRpcRouteDeps {
   /** Admin bearer. Empty/absent → not configured (503). */
   adminToken?: string;
   log?: (line: string) => void;
+  /**
+   * Called after a `setStatus` RPC was applied (the store returns nothing, so
+   * whether it kept the snapshot is not known here): a PC relay writing its
+   * boxes' status through a `RemoteStore` reaches the control box only here,
+   * so this is where the hub's perf store sees those samples. Must not throw.
+   */
+  onSetStatus?: (boxId: string, snapshot: Record<string, unknown>) => void;
 }
 
 export const STORE_RPC_PATH = '/admin/store';
@@ -90,5 +97,14 @@ export async function handleStoreRpcRequest(
     return { status: 400, body: { error: `unknown store op: ${body.method}` } };
   }
   const result = await applyStoreOp(deps.store, body.method, body.args);
+  const [boxId, , , snapshot] = body.args as [unknown, unknown, unknown, unknown];
+  if (
+    body.method === 'setStatus' &&
+    typeof boxId === 'string' &&
+    typeof snapshot === 'object' &&
+    snapshot !== null
+  ) {
+    deps.onSetStatus?.(boxId, snapshot as Record<string, unknown>);
+  }
   return { status: 200, body: { result: result ?? null } };
 }

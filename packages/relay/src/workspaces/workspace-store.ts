@@ -687,7 +687,7 @@ async function addLocked(
   // `taskCounter` outside it would write a stale value back over a task create
   // that bumped it meanwhile, and the next task would be minted with an id
   // already in use. `updatedAt` is stamped here, so the shared writer does not.
-  return withFileLock(
+  const { rec, rekeyed } = await withFileLock(
     workspaceFile(dir),
     async () => {
       const now = new Date().toISOString();
@@ -698,7 +698,7 @@ async function addLocked(
       if (machine.id && prevKey === machine.label && current?.hosts[prevKey]?.root !== root) {
         prevKey = undefined;
       }
-      const { projects, projectRoots } = keepLocalProjectIds(
+      const { projects, projectRoots, rekeyed } = keepLocalProjectIds(
         scan,
         prevKey === undefined ? undefined : current?.hosts[prevKey],
       );
@@ -732,7 +732,51 @@ async function addLocked(
         updatedAt: now,
       };
       await writeWorkspace(rec);
-      return rec;
+      // A project id another machine still maps keeps its tasks: that machine
+      // still shows them under it until its own scan re-keys the project.
+      const stillMapped = (pid: string): boolean =>
+        Object.entries(hosts).some(([h, m]) => h !== key && pid in m.projectRoots);
+      const movable = Object.fromEntries(
+        Object.entries(rekeyed).filter(([from]) => !stillMapped(from)),
+      );
+      return { rec, rekeyed: movable };
+    },
+    WORKSPACE_LOCK,
+  );
+  // After the workspace lock is released: holding it while waiting on the tasks
+  // lock could outlast its stale threshold.
+  if (Object.keys(rekeyed).length > 0) await rekeyTasks(dir, rekeyed);
+  return rec;
+}
+
+/**
+ * Move the tasks filed under a project's old id to its new one, in place.
+ * Raw on the file (task-store imports this module), under its own lock.
+ */
+async function rekeyTasks(dir: string, rekeyed: Readonly<Record<string, string>>): Promise<void> {
+  const path = tasksFile(dir);
+  await withFileLock(
+    path,
+    async () => {
+      let doc: { version?: number; tasks?: { projectId?: string }[] };
+      try {
+        doc = JSON.parse(await readFile(path, 'utf8')) as typeof doc;
+      } catch {
+        return;
+      }
+      if (!Array.isArray(doc.tasks)) return;
+      let changed = false;
+      for (const t of doc.tasks) {
+        const to = t.projectId === undefined ? undefined : rekeyed[t.projectId];
+        if (to !== undefined) {
+          t.projectId = to;
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      const tmp = `${path}.tmp.${String(process.pid)}.${Date.now().toString(36)}`;
+      await writeFile(tmp, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+      await rename(tmp, path);
     },
     WORKSPACE_LOCK,
   );
@@ -743,23 +787,38 @@ async function addLocked(
  * to be the hostname. Re-deriving it from the machine id would hand the same
  * folder a new id and orphan every task filed against the old one, so a folder
  * this machine already mapped keeps the id it was mapped under.
+ *
+ * A project WITH a remote takes its new id (the repo's), and when that differs
+ * from the one its folder was mapped under, `rekeyed` says so, so the caller
+ * moves its tasks: the scan now sends the alias-expanded origin, which re-keys
+ * an aliased project once (docs/ssh-alias-remotes-plan.md).
  */
 function keepLocalProjectIds(
   scan: { projects: WorkspaceProject[]; projectRoots: Record<string, string> },
   previous: WorkspaceHost | undefined,
-): { projects: WorkspaceProject[]; projectRoots: Record<string, string> } {
-  if (!previous) return scan;
+): {
+  projects: WorkspaceProject[];
+  projectRoots: Record<string, string>;
+  rekeyed: Record<string, string>;
+} {
+  const rekeyed: Record<string, string> = {};
+  if (!previous) return { ...scan, rekeyed };
   const byPath = new Map(Object.entries(previous.projectRoots).map(([pid, path]) => [path, pid]));
   const projects: WorkspaceProject[] = [];
   const projectRoots: Record<string, string> = {};
+  const scannedIds = new Set(scan.projects.map((p) => p.id));
   for (const p of scan.projects) {
     const path = scan.projectRoots[p.id];
     const old = path === undefined ? undefined : byPath.get(path);
     const id = !p.repoUrl && old !== undefined ? old : p.id;
+    // An old id another scanned project still owns is not this one's to move.
+    if (p.repoUrl && old !== undefined && old !== p.id && !scannedIds.has(old)) {
+      rekeyed[old] = p.id;
+    }
     projects.push(id === p.id ? p : { ...p, id });
     if (path !== undefined) projectRoots[id] = path;
   }
-  return { projects, projectRoots };
+  return { projects, projectRoots, rekeyed };
 }
 
 /**

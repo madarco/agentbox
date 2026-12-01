@@ -99,6 +99,7 @@ const VPS_USER = 'vscode';
 const PROVISION_SSH_DEADLINE_MS = 10 * 60_000;
 const PROVISION_DROPLET_DEADLINE_MS = 5 * 60_000;
 const ACTION_DEADLINE_MS = 5 * 60_000;
+const FLUSH_TIMEOUT_MS = 120_000;
 const SNAPSHOT_DEADLINE_MS = 30 * 60_000;
 // s-2vcpu-4gb: 2 vCPU / 4 GB / 80 GB SSD — the closest match to Hetzner's
 // cx23 default. nyc3 is a broadly-available US region.
@@ -759,6 +760,7 @@ export const digitaloceanBackend: CloudBackend = {
         ? {
             sandboxId,
             landedLocation: landed,
+            landedSize: size,
             inbound: inboundPolicy,
             publicHost: vpsIp,
             resources: {
@@ -767,7 +769,13 @@ export const digitaloceanBackend: CloudBackend = {
               disk: plan.disk,
             },
           }
-        : { sandboxId, landedLocation: landed, inbound: inboundPolicy, publicHost: vpsIp };
+        : {
+            sandboxId,
+            landedLocation: landed,
+            landedSize: size,
+            inbound: inboundPolicy,
+            publicHost: vpsIp,
+          };
     } catch (err) {
       // Cleanup on failure: droplet + firewall + temp ssh dir.
       if (dropletId !== null) {
@@ -1090,6 +1098,21 @@ export const digitaloceanBackend: CloudBackend = {
   async createSnapshot(h, name): Promise<void> {
     const id = Number.parseInt(h.sandboxId, 10);
     const c = client();
+    // The image is taken of the live disk, so writes still in the page cache
+    // are silently missing from it. A powered-off box has nothing to flush (and
+    // no SSH); any other box that can't be flushed is refused, because a
+    // checkpoint missing files looks exactly like a good one.
+    if ((await this.state(h)) !== 'paused') {
+      const flush = await this.exec(h, 'sudo sync', { attemptTimeoutMs: FLUSH_TIMEOUT_MS });
+      if (flush.exitCode !== 0) {
+        throw new Error(
+          `digitalocean: could not flush the box's disk before the checkpoint ` +
+            `(exit ${String(flush.exitCode)}${flush.stderr.trim() ? `: ${flush.stderr.trim()}` : ''}); ` +
+            'refusing to capture it, recent files could be missing. ' +
+            'Retry, or stop the box and checkpoint it while it is off.',
+        );
+      }
+    }
     const action = await withDigitalOceanRetry(
       { method: 'snapshotDroplet', retryOnAmbiguous: false, attemptTimeoutMs: 120_000 },
       () => c.snapshotDroplet(id, name),

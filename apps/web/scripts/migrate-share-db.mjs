@@ -1,4 +1,4 @@
-// Applies the share tables to DATABASE_URL, replacing the old handle-keyed ones
+// Applies the share and bench tables to DATABASE_URL, replacing the old handle-keyed ones
 // when they are empty. Idempotent; run by hand (`pnpm db:migrate`), never by the app.
 import postgres from 'postgres';
 import { SHARE_MIGRATION } from '../db/schema.mjs';
@@ -11,4 +11,4 @@ if (!url) {
 const sql = postgres(url, { prepare: false, max: 1, onnotice: () => {} });
 await sql.unsafe(SHARE_MIGRATION);
 await sql.end();
-console.log('share schema applied');
+console.log('share, bench and bench lab schema applied');

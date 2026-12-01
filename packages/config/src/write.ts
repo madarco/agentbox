@@ -130,6 +130,31 @@ export async function setConfigValue(
 }
 
 /**
+ * Set several keys in one scope under ONE lock and one write, so a reader never
+ * sees a pair that was never set (the lab schedule and its hour). Each value is
+ * as given (no string coercion); the merged file is validated before it lands.
+ */
+export async function setConfigValues(
+  scope: ConfigScope,
+  entries: ReadonlyArray<{ key: string; value: unknown }>,
+  cwd: string,
+): Promise<{ path: string }> {
+  for (const e of entries) if (!lookupKey(e.key)) throw unknownKeyError(e.key);
+  const path = await configPathFor(scope, cwd);
+  await withFileLock(path, async () => {
+    const current = await readExistingDoc(path);
+    for (const e of entries) {
+      for (const leaf of providerSpecLeaves(e.key, e.value)) setLeaf(current, leaf.key, leaf.value);
+    }
+    stampSchema(current);
+    parseUserConfig(stringifyYaml(current), path);
+    await atomicWriteYaml(path, current);
+  });
+  if (scope === 'project') await touchProjectMeta((await findProjectRoot(cwd)).root);
+  return { path };
+}
+
+/**
  * Remove a key from the chosen scope's config file. Empty parent objects are
  * pruned so the file stays tidy. ENOENT is treated as success. Locked like
  * {@link setConfigValue} — same read-modify-write, same lost-update hazard.

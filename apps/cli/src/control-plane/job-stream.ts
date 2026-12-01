@@ -47,6 +47,11 @@ export interface JobStreamOptions {
    * back to the built-in TTY prompt (or, non-TTY, surfacing the URL once).
    */
   onLoginPrompt?: (url: string, lastError?: string) => Promise<string | null>;
+  /**
+   * A finished job's warnings (what the hub did differently from what was asked,
+   * e.g. a default checkpoint it does not have). Default: `log.warn` each.
+   */
+  onWarning?: (warning: string) => void;
   timeoutMs?: number;
   /** Poll interval override (tests). Defaults to {@link JOB_POLL_MS}. */
   pollMs?: number;
@@ -117,6 +122,9 @@ export async function streamJobToCompletion(
         if (job.status !== lastStatus) {
           lastStatus = job.status;
           opts.onStatus?.(job.status);
+        }
+        if (job.status === 'done' || job.status === 'failed' || job.status === 'cancelled') {
+          for (const w of job.warnings ?? []) (opts.onWarning ?? ((m) => log.warn(m)))(w);
         }
         if (job.status === 'done') return { status: 'done', job };
         if (job.status === 'failed' || job.status === 'cancelled') {

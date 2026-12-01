@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { agentIcon, Icons, type Icon } from '@/components/icons';
+import { Px } from '@/components/pixel';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -234,6 +235,7 @@ export function Dashboard() {
   return (
     <div className="mx-auto w-full max-w-[1400px] px-6 pb-16 pt-6 max-sm:px-4">
       <div className="flex flex-wrap items-end gap-4">
+        <Px name="bot" u={3} className="self-center max-sm:hidden" />
         <div className="min-w-0">
           <div className="eyebrow" suppressHydrationWarning>
             {day ? `${day} · ` : ''}
@@ -629,13 +631,13 @@ export function Dashboard() {
             </div>
           </Card>
         ) : (
-          <EmptyBox icon={Icons.search}>
+          <EmptyBox>
             <div className="font-medium text-foreground">No boxes match</div>
             <div className="mt-1">Try clearing a filter.</div>
           </EmptyBox>
         )
       ) : state.projects.length === 0 ? (
-        <EmptyBox icon={Icons.folder}>
+        <EmptyBox>
           <div className="font-medium text-foreground">No projects yet</div>
           <div className="mt-1">
             Add one with New project, or run `agentbox create` in a folder.

@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { queueAgentBox, waitForBoxCommit } from '../lib/box.js';
-import { E2E_HOME } from '../lib/env.js';
+import { PtySession, driveAvailable } from '../lib/drive.js';
+import { AGENTBOX_BIN, E2E_HOME } from '../lib/env.js';
 import { ab, abJson, poll, run } from '../lib/exec.js';
 import { cloneTestRepo, createBaseBranch, prForHead } from '../lib/github.js';
 import { hubBox, hubJson } from '../lib/hub.js';
@@ -24,6 +25,8 @@ interface Manager {
   workspaceId?: string;
   state?: string;
   running?: boolean;
+  status?: string;
+  kind?: string;
   tmuxSession?: string;
   [k: string]: unknown;
 }
@@ -161,7 +164,9 @@ export const s7: ScenarioDef = {
           async () => {
             const r = await hubJson<{ managers?: Manager[] } | Manager[]>('/api/v1/managers');
             const list = Array.isArray(r) ? r : (r.managers ?? []);
-            return list.find((x) => x.workspaceId === v(ctx).wsId && x.tmuxSession);
+            return list.find(
+              (x) => x.workspaceId === v(ctx).wsId && (x.tmuxSession || x.status === 'running'),
+            );
           },
           { timeoutMs: 120_000, intervalMs: 3000 },
         );
@@ -173,20 +178,46 @@ export const s7: ScenarioDef = {
             log: ctx.log,
           },
         );
-        const pane = await poll(
-          'the manager to answer',
-          async () => {
-            const r = await run('tmux', ['capture-pane', '-p', '-t', String(m.tmuxSession)], {
-              env: { TMUX_TMPDIR: join(E2E_HOME, 'tmux') },
-              log: ctx.log,
-              allowFail: true,
-            });
-            return /PONG/.test(r.stdout.split('Reply with the single word')[1] ?? '')
-              ? r.stdout
-              : undefined;
-          },
-          { timeoutMs: 6 * 60_000, intervalMs: 5000 },
-        );
+        // The prompt itself contains "PONG", so only a line after it, without it, counts.
+        const answered = (screen: string) => {
+          const after = screen.split('Reply with the single word PONG and nothing else.')[1];
+          return after?.split('\n').some((l) => /\bPONG\b/.test(l)) ? screen : undefined;
+        };
+        let pane: string;
+        if (m.tmuxSession) {
+          pane = await poll(
+            'the manager to answer',
+            async () => {
+              const r = await run('tmux', ['capture-pane', '-p', '-t', String(m.tmuxSession)], {
+                env: { TMUX_TMPDIR: join(E2E_HOME, 'tmux') },
+                log: ctx.log,
+                allowFail: true,
+              });
+              return answered(r.stdout);
+            },
+            { timeoutMs: 6 * 60_000, intervalMs: 5000 },
+          );
+        } else {
+          // The hub runs the manager on its pty host when node-pty loads (no tmux pane to
+          // capture), so read its screen through an attach.
+          if (!driveAvailable()) throw new Error('a pty manager needs the PTY harness to read');
+          const pty = await PtySession.start({
+            name: 'mgr',
+            cmd: AGENTBOX_BIN,
+            args: ['manager', 'attach', m.id, '--raw'],
+            cwd: v(ctx).ws,
+            log: ctx.log,
+          });
+          try {
+            pane = await poll(
+              'the manager to answer',
+              async () => answered(await pty.screen().catch(() => '')),
+              { timeoutMs: 6 * 60_000, intervalMs: 5000 },
+            );
+          } finally {
+            await pty.stop();
+          }
+        }
         const p = join(ctx.dir, 'manager-pane.txt');
         writeFileSync(p, pane);
         await judge(

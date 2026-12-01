@@ -1,7 +1,25 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import './pixel.css';
 
 @custom-variant dark (&:is(.dark *));
+
+/*
+ * The benchmark ranking chart (`BenchRanking` in @agentbox/usage-view, shared
+ * with agent-box.sh/bench) is styled with `bench-*` colors: map them onto the
+ * hub theme, and scan its source for the utilities it uses.
+ */
+@source '../node_modules/@agentbox/usage-view/src/components/BenchRanking.tsx';
+@theme inline {
+  --color-bench-fg: hsl(var(--foreground));
+  --color-bench-muted: hsl(var(--muted-foreground));
+  --color-bench-accent: hsl(var(--primary));
+  --color-bench-accent-fg: hsl(var(--primary-foreground));
+  --color-bench-border: hsl(var(--border));
+  --color-bench-card: hsl(var(--card));
+  --color-bench-bg: hsl(var(--background));
+  --color-bench-ring: hsl(var(--ring));
+}
 
 /*
  * AgentBox hub design tokens, ported from the shadcn prototype
@@ -182,6 +200,16 @@
   --c4: #a597f0;
   --c5: #ec8b7d;
   --grid: #23262d;
+  /* the categorical series stepped for the dark card (dataviz validator: all
+     checks pass against #191c1f); same hues and order as light */
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
   color-scheme: dark;
 }
 
@@ -237,10 +265,11 @@ button {
 }
 
 /* status badge variants */
+/* square, like the pixel layer's sprites */
 .badge-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: 0;
   flex: none;
 }
 .badge-run {

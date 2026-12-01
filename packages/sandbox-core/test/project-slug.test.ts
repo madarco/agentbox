@@ -9,6 +9,8 @@ import {
   legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
   projectSlugFromOriginUrl,
+  expandRemoteUrlAtEdge,
+  remoteAliasOf,
   repoKeyAtEdge,
 } from '../src/project-slug.js';
 
@@ -269,5 +271,37 @@ describe('boxNameBasisFromOriginUrl', () => {
 
   it('is null when no repo can be parsed, leaving the caller on its own default', () => {
     expect(boxNameBasisFromOriginUrl('https://github.com/onlyowner')).toBeNull();
+  });
+});
+
+describe('expandRemoteUrlAtEdge / remoteAliasOf', () => {
+  const resolveHost = async (h: string) =>
+    h === 'github-second' ? { host: 'github.com' } : { host: h };
+
+  it('expands an alias and names it', async () => {
+    const url = 'git@github-second:acme/web.git';
+    expect(await expandRemoteUrlAtEdge(url, { resolveHost })).toBe('git@github.com:acme/web.git');
+    expect(await remoteAliasOf(url, { resolveHost })).toEqual({
+      asWritten: url,
+      expanded: 'git@github.com:acme/web.git',
+      alias: 'github-second',
+      host: 'github.com',
+    });
+  });
+
+  it('is null / unchanged for a real host and never asks for https', async () => {
+    let asked = 0;
+    const counting = async (h: string) => {
+      asked += 1;
+      return { host: h };
+    };
+    expect(await remoteAliasOf('git@github.com:acme/web.git', { resolveHost: counting })).toBe(
+      null,
+    );
+    expect(
+      await expandRemoteUrlAtEdge('https://github-second/acme/web', { resolveHost: counting }),
+    ).toBe('https://github-second/acme/web');
+    expect(asked).toBe(1);
+    expect(await remoteAliasOf(undefined)).toBe(null);
   });
 });

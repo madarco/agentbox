@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
+import { parseEnvFile } from '@agentbox/sandbox-core';
 
 /**
  * DigitalOcean env auto-loader — mirrors `ensureDaytonaEnvLoaded()`. The DigitalOcean
@@ -48,31 +49,5 @@ function importDigitalOceanFromFile(path: string): void {
   }
 }
 
-/**
- * Minimal `.env` parser: handles `KEY=value`, `KEY="value with spaces"`,
- * `KEY='value with $special chars'`, `export KEY=value`, blank lines, and
- * `#` comments. Same shape as the daytona env-loader's parser — kept local
- * here rather than imported across packages to avoid the cycle (daytona
- * doesn't import from digitalocean and shouldn't start now).
- */
-export function parseEnvFile(body: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const rawLine of body.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (line.length === 0 || line.startsWith('#')) continue;
-    const stripped = line.startsWith('export ') ? line.slice('export '.length) : line;
-    const eq = stripped.indexOf('=');
-    if (eq <= 0) continue;
-    const key = stripped.slice(0, eq).trim();
-    let value = stripped.slice(eq + 1).trim();
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1);
-    }
-    out[key] = value;
-  }
-  return out;
-}
+// The shared secrets.env parser; re-exported for this package's callers and tests.
+export { parseEnvFile } from '@agentbox/sandbox-core';

@@ -84,7 +84,13 @@ export type {
   InboundMode,
   InboundPolicy,
 } from './cloud-backend.js';
-export { AmbiguousBoxError, BoxNotFoundError, UserFacingError } from './errors.js';
+export {
+  AmbiguousBoxError,
+  BoxNotFoundError,
+  isRefusalError,
+  RefusalError,
+  UserFacingError,
+} from './errors.js';
 export { BOX_ID_PREFIX, generateBoxId } from './identity.js';
 export {
   decodeMultiAnswer,
@@ -197,3 +203,33 @@ export {
   parseGitIdentity,
   resolveCreateGitIdentity,
 } from './git-identity.js';
+export type {
+  ClassifyContext,
+  LifecycleErrorCategory,
+  LifecycleStep,
+  StepClock,
+  StepTiming,
+} from './lifecycle-metrics.js';
+export {
+  classifyLifecycleError,
+  createStepClock,
+  isLifecycleErrorCategory,
+  isLifecycleStep,
+  LIFECYCLE_ERROR_CATEGORIES,
+  LIFECYCLE_STEPS,
+} from './lifecycle-metrics.js';
+export type {
+  BoxResources,
+  DiskProbe,
+  PsiPair,
+  ResourceAgentState,
+  ResourceTaskState,
+  WorkScore,
+} from './box-resources.js';
+export {
+  BOX_RESOURCES_VERSION,
+  MAX_SAMPLE_WINDOW_MS,
+  parseBoxResources,
+  RESOURCE_AGENT_STATES,
+  RESOURCE_TASK_STATES,
+} from './box-resources.js';

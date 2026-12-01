@@ -11,6 +11,7 @@ import type {
   WorkspaceView,
 } from './types';
 import type { AgentId } from '@agentbox/core';
+import type { GitAccountView } from '@agentbox/relay';
 import type {
   AddWorkspaceInput,
   BoxTaskSummary,
@@ -35,7 +36,10 @@ import type {
 } from '@agentbox/relay';
 
 // Result of a lifecycle server action.
-export type ActionResult = { ok: true } | { ok: false; error: string };
+// `refused`: the hub said no before trying (an unknown box, a box mid account
+// switch, an op the provider lacks). Not a lifecycle failure, so the activity
+// ledger keeps it out of the failure rates (benchmark Phase 1).
+export type ActionResult = { ok: true } | { ok: false; error: string; refused?: true };
 
 // Result of registering or creating a project: the registry id (hash of the
 // canonical root) and that root, so a client can select the project without a
@@ -60,7 +64,7 @@ export interface CreateProjectInput {
 // the /api/v1 code→exit table can't otherwise express.
 export type BoxOpResult =
   | { ok: true; stdout?: string; stderr?: string }
-  | { ok: false; error: string; exitCode?: number };
+  | { ok: false; error: string; exitCode?: number; refused?: true };
 
 // Host apps a box can be opened in (`agentbox open --in <app>`). Mirrors the
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
@@ -175,6 +179,12 @@ export interface CreateBoxOpts {
   image?: string;
   /** Start from this checkpoint (`--snapshot`); else the project's default. */
   snapshot?: string;
+  /**
+   * Whether `snapshot` is the `--snapshot` flag (`flag`: not found fails the
+   * create) or a configured default (`default`: not found → base + warning).
+   * Absent = `default`. docs/hub-checkpoints-plan.md.
+   */
+  snapshotSource?: 'flag' | 'default';
   hostSnapshot?: boolean;
   withPlaywright?: boolean;
   withEnv?: boolean;
@@ -333,10 +343,17 @@ export interface CreateBoxInput {
   // `repoUrl`'s key as the sender computed it (ssh aliases expanded on its
   // machine). With repoUrl only; the hub uses it to find the seed the PC pushed.
   repoKey?: string;
+  // The origin exactly as the PC's checkout spells it, when `repoUrl` is its
+  // `~/.ssh/config` alias expansion (the PC expands; this hub cannot). With
+  // repoUrl only. Named in a failed clone's error.
+  repoUrlAsWritten?: string;
   // The PC that asked for the box (machine id, label, checkout folder), with
   // repoUrl only: the box registers with it as its origin machine. The route
   // replaces machineId with the caller's verified device id when it has one.
   requester?: { machineId: string; label?: string; folder?: string };
+  // The project's folder inside the repo (with repoUrl only): part of the box's
+  // checkpoint key, so two projects of one repo keep separate checkpoints.
+  projectSubdir?: string;
   // 'none' = just create the box (like `agentbox create`), don't start an agent.
   agent: AgentId | 'none';
   // Sandbox provider to create on. Defaults to 'docker'. A bare provider name
@@ -412,27 +429,50 @@ export interface JobLoginView {
 // string to keep this module free of relay imports. `error` carries a failed
 // job's reason so the CLI create path can report a failure faithfully rather than
 // a silent "done"; `provider`/`name`/`agent`/`createdAt` render the queue listing.
-export interface JobView {
+export interface JobView extends JobTimingView {
   id: string;
   status: string;
   logPath: string;
   boxId?: string;
   login?: JobLoginView;
   error?: string;
+  // A control-plane create's warnings (CreateJobResult.warnings).
+  warnings?: string[];
   provider?: string;
   name?: string;
   agent?: string;
   createdAt?: string;
 }
 
+// One create step's timing (docs/sandbox-benchmark-plan.md, Phase 1). `step` is
+// from core's LIFECYCLE_STEPS; plain types keep this module free of imports.
+export interface JobStepView {
+  step: string;
+  ms: number;
+  ok: boolean;
+}
+
+// A job's timing and failure category, shared by the job view and the listing.
+// All optional: a job written before Phase 1, or still queued, has none.
+export interface JobTimingView {
+  startedAt?: string;
+  finishedAt?: string;
+  // In order; a failed create ends with its failing step `ok: false`.
+  steps?: JobStepView[];
+  // `error`'s category, one of core's LIFECYCLE_ERROR_CATEGORIES.
+  errorCategory?: string;
+}
+
 // One row in the unified job listing (`GET /api/v1/jobs`). Same shape as JobView
 // minus the log path (a listing doesn't stream). Covers both the local file queue
 // and, on a control box, the control-plane create queue.
-export interface JobListItem {
+export interface JobListItem extends JobTimingView {
   id: string;
   status: string;
   boxId?: string;
   error?: string;
+  // A control-plane create's warnings (CreateJobResult.warnings).
+  warnings?: string[];
   provider?: string;
   name?: string;
   agent?: string;
@@ -453,8 +493,16 @@ export type CheckpointCreateResult =
       provider: string;
       dir?: string;
       setDefaultKey?: string;
+      /**
+       * `hub` when `--set-default` was stored as this hub's default for the box's
+       * repo (a worker-built box) rather than in a project config.
+       */
+      defaultStore?: 'hub';
+      /** The repo (`host/path`) and folder a worker-built box's checkpoint is filed under. */
+      repo?: string;
+      subdir?: string;
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; refused?: true };
 
 // One checkpoint row for the listing (docker or a cloud backend). `provider` is
 // 'docker' or the backend name; `isDefault` is resolved server-side against the
@@ -475,6 +523,13 @@ export interface CheckpointProjectView {
   segment: string;
   projectRoot?: string;
   label: string;
+  // Set for the checkpoints of boxes a hub worker built from a repo: the repo
+  // (`host/path`) and the project's folder inside it (docs/hub-checkpoints-plan.md).
+  repo?: string;
+  subdir?: string;
+  // A group with neither a project config nor a repo (an old worker clone's
+  // path): removable only by `segment`.
+  unmatched?: boolean;
   items: CheckpointItemView[];
 }
 
@@ -487,7 +542,26 @@ export interface CheckpointListing {
 // checkpoint config pointers this delete swept (cleared in the project layer, or
 // warned when the dangling pointer lives in a layer we can't auto-edit).
 export type CheckpointRemoveResult =
-  | { ok: true; removed: string[]; clearedKeys: string[]; warnedKeys: string[] }
+  | {
+      ok: true;
+      removed: string[];
+      clearedKeys: string[];
+      warnedKeys: string[];
+      // Providers whose hub repo default named the removed checkpoint (cleared).
+      clearedHubDefaults?: string[];
+    }
+  | { ok: false; error: string };
+
+// Result of setting / clearing the hub's default checkpoint for a repo + provider.
+export type CheckpointDefaultResult =
+  | {
+      ok: true;
+      provider: string;
+      ref: string | null;
+      repo: string;
+      subdir?: string;
+      previous?: string;
+    }
   | { ok: false; error: string };
 
 // ── prune (fleet cleanup) ──
@@ -571,6 +645,7 @@ export interface HubBackend
     AccountLoginBackend,
     GitIdentityBackend,
     GitAccessBackend,
+    GitAccountsBackend,
     SkillsBackend,
     PcSkillsBackend,
     HostSessionsBackend {
@@ -751,14 +826,34 @@ export interface HubBackend
   ): Promise<CheckpointCreateResult>;
   // List a project's checkpoints (docker + every cloud backend), or all projects'
   // when `global`. `project` is an absolute project root on the hub's machine.
-  listCheckpoints(opts: { project?: string; global?: boolean }): Promise<CheckpointListing>;
+  // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
+  // built from that repo instead (docs/hub-checkpoints-plan.md).
+  listCheckpoints(opts: {
+    project?: string;
+    repo?: string;
+    subdir?: string;
+    global?: boolean;
+  }): Promise<CheckpointListing>;
   // Delete a checkpoint from every store that has it (or just `provider`'s store),
-  // clearing any dangling default-checkpoint config pointer.
+  // clearing any dangling default-checkpoint config pointer. Exactly one of
+  // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
   removeCheckpoint(opts: {
-    project: string;
+    project?: string;
+    repo?: string;
+    subdir?: string;
+    segment?: string;
     ref: string;
     provider?: string;
   }): Promise<CheckpointRemoveResult>;
+  // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
+  // (+ folder) and provider: what a worker create from that repo starts from
+  // when the requester sends no snapshot.
+  setCheckpointDefault(opts: {
+    repo: string;
+    subdir?: string;
+    provider: string;
+    ref: string | null;
+  }): Promise<CheckpointDefaultResult>;
 
   // ── prune (fleet cleanup) ──
   // Without `provider` (or provider === 'docker'): remove orphan docker records/
@@ -1743,6 +1838,78 @@ export interface GitAccessView {
 
 export interface GitAccessBackend {
   getGitAccess(): Promise<GitAccessView>;
+}
+
+/** `GET /api/v1/settings/git-accounts` (docs/hub-git-accounts-plan.md). Never a token. */
+export interface GitAccountsListView {
+  /** False off a control box in `hub.gitAuth=gh` mode; `reason` says why. */
+  available: boolean;
+  reason?: string;
+  accounts: GitAccountView[];
+}
+
+/** What GitHub said about a token, before anything is stored. */
+export interface GitAccountCheckView {
+  host: string;
+  login: string;
+  /** Classic token scopes (`X-OAuth-Scopes`); empty for fine-grained tokens. */
+  scopes: string[];
+  /** The scopes far beyond what the hub needs. */
+  overbroad: string[];
+  /** Read access to the known repos of the named owners. */
+  access: { repo: string; ok: boolean; status: number }[];
+  warnings: string[];
+}
+
+export interface GitAccountAddView {
+  account: GitAccountView;
+  check: GitAccountCheckView;
+  warnings: string[];
+  /** Owners `replace` moved off another login. */
+  moved: { owner: string; from: string }[];
+}
+
+export interface GitAccountRemoveView {
+  host: string;
+  login: string;
+  owners: string[];
+  /** The whole account went (not just one owner). */
+  accountRemoved: boolean;
+}
+
+/** A hub-run `gh auth login` device sign-in. Never carries the token. */
+export interface GitAccountLoginView {
+  session: string;
+  host: string;
+  owners: string[];
+  /**
+   * `starting` until gh prints the code; `waiting` for the user to approve it;
+   * `saving` while the token is checked and stored; then `done`, `error` or
+   * `cancelled`.
+   */
+  state: 'starting' | 'waiting' | 'saving' | 'done' | 'error' | 'cancelled';
+  userCode?: string;
+  url?: string;
+  /** Set on `done`. */
+  result?: GitAccountAddView;
+  error?: string;
+  startedAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface GitAccountsBackend {
+  listGitAccounts(): Promise<GitAccountsListView>;
+  checkGitAccountToken(input: unknown): Promise<AccountResult<GitAccountCheckView>>;
+  addGitAccount(input: unknown): Promise<AccountResult<GitAccountAddView>>;
+  removeGitAccount(
+    host: string,
+    login: string,
+    owner?: string,
+  ): Promise<AccountResult<GitAccountRemoveView>>;
+  startGitAccountLogin(input: unknown): Promise<AccountResult<GitAccountLoginView>>;
+  getGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
+  cancelGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
 }
 
 export interface AccountBackend {

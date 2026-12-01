@@ -385,6 +385,10 @@ export interface UserConfig {
      */
     contributeUsage?: boolean;
   };
+  perf?: {
+    /** Days the hub keeps a box's per-minute resource buckets (default 7). */
+    retentionDays?: number;
+  };
   update?: {
     /**
      * Daily background check for a newer published CLI (npm registry) and
@@ -429,6 +433,34 @@ export interface UserConfig {
   share?: {
     /** Where the hub posts a usage share (`agentbox usage share`, the Usage page's Share). */
     endpoint?: string;
+  };
+  bench?: {
+    /**
+     * Send this hub's daily anonymous benchmark aggregates to agent-box.sh/bench
+     * (default `off`). Read by the hub from the global config of its machine.
+     */
+    share?: 'off' | 'on';
+    /** Where the hub posts them; for testing against a local or preview site. */
+    endpoint?: string;
+    /** Lab benchmark runs (docs/bench-lab-plan.md): read by the hub from its global config. */
+    lab?: {
+      /** A preset (`smoke`, `standard`, `full`) or comma-separated `provider[:size][@location]` cells. */
+      matrix?: string;
+      /** Boxes a run measures at once. */
+      concurrency?: number;
+      /** Boxes of one provider a run measures at once. */
+      perProvider?: number;
+      /** Days the hub keeps lab runs and their results. */
+      retentionDays?: number;
+      /** When the hub runs the lab on its own: `off`, `daily` or `monthly`. */
+      schedule?: 'off' | 'daily' | 'monthly';
+      /** The UTC hour (0-23) a scheduled run starts. */
+      at?: number;
+      /** Where the hub posts its lab runs (testing: a local site's `/api/bench/lab`). */
+      endpoint?: string;
+      /** Which cells the presets give this hub: `auto` (detected), `server` (clouds) or `local` (docker + plugins). */
+      role?: 'auto' | 'server' | 'local';
+    };
   };
 }
 
@@ -610,6 +642,9 @@ export interface EffectiveConfig {
     materialize: boolean;
     contributeUsage: boolean;
   };
+  perf: {
+    retentionDays: number;
+  };
   update: {
     check: boolean;
     channel: 'auto' | 'stable' | 'nightly';
@@ -629,6 +664,20 @@ export interface EffectiveConfig {
   };
   share: {
     endpoint: string;
+  };
+  bench: {
+    share: 'off' | 'on';
+    endpoint: string;
+    lab: {
+      matrix: string;
+      concurrency: number;
+      perProvider: number;
+      retentionDays: number;
+      schedule: 'off' | 'daily' | 'monthly';
+      at: number;
+      endpoint: string;
+      role: 'auto' | 'server' | 'local';
+    };
   };
 }
 
@@ -834,6 +883,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     materialize: true,
     contributeUsage: true,
   },
+  perf: {
+    retentionDays: 7,
+  },
   update: {
     check: true,
     channel: 'auto',
@@ -850,6 +902,20 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   },
   share: {
     endpoint: 'https://agent-box.sh/api/share',
+  },
+  bench: {
+    share: 'off',
+    endpoint: 'https://agent-box.sh/api/bench',
+    lab: {
+      matrix: 'standard',
+      concurrency: 4,
+      perProvider: 2,
+      retentionDays: 400,
+      schedule: 'off',
+      at: 3,
+      endpoint: 'https://agent-box.sh/api/bench/lab',
+      role: 'auto',
+    },
   },
 };
 
@@ -871,6 +937,14 @@ export interface KeyDescriptor {
    * default. The membership check stays exact for everything else.
    */
   allowProviderSpec?: boolean;
+  /** `int` only: the smallest and largest value accepted. */
+  min?: number;
+  max?: number;
+  /**
+   * Never listed (`config list`, even `--all`) nor in the published JSON schema:
+   * an internal switch that `config get/set` still reach by name.
+   */
+  hidden?: boolean;
 }
 
 /** Join blurbs into "a, b, c, or d" for the enum description. */
@@ -1620,6 +1694,12 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
       "With a remote control box configured (relay.controlPlaneUrl), push this PC's usage metrics to it every few minutes so its Usage page counts this PC's local docker boxes and sessions (default true). Only metrics leave the PC: active intervals, token totals per day, push/commit/PR counts per day and box running time, keyed by box and session ids, agent and provider. No transcripts, box names, projects or branches. Set false to keep them on this PC; read by this PC's hub.",
   },
   {
+    key: 'perf.retentionDays',
+    type: 'int',
+    description:
+      "How many days the hub keeps each box's per-minute resource buckets (CPU, steal, cgroup throttling, pressure, disk, memory), from the in-box sampler's `box-status` samples (default 7). Read by the hub on its own machine; an hourly sweep deletes older minutes.",
+  },
+  {
     key: 'update.check',
     type: 'bool',
     description:
@@ -1667,6 +1747,91 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       "Where the hub posts a public usage share (`agentbox usage share`, the Usage page's Share button). Default `https://agent-box.sh/api/share`; point it at a preview deployment's `/api/share` to test. Must be https (http only for localhost). Read by the hub from the GLOBAL config of the machine it runs on.",
+  },
+  {
+    key: 'bench.share',
+    type: 'enum',
+    enumValues: ['off', 'on'] as const,
+    description:
+      "Send this hub's anonymous sandbox benchmark to agent-box.sh/bench once a day (default `off`). Only aggregates of complete UTC days leave the hub: counts and histograms of boot time per step, create failures by category, agent tokens/s, time to first token, model API errors and resource pressure (steal, cgroup throttling, PSI), keyed by provider, size, location, agent, model and a CPU work-score bucket, plus a random submitter id that changes monthly. No box, project, repo, branch, session, host or user names, ids or paths. `GET /api/v1/perf/share/preview` shows the exact JSON; `DELETE /api/v1/perf/share` deletes what was sent. Read by the hub from the GLOBAL config of the machine it runs on, on every hourly tick (no restart needed).",
+  },
+  {
+    key: 'bench.endpoint',
+    type: 'string',
+    advanced: true,
+    description:
+      "Where the hub posts its benchmark submissions (bench.share). Default `https://agent-box.sh/api/bench`; for testing, point it at a local or preview site's `/api/bench`. Must be https (http only for localhost). Read by the hub from the GLOBAL config of its machine.",
+  },
+  {
+    key: 'bench.lab.matrix',
+    hidden: true,
+    type: 'string',
+    advanced: true,
+    description:
+      "What a lab benchmark run (`agentbox bench run`, `POST /api/v1/bench/lab/runs`) measures: a preset (`smoke` = one docker box, `standard` (default) = a spread of providers, sizes and locations, `full` = `standard` plus every listed size at each provider's default location) or comma-separated cells `provider[:size][@location]` (e.g. `hetzner:cx23@hel1,vercel:4`). Cells for a provider this hub has not configured are skipped. Each cell creates a box, runs one short claude turn, waits for its work score and disk probe, and destroys it. Read by the hub from the GLOBAL config of its machine.",
+  },
+  {
+    key: 'bench.lab.concurrency',
+    hidden: true,
+    type: 'int',
+    min: 1,
+    advanced: true,
+    description:
+      'How many boxes a lab benchmark run measures at once (default 4). The hub also never runs more than `bench.lab.perProvider` boxes of one provider at once, since cloud accounts have small server quotas.',
+  },
+  {
+    key: 'bench.lab.perProvider',
+    hidden: true,
+    type: 'int',
+    min: 1,
+    advanced: true,
+    description:
+      "How many boxes of one provider a lab benchmark run measures at once (default 2). Lab boxes share the provider account's quota with the user's own boxes.",
+  },
+  {
+    key: 'bench.lab.retentionDays',
+    hidden: true,
+    type: 'int',
+    min: 1,
+    advanced: true,
+    description:
+      'How many days the hub keeps lab benchmark runs and their per-box results (default 400). They are copied out of the 7-day perf tables when each box is measured, so they outlive `perf.retentionDays`.',
+  },
+  {
+    key: 'bench.lab.schedule',
+    hidden: true,
+    type: 'enum',
+    enumValues: ['off', 'daily', 'monthly'] as const,
+    advanced: true,
+    description:
+      "Run the lab benchmark (`bench.lab.matrix`) on a schedule: `off` (default), `daily` or `monthly` (the 1st), at the UTC hour `bench.lab.at`. The first scheduled run is at the first such time after the schedule is turned on, never at once; a run missed while the hub was down runs once when it is back. Each run creates and destroys real boxes on this hub's providers, at their list prices (`agentbox bench run --dry-run` shows the estimate). Read by the hub from the GLOBAL config of its machine every few minutes (no restart needed).",
+  },
+  {
+    key: 'bench.lab.at',
+    hidden: true,
+    type: 'int',
+    min: 0,
+    max: 23,
+    advanced: true,
+    description:
+      'The UTC hour (0-23) a scheduled lab benchmark run starts (default 3). See `bench.lab.schedule`.',
+  },
+  {
+    key: 'bench.lab.endpoint',
+    hidden: true,
+    type: 'string',
+    advanced: true,
+    description:
+      "Where the hub posts its lab runs (owner-only, AGENTBOX_BENCH_LAB). Default `https://agent-box.sh/api/bench/lab`; for testing, a local or preview site's `/api/bench/lab`. Must be https (http only for localhost). Read from the hub machine's GLOBAL config.",
+  },
+  {
+    key: 'bench.lab.role',
+    hidden: true,
+    type: 'enum',
+    enumValues: ['auto', 'server', 'local'] as const,
+    advanced: true,
+    description:
+      'Which cells the lab presets give this hub (owner-only, AGENTBOX_BENCH_LAB): `server` the cloud providers, `local` docker (sized as this machine, e.g. `apple-m3-8c-8g`) and the installed plugin providers. `auto` (default): a deployed or exposed hub is a server; otherwise macOS and Windows are local, and Linux is local only with Docker Desktop. Explicit cells run whatever the role.',
   },
 ];
 

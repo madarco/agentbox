@@ -273,7 +273,7 @@ scripts/hub-test-vm.sh testrepo           # non-LFS repo, cloned at ~/projects/a
 
 - The PAT belongs to the **test account** (`madawaldos@gmail.com`), scopes `repo` + `workflow`. It
   is re-applied by every `creds`/`reset`, so `gh` is never manually logged in on the VM.
-- `creds` copies only the [provider key allow-list](../packages/sandbox-hetzner/src/control-plane-deploy.ts)
+- `creds` copies only the [provider key allow-list](../packages/sandbox-hetzner/src/control-plane-secrets.ts)
   (`HCLOUD_TOKEN`, `E2B_API_KEY`, …) from your `~/.agentbox/secrets.env`, plus
   `~/.agentbox/*-credentials.json` (the agent logins — `--no-agent-creds` to skip).
 - To test **unreleased** code instead of a published tag: `scripts/hub-test-vm.sh deploy` (builds

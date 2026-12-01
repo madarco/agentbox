@@ -20,6 +20,7 @@ import {
   primaryAgent,
   registrationFromRecord,
   resolveSyncTopology,
+  RefusalError,
   UserFacingError,
 } from '@agentbox/core';
 import type {
@@ -51,6 +52,7 @@ import {
   DEFAULT_ENV_PATTERNS,
   describeInbound,
   detectGitRepos,
+  expandRemoteUrlAtEdge,
   findAgentSpec,
   makeSyncContext,
   parseInboundSpec,
@@ -98,6 +100,7 @@ import { seedAgentStaticForCreate } from './sync/agent-static.js';
 import {
   cloudSnapshotName,
   currentCloudBaseFingerprint,
+  checkpointScopeOf,
   listCloudCheckpoints,
   removeCloudCheckpointDir,
   resolveCloudCheckpoint,
@@ -134,6 +137,16 @@ import { bashScript, quoteShellArgv } from './shell.js';
 import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
+
+/**
+ * The origin a box registers with: alias-expanded, because the hub it lands on
+ * pushes (scratch repo), runs `gh` and builds web-UI creates from it, and cannot
+ * resolve this machine's `~/.ssh/config`. A no-op on a control box, whose
+ * clones already carry the real host. See docs/ssh-alias-remotes-plan.md.
+ */
+async function registrationOriginUrl(url: string | undefined): Promise<string | undefined> {
+  return url ? expandRemoteUrlAtEdge(url) : undefined;
+}
 
 /** Workspace mount path inside every cloud sandbox. Matches the Docker model. */
 export const CLOUD_WORKSPACE_DIR = '/workspace';
@@ -682,8 +695,9 @@ export function createCloudProvider(
     const fromRecord = registrationFromRecord(box);
     if (box.cloud?.controlPlaneUrl && box.relayToken) {
       const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-      const originUrl =
-        box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined));
+      const originUrl = await registrationOriginUrl(
+        box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined)),
+      );
       if (adminToken && originUrl) {
         try {
           await registerBoxWithPlane({
@@ -748,9 +762,9 @@ export function createCloudProvider(
           // by origin (Step 4 adoption), from the record; a box created before
           // the record carried it falls back to the host folder's origin.
           ...fromRecord,
-          ...(box.originUrl
-            ? {}
-            : { originUrl: await readGitOriginUrl(box.workspacePath).catch(() => undefined) }),
+          originUrl: await registrationOriginUrl(
+            box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined)),
+          ),
         });
       } catch {
         // best-effort
@@ -830,6 +844,8 @@ export function createCloudProvider(
       const req: CreateBoxRequest = reqRaw.workspacePath
         ? { ...reqRaw, workspacePath: resolve(reqRaw.workspacePath) }
         : reqRaw;
+      const step = req.onStep ?? (() => {});
+      step('preflight');
       // Refuse a workspace that isn't there BEFORE provisioning. Every downstream
       // check treats a missing directory as "not a git repo" (detectGitRepos
       // swallows ENOENT), so the create would boot a real sandbox and only then
@@ -842,12 +858,16 @@ export function createCloudProvider(
       }
       const log = req.onLog ?? (() => {});
       const { id, name, branch } = mintBox(req);
+      step('image');
       const image = opts.provisionImage
         ? await opts.provisionImage(req)
         : (req.image ?? FALLBACK_IMAGE);
       // Per-create overrides threaded through providerOptions (see the CLI's
       // `cloudSizingProviderOptions`). Fall back to the provider's static
       // defaults.
+      // Relay, checkpoint lookup and credential volumes are the provision's own
+      // setup (volumes attach in the same SDK call), so they time with it.
+      step('provision');
       const resources = opts.defaultResources ?? { cpu: 2, memory: 4, disk: 8 };
       const timeoutOverride = req.providerOptions?.['timeoutMs'];
       // `>= 0`, not `> 0`: daytona treats 0 as "disable auto-stop entirely", and
@@ -936,11 +956,16 @@ export function createCloudProvider(
       // that doesn't exist for THIS backend is logged and silently dropped —
       // matches the wizard's provider-aware behavior (the user may have a
       // Docker checkpoint with the same name; that's not our store).
+      //
+      // `checkpointScope` (a hub worker's repo key) replaces the project root as
+      // the store key; `checkpointRequired` (an explicit --snapshot) turns the
+      // silent drop into a refusal, still before anything is provisioned.
       let snapshotName: string | undefined;
       let resolvedCheckpointRef: string | undefined;
-      if (req.checkpointRef && req.projectRoot) {
+      const checkpointScope = req.checkpointScope ?? req.projectRoot;
+      if (req.checkpointRef && checkpointScope) {
         const found = await resolveCloudCheckpoint(
-          req.projectRoot,
+          checkpointScope,
           backend.name,
           req.checkpointRef,
         );
@@ -948,6 +973,10 @@ export function createCloudProvider(
           snapshotName = found.manifest.snapshotName;
           resolvedCheckpointRef = found.name;
           log(`provisioning from cloud checkpoint '${found.name}' (snapshot ${snapshotName})`);
+        } else if (req.checkpointRequired) {
+          throw new RefusalError(
+            `cloud checkpoint '${req.checkpointRef}' not found for ${backend.name} (see \`agentbox checkpoint ls\`)`,
+          );
         } else {
           log(
             `cloud checkpoint '${req.checkpointRef}' not found for ${backend.name}; provisioning from base image`,
@@ -1042,16 +1071,23 @@ export function createCloudProvider(
         // (No fallback for a base-image boot: there's nothing left to retry.)
         if (snapshotName && isSnapshotGoneError(err)) {
           log(
-            `checkpoint snapshot '${resolvedCheckpointRef ?? snapshotName}' has expired or been deleted; ` +
-              'starting a fresh box from the base image instead',
+            `checkpoint snapshot '${resolvedCheckpointRef ?? snapshotName}' has expired or been deleted` +
+              (req.checkpointRequired ? '' : '; starting a fresh box from the base image instead'),
           );
-          if (req.projectRoot && resolvedCheckpointRef) {
+          if (checkpointScope && resolvedCheckpointRef) {
             try {
-              await removeCloudCheckpointDir(req.projectRoot, backend.name, resolvedCheckpointRef);
+              await removeCloudCheckpointDir(checkpointScope, backend.name, resolvedCheckpointRef);
             } catch {
               // best-effort: a stale manifest left behind only re-triggers this
               // same fallback next time, which is still safe.
             }
+          }
+          // An explicit --snapshot is refused rather than quietly replaced,
+          // whatever made it unusable (its manifest is pruned above either way).
+          if (req.checkpointRequired) {
+            throw new RefusalError(
+              `checkpoint '${resolvedCheckpointRef ?? snapshotName}' has expired or been deleted on ${backend.name}; create without --snapshot to start from the base image`,
+            );
           }
           snapshotName = undefined;
           resolvedCheckpointRef = undefined;
@@ -1072,6 +1108,7 @@ export function createCloudProvider(
         if (parts.length > 0) log(`provisioned ${parts.join(' / ')}`);
       }
 
+      step('seed-workspace');
       // Optional in-box clone: when the caller passes a leased, token-bearing
       // URL (the plane / cloud-IDE path), the box clones /workspace itself at
       // bootstrap instead of the host seeding it. The laptop path omits this and
@@ -1150,6 +1187,7 @@ export function createCloudProvider(
         // agent sets with a baked derived snapshot arrive with their binary. A
         // missing binary is otherwise silent — tmux launches it, the session
         // dies, and attach reports "no server running".
+        step('install-agents');
         await ensureAgentsInstalledForCloud(backend, handle, {
           agents: agentVolumes.agents,
           onLog: log,
@@ -1166,6 +1204,7 @@ export function createCloudProvider(
           onLog: log,
         });
 
+        step('push-credentials');
         const sync = makeCloudSync(backend, handle, {
           agents: agentVolumes.agents,
           ...(req.accounts ? { accounts: req.accounts } : {}),
@@ -1179,6 +1218,7 @@ export function createCloudProvider(
         await sync.seedAgentConfig(syncCtx);
         await sync.seedGitIdentity(syncCtx);
 
+        step('carry');
         // Copy the env/config files the setup wizard collected (`.env`,
         // `secrets.toml`, `agentbox.yaml`, …) into `/workspace`.
         if (req.envFilesToImport && req.envFilesToImport.length > 0) {
@@ -1236,6 +1276,7 @@ export function createCloudProvider(
           });
         }
 
+        step('bootstrap');
         // Per-box VNC password (default-on, matching Docker). Threaded into the
         // bootstrap below; reused later for the record + preview URLs.
         const vncEnabled = req.vnc?.enabled !== false;
@@ -1311,6 +1352,7 @@ export function createCloudProvider(
           await removeCloudAgentEnvFile(backend, handle);
         }
 
+        step('register');
         // Portless host alias + in-VPS mirror. Default-on for backends whose
         // `previewUrl()` returns a loopback URL (Hetzner); naturally skipped
         // for public-URL backends (Daytona) because the URL doesn't parse as
@@ -1424,9 +1466,11 @@ export function createCloudProvider(
         let registered: RegistrationOrigin = {};
         if (req.controlPlaneUrl) {
           const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-          const originUrl = req.inBoxClone
-            ? req.inBoxClone.originUrl
-            : await readGitOriginUrl(req.workspacePath).catch(() => undefined);
+          const originUrl = await registrationOriginUrl(
+            req.inBoxClone
+              ? req.inBoxClone.originUrl
+              : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
+          );
           registeredOriginUrl = originUrl;
           if (req.repoKey) registered = { repoKey: req.repoKey };
           if (!adminToken) {
@@ -1555,9 +1599,11 @@ export function createCloudProvider(
           }
         } else if (relayPreview) {
           try {
-            registeredOriginUrl = req.inBoxClone
-              ? req.inBoxClone.originUrl
-              : await readGitOriginUrl(req.workspacePath).catch(() => undefined);
+            registeredOriginUrl = await registrationOriginUrl(
+              req.inBoxClone
+                ? req.inBoxClone.originUrl
+                : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
+            );
             registered = await registerBoxWithRelay({
               boxId: id,
               token: relayToken,
@@ -1605,6 +1651,7 @@ export function createCloudProvider(
           image,
           workspacePath: req.workspacePath,
           projectRoot: req.projectRoot,
+          ...(req.checkpointScope ? { checkpointScope: req.checkpointScope } : {}),
           projectIndex,
           // Persist the selection: resume re-reconciles credentials on every
           // start and needs to know which agents this box is for, or it would
@@ -1685,6 +1732,7 @@ export function createCloudProvider(
             ...(size ? { size } : {}),
             ...((handle.location ?? location) ? { location: handle.location ?? location } : {}),
             ...(handle.landedLocation ? { landedLocation: handle.landedLocation } : {}),
+            ...(handle.landedSize ? { landedSize: handle.landedSize } : {}),
             // Only host-seeded boxes share a fork base with the host, so only
             // they can be resynced back to the host tip on session start (7.5).
             // inBoxClone / plane boxes clone from a leased URL — left unset.
@@ -2191,21 +2239,22 @@ function makeCloudCheckpoint(backend: CloudBackend): ProviderCheckpoint {
   return {
     async create(box: BoxRecord, name: string) {
       if (!backend.createSnapshot) {
-        throw new Error(
+        throw new RefusalError(
           `cloud backend '${backend.name}' doesn't support snapshots — \`agentbox checkpoint\` unavailable`,
         );
       }
-      if (!box.projectRoot) {
-        throw new Error(
+      const scope = checkpointScopeOf(box);
+      if (!scope) {
+        throw new RefusalError(
           `cloud checkpoint requires the box to have a project root (run \`agentbox checkpoint\` from inside the project)`,
         );
       }
       if (!box.cloud?.sandboxId) {
         throw new Error(`cloud box ${box.name} has no sandboxId — record is malformed`);
       }
-      const snapshotName = cloudSnapshotName(box.projectRoot, name);
+      const snapshotName = cloudSnapshotName(scope, name);
       await backend.createSnapshot({ sandboxId: box.cloud.sandboxId }, snapshotName);
-      const info = await writeCloudCheckpointManifest(box.projectRoot, backend.name, name, {
+      const info = await writeCloudCheckpointManifest(scope, backend.name, name, {
         snapshotName,
         sourceBoxId: box.id,
         sourceBoxName: box.name,

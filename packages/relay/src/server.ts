@@ -12,6 +12,7 @@ import {
   boxCarriedHostPaths,
   boxWorkspacePath,
   executeCloudAction,
+  isUndeliverable,
   refreshCloudPreviewUrl,
   resolveHostPath,
 } from './host-actions.js';
@@ -50,18 +51,25 @@ import {
   PR_CREATE_NO_HEAD_REFUSAL,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { gitAccountEnv } from './git-accounts.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
 import { gateApproval, type GateDeps, type PromptMode } from './permission.js';
 import { resolveWorktree, hostRepoUnavailableReason } from './worktree.js';
-import { adminGateAllows, timingSafeEqualStr, type RelayDeviceAuth } from './admin-gate.js';
+import {
+  adminGateAllows,
+  isLocalRequest,
+  timingSafeEqualStr,
+  type RelayDeviceAuth,
+} from './admin-gate.js';
 import {
   handleCustodyBlobRequest,
   handleCustodyRequest,
@@ -123,7 +131,12 @@ import { HistoryRelay } from './history/history-relay.js';
 import { runHistoryRpc } from './history/rpc.js';
 import { askMcpApproval, runMcpRpc } from './mcp-rpc.js';
 import { MemoryRelay } from './history/memory-relay.js';
-import { BoxStatusStore, isValidBoxStatus, normalizeBoxStatus } from './status-store.js';
+import {
+  BoxStatusStore,
+  isValidBoxStatus,
+  normalizeBoxStatus,
+  type BoxStatusSnapshot,
+} from './status-store.js';
 import { MemoryStore } from './store/memory-store.js';
 import { WriteThroughStore } from './store/write-through-store.js';
 import type { Store } from './store/store.js';
@@ -276,6 +289,13 @@ export interface RelayServerOptions {
    * box; absent (a relay with no hub) ⇒ every request answers a JSON-RPC error.
    */
   mcp?: McpBoxHandler;
+  /**
+   * Called with every `box-status` snapshot this relay stores (a box's direct
+   * post and the cloud poller's), after it is normalized. The hub's perf store
+   * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
+   * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
+   */
+  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot) => void;
 }
 
 export interface RelayServerHandle {
@@ -452,33 +472,33 @@ function bearerToken(req: IncomingMessage): string {
   return m ? m[1]!.trim() : '';
 }
 
-function isLoopbackAddress(addr: string | undefined): boolean {
-  if (!addr) return false;
-  return (
-    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr.startsWith('127.')
-  );
-}
-
 /**
  * Build the relay HTTP server. Routes:
  *   POST /events                — bearer auth (box token), appends to ring buffer.
  *   POST /rpc                   — bearer auth; dispatches git.push/fetch, cp.*, download.*, checkpoint.create on the host.
- *   POST /admin/register-box    — loopback only.
- *   POST /admin/forget-box      — loopback only.
- *   POST /admin/stop-poller     — loopback only; stops one box's CloudBoxPoller, keeps the registration.
- *   GET  /admin/box-status      — loopback only; query `box`; latest snapshot.
- *   GET  /admin/events          — loopback only; query `box`, `since`.
- *   GET  /admin/registry        — loopback only; list registered boxes (token redacted).
- *   GET  /admin/prompts         — loopback only; query `boxId`; one-shot list of pending host-action approvals.
- *   GET  /admin/prompts/stream  — loopback only; SSE; pushes prompt-ask/prompt-resolved/notice-set/notice-clear/ping events.
- *   POST /admin/prompts/answer  — loopback only; resolves a pending prompt by id.
- *   POST /admin/host-initiated/mint — loopback only; mints a one-time token scoped to (boxId, method).
- *   POST /admin/notices/set     — loopback only; sets an informational box notice (returns {id}).
- *   POST /admin/notices/clear   — loopback only; clears a box notice by id.
+ *   POST /admin/register-box    — local only.
+ *   POST /admin/forget-box      — local only.
+ *   POST /admin/stop-poller     — local only; stops one box's CloudBoxPoller, keeps the registration.
+ *   GET  /admin/box-status      — local only; query `box`; latest snapshot.
+ *   GET  /admin/events          — local only; query `box`, `since`.
+ *   GET  /admin/registry        — local only; list registered boxes (token redacted).
+ *   GET  /admin/prompts         — local only; query `boxId`; one-shot list of pending host-action approvals.
+ *   GET  /admin/prompts/stream  — local only; SSE; pushes prompt-ask/prompt-resolved/notice-set/notice-clear/ping events.
+ *   POST /admin/prompts/answer  — local only; resolves a pending prompt by id.
+ *   POST /admin/host-initiated/mint — local only; mints a one-time token scoped to (boxId, method).
+ *   POST /admin/notices/set     — local only; sets an informational box notice (returns {id}).
+ *   POST /admin/notices/clear   — local only; clears a box notice by id.
  *   GET  /healthz               — liveness + capability probe (no auth); reports {pid, cliEntry}.
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const log = opts.logger ?? (() => {});
+  const notifyBoxStatus = (boxId: string, snapshot: BoxStatusSnapshot): void => {
+    try {
+      opts.onBoxStatus?.(boxId, snapshot);
+    } catch (e) {
+      log(`box-status hook failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   const registry = new BoxRegistry();
   const historyRelay =
     opts.history && (opts.mode ?? 'host') !== 'box'
@@ -1227,7 +1247,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { store, adminToken: custodyAdminToken, log },
+        {
+          store,
+          adminToken: custodyAdminToken,
+          log,
+          // Same gate and normalization as a box's own POST, so a hook sees one shape.
+          onSetStatus: (boxId, snapshot) => {
+            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+          },
+        },
       );
       if (storeRpcRes) {
         send(res, storeRpcRes.status, storeRpcRes.body ?? null);
@@ -1248,9 +1276,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 404, { error: 'not found', route });
         return;
       }
-      const loopback = isLoopbackAddress(req.socket.remoteAddress);
-      if (!adminGateAllows(loopback, adminBearer(req), custodyAdminToken)) {
-        send(res, 403, { error: 'admin endpoints are loopback-only' });
+      // A tunnel or proxy on this host connects from loopback too: only a
+      // request that is local end to end skips the bearer.
+      const local = isLocalRequest(req.socket.remoteAddress, req.headers);
+      if (!adminGateAllows(local, adminBearer(req), custodyAdminToken)) {
+        send(res, 403, { error: 'admin endpoints need a local request or the admin bearer' });
         return;
       }
     }
@@ -1276,6 +1306,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // baked ctl still posts the old named blocks.
         const snapshot = normalizeBoxStatus(body.payload);
         await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
+        notifyBoxStatus(reg.boxId, snapshot);
         // Push it to attached wrappers. The durable file only serves a footer on
         // THIS machine; a box owned by a remote hub has no such file on the
         // user's laptop, so the stream is the only way its footer learns the
@@ -2227,6 +2258,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
                 void store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
+                notifyBoxStatus(reg.boxId, snapshot);
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);
@@ -2237,9 +2269,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             // No backend name → no executor; the poller's default respond
             // already returns a "no executor" error so the box unblocks.
             onAction: reg.backend
-              ? async (action, respond) => {
+              ? async (action, respond, run) => {
                   try {
                     const result = await executeCloudAction(action, {
+                      run,
                       backendName: reg.backend!,
                       boxId: reg.boxId,
                       boxName: reg.name,
@@ -2268,6 +2301,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                         ),
                       log,
                     });
+                    if (isUndeliverable(result)) return;
                     await respond(result);
                   } catch (err) {
                     await respond({
@@ -2765,7 +2799,14 @@ async function handleGitRpc(
   const pushBranch = worktree.sanctionedBranch ?? worktree.branch;
   const argv = ['git', '-C', worktree.hostMainRepo, op, remote, pushBranch];
   argv.push(...sanitizeGitArgs(params?.args));
-  const result = await runHostCommand(argv);
+  // The GitHub account is the REGISTERED origin's, whatever remote or URL the
+  // args name (docs/hub-git-accounts-plan.md).
+  const result = await runHostCommand(
+    argv,
+    GIT_RPC_TIMEOUT_MS,
+    undefined,
+    gitAccountEnv(process.env, reg.originUrl ?? ''),
+  );
   // After a successful push, mirror what `git push -u` would have left behind:
   // make the branch track `origin/<branch>` so the in-box `git status` /
   // Claude Code's PR badge see an upstream. Skip per-box scratch branches
@@ -2816,6 +2857,8 @@ async function handleGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  const foreign = refuseForeignGhHost(args, reg.originUrl);
+  if (foreign) return foreign;
 
   // Read the verb past any leading global flags, so `gh -R o/r pr checkout`
   // is still recognised as a checkout.
@@ -2922,7 +2965,7 @@ async function handleGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(worktree.hostMainRepo, reg.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host });
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: reg.originUrl ?? '' });
 }
 
 /**
@@ -3457,6 +3500,7 @@ function runHostCommand(
   argv: string[],
   timeoutMs: number = GIT_RPC_TIMEOUT_MS,
   cwd?: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<GitRpcResult> {
   return new Promise<GitRpcResult>((resolve) => {
     const [cmd, ...rest] = argv;
@@ -3465,7 +3509,7 @@ function runHostCommand(
       return;
     }
     const child = spawn(cmd, rest, {
-      env: process.env,
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
       // Default to the relay daemon's CWD when unset (legacy behaviour); callers
       // that know the box pass its workspace so relative host paths + project

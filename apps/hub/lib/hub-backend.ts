@@ -33,6 +33,7 @@ import {
   LEGACY_AGENT_STATUS_KEYS,
   normalizeAgentStatus,
   normalizeLastAgent,
+  isRefusalError,
   persistentRefusal,
   resolveCreatePersistent,
   type BoxRecord,
@@ -48,6 +49,7 @@ import {
 import type { BoxStatus as CtlBoxStatus, StatusReply } from '@agentbox/ctl';
 import { createBoxFactSeams } from './backend/box-facts';
 import { createBoxPrLookup } from './backend/box-prs';
+import { createJobTiming, queueJobTiming } from './backend/job-timing';
 import { createLiveStatus } from './backend/live-status';
 import { createGithubPrSync } from './backend/github-prs';
 import { createManagerBackend } from './backend/managers';
@@ -57,6 +59,7 @@ import { createWorkspaceBackend } from './backend/workspaces';
 import { lifecycleHistoryFlush } from './backend/history-flush';
 import { refreshUsageAfterFlush } from './backend/usage-stats';
 import { createCheckoutBackend } from './backend/checkouts';
+import { createRepoCheckpoints } from './backend/checkpoints';
 import { createHostSessionsBackend } from './backend/history-host';
 import { addBoxAgent } from './backend/box-agents';
 import { isSwitchingAccount, switchBoxAccount, withRecordAccounts } from './backend/account-switch';
@@ -74,6 +77,7 @@ import {
   FsCustodyStore,
   hashRpcParams,
   isValidBoxStatus,
+  listWorkspaces as listWorkspaceRecords,
   loadQueue,
   queueLogPath,
   readCurrentBranch,
@@ -157,6 +161,7 @@ import {
   revertAccountSwitch,
   resolveAgentSpec,
   controlPlaneDeployPath,
+  expandRemoteUrlAtEdge,
   type FileManifest,
 } from '@agentbox/sandbox-core';
 import { renderCloneIdentity } from './boxes/clone-render.js';
@@ -200,6 +205,7 @@ import type {
   BranchList,
   BrowseDirResult,
   CheckpointCreateResult,
+  CheckpointDefaultResult,
   CheckpointItemView,
   CheckpointListing,
   CheckpointProjectView,
@@ -244,6 +250,8 @@ import { custodyIdentityFromRegistration } from './boxes/seed-slug';
 import { createProjectCustodySlugs } from './backend/project-custody';
 import { controlPlaneCreateRequest } from './boxes/control-plane-create';
 import { createGitAccessBackend } from './backend/git-access';
+import { createGitAccountLoginBackend } from './backend/git-account-login';
+import { createGitAccountsBackend } from './backend/git-accounts';
 import { createGitIdentity, createGitIdentityBackend } from './backend/git-identity';
 import { createProjectDir } from './boxes/create-project';
 import { isHubWorkerClone, registrationProjectKey } from './boxes/project-key';
@@ -489,10 +497,13 @@ function mapBox(
     lastActivity: createdAt,
     host: hostLabel(b),
     provider: b.provider ?? 'docker',
-    ...(b.cloud?.size ? { size: b.cloud.size } : {}),
+    ...((b.cloud?.size ?? b.cloud?.landedSize)
+      ? { size: b.cloud?.size ?? b.cloud?.landedSize }
+      : {}),
     ...((b.cloud?.landedLocation ?? b.cloud?.location)
       ? { location: b.cloud?.landedLocation ?? b.cloud?.location }
       : {}),
+    ...(b.readyAt && Date.parse(b.readyAt) ? { readyAt: Date.parse(b.readyAt) } : {}),
     commits: null,
     filesTouched: null,
     error: status === 'error' ? (firstSessionTitle(b) ?? 'Agent reported an error') : null,
@@ -726,11 +737,16 @@ async function hostBranchOf(repo: string): Promise<string | null> {
  * The repo's `origin` remote URL, or null. Lets a locally-registered project
  * resolve its custody slug (`seedSlugsFor`) the same way a remote registration
  * does — so the seed/custody panel works uniformly regardless of source.
+ *
+ * Alias-expanded, like the CLI's workspace scan it is joined against. A hub on
+ * the PC owns that ssh config; on a control box the expansion is a no-op
+ * (it never runs `ssh -G`), so a hub-local aliased folder keeps its alias.
  */
 async function hostOriginOf(repo: string): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync('git', ['-C', repo, 'remote', 'get-url', 'origin']);
-    return stdout.trim() || null;
+    const origin = stdout.trim();
+    return origin ? await expandRemoteUrlAtEdge(origin) : null;
   } catch {
     return null;
   }
@@ -1613,8 +1629,10 @@ async function runLifecycle(
 ): Promise<ActionResult> {
   try {
     const box = await findOrHydrateBox(id, hydrate);
-    if (!box) return { ok: false, error: `box ${id} not found` };
-    if (isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
+    if (!box) return { ok: false, error: `box ${id} not found`, refused: true };
+    if (isSwitchingAccount(box.id)) {
+      return { ok: false, error: SWITCHING_REFUSAL, refused: true };
+    }
     const provider = await providerForBox(box);
     await op(box, provider);
     return { ok: true };
@@ -1684,7 +1702,7 @@ async function gitOp(
 ): Promise<BoxOpResult> {
   try {
     const rp = await resolveBoxProvider(id, hydrate);
-    if (!rp) return { ok: false, error: `box ${id} not found` };
+    if (!rp) return { ok: false, error: `box ${id} not found`, refused: true };
     const r = await fn(rp.box, rp.provider);
     if (r.exitCode !== 0) {
       // Carry the box command's own exit code so a client can surface a faithful
@@ -1855,6 +1873,22 @@ async function cloudProviderForBackend(backend: string): Promise<Provider | null
   return (await loadProviderModuleByName(backend)).provider;
 }
 
+// Repo-keyed cloud checkpoints of worker-built boxes (docs/hub-checkpoints-plan.md).
+const repoCheckpoints = createRepoCheckpoints({
+  listBoxes: async () => (await readState()).boxes,
+  backends: allCloudBackends,
+  checkpointRemover: async (backend) => {
+    const cp = await cloudProviderForBackend(backend);
+    return cp?.checkpoint ? (scope, ref) => cp.checkpoint!.remove(scope, ref) : null;
+  },
+  deleteSnapshot: async (backend, snapshotName) => {
+    if (!isRuntimeProviderName(backend)) return;
+    await (await loadProviderModuleByName(backend)).backend?.deleteSnapshot?.(snapshotName);
+  },
+  projectHashes: async () => (await listProjectsConfigured()).map((p) => p.hash),
+  warn: (line) => console.warn(`[hub] ${line}`),
+});
+
 function dockerItemView(c: CheckpointInfo, def: string): CheckpointItemView {
   return {
     name: c.name,
@@ -1931,10 +1965,16 @@ async function buildGlobalCheckpointListing(): Promise<CheckpointProjectView[]> 
     for (const g of groups) ensure(g.segment).cloud.push({ backend, items: g.items });
   }
 
+  const repoGroupOf = await repoCheckpoints.repoGroups();
   const out: CheckpointProjectView[] = [];
   for (const [segment, m] of bySegment) {
     let defDocker = '';
     const defCloud = new Map<string, string>();
+    const repoGroup = repoGroupOf(segment, m.cloud);
+    if (repoGroup) {
+      out.push(repoGroup);
+      continue;
+    }
     if (m.projectRoot) {
       const cfg = await loadEffectiveConfig(m.projectRoot).catch(() => null);
       if (cfg) {
@@ -1953,6 +1993,8 @@ async function buildGlobalCheckpointListing(): Promise<CheckpointProjectView[]> 
       segment,
       projectRoot: m.projectRoot,
       label: m.projectRoot ? path.basename(m.projectRoot) : segment,
+      // No project config and no repo: removable only by segment.
+      ...(m.projectRoot ? {} : { unmatched: true }),
       items,
     });
   }
@@ -2094,27 +2136,50 @@ async function pruneGeneral(all: boolean, dryRun: boolean): Promise<PruneView> {
  * delete + reap. The filter keeps only sandboxes whose name carries our
  * friendly-name marker, so a co-tenant's sandboxes are never touched.
  */
-async function enumerateCloudOrphans(
-  provider: string,
-): Promise<
-  | { ok: true; backend: import('@agentbox/core').CloudBackend; orphans: CloudSandboxSummary[] }
+async function enumerateCloudOrphans(provider: string): Promise<
+  | {
+      ok: true;
+      backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
+      orphans: CloudSandboxSummary[];
+    }
   | { ok: false; error: string }
 > {
   if (!isRuntimeProviderName(provider)) return { ok: false, error: `unknown provider ${provider}` };
-  const mod = await loadProviderModuleByName(provider);
-  if (mod.ensureCredentials) await mod.ensureCredentials();
-  const backend = mod.backend;
-  if (!backend?.list) {
+  const [listed, state] = await Promise.all([listProviderSandboxes(provider), readState()]);
+  if (!listed) {
     return { ok: false, error: `${provider} backend can't enumerate sandboxes for prune` };
   }
-  const [remote, state] = await Promise.all([backend.list(), readState()]);
   const knownIds = new Set<string>();
   for (const b of state.boxes) {
     if ((b.provider ?? 'docker') === provider && b.cloud?.sandboxId)
       knownIds.add(b.cloud.sandboxId);
   }
-  const orphans = remote.filter((sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0);
-  return { ok: true, backend, orphans };
+  const orphans = listed.list.filter(
+    (sb) => !knownIds.has(sb.sandboxId) && (sb.name ?? '').length > 0,
+  );
+  return { ok: true, backend: listed.backend, orphans };
+}
+
+/**
+ * Every sandbox the provider's backend lists, tracked or not, with a destroy:
+ * prune filters it to orphans, the lab benchmark sweep matches it by box name
+ * (docs/bench-lab-plan.md). Null when the provider cannot enumerate.
+ */
+export async function listProviderSandboxes(provider: string): Promise<{
+  list: CloudSandboxSummary[];
+  destroy(sandboxId: string): Promise<void>;
+  backend: Pick<import('@agentbox/core').CloudBackend, 'destroy'>;
+} | null> {
+  if (!isRuntimeProviderName(provider)) return null;
+  const mod = await loadProviderModuleByName(provider);
+  if (mod.ensureCredentials) await mod.ensureCredentials();
+  const backend = mod.backend;
+  if (!backend?.list) return null;
+  return {
+    list: await backend.list(),
+    destroy: (sandboxId) => backend.destroy({ sandboxId }),
+    backend,
+  };
 }
 
 function orphanView(sb: CloudSandboxSummary): CloudOrphanView {
@@ -2326,6 +2391,22 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   const accountLogin = createAccountLoginBackend({
     renew: (agent, id) => accounts.renewAccount(agent, id),
   });
+  const gitAccounts = createGitAccountsBackend({
+    // The repos an access check may probe: what boxes registered and what
+    // workspaces name, never anything a client sends.
+    knownRepoUrls: async () => {
+      const regs = await handle.store.listBoxes().catch(() => []);
+      const ws = await listWorkspaceRecords().catch(() => []);
+      return [
+        ...regs.map((r) => r.originUrl ?? ''),
+        ...ws.flatMap((w) => w.projects.map((p) => p.repoUrl ?? '')),
+      ].filter((u) => u.length > 0);
+    },
+  });
+  const gitAccountLogin = createGitAccountLoginBackend({
+    save: (input, opts) => gitAccounts.saveGitAccount(input, opts),
+    inactiveReason: async () => (await gitAccounts.listGitAccounts()).reason ?? 'unavailable',
+  });
   const workspaces = createWorkspaceBackend(backendDeps);
   const custodySlugs = createProjectCustodySlugs();
   const prSync = createGithubPrSync(backendDeps);
@@ -2429,6 +2510,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...accountLogin,
     ...createGitIdentityBackend(),
     ...createGitAccessBackend(),
+    ...gitAccounts,
+    ...gitAccountLogin,
     ...workspaces,
     ...managers,
     ...timeline,
@@ -3274,10 +3357,14 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           // A failed control-plane create carries its reason in result.error —
           // surface it so the CLI create path reports the failure faithfully.
           error: cp.result?.error,
+          // What it did differently from what was asked (a default checkpoint the
+          // hub does not have, …), for the requester to print.
+          ...(cp.result?.warnings?.length ? { warnings: cp.result.warnings } : {}),
           provider: cp.request.provider,
           name: cp.request.name,
           agent: cp.request.agent,
           createdAt: cp.createdAt,
+          ...createJobTiming(cp),
         };
       }
       // Surface the worker-written login sub-state (the inbound code rides a
@@ -3303,6 +3390,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         name: job.boxName || undefined,
         agent: job.noAgent ? 'none' : job.agent,
         createdAt: job.createdAt,
+        ...queueJobTiming(job),
       };
     },
     async listJobs() {
@@ -3325,6 +3413,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           name: j.boxName || undefined,
           agent: j.noAgent ? 'none' : j.agent,
           createdAt: j.createdAt,
+          ...queueJobTiming(j),
         });
       }
       for (const j of cp) {
@@ -3333,10 +3422,12 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           status: j.status,
           boxId: j.result?.boxId,
           error: j.result?.error,
+          ...(j.result?.warnings?.length ? { warnings: j.result.warnings } : {}),
           provider: j.request.provider,
           name: j.request.name,
           agent: j.request.agent,
           createdAt: j.createdAt,
+          ...createJobTiming(j),
         });
       }
       items.sort((a, b) => ((a.createdAt ?? '') < (b.createdAt ?? '') ? 1 : -1));
@@ -3514,14 +3605,14 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     async createCheckpoint(id, opts): Promise<CheckpointCreateResult> {
       try {
         const rp = await resolveBoxProvider(id, hydrate);
-        if (!rp) return { ok: false, error: `box ${id} not found` };
+        if (!rp) return { ok: false, error: `box ${id} not found`, refused: true };
         const { box, provider } = rp;
         const providerName = box.provider ?? 'docker';
         // A box on a named LLM account carries that account's login in its
         // filesystem (cloud) — making it every new box's default would hand the
         // account to boxes that never chose it (llm-accounts Phase 3).
         const refusal = opts.setDefault ? setDefaultCheckpointRefusal(box) : null;
-        if (refusal) return { ok: false, error: refusal };
+        if (refusal) return { ok: false, error: refusal, refused: true };
         await ensureBoxRunning(provider, box);
         const projectRoot = box.projectRoot ?? (await findProjectRoot(box.workspacePath)).root;
 
@@ -3558,7 +3649,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
             };
           }
           if (!provider.checkpoint) {
-            return { ok: false, error: `provider '${providerName}' doesn't support checkpoints` };
+            return {
+              ok: false,
+              error: `provider '${providerName}' doesn't support checkpoints`,
+              refused: true,
+            };
           }
           const name = opts.name ?? `${box.name}-${String(Date.now()).slice(-6)}`;
           // When this becomes the project default, save the box's agent login(s)
@@ -3566,6 +3661,18 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           // box seeded from it inherits them. Best-effort — never blocks capture.
           if (opts.setDefault && provider.extractAgentCredentials) {
             await provider.extractAgentCredentials(box).catch(() => []);
+          }
+          // A worker-built box files its checkpoint under its repo, not under the
+          // clone it was built from (docs/hub-checkpoints-plan.md).
+          const byRepo = await repoCheckpoints.captureWorkerBox(
+            box,
+            providerName,
+            opts.setDefault === true,
+            (b) => provider.checkpoint!.create(b, name),
+          );
+          if (byRepo) {
+            const { ref, ...where } = byRepo;
+            return { ok: true, name: ref, kind: 'snapshot', ref, provider: providerName, ...where };
           }
           const result = await provider.checkpoint.create(box, name);
           let setDefaultKey: string | undefined;
@@ -3585,10 +3692,16 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           if (noticeId) await clearRelayNotice(box.id, noticeId).catch(() => {});
         }
       } catch (err) {
-        return { ok: false, error: errMsg(err) };
+        // A provider that cannot checkpoint (or a box without a project root)
+        // refuses: not a lifecycle failure.
+        return isRefusalError(err)
+          ? { ok: false, error: errMsg(err), refused: true }
+          : { ok: false, error: errMsg(err) };
       }
     },
     async listCheckpoints(opts): Promise<CheckpointListing> {
+      if (opts.repo) return { projects: [await repoCheckpoints.list(opts.repo, opts.subdir)] };
+      await repoCheckpoints.adopt();
       if (opts.global) return { projects: await buildGlobalCheckpointListing() };
       // The route requires `?project=` for the scoped listing (the hub's cwd is
       // not the user's project), so `project` is present here.
@@ -3607,7 +3720,22 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     },
     async removeCheckpoint(opts): Promise<CheckpointRemoveResult> {
       try {
+        if (opts.repo || opts.segment) {
+          const where = opts.repo
+            ? { repo: opts.repo, ...(opts.subdir ? { subdir: opts.subdir } : {}) }
+            : { segment: opts.segment as string };
+          return await repoCheckpoints.remove(where, opts.ref, opts.provider);
+        }
+        await repoCheckpoints.adopt();
+        if (!opts.project) return { ok: false, error: 'project, repo or segment is required' };
         return await removeCheckpointEverywhere(opts.project, opts.ref, opts.provider);
+      } catch (err) {
+        return { ok: false, error: errMsg(err) };
+      }
+    },
+    async setCheckpointDefault(opts): Promise<CheckpointDefaultResult> {
+      try {
+        return await repoCheckpoints.setDefault(opts);
       } catch (err) {
         return { ok: false, error: errMsg(err) };
       }

@@ -111,6 +111,7 @@ export function parseCreateBox(
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { projectId, repoUrl, agent, provider, name, prompt, fromBranch, setupWizard } = body;
   const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
+  const { repoUrlAsWritten, projectSubdir } = body;
   // Exactly one of projectId / repoUrl: projectId → a registered project on the
   // hub's machine (local file queue); repoUrl → the origin the control-plane
   // worker clones (no local checkout).
@@ -181,12 +182,24 @@ export function parseCreateBox(
   if (repoKey !== undefined && !isRepoKey(repoKey)) {
     return { ok: false, message: 'repoKey must be a repo key (host/path or local:…)' };
   }
+  const asWritten = optionalString(repoUrlAsWritten, 'repoUrlAsWritten');
+  if (!asWritten.ok) return asWritten;
+  if (asWritten.value !== undefined && asWritten.value.length > 1024) {
+    return { ok: false, message: 'repoUrlAsWritten too long (max 1024 chars)' };
+  }
   const req = parseRequester(requester);
   if (!req.ok) return req;
+  const sub = parseProjectSubdir(projectSubdir, 'projectSubdir');
+  if (!sub.ok) return sub;
   return {
     ok: true,
     value: {
       ...(req.value && hasRepo ? { requester: req.value } : {}),
+      // Part of the box's checkpoint key (docs/hub-checkpoints-plan.md).
+      ...(sub.value && hasRepo ? { projectSubdir: sub.value } : {}),
+      // The origin as the PC spells it, when `repoUrl` is its ssh-alias
+      // expansion. Only named in errors (docs/ssh-alias-remotes-plan.md).
+      ...(asWritten.value && hasRepo ? { repoUrlAsWritten: asWritten.value } : {}),
       ...(mid.value ? { managerId: mid.value } : {}),
       // The repo key the sender computed with its own ssh aliases expanded. The
       // hub cannot recompute it, and the PC filed the seed under its slug.
@@ -255,6 +268,16 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
     const r = optionalBool(v[f], `opts.${f}`);
     if (!r.ok) return r;
     if (r.value !== undefined) (out as Record<string, unknown>)[f] = r.value;
+  }
+  // Joined under a checkpoint store dir by the worker: a name, never a path.
+  if (out.snapshot !== undefined && !isCheckpointName(out.snapshot)) {
+    return { ok: false, message: 'opts.snapshot must be a checkpoint name' };
+  }
+  if (v.snapshotSource !== undefined) {
+    if (v.snapshotSource !== 'flag' && v.snapshotSource !== 'default') {
+      return { ok: false, message: 'opts.snapshotSource must be one of flag, default' };
+    }
+    out.snapshotSource = v.snapshotSource;
   }
   const po = parseProviderOptions(v['providerOptions']);
   if (!po.ok) return po;
@@ -1461,6 +1484,37 @@ function parseWorkspaceProjects(v: unknown): Parsed<WorkspaceProjectInput[]> {
  * `requester` on a create: the PC the box is built for. Shape only; the route
  * replaces `machineId` with the caller's verified device when it has one.
  */
+/**
+ * Mirrors `normalizeProjectSubdir` in @agentbox/config (kept local for the same
+ * bundle reason as PROVIDERS); `apps/hub/test/checkpoints-slice.test.ts` holds
+ * the two to the same answers.
+ */
+export function normalizeProjectSubdirLocal(raw: string): string | null {
+  const s = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (s.length === 0) return '';
+  if (s.length > 512 || raw.startsWith('/') || /[\0-\x1f]/.test(s)) return null;
+  const parts = s.split('/');
+  if (parts.some((p) => p === '' || p === '.' || p === '..')) return null;
+  return parts.join('/');
+}
+
+/**
+ * A project's folder inside its repo, off the wire: optional, relative, no
+ * traversal (`normalizeProjectSubdir`). `''` (the repo root) reads as absent.
+ */
+export function parseProjectSubdir(v: unknown, field: string): Parsed<string | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  if (typeof v !== 'string') return { ok: false, message: `${field} must be a string` };
+  const norm = normalizeProjectSubdirLocal(v);
+  if (norm === null) {
+    return {
+      ok: false,
+      message: `${field} must be a relative folder inside the repo (no '..', at most 512 chars)`,
+    };
+  }
+  return { ok: true, value: norm.length > 0 ? norm : undefined };
+}
+
 function parseRequester(
   v: unknown,
 ): Parsed<{ machineId: string; label?: string; folder?: string } | undefined> {
@@ -2396,4 +2450,112 @@ export function newAccountName(typed: string): string | null {
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
   return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
+}
+
+// ── checkpoint store queries (GET|DELETE /checkpoints, PUT /checkpoints/default) ──
+
+const CHECKPOINT_PROVIDER_RE = /^[a-z][a-z0-9-]{0,39}$/;
+const CHECKPOINT_SEGMENT_RE = /^[0-9a-f]{16}-[a-z0-9_]{1,32}$/;
+
+/** A checkpoint name as a path segment of the store: no separators, no `.`/`..`. */
+function isCheckpointName(v: string): boolean {
+  return v.length > 0 && v.length <= 200 && !/[/\\\0]/.test(v) && v !== '.' && v !== '..';
+}
+
+export interface CheckpointScopeQuery {
+  project?: string;
+  repo?: string;
+  subdir?: string;
+  segment?: string;
+}
+
+/**
+ * Which store a checkpoint query names: `project` (an absolute project root on
+ * the hub's machine), `repo` (+ `subdir`: the checkpoints of boxes the hub's
+ * worker built from that repo), or `segment` (an unmatched `-g` group; DELETE
+ * only). Exactly one.
+ */
+export function parseCheckpointScopeQuery(
+  params: URLSearchParams,
+  opts: { allowSegment: boolean },
+): Parsed<CheckpointScopeQuery> {
+  const project = params.get('project') ?? undefined;
+  const repo = params.get('repo') ?? undefined;
+  const segment = params.get('segment') ?? undefined;
+  const given = [project, repo, opts.allowSegment ? segment : undefined].filter(
+    (v) => v !== undefined && v.length > 0,
+  );
+  if (given.length !== 1) {
+    return {
+      ok: false,
+      message: opts.allowSegment
+        ? 'send exactly one of project (an absolute project root), repo (a repo URL) or segment'
+        : 'send exactly one of project (an absolute project root) or repo (a repo URL)',
+    };
+  }
+  if (repo !== undefined && repo.length > 1024) {
+    return { ok: false, message: 'repo too long (max 1024 chars)' };
+  }
+  if (segment && !CHECKPOINT_SEGMENT_RE.test(segment)) {
+    return { ok: false, message: 'segment must be a checkpoint store segment (<hash>-<name>)' };
+  }
+  const sub = parseProjectSubdir(params.get('subdir') ?? undefined, 'subdir');
+  if (!sub.ok) return sub;
+  if (sub.value && !repo) return { ok: false, message: 'subdir is only valid with repo' };
+  return {
+    ok: true,
+    value: {
+      ...(project ? { project } : {}),
+      ...(repo ? { repo } : {}),
+      ...(sub.value ? { subdir: sub.value } : {}),
+      ...(segment && opts.allowSegment ? { segment } : {}),
+    },
+  };
+}
+
+export function parseCheckpointRef(v: string | null | undefined): Parsed<string> {
+  if (!v) return { ok: false, message: 'ref is required (the checkpoint name)' };
+  if (!isCheckpointName(v)) return { ok: false, message: 'ref is not a checkpoint name' };
+  return { ok: true, value: v };
+}
+
+export function parseCheckpointProvider(v: string | null | undefined): Parsed<string | undefined> {
+  if (v === undefined || v === null || v === '') return { ok: true, value: undefined };
+  if (!CHECKPOINT_PROVIDER_RE.test(v))
+    return { ok: false, message: 'provider is not a provider name' };
+  return { ok: true, value: v };
+}
+
+/** Body of PUT /checkpoints/default: `{repo, subdir?, provider, ref: string | null}`. */
+export function parseCheckpointDefault(body: unknown): Parsed<{
+  repo: string;
+  subdir?: string;
+  provider: string;
+  ref: string | null;
+}> {
+  if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
+  const { repo, subdir, provider, ref } = body;
+  if (typeof repo !== 'string' || repo.length === 0 || repo.length > 1024) {
+    return { ok: false, message: 'repo is required (a repo URL, max 1024 chars)' };
+  }
+  if (typeof provider !== 'string' || !CHECKPOINT_PROVIDER_RE.test(provider)) {
+    return { ok: false, message: 'provider is required (a provider name)' };
+  }
+  if (provider === 'docker') {
+    return { ok: false, message: 'docker checkpoints are not stored by repo' };
+  }
+  if (ref !== null && (typeof ref !== 'string' || !isCheckpointName(ref))) {
+    return { ok: false, message: 'ref must be a checkpoint name, or null to clear the default' };
+  }
+  const sub = parseProjectSubdir(subdir, 'subdir');
+  if (!sub.ok) return sub;
+  return {
+    ok: true,
+    value: {
+      repo,
+      ...(sub.value ? { subdir: sub.value } : {}),
+      provider,
+      ref: ref as string | null,
+    },
+  };
 }

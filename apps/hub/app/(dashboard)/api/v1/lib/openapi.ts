@@ -13,6 +13,8 @@ export const ACTIVITY_EVENT_TYPES = [
   'box.paused',
   'box.resumed',
   'box.destroyed',
+  'box.checkpointed',
+  'box.op-failed',
   'git.push',
   'pr.opened',
   'pr.ready',
@@ -21,6 +23,74 @@ export const ACTIVITY_EVENT_TYPES = [
 ];
 
 /** The token sums of `GET /usage` (totals and each group). */
+/** The step names a create or lifecycle op records (core's LIFECYCLE_STEPS). */
+export const LIFECYCLE_STEP_NAMES = [
+  'preflight',
+  'image',
+  'prepare-workspace',
+  'provision',
+  'seed-workspace',
+  'install-agents',
+  'push-credentials',
+  'carry',
+  'bootstrap',
+  'register',
+  'clone-repo',
+  'agent-login',
+  'agent-relogin',
+  'agent-start',
+  'restore',
+  'finalize',
+  'start',
+  'stop',
+  'pause',
+  'resume',
+  'checkpoint',
+  'push',
+];
+
+/** core's LIFECYCLE_ERROR_CATEGORIES. */
+export const LIFECYCLE_ERROR_CATEGORY_NAMES = [
+  'capacity',
+  'config',
+  'quota',
+  'auth',
+  'network',
+  'timeout',
+  'image',
+  'provider-5xx',
+  'agent-login',
+  'oom',
+  'unknown',
+];
+
+/** A create step's timing (benchmark Phase 1). */
+const STEP_TIMINGS = {
+  type: 'array',
+  description: "Per-step timings, in order; a failed create ends with its failing step's ok false.",
+  items: {
+    type: 'object',
+    properties: {
+      step: { type: 'string', enum: LIFECYCLE_STEP_NAMES },
+      ms: { type: 'integer' },
+      ok: { type: 'boolean' },
+    },
+    required: ['step', 'ms', 'ok'],
+  },
+};
+
+/** The timing fields both job shapes carry (benchmark Phase 1). */
+const JOB_TIMING_PROPERTIES = {
+  startedAt: { type: 'string' },
+  finishedAt: { type: 'string' },
+  steps: STEP_TIMINGS,
+  errorCategory: {
+    type: 'string',
+    enum: LIFECYCLE_ERROR_CATEGORY_NAMES,
+    description: "A failed job's error category, beside the free-text error.",
+  },
+};
+
 const USAGE_TOTALS = {
   inputTokens: { type: 'integer' },
   outputTokens: { type: 'integer' },
@@ -732,6 +802,52 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      '/boxes/{id}/perf': {
+        get: {
+          tags: ['Boxes'],
+          summary: "Get the box's per-minute resource buckets",
+          description:
+            "The in-box sampler's resource history (benchmark Phase 2): one bucket per UTC minute, oldest first, folded from the `resources` sample ctl adds to every `box-status` (about every 15 s). Rates and gauges come as `{min, avg, max}` over the minute, counters (`cpuMs`, `thr`, `thrMs`, `disk`) as sums, and `tasks`/`agent` count the samples per state, so a reader can keep only minutes where the box was idle (`tasks.idle == n`) and compare like with like. `busy`/`steal`/`iow` are `/proc/stat` percentages of every visible CPU (a container sees the host's); `use` is the box's own cgroup CPU as % of one CPU, the `docker stats` scale. `cpus` is the cgroup quota when set (`cpuSrc: quota`), else nproc. `disk.dev` is the workspace device, or null when it could not be mapped and the numbers are whole-disk totals. `scores` is every work score the box reported (sha256 over 256 MiB, single thread, score = 256000 / ms), whatever the window. Buckets are kept for `perf.retentionDays` (default 7); a destroyed box's stay readable until then. Benchmark Phase 3 adds, when the hub's history store is on: `agentShare` on each bucket (the share of the minute the agent was working, waiting on the model inside a turn's generation, on tools, or idle), `throughput` (the box's agent turns aggregated as on `GET /perf/turns`) and `turns` (its latest 200 turns in the window: model, output tokens, duration, tokens/s, TTFT; no session or text).",
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default one hour ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+              description:
+                'Turns with fewer output tokens are left out of the tokens/s percentiles.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Minute buckets and work scores',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/BoxPerf' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
       '/boxes/{id}/agent': {
         get: {
           tags: ['Boxes'],
@@ -1256,6 +1372,196 @@ export function buildOpenApi(): Record<string, unknown> {
               },
             },
             '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'Per-owner GitHub accounts on this hub',
+          description:
+            'A control box in `hub.gitAuth=gh` mode can hold a GitHub account per repo owner on top of its default token: every repo of an owner an account lists uses that account for clone, fetch, push, LFS and `gh`; anything else the default. `available` is false elsewhere (a local hub, app mode), with `reason`. The token is never returned. See docs/hub-git-accounts-plan.md.',
+          responses: {
+            '200': {
+              description: 'The accounts',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountList' } },
+              },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        post: {
+          tags: ['Accounts'],
+          summary: 'Add a GitHub account for some repo owners (or replace its token)',
+          description:
+            'Checks the token with GitHub first (the login, the classic scopes, read access to the repos of these owners the hub knows from box registrations and workspaces). A token GitHub refuses is a 400; a repo it cannot read is a warning. An owner another login of the same host already holds is a 409 unless `replace` moves it. Adding a login that is already stored replaces its token and adds the owners.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GitAccountAdd' } },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Stored',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/GitAccountAddResult' },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/check': {
+        post: {
+          tags: ['Accounts'],
+          summary: 'Check a GitHub token without storing it',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['token'],
+                  properties: {
+                    host: { type: 'string', description: 'Default `github.com`.' },
+                    token: { type: 'string' },
+                    owners: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'What GitHub said',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountCheck' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/{host}/{login}': {
+        delete: {
+          tags: ['Accounts'],
+          summary: 'Remove a GitHub account, or one of its owners',
+          parameters: [
+            { name: 'host', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'login', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'owner',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Remove only this owner; the account goes with its last owner.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Removed',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['host', 'login', 'owners', 'accountRemoved'],
+                    properties: {
+                      host: { type: 'string' },
+                      login: { type: 'string' },
+                      owners: { type: 'array', items: { type: 'string' } },
+                      accountRemoved: { type: 'boolean' },
+                    },
+                  },
+                },
+              },
+            },
+            '401': errorResponse,
+            '404': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/login': {
+        post: {
+          tags: ['Accounts'],
+          summary: 'Start a GitHub device sign-in on the hub for some repo owners',
+          description:
+            'Runs `gh auth login --web` on the hub in a throwaway config folder and answers once gh shows the one-time code (`state: waiting`, `userCode`, `url`; open the URL anywhere and enter the code), or still `starting`: poll `GET …/login/{session}`. On approval the hub checks and stores the token like `POST /settings/git-accounts` (`state: done`, `result`). The code expires after 15 minutes. One sign-in per host and owner set; at most 4 in flight.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['owners'],
+                  properties: {
+                    host: { type: 'string', description: 'Default `github.com`.' },
+                    owners: { type: 'array', items: { type: 'string' } },
+                    replace: { type: 'boolean' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The sign-in',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountLogin' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/settings/git-accounts/login/{session}': {
+        get: {
+          tags: ['Accounts'],
+          summary: 'Poll a GitHub device sign-in',
+          parameters: [{ name: 'session', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'The sign-in',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountLogin' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['Accounts'],
+          summary: 'Cancel a GitHub device sign-in',
+          parameters: [{ name: 'session', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'The sign-in, cancelled',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/GitAccountLogin' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
             '503': errorResponse,
           },
         },
@@ -2368,6 +2674,22 @@ export function buildOpenApi(): Record<string, unknown> {
                             additions: { type: 'integer' },
                             deletions: { type: 'integer' },
                             hostOnly: { type: 'boolean' },
+                            size: { type: 'string' },
+                            location: {
+                              type: 'string',
+                              description: 'The location asked for; docker boxes record local.',
+                            },
+                            landedLocation: { type: 'string' },
+                            durationMs: { type: 'integer' },
+                            steps: STEP_TIMINGS,
+                            errorCategory: {
+                              type: 'string',
+                              enum: LIFECYCLE_ERROR_CATEGORY_NAMES,
+                            },
+                            op: {
+                              type: 'string',
+                              enum: ['start', 'stop', 'pause', 'resume', 'checkpoint', 'push'],
+                            },
                             pr: {
                               type: 'object',
                               properties: {
@@ -2662,6 +2984,310 @@ export function buildOpenApi(): Record<string, unknown> {
             '409': errorResponse,
             '429': errorResponse,
             '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/boot': {
+        get: {
+          tags: ['History'],
+          summary: 'Boot time and create failure rates',
+          description:
+            "Boot time per provider, size and location, create failure rates per provider, and lifecycle op timings per provider (benchmark Phase 4), from the activity ledger's `box.ready`, `box.failed` and lifecycle rows. `groups` covers the creates that came up: `totalMs` is job start to ready minus any browser re-login (a human's wait), `steps` the per-step timings. `failures` is per provider, not per placement, since a failed create often never got a size or location: `steps` there counts the step each failed create ended on. `failureRate` leaves out `config` failures (a size or location that does not exist, an invalid `agentbox.yaml`: the user's own configuration, counted in `configFailed`). `size` is the one asked for, else the provider default it resolved to (recorded from Phase 4 on). `location` is where the box landed (docker `local`), null for rows written before Phase 1. Every percentile is null below `minSamples` (5) samples; every aggregate carries its count `n`. The `provider` filter applies to the window's newest 50 000 rows (`truncated`). No box, project or error text is returned.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 7 days ago.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'provider',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'Only this provider (`docker`, `hetzner`, ...).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Boot groups and op timings',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfBoot' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/throughput': {
+        get: {
+          tags: ['History'],
+          summary: 'Throughput and API error rate by placement, per hour',
+          description:
+            "One model's agent throughput and API error rate per clock hour, one series per provider and location (benchmark Phase 4): the same model at the same hour side by side, which is the evidence for a model vendor throttling an egress IP. `tpsP50` is null in an hour with fewer than `minSamples` measured turns; `errorRate` is errors per 100 turns without `plan-limit` (the subscription's own usage limit, counted in `planLimit`); an error from a session that never named a model belongs to no series. With no `model`, the window's most used model is picked; `models` lists the window's models by turns. From the same per-turn rows as `GET /perf/turns`, kept for `perf.retentionDays`.",
+          parameters: [
+            {
+              name: 'model',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: "Default the window's most used model.",
+            },
+            { name: 'agent', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 24 hours ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Hourly series per placement',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfThroughput' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/boxes': {
+        get: {
+          tags: ['History'],
+          summary: 'Boxes with resource samples, latest minute and stalls',
+          description:
+            'Every box that reported resource samples in the window (at most 24 hours before `until`; the box timeline route reads longer ones), most recent first (benchmark Phase 4): its latest minute (`cpus`, own CPU `use` as % of one CPU, `steal`, `throttled` as % of cgroup periods, PSI `some`, memory used %), what it was doing then (`activity`: `boot` while supervisor tasks run, `failed`, `agent` working, `idle`), the stalls flagged that minute (`flags`: `steal` >= 10%, `throttled` >= 20%, `io-stall` PSI io >= 20, `mem-pressure` PSI memory >= 10), `minutes`, `stalledMinutes` (minutes with any flag) and `flagged` (minutes per flag) over the window, and the latest work score. `name`, `provider` and `state` are null for a box the hub no longer lists.',
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default an hour ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Box summaries',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfBoxes' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/turns': {
+        get: {
+          tags: ['History'],
+          summary: 'Agent throughput and model API errors',
+          description:
+            "Per-turn throughput and API error events, derived by the hub from the transcripts it ingests (benchmark Phase 3), aggregated per agent, model, provider and location over the window (on each turn's start). `tps` is output tokens per second of generation (request sent to last token), over the turns with at least `minTokens` output tokens; `ttftMs` is the time to first token where the agent records it (codex only). `errors` counts API errors by category: `plan-limit` (the subscription's usage limit) is kept apart from `rate-limit` (throttling), `overloaded`, `server-error`, `connection`, `timeout`, `auth`, `invalid-request` and `unknown`; `fatalErrors` are the ones that ended a turn, the rest were retried. Placement is the box's at write time (docker `local`, host sessions provider `host`). Kept for `perf.retentionDays` (default 7). No session, prompt or path is returned.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 24 hours ago; clamped to the retention.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+            { name: 'agent', in: 'query', required: false, schema: { type: 'string' } },
+            { name: 'model', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'provider',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: '`docker`, `hetzner`, ..., or `host` for sessions run on a PC.',
+            },
+            { name: 'location', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'minTokens',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 0, default: 200 },
+              description:
+                'Turns with fewer output tokens are counted but left out of the percentiles (they measure the wait for the first token, not generation).',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Throughput groups',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/PerfTurns' } },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/ranking': {
+        get: {
+          tags: ['History'],
+          summary: 'Benchmark ranking from this hub',
+          description:
+            "The Benchmarks page's ranking (benchmark Phase 6b), from this hub's own data, shaped as on agent-box.sh/bench: `rankings.{boot,cpu,io,cost}`, each `{metric, bars, hidden}`, bars best first. One bar per provider (never `host`), the size and location with the most samples for that metric: `value` is the median boot time of successful creates (ms, from the activity ledger), the median of each box's median work score, the median of each box's latest disk probe (write+fsync MB/s, `extra.readMBs` the O_DIRECT read), or the list price per hour of that size, fully busy (USD, the same dated price table as the site; `extra.idleUsdPerHour` where CPU bills only when busy; docker and remote Docker have none). `spread` (p10, p90) needs `minSpread` (5) samples; `samples` counts creates or boxes. `hidden` counts providers with data but no bar for that metric. `sources` says which store this hub has. No box name or id.",
+          parameters: [
+            {
+              name: 'since',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description:
+                'ISO-8601 time or a duration back from now (`30m`, `24h`, `7d`). Default 7 days ago.',
+            },
+            {
+              name: 'until',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+              description: 'ISO-8601 time or a duration back from now. Default now; exclusive.',
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'The ranking',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share/preview': {
+        get: {
+          tags: ['History'],
+          summary: 'Preview the anonymous benchmark submission',
+          description:
+            "Read-only (benchmark Phase 5). `share` is the hub machine's global `bench.share` (`off` by default); `endpoint` is `bench.endpoint` (default `https://agent-box.sh/api/bench`), null with `endpointError` when invalid. `submissions` is the exact JSON a run now would post, one `BenchSubmission` per month of data (schema in `@agentbox/usage-view` `bench.ts`): per complete UTC day, counts and fixed-edge histograms of boot time per step, create failures by category, tokens/s, time to first token, model API errors and resource pressure, keyed by provider, size, location, agent, model and a work-score bucket, plus a random submitter id per month. Never box, project, repo, branch, session, host or user names, ids or paths. `sentDays` are days the endpoint already holds unchanged (left out). Posts and saves nothing: a month never sent shows a fresh `submitter`, and the first send mints the real one.",
+          responses: {
+            '200': {
+              description: 'The preview',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share/send': {
+        post: {
+          tags: ['History'],
+          summary: 'Send the benchmark submission now',
+          description:
+            'Runs the daily submission now. `{force: true}` resends days the endpoint already holds unchanged; the site de-duplicates them per submitter and day. Returns `{posted: [{month, days, stored, unchanged}], skipped}`. 409 while `bench.share` is off; 429 with `Retry-After` when the site rate limits; 502 when it refuses, is not configured or cannot be reached (a submitter id the site refuses is dropped and a new one minted for the next run).',
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { force: { type: 'boolean' } } },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'What was posted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '409': errorResponse,
+            '429': errorResponse,
+            '502': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/perf/share': {
+        put: {
+          tags: ['History'],
+          summary: 'Turn the anonymous benchmark on or off',
+          description:
+            "Writes `bench.share` (`on` or `off`) to the hub machine's global config, as `agentbox config set bench.share on --global` does. The sender reads it on every hourly tick, so no restart is needed. Turning it off sends nothing more; what was already sent stays until `DELETE /perf/share`. Returns `{share}`.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['share'],
+                  properties: { share: { type: 'string', enum: ['on', 'off'] } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The setting now in force',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '500': errorResponse,
+          },
+        },
+        delete: {
+          tags: ['History'],
+          summary: 'Delete every benchmark submission this hub made',
+          description:
+            'Deletes, on the site that holds them, every submission this hub sent (each monthly submitter id with its own secret, kept on the hub), and stops resending any day before today. Returns `{deleted, failed}`; a failed id is kept to retry.',
+          responses: {
+            '200': {
+              description: 'What was deleted',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+            '401': errorResponse,
             '503': errorResponse,
           },
         },
@@ -5675,14 +6301,30 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Checkpoints'],
           summary: "List a project's (or every project's) checkpoints",
           description:
-            'The project checkpoint store lives on the hub machine, keyed by the absolute project root. Pass `?project=<abs root>` for one project, or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.',
+            "The project checkpoint store lives on the hub machine. Pass `?project=<abs root>` for one project (keyed by its absolute path), `?repo=<url>[&subdir=<folder>]` for the cloud checkpoints of the boxes this hub's worker built from that repo (keyed by the repo, since the worker builds from throwaway clones; every spelling of one repo is one key), or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.",
           parameters: [
             {
               name: 'project',
               in: 'query',
               required: false,
               schema: { type: 'string' },
-              description: 'Absolute project root (required unless global=1).',
+              description: 'Absolute project root (one of project, repo or global=1).',
+            },
+            {
+              name: 'repo',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 1024 },
+              description:
+                "A repo URL (https, scp or ssh form): the checkpoints of the boxes this hub's worker built from it.",
+            },
+            {
+              name: 'subdir',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 512 },
+              description:
+                "With repo: the project's folder inside the repo (no `..`). Omit for the repo root.",
             },
             {
               name: 'global',
@@ -5708,14 +6350,36 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Checkpoints'],
           summary: 'Delete a checkpoint',
           description:
-            'Removes one checkpoint from every store that had it and sweeps any dangling default-checkpoint config pointer. Backs `agentbox checkpoint rm`.',
+            "Removes one checkpoint from every store that had it and sweeps any dangling default-checkpoint pointer (project config for a project; the hub's repo default for a repo). Exactly one of project, repo or segment. Backs `agentbox checkpoint rm`.",
           parameters: [
             {
               name: 'project',
               in: 'query',
-              required: true,
+              required: false,
               schema: { type: 'string' },
               description: 'Absolute project root.',
+            },
+            {
+              name: 'repo',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 1024 },
+              description: "A repo URL: a checkpoint of a box this hub's worker built from it.",
+            },
+            {
+              name: 'subdir',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', maxLength: 512 },
+              description: "With repo: the project's folder inside the repo.",
+            },
+            {
+              name: 'segment',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', pattern: '^[0-9a-f]{16}-[a-z0-9_]{1,32}$' },
+              description:
+                'A store segment from an `unmatched` group of the global listing (no project, no repo).',
             },
             {
               name: 'ref',
@@ -5738,6 +6402,53 @@ export function buildOpenApi(): Record<string, unknown> {
               content: {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/CheckpointRemoveResult' },
+                },
+              },
+            },
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
+          },
+        },
+      },
+      '/checkpoints/default': {
+        put: {
+          tags: ['Checkpoints'],
+          summary: "Set or clear the hub's default checkpoint for a repo",
+          description:
+            "What a worker create from that repo (+ folder) on that provider starts from when the requester sends no snapshot. A requested snapshot (the `--snapshot` flag, then the requester\'s project config) still wins. Cleared automatically when the checkpoint is deleted. Backs `agentbox checkpoint set-default` and `checkpoint create --set-default` on a worker-built box.",
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['repo', 'provider', 'ref'],
+                  properties: {
+                    repo: { type: 'string', maxLength: 1024, description: 'A repo URL.' },
+                    subdir: {
+                      type: 'string',
+                      maxLength: 512,
+                      description: "The project\'s folder inside the repo.",
+                    },
+                    provider: { type: 'string', description: 'A cloud provider (not docker).' },
+                    ref: {
+                      type: 'string',
+                      nullable: true,
+                      description: 'The checkpoint name, or null to clear the default.',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'The default as now set',
+              content: {
+                'application/json': {
+                  schema: { $ref: '#/components/schemas/CheckpointDefaultResult' },
                 },
               },
             },
@@ -7281,6 +7992,11 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 'Where the box runs, as the provider names it (hetzner location, DigitalOcean region, daytona region). The landed location: hetzner can fail over from the one asked for. Absent when the provider has no location or it was not recorded.',
             },
+            readyAt: {
+              type: 'number',
+              description:
+                'Epoch ms the create finished, agent start included; readyAt - createdAt is the boot time. Absent on boxes created before it was recorded.',
+            },
             commits: { type: ['number', 'null'] },
             filesTouched: { type: ['number', 'null'] },
             error: { type: ['string', 'null'] },
@@ -8186,6 +8902,12 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 "A failed job's reason — so a create reports the failure, not a silent 'done'.",
             },
+            warnings: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'What a control-plane create did differently from what was asked (a default checkpoint this hub does not have, so the box started from the base image).',
+            },
             provider: { type: 'string' },
             name: { type: 'string' },
             agent: { type: 'string' },
@@ -8202,6 +8924,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 lastError: { type: 'string' },
               },
             },
+            ...JOB_TIMING_PROPERTIES,
           },
           required: ['id', 'status'],
         },
@@ -8217,6 +8940,7 @@ export function buildOpenApi(): Record<string, unknown> {
             name: { type: 'string' },
             agent: { type: 'string' },
             createdAt: { type: 'string' },
+            ...JOB_TIMING_PROPERTIES,
           },
           required: ['id', 'status'],
         },
@@ -8272,10 +8996,533 @@ export function buildOpenApi(): Record<string, unknown> {
             error: { type: 'string' },
           },
         },
+        GitAccount: {
+          type: 'object',
+          required: ['host', 'login', 'owners', 'source', 'addedAt'],
+          properties: {
+            host: { type: 'string' },
+            login: { type: 'string' },
+            owners: { type: 'array', items: { type: 'string' } },
+            source: { type: 'string', enum: ['device', 'token', 'gh-user'] },
+            addedAt: { type: 'string', format: 'date-time' },
+            lastCheck: {
+              type: 'object',
+              required: ['at', 'ok'],
+              properties: {
+                at: { type: 'string', format: 'date-time' },
+                ok: { type: 'boolean' },
+                login: { type: 'string' },
+                error: { type: 'string' },
+              },
+            },
+          },
+        },
+        GitAccountList: {
+          type: 'object',
+          required: ['available', 'accounts'],
+          properties: {
+            available: { type: 'boolean' },
+            reason: { type: 'string' },
+            accounts: { type: 'array', items: { $ref: '#/components/schemas/GitAccount' } },
+          },
+        },
+        GitAccountAdd: {
+          type: 'object',
+          required: ['owners', 'token'],
+          properties: {
+            host: { type: 'string', description: 'Default `github.com`.' },
+            owners: { type: 'array', items: { type: 'string' } },
+            token: { type: 'string', description: 'A classic or fine-grained token. Write-only.' },
+            source: { type: 'string', enum: ['token', 'gh-user'] },
+            replace: { type: 'boolean' },
+          },
+        },
+        GitAccountCheck: {
+          type: 'object',
+          required: ['host', 'login', 'scopes', 'overbroad', 'access', 'warnings'],
+          properties: {
+            host: { type: 'string' },
+            login: { type: 'string' },
+            scopes: { type: 'array', items: { type: 'string' } },
+            overbroad: { type: 'array', items: { type: 'string' } },
+            access: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['repo', 'ok', 'status'],
+                properties: {
+                  repo: { type: 'string' },
+                  ok: { type: 'boolean' },
+                  status: { type: 'integer' },
+                },
+              },
+            },
+            warnings: { type: 'array', items: { type: 'string' } },
+          },
+        },
+        GitAccountAddResult: {
+          type: 'object',
+          required: ['account', 'check', 'warnings', 'moved'],
+          properties: {
+            account: { $ref: '#/components/schemas/GitAccount' },
+            check: { $ref: '#/components/schemas/GitAccountCheck' },
+            warnings: { type: 'array', items: { type: 'string' } },
+            moved: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['owner', 'from'],
+                properties: { owner: { type: 'string' }, from: { type: 'string' } },
+              },
+            },
+          },
+        },
+        GitAccountLogin: {
+          type: 'object',
+          required: ['session', 'host', 'owners', 'state', 'startedAt', 'updatedAt', 'expiresAt'],
+          properties: {
+            session: { type: 'string' },
+            host: { type: 'string' },
+            owners: { type: 'array', items: { type: 'string' } },
+            state: {
+              type: 'string',
+              enum: ['starting', 'waiting', 'saving', 'done', 'error', 'cancelled'],
+            },
+            userCode: { type: 'string' },
+            url: { type: 'string' },
+            result: { $ref: '#/components/schemas/GitAccountAddResult' },
+            error: { type: 'string' },
+            startedAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+            expiresAt: { type: 'string', format: 'date-time' },
+          },
+        },
         AccountPolicy: {
           type: 'object',
           required: ['onLimit'],
           properties: { onLimit: { type: 'string', enum: ['ask', 'switch'] } },
+        },
+        BoxPerf: {
+          type: 'object',
+          required: ['boxId', 'since', 'until', 'retentionDays', 'buckets', 'scores'],
+          properties: {
+            boxId: { type: 'string' },
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            buckets: { type: 'array', items: { $ref: '#/components/schemas/PerfBucket' } },
+            minTokens: { type: 'integer' },
+            throughput: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/PerfTurnGroup' },
+            },
+            turns: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['minute', 'agent', 'model', 'outputTokens', 'durationMs', 'tps'],
+                properties: {
+                  minute: { type: 'string', format: 'date-time' },
+                  agent: { type: 'string' },
+                  model: { type: 'string', nullable: true },
+                  outputTokens: { type: 'integer' },
+                  durationMs: { type: 'integer' },
+                  tps: { type: 'number' },
+                  ttftMs: { type: 'integer' },
+                },
+              },
+            },
+            scores: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['at', 'score', 'ms'],
+                properties: {
+                  at: { type: 'string', format: 'date-time' },
+                  score: { type: 'number', description: '256000 / ms' },
+                  ms: { type: 'number' },
+                },
+              },
+            },
+          },
+        },
+        PerfSpread: {
+          type: 'object',
+          required: ['n', 'p50', 'p90'],
+          properties: {
+            n: { type: 'integer' },
+            p50: { type: 'number', nullable: true, description: 'Null below `minSamples`.' },
+            p90: { type: 'number', nullable: true },
+          },
+        },
+        PerfBoot: {
+          type: 'object',
+          required: ['since', 'until', 'minSamples', 'groups', 'failures', 'ops', 'truncated'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            minSamples: { type: 'integer' },
+            truncated: {
+              type: 'boolean',
+              description: 'The window held more than 50 000 rows; the newest were used.',
+            },
+            groups: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  size: { type: 'string', nullable: true },
+                  location: { type: 'string', nullable: true },
+                  ready: { type: 'integer' },
+                  totalMs: { $ref: '#/components/schemas/PerfSpread' },
+                  steps: {
+                    type: 'array',
+                    items: {
+                      allOf: [
+                        { $ref: '#/components/schemas/PerfSpread' },
+                        { type: 'object', properties: { step: { type: 'string' } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+            failures: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  ready: { type: 'integer' },
+                  failed: { type: 'integer', description: 'Every category but `config`.' },
+                  configFailed: { type: 'integer' },
+                  failureRate: { type: 'number', nullable: true },
+                  errors: { type: 'object', additionalProperties: { type: 'integer' } },
+                  steps: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'The step each failed create ended on.',
+                  },
+                },
+              },
+            },
+            ops: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string' },
+                  op: {
+                    type: 'string',
+                    enum: ['start', 'stop', 'pause', 'resume', 'checkpoint', 'push'],
+                  },
+                  ok: { type: 'integer' },
+                  failed: { type: 'integer' },
+                  errors: { type: 'object', additionalProperties: { type: 'integer' } },
+                  ms: { $ref: '#/components/schemas/PerfSpread' },
+                },
+              },
+            },
+          },
+        },
+        PerfThroughput: {
+          type: 'object',
+          required: [
+            'since',
+            'until',
+            'model',
+            'models',
+            'bucketMs',
+            'minTokens',
+            'minSamples',
+            'series',
+          ],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            model: { type: 'string', nullable: true },
+            models: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { model: { type: 'string' }, turns: { type: 'integer' } },
+              },
+            },
+            bucketMs: { type: 'integer' },
+            minTokens: { type: 'integer' },
+            minSamples: { type: 'integer' },
+            series: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  provider: { type: 'string', nullable: true },
+                  location: { type: 'string', nullable: true },
+                  turns: { type: 'integer' },
+                  measured: { type: 'integer' },
+                  tps: { $ref: '#/components/schemas/PerfSpread' },
+                  errors: { type: 'integer' },
+                  points: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        t: { type: 'string', format: 'date-time' },
+                        turns: { type: 'integer' },
+                        measured: { type: 'integer' },
+                        tpsP50: { type: 'number', nullable: true },
+                        errors: { type: 'integer' },
+                        planLimit: { type: 'integer' },
+                        errorRate: { type: 'number', nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        PerfBoxes: {
+          type: 'object',
+          required: ['since', 'until', 'retentionDays', 'clamped', 'boxes'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            clamped: {
+              type: 'boolean',
+              description:
+                'The window asked for was longer than 24 hours; `since` is where it was cut.',
+            },
+            boxes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  name: { type: 'string', nullable: true },
+                  provider: { type: 'string', nullable: true },
+                  state: { type: 'string', nullable: true },
+                  minute: { type: 'string', format: 'date-time' },
+                  n: { type: 'integer' },
+                  cpus: { type: 'number' },
+                  use: {
+                    type: 'number',
+                    description:
+                      "The box's own cgroup CPU, % of one CPU; absent without cgroup v2.",
+                  },
+                  busy: {
+                    type: 'number',
+                    description:
+                      '`/proc/stat` busy, % of every visible CPU (a container sees the host).',
+                  },
+                  steal: { type: 'number' },
+                  throttled: { type: 'number' },
+                  psi: {
+                    type: 'object',
+                    properties: {
+                      cpu: { type: 'number' },
+                      io: { type: 'number' },
+                      mem: { type: 'number' },
+                    },
+                  },
+                  memUsed: { type: 'number' },
+                  activity: { type: 'string', enum: ['boot', 'failed', 'agent', 'idle'] },
+                  flags: {
+                    type: 'array',
+                    items: {
+                      type: 'string',
+                      enum: ['steal', 'throttled', 'io-stall', 'mem-pressure'],
+                    },
+                  },
+                  minutes: { type: 'integer', description: 'Minutes with samples in the window.' },
+                  stalledMinutes: {
+                    type: 'integer',
+                    description: 'Minutes in the window with any flag.',
+                  },
+                  flagged: {
+                    type: 'object',
+                    additionalProperties: { type: 'integer' },
+                    description: 'Minutes in the window per flag.',
+                  },
+                  score: {
+                    type: 'object',
+                    properties: {
+                      score: { type: 'number' },
+                      at: { type: 'string', format: 'date-time' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        PerfTurns: {
+          type: 'object',
+          required: ['since', 'until', 'retentionDays', 'minTokens', 'groups'],
+          properties: {
+            since: { type: 'string', format: 'date-time' },
+            until: { type: 'string', format: 'date-time' },
+            retentionDays: { type: 'integer' },
+            minTokens: { type: 'integer' },
+            groups: { type: 'array', items: { $ref: '#/components/schemas/PerfTurnGroup' } },
+          },
+        },
+        PerfTurnGroup: {
+          type: 'object',
+          required: [
+            'agent',
+            'model',
+            'provider',
+            'location',
+            'turns',
+            'measured',
+            'outputTokens',
+            'tps',
+            'ttftMs',
+            'errors',
+            'fatalErrors',
+          ],
+          properties: {
+            agent: { type: 'string' },
+            model: { type: 'string', nullable: true },
+            provider: { type: 'string', nullable: true },
+            location: { type: 'string', nullable: true },
+            turns: { type: 'integer', description: 'Every turn in the window.' },
+            measured: { type: 'integer', description: 'Turns with at least `minTokens` output.' },
+            outputTokens: { type: 'integer' },
+            tps: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                p10: { type: 'number' },
+                p50: { type: 'number' },
+                p90: { type: 'number' },
+              },
+            },
+            ttftMs: {
+              type: 'object',
+              nullable: true,
+              properties: { p50: { type: 'integer' }, n: { type: 'integer' } },
+            },
+            errors: {
+              type: 'object',
+              description: 'API errors per category.',
+              additionalProperties: { type: 'integer' },
+            },
+            fatalErrors: { type: 'integer' },
+          },
+        },
+        PerfMinMaxAvg: {
+          type: 'object',
+          required: ['min', 'avg', 'max'],
+          properties: { min: { type: 'number' }, avg: { type: 'number' }, max: { type: 'number' } },
+        },
+        PerfBucket: {
+          type: 'object',
+          required: [
+            'minute',
+            'n',
+            'dtMs',
+            'cpus',
+            'cpuSrc',
+            'busy',
+            'steal',
+            'iow',
+            'cpuMs',
+            'load1',
+            'tasks',
+            'agent',
+            'costUs',
+          ],
+          properties: {
+            minute: {
+              type: 'string',
+              format: 'date-time',
+              description: 'Start of the UTC minute.',
+            },
+            n: { type: 'integer', description: 'Samples folded in.' },
+            dtMs: { type: 'integer', description: 'Sum of the sample windows, ms.' },
+            cpus: { type: 'number' },
+            cpuSrc: { type: 'string', enum: ['quota', 'nproc'] },
+            busy: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            steal: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            iow: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            use: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            cpuMs: { type: 'integer', description: 'CPU ms the box used in the minute.' },
+            periods: { type: 'integer', description: 'cgroup CPU quota periods (`nr_periods`).' },
+            thr: {
+              type: 'integer',
+              description:
+                'cgroup periods throttled (`nr_throttled`). `thr / periods` is the share of quota periods the box was throttled in: the stall signal to compare across boxes.',
+            },
+            thrMs: {
+              type: 'integer',
+              description:
+                'cgroup `throttled_usec` in ms. NOT wall time: the kernel adds the throttled time of each CPU run queue, so it sums across every CPU the cgroup ran on and can exceed `dtMs`. Compare `thr / periods` instead.',
+            },
+            psi: {
+              type: 'object',
+              description:
+                'PSI avg10 per resource (`cpu`, `io`, `mem`), each `{some, full}`; absent where the kernel has none (E2B).',
+              additionalProperties: {
+                type: 'object',
+                properties: {
+                  some: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+                  full: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+                },
+              },
+            },
+            disk: {
+              type: 'object',
+              properties: {
+                dev: { type: 'string', nullable: true },
+                rB: { type: 'integer' },
+                wB: { type: 'integer' },
+                rOps: { type: 'integer' },
+                wOps: { type: 'integer' },
+              },
+            },
+            load1: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            memAvailMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            memTotalMiB: { type: 'integer' },
+            memSrc: {
+              type: 'string',
+              enum: ['cgroup', 'meminfo'],
+              description:
+                "`cgroup` under a cgroup memory limit: total = `memory.max`, available = total minus (`memory.current` - `inactive_file`), the `docker stats` formula, swap from `memory.swap.*`. `meminfo` otherwise (a VM, or a container with no limit, where the numbers are the host's).",
+            },
+            swapUsedMiB: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            swapTotalMiB: { type: 'integer' },
+            tasks: {
+              type: 'object',
+              description: 'Samples per supervisor state: `boot`, `idle`, `failed`.',
+              additionalProperties: { type: 'integer' },
+            },
+            agent: {
+              type: 'object',
+              description: 'Samples per agent state: `working`, `idle`, `none`.',
+              additionalProperties: { type: 'integer' },
+            },
+            scoreSamples: {
+              type: 'integer',
+              description: 'Samples whose window had the work score running.',
+            },
+            costUs: { $ref: '#/components/schemas/PerfMinMaxAvg' },
+            agentShare: {
+              type: 'object',
+              description:
+                'Share of the minute (0-1) the agent was working, waiting on the model (inside a turn generation), on tools (working minus model), or idle. Benchmark Phase 3; absent without agent samples.',
+              properties: {
+                working: { type: 'number' },
+                model: { type: 'number' },
+                tools: { type: 'number' },
+                idle: { type: 'number' },
+              },
+            },
+          },
         },
         AgentState: {
           type: 'object',
@@ -8308,8 +9555,31 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'string',
               description: 'The config key written when setDefault was requested.',
             },
+            defaultStore: {
+              type: 'string',
+              enum: ['hub'],
+              description:
+                "`hub` when setDefault was stored as this hub's default for the box's repo (a box its worker built) instead of in a project config.",
+            },
+            repo: {
+              type: 'string',
+              description: "The repo (`host/path`) a worker-built box's checkpoint is filed under.",
+            },
+            subdir: { type: 'string', description: "With repo: the project's folder in it." },
           },
           required: ['ok', 'name', 'kind', 'ref', 'provider'],
+        },
+        CheckpointDefaultResult: {
+          type: 'object',
+          properties: {
+            ok: { const: true },
+            provider: { type: 'string' },
+            ref: { type: 'string', nullable: true },
+            repo: { type: 'string', description: 'The repo (`host/path`).' },
+            subdir: { type: 'string' },
+            previous: { type: 'string', description: 'The default this replaced or cleared.' },
+          },
+          required: ['ok', 'provider', 'ref', 'repo'],
         },
         CheckpointItem: {
           type: 'object',
@@ -8334,12 +9604,23 @@ export function buildOpenApi(): Record<string, unknown> {
               items: {
                 type: 'object',
                 properties: {
-                  segment: { type: 'string', description: 'The path-hash store segment.' },
+                  segment: { type: 'string', description: 'The store segment (`<hash>-<name>`).' },
                   projectRoot: {
                     type: 'string',
                     description: 'Absent for an orphan segment whose project config was GC-ed.',
                   },
                   label: { type: 'string' },
+                  repo: {
+                    type: 'string',
+                    description:
+                      "Set for the checkpoints of boxes this hub's worker built from a repo (`host/path`).",
+                  },
+                  subdir: { type: 'string', description: "With repo: the project's folder in it." },
+                  unmatched: {
+                    type: 'boolean',
+                    description:
+                      'Neither a project config nor a repo: removable only by `segment`.',
+                  },
                   items: { type: 'array', items: { $ref: '#/components/schemas/CheckpointItem' } },
                 },
                 required: ['segment', 'label', 'items'],
@@ -8366,6 +9647,12 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'array',
               items: { type: 'string' },
               description: "Dangling pointers in a layer we can't auto-edit (warned, not cleared).",
+            },
+            clearedHubDefaults: {
+              type: 'array',
+              items: { type: 'string' },
+              description:
+                'Providers whose hub repo default named the removed checkpoint (cleared).',
             },
           },
           required: ['ok', 'removed', 'clearedKeys', 'warnedKeys'],
@@ -8437,7 +9724,19 @@ export function buildOpenApi(): Record<string, unknown> {
             repoUrl: {
               type: 'string',
               description:
-                "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl.",
+                "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl. A client whose origin uses an `~/.ssh/config` host alias sends the alias-expanded URL here (`git@github.com:org/repo`), never the alias: the hub cannot resolve it.",
+            },
+            repoUrlAsWritten: {
+              type: 'string',
+              maxLength: 1024,
+              description:
+                'With repoUrl only: the origin exactly as the client checkout spells it, when `repoUrl` is its ssh-alias expansion (`git@github-work:org/repo`). The hub never resolves it. A failed clone names the alias and the `--local` workaround, since the alias usually selects a key the hub does not have.',
+            },
+            projectSubdir: {
+              type: 'string',
+              maxLength: 512,
+              description:
+                "With repoUrl only: the project's folder inside the repo (`packages/api`), when the client's project root is not the repo's top level. Part of the box's checkpoint key, so two projects of one repo keep separate checkpoints. Relative, no `..`.",
             },
             agent: {
               type: 'string',
@@ -8471,6 +9770,17 @@ export function buildOpenApi(): Record<string, unknown> {
               description:
                 "Box-shaping knobs the caller already resolved (image, snapshot, limits, size/location, carry, credential-sync, ...), so a hub-routed create builds the same box an inline one would. Absent keys fall back to the hub's own config.",
               properties: {
+                snapshot: {
+                  type: 'string',
+                  description:
+                    "The checkpoint to start from: the client's `--snapshot`, else its project's configured default. On a control box it is looked up among the checkpoints of the repo (+ projectSubdir). Absent: the hub's own default for the repo and provider, else the base image.",
+                },
+                snapshotSource: {
+                  type: 'string',
+                  enum: ['flag', 'default'],
+                  description:
+                    '`flag`: snapshot was asked for explicitly, so one the hub does not have fails the create before anything is provisioned. `default` (and absent, what older clients send): a missing snapshot starts from the base image with a warning on the job.',
+                },
                 persistent: {
                   type: 'boolean',
                   description:
@@ -8617,6 +9927,11 @@ export function buildOpenApi(): Record<string, unknown> {
             configured: {
               type: 'boolean',
               description: 'Base image baked (usable for create) on this host.',
+            },
+            default: {
+              type: 'boolean',
+              description:
+                "true on the one row this hub's own `box.provider` names (a `docker:<alias>` row with ?hosts=expand); absent elsewhere, and on every row when the catalog does not list it. A create picker with nothing better to go on opens here, else on the first configured row.",
             },
             kind: { type: 'string', enum: ['local', 'cloud'] },
             credentials: {

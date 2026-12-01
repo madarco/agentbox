@@ -67,6 +67,29 @@ export function mergeRemoteProviders(input: MergeRemoteProvidersInput): Provider
 }
 
 /**
+ * Mark the row this hub's own `box.provider` / `box.remoteDockerHost` names, and
+ * only that one: a row taken from a control box carries ITS default, which says
+ * nothing about a create on this hub. A remote-docker default matches its
+ * `docker:<alias>` row when the list expands hosts, the bare row when it does not.
+ */
+export function withDefaultProvider(
+  providers: readonly ProviderOption[],
+  configured: { provider: string; remoteDockerHost?: string } | null,
+): ProviderOption[] {
+  const { provider, remoteDockerHost } = configured ?? {};
+  const specs =
+    provider === 'remote-docker' && remoteDockerHost
+      ? [`docker:${remoteDockerHost}`, provider]
+      : [provider];
+  const id = specs.find((s) => providers.some((p) => p.id === s));
+  return providers.map((row) => {
+    const p = { ...row };
+    delete p.default;
+    return p.id === id ? { ...p, default: true } : p;
+  });
+}
+
+/**
  * Drop plain `docker` and list `remote-docker` first, for a hub that has no
  * local docker of its own to offer.
  *

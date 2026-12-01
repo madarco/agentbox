@@ -3,6 +3,11 @@ import type { HubBackend } from './lib/boxes/backend-types';
 import type { DeviceService } from './lib/backend/devices';
 import type { HistoryService } from './lib/backend/history';
 import type { MemoryService } from './lib/backend/history-memory';
+import type { PerfService } from './lib/backend/perf';
+import type { PerfTurnsService } from './lib/backend/perf-turns';
+import type { BenchShareService } from './lib/backend/bench-share';
+import type { LabService } from './lib/backend/bench-lab';
+import type { LabSender } from './lib/backend/bench-lab-send';
 import type { SkillProposals } from './lib/backend/skill-proposals';
 import type { ShareStore } from './lib/backend/usage-share';
 import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
@@ -30,6 +35,29 @@ declare global {
   // of `@agentbox/relay` and would not see the server's installed ledger.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_ACTIVITY: ActivityStore | undefined;
+
+  // Per-box resource buckets (benchmark Phase 2), fed by the relay's box-status
+  // hook; `/api/v1/boxes/{id}/perf` reads them through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_PERF: PerfService | undefined;
+  // Per-turn agent throughput and model API errors (benchmark Phase 3);
+  // `/api/v1/perf/turns` and the box perf route read them through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_PERF_TURNS: PerfTurnsService | undefined;
+  // The opt-in anonymous benchmark sender (benchmark Phase 5);
+  // `/api/v1/perf/share/*` reach it through here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_SHARE: BenchShareService | undefined;
+  // Lab benchmark runs (docs/bench-lab-plan.md); `/api/v1/bench/lab/*` reach it here.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB: LabService | undefined;
+  // The owner-only lab switch (AGENTBOX_BENCH_LAB), set by the server whether or
+  // not the lab store opened, so the routes 404 on a user's hub either way.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB_ENABLED: (() => boolean) | undefined;
+  // The lab run sender (docs/bench-lab-plan.md, Phase 3).
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BENCH_LAB_SEND: LabSender | undefined;
 
   // The usage shares this hub made (share.json). One per process: the share routes
   // may be bundled with separate copies of the store module.

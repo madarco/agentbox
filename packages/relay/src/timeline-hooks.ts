@@ -2,9 +2,15 @@
 // box sends the relay (`git.push`, the `gh` shim) and create jobs a queue worker
 // finishes. Each runs after the real work has answered, so every one swallows
 // its own failures — a log miss must never change an RPC result or a job status.
-import { thisMachine } from '@agentbox/config';
+import { loadEffectiveConfig, thisMachine } from '@agentbox/config';
 import { readState } from '@agentbox/sandbox-core';
-import { activityLedger, recordActivity } from './activity/ledger.js';
+import {
+  activityLedger,
+  activityPlacement,
+  canonicalActivityProvider,
+  jobDurationMs,
+  recordActivity,
+} from './activity/ledger.js';
 import { ghRunContext, ghVerbArgv, resolveGhTarget, runHostGh } from './gh.js';
 import type { QueueJob } from './queue.js';
 import { managerIdForTarget } from './workspaces/manager.js';
@@ -272,7 +278,11 @@ export async function recordBoxGhResult(
     if (ghTarget.error) return;
     const repo = verb[1] === 'merge' ? prMergeRepo(verb.slice(2)) : undefined;
     const run = ghRunContext(ctx.hostPath, ctx.originUrl, prViewArgs(lead, target, repo));
-    const view = await runHostGh(run.args, run.cwd, { host: ghTarget.host, timeoutMs: 20_000 });
+    const view = await runHostGh(run.args, run.cwd, {
+      host: ghTarget.host,
+      timeoutMs: 20_000,
+      accountFor: ctx.originUrl ?? '',
+    });
     if (view.exitCode !== 0) return;
     const pr = JSON.parse(view.stdout) as GhPrJson;
     const parsed = parsePrUrl(pr.url);
@@ -345,6 +355,21 @@ export async function recordCreateJobTimeline(job: QueueJob): Promise<void> {
     const agent = jobAgent(job);
     const name = box?.name ?? (job.boxName || job.createOpts.name);
     const branch = box?.gitWorktrees?.[0]?.branch ?? box?.cloud?.workspaceBranch;
+    const durationMs = jobDurationMs(job);
+    // An empty spec is the project's default: resolve it the way the queue
+    // worker does (same machine, same `workspace` path, same config), so an
+    // early failure (no box record yet) names the provider the worker used
+    // instead of landing in `unknown`.
+    const spec =
+      job.providerName ||
+      (box?.provider
+        ? undefined
+        : await loadEffectiveConfig(job.createOpts.workspace)
+            .then((c) => c.effective.box.provider || 'docker')
+            .catch(() => undefined));
+    const provider =
+      box?.provider ??
+      (spec ? canonicalActivityProvider(spec, job.createOpts.remoteHost) : undefined);
     await recordActivity({
       id: `job:${job.id}:${ready ? 'ready' : 'failed'}`,
       type: ready ? 'box.ready' : 'box.failed',
@@ -354,9 +379,20 @@ export async function recordCreateJobTimeline(job: QueueJob): Promise<void> {
       ...(name ? { boxName: name } : {}),
       ...(agent ? { agent } : {}),
       ...(branch ? { branch } : {}),
-      ...(box?.provider || job.providerName ? { provider: box?.provider ?? job.providerName } : {}),
+      // Unrecorded only when the project's config could not be read.
+      ...(provider ? { provider } : {}),
       ...(job.createOpts.repoUrl ? { repoUrl: job.createOpts.repoUrl } : {}),
       ...(ws ? { workspaceId: ws.id } : {}),
+      ...(provider
+        ? activityPlacement(
+            provider,
+            { size: job.createOpts.size, location: job.createOpts.location },
+            box,
+          )
+        : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(job.steps?.length ? { steps: job.steps } : {}),
+      ...(!ready && job.errorCategory ? { errorCategory: job.errorCategory } : {}),
     });
     if (!ws) return;
     const [tasks, byJob, byBox] = await Promise.all([

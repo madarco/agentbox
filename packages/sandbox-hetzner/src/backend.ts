@@ -109,6 +109,7 @@ const SCAFFOLDING_FALLBACK_IMAGE = 'agentbox/box:dev';
 const VPS_USER = 'vscode';
 const PROVISION_SSH_DEADLINE_MS = 10 * 60_000;
 const ACTION_DEADLINE_MS = 5 * 60_000;
+const FLUSH_TIMEOUT_MS = 120_000;
 const SNAPSHOT_DEADLINE_MS = 20 * 60_000;
 // `cx22` was deprecated by Hetzner in early 2026; `cx23` is the drop-in
 // replacement with the same 2 vCPU / 4 GB / 40 GB shape on x86.
@@ -741,6 +742,7 @@ export const hetznerBackend: CloudBackend = {
         inbound: inboundPolicy,
         publicHost: vpsIp,
         location: landed,
+        landedSize: provisioned.name,
         resources: {
           cpu: provisioned.cores,
           memory: provisioned.memory,
@@ -1089,6 +1091,21 @@ export const hetznerBackend: CloudBackend = {
   async createSnapshot(h, name): Promise<void> {
     const id = Number.parseInt(h.sandboxId, 10);
     const c = client();
+    // The image is taken of the live disk, so writes still in the page cache
+    // are silently missing from it. A powered-off box has nothing to flush (and
+    // no SSH); any other box that can't be flushed is refused, because a
+    // checkpoint missing files looks exactly like a good one.
+    if ((await this.state(h)) !== 'paused') {
+      const flush = await this.exec(h, 'sudo sync', { attemptTimeoutMs: FLUSH_TIMEOUT_MS });
+      if (flush.exitCode !== 0) {
+        throw new Error(
+          `hetzner: could not flush the box's disk before the checkpoint ` +
+            `(exit ${String(flush.exitCode)}${flush.stderr.trim() ? `: ${flush.stderr.trim()}` : ''}); ` +
+            'refusing to capture it, recent files could be missing. ' +
+            'Retry, or stop the box and checkpoint it while it is off.',
+        );
+      }
+    }
     const { image } = await withHetznerRetry(
       { method: 'createImage', retryOnAmbiguous: false, attemptTimeoutMs: 120_000 },
       () =>

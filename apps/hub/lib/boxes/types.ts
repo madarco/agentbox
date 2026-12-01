@@ -118,6 +118,11 @@ export interface Box {
    * one asked for. Absent = the provider has no location, or not recorded.
    */
   location?: string;
+  /**
+   * Epoch ms the create finished, agent start included; `readyAt - createdAt`
+   * is the boot time (benchmark Phase 1). Absent on boxes created before it.
+   */
+  readyAt?: number;
   // null when the metric has no host-side source yet (rendered as "—").
   commits: number | null;
   filesTouched: number | null;
@@ -388,6 +393,8 @@ export interface ProviderOption {
   id: string;
   label: string;
   configured: boolean;
+  /** Set on the row this hub's `box.provider` names; absent on every other row. */
+  default?: boolean;
   // ── the provider's declarative descriptor, straight through ──
   // Sourced from a sync snapshot (the built-in table, or `~/.agentbox/plugins.json`
   // for a community provider), so these are always present and cost nothing to

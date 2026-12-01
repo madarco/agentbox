@@ -128,3 +128,66 @@ describe('pi refused credential (measured 2026-11-28, a bogus Anthropic key)', (
     expect(auths(header + reply('2026-11-27T10:00:00.000Z', DEAD))).toEqual([]);
   });
 });
+
+describe('pi throughput and API errors (benchmark Phase 3)', () => {
+  const head = L({
+    type: 'session',
+    version: 3,
+    id: SID,
+    timestamp: '2026-11-28T10:00:00.000Z',
+    cwd: '/w',
+  });
+  const msg = (id: string, timestamp: string, message: Record<string, unknown>): string =>
+    L({
+      type: 'message',
+      id,
+      parentId: null,
+      timestamp,
+      message: { role: 'assistant', ...message },
+    });
+  it('times a message from its stream start to its entry, and classifies an error', () => {
+    const records = piHistoryModule
+      .parse(
+        {
+          path: PATH,
+          offset: 0,
+          bytes: Buffer.from(
+            head +
+              msg('e1', '2026-11-28T10:00:10.000Z', {
+                model: 'claude-opus-5-5',
+                timestamp: Date.parse('2026-11-28T10:00:02.000Z'),
+                content: [{ type: 'text', text: 'ok' }],
+                usage: { input: 1, output: 800 },
+                stopReason: 'stop',
+              }) +
+              msg('e2', '2026-11-28T10:00:20.000Z', {
+                model: 'claude-opus-5-5',
+                timestamp: Date.parse('2026-11-28T10:00:19.000Z'),
+                content: [],
+                stopReason: 'error',
+                errorMessage:
+                  '529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+              }) +
+              msg('e3', '2026-11-28T10:00:30.000Z', { content: [], stopReason: 'aborted' }),
+          ),
+        },
+        {},
+      )
+      .records.filter((r) => r.kind === 'throughput' || r.kind === 'api-error');
+    expect(records).toEqual([
+      expect.objectContaining({
+        kind: 'throughput',
+        turnId: 'e1',
+        outputTokens: 800,
+        startMs: Date.parse('2026-11-28T10:00:02.000Z'),
+        endMs: Date.parse('2026-11-28T10:00:10.000Z'),
+      }),
+      expect.objectContaining({
+        kind: 'api-error',
+        category: 'overloaded',
+        status: 529,
+        fatal: true,
+      }),
+    ]);
+  });
+});

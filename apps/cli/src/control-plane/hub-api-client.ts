@@ -171,6 +171,8 @@ export interface HubApiJob {
   boxId?: string;
   /** A failed job's reason — surfaced so a create reports a failure, not a silent "done". */
   error?: string;
+  /** What the create did differently from what was asked (e.g. a default checkpoint the hub lacks). */
+  warnings?: string[];
   provider?: string;
   name?: string;
   agent?: string;
@@ -217,10 +219,17 @@ export interface HubApiCreateBoxInput {
   /** Exactly one of projectId / repoUrl. */
   projectId?: string;
   repoUrl?: string;
+  /**
+   * The origin as the checkout spells it, when it is an `~/.ssh/config` alias
+   * and `repoUrl` carries the expansion (with repoUrl only).
+   */
+  repoUrlAsWritten?: string;
   /** `repoUrl`'s key with this machine's ssh aliases expanded (with repoUrl only). */
   repoKey?: string;
   /** This PC, as the box's origin machine (with repoUrl only). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The project's folder inside the repo: part of the box's checkpoint key (with repoUrl only). */
+  projectSubdir?: string;
   agent: AgentId | 'none';
   provider?: string;
   name?: string;
@@ -408,6 +417,11 @@ export interface HubApiCheckpointCreate {
   dir?: string;
   /** The default-checkpoint config key written when --set-default was requested. */
   setDefaultKey?: string;
+  /** `hub`: --set-default was stored as the hub's default for the box's repo. */
+  defaultStore?: 'hub';
+  /** The repo (`host/path`) and folder a worker-built box's checkpoint is filed under. */
+  repo?: string;
+  subdir?: string;
 }
 
 /** One checkpoint row from `GET /checkpoints` (defaults resolved server-side). */
@@ -424,6 +438,11 @@ export interface HubApiCheckpointProject {
   segment: string;
   projectRoot?: string;
   label: string;
+  /** Set for the checkpoints of boxes the hub's worker built from a repo. */
+  repo?: string;
+  subdir?: string;
+  /** No project config and no repo: removable only by `segment`. */
+  unmatched?: boolean;
   items: HubApiCheckpointItem[];
 }
 
@@ -437,6 +456,32 @@ export interface HubApiCheckpointRemove {
   removed: string[];
   clearedKeys: string[];
   warnedKeys: string[];
+  /** Providers whose hub repo default named the removed checkpoint (cleared). */
+  clearedHubDefaults?: string[];
+}
+
+/** Result of `PUT /checkpoints/default`. */
+export interface HubApiCheckpointDefault {
+  ok: true;
+  provider: string;
+  ref: string | null;
+  repo: string;
+  subdir?: string;
+  previous?: string;
+}
+
+/** Which checkpoint store a query names: a project path, a repo (+ folder), or a bare segment. */
+export type HubApiCheckpointScope =
+  | { project: string }
+  | { repo: string; subdir?: string }
+  | { segment: string };
+
+function checkpointScopeQuery(scope: HubApiCheckpointScope, q: URLSearchParams): void {
+  if ('project' in scope) q.set('project', scope.project);
+  else if ('repo' in scope) {
+    q.set('repo', scope.repo);
+    if (scope.subdir) q.set('subdir', scope.subdir);
+  } else q.set('segment', scope.segment);
 }
 
 /** The local (docker) prune tally — mirrors the backend PruneResultView. */
@@ -637,6 +682,59 @@ export interface HubApiAccountList {
   machine?: string;
   /** `accounts.json` cannot be trusted (the message names the file); only the `default`s are listed. */
   storeError?: string;
+}
+
+/** A per-owner GitHub account on a control-box hub (never carries the token). */
+export interface HubApiGitAccount {
+  host: string;
+  login: string;
+  owners: string[];
+  source: 'device' | 'token' | 'gh-user';
+  addedAt: string;
+  lastCheck?: { at: string; ok: boolean; login?: string; error?: string };
+}
+
+export interface HubApiGitAccountList {
+  available: boolean;
+  reason?: string;
+  accounts: HubApiGitAccount[];
+}
+
+export interface HubApiGitAccountCheck {
+  host: string;
+  login: string;
+  scopes: string[];
+  overbroad: string[];
+  access: { repo: string; ok: boolean; status: number }[];
+  warnings: string[];
+}
+
+export interface HubApiGitAccountAddResult {
+  account: HubApiGitAccount;
+  check: HubApiGitAccountCheck;
+  warnings: string[];
+  moved: { owner: string; from: string }[];
+}
+
+export interface HubApiGitAccountLogin {
+  session: string;
+  host: string;
+  owners: string[];
+  state: 'starting' | 'waiting' | 'saving' | 'done' | 'error' | 'cancelled';
+  userCode?: string;
+  url?: string;
+  result?: HubApiGitAccountAddResult;
+  error?: string;
+  startedAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+
+export interface HubApiGitAccountRemoved {
+  host: string;
+  login: string;
+  owners: string[];
+  accountRemoved: boolean;
 }
 
 export interface HubApiCheckoutReport {
@@ -1238,6 +1336,11 @@ export class HubApiClient {
     this.fetchImpl = target.fetchImpl ?? fetch;
     this.sessionOverride = target.session;
     this.sessionTurnOverride = target.sessionTurn;
+  }
+
+  /** The hub this client talks to (shown to the user before a credential is sent). */
+  get url(): string {
+    return this.base;
   }
 
   /** Which host agent session is calling, so the hub can stamp its timeline. */
@@ -1944,6 +2047,45 @@ export class HubApiClient {
     return this.request<HubApiUsageReport>('GET', `/usage${s ? `?${s}` : ''}`);
   }
 
+  // ── performance (docs/sandbox-benchmark-plan.md, Phase 4) ──
+
+  /**
+   * One of the read-only perf routes: `boot`, `turns`, `throughput`, `boxes`
+   * (under `/perf/`), or a box's timeline with `box`. Shapes are documented in
+   * the hub's OpenAPI; the caller types what it reads.
+   */
+  perf<T>(
+    route: 'boot' | 'turns' | 'throughput' | 'boxes' | { box: string },
+    q: Record<string, string | undefined> = {},
+  ): Promise<T> {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') qs.set(k, v);
+    const s = qs.toString();
+    const path =
+      typeof route === 'string' ? `/perf/${route}` : `/boxes/${encodeURIComponent(route.box)}/perf`;
+    return this.request<T>('GET', `${path}${s ? `?${s}` : ''}`);
+  }
+
+  // ── lab benchmark runs (docs/bench-lab-plan.md) ──
+
+  benchLab<T>(
+    method: 'GET' | 'POST',
+    path: '' | `/${string}` | `?${string}`,
+    body?: Record<string, unknown>,
+  ): Promise<T> {
+    return this.request<T>(method, `/bench/lab/runs${path}`, body);
+  }
+
+  benchLabToken<T>(method: 'GET' | 'PUT' | 'DELETE', token?: string): Promise<T> {
+    return this.request<T>(method, '/bench/lab/token', token === undefined ? undefined : { token });
+  }
+
+  benchLabSchedule<T>(body?: { schedule: string; at?: number }): Promise<T> {
+    return body
+      ? this.request<T>('PUT', '/bench/lab/schedule', body)
+      : this.request<T>('GET', '/bench/lab/schedule');
+  }
+
   // ── session history ──
 
   async listHistorySessions(f: HubApiHistoryFilter = {}): Promise<HubApiHistorySession[]> {
@@ -2053,25 +2195,43 @@ export class HubApiClient {
     );
   }
 
-  /** List a project's checkpoints (docker + cloud), or every project's with `global`. */
+  /**
+   * List a project's checkpoints (docker + cloud), the cloud checkpoints of the
+   * boxes the hub's worker built from a `repo` (+ `subdir`), or every project's
+   * with `global`.
+   */
   listCheckpoints(
-    opts: { project?: string; global?: boolean } = {},
+    opts: { project?: string; repo?: string; subdir?: string; global?: boolean } = {},
   ): Promise<HubApiCheckpointListing> {
     const q = new URLSearchParams();
     if (opts.global) q.set('global', '1');
     if (opts.project !== undefined) q.set('project', opts.project);
+    if (opts.repo !== undefined) {
+      q.set('repo', opts.repo);
+      if (opts.subdir) q.set('subdir', opts.subdir);
+    }
     return this.request<HubApiCheckpointListing>('GET', `/checkpoints?${q.toString()}`);
   }
 
   /** Delete a checkpoint from every store that has it (or just `provider`'s). */
-  deleteCheckpoint(opts: {
-    project: string;
-    ref: string;
-    provider?: string;
-  }): Promise<HubApiCheckpointRemove> {
-    const q = new URLSearchParams({ project: opts.project, ref: opts.ref });
+  deleteCheckpoint(
+    opts: HubApiCheckpointScope & { ref: string; provider?: string },
+  ): Promise<HubApiCheckpointRemove> {
+    const q = new URLSearchParams();
+    checkpointScopeQuery(opts, q);
+    q.set('ref', opts.ref);
     if (opts.provider !== undefined) q.set('provider', opts.provider);
     return this.request<HubApiCheckpointRemove>('DELETE', `/checkpoints?${q.toString()}`);
+  }
+
+  /** Set (`ref`) or clear (`null`) the hub's default checkpoint for a repo (+ folder) and provider. */
+  setCheckpointDefault(body: {
+    repo: string;
+    subdir?: string;
+    provider: string;
+    ref: string | null;
+  }): Promise<HubApiCheckpointDefault> {
+    return this.request<HubApiCheckpointDefault>('PUT', '/checkpoints/default', body);
   }
 
   // ── prune (fleet cleanup) ──
@@ -2236,6 +2396,70 @@ export class HubApiClient {
   async listAccounts(opts: { project?: string } = {}): Promise<HubApiAccountList> {
     const q = opts.project ? `?project=${encodeURIComponent(opts.project)}` : '';
     return this.request<HubApiAccountList>('GET', `/accounts${q}`);
+  }
+
+  /** Per-owner GitHub accounts on this hub (docs/hub-git-accounts-plan.md). */
+  listGitAccounts(): Promise<HubApiGitAccountList> {
+    return this.request<HubApiGitAccountList>('GET', '/settings/git-accounts');
+  }
+
+  /** What GitHub says about a token; the hub stores nothing. */
+  checkGitAccountToken(body: {
+    host?: string;
+    token: string;
+    owners?: string[];
+  }): Promise<HubApiGitAccountCheck> {
+    return this.request<HubApiGitAccountCheck>('POST', '/settings/git-accounts/check', body, {
+      timeoutMs: 60_000,
+    });
+  }
+
+  addGitAccount(body: {
+    host?: string;
+    owners: string[];
+    token: string;
+    source: 'token' | 'gh-user';
+    replace?: boolean;
+  }): Promise<HubApiGitAccountAddResult> {
+    return this.request<HubApiGitAccountAddResult>('POST', '/settings/git-accounts', body, {
+      timeoutMs: 60_000,
+    });
+  }
+
+  removeGitAccount(host: string, login: string, owner?: string): Promise<HubApiGitAccountRemoved> {
+    const q = owner ? `?owner=${encodeURIComponent(owner)}` : '';
+    return this.request<HubApiGitAccountRemoved>(
+      'DELETE',
+      `/settings/git-accounts/${encodeURIComponent(host)}/${encodeURIComponent(login)}${q}`,
+    );
+  }
+
+  startGitAccountLogin(body: {
+    host?: string;
+    owners: string[];
+    replace?: boolean;
+  }): Promise<HubApiGitAccountLogin> {
+    return this.request<HubApiGitAccountLogin>('POST', '/settings/git-accounts/login', body, {
+      timeoutMs: 60_000,
+    });
+  }
+
+  getGitAccountLogin(session: string): Promise<HubApiGitAccountLogin> {
+    return this.request<HubApiGitAccountLogin>(
+      'GET',
+      `/settings/git-accounts/login/${encodeURIComponent(session)}`,
+      undefined,
+      { timeoutMs: 30_000 },
+    );
+  }
+
+  cancelGitAccountLogin(session: string): Promise<HubApiGitAccountLogin> {
+    return this.request<HubApiGitAccountLogin>(
+      'DELETE',
+      `/settings/git-accounts/login/${encodeURIComponent(session)}`,
+      undefined,
+      { timeoutMs: 30_000 },
+    );
   }
 
   /** Store a setup token or API key account (`POST /api/v1/accounts`). */

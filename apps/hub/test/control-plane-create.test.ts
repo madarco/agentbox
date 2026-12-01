@@ -28,6 +28,17 @@ describe('controlPlaneCreateRequest', () => {
     expect(m.ok && m.request.repoKey).toBe('github.com/acme/widgets');
   });
 
+  it('carries the alias form of an expanded repoUrl, and drops a redundant one', () => {
+    const m = controlPlaneCreateRequest(
+      { provider: 'e2b', repoUrlAsWritten: 'git@github-second:acme/widgets.git' },
+      'git@github.com:acme/widgets.git',
+    );
+    expect(m.ok && m.request.repoUrl).toBe('git@github.com:acme/widgets.git');
+    expect(m.ok && m.request.repoUrlAsWritten).toBe('git@github-second:acme/widgets.git');
+    const same = controlPlaneCreateRequest({ provider: 'e2b', repoUrlAsWritten: REPO }, REPO);
+    expect(same.ok && 'repoUrlAsWritten' in same.request).toBe(false);
+  });
+
   it('carries the requesting PC so the box records an origin machine', () => {
     const requester = {
       machineId: '0b9d6c3e-5f0a-4c1e-9d2b-7a8e6f4c3b21',
@@ -264,6 +275,7 @@ describe('the portable key list is the mapping', () => {
   // test — which is the point: the list and the mapping cannot drift apart.
   const SAMPLE: Record<PortableCreateOptKey, unknown> = {
     snapshot: 'warm-1',
+    snapshotSource: 'flag',
     image: 'ghcr.io/acme/box:dev',
     withPlaywright: true,
     withEnv: true,

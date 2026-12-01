@@ -18,7 +18,12 @@
  * a surfaced reason) rather than failing.
  */
 import { getMachineLabel, tryGetMachineId, type EffectiveConfig } from '@agentbox/config';
-import { DEFAULT_ENV_PATTERNS, projectSlugAtEdge, repoKeyAtEdge } from '@agentbox/sandbox-core';
+import {
+  DEFAULT_ENV_PATTERNS,
+  projectSlugAtEdge,
+  remoteAliasOf,
+  repoKeyAtEdge,
+} from '@agentbox/sandbox-core';
 import { realpath } from 'node:fs/promises';
 import {
   adminCustodySink,
@@ -30,6 +35,7 @@ import {
 } from '@agentbox/sandbox-cloud';
 import { hubCanRunEngine, unsharedHostReason } from './remote-docker-share.js';
 import { remoteHubConfigured } from './remote-hub.js';
+import { projectSubdirOf } from './project-subdir.js';
 
 export interface CreateTargetInput {
   /** Bare provider name (post `parseProviderSpec`). */
@@ -195,18 +201,40 @@ export async function pushCreateSeed(args: {
  * checkout), so the box registers with THIS PC as its origin machine and its
  * host-reach copies come here first. The worker builds from a throwaway clone
  * and would otherwise record no origin at all.
+ *
+ * An origin spelled with an `~/.ssh/config` alias also overrides `repoUrl` with
+ * the expanded URL, and sends the alias form as `repoUrlAsWritten`: the hub
+ * cannot resolve the alias, and an older hub that ignores the new field still
+ * clones the real host (docs/ssh-alias-remotes-plan.md, Phase 1). Spread it
+ * AFTER `repoUrl` in the body.
  */
 export async function hubCreateIdentity(
   repoUrl: string,
   projectRoot: string,
+  onLog?: (line: string) => void,
 ): Promise<{
+  repoUrl: string;
+  repoUrlAsWritten?: string;
   repoKey?: string;
   requester?: { machineId: string; label: string; folder: string };
+  projectSubdir?: string;
 }> {
   const repoKey = await repoKeyAtEdge(repoUrl);
+  const alias = await remoteAliasOf(repoUrl);
+  if (alias) {
+    onLog?.(
+      `origin uses ssh alias ${alias.alias} (${alias.host}): the control box clones ${alias.expanded} with its own credential`,
+    );
+  }
   const machineId = tryGetMachineId();
   const folder = await realpath(projectRoot).catch(() => projectRoot);
+  // Part of the box's checkpoint key on the hub: two projects of one repo keep
+  // separate checkpoints. An older hub ignores the field.
+  const projectSubdir = await projectSubdirOf(projectRoot);
   return {
+    ...(projectSubdir ? { projectSubdir } : {}),
+    repoUrl: alias ? alias.expanded : repoUrl,
+    ...(alias ? { repoUrlAsWritten: alias.asWritten } : {}),
     ...(repoKey ? { repoKey } : {}),
     ...(machineId ? { requester: { machineId, label: getMachineLabel(), folder } } : {}),
   };

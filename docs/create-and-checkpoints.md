@@ -113,6 +113,12 @@ cold, without baking anything into the base image. Code: `checkpoint.ts`
 > ops route to the box's **owning** hub; the project checkpoint store is keyed by the
 > absolute project root, so listing/removing resolves on the machine that holds it.
 > The `docker commit` mechanics below are what the hub backend runs behind those routes.
+>
+> **Boxes a hub worker builds** (a control box cloning the repo into a throwaway folder) key their
+> cloud checkpoints by the repo (+ the project's folder in it) instead of the path: the store
+> functions take a *checkpoint scope* string that is either the absolute project root (unchanged) or
+> `repo:<repoProjectKey>/<name>[/<subdir>]`. See [`hub-checkpoints-plan.md`](./hub-checkpoints-plan.md)
+> for the key, the no-silent-fallback rule for `--snapshot`, hub repo defaults and the migration.
 
 ### Storage model
 

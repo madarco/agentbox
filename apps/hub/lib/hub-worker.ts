@@ -36,11 +36,20 @@ import {
   toAuthedHttpsUrl,
   toHttpsUrl,
   type CreateBoxFn,
+  type CreateJobResult,
   type Store,
 } from '@agentbox/relay/control-plane';
 // The full library entry: the timeline sink is host-side state, not part of the
 // lean control-plane surface the Next app imports.
-import { recordActivity, timelineSink } from '@agentbox/relay';
+import {
+  activityPlacement,
+  canonicalActivityProvider,
+  jobDurationMs,
+  recordActivity,
+  timelineSink,
+  gitAccountForRemote,
+  type GitHubAppConfig,
+} from '@agentbox/relay';
 import {
   accountDefaults,
   agentSourceIds,
@@ -54,6 +63,8 @@ import {
   writeCredentialBackup,
   withAccountsLock,
   readAccounts,
+  readState,
+  recordBoxReady,
   STATE_DIR,
 } from '@agentbox/sandbox-core';
 import {
@@ -72,6 +83,13 @@ import {
   type ResolvedCarryEntry,
 } from '@agentbox/core';
 import { createGitIdentity } from './backend/git-identity.js';
+import {
+  rememberRepoScope,
+  repoScopeInfo,
+  repoScopeLabel,
+  resolveWorkerCheckpoint,
+} from './backend/checkpoints.js';
+import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';
 import { createStartsSession, resolveCreateAgentSpec } from './boxes/create-agent.js';
@@ -335,6 +353,34 @@ async function mirrorBoxSshToCustody(
   }
 }
 
+/**
+ * The URL the create worker clones `repoUrl` from (see `leaseRemoteUrl`). A repo
+ * whose owner has a hub GitHub account clones through that account (the
+ * credential helper, pinned by `cloneRepoWithLfs`), whether or not an App is
+ * configured. Accounts are only active in `hub.gitAuth=gh` mode, so an `app`
+ * hub always leases from its App. Otherwise unchanged: the App when one is
+ * configured, else plain HTTPS through the credential helper.
+ */
+export async function hubCloneUrl(
+  repoUrl: string,
+  deps: {
+    appConfig?: () => GitHubAppConfig | null;
+    leaseToken?: (cfg: GitHubAppConfig, owner: string, repo: string) => Promise<string>;
+  } = {},
+): Promise<string> {
+  if (gitAccountForRemote(repoUrl)) return toHttpsUrl(repoUrl);
+  const appCfg = (deps.appConfig ?? loadGitHubAppConfig)();
+  if (!appCfg) return toHttpsUrl(repoUrl);
+  const { path } = parseGitRemote(repoUrl);
+  const [owner, repo] = path.replace(/\.git$/, '').split('/');
+  if (!owner || !repo) throw new Error(`cannot derive owner/repo from ${repoUrl}`);
+  const lease =
+    deps.leaseToken ??
+    (async (cfg: GitHubAppConfig, o: string, r: string) =>
+      (await new GitHubAppLeaser(cfg).leaseRepoToken(o, r)).token);
+  return toAuthedHttpsUrl(repoUrl, await lease(appCfg, owner, repo));
+}
+
 export interface HubWorkerOptions {
   store: Store;
   log: (line: string) => void;
@@ -489,15 +535,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
      * ssh transport, which has no key and no `known_hosts` here and so dies at
      * host-key verification before the helper is ever consulted.
      */
-    leaseRemoteUrl: async (repoUrl) => {
-      const appCfg = loadGitHubAppConfig();
-      if (!appCfg) return toHttpsUrl(repoUrl);
-      const { path } = parseGitRemote(repoUrl);
-      const [owner, repo] = path.replace(/\.git$/, '').split('/');
-      if (!owner || !repo) throw new Error(`cannot derive owner/repo from ${repoUrl}`);
-      const { token } = await new GitHubAppLeaser(appCfg).leaseRepoToken(owner, repo);
-      return toAuthedHttpsUrl(repoUrl, token);
-    },
+    leaseRemoteUrl: (repoUrl) => hubCloneUrl(repoUrl),
     // The third argument is what `origin` is scrubbed back to once the leased
     // token has been used, and it becomes the box's registered `originUrl` —
     // which on a control box IS the push target (`host-actions.ts` trusts only
@@ -513,6 +551,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       repoUrl,
       repoKey,
       requester,
+      projectSubdir,
       carry,
       provider,
       agent,
@@ -521,6 +560,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       startAgent,
       opts: createOpts,
       onLog,
+      onStep,
     }) => {
       // A `docker:<alias>` / `remote-docker:<alias>` request names an engine, not
       // a provider: the provider is remote-docker and the alias is threaded to it
@@ -538,6 +578,46 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // Resolved BEFORE the provider is loaded, so an unknown agent fails the
       // job here rather than after a box has been built for it.
       const agentSpec = resolveCreateAgentSpec(agent);
+      // The checkpoint, keyed by the repo this box is built from (+ the project's
+      // folder in it), never by the throwaway clone: docs/hub-checkpoints-plan.md.
+      // Also before the provider loads, so an explicit `--snapshot` this hub does
+      // not have fails the job before anything is provisioned. An origin with no
+      // repo identity keeps the old path-keyed lookup.
+      const scopeInfo = repoScopeInfo(repoUrl, projectSubdir);
+      let checkpoint: { ref?: string; required: boolean; scope?: string } = {
+        ...(createOpts?.snapshot ? { ref: createOpts.snapshot } : {}),
+        required: false,
+      };
+      const warnings: string[] = [];
+      if (scopeInfo) {
+        await rememberRepoScope(scopeInfo).catch(() => {});
+        const resolved = await resolveWorkerCheckpoint({
+          info: scopeInfo,
+          provider: providerName,
+          ...(createOpts?.snapshot ? { snapshot: createOpts.snapshot } : {}),
+          ...(createOpts?.snapshotSource ? { snapshotSource: createOpts.snapshotSource } : {}),
+          adopt: {
+            findBox: async (id) => (await readState()).boxes.find((b) => b.id === id) ?? null,
+            backends: [providerName],
+            onError: log,
+          },
+        });
+        if (!resolved.ok) throw new Error(resolved.error);
+        checkpoint = {
+          ...(resolved.ref ? { ref: resolved.ref } : {}),
+          required: resolved.required,
+          scope: scopeInfo.scope,
+        };
+        if (resolved.ref) {
+          log(
+            `checkpoint: ${resolved.ref} (${resolved.source === 'hub-default' ? "this hub's default" : resolved.source === 'flag' ? '--snapshot' : 'the project default'} for ${repoScopeLabel(scopeInfo)})`,
+          );
+        }
+        for (const w of resolved.warnings) {
+          log(`warning: ${w}`);
+          warnings.push(w);
+        }
+      }
       const mod = await loadProviderModuleByName(providerName);
       if (mod.ensureCredentials) await mod.ensureCredentials();
       // Seed agent creds from custody just before create, so provider.create's
@@ -603,7 +683,9 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // honors them instead of silently building with defaults — the machine
         // that asked is the only one with the project's config, so anything
         // missing here is the provider's default, not the project's choice.
-        ...(createOpts?.snapshot ? { checkpointRef: createOpts.snapshot } : {}),
+        ...(checkpoint.ref ? { checkpointRef: checkpoint.ref } : {}),
+        ...(checkpoint.scope ? { checkpointScope: checkpoint.scope } : {}),
+        ...(checkpoint.required ? { checkpointRequired: true } : {}),
         ...(createOpts?.useBranch ? { useBranch: createOpts.useBranch } : {}),
         ...(createOpts?.imageRegistry ? { imageRegistry: createOpts.imageRegistry } : {}),
         // This control box's own setting, never the client's: it names the
@@ -663,8 +745,20 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
           return Object.keys(providerOptions).length > 0 ? { providerOptions } : {};
         })(),
         onLog,
+        ...(onStep ? { onStep } : {}),
       });
       await mirrorBoxSshToCustody(custody, providerName, created.record.cloud?.sandboxId, log);
+      // A create that did not start from what was asked says so on the box too
+      // (attached sessions show relay notices), not only in a job log.
+      if (warnings.length > 0) {
+        await setRelayNotice(
+          created.record.id,
+          'checkpoint',
+          warnings.join(' '),
+          30 * 60_000,
+        ).catch(() => null);
+      }
+      const warned = warnings.length > 0 ? { warnings } : {};
 
       // Background `-i`: a seed prompt means run the agent fully on the control
       // box (create + start detached), so the laptop can be off from submit on.
@@ -681,6 +775,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       const boxAgent = createStartsSession(agentSpec) ? agentSpec?.id : undefined;
       const seedPrompt = prompt && prompt.length > 0 ? prompt : undefined;
       if (boxAgent && (seedPrompt || startAgent)) {
+        onStep?.('agent-start');
         const kind: QueueAgentKind = toQueueKind(boxAgent);
         const extraArgs = resolveAgentLauncher(kind, agentSpec).buildArgs(
           seedPrompt ?? '',
@@ -704,10 +799,10 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
-          return { id: created.record.id, agentStartError: msg };
+          return { id: created.record.id, agentStartError: msg, ...warned };
         }
       }
-      return { id: created.record.id };
+      return { id: created.record.id, ...warned };
     },
     fetchSeedMaterial: (repoUrl, dest, repoKey) =>
       applySeedFromCustody(custody, repoUrl, dest, log, repoKey),
@@ -734,7 +829,7 @@ export async function recordCreateJobRowTimeline(
   store: Store,
   id: string,
   status: 'done' | 'failed',
-  result: { boxId?: string; error?: string },
+  result: CreateJobResult,
 ): Promise<void> {
   try {
     const job = await store.getCreateJob?.(id);
@@ -743,6 +838,24 @@ export async function recordCreateJobRowTimeline(
       .workspaceFor({ originUrl: job.request.repoUrl })
       .catch(() => null);
     const reg = result.boxId ? await store.getBox(result.boxId).catch(() => undefined) : undefined;
+    // The worker's own record of the box: `provider.create` ran on this machine.
+    const record = result.boxId
+      ? (await readState().catch(() => null))?.boxes.find((b) => b.id === result.boxId)
+      : undefined;
+    const durationMs = jobDurationMs({
+      ...job,
+      finishedAt: job.finishedAt ?? new Date().toISOString(),
+    });
+    // The provider the box landed on, else the request's, canonical either way
+    // (a `docker` request with a remote host is remote-docker, as hub.create
+    // records it).
+    const remoteHostOpt = job.request.opts?.providerOptions?.['remoteHost'];
+    const provider =
+      record?.provider ??
+      canonicalActivityProvider(
+        job.request.provider,
+        typeof remoteHostOpt === 'string' ? remoteHostOpt : undefined,
+      );
     const ready = status === 'done';
     const name = reg?.name ?? job.request.name;
     const branch = reg?.worktrees?.[0]?.branch;
@@ -756,9 +869,17 @@ export async function recordCreateJobRowTimeline(
       ...(name ? { boxName: name } : {}),
       ...(job.request.agent && job.request.agent !== 'none' ? { agent: job.request.agent } : {}),
       ...(branch ? { branch } : {}),
-      ...(job.request.provider ? { provider: job.request.provider } : {}),
+      provider,
       ...(job.request.repoUrl ? { repoUrl: job.request.repoUrl } : {}),
       ...(ws ? { workspaceId: ws.id } : {}),
+      ...activityPlacement(
+        provider,
+        { size: job.request.opts?.size, location: job.request.opts?.location },
+        record,
+      ),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(result.steps?.length ? { steps: result.steps } : {}),
+      ...(!ready && result.errorCategory ? { errorCategory: result.errorCategory } : {}),
     });
     if (!ws) return;
     await timelineSink().record(ws.id, {
@@ -794,9 +915,12 @@ function storeWithCreateTimeline(store: Store): Store {
       return async (
         id: string,
         status: 'done' | 'failed',
-        result: { boxId?: string; error?: string },
+        result: CreateJobResult,
       ): Promise<void> => {
         await complete.call(target, id, status, result);
+        if (status === 'done' && result.boxId) {
+          await recordBoxReady(result.boxId).catch(() => {});
+        }
         await recordCreateJobRowTimeline(target, id, status, result);
       };
     },

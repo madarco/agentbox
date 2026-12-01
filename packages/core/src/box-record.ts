@@ -198,6 +198,12 @@ export interface CloudBoxFields {
    */
   landedLocation?: string;
   /**
+   * The size the provider gave the box, the default included (benchmark Phase
+   * 4). Like `landedLocation`, for display and the perf ledger; a clone replays
+   * `size`, never this.
+   */
+  landedSize?: string;
+  /**
    * True when this box's `/workspace` was seeded from the host checkout (the
    * laptop `create` path), i.e. it has a real fork base shared with the host.
    * Left unset for `inBoxClone` / plane boxes (they clone in-box from a leased
@@ -486,6 +492,14 @@ export interface BoxRecord {
   dockerCacheShared?: boolean;
   /** Absolute host path of the project this box belongs to. */
   projectRoot?: string;
+  /**
+   * The key this box's cloud checkpoints are stored and looked up under, when it
+   * is not `projectRoot`: a hub worker builds from a throwaway clone, so it sets
+   * a repo scope (`repo:<key>/<name>[/<subdir>]`) computed from the origin it
+   * registered. Hub-side state the box cannot write. Absent = `projectRoot`
+   * (docs/hub-checkpoints-plan.md).
+   */
+  checkpointScope?: string;
   /** Monotonic 1-based index within `projectRoot`. Never recycled. */
   projectIndex?: number;
   /** The checkpoint image tag this box was started from. Docker only. */
@@ -584,6 +598,12 @@ export interface BoxRecord {
    */
   llmProxy?: LlmProxyRecord;
   createdAt: string; // ISO-8601
+  /**
+   * When the create finished, agent start included (ISO-8601). `readyAt -
+   * createdAt` is the box's boot time (docs/sandbox-benchmark-plan.md, Phase 1).
+   * Absent on boxes created before it and on a create that failed.
+   */
+  readyAt?: string;
 }
 
 /**

@@ -13,6 +13,8 @@
 import { request as httpRequest, type ClientRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
+import { usesLane } from './action-lane.js';
+import type { CloudActionRunHooks } from './host-actions.js';
 import type {
   BridgeActionResultBody,
   BridgePollResponse,
@@ -43,6 +45,7 @@ export interface CloudBoxPollerDeps {
   onAction?: (
     action: HostAction,
     respond: (result: HostActionResult) => Promise<void>,
+    run: CloudActionRunHooks,
   ) => Promise<void> | void;
   /**
    * Optional: called when the poller observes a connection-level failure
@@ -151,13 +154,23 @@ export class CloudBoxPoller {
     });
   }
 
-  async stop(): Promise<void> {
+  /**
+   * `cancelApprovals: false` lets approvals that are waiting carry on and answer
+   * the box when they end (a poller replaced by a re-registration of the same
+   * box: the box is still there).
+   */
+  async stop(opts: { cancelApprovals?: boolean } = {}): Promise<void> {
     this.stopped = true;
     // Abort the in-flight poll rather than waiting it out. `run()` treats an
     // abort after `stopped` as a normal shutdown, not a poll error.
     this.inFlight?.destroy();
     this.inFlight = null;
+    // Approvals still waiting are refused (nobody can use the answer now);
+    // an action already running finishes, as it always has.
+    if (opts.cancelApprovals !== false) this.abort.abort();
+    this.phaseChanged();
     if (this.loopPromise) await this.loopPromise;
+    if (opts.cancelApprovals !== false) await Promise.allSettled([...this.running.keys()]);
   }
 
   /**
@@ -212,6 +225,77 @@ export class CloudBoxPoller {
     });
   }
 
+  /**
+   * Actions handed to `onAction` and not yet answered, and whether each is
+   * parked on an approval. `stop()` waits for them.
+   */
+  private readonly running = new Map<Promise<void>, { holds: boolean; waiting: boolean }>();
+  private readonly abort = new AbortController();
+  private wake: (() => void) | null = null;
+
+  private phaseChanged(): void {
+    const w = this.wake;
+    this.wake = null;
+    w?.();
+  }
+
+  /**
+   * Resolves once no action is doing work: every one left is parked on an
+   * approval. Polling waits for this, as it used to wait for each action. A
+   * poll while work runs would let the in-box bridge expire that action (its
+   * 15-minute clock only advances on a poll), and the box's next actions would
+   * run beside it.
+   */
+  private async idle(): Promise<void> {
+    while (!this.stopped && [...this.running.values()].some((s) => s.holds && !s.waiting)) {
+      await new Promise<void>((r) => (this.wake = r));
+    }
+  }
+
+  private dispatch(action: HostAction): void {
+    const state = { holds: usesLane(action.method), waiting: false };
+    const run: CloudActionRunHooks = {
+      signal: this.abort.signal,
+      receivedAt: Date.now(),
+      waiting: (on) => {
+        state.waiting = on;
+        this.phaseChanged();
+      },
+    };
+    const task: Promise<void> = this.handle(action, run).finally(() => {
+      this.running.delete(task);
+      this.phaseChanged();
+    });
+    this.running.set(task, state);
+  }
+
+  private async handle(action: HostAction, run: CloudActionRunHooks): Promise<void> {
+    // Failures in the executor MUST still respond, so the in-box RPC unblocks.
+    try {
+      const respond = (r: HostActionResult): Promise<void> => this.respond(action.id, r);
+      if (this.deps.onAction) {
+        await this.deps.onAction(action, respond, run);
+      } else {
+        await respond({
+          exitCode: 1,
+          stdout: '',
+          stderr: `host has no executor for action '${action.method}'\n`,
+        });
+      }
+    } catch (err) {
+      this.log(`action handler error: ${err instanceof Error ? err.message : String(err)}`);
+      try {
+        await this.respond(action.id, {
+          exitCode: 1,
+          stdout: '',
+          stderr: `host action handler crashed: ${err instanceof Error ? err.message : String(err)}\n`,
+        });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   private log(line: string): void {
     this.deps.logger?.(`[cloud-poller ${this.deps.boxId}] ${line}`);
   }
@@ -223,36 +307,12 @@ export class CloudBoxPoller {
         this.currentBackoffMs = 0;
         if (body.events.length > 0) this.deps.onEvents?.(body.events);
         if (body.status != null) this.deps.onStatus?.(body.status);
-        for (const action of body.actions) {
-          // Fire-and-forget — the action executor either runs inline (v0) or
-          // hands the action to its own queue (Phase 4 executor). Failures
-          // there are not the poller's concern (but they MUST still respond
-          // so the in-box RPC unblocks, hence the fallback below).
-          try {
-            const respond = (r: HostActionResult): Promise<void> => this.respond(action.id, r);
-            if (this.deps.onAction) {
-              await this.deps.onAction(action, respond);
-            } else {
-              await respond({
-                exitCode: 1,
-                stdout: '',
-                stderr: `host has no executor for action '${action.method}'\n`,
-              });
-            }
-          } catch (err) {
-            this.log(`action handler error: ${err instanceof Error ? err.message : String(err)}`);
-            // Best-effort: tell the box we failed so its /rpc unblocks.
-            try {
-              await this.respond(action.id, {
-                exitCode: 1,
-                stdout: '',
-                stderr: `host action handler crashed: ${err instanceof Error ? err.message : String(err)}\n`,
-              });
-            } catch {
-              // ignore
-            }
-          }
-        }
+        // An action waiting for an approval must not hold the box's other
+        // actions, nor the polling that carries its events and status. Work
+        // itself still runs one action at a time (executeCloudAction's lane),
+        // and the next poll waits until nothing is working.
+        for (const action of body.actions) this.dispatch(action);
+        await this.idle();
         if (typeof body.cursor === 'number' && body.cursor > this.cursor) {
           this.cursor = body.cursor;
         }
@@ -406,7 +466,7 @@ export class CloudBoxPollers {
   start(boxId: string, deps: CloudBoxPollerDeps): void {
     const existing = this.map.get(boxId);
     if (existing) {
-      void existing.stop();
+      void existing.stop({ cancelApprovals: false });
     }
     const poller = new CloudBoxPoller(deps);
     this.map.set(boxId, poller);

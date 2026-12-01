@@ -4,3 +4,7 @@ dist
 coverage
 pnpm-lock.yaml
 *.md
+packages/usage-view/src/bench-providers.generated.ts
+
+apps/web/public/home.html
+apps/web/public/hub-demo

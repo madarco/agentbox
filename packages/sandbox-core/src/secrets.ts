@@ -9,7 +9,15 @@
  * The file is a plain `KEY=value` env file (optionally `export KEY=value`),
  * mode 0600, written atomically (temp + rename, atomic on the same filesystem).
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 
@@ -85,4 +93,79 @@ export function writeManagedSecrets(
 export function maskSecret(value: string): string {
   if (value.length <= 8) return '*'.repeat(value.length);
   return `${value.slice(0, 4)}…${'*'.repeat(8)}${value.slice(-4)}`;
+}
+
+/**
+ * Parse an `.env` file such as `~/.agentbox/secrets.env`: `KEY=value`,
+ * `export KEY=value` (any whitespace after `export`), single- or double-quoted
+ * values, blank lines, `#` comment lines, and a ` #` comment after an unquoted
+ * value. A later line wins. The one parser every secrets.env reader shares.
+ */
+export function parseEnvFile(body: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const rawLine of body.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0 || line.startsWith('#')) continue;
+    const stripped = line.replace(/^export\s+/, '');
+    const eq = stripped.indexOf('=');
+    if (eq <= 0) continue;
+    const key = stripped.slice(0, eq).trim();
+    let value = stripped.slice(eq + 1).trim();
+    const q = value[0];
+    if ((q === '"' || q === "'") && value.length >= 2 && value.endsWith(q)) {
+      value = value.slice(1, -1);
+    } else {
+      const hash = value.search(/\s#/);
+      if (hash !== -1) value = value.slice(0, hash).trimEnd();
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/** One value from `~/.agentbox/secrets.env`, or undefined. */
+export function readSecretsEnvValue(key: string): string | undefined {
+  let text: string;
+  try {
+    text = readFileSync(secretsEnvPath(), 'utf8');
+  } catch {
+    return undefined;
+  }
+  return parseEnvFile(text)[key];
+}
+
+let labFlagCache: { mtimeMs: number; at: number; value: string | undefined } | null = null;
+
+/**
+ * The lab benchmark (docs/bench-lab-plan.md) is for the AgentBox owner only:
+ * on when `AGENTBOX_BENCH_LAB=1` is in the environment or in
+ * `~/.agentbox/secrets.env`. Off, the hub runs no lab, serves no lab routes and
+ * the CLI hides `agentbox bench`. The file is re-read when it changes (checked
+ * at most every 5 s), so setting it on a control box needs no restart.
+ */
+export function benchLabEnabled(): boolean {
+  const env = process.env['AGENTBOX_BENCH_LAB'];
+  if (env !== undefined) return env === '1';
+  const now = Date.now();
+  if (!labFlagCache || now - labFlagCache.at > 5_000) {
+    let mtimeMs = -1;
+    try {
+      mtimeMs = statSync(secretsEnvPath()).mtimeMs;
+    } catch {
+      // No file: off.
+    }
+    const value =
+      labFlagCache && labFlagCache.mtimeMs === mtimeMs
+        ? labFlagCache.value
+        : mtimeMs === -1
+          ? undefined
+          : readSecretsEnvValue('AGENTBOX_BENCH_LAB');
+    labFlagCache = { mtimeMs, at: now, value };
+  }
+  return labFlagCache.value === '1';
+}
+
+/** Forget the cached flag (tests). */
+export function resetBenchLabFlagCache(): void {
+  labFlagCache = null;
 }

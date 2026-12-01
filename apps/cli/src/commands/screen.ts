@@ -12,7 +12,7 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { withOwningHub } from '../control-plane/with-hub.js';
+import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -90,10 +90,10 @@ async function resolveViaProvider(box: BoxRecord, opts: ScreenOptions): Promise<
   } else {
     const state = await p.probeState(box);
     if (state === 'paused') {
-      log.info('box is paused; resuming');
+      startNotice(opts, 'box is paused; resuming');
       await p.resume(box);
     } else if (state === 'stopped') {
-      log.info('box is stopped; starting');
+      startNotice(opts, 'box is stopped; starting');
       await p.start(box);
     } else if (state === 'missing') {
       throw new Error(`cloud sandbox for ${box.name} is missing; was it deleted?`);
@@ -113,6 +113,12 @@ async function resolveViaProvider(box: BoxRecord, opts: ScreenOptions): Promise<
     ...(opts.loopback ? { loopback: true } : {}),
     ...(ttl === undefined ? {} : { ttl }),
   });
+}
+
+/** Keep `--print` pipeable: clack writes to stdout, so the notice goes to stderr there. */
+function startNotice(opts: ScreenOptions, message: string): void {
+  if (opts.print) process.stderr.write(`${message}\n`);
+  else log.info(message);
 }
 
 function emitUrl(url: string, opts: ScreenOptions): void {
@@ -149,7 +155,8 @@ export const screenCommand = new Command('screen')
       // `GET /boxes/:id/vnc` (its signed URL expires, so it can't ride a payload).
       // `--loopback` is the one escape hatch — it means "the 127.0.0.1 URL on THIS
       // machine", which a remote control box cannot answer.
-      if (!opts.loopback) {
+      // A control box's docker box is the other case (see boxUrlsResolveHere).
+      if (!opts.loopback && !boxUrlsResolveHere(box)) {
         const ttl = parseTtlOrExit(opts.ttl);
         // Box-scoped → the box's OWNING hub (withOwningHub); a plain withHubClient
         // would send a docker box's `getBox` to a configured remote control box that

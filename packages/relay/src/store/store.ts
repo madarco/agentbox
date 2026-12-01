@@ -1,4 +1,10 @@
-import type { GitIdentity, LlmProxyRecord, SkillSelection } from '@agentbox/core';
+import type {
+  GitIdentity,
+  LifecycleErrorCategory,
+  LlmProxyRecord,
+  SkillSelection,
+  StepTiming,
+} from '@agentbox/core';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, PromptAskEvent, RelayEvent } from '../types.js';
 
@@ -40,12 +46,27 @@ export interface CreateJobRequest {
    */
   repoKey?: string;
   /**
+   * The origin exactly as the requesting PC's checkout spells it, when that is
+   * an `~/.ssh/config` alias and `repoUrl` carries the PC's expansion
+   * (`git@github-work:o/r` vs `git@github.com:o/r`). The hub cannot resolve the
+   * alias; it names it when the clone fails, since the alias usually selects a
+   * key the hub's credential is not. See docs/ssh-alias-remotes-plan.md.
+   */
+  repoUrlAsWritten?: string;
+  /**
    * The PC that asked for the box (its machine id, label and checkout), so the
    * box registers with that PC as its origin machine rather than none: the
    * worker builds from a throwaway clone. The hub takes `machineId` from the
    * caller's verified device token when there is one.
    */
   requester?: { machineId: string; label?: string; folder?: string };
+  /**
+   * The project's folder inside the repo (`packages/api`), when the requester's
+   * project root is not the repo's top level. Part of the box's checkpoint key,
+   * so two projects of one repo never see each other's checkpoints. Absent =
+   * the repo root (and what an older client sends). docs/hub-checkpoints-plan.md.
+   */
+  projectSubdir?: string;
   /** Cloud provider to create the box on (e.g. 'e2b', 'vercel', 'daytona', 'hetzner'). */
   provider: string;
   /** Base branch to fork the box's `agentbox/<name>` branch from (default: repo HEAD). */
@@ -96,6 +117,7 @@ export interface CreateJobRequest {
  */
 export const PORTABLE_CREATE_OPT_KEYS = [
   'snapshot',
+  'snapshotSource',
   'image',
   'withPlaywright',
   'withEnv',
@@ -122,6 +144,13 @@ export type PortableCreateOptKey = (typeof PORTABLE_CREATE_OPT_KEYS)[number];
 export interface CreateJobRequestOpts {
   /** Start from this checkpoint (CLI `--snapshot`). */
   snapshot?: string;
+  /**
+   * Where `snapshot` came from: the `--snapshot` flag (`flag`: a ref the hub
+   * cannot find fails the create) or the PC's configured default (`default`: a
+   * missing ref falls back to the base image, with a warning). Absent (an older
+   * client) is treated as `default`.
+   */
+  snapshotSource?: 'flag' | 'default';
   /** Box image override (`--image`). */
   image?: string;
   withPlaywright?: boolean;
@@ -200,13 +229,31 @@ export interface CreateJobRequestOpts {
   gitIdentity?: GitIdentity;
 }
 
+/**
+ * A finished create job's outcome. Stored as one JSON value, so the Phase 1
+ * fields (docs/sandbox-benchmark-plan.md) need no column.
+ */
+export interface CreateJobResult {
+  boxId?: string;
+  error?: string;
+  /** `error`'s category. */
+  errorCategory?: LifecycleErrorCategory;
+  /** Per-step timings, in order. */
+  steps?: StepTiming[];
+  /**
+   * Things the create did differently from what was asked, for the requester to
+   * print (a configured default checkpoint the hub does not have, …).
+   */
+  warnings?: string[];
+}
+
 /** A durable box-creation job (the hosted plane's create queue). */
 export interface CreateJobRow {
   id: string;
   status: 'queued' | 'running' | 'done' | 'failed';
   request: CreateJobRequest;
   /** Set when done/failed. */
-  result?: { boxId?: string; error?: string };
+  result?: CreateJobResult;
   /** Worker id that claimed it (running). */
   claimedBy?: string;
   createdAt: string;
@@ -300,11 +347,7 @@ export interface Store {
   }): Promise<CreateJobRow[]>;
   /** Atomically claim the oldest queued job (→ running), or null when none. */
   claimNextCreateJob?(workerId: string): Promise<CreateJobRow | null>;
-  completeCreateJob?(
-    id: string,
-    status: 'done' | 'failed',
-    result: { boxId?: string; error?: string },
-  ): Promise<void>;
+  completeCreateJob?(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void>;
 
   // --- retention (durable stores only; the laptop's memory is process-lifetime).
   // A resident control box runs forever, so answered prompts + finished jobs must

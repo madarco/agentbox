@@ -3,7 +3,15 @@ import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { maskSecret, secretsEnvPath, writeManagedSecrets } from '../src/secrets.js';
+import {
+  benchLabEnabled,
+  maskSecret,
+  parseEnvFile,
+  readSecretsEnvValue,
+  resetBenchLabFlagCache,
+  secretsEnvPath,
+  writeManagedSecrets,
+} from '../src/secrets.js';
 
 // writeManagedSecrets writes to `~/.agentbox/secrets.env` via os.homedir(),
 // which honors $HOME on POSIX — so we redirect HOME to an isolated tmp dir and
@@ -60,5 +68,65 @@ describe('maskSecret', () => {
     expect(maskSecret('short')).toBe('*****');
     expect(maskSecret('abcd12345678wxyz')).toBe('abcd…********wxyz');
     expect(maskSecret('abcd12345678wxyz')).not.toContain('12345678');
+  });
+});
+
+describe('benchLabEnabled', () => {
+  let home: string;
+  let prevHome: string | undefined;
+  let prevFlag: string | undefined;
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'agentbox-lab-flag-'));
+    prevHome = process.env.HOME;
+    prevFlag = process.env.AGENTBOX_BENCH_LAB;
+    process.env.HOME = home;
+    delete process.env.AGENTBOX_BENCH_LAB;
+  });
+  afterEach(async () => {
+    if (prevHome === undefined) delete process.env.HOME;
+    else process.env.HOME = prevHome;
+    if (prevFlag === undefined) delete process.env.AGENTBOX_BENCH_LAB;
+    else process.env.AGENTBOX_BENCH_LAB = prevFlag;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('is off by default, on from the env or secrets.env, and only for "1"', async () => {
+    const check = (): boolean => {
+      resetBenchLabFlagCache();
+      return benchLabEnabled();
+    };
+    expect(check()).toBe(false);
+    await mkdir(join(home, '.agentbox'), { recursive: true });
+    await writeFile(secretsEnvPath(), 'OTHER=1\nexport AGENTBOX_BENCH_LAB="1"\n');
+    expect(readSecretsEnvValue('AGENTBOX_BENCH_LAB')).toBe('1');
+    expect(check()).toBe(true);
+    await writeFile(secretsEnvPath(), '  export\tAGENTBOX_BENCH_LAB=1   # owner box\n');
+    expect(check()).toBe(true);
+    await writeFile(secretsEnvPath(), 'AGENTBOX_BENCH_LAB=true\n');
+    expect(check()).toBe(false);
+    // The environment wins over the file.
+    process.env.AGENTBOX_BENCH_LAB = '1';
+    expect(check()).toBe(true);
+    process.env.AGENTBOX_BENCH_LAB = '0';
+    await writeFile(secretsEnvPath(), 'AGENTBOX_BENCH_LAB=1\n');
+    expect(check()).toBe(false);
+  });
+
+  it('parses env files like every secrets.env reader', () => {
+    expect(
+      parseEnvFile(
+        [
+          '# comment',
+          '',
+          'A=1',
+          '  export B="two words"  ',
+          "C='x # not a comment'",
+          'D=val # trailing',
+          'E=a#b',
+          'A=2',
+          'not a line',
+        ].join('\n'),
+      ),
+    ).toEqual({ A: '2', B: 'two words', C: 'x # not a comment', D: 'val', E: 'a#b' });
   });
 });

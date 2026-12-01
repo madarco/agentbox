@@ -103,6 +103,7 @@ export type {
   AgentStatusMap,
 } from '@agentbox/core';
 export { AGENT_ACTIVITY_STATES } from '@agentbox/core';
+import type { BoxResources } from '@agentbox/core';
 
 export interface BoxStatusServiceEntry {
   name: string;
@@ -196,6 +197,13 @@ export interface BoxStatus {
   claude?: AgentStatusEntry;
   codex?: AgentStatusEntry;
   opencode?: AgentStatusEntry;
+  /**
+   * The in-box resource sample (docs/sandbox-benchmark-plan.md, Phase 2):
+   * CPU, steal, cgroup throttling, PSI, disk, load and memory over the last
+   * window, with the supervisor's task state beside it. Additive (schema stays
+   * 1); absent before the first window and from a ctl that predates it.
+   */
+  resources?: BoxResources;
 }
 
 export const BOX_STATUS_SCHEMA = 1 as const;

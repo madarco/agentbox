@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes';
 import { useId, useState, type ReactNode } from 'react';
 import { AddProjectButton } from '@/app/(dashboard)/boxes/components/add-project-modal';
 import { Icons, type Icon } from '@/components/icons';
+import { PixelAvatar } from '@/components/pixel';
 import { useSidebarCollapsed } from '@/components/shell-state';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
 import { useAccounts } from '@/lib/accounts-client';
@@ -196,24 +197,6 @@ const SETTINGS: SubItem[] = [
   { to: '/settings/system', label: 'System' },
 ];
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const s = parts.length > 1 ? parts[0]![0]! + parts[parts.length - 1]![0]! : name.slice(0, 2);
-  return s.toUpperCase() || '?';
-}
-
-function UserAvatar({ name, size }: { name: string; size: number }) {
-  return (
-    <span
-      className="grid flex-none place-items-center rounded-full bg-primary font-mono font-semibold text-primary-foreground"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
-      aria-hidden="true"
-    >
-      {initials(name)}
-    </span>
-  );
-}
-
 function HubHeader() {
   const { state } = useStore();
   const mode = state.authMode === 'password' ? 'remote hub' : 'local hub';
@@ -259,7 +242,7 @@ function NavUser() {
           title={name}
           className="sb-center flex h-12 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left transition-colors hover:bg-sidebar-hover"
         >
-          <UserAvatar name={name} size={32} />
+          <PixelAvatar login={login} name={name} size={32} />
           <span className="sb-hide grid min-w-0 flex-1 leading-tight">
             <span className="truncate text-sm font-medium">{name}</span>
             <span className="truncate font-mono text-[11px] text-muted-foreground">@{login}</span>
@@ -271,7 +254,7 @@ function NavUser() {
       {(close) => (
         <div>
           <div className="flex items-center gap-2 px-2 py-1.5">
-            <UserAvatar name={name} size={32} />
+            <PixelAvatar login={login} name={name} size={32} />
             <div className="grid leading-tight">
               <span className="text-sm font-medium">{name}</span>
               <span className="text-xs text-muted-foreground">@{login}</span>
@@ -358,6 +341,12 @@ export function AppSidebar() {
             to="/usage"
             icon={Icons.activity}
             label="Usage"
+          />
+          <SideItem
+            active={onRoute(pathname, '/benchmarks')}
+            to="/benchmarks"
+            icon={Icons.gauge}
+            label="Benchmarks"
           />
         </SideGroup>
 

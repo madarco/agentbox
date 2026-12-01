@@ -64,9 +64,9 @@ export const HUB_TOKEN_FILE = join(STATE_DIR, 'hub', 'token');
 // push/cp/download, and the /api/v1 prompt stream the attach footer subscribes to
 // once approvals moved off the bare relay onto the hub). The profile stays
 // `localhost` (token gate) — decoupled from the bind host in server.ts — so this
-// is not the hetzner control-box profile. `/admin/*` remains loopback-only by
-// peer address (the localhost hub sets no admin token, so adminGateAllows
-// fail-closes non-loopback callers); the LAN-reachable surface is only the
+// is not the hetzner control-box profile. `/admin/*` remains local-only
+// (isLocalRequest: loopback peer, local Host, no tunnel headers; the localhost hub sets no admin token, so adminGateAllows
+// fail-closes everyone else); the LAN-reachable surface is only the
 // token-gated `/api/v1` + UI and the box-facing `/rpc` + `/events`, matching the
 // bare relay this replaces. INVARIANT (plan Step 12): this wide bind is what the
 // token-profile custody byte-read peer-gate (apps/hub/lib/peer.ts) protects — do
