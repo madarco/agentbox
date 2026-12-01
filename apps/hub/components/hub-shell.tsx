@@ -5,6 +5,7 @@ import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { AppSidebar } from '@/components/app-sidebar';
 import { LinkedHubBanner } from '@/components/linked-hub-banner';
 import { LiveRefresh } from '@/components/live-refresh';
+import { PixelFooter } from '@/components/pixel';
 import { Topbar } from '@/components/topbar';
 import { HubProvider } from '@/lib/boxes/store';
 import type { HubState } from '@/lib/boxes/types';
@@ -27,6 +28,7 @@ function ShellFrame({ children }: { children: ReactNode }) {
       <main className="flex min-h-[calc(100vh-var(--banner-h,0px)-1rem)] min-w-0 flex-col rounded-xl border border-black/[.06] bg-background shadow-sm md:my-2 md:mr-2 dark:border-white/[.08] max-md:rounded-none max-md:border-0">
         <Topbar />
         <div className="min-w-0 flex-1">{children}</div>
+        <PixelFooter />
       </main>
     </div>
   );

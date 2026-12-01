@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Ago } from '@/components/ago';
 import { Icons } from '@/components/icons';
+import { Px } from '@/components/pixel';
 import { Card } from '@/components/ui/card';
 import {
   Table,
@@ -23,19 +24,22 @@ export default function ApprovalsPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1080px] px-8 pb-16 pt-8 max-sm:px-4">
-      <div className="min-w-0">
-        <h1 className="text-[25px] font-semibold leading-tight tracking-[-0.025em]">Approvals</h1>
-        <div className="mt-1.5 text-sm text-muted-foreground">
-          Host actions a box is waiting on —{' '}
-          <span className="font-mono text-secondary-foreground">{approvals.length}</span> pending.
-          Approving unblocks the box; denying returns an error to it.
+      <div className="flex items-end gap-4">
+        <Px name="shield" u={4} className="self-center max-sm:hidden" />
+        <div className="min-w-0">
+          <h1 className="text-[25px] font-semibold leading-tight tracking-[-0.025em]">Approvals</h1>
+          <div className="mt-1.5 text-sm text-muted-foreground">
+            Host actions a box is waiting on —{' '}
+            <span className="font-mono text-secondary-foreground">{approvals.length}</span> pending.
+            Approving unblocks the box; denying returns an error to it.
+          </div>
         </div>
       </div>
 
       <SectionLabel>Pending</SectionLabel>
       {approvals.length === 0 ? (
-        <EmptyBox>
-          <div>No pending approvals.</div>
+        <EmptyBox px="bot">
+          <div className="font-medium text-foreground">You&apos;re all caught up</div>
           <div className="mt-1.5 font-mono text-xs text-muted-foreground">
             Host actions (git push, file copy, downloads) appear here when a box requests one.
           </div>

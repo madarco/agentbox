@@ -11,6 +11,10 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Added
+
+- **Pixel art in the hub web UI.** A live strip of running boxes in the top bar, a pixel footer, pixel empty states and avatar, square status dots.
+
 ### Fixed
 
 - **Hetzner and DigitalOcean checkpoints keep files written just before the capture.**
