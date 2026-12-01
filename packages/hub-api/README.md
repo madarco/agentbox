@@ -167,3 +167,22 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   use `z.boolean()` where the hand-written document says `type: boolean`.
 - **Path-level `parameters`** in the hand-written document apply to each
   operation; the comparison test merges them.
+- **`asIs` lives in `base.ts`** (`accounts.ts` still has its own copy). For a
+  GET, wrap each query parameter rather than the whole input: a parameter sent
+  twice arrives as an array, and the handler reads the first value the way
+  `URLSearchParams.get` did (`queryParam` in `app/(history)/lib/procedures.ts`).
+  A required parameter (`required: true` in the document) is `asIs(z.string())`:
+  it still documents as required, and its absence reaches the handler's own check.
+- **Two success statuses** (a preview answering 200, a post 201): use
+  `outputStructure: 'detailed'` with a union of `{ status: z.literal(...), body }`.
+  The RPC client gets the same `{ status, body }` back.
+- **A response header** (`Retry-After` on a 429): a procedure sets none; wrap
+  the route file's handler (`app/(usage)/lib/retry-after.ts`).
+- **A byte cap read before the body is parsed** (`POST /history/chunks`,
+  `POST /usage/contributions`) cannot be a procedure: `restRoute` parses first.
+  Such a route stays a plain handler next to the converted ones and takes the
+  organization from `contextFromRequest(req).tenant`.
+- **The hand-written document was loose** about `required` and left out keys
+  the routes always sent. Where the comparison test reports them, fix the
+  hand-written entry to the real wire (the golden test says what that is)
+  rather than loosening the schema.
