@@ -33,8 +33,8 @@ this Claude session's id; it belongs to the project when its project root, or it
 
 ## Options
 
-- `hubUrl` (default `http://127.0.0.1:8787`): the hub to read.
-- `tokenPath` (default `~/.agentbox/hub/token`): the file with the hub's Bearer token.
+- `hubUrl` (default empty): the hub to read. Empty means the hub `agentbox hub target` names.
+- `tokenPath` (default `~/.agentbox/hub/token`): the file with the Bearer token for `hubUrl`.
 
 ## Develop
 
@@ -44,5 +44,4 @@ claude plugin test plugins/agentbox-status
 claude --plugin-dir plugins/agentbox-status
 ```
 
-The plan, including the parked band and activity ticker, is in
-`docs/claude-code-mod-plan.md`.
+The plan is in `docs/claude-code-mod-plan.md`.
