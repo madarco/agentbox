@@ -142,13 +142,19 @@ cold, without baking anything into the base image. Code: `checkpoint.ts`
    ```
    apt-get clean
    rm -rf /var/lib/apt/lists/*
-   rm -rf /tmp/* /var/tmp/*
+   rm -rf /tmp/* /var/tmp/*          # not claude-*
    truncate -s0 /var/log/**/*.log
    : > /root/.bash_history /home/vscode/.bash_history
    ```
    Caches under `~/.npm`/`~/.cache` and `/var/lib/docker` are intentionally
    kept (warm state worth carrying). Best-effort: every step `2>/dev/null ||
    true`; cleanup failure never blocks the commit.
+   No step deletes or truncates through a mount: the host `.git` is mounted at
+   its host path, so a repo under `/tmp` is inside the sweep. The script reads
+   `/proc/self/mountinfo`, skips every entry that is or contains a mount, and
+   skips the sweep when it can't read it. The host refuses to run an older baked
+   script (no `AGENTBOX_CLEANUP_MOUNT_SAFE` line) in a box with a mount under a
+   swept dir, and captures without the cleanup (`cleanupCommand`).
 2. **Type selection** — `--merged`, or auto when the source box's chain
    depth `>= checkpoint.maxLayers` (default 3, caps image-layer growth).
 3. **Layered (default)**: `docker commit <ctr> <ckpt-tag>`. New layer on top

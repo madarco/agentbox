@@ -16,11 +16,98 @@
 #                                 layer never sees it anyway
 set +e
 
+# A box's filesystem is not all its own: the host repo's `.git` is bind-mounted
+# read-write at its HOST path (so a repo under /tmp puts it inside the sweep
+# below). Deleting through a mount deletes the host's files, and nothing under
+# a mount lands in the commit anyway, so every bulk step below leaves mounts
+# alone.
+#
+# The host greps for this line before it runs the script in a box with a mount
+# under one of the swept dirs (`runCleanup` in packages/sandbox-docker/src/
+# checkpoint.ts): an image baked before it would delete the host's files.
+# AGENTBOX_CLEANUP_MOUNT_SAFE=1
+
+# --- mount guard (extracted and run by test/checkpoint-cleanup-script.test.ts) ---
+MOUNTS=()
+
+# Fails when the mounts are unknown, and then no bulk step runs. Every mount
+# namespace has a `/`, so its absence means a format this cannot parse.
+load_mounts() {
+  local mountinfo mount_point root_seen=1
+  MOUNTS=()
+  # Read whole before parsing: `read` seeks, and a mount change between two
+  # seeks of a /proc file can drop a line.
+  mountinfo=$(cat "$1" 2>/dev/null) || return 1
+  while read -r _ _ _ _ mount_point _; do
+    [ "$mount_point" = / ] && { root_seen=0; continue; }
+    MOUNTS+=("$mount_point")
+  done <<<"$mountinfo"
+  return "$root_seen"
+}
+
+# mountinfo octal-escapes these four; compare in its spelling, not ours.
+mountinfo_path() {
+  local p=$1
+  p=${p//\\/\\134}
+  p=${p// /\\040}
+  p=${p//$'\t'/\\011}
+  p=${p//$'\n'/\\012}
+  MOUNTINFO_PATH=$p
+}
+
+# Is the path a mount point, or does it contain one?
+holds_mount() {
+  local m
+  mountinfo_path "$1"
+  for m in ${MOUNTS[@]+"${MOUNTS[@]}"}; do
+    [[ $m == "$MOUNTINFO_PATH" || $m == "$MOUNTINFO_PATH"/* ]] && return 0
+  done
+  return 1
+}
+
+# Is the path on a mount other than the box's own root filesystem?
+on_mount() {
+  local m
+  mountinfo_path "$1"
+  for m in ${MOUNTS[@]+"${MOUNTS[@]}"}; do
+    [[ $MOUNTINFO_PATH == "$m" || $MOUNTINFO_PATH == "$m"/* ]] && return 0
+  done
+  return 1
+}
+
+# Remove a directory's entries, except the ones matching the keep pattern and
+# the ones that are, or contain, a mount.
+sweep_dir() {
+  local dir=$1 keep=$2 entry
+  # A symlinked dir was never descended into; its real path is what mounts name.
+  [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+  dir=$(cd -P -- "$dir" && pwd -P) || return 0
+  on_mount "$dir" && return 0
+  find "$dir" -mindepth 1 -maxdepth 1 ! -name "$keep" -print0 2>/dev/null |
+    while IFS= read -r -d '' entry; do
+      holds_mount "$entry" || rm -rf -- "$entry" 2>/dev/null
+    done
+}
+
+# Empty the NUL-separated files on stdin that are not on a mount.
+truncate_files() {
+  local file
+  while IFS= read -r -d '' file; do
+    on_mount "$file" || truncate -s0 -- "$file" 2>/dev/null
+  done
+}
+# --- end mount guard ---
+
+load_mounts /proc/self/mountinfo
+MOUNTS_KNOWN=$?
+[ "$MOUNTS_KNOWN" -eq 0 ] ||
+  echo "agentbox-checkpoint-cleanup: cannot read the mounts; skipping the sweep" >&2
+
 # apt: drop downloaded .deb cache and the package index. The index is ~50MB
 # and gets refreshed on the next `apt-get update`; the .deb cache is reusable
 # only if we don't change versions, which we usually do.
 apt-get clean 2>/dev/null
-rm -rf /var/lib/apt/lists/* 2>/dev/null
+[ "$MOUNTS_KNOWN" -eq 0 ] && sweep_dir /var/lib/apt/lists ''
 
 # Throwaway scratch dirs. Preserve /tmp/claude-* — that is the live in-box
 # Claude Code session's working tree (its per-task stdout/stderr files). The
@@ -29,22 +116,29 @@ rm -rf /var/lib/apt/lists/* 2>/dev/null
 # and retry the checkpoint (observed: 5 duplicate auto-named checkpoints).
 # Stale claude-* dirs baked into the image are tiny and Claude Code prunes
 # them itself on the next session start.
-find /tmp /var/tmp -mindepth 1 -maxdepth 1 ! -name 'claude-*' -exec rm -rf {} + 2>/dev/null
+if [ "$MOUNTS_KNOWN" -eq 0 ]; then
+  sweep_dir /tmp 'claude-*'
+  sweep_dir /var/tmp 'claude-*'
+fi
 
 # Logs: truncate (don't delete) so the original file modes / ownerships stay
 # intact for the next run. Targets common rotated archives too. Exclude the
 # `state/` subdir — it holds the idempotent-task marker fallback (used when
 # /var/lib/agentbox isn't writable) and must survive the checkpoint.
-find /var/log -type f \( -name '*.log' -o -name '*.gz' -o -name '*.1' \) \
-  -not -path '/var/log/agentbox/state/*' -exec truncate -s0 {} + 2>/dev/null
-find /var/log/agentbox -type f -not -path '/var/log/agentbox/state/*' \
-  -exec truncate -s0 {} + 2>/dev/null
+if [ "$MOUNTS_KNOWN" -eq 0 ]; then
+  find /var/log -type f \( -name '*.log' -o -name '*.gz' -o -name '*.1' \) \
+    -not -path '/var/log/agentbox/state/*' -print0 2>/dev/null | truncate_files
+  find /var/log/agentbox -type f -not -path '/var/log/agentbox/state/*' \
+    -print0 2>/dev/null | truncate_files
+fi
 
 # Bash history (root + vscode). Re-assert vscode ownership: `: >` run as root
 # (re)creates the file root-owned 0644 when it didn't exist, which the uid-1000
 # vscode user cannot append to, silently dropping all shell history.
-: > /root/.bash_history 2>/dev/null
-: > /home/vscode/.bash_history 2>/dev/null
+if [ "$MOUNTS_KNOWN" -eq 0 ]; then
+  on_mount /root/.bash_history || : 2>/dev/null > /root/.bash_history
+  on_mount /home/vscode/.bash_history || : 2>/dev/null > /home/vscode/.bash_history
+fi
 chown vscode:vscode /home/vscode/.bash_history 2>/dev/null
 chmod 600 /home/vscode/.bash_history 2>/dev/null
 
@@ -62,6 +156,8 @@ rm -f /home/vscode/.local/state/agentbox/memory-state.json 2>/dev/null
 
 # Anthropic's installer writes a transient marker; redundant once the binary
 # is in place. Safe to wipe.
-rm -rf /home/vscode/.claude-installer 2>/dev/null
+if [ "$MOUNTS_KNOWN" -eq 0 ] && ! on_mount /home/vscode/.claude-installer; then
+  holds_mount /home/vscode/.claude-installer || rm -rf /home/vscode/.claude-installer 2>/dev/null
+fi
 
 exit 0
