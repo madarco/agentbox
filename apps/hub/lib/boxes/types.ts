@@ -393,6 +393,8 @@ export interface ProviderOption {
   id: string;
   label: string;
   configured: boolean;
+  /** Set on the row this hub's `box.provider` names; absent on every other row. */
+  default?: boolean;
   // ── the provider's declarative descriptor, straight through ──
   // Sourced from a sync snapshot (the built-in table, or `~/.agentbox/plugins.json`
   // for a community provider), so these are always present and cost nothing to

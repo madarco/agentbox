@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { mergeRemoteProviders, withoutLocalDocker } from '../lib/boxes/provider-origin';
+import {
+  mergeRemoteProviders,
+  withDefaultProvider,
+  withoutLocalDocker,
+} from '../lib/boxes/provider-origin';
 import type { ProviderOption } from '../lib/boxes/types';
 
 function local(): ProviderOption[] {
@@ -104,5 +108,39 @@ describe('withoutLocalDocker', () => {
       { id: 'e2b', label: 'E2B', configured: true },
     ]);
     expect(rows.map((p) => p.id)).toEqual(['e2b']);
+  });
+});
+
+describe('withDefaultProvider', () => {
+  const row = (id: string, extra: Partial<ProviderOption> = {}): ProviderOption => ({
+    id,
+    label: id,
+    configured: true,
+    ...extra,
+  });
+  const marked = (rows: ProviderOption[]) => rows.filter((p) => p.default).map((p) => p.id);
+
+  it('marks the configured provider', () => {
+    const rows = [row('docker'), row('hetzner')];
+    expect(marked(withDefaultProvider(rows, { provider: 'hetzner' }))).toEqual(['hetzner']);
+  });
+
+  it('marks the docker:<alias> row when hosts are expanded, the bare row otherwise', () => {
+    const cfg = { provider: 'remote-docker', remoteDockerHost: 'hub' };
+    expect(marked(withDefaultProvider([row('docker:hub'), row('docker:lan')], cfg))).toEqual([
+      'docker:hub',
+    ]);
+    expect(marked(withDefaultProvider([row('remote-docker')], cfg))).toEqual(['remote-docker']);
+  });
+
+  it('marks nothing for a provider the catalog lacks, or with no config', () => {
+    const rows = [row('docker:hub'), row('hetzner')];
+    expect(marked(withDefaultProvider(rows, { provider: 'docker' }))).toEqual([]);
+    expect(marked(withDefaultProvider(rows, null))).toEqual([]);
+  });
+
+  it("drops a control box's own mark", () => {
+    const rows = [row('docker'), row('hetzner', { default: true, origin: 'hub' })];
+    expect(marked(withDefaultProvider(rows, { provider: 'docker' }))).toEqual(['docker']);
   });
 });

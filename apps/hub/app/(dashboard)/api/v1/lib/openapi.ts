@@ -9928,6 +9928,11 @@ export function buildOpenApi(): Record<string, unknown> {
               type: 'boolean',
               description: 'Base image baked (usable for create) on this host.',
             },
+            default: {
+              type: 'boolean',
+              description:
+                "true on the one row this hub's own `box.provider` names (a `docker:<alias>` row with ?hosts=expand); absent elsewhere, and on every row when the catalog does not list it. A create picker with nothing better to go on opens here, else on the first configured row.",
+            },
             kind: { type: 'string', enum: ['local', 'cloud'] },
             credentials: {
               type: 'object',

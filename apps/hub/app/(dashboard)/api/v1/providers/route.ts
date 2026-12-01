@@ -8,6 +8,7 @@
 // kept OFF the default path (and off getData()) — only this opt-in flag pays it,
 // and only when the in-process host backend is available (the Postgres/plane
 // read path has no provider code, so it silently omits freshness).
+import { markDefaultProvider } from '@/lib/backend/provider-default';
 import { backendOrNull, readState } from '../lib/backend';
 import { ok } from '../lib/envelope';
 
@@ -22,10 +23,9 @@ export async function GET(req: Request): Promise<Response> {
   const wantsHosts = params.get('hosts') === 'expand';
   const backend = backendOrNull();
   if ((wantsFreshness || wantsHosts) && backend) {
-    return ok({
-      providers: await backend.providersWithFreshness({ expandRemoteDockerHosts: wantsHosts }),
-    });
+    const listed = await backend.providersWithFreshness({ expandRemoteDockerHosts: wantsHosts });
+    return ok({ providers: await markDefaultProvider(listed) });
   }
   const { providers } = await readState();
-  return ok({ providers });
+  return ok({ providers: await markDefaultProvider(providers) });
 }

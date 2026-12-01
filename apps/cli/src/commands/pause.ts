@@ -1,10 +1,7 @@
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import {
-  boxOwningHubIsLocal,
-  reportBoxNotOnAnyHub,
-  withOwningHub,
-} from '../control-plane/with-hub.js';
+import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 
 export const pauseCommand = new Command('pause')
@@ -26,7 +23,8 @@ export const pauseCommand = new Command('pause')
         reportBoxNotOnAnyHub(box);
         return;
       }
-      if (boxOwningHubIsLocal(box)) {
+      // A remote-docker pause is a freeze like docker's, whichever hub owns the box.
+      if (isDockerProvider(box.provider ?? 'docker')) {
         process.stdout.write(`paused ${box.container ?? box.name}\n`);
       } else {
         // What "pause" costs you differs by backend, and the difference is the

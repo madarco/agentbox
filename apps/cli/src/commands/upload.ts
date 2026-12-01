@@ -2,8 +2,8 @@ import { log } from '@agentbox/cli-kit';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
 import {
-  boxOwningHubIsLocal,
   exitCodeForApiError,
+  hostFileHubIsLocal,
   remoteHubHostFileRefusal,
   withHubClient,
 } from '../control-plane/with-hub.js';
@@ -53,7 +53,7 @@ export const uploadCommand = new Command('upload')
         return;
       }
 
-      await withHubClient({ preferLocal: boxOwningHubIsLocal(box) }, async (client) => {
+      await withHubClient({ preferLocal: hostFileHubIsLocal(box) }, async (client) => {
         const result = await client.uploadBox(box.id, {
           all: opts.all === true,
         });
