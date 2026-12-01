@@ -11,7 +11,7 @@ import {
   createMemoryDeviceRepo,
   hashDeviceToken,
   normalizeUserCode,
-} from '../lib/backend/devices';
+} from '../app/(devices)/lib/devices';
 import { openSqliteDeviceRepo } from '../lib/devices-sqlite';
 import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import { canApproveDevices, canManageDevice, type MemberRole } from '../lib/permissions';

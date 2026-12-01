@@ -5,7 +5,7 @@
 // The store is files under ~/.agentbox (workspaces, tasks.json, managers.json,
 // timeline.jsonl): machine state, hub-wide, so nothing here reads the tenant.
 import { apiError, MANAGER_AGENT_NAMES, setManagerAgents } from '@agentbox/hub-api';
-import { timelineMeta } from '@/app/(dashboard)/api/v1/lib/actor';
+import { timelineMeta } from '@/lib/timeline-actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
 import { redactWorkspaceForRole, redactWorkspacesForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';

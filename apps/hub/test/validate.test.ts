@@ -3,7 +3,7 @@ import {
   parseCheckpointCreate,
   parseCloneBox,
   parseCreateBox,
-} from '../app/(dashboard)/api/v1/lib/validate';
+} from '../app/(boxes)/lib/input';
 
 describe('parseCreateBox', () => {
   it('accepts a projectId (local file-queue path)', () => {

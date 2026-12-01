@@ -1,33 +1,33 @@
 // Routes a request for the boxes domain (/boxes, /jobs) to its App-Router
 // handler the way Next would, so a test exercises the real route modules
 // without a Next runtime.
-import * as boxes from '../app/(dashboard)/api/v1/boxes/route';
-import * as box from '../app/(dashboard)/api/v1/boxes/[id]/route';
-import * as action from '../app/(dashboard)/api/v1/boxes/[id]/[action]/route';
-import * as account from '../app/(dashboard)/api/v1/boxes/[id]/account/route';
-import * as agent from '../app/(dashboard)/api/v1/boxes/[id]/agent/route';
-import * as backup from '../app/(dashboard)/api/v1/boxes/[id]/backup/route';
-import * as branches from '../app/(dashboard)/api/v1/boxes/[id]/branches/route';
-import * as checkpoint from '../app/(dashboard)/api/v1/boxes/[id]/checkpoint/route';
-import * as clone from '../app/(dashboard)/api/v1/boxes/[id]/clone/route';
-import * as git from '../app/(dashboard)/api/v1/boxes/[id]/git/route';
-import * as gitOp from '../app/(dashboard)/api/v1/boxes/[id]/git/[op]/route';
-import * as logs from '../app/(dashboard)/api/v1/boxes/[id]/logs/route';
-import * as open from '../app/(dashboard)/api/v1/boxes/[id]/open/route';
-import * as perf from '../app/(dashboard)/api/v1/boxes/[id]/perf/route';
-import * as rename from '../app/(dashboard)/api/v1/boxes/[id]/rename/route';
-import * as services from '../app/(dashboard)/api/v1/boxes/[id]/services/route';
-import * as servicesRestart from '../app/(dashboard)/api/v1/boxes/[id]/services/restart/route';
-import * as skills from '../app/(dashboard)/api/v1/boxes/[id]/skills/route';
-import * as skillsSync from '../app/(dashboard)/api/v1/boxes/[id]/skills/sync/route';
-import * as stream from '../app/(dashboard)/api/v1/boxes/[id]/stream/route';
-import * as upload from '../app/(dashboard)/api/v1/boxes/[id]/upload/route';
-import * as vnc from '../app/(dashboard)/api/v1/boxes/[id]/vnc/route';
-import * as web from '../app/(dashboard)/api/v1/boxes/[id]/web/route';
-import * as jobs from '../app/(dashboard)/api/v1/jobs/route';
-import * as job from '../app/(dashboard)/api/v1/jobs/[id]/route';
-import * as jobLogs from '../app/(dashboard)/api/v1/jobs/[id]/logs/route';
-import * as loginCode from '../app/(dashboard)/api/v1/jobs/[id]/login-code/route';
+import * as boxes from '../app/(boxes)/api/v1/boxes/route';
+import * as box from '../app/(boxes)/api/v1/boxes/[id]/route';
+import * as action from '../app/(boxes)/api/v1/boxes/[id]/[action]/route';
+import * as account from '../app/(boxes)/api/v1/boxes/[id]/account/route';
+import * as agent from '../app/(boxes)/api/v1/boxes/[id]/agent/route';
+import * as backup from '../app/(boxes)/api/v1/boxes/[id]/backup/route';
+import * as branches from '../app/(boxes)/api/v1/boxes/[id]/branches/route';
+import * as checkpoint from '../app/(boxes)/api/v1/boxes/[id]/checkpoint/route';
+import * as clone from '../app/(boxes)/api/v1/boxes/[id]/clone/route';
+import * as git from '../app/(boxes)/api/v1/boxes/[id]/git/route';
+import * as gitOp from '../app/(boxes)/api/v1/boxes/[id]/git/[op]/route';
+import * as logs from '../app/(boxes)/api/v1/boxes/[id]/logs/route';
+import * as open from '../app/(boxes)/api/v1/boxes/[id]/open/route';
+import * as perf from '../app/(boxes)/api/v1/boxes/[id]/perf/route';
+import * as rename from '../app/(boxes)/api/v1/boxes/[id]/rename/route';
+import * as services from '../app/(boxes)/api/v1/boxes/[id]/services/route';
+import * as servicesRestart from '../app/(boxes)/api/v1/boxes/[id]/services/restart/route';
+import * as skills from '../app/(boxes)/api/v1/boxes/[id]/skills/route';
+import * as skillsSync from '../app/(boxes)/api/v1/boxes/[id]/skills/sync/route';
+import * as stream from '../app/(boxes)/api/v1/boxes/[id]/stream/route';
+import * as upload from '../app/(boxes)/api/v1/boxes/[id]/upload/route';
+import * as vnc from '../app/(boxes)/api/v1/boxes/[id]/vnc/route';
+import * as web from '../app/(boxes)/api/v1/boxes/[id]/web/route';
+import * as jobs from '../app/(boxes)/api/v1/jobs/route';
+import * as job from '../app/(boxes)/api/v1/jobs/[id]/route';
+import * as jobLogs from '../app/(boxes)/api/v1/jobs/[id]/logs/route';
+import * as loginCode from '../app/(boxes)/api/v1/jobs/[id]/login-code/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

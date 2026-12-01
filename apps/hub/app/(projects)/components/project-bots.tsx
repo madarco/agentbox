@@ -20,15 +20,15 @@ import { Icons } from '@/components/icons';
 import { Card } from '@/components/ui/card';
 import { hubRpc } from '@/lib/orpc-client';
 import type { Project } from '@/lib/boxes/types';
-import { CreateBoxButton } from '@/app/(dashboard)/boxes/components/create-box-modal';
+import { CreateBoxButton } from '@/app/(boxes)/components/create-box-modal';
 import {
   preferredBackup,
   readableStamp,
   restorableBackups,
   restoreKeyOf,
   type BotBackups,
-} from '@/app/(dashboard)/boxes/components/bots';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+} from '@/app/(boxes)/components/bots';
+import { SectionLabel } from '@/components/section-label';
 
 export function ProjectBots({ project }: { project: Project }) {
   const [bots, setBots] = useState<BotBackups[]>([]);

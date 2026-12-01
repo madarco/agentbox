@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptRequest } from '@agentbox/core';
-import { answerMapAsker, collectAsker, UnansweredPromptError } from '../lib/prompts/askers';
+import { answerMapAsker, collectAsker, UnansweredPromptError } from '../app/(boxes)/lib/create-askers';
 
 /**
  * The two askers that turn a gate into a two-step HTTP conversation. Pure: no

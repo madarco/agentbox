@@ -1,12 +1,13 @@
-// The generated description of every converted route against the hand-written
-// one it replaces in the served document (lib/orpc-openapi.ts). Wording may
-// differ; the wire may not: same paths and methods, same request and success
-// shapes, same success status, the same error statuses or more, and the same
-// public operations.
+// The generated OpenAPI document against the last hand-written one, frozen in
+// fixtures/openapi-hand-written.json when its source was deleted: the wire the
+// API had before the contract. Wording may differ; the wire may not: same paths
+// and methods, same request and success shapes, same success status, the same
+// error statuses or more, and the same public operations. A route added since
+// is not in it: list it in ADDED_SINCE.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { API_ERROR_STATUS } from '@agentbox/hub-api';
-import { buildOpenApi } from '../app/(dashboard)/api/v1/lib/openapi';
-import { contractOpenApi, restRoutes, servedOpenApi } from '../lib/orpc-openapi';
+import { contractOpenApi, PLAIN_OPERATIONS, restRoutes, servedOpenApi } from '../lib/orpc-openapi';
 
 type Json = Record<string, unknown>;
 
@@ -46,6 +47,9 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'post /hosts/{alias}/bake': ['409'],
   'post /providers/{id}/prepare': ['404'],
 };
+
+/** Operations (`get /x`) newer than the frozen document. */
+const ADDED_SINCE: readonly string[] = [];
 
 function deref(doc: Json, s: unknown): unknown {
   const ref = (s as Json | undefined)?.$ref;
@@ -96,7 +100,9 @@ function jsonSchemaOf(content: unknown): unknown {
 }
 
 describe('generated OpenAPI matches the hand-written description', async () => {
-  const hand = buildOpenApi();
+  const hand = JSON.parse(
+    readFileSync(new URL('./fixtures/openapi-hand-written.json', import.meta.url), 'utf8'),
+  ) as Json;
   const gen = await contractOpenApi();
   const served = await servedOpenApi();
 
@@ -109,7 +115,7 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     expect(genOps.sort()).toEqual(ops.map((o) => o.key).sort());
   });
 
-  it.each(ops)('$key', ({ r }) => {
+  it.each(ops.filter((o) => !ADDED_SINCE.includes(o.key)))('$key', ({ r }) => {
     const method = r.method.toLowerCase();
     const h = ((hand.paths as Json)[r.path] as Json | undefined)?.[method] as Json | undefined;
     const g = ((gen.paths as Json)[r.path] as Json)[method] as Json;
@@ -164,16 +170,31 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     expect(g.tags).toEqual(h.tags);
   });
 
-  it('serves the generated operations in place of the hand-written ones', () => {
-    for (const { r } of ops) {
-      const m = r.method.toLowerCase();
-      expect(((served.paths as Json)[r.path] as Json)[m]).toBe(
-        ((gen.paths as Json)[r.path] as Json)[m],
+  it('serves the generated operations and the plain ones, and nothing else', () => {
+    const operations = (paths: Json) =>
+      Object.entries(paths).flatMap(([p, o]) =>
+        Object.keys(o as Json)
+          .filter((m) => m !== 'parameters')
+          .map((m) => `${m} ${p}`),
       );
-    }
-    expect(Object.keys(served.paths as Json).sort()).toEqual(
-      Object.keys(hand.paths as Json).sort(),
+    const plain = PLAIN_OPERATIONS.flatMap((d) => operations(d.paths));
+    expect(operations(served.paths as Json).sort()).toEqual(
+      [...ops.map((o) => o.key), ...plain].sort(),
     );
+    for (const p of PLAIN_OPERATIONS) {
+      for (const [path, item] of Object.entries(p.paths)) {
+        expect((served.paths as Json)[path], path).toMatchObject(item);
+      }
+    }
+    expect(operations(served.paths as Json).sort()).toEqual(
+      [...operations(hand.paths as Json), ...ADDED_SINCE].sort(),
+    );
+  });
+
+  it('resolves every $ref', () => {
+    const names = new Set(Object.keys((served.components as Json).schemas as Json));
+    const refs = JSON.stringify(served).match(/#\/components\/schemas\/\w+/g) ?? [];
+    for (const ref of refs) expect(names, ref).toContain(ref.split('/').pop());
   });
 
   it('lists every envelope code in the served Error schema', () => {

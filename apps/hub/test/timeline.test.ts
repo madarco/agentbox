@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import { backgroundSettled } from '../lib/backend/background';
+import { backgroundSettled } from '../lib/background';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import { createGithubPrSync } from '../app/(workspaces)/lib/github-prs';
@@ -23,7 +23,7 @@ import {
   withBoxTimeline,
   type RepoWebLookup,
 } from '../app/(workspaces)/lib/timeline';
-import type { BackendDeps, TimelineBoxFact } from '../lib/backend/deps';
+import type { BackendDeps, TimelineBoxFact } from '../lib/backend-deps';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { hashProjectPath } from '@agentbox/config';
 import { scratchBranchName } from '@agentbox/sandbox-core';

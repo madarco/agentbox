@@ -77,7 +77,7 @@ import {
   SOURCE_IP_HEADER,
   sourceAddress,
 } from './lib/peer';
-import { createDeviceService, type DeviceService } from './lib/backend/devices';
+import { createDeviceService, type DeviceService } from './app/(devices)/lib/devices';
 import { stripGateHeaders } from './lib/request-scope';
 import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
@@ -111,7 +111,7 @@ import {
   engineClassFromFacts,
   type EngineClass,
 } from './app/(benchmarks)/lib/docker-machine';
-import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
+import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-server';
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';

@@ -1,6 +1,6 @@
 import type { ActivityStore, Store } from '@agentbox/relay';
 import type { HubBackend } from './lib/boxes/backend-types';
-import type { DeviceService } from './lib/backend/devices';
+import type { DeviceService } from './app/(devices)/lib/devices';
 import type { HistoryService } from './app/(history)/lib/history';
 import type { MemoryService } from './app/(history)/lib/history-memory';
 import type { PerfService } from './app/(benchmarks)/lib/perf';

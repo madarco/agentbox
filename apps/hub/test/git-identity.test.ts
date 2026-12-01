@@ -18,13 +18,13 @@ import { gitIdentityFieldProblem as coreRule } from '@agentbox/core';
 import {
   gitIdentityFieldProblem as browserRule,
   parseCreateBox,
-} from '../app/(dashboard)/api/v1/lib/validate';
+} from '../app/(boxes)/lib/input';
 import {
   createGitIdentity,
   createGitIdentityBackend,
   readHubGitIdentity,
 } from '../app/(system)/lib/git-identity';
-import { controlPlaneCreateRequest } from '../lib/boxes/control-plane-create';
+import { controlPlaneCreateRequest } from '../app/(boxes)/lib/control-plane-create';
 
 const ADA = { name: 'Ada Lovelace', email: 'ada@example.com' };
 const TEAM = { name: 'Team Bot', email: 'bot@example.com' };

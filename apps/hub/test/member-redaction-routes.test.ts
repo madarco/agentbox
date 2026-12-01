@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Next's `server-only` marker is not installed outside the Next build.
 vi.mock('server-only', () => ({}));
 
-import * as list from '../app/(dashboard)/api/v1/boxes/route';
-import * as one from '../app/(dashboard)/api/v1/boxes/[id]/route';
-import * as webApi from '../app/(dashboard)/api/v1/boxes/[id]/web/route';
-import * as webPage from '../app/(dashboard)/boxes/[id]/web/route';
+import * as list from '../app/(boxes)/api/v1/boxes/route';
+import * as one from '../app/(boxes)/api/v1/boxes/[id]/route';
+import * as webApi from '../app/(boxes)/api/v1/boxes/[id]/web/route';
+import * as webPage from '../app/(boxes)/boxes/[id]/web/route';
 
 // The routes a member reads boxes through: no VNC password, no preview tokens,
 // no service sign-in token. An admin, and a non-user actor, get today's bytes.

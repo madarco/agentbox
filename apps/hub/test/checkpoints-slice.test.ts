@@ -15,7 +15,6 @@ type Cloud = typeof import('@agentbox/sandbox-cloud');
 let slice: Slice;
 let cloud: Cloud;
 let normalizeConfig: (raw: string) => string | null;
-let normalizeLocal: (raw: string) => string | null;
 let normalizeContract: (raw: string) => string | null;
 
 beforeAll(async () => {
@@ -23,8 +22,6 @@ beforeAll(async () => {
   slice = await import('../app/(projects)/lib/checkpoints');
   cloud = await import('@agentbox/sandbox-cloud');
   normalizeConfig = (await import('@agentbox/config')).normalizeProjectSubdir;
-  normalizeLocal = (await import('../app/(dashboard)/api/v1/lib/validate'))
-    .normalizeProjectSubdirLocal;
   normalizeContract = (await import('@agentbox/hub-api')).normalizeProjectSubdirLocal;
 });
 afterAll(() => {
@@ -102,7 +99,6 @@ describe('repo checkpoint scope', () => {
 
   it('normalizes a subfolder the same in the hub route and in config', () => {
     for (const raw of ['', 'a', 'a/b/', '/a', 'a//b', 'a/./b', '../a', 'a\\b', 'x'.repeat(600)]) {
-      expect(normalizeLocal(raw)).toBe(normalizeConfig(raw));
       expect(normalizeContract(raw)).toBe(normalizeConfig(raw));
     }
   });

@@ -7,8 +7,8 @@
 // checkouts registries, checkpoint manifests): hub-wide by design, so nothing
 // reads `context.tenant`.
 import { apiError, type CreatePreflight } from '@agentbox/hub-api';
-import { actionErrorCode } from '@/app/(dashboard)/api/v1/lib/envelope';
-import { backendOrNull, readState } from '@/app/(dashboard)/api/v1/lib/backend';
+import { actionErrorCode } from '@/lib/envelope';
+import { backendOrNull, readState } from '@/lib/api-state';
 import { redactProjectsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';

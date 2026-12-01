@@ -37,8 +37,8 @@ import {
   type Workspace,
   type WorkTask,
 } from '@agentbox/relay';
-import { inBackground } from '../../../lib/backend/background';
-import { hubMachine, reconcileContext as fleetContext, type BackendDeps } from '../../../lib/backend/deps';
+import { inBackground } from '../../../lib/background';
+import { hubMachine, reconcileContext as fleetContext, type BackendDeps } from '../../../lib/backend-deps';
 import type {
   ActionResult,
   AddTaskInput,

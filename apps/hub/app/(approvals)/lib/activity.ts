@@ -31,13 +31,13 @@ import type {
   HubBackend,
   TimelineMeta,
 } from '../../../lib/boxes/backend-types';
-import { inBackground } from '../../../lib/backend/background';
-import type { BackendDeps, GhExec, TimelineBoxFact } from '../../../lib/backend/deps';
+import { inBackground } from '../../../lib/background';
+import type { BackendDeps, GhExec, TimelineBoxFact } from '../../../lib/backend-deps';
 import {
   measurePushResult,
   pushedBranch,
   type PushTarget,
-} from '../../../lib/backend/push-measure';
+} from '../../(boxes)/lib/push-measure';
 
 // ── box context ──
 

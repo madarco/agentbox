@@ -2,14 +2,11 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildOpenApi } from '../app/(dashboard)/api/v1/lib/openapi';
 import { servedOpenApi } from '../lib/orpc-openapi';
 
-// The OpenAPI document is hand-authored (no zod/codegen convention in this repo),
-// so it drifts silently when a route lands without a matching entry. This test is
-// the "verification checklist asserts every route appears here" the openapi.ts
-// header promises: it diffs the actual App-Router route files against the paths
-// the document declares. Fails loudly on a new route that forgot its docs.
+// Every route file against the served OpenAPI document: a route whose contract
+// procedure or plain description (`app/(<domain>)/lib/openapi.ts`) is missing
+// fails here, as does a described path with no route file.
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP_DIR = join(HERE, '..', 'app');
@@ -61,7 +58,9 @@ describe('OpenAPI route coverage', () => {
     );
 
     const missing = routes.filter((p) => !documented.has(p)).sort();
-    expect(missing, `undocumented routes in openapi.ts:\n${missing.join('\n')}`).toEqual([]);
+    expect(missing, `undocumented routes in /api/v1/openapi.json:\n${missing.join('\n')}`).toEqual(
+      [],
+    );
   });
 
   it('has no documented path that no longer has a route file', async () => {
@@ -74,14 +73,15 @@ describe('OpenAPI route coverage', () => {
   });
 });
 
-describe('OpenAPI documents the location fields', () => {
+describe('OpenAPI documents the location fields', async () => {
+  const doc = await servedOpenApi();
   type Obj = Record<string, unknown>;
   const at = (o: unknown, ...keys: string[]): Obj =>
     keys.reduce<Obj>((acc, k) => (acc?.[k] ?? {}) as Obj, o as Obj);
 
   it('size-check body names every key the contract reads', () => {
     const body = at(
-      buildOpenApi(),
+      doc,
       'paths',
       '/providers/{id}/size-check',
       'post',
@@ -95,15 +95,7 @@ describe('OpenAPI documents the location fields', () => {
   });
 
   it('the create body opts carry size, location and locationPinned', () => {
-    const opts = at(
-      buildOpenApi(),
-      'components',
-      'schemas',
-      'CreateBox',
-      'properties',
-      'opts',
-      'properties',
-    );
+    const opts = at(doc, 'components', 'schemas', 'CreateBox', 'properties', 'opts', 'properties');
     for (const k of ['size', 'location', 'locationPinned']) expect(opts, k).toHaveProperty(k);
   });
 });

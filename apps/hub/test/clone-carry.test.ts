@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxRecord } from '@agentbox/core';
-import { CLONE_CLOUD_POLICY, CLONE_RECORD_POLICY, cloneCarryOpts } from '../lib/boxes/clone-carry';
+import { CLONE_CLOUD_POLICY, CLONE_RECORD_POLICY, cloneCarryOpts } from '../app/(boxes)/lib/clone-carry';
 
 // A clone used to inherit only `persistent`, borrowed logins and accounts: a
 // `--no-skills` box's clone got the whole library, and a proxied box's clone

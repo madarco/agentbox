@@ -43,10 +43,10 @@ import {
   findAccount,
 } from '@agentbox/core';
 import type { BoxStatus as CtlBoxStatus, StatusReply } from '@agentbox/ctl';
-import { createBoxFactSeams } from './backend/box-facts';
-import { createBoxPrLookup } from './backend/box-prs';
-import { createJobTiming, queueJobTiming } from './backend/job-timing';
-import { createLiveStatus } from './backend/live-status';
+import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
+import { createBoxPrLookup } from '../app/(boxes)/lib/box-prs';
+import { createJobTiming, queueJobTiming } from '../app/(boxes)/lib/job-timing';
+import { createLiveStatus } from '../app/(boxes)/lib/live-status';
 import { createGithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
@@ -59,16 +59,16 @@ import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
 import { createRepoCheckpoints } from '../app/(projects)/lib/checkpoints';
 import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
 import { createProjectsBackend } from '../app/(projects)/lib/projects-backend';
-import { addBoxAgent } from './backend/box-agents';
+import { addBoxAgent } from '../app/(boxes)/lib/box-agents';
 import {
   isSwitchingAccount,
   switchBoxAccount,
   withRecordAccounts,
 } from '../app/(subscriptions)/lib/account-switch';
-import { captureBoxLogin, writeBoxLogin } from './backend/box-login';
-import { restartBoxAgent } from './backend/agent-restart';
+import { captureBoxLogin, writeBoxLogin } from '../app/(boxes)/lib/box-login';
+import { restartBoxAgent } from '../app/(boxes)/lib/agent-restart';
 import { createHubSkillsBackend } from '../app/(skills)/lib/hub-skills';
-import type { BackendDeps } from './backend/deps';
+import type { BackendDeps } from './backend-deps';
 import {
   configureBoxPushStat,
   deleteJob,
@@ -92,9 +92,9 @@ import {
   type QueueJobCreateOpts,
   type RelayServerHandle,
 } from '@agentbox/relay';
-import { collectAsker, answerMapAsker } from './prompts/askers.js';
-import { runCreateGates } from './prompts/create-gates.js';
-import { mergeRemoteProviders, withoutLocalDocker } from './boxes/provider-origin.js';
+import { collectAsker, answerMapAsker } from '../app/(boxes)/lib/create-askers.js';
+import { runCreateGates } from '../app/(boxes)/lib/create-gates.js';
+import { mergeRemoteProviders, withoutLocalDocker } from '../app/(system)/lib/provider-origin.js';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { fetchRemoteProviders, resolveRemoteHub } from './remote-hub.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
@@ -162,8 +162,8 @@ import {
   expandRemoteUrlAtEdge,
   type FileManifest,
 } from '@agentbox/sandbox-core';
-import { renderCloneIdentity } from './boxes/clone-render.js';
-import { cloneCarryOpts } from './boxes/clone-carry';
+import { renderCloneIdentity } from '../app/(boxes)/lib/clone-render.js';
+import { cloneCarryOpts } from '../app/(boxes)/lib/clone-carry';
 import {
   baseFreshnessFromFingerprints,
   withSkillsFreshness,
@@ -216,7 +216,7 @@ import type {
   UploadBoxResult,
   VncUrlResult,
 } from './boxes/backend-types';
-import { vncUnavailableReason } from './boxes/vnc-link';
+import { vncUnavailableReason } from '../app/(boxes)/lib/vnc-link';
 import { hubProfile } from './auth-config';
 import {
   accountsInfoOf,
@@ -225,15 +225,15 @@ import {
   setDefaultCheckpointRefusal,
 } from '../app/(subscriptions)/lib/accounts';
 import { createSubscriptionsBackend } from '../app/(subscriptions)/lib/backend';
-import { custodyIdentityFromRegistration } from './boxes/seed-slug';
+import { custodyIdentityFromRegistration } from '../app/(projects)/lib/seed-slug';
 import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
-import { controlPlaneCreateRequest } from './boxes/control-plane-create';
+import { controlPlaneCreateRequest } from '../app/(boxes)/lib/control-plane-create';
 import { createGitAccessBackend } from '../app/(system)/lib/git-access';
 import { createGitAccountLoginBackend } from '../app/(system)/lib/git-account-login';
 import { createGitAccountsBackend } from '../app/(system)/lib/git-accounts';
 import { createGitIdentity, createGitIdentityBackend } from '../app/(system)/lib/git-identity';
 import { createSystemBackend, loadRemoteDockerHostViews } from '../app/(system)/lib/system-backend';
-import { isHubWorkerClone, registrationProjectKey } from './boxes/project-key';
+import { isHubWorkerClone, registrationProjectKey } from '../app/(projects)/lib/project-key';
 
 /**
  * Canonical form of an agent set for dedupe comparison: sorted, deduped,

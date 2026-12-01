@@ -3,7 +3,7 @@
 // box-row agent pick.
 import * as core from '@agentbox/core';
 import { describe, expect, it } from 'vitest';
-import * as hub from '../lib/live-status-view';
+import * as hub from '../app/(boxes)/lib/live-status-view';
 
 const counts = [0, 950, 999.6, 1000, 12_345, 99_960, 123_456, 999_600, 1_234_567, 1_234_567_890];
 const usages: hub.AgentLiveUsageView[] = [

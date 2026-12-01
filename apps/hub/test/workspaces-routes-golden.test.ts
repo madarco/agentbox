@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import type { BackendDeps } from '../lib/backend/deps';
+import type { BackendDeps } from '../lib/backend-deps';
 import type { GithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend } from '../app/(workspaces)/lib/timeline';

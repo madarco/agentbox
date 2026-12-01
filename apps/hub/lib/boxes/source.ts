@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { authMode } from '../auth-config';
-import { getPostgresDashboardData, hasPostgresSource } from './postgres-source';
+import { getPostgresDashboardData, hasPostgresSource } from '../../app/(boxes)/lib/postgres-source';
 import type { HubState } from './types';
 
 // Thin Next-side wrapper. Box state comes from one of two sources:

@@ -94,8 +94,8 @@ import {
 } from '../app/(projects)/lib/checkpoints.js';
 import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
-import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';
-import { createStartsSession, resolveCreateAgentSpec } from './boxes/create-agent.js';
+import { HUB_WORKER_CLONE_PREFIX } from '../app/(projects)/lib/project-key.js';
+import { createStartsSession, resolveCreateAgentSpec } from '../app/(boxes)/lib/create-agent.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
 import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
 

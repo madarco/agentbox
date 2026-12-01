@@ -3,7 +3,7 @@ import { PORTABLE_CREATE_OPT_KEYS, type PortableCreateOptKey } from '@agentbox/r
 import {
   controlPlaneCreateRequest,
   type ControlPlaneCreateInput,
-} from '../lib/boxes/control-plane-create';
+} from '../app/(boxes)/lib/control-plane-create';
 
 const REPO = 'https://github.com/acme/widgets.git';
 

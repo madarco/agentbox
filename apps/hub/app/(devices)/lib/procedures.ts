@@ -2,7 +2,7 @@
 // renaming and revoking the PCs enrolled on this hub. Served at
 // /api/v1/devices/* and /api/rpc/devices/* (lib/orpc-handlers.ts).
 import { apiError } from '@agentbox/hub-api';
-import type { DeviceRecord, DeviceService } from '@/lib/backend/devices';
+import type { DeviceRecord, DeviceService } from '@/app/(devices)/lib/devices';
 import { hub, memberProcedure, requireRole } from '@/lib/orpc';
 import { SOURCE_IP_HEADER } from '@/lib/peer';
 import { canApproveDevices, canManageDevice } from '@/lib/permissions';

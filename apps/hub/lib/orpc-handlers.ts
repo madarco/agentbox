@@ -108,7 +108,9 @@ export function restRoute(path: `/${string}`) {
     url.pathname = `/api/v1${path.replace(/\{(\w+)\}/g, (_m, k: string) =>
       encodeURIComponent(String(params[k] ?? '')),
     )}`;
-    const routed = await withLenientJsonBody(new Request(url, req));
+    // Next answers a HEAD by running the GET handler; the contract only knows GET.
+    const asGet = req.method === 'HEAD' ? { method: 'GET' } : undefined;
+    const routed = await withLenientJsonBody(new Request(new Request(url, req), asGet));
     const { matched, response } = await restHandler.handle(routed.req, {
       prefix: '/api/v1',
       context: {

@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Icons } from '@/components/icons';
-import { JobLogStream } from '@/app/(dashboard)/boxes/components/job-log-stream';
+import { JobLogStream } from '@/app/(boxes)/components/job-log-stream';
 import { hubRpc } from '@/lib/orpc-client';
 
 type RemoteDockerHost = Awaited<ReturnType<typeof hubRpc.system.hosts.list>>['hosts'][number];

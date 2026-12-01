@@ -1,5 +1,5 @@
 import type { HostSessionsBackend } from '../../app/(history)/lib/history-host';
-import type { AddBoxAgentResult } from '../backend/box-agents';
+import type { AddBoxAgentResult } from '../../app/(boxes)/lib/box-agents';
 import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';

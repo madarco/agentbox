@@ -1,0 +1,515 @@
+// The boxes and jobs procedures. Served at /api/v1/{boxes,jobs}/* and
+// /api/rpc/{boxes,jobs}/*.
+//
+// Inputs arrive as sent (see packages/hub-api/src/boxes.ts): `input.ts` checks a
+// body where the route always did, between its other refusals, so the first
+// answer of a request with several problems never changes.
+import {
+  apiError,
+  type AgentState,
+  type BoxPerf,
+  type JobListRow,
+  type JobRow,
+} from '@agentbox/hub-api';
+import { DEFAULT_MIN_TOKENS } from '@/app/(benchmarks)/lib/perf-turns';
+import { minTokensParam, perfWindow, storeError } from '@/app/(benchmarks)/lib/window';
+import { copyBoxBindingsWhenCreated } from '@/app/(skills)/lib/skill-bindings';
+import { boxSkillsStatus } from '@/app/(skills)/lib/skill-boxes';
+import { CUSTODY_UNAVAILABLE, skillsErrorParts } from '@/app/(skills)/lib/http';
+import { backendOrNull, readState } from '@/lib/api-state';
+import { redactBoxesForRole, redactBoxForRole } from '@/lib/box-redaction';
+import type { BoxOpResult, HubBackend } from '@/lib/boxes/backend-types';
+import { actionErrorCode } from '@/lib/envelope';
+import { adminProcedure, hub, memberProcedure, type HubRpcContext } from '@/lib/orpc';
+import { DEVICE_ID_HEADER } from '@/lib/peer';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
+import { timelineMeta } from '@/lib/timeline-actor';
+import { cloneCreateInput } from './clone-create';
+import {
+  AGENTS,
+  GIT_OPS,
+  isGitOp,
+  isLifecycleAction,
+  LIFECYCLE_ACTIONS,
+  parseBoxBackup,
+  parseCheckpointCreate,
+  parseCloneBox,
+  parseCreateBox,
+  parseGitBranch,
+  parseGitCheckout,
+  parseGitPull,
+  parseGitPush,
+  parseGitPushHost,
+  parseLoginCode,
+  parseOpenIn,
+  parseRenameBox,
+  parseServiceRestart,
+  type Parsed,
+} from './input';
+import { resolveBoxRefView } from './resolve';
+import { parseVncTtl } from './vnc-link';
+
+const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
+
+/** The in-process host backend; the Postgres/plane path has none and answers 503. */
+function requireBackend(): HubBackend {
+  const backend = backendOrNull();
+  if (!backend) throw apiError('backend_unavailable', BACKEND_UNAVAILABLE);
+  return backend;
+}
+
+/** A backend refusal as the hand-written routes mapped it: not found, else conflict. */
+function refusal(error: string, details?: unknown) {
+  return apiError(actionErrorCode(error), error, details);
+}
+
+/** The parsed body, or its own refusal. */
+function valueOf<T>(parsed: Parsed<T>): T {
+  if (!parsed.ok) throw apiError('invalid_request', parsed.message, parsed.details);
+  return parsed.value;
+}
+
+/** The body as the routes' `readJson()` read it: absent is `{}`, unparseable refused. */
+function bodyOf(context: HubRpcContext, body: unknown): unknown {
+  if (context.invalidJsonBody) throw apiError('invalid_request', 'body is not valid JSON');
+  return body === undefined ? {} : body;
+}
+
+/**
+ * An in-flight create is a `job:` row with no container behind it: a clear 409
+ * instead of the backend's 404, which would contradict the list.
+ */
+function refuseJobRow(id: string, what: string, withJobId = true): void {
+  if (!id.startsWith('job:')) return;
+  throw apiError(
+    'conflict',
+    `box ${id} is still being created; ${what}`,
+    withJobId ? { jobId: id.slice('job:'.length) } : undefined,
+  );
+}
+
+/** A repeated query key arrives as an array; `URLSearchParams.get` took the first. */
+function queryParam(query: object | undefined, key: string): string | undefined {
+  const v = (query as Record<string, unknown> | undefined)?.[key];
+  const first: unknown = Array.isArray(v) ? v[0] : v;
+  return typeof first === 'string' ? first : undefined;
+}
+
+const metaOf = (context: HubRpcContext, backend: HubBackend) =>
+  timelineMeta({ headers: context.headers }, backend);
+
+/** The response carries a live credential in its URL. */
+function neverCache(context: HubRpcContext): void {
+  context.resHeaders?.set('cache-control', 'no-store');
+}
+
+const read = memberProcedure;
+const write = adminProcedure;
+
+export const boxesRouter = hub.boxes.router({
+  list: read.boxes.list.handler(async ({ context, input }) => {
+    // `?ref=<id|name|index>` answers the match SET, so an ambiguous prefix is
+    // expressed rather than narrowed. It matches identity, not runtime state.
+    const ref = queryParam(input.query, 'ref');
+    if (ref !== undefined) {
+      const { boxes } = await readState();
+      const visible = redactBoxesForRole(boxes, context.role);
+      return { boxes: resolveBoxRefView(visible, ref, queryParam(input.query, 'project')) };
+    }
+    // `?live=1`: an SDK probe per cloud box instead of the persisted state.
+    const { boxes } = await readState({ live: queryParam(input.query, 'live') === '1' });
+    return { boxes: redactBoxesForRole(boxes, context.role) };
+  }),
+
+  create: write.boxes.create.handler(async ({ context, input }) => {
+    const backend = requireBackend();
+    const body = bodyOf(context, input.body);
+    // What the registry knows (plugin agents included): GET /agents offers them.
+    const sys = globalThis.__AGENTBOX_HUB_SYSTEM;
+    const value = valueOf(
+      parseCreateBox(body, sys ? [...sys.agents().map((a) => a.id), 'none'] : AGENTS),
+    );
+    // The PC a box is built for is the caller: with a device token that is the
+    // verified device, whatever the body says.
+    const device = (context.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+    const req =
+      device && value.requester
+        ? { ...value, requester: { ...value.requester, machineId: device } }
+        : value;
+    const res = await backend.create(req, await metaOf(context, backend));
+    if (!res.ok) throw refusal(res.error);
+    return { jobId: res.jobId };
+  }),
+
+  get: read.boxes.get.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    const { boxes } = await readState();
+    const box = boxes.find((b) => b.id === id);
+    if (!box) throw apiError('not_found', `box not found: ${id}`);
+    return redactBoxForRole(box, context.role);
+  }),
+
+  action: write.boxes.action.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    const action: string = input.params.action;
+    if (!isLifecycleAction(action)) {
+      throw apiError('invalid_request', `unknown action: ${action}`, {
+        allowed: [...LIFECYCLE_ACTIONS],
+      });
+    }
+    // `destroy` dismisses a failed create, so it takes a `job:` id.
+    if (action !== 'destroy') refuseJobRow(id, `${action} is not available yet`);
+    const backend = requireBackend();
+    const meta = await metaOf(context, backend);
+    if (action === 'destroy') {
+      const body = bodyOf(context, (input as { body?: unknown }).body);
+      const keepSnapshot = (body as { keepSnapshot?: unknown } | null)?.keepSnapshot === true;
+      const res = await backend.destroy(id, { keepSnapshot }, meta);
+      if (!res.ok) throw refusal(res.error);
+      return { ok: true as const };
+    }
+    const res = await backend[action](id, meta);
+    if (!res.ok) throw refusal(res.error);
+    return { ok: true as const };
+  }),
+
+  git: {
+    status: read.boxes.git.status.handler(async ({ input }) => {
+      const info = await requireBackend().getGit(input.params.id);
+      if (!info.ok) throw apiError('not_found', info.error ?? 'could not read git status');
+      return info;
+    }),
+
+    run: write.boxes.git.run.handler(async ({ context, input }) => {
+      const { id } = input.params;
+      const op: string = input.params.op;
+      if (!isGitOp(op)) {
+        throw apiError('invalid_request', `unknown git op: ${op}`, { allowed: [...GIT_OPS] });
+      }
+      refuseJobRow(id, 'git ops are not available yet');
+      const backend = requireBackend();
+      const meta = await metaOf(context, backend);
+      const body = bodyOf(context, input.body);
+      let res: BoxOpResult;
+      switch (op) {
+        case 'checkout': {
+          const v = valueOf(parseGitCheckout(body));
+          res = await backend.gitCheckout(id, v.branch, v.args, meta);
+          break;
+        }
+        case 'branch':
+          res = await backend.gitNewBranch(id, valueOf(parseGitBranch(body)), meta);
+          break;
+        case 'pull':
+          res = await backend.gitPull(id, valueOf(parseGitPull(body)));
+          break;
+        case 'push':
+          res = await backend.gitPush(id, valueOf(parseGitPush(body)), meta);
+          break;
+        case 'push-host':
+          res = await backend.gitPushHost(id, valueOf(parseGitPushHost(body)), meta);
+          break;
+      }
+      if (!res.ok) {
+        // The box command's own exit code (64 for `push-host` with no host
+        // checkout), which the code-to-exit table cannot express.
+        throw refusal(
+          res.error,
+          res.exitCode !== undefined ? { exitCode: res.exitCode } : undefined,
+        );
+      }
+      return { ok: true as const, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+    }),
+  },
+
+  branches: read.boxes.branches.handler(async ({ input }) => {
+    const { id } = input.params;
+    const backend = requireBackend();
+    const { boxes } = await readState();
+    const box = boxes.find((b) => b.id === id);
+    if (!box) throw apiError('not_found', `unknown box ${id}`);
+    const res = await backend.listBranches(box.projectId);
+    if (!res.ok) throw apiError('invalid_request', res.error);
+    return { current: res.current, branches: res.branches };
+  }),
+
+  services: {
+    list: read.boxes.services.list.handler(async ({ input }) =>
+      requireBackend().getServices(input.params.id),
+    ),
+
+    restart: write.boxes.services.restart.handler(async ({ context, input }) => {
+      const { id } = input.params;
+      refuseJobRow(id, 'services are not available yet');
+      const backend = requireBackend();
+      const { name } = valueOf(parseServiceRestart(bodyOf(context, input.body)));
+      const res = await backend.restartService(id, name);
+      if (!res.ok) throw refusal(res.error);
+      return { ok: true as const };
+    }),
+  },
+
+  vnc: write.boxes.vnc.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'its desktop is not available yet');
+    const backend = requireBackend();
+    const ttl = parseVncTtl(queryParam(input.query, 'ttl') ?? null);
+    if (!ttl.ok) throw apiError('invalid_request', ttl.message);
+    const res = await backend.vncUrl(id, {
+      ...(ttl.ttl === undefined ? {} : { ttl: ttl.ttl }),
+      loopback: queryParam(input.query, 'loopback') === '1',
+    });
+    if (!res.ok) throw refusal(res.error);
+    neverCache(context);
+    return { url: res.url, ...(res.ttl === undefined ? {} : { ttl: res.ttl }) };
+  }),
+
+  web: read.boxes.web.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'it has no URL yet');
+    const res = await requireBackend().webUrl(id);
+    if (!res.ok) throw refusal(res.error);
+    neverCache(context);
+    // The sign-in URL carries the gateway token: never below admin, who opens
+    // the plain URL.
+    const signIn = isRoleHigherOrEqual(context.role, 'admin');
+    return {
+      url: res.url,
+      signInUrl: signIn ? res.signInUrl : null,
+      signInPending: signIn ? res.signInPending : false,
+    };
+  }),
+
+  rename: write.boxes.rename.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'rename is not available yet');
+    const { displayName } = valueOf(parseRenameBox(bodyOf(context, input.body)));
+    const res = await requireBackend().rename(id, displayName);
+    if (!res.ok) throw refusal(res.error);
+    return { ok: true as const };
+  }),
+
+  account: write.boxes.account.handler(async ({ input }) => {
+    const { id } = input.params;
+    const backend = requireBackend();
+    const body = input.body as { account?: unknown; agent?: unknown } | null | undefined;
+    if (typeof body?.account !== 'string' || body.account.length === 0) {
+      throw apiError(
+        'invalid_request',
+        'body must be {"account": "<account id>", "agent"?: "<agent>"}',
+      );
+    }
+    if (body.agent !== undefined && typeof body.agent !== 'string') {
+      throw apiError('invalid_request', '"agent" must be a string');
+    }
+    const res = await backend.switchBoxAccount(id, {
+      account: body.account,
+      ...(body.agent ? { agent: body.agent } : {}),
+    });
+    switch (res.kind) {
+      case 'not_found':
+        throw apiError('not_found', `box not found: ${id}`);
+      case 'invalid':
+        throw apiError('invalid_request', res.error);
+      case 'refused':
+        throw apiError('conflict', res.error);
+      case 'error':
+        throw apiError('internal', res.error);
+      default:
+        return {
+          boxId: res.boxId,
+          agent: res.agent,
+          from: res.from,
+          to: res.to,
+          how: res.how,
+          restarted: res.restarted,
+        };
+    }
+  }),
+
+  // A destroyed box's buckets stay readable until retention drops them.
+  perf: read.boxes.perf.handler(async ({ input }) => {
+    const { id } = input.params;
+    const perf = globalThis.__AGENTBOX_HUB_PERF;
+    if (!perf) throw apiError('backend_unavailable', 'the perf store is not enabled on this hub');
+    const { sinceMs, untilMs } = perfWindow(
+      { since: queryParam(input.query, 'since'), until: queryParam(input.query, 'until') },
+      3_600_000,
+      perf.retentionDays,
+    );
+    const minTokens = minTokensParam(queryParam(input.query, 'minTokens'), DEFAULT_MIN_TOKENS);
+    const known = async () => (await readState()).boxes.some((b) => b.id === id);
+    let report: object | null;
+    try {
+      const own = perf.read(id, sinceMs, untilMs);
+      const turns = globalThis.__AGENTBOX_HUB_PERF_TURNS;
+      const agent = turns ? turns.boxThroughput(id, sinceMs, untilMs, minTokens) : null;
+      const quiet = own.buckets.length === 0 && own.scores.length === 0 && !agent?.turns.length;
+      if (quiet && !(await known())) report = null;
+      else if (turns && agent) {
+        report = { ...own, buckets: turns.withShares(id, own.buckets), minTokens, ...agent };
+      } else report = own;
+    } catch (e) {
+      throw storeError(e, 'the perf store');
+    }
+    if (!report) throw apiError('not_found', `box not found: ${id}`);
+    return report as BoxPerf;
+  }),
+
+  agent: {
+    get: read.boxes.agent.get.handler(async ({ input }) => {
+      const res = await requireBackend().getAgentState(input.params.id);
+      if (!res) throw apiError('not_found', `box not found: ${input.params.id}`);
+      return res as AgentState;
+    }),
+
+    add: write.boxes.agent.add.handler(async ({ input }) => {
+      const { id } = input.params;
+      const backend = requireBackend();
+      const agent = (input.body as { agent?: unknown } | null | undefined)?.agent;
+      if (typeof agent !== 'string' || agent.length === 0) {
+        throw apiError('invalid_request', 'body must be {"agent": "<agent id>"}');
+      }
+      const res = await backend.addBoxAgent(id, agent);
+      if (res.kind === 'not_found') throw apiError('not_found', `box not found: ${id}`);
+      if (res.kind === 'invalid') throw apiError('invalid_request', res.error);
+      return { boxId: res.boxId, agents: res.agents };
+    }),
+  },
+
+  checkpoint: write.boxes.checkpoint.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'checkpoint is not available yet', false);
+    const backend = requireBackend();
+    const opts = valueOf(parseCheckpointCreate(bodyOf(context, input.body)));
+    const res = await backend.createCheckpoint(id, opts);
+    if (!res.ok) throw refusal(res.error);
+    return res;
+  }),
+
+  backup: write.boxes.backup.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'backup is not available yet', false);
+    const backend = requireBackend();
+    const res = await backend.backupBox(id, valueOf(parseBoxBackup(bodyOf(context, input.body))));
+    if (!res.ok) throw refusal(res.error);
+    return res;
+  }),
+
+  upload: write.boxes.upload.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'sync is not available yet', false);
+    const backend = requireBackend();
+    const body = bodyOf(context, input.body) as { all?: unknown } | null;
+    const res = await backend.uploadBox(id, { all: body?.all === true });
+    if (!res.ok) throw refusal(res.error);
+    return { mode: res.mode, copied: res.copied, conflicts: res.conflicts };
+  }),
+
+  clone: write.boxes.clone.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'clone is not available yet', false);
+    const backend = requireBackend();
+    const value = valueOf(parseCloneBox(bodyOf(context, input.body)));
+    const prepared = await backend.prepareClone(id, value);
+    if (!prepared.ok) throw refusal(prepared.error);
+    const created = await backend.create(cloneCreateInput(prepared, value.gitIdentity));
+    if (!created.ok) throw refusal(created.error);
+    // The source's box-scope skill bindings follow the clone once its id exists.
+    // Not awaited: the caller streams the create job meanwhile.
+    const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
+    if (custody) {
+      void copyBoxBindingsWhenCreated({
+        store: custody,
+        fromBoxId: prepared.sourceBoxId,
+        getJob: (jobId) => backend.getJob(jobId),
+        jobId: created.jobId,
+        log: (line) => console.warn(`[hub] ${line}`),
+      });
+    }
+    return {
+      jobId: created.jobId,
+      name: prepared.name,
+      workspace: prepared.workspace,
+      provider: prepared.provider,
+      files: prepared.files,
+      ...(prepared.agent ? { agent: prepared.agent } : {}),
+      ...(prepared.persistent !== undefined ? { persistent: prepared.persistent } : {}),
+    };
+  }),
+
+  open: write.boxes.open.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'open-in is not available yet');
+    const backend = requireBackend();
+    const { app } = valueOf(parseOpenIn(bodyOf(context, input.body)));
+    const res = await backend.openIn(id, app);
+    if (!res.ok) throw refusal(res.error);
+    return { ok: true as const };
+  }),
+
+  skills: {
+    status: read.boxes.skills.status.handler(async ({ input }) => {
+      const store = globalThis.__AGENTBOX_HUB_CUSTODY;
+      if (!store) throw apiError('backend_unavailable', CUSTODY_UNAVAILABLE);
+      try {
+        return { ...(await boxSkillsStatus(store, input.params.id)) };
+      } catch (err) {
+        throw skillsError(err, 'box skills read failed');
+      }
+    }),
+
+    sync: write.boxes.skills.sync.handler(async ({ input }) => {
+      const backend = requireBackend();
+      const [outcome] = await backend
+        .syncSkillBoxes({ boxIds: [input.params.id] })
+        .catch((err: unknown) => {
+          throw skillsError(err, 'box skills sync failed');
+        });
+      if (!outcome) throw apiError('internal', 'Value is not JSON serializable');
+      return { ...outcome };
+    }),
+  },
+});
+
+function skillsError(err: unknown, fallback: string) {
+  const { code, message, details } = skillsErrorParts(err, fallback);
+  return apiError(code, message, details);
+}
+
+export const jobsRouter = hub.jobs.router({
+  list: read.jobs.list.handler(async () => ({
+    jobs: (await requireBackend().listJobs()) as JobListRow[],
+  })),
+
+  get: read.jobs.get.handler(async ({ input }) => {
+    const { id } = input.params;
+    const job = await requireBackend().getJob(id);
+    if (!job) throw apiError('not_found', `job not found: ${id}`);
+    return {
+      id,
+      status: job.status,
+      ...(job.boxId ? { boxId: job.boxId } : {}),
+      ...(job.login ? { login: job.login } : {}),
+      ...(job.error ? { error: job.error } : {}),
+      ...(job.warnings?.length ? { warnings: job.warnings } : {}),
+      ...(job.provider ? { provider: job.provider } : {}),
+      ...(job.name ? { name: job.name } : {}),
+      ...(job.agent ? { agent: job.agent } : {}),
+      ...(job.createdAt ? { createdAt: job.createdAt } : {}),
+      ...(job.startedAt ? { startedAt: job.startedAt } : {}),
+      ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
+      ...(job.steps ? { steps: job.steps } : {}),
+      ...(job.errorCategory ? { errorCategory: job.errorCategory } : {}),
+    } as JobRow;
+  }),
+
+  loginCode: write.jobs.loginCode.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    const backend = requireBackend();
+    const { code } = valueOf(parseLoginCode(bodyOf(context, input.body)));
+    const res = await backend.submitLoginCode(id, code);
+    if (!res.ok) throw refusal(res.error);
+    return { ok: true as const };
+  }),
+});

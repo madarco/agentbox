@@ -8,21 +8,20 @@ import {
   type ActivityStore,
 } from '@agentbox/relay';
 import { LIFECYCLE_ERROR_CATEGORIES, LIFECYCLE_STEPS } from '@agentbox/core';
-import { ACTIVITY_EVENT_TYPE_VALUES } from '@agentbox/hub-api';
 import {
-  ACTIVITY_EVENT_TYPES,
+  ACTIVITY_EVENT_TYPE_VALUES,
   LIFECYCLE_ERROR_CATEGORY_NAMES,
   LIFECYCLE_STEP_NAMES,
-} from '../app/(dashboard)/api/v1/lib/openapi';
+} from '@agentbox/hub-api';
 import {
   activityBoxContext,
   sweepActivityPrs,
   withBoxActivity,
 } from '../app/(approvals)/lib/activity';
 import { GET as getActivity } from '../app/(approvals)/api/v1/activity/route';
-import { backgroundSettled } from '../lib/backend/background';
-import { measurePushResult } from '../lib/backend/push-measure';
-import type { BackendDeps, GhExec, TimelineBoxFact } from '../lib/backend/deps';
+import { backgroundSettled } from '../lib/background';
+import { measurePushResult } from '../app/(boxes)/lib/push-measure';
+import type { BackendDeps, GhExec, TimelineBoxFact } from '../lib/backend-deps';
 import type { HubBackend } from '../lib/boxes/backend-types';
 
 let store: ActivityStore;
@@ -335,7 +334,6 @@ describe('GET /api/v1/activity', () => {
   });
 
   it('documents exactly the ledger types', () => {
-    expect(ACTIVITY_EVENT_TYPES).toEqual([...ACTIVITY_TYPES]);
     expect([...ACTIVITY_EVENT_TYPE_VALUES]).toEqual([...ACTIVITY_TYPES]);
   });
 
