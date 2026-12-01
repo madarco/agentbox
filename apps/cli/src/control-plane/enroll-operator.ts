@@ -14,6 +14,7 @@
  * that poller to the new device at once; a relay started later presents the
  * device token instead (`applyHostReachEnvAtStartup`).
  */
+import type { Device } from '@agentbox/hub-api';
 import { getMachineId, getMachineLabel } from '@agentbox/config';
 import {
   normalizeHubUrl,
@@ -21,13 +22,10 @@ import {
   writeDeviceCredential,
   type DeviceCredential,
 } from '@agentbox/sandbox-core';
+import type { HubContractClient } from './hub-contract-client.js';
 import type { OwnerCredentials } from './owner-credentials.js';
 
-interface WireDevice {
-  id: string;
-  label: string;
-  revokedAt: string | null;
-}
+type WireDevice = Pick<Device, 'id' | 'label' | 'revokedAt'>;
 
 export type OperatorEnrollDecision =
   | { action: 'skip'; reason: 'this-machine' | 'no-owner-credentials' | 'enrolled' }
@@ -72,9 +70,20 @@ export interface EnrollOperatorDeps {
   deviceId?: string;
   label?: string;
 }
-interface Answer<T> {
-  status: number;
-  body: T & { error?: { code?: string; message?: string } };
+/** A non-2xx answer, with the envelope's message when it carries one. */
+class Refused extends Error {
+  constructor(
+    readonly status: number,
+    message: string | undefined,
+  ) {
+    super(message ?? 'unexpected answer');
+  }
+}
+
+async function refuse(res: Response): Promise<Response> {
+  if (res.ok) return (await import('./hub-contract-client.js')).bodyOrEmpty(res);
+  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+  throw new Refused(res.status, body?.error?.message);
 }
 
 /**
@@ -85,29 +94,26 @@ export async function enrollOperatorDevice(
   deps: EnrollOperatorDeps,
 ): Promise<EnrollOperatorResult> {
   const url = normalizeHubUrl(deps.url);
-  const doFetch = deps.fetch ?? fetch;
-  const call = async <T>(
-    path: string,
-    init: { method?: string; bearer?: string; adminToken?: string; body?: unknown } = {},
-  ): Promise<Answer<T>> => {
-    const res = await doFetch(`${url}${path}`, {
-      method: init.method ?? 'GET',
-      headers: {
+  const { contractClient } = await import('./hub-contract-client.js');
+  const client = (bearer?: string, adminToken?: string): HubContractClient =>
+    contractClient(url, {
+      fetchImpl: deps.fetch,
+      headers: () => ({
         accept: 'application/json',
-        ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
-        ...(init.bearer ? { authorization: `Bearer ${init.bearer}` } : {}),
-        ...(init.adminToken ? { 'x-agentbox-admin-token': init.adminToken } : {}),
-      },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-      signal: AbortSignal.timeout(15_000),
+        ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+        ...(adminToken ? { 'x-agentbox-admin-token': adminToken } : {}),
+      }),
+      timeoutMs: 15_000,
+      settle: refuse,
     });
-    const body = (await res.json().catch(() => ({}))) as Answer<T>['body'];
-    return { status: res.status, body };
-  };
-  const unexpected = (what: string, a: Answer<unknown>): Error =>
-    new Error(
-      `${what} answered ${String(a.status)}: ${a.body.error?.message ?? 'unexpected answer'}`,
-    );
+  const unexpected = (what: string, err: unknown): unknown =>
+    err instanceof Refused
+      ? new Error(`${what} answered ${String(err.status)}: ${err.message}`)
+      : err;
+  const named = <T>(what: string, call: Promise<T>): Promise<T> =>
+    call.catch((err: unknown) => {
+      throw unexpected(what, err);
+    });
 
   const early = decideOperatorEnrollment({
     controlBoxIsThisMachine: deps.controlBoxIsThisMachine,
@@ -120,20 +126,22 @@ export async function enrollOperatorDevice(
   const deviceId = deps.deviceId ?? getMachineId();
   const label = deps.label ?? getMachineLabel();
 
-  const listed = await call<{ devices: WireDevice[] }>('/api/v1/devices', { bearer: owner.apiKey });
-  if (listed.status !== 200) throw unexpected('GET /api/v1/devices', listed);
-  const mine = listed.body.devices.find((d) => d.id === deviceId);
+  const asOwner = client(owner.apiKey, owner.adminToken);
+  const listed = await named('GET /api/v1/devices', client(owner.apiKey).devices.list());
+  const mine = listed.devices.find((d) => d.id === deviceId);
 
   // The local token counts only if the hub still takes it as this device.
   const cred = readDeviceCredential(deps.home);
   let localTokenValid = false;
   if (mine && !mine.revokedAt && cred && cred.hubUrl === url && cred.deviceId === deviceId) {
-    const probe = await call<{ current: string | null }>('/api/v1/devices', { bearer: cred.token });
-    // Only a refusal proves the token dead. A restarting hub's 502/503 must not
-    // rotate it: a rotation closes every stream this PC holds open.
-    if (probe.status === 200) localTokenValid = probe.body.current === deviceId;
-    else if (probe.status !== 401 && probe.status !== 403) {
-      throw unexpected('GET /api/v1/devices (device token)', probe);
+    try {
+      localTokenValid = (await client(cred.token).devices.list()).current === deviceId;
+    } catch (err) {
+      // Only a refusal proves the token dead. A restarting hub's 502/503 must not
+      // rotate it: a rotation closes every stream this PC holds open.
+      if (!(err instanceof Refused) || (err.status !== 401 && err.status !== 403)) {
+        throw unexpected('GET /api/v1/devices (device token)', err);
+      }
     }
   }
 
@@ -145,40 +153,33 @@ export async function enrollOperatorDevice(
   });
   if (decision.action !== 'enroll') return { decision };
 
-  const started = await call<{ deviceCode: string; userCode: string }>('/api/v1/devices/code', {
-    method: 'POST',
-    body: { deviceId, label },
-  });
-  if (started.status !== 201) throw unexpected('POST /api/v1/devices/code', started);
-  const approved = await call('/api/v1/devices/approve', {
-    method: 'POST',
-    bearer: owner.apiKey,
-    adminToken: owner.adminToken,
-    body: { userCode: started.body.userCode },
-  });
-  if (approved.status !== 200) {
+  const anonymous = client();
+  const started = await named(
+    'POST /api/v1/devices/code',
+    anonymous.devices.code({ deviceId, label }),
+  );
+  try {
+    await asOwner.devices.approve({ userCode: started.userCode });
+  } catch (err) {
     // Withdraw the code, or each failed setup leaves one more waiting code
     // labelled like this computer (and three of them rate-limit `hub login`).
-    await call('/api/v1/devices/deny', {
-      method: 'POST',
-      bearer: owner.apiKey,
-      adminToken: owner.adminToken,
-      body: { userCode: started.body.userCode },
-    }).catch(() => undefined);
-    throw unexpected('POST /api/v1/devices/approve', approved);
+    if (err instanceof Refused) {
+      await asOwner.devices.deny({ userCode: started.userCode }).catch(() => undefined);
+    }
+    throw unexpected('POST /api/v1/devices/approve', err);
   }
-  const claimed = await call<{ token: string; device: WireDevice }>('/api/v1/devices/token', {
-    method: 'POST',
-    body: { deviceCode: started.body.deviceCode },
-  });
-  if (claimed.status !== 200 || !claimed.body.token) {
-    throw unexpected('POST /api/v1/devices/token', claimed);
+  const claimed = await named(
+    'POST /api/v1/devices/token',
+    anonymous.devices.token({ deviceCode: started.deviceCode }),
+  );
+  if (!claimed.token) {
+    throw new Error('POST /api/v1/devices/token answered 200: unexpected answer');
   }
   const record: DeviceCredential = {
     hubUrl: url,
-    deviceId: claimed.body.device.id,
-    label: claimed.body.device.label,
-    token: claimed.body.token,
+    deviceId: claimed.device.id,
+    label: claimed.device.label,
+    token: claimed.token,
     enrolledAt: new Date().toISOString(),
   };
   const path = writeDeviceCredential(record, deps.home);

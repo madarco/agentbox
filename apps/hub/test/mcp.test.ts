@@ -150,7 +150,7 @@ describe('MCP protocol', () => {
     const list = (await server.handle(
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
       hubScope,
-    )) as { result: { tools: Array<{ name: string }> } };
+    )) as { result: { tools: Array<{ name: string; inputSchema: unknown }> } };
     expect(list.result.tools.map((t) => t.name)).toEqual([
       'sessions_list',
       'sessions_search',
@@ -159,6 +159,40 @@ describe('MCP protocol', () => {
       'memory_get',
       'memory_propose',
     ]);
+    // Fields taken from the procedure a tool wraps, with the tool's own types on top.
+    const schemaOf = (name: string) =>
+      list.result.tools.find((t) => t.name === name)?.inputSchema as {
+        properties: Record<string, { type?: string; description?: string }>;
+        required?: string[];
+        additionalProperties: boolean;
+      };
+    const sessions = schemaOf('sessions_list');
+    expect(Object.keys(sessions.properties)).toEqual([
+      'agent',
+      'box',
+      'since',
+      'limit',
+      'offset',
+      'repo',
+    ]);
+    expect(sessions.properties.box).toEqual({
+      type: 'string',
+      description: 'Only this box: its id or name.',
+    });
+    expect(sessions.properties.limit).toEqual({
+      type: 'integer',
+      minimum: 1,
+      maximum: 100,
+      default: 20,
+      description: 'Default 20, max 100.',
+    });
+    expect(schemaOf('session_get').properties.id?.type).toBe('string');
+    expect(schemaOf('session_get').required).toEqual(['id']);
+    expect(schemaOf('memory_get').properties.version).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+    });
+    expect(sessions.additionalProperties).toBe(false);
     expect(await server.handle({ jsonrpc: '2.0', id: 3, method: 'ping' }, hubScope)).toEqual({
       jsonrpc: '2.0',
       id: 3,

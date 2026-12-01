@@ -24,8 +24,8 @@ import {
 } from '@agentbox/sandbox-core';
 import { openInBrowser } from '../control-plane/ensure-repo-installed.js';
 import { handleLifecycleError } from './_errors.js';
+import type { HubApiClientOptions } from '../control-plane/hub-contract-client.js';
 import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
-import { hubApiClient, hubCall } from '../control-plane/hub-contract-client.js';
 
 async function configuredHubUrl(): Promise<string> {
   const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
@@ -78,6 +78,7 @@ const loginSub = new Command('login')
       }
       const deviceId = getMachineId();
       const label = getMachineLabel();
+      const { hubApiClient, hubCall } = await contract();
       const client = hubApiClient(url);
       const started = await hubCall(
         client.devices.code({
@@ -170,6 +171,7 @@ const logoutSub = new Command('logout')
         log.info('This computer is not enrolled on a hub (no device token).');
         return;
       }
+      const { hubApiClient, hubCall } = await contract();
       const res = await hubCall(
         hubApiClient(cred.hubUrl, { token: cred.token }).devices.revoke({ id: cred.deviceId }),
       ).catch((err: unknown) => ({
@@ -229,11 +231,14 @@ async function ownerTarget(): Promise<{ url: string; token: string; adminToken?:
     : { url: t.url, token: t.token };
 }
 
-function ownerClient(t: { url: string; token: string; adminToken?: string }) {
-  return hubApiClient(t.url, {
+/** The contract's client, loaded when a command needs it. */
+const contract = () => import('../control-plane/hub-contract-client.js');
+
+function ownerOptions(t: { token: string; adminToken?: string }): HubApiClientOptions {
+  return {
     token: t.token,
     ...(t.adminToken ? { adminToken: t.adminToken } : {}),
-  });
+  };
 }
 
 /** A 403 on an owner action: say where it can be done instead. */
@@ -264,6 +269,7 @@ const devicesListSub = new Command('list')
   .action(async (opts: { json?: boolean }) => {
     try {
       const t = await target();
+      const { hubApiClient, hubCall } = await contract();
       const res = await hubCall(hubApiClient(t.url, { token: t.token }).devices.list());
       if (!res.ok) return fail(res);
       if (opts.json) {
@@ -296,7 +302,10 @@ const devicesApproveSub = new Command('approve')
   .action(async (code: string) => {
     try {
       const t = await ownerTarget();
-      const res = await hubCall(ownerClient(t).devices.approve({ userCode: code }));
+      const { hubApiClient, hubCall } = await contract();
+      const res = await hubCall(
+        hubApiClient(t.url, ownerOptions(t)).devices.approve({ userCode: code }),
+      );
       if (!res.ok) return failOwner(res, `approve ${code}`);
       log.success(`Approved ${res.data.device.label} (${res.data.device.id}).`);
     } catch (err) {
@@ -310,7 +319,8 @@ const devicesRevokeSub = new Command('revoke')
   .action(async (id: string) => {
     try {
       const t = await ownerTarget();
-      const res = await hubCall(ownerClient(t).devices.revoke({ id }));
+      const { hubApiClient, hubCall } = await contract();
+      const res = await hubCall(hubApiClient(t.url, ownerOptions(t)).devices.revoke({ id }));
       if (!res.ok) return failOwner(res, `revoke ${id}`);
       log.success(`Revoked ${id}.`);
     } catch (err) {
@@ -325,7 +335,8 @@ const devicesRenameSub = new Command('rename')
   .action(async (id: string, label: string) => {
     try {
       const t = await ownerTarget();
-      const res = await hubCall(ownerClient(t).devices.rename({ id, label }));
+      const { hubApiClient, hubCall } = await contract();
+      const res = await hubCall(hubApiClient(t.url, ownerOptions(t)).devices.rename({ id, label }));
       if (!res.ok) return failOwner(res, `rename ${id}`);
       log.success(`Renamed ${id} to ${label}.`);
     } catch (err) {
