@@ -1,16 +1,16 @@
 import type { ActivityStore, Store } from '@agentbox/relay';
 import type { HubBackend } from './lib/boxes/backend-types';
 import type { DeviceService } from './lib/backend/devices';
-import type { HistoryService } from './lib/backend/history';
-import type { MemoryService } from './lib/backend/history-memory';
+import type { HistoryService } from './app/(history)/lib/history';
+import type { MemoryService } from './app/(history)/lib/history-memory';
 import type { PerfService } from './lib/backend/perf';
 import type { PerfTurnsService } from './lib/backend/perf-turns';
 import type { BenchShareService } from './lib/backend/bench-share';
 import type { LabService } from './lib/backend/bench-lab';
 import type { LabSender } from './lib/backend/bench-lab-send';
 import type { SkillProposals } from './lib/backend/skill-proposals';
-import type { ShareStore } from './lib/backend/usage-share';
-import type { ContributionPusher, ContributionStore } from './lib/backend/usage-contrib';
+import type { ShareStore } from './app/(usage)/lib/usage-share';
+import type { ContributionPusher, ContributionStore } from './app/(usage)/lib/usage-contrib';
 
 declare global {
   // Set by the custom server (server.ts) after the relay daemon is constructed,

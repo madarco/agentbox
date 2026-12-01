@@ -13,7 +13,7 @@ import {
   createHistoryService,
   type BoxPlacement,
   type HistoryArchive,
-} from '../lib/backend/history';
+} from '../app/(history)/lib/history';
 import type { PerfBucketView } from '../lib/backend/perf';
 import {
   aggregateTurns,

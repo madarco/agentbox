@@ -6,7 +6,7 @@ import {
   type HistoryFrame,
   type HistoryRecord,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 
 // Its own file: it re-registers the `reparse-test` agent's parser at a newer

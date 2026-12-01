@@ -12,7 +12,7 @@ import {
   SEAL_IDLE_MS,
   type HistoryArchive,
   type HistoryService,
-} from '../lib/backend/history';
+} from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 
 const S = 'aaaaaaaa-1111-2222-3333-444444444444';

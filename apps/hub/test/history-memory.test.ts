@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMemoryService, type MemoryKey } from '../lib/backend/history-memory';
+import { createMemoryService, type MemoryKey } from '../app/(history)/lib/history-memory';
 import { openSqliteMemoryRepo } from '../lib/history-sqlite';
 
 const key: MemoryKey = { repoKey: 'github.com/o/r', agent: 'claude', scope: 'project' };

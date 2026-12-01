@@ -6,7 +6,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import type { ActivityEvent, ActivityQuery } from '@agentbox/relay';
 import { DEFAULT_TAIL_MS, UsageStats, activeIntervals, turnKindOf } from '@agentbox/usage-view';
 import { isInjectedPrompt, type HistoryRecord } from '@agentbox/core';
-import type { HistoryRepo } from '../lib/backend/history';
+import type { HistoryRepo } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 import {
   boxRunsOf,
@@ -15,7 +15,7 @@ import {
   countedPushes,
   parseUsageStatsQuery,
   usageStats,
-} from '../lib/backend/usage-stats';
+} from '../app/(usage)/lib/usage-stats';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -484,7 +484,7 @@ describe('usage contributions (Phase 4b)', () => {
       }),
       ev('box.stopped', at(11.5), { boxId: 'pc-box' }),
     ]);
-    const { buildContribution } = await import('../lib/backend/usage-contrib');
+    const { buildContribution } = await import('../app/(usage)/lib/usage-contrib');
     const contribution = await buildContribution(
       { history: pc, ledger: pcLedger },
       { machineId: 'pc-machine-1', days: 35, tz: 'UTC', now: NOW },

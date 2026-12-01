@@ -11,7 +11,7 @@ import {
   createHistoryService,
   type HistoryArchive,
   type HistoryService,
-} from '../lib/backend/history';
+} from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 
 export function memArchive(): HistoryArchive {

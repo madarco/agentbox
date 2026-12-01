@@ -7,10 +7,10 @@ import {
   type McpApprovalRequest,
   type McpBoxScope,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
-import { createMemoryService } from '../lib/backend/history-memory';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
+import { createMemoryService } from '../app/(history)/lib/history-memory';
 import { createMcpServer, type McpHubScope, type McpScope } from '../lib/backend/mcp';
-import { historyMcpTools } from '../lib/backend/mcp-history';
+import { historyMcpTools } from '../app/(history)/lib/mcp-history';
 import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
 
 const mod: AgentHistoryModule = {

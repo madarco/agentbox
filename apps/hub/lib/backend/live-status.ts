@@ -5,7 +5,7 @@
 // box's current session is ingested, and the change notifier fires only when
 // a value changed, at most once every 30s for the whole hub (the notifier is
 // global: every client refetches every box on it).
-import type { HistoryLiveRow, HistoryRepo, HistoryService } from './history';
+import type { HistoryLiveRow, HistoryRepo, HistoryService } from '../../app/(history)/lib/history';
 import type { AgentLiveUsage, AgentStatusWire, Box } from '../boxes/types';
 
 export const LIVE_NOTIFY_MIN_INTERVAL_MS = 30_000;

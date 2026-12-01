@@ -11,12 +11,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { HistoryFileRow, HistorySessionRow } from '../lib/backend/history';
+import type { HistoryFileRow, HistorySessionRow } from '../app/(history)/lib/history';
 import {
   createSessionMaterializer,
   hostPathFor,
   materializeTargets,
-} from '../lib/backend/history-materialize';
+} from '../app/(history)/lib/history-materialize';
 
 const SID = '0123abcd-1111-2222-3333-444455556666';
 

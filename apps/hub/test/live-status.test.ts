@@ -9,7 +9,7 @@ import {
   type HistoryFrame,
   type HistoryRecord,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 import { createLiveStatus, currentSessionKey, liveUsage } from '../lib/backend/live-status';
 import type { Box } from '../lib/boxes/types';

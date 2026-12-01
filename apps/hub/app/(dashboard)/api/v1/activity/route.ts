@@ -13,7 +13,7 @@
 import type { ActivityType } from '@agentbox/relay';
 import { fail, ok } from '../lib/envelope';
 import { ACTIVITY_EVENT_TYPES } from '../lib/openapi';
-import { intParam } from '../history/_service';
+import { intParam } from '../../../../(history)/api/v1/history/_service';
 import { timeParam } from '../lib/time-param';
 
 export const runtime = 'nodejs';

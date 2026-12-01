@@ -1,23 +1,23 @@
 // Routes a /api/v1/history or /api/v1/usage request to its App-Router handler
 // the way Next would, so a test exercises the real route modules without a
 // Next runtime.
-import * as chunks from '../app/(dashboard)/api/v1/history/chunks/route';
-import * as host from '../app/(dashboard)/api/v1/history/host/route';
-import * as memory from '../app/(dashboard)/api/v1/history/memory/route';
-import * as memoryFile from '../app/(dashboard)/api/v1/history/memory/file/route';
-import * as memoryRepos from '../app/(dashboard)/api/v1/history/memory/repos/route';
-import * as memoryVersions from '../app/(dashboard)/api/v1/history/memory/versions/route';
-import * as search from '../app/(dashboard)/api/v1/history/search/route';
-import * as sessions from '../app/(dashboard)/api/v1/history/sessions/route';
-import * as session from '../app/(dashboard)/api/v1/history/sessions/[ref]/route';
-import * as sessionRaw from '../app/(dashboard)/api/v1/history/sessions/[ref]/raw/route';
-import * as sessionTurns from '../app/(dashboard)/api/v1/history/sessions/[ref]/turns/route';
-import * as usage from '../app/(dashboard)/api/v1/usage/route';
-import * as contributions from '../app/(dashboard)/api/v1/usage/contributions/route';
-import * as contributionsSync from '../app/(dashboard)/api/v1/usage/contributions/sync/route';
-import * as share from '../app/(dashboard)/api/v1/usage/share/route';
-import * as shareOne from '../app/(dashboard)/api/v1/usage/share/[id]/route';
-import * as stats from '../app/(dashboard)/api/v1/usage/stats/route';
+import * as chunks from '../app/(history)/api/v1/history/chunks/route';
+import * as host from '../app/(history)/api/v1/history/host/route';
+import * as memory from '../app/(history)/api/v1/history/memory/route';
+import * as memoryFile from '../app/(history)/api/v1/history/memory/file/route';
+import * as memoryRepos from '../app/(history)/api/v1/history/memory/repos/route';
+import * as memoryVersions from '../app/(history)/api/v1/history/memory/versions/route';
+import * as search from '../app/(history)/api/v1/history/search/route';
+import * as sessions from '../app/(history)/api/v1/history/sessions/route';
+import * as session from '../app/(history)/api/v1/history/sessions/[ref]/route';
+import * as sessionRaw from '../app/(history)/api/v1/history/sessions/[ref]/raw/route';
+import * as sessionTurns from '../app/(history)/api/v1/history/sessions/[ref]/turns/route';
+import * as usage from '../app/(usage)/api/v1/usage/route';
+import * as contributions from '../app/(usage)/api/v1/usage/contributions/route';
+import * as contributionsSync from '../app/(usage)/api/v1/usage/contributions/sync/route';
+import * as share from '../app/(usage)/api/v1/usage/share/route';
+import * as shareOne from '../app/(usage)/api/v1/usage/share/[id]/route';
+import * as stats from '../app/(usage)/api/v1/usage/stats/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

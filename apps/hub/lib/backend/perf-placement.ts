@@ -7,7 +7,7 @@ import {
   type ActivityEvent,
   type ActivityStore,
 } from '@agentbox/relay';
-import type { BoxPlacement } from './history';
+import type { BoxPlacement } from '../../app/(history)/lib/history';
 
 /** A box record's placement, as the activity ledger records it (docker: `local`). */
 export function placementOfBox(box: {

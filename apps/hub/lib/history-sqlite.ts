@@ -28,8 +28,8 @@ import type {
   UsageReport,
   UsageSessionMeta,
   UsageTotals,
-} from './backend/history';
-import type { MemoryRepo, MemoryVersionRow } from './backend/history-memory';
+} from '../app/(history)/lib/history';
+import type { MemoryRepo, MemoryVersionRow } from '../app/(history)/lib/history-memory';
 import type { HistoryRecord } from '@agentbox/core';
 
 const SCHEMA = `

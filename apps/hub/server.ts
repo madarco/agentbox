@@ -81,8 +81,8 @@ import {
   createHistoryService,
   type BoxPlacement,
   type HistoryService,
-} from './lib/backend/history';
-import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
+} from './app/(history)/lib/history';
+import { createMemoryService, type MemoryService } from './app/(history)/lib/history-memory';
 import { createPerfService, type PerfService } from './lib/backend/perf';
 import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
 import { placementFromLedger, placementOfBox } from './lib/backend/perf-placement';
@@ -93,7 +93,7 @@ import {
   type BenchSource,
   type BoxPlace,
 } from './lib/backend/bench-share';
-import { createSessionMaterializer } from './lib/backend/history-materialize';
+import { createSessionMaterializer } from './app/(history)/lib/history-materialize';
 import {
   createLabService,
   type LabConfig,
@@ -109,14 +109,14 @@ import {
   type EngineClass,
 } from './lib/backend/docker-machine';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
-import { historyMcpTools } from './lib/backend/mcp-history';
+import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './lib/backend/mcp-skills';
 import { createSkillProposals } from './lib/backend/skill-proposals';
 import {
   buildContribution,
   ContributionStore,
   createContributionPusher,
-} from './lib/backend/usage-contrib';
+} from './app/(usage)/lib/usage-contrib';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number.parseInt(process.env.AGENTBOX_HUB_PORT ?? '8787', 10);

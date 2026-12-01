@@ -10,9 +10,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HubBackend } from '../lib/boxes/backend-types';
-import { createMemoryService } from '../lib/backend/history-memory';
-import { ContributionStore } from '../lib/backend/usage-contrib';
-import { clearUsageStatsCache } from '../lib/backend/usage-stats';
+import { createMemoryService } from '../app/(history)/lib/history-memory';
+import { ContributionStore } from '../app/(usage)/lib/usage-contrib';
+import { clearUsageStatsCache } from '../app/(usage)/lib/usage-stats';
 import { openSqliteMemoryRepo } from '../lib/history-sqlite';
 import { dispatchHistory } from './_history-dispatch';
 
@@ -624,6 +624,10 @@ describe('/api/v1/history and /api/v1/usage golden responses', () => {
     }
     const want = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Recorded[];
     expect(got.map((r) => r.call)).toEqual(want.map((r) => r.call));
-    for (let i = 0; i < want.length; i++) expect(got[i]).toEqual(want[i]);
+    for (let i = 0; i < want.length; i++) {
+      expect(got[i]).toEqual(want[i]);
+      // Key order too: the wire is the serialized body, not the value.
+      expect(JSON.stringify(got[i])).toBe(JSON.stringify(want[i]));
+    }
   });
 });

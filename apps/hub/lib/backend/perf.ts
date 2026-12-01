@@ -6,7 +6,7 @@
 // `PerfRepo` is the storage seam (sqlite in `../perf-sqlite.ts`); this file
 // holds no SQL.
 import { MAX_SAMPLE_WINDOW_MS, parseBoxResources, type BoxResources } from '@agentbox/core';
-import type { BoxPlacement } from './history';
+import type { BoxPlacement } from '../../app/(history)/lib/history';
 
 /** min / sum / max over a bucket's samples; the view turns sum into avg. */
 export interface Agg {

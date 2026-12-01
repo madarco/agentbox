@@ -10,7 +10,7 @@ import {
   type HistoryFrame,
   type HistoryRecord,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { subscriptionOf } from '../lib/backend/accounts';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 

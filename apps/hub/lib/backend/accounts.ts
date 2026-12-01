@@ -41,7 +41,7 @@ import type {
 } from '../boxes/backend-types';
 import type { LimitsSource } from './account-limits';
 import { createAccountImporter, type AccountImporter, type ImportCustody } from './account-import';
-import type { HistoryAccountAuth } from './history';
+import type { HistoryAccountAuth } from '../../app/(history)/lib/history';
 import {
   accountDefaults,
   AGENT_SYNC_SPECS,

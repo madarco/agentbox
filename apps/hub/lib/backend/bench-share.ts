@@ -57,7 +57,7 @@ import {
 } from '@agentbox/usage-view';
 import type { PerfBucketData } from './perf';
 import type { EngineClass, MachineInfo } from './docker-machine';
-import { siteUrlProblem } from './usage-share';
+import { siteUrlProblem } from '../../app/(usage)/lib/usage-share';
 
 export const DEFAULT_BENCH_ENDPOINT = 'https://agent-box.sh/api/bench';
 const DAY_MS = 86_400_000;
