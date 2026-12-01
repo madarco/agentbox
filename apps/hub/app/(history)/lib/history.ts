@@ -726,6 +726,12 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     sha256: file?.sha256 ?? '',
   });
 
+  const foreign = (what: string): HistoryIngestResult => ({
+    ok: false,
+    code: 'invalid',
+    message: `${what} is held by another organization on this hub`,
+  });
+
   /** One stored chunk back to the original bytes (large strings restored). */
   async function restoreChunk(c: HistoryChunkRow): Promise<Buffer> {
     const bytes = decompress(c.codec, await archive.get(c.key));
@@ -804,6 +810,15 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       if (frame.offset !== 0) return mismatch(null, 'unknown file: ship from offset 0');
       const id = mod?.identify(data, frame.path) ?? null;
       const sessionKey = id ? `${frame.agent}:${id.sessionId}` : null;
+      // Files and sessions are keyed hub-wide: one another organization holds is
+      // refused here, never written under (it would be invisible to this one).
+      if (await repo.getFile(originKey, frame.agent, frame.path, ALL_ORGANIZATIONS)) {
+        return foreign(`file ${frame.path} of ${originKey}`);
+      }
+      const owner = sessionKey ? await repo.getSession(sessionKey, ALL_ORGANIZATIONS) : null;
+      if (owner && owner.organizationId !== scope.organizationId) {
+        return foreign(`session ${sessionKey ?? ''}`);
+      }
       file = await repo.createFile(
         {
           originKey,

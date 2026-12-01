@@ -1610,14 +1610,20 @@ export async function openSqliteHistoryRepo(
     },
     async deleteSession(key) {
       return tx(() => {
+        const org = sessionTenant(key).organizationId;
         const keys = dropFilesOf(key);
-        db.prepare('DELETE FROM history_turns WHERE session_key = ?').run(key);
-        db.prepare('DELETE FROM history_usage WHERE session_key = ?').run(key);
+        for (const t of ['history_turns', 'history_usage', 'history_live', 'history_spans']) {
+          db.prepare(`DELETE FROM ${t} WHERE session_key = ? AND organization_id = ?`).run(
+            key,
+            org,
+          );
+        }
         db.prepare('DELETE FROM perf_turns WHERE session_key = ?').run(key);
         db.prepare('DELETE FROM perf_api_errors WHERE session_key = ?').run(key);
-        db.prepare('DELETE FROM history_live WHERE session_key = ?').run(key);
-        db.prepare('DELETE FROM history_spans WHERE session_key = ?').run(key);
-        db.prepare('DELETE FROM history_sessions WHERE key = ?').run(key);
+        db.prepare('DELETE FROM history_sessions WHERE key = ? AND organization_id = ?').run(
+          key,
+          org,
+        );
         return keys;
       });
     },

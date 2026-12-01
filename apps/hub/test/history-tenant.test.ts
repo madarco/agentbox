@@ -97,9 +97,14 @@ describe('history scoped by organization', () => {
     for (const f of transcriptFrames({ boxId: 'box-a', boxName: 'a' }, SA, '2026-11-22')) {
       expect(await svc.ingest(f)).toMatchObject({ ok: true });
     }
-    for (const f of transcriptFrames({ boxId: 'box-a2', boxName: 'a2' }, SB, '2026-11-22')) {
-      await svc.ingest(f, A);
-    }
+    const [collide] = transcriptFrames({ boxId: 'box-a2', boxName: 'a2' }, SB, '2026-11-22');
+    expect(await svc.ingest(collide!, A)).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      message: `session claude:${SB} is held by another organization on this hub`,
+    });
+    const [sameFile] = transcriptFrames({ boxId: 'box-b', boxName: 'b' }, SB, '2026-11-22');
+    expect(await svc.ingest(sameFile!, A)).toMatchObject({ ok: false, code: 'invalid' });
     await memory.memoryPut({
       repoKey: 'github.com/o/r',
       agent: 'claude',
@@ -127,10 +132,7 @@ describe('history scoped by organization', () => {
     expect(sessions.map((s) => s.boxId)).toEqual(['box-a']);
     expect(await svc.resolveSession(SB, A)).toMatchObject({ ok: false, code: 'not_found' });
     expect(await svc.sessionDetail(`claude:${SB}`, A)).toBeNull();
-    // The default organization's own frame under the other's session id keeps its
-    // turns (stamped with it); its usage rows share the other's keys and are left
-    // out rather than written over the other's. The other organization adds nothing.
-    expect(await svc.search('please', 20, A)).toHaveLength(2);
+    expect(await svc.search('please', 20, A)).toHaveLength(1);
     const usage = await svc.usage({ scope: A, by: [], tzOffsetMin: 0, limit: 10 });
     expect(usage.totals).toMatchObject({ messages: 2, totalTokens: 125 });
     const window = { sinceMs: 0, untilMs: Date.UTC(2030, 0, 1) };
