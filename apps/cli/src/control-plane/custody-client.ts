@@ -147,8 +147,6 @@ export class CustodyClient {
 
   /** The manifest (paths + hashes, never values), optionally scoped to a prefix. */
   async list(prefix?: string): Promise<CustodyEntry[]> {
-    // The `/api/v1` list route reports `enabled: false` on a hub with no custody
-    // store; treat that as an empty manifest so a push/pull degrades cleanly.
     if (!this.useApi) {
       const q = prefix ? `?prefix=${encodeURIComponent(prefix)}` : '';
       const res = await this.fetchImpl(`${this.prefix()}${q}`, { headers: this.headers() });
@@ -164,6 +162,8 @@ export class CustodyClient {
         return res;
       },
     });
+    // The `/api/v1` list route reports `enabled: false` on a hub with no custody
+    // store; treat that as an empty manifest so a push/pull degrades cleanly.
     return (await api.system.custody.list(prefix ? { prefix } : {})).entries ?? [];
   }
 

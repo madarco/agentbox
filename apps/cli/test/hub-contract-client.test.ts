@@ -29,8 +29,23 @@ describe('hub contract client', () => {
     expect(headers.get('x-agentbox-admin-token')).toBe('adm');
     expect(headers.get('content-type')).toBe('application/json');
     expect(JSON.parse(init.body as string)).toEqual({ label: 'x' });
-    // A proxy that upgrades http:// to https:// must be followed, not answered.
-    expect(init.redirect).toBeUndefined();
+  });
+
+  it('follows a redirect, except with the admin token, which goes to no other host', async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      seen.push(init);
+      return init.redirect === 'manual'
+        ? new Response(null, { status: 308, headers: { location: 'https://other/' } })
+        : answer(200, JSON.stringify({ devices: [], current: null }));
+    });
+    expect((await hubCall(hubApiClient('http://h', { token: 't' }).devices.list())).ok).toBe(true);
+    const res = await hubCall(
+      hubApiClient('http://h', { token: 't', adminToken: 'adm' }).devices.revoke({ id: 'd' }),
+    );
+    expect(res).toMatchObject({ ok: false, status: 0 });
+    if (!res.ok) expect(res.message).toContain('redirects to https://other/');
+    expect(seen[0]?.redirect).toBeUndefined();
   });
 
   it('reads the error envelope into status, code and message', async () => {

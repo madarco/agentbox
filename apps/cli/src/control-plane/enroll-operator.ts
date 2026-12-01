@@ -81,7 +81,7 @@ class Refused extends Error {
 }
 
 async function refuse(res: Response): Promise<Response> {
-  if (res.ok) return res;
+  if (res.ok) return (await import('./hub-contract-client.js')).bodyOrEmpty(res);
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
   throw new Refused(res.status, body?.error?.message);
 }

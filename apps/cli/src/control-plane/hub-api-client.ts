@@ -1339,7 +1339,7 @@ async function readAnswer(res: Response): Promise<unknown> {
 }
 
 /** {@link readAnswer} for the contract's link, which decodes a `Response`. */
-export async function settleAnswer(res: Response): Promise<Response> {
+async function settleAnswer(res: Response): Promise<Response> {
   const parsed = await readAnswer(res);
   return parsed === undefined
     ? new Response(null, { status: 204 })

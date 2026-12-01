@@ -30,10 +30,6 @@ const PROPOSAL_PREVIEW_CHARS = 1_500;
 const SESSIONS_LIST_MAX = 500;
 
 /**
- * The organization the tools read in. Boxes and the hub's own callers are the
- * default organization's until the MCP endpoint carries the caller's.
- */
-/**
  * The organization a call reads and writes in: the hub caller's (stamped by the
  * gate on `POST /api/mcp`), the default for a box (boxes act in the default
  * organization) and for a hub caller that carries none.
@@ -177,7 +173,9 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        agent: sessionsInput('agent'),
+        agent: sessionsInput('agent', {
+          description: 'Only this agent (claude, codex, pi, opencode).',
+        }),
         box: sessionsInput('box'),
         since: sessionsInput('since'),
         limit: sessionsInput('limit', pageSize(20, 100)),
@@ -234,7 +232,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        query: searchInput('q'),
+        query: searchInput('q', { description: 'Words to search for.' }),
         limit: searchInput('limit', pageSize(10, 50)),
         ...repoProp,
       },
@@ -279,8 +277,17 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       properties: {
         id: turnsInput('ref'),
         detail: { type: 'string', enum: ['condensed', 'full'], default: 'condensed' },
-        from: turnsInput('from', { type: 'integer', minimum: 0, default: 0 }),
-        to: turnsInput('to', { type: 'integer', minimum: 0 }),
+        from: turnsInput('from', {
+          type: 'integer',
+          minimum: 0,
+          default: 0,
+          description: 'First turn index.',
+        }),
+        to: turnsInput('to', {
+          type: 'integer',
+          minimum: 0,
+          description: 'Last turn index (inclusive).',
+        }),
       },
       required: ['id'],
       additionalProperties: false,
@@ -384,7 +391,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     inputSchema: {
       type: 'object',
       properties: {
-        path: memoryFileInput('path'),
+        path: memoryFileInput('path', { description: 'Relative path, as memory_list shows it.' }),
         version: memoryFileInput('version', { type: 'integer', minimum: 1 }),
         agent: memoryFileInput('agent', { default: 'claude' }),
         ...repoProp,

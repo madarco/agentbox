@@ -30,14 +30,24 @@ export interface ContractClientOptions {
   settle?: (res: Response) => Promise<Response>;
 }
 
-/** A good answer is JSON whatever its content type says, as `res.json()` reads it. */
-function asJson(res: Response): Response {
-  const type = res.headers.get('content-type') ?? 'application/json';
-  if (!res.ok || res.status === 204 || type.startsWith('application/json')) return res;
-  return new Response(res.body, {
+/**
+ * The answer read whole, so a timeout or a dropped connection midway surfaces as
+ * itself; and as JSON whatever its content type says, as `res.json()` reads it
+ * (a refusal keeps its type, so a proxy's HTML page still decodes by status).
+ */
+async function whole(res: Response): Promise<Response> {
+  if (res.status === 204) return res;
+  const text = await res.text();
+  const type = res.ok ? 'application/json' : res.headers.get('content-type');
+  return new Response(text, {
     status: res.status,
-    headers: { 'content-type': 'application/json' },
+    ...(type ? { headers: { 'content-type': type } } : {}),
   });
+}
+
+/** A good answer's JSON, `{}` when it has none (a proxy's page): for callers that check the fields. */
+export async function bodyOrEmpty(res: Response): Promise<Response> {
+  return Response.json(await res.json().catch(() => ({})));
 }
 
 /**
@@ -49,23 +59,32 @@ export function contractClient(hubUrl: string, opts: ContractClientOptions): Hub
     url: `${hubUrl.replace(/\/+$/, '')}/api/v1`,
     // oRPC hands over a `Request` with `redirect: 'manual'`. Sent as a plain
     // call instead: redirects are followed (an http:// hub URL behind a proxy
-    // that upgrades to https), and the caller's own signal is the one used.
+    // that upgrades to https with a 307 or 308), and the caller's own signal is
+    // the one used.
     fetch: async (request, _init, { signal }) => {
       const body = request.body === null ? undefined : await request.text();
       const signals = [
         ...(signal ? [signal] : []),
         ...(opts.timeoutMs !== undefined ? [AbortSignal.timeout(opts.timeoutMs)] : []),
       ];
+      const headers = await opts.headers();
+      // fetch drops `Authorization` on a redirect to another host, but not this.
+      const pinned = 'x-agentbox-admin-token' in headers;
       const res = await (opts.fetchImpl ?? fetch)(request.url, {
         method: request.method,
         headers: {
-          ...(await opts.headers()),
+          ...headers,
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(body !== undefined ? { body } : {}),
+        ...(pinned ? { redirect: 'manual' } : {}),
         ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}),
       });
-      return asJson(opts.settle ? await opts.settle(res) : res);
+      if (pinned && res.status >= 300 && res.status < 400) {
+        const to = res.headers.get('location');
+        throw new Error(`${hubUrl} redirects${to ? ` to ${to}` : ''}; use the hub's own address`);
+      }
+      return whole(opts.settle ? await opts.settle(res) : res);
     },
     customErrorResponseBodyDecoder: (body, response) => fromApiErrorBody(body, response.status),
   });
