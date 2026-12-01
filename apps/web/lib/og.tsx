@@ -45,90 +45,142 @@ async function fetchFont(url: string): Promise<ArrayBuffer | null> {
 
 // Fetch once per server process; satori tolerates missing fonts (falls back to
 // a built-in sans) so a flaky CDN degrades gracefully rather than failing build.
-let fontsPromise: Promise<OgFont[]> | null = null;
-export function loadOgFonts(): Promise<OgFont[]> {
-  fontsPromise ??= (async () => {
-    const [sans400, sans600, mono400, mono600] = await Promise.all([
-      fetchFont(FONT_URLS.sans400),
-      fetchFont(FONT_URLS.sans600),
-      fetchFont(FONT_URLS.mono400),
-      fetchFont(FONT_URLS.mono600),
-    ]);
-    const fonts: OgFont[] = [];
-    if (sans400) fonts.push({ name: 'IBM Plex Sans', data: sans400, weight: 400, style: 'normal' });
-    if (sans600) fonts.push({ name: 'IBM Plex Sans', data: sans600, weight: 600, style: 'normal' });
-    if (mono400) fonts.push({ name: 'IBM Plex Mono', data: mono400, weight: 400, style: 'normal' });
-    if (mono600) fonts.push({ name: 'IBM Plex Mono', data: mono600, weight: 600, style: 'normal' });
-    // A partial set is not kept: the next render fetches again.
-    if (fonts.length < 4) fontsPromise = null;
-    return fonts;
-  })();
-  return fontsPromise;
+type FontFace = readonly [name: string, weight: 400 | 600, url: string];
+function fontLoader(faces: readonly FontFace[]): () => Promise<OgFont[]> {
+  let cached: Promise<OgFont[]> | null = null;
+  return () => {
+    cached ??= (async () => {
+      const data = await Promise.all(faces.map(([, , url]) => fetchFont(url)));
+      const fonts = faces.flatMap(([name, weight], i): OgFont[] =>
+        data[i] ? [{ name, data: data[i], weight, style: 'normal' }] : [],
+      );
+      // A partial set is not kept: the next render fetches again.
+      if (fonts.length < faces.length) cached = null;
+      return fonts;
+    })();
+    return cached;
+  };
 }
 
-// Brand icons as data URIs so satori can inline them (it can't reliably fetch
-// remote images at render time). SVGs come from Simple Icons tinted to ink;
-// agent glyphs are the local PNGs the home page uses. Memoized per process.
+/** IBM Plex, for the docs, bench and share images. */
+export const loadOgFonts = fontLoader([
+  ['IBM Plex Sans', 400, FONT_URLS.sans400],
+  ['IBM Plex Sans', 600, FONT_URLS.sans600],
+  ['IBM Plex Mono', 400, FONT_URLS.mono400],
+  ['IBM Plex Mono', 600, FONT_URLS.mono600],
+]);
+
+/** The home page's typefaces, for the home image (woff, which satori parses). */
+const FONTSOURCE = 'https://cdn.jsdelivr.net/npm/@fontsource';
+export const loadGeistFonts = fontLoader([
+  ['Geist', 400, `${FONTSOURCE}/geist-sans@5.2.5/files/geist-sans-latin-400-normal.woff`],
+  ['Geist', 600, `${FONTSOURCE}/geist-sans@5.2.5/files/geist-sans-latin-600-normal.woff`],
+  [
+    'Pixelify Sans',
+    400,
+    `${FONTSOURCE}/pixelify-sans@5.2.7/files/pixelify-sans-latin-400-normal.woff`,
+  ],
+]);
+
+// Icons from public/ as data URIs, so satori can inline them. Memoized per process.
 const iconCache = new Map<string, Promise<string | null>>();
 
-export function simpleIcon(slug: string): Promise<string | null> {
-  const key = `si:${slug}`;
-  if (!iconCache.has(key)) {
+export function localImage(relPathFromPublic: string): Promise<string | null> {
+  if (!iconCache.has(relPathFromPublic)) {
     iconCache.set(
-      key,
-      (async () => {
-        try {
-          const res = await fetch(`https://cdn.simpleicons.org/${slug}/16181c`, {
-            signal: AbortSignal.timeout(3000),
-          });
-          if (!res.ok) return null;
-          const svg = await res.text();
-          return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-        } catch {
-          return null;
-        }
-      })(),
-    );
-  }
-  return iconCache.get(key)!;
-}
-
-export function localPng(relPathFromPublic: string): Promise<string | null> {
-  const key = `png:${relPathFromPublic}`;
-  if (!iconCache.has(key)) {
-    iconCache.set(
-      key,
+      relPathFromPublic,
       (async () => {
         try {
           const { readFile } = await import('node:fs/promises');
           const { join } = await import('node:path');
           const buf = await readFile(join(process.cwd(), 'public', relPathFromPublic));
-          return `data:image/png;base64,${buf.toString('base64')}`;
+          const type = relPathFromPublic.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+          return `data:${type};base64,${buf.toString('base64')}`;
         } catch {
           return null;
         }
       })(),
     );
   }
-  return iconCache.get(key)!;
+  return iconCache.get(relPathFromPublic)!;
 }
 
-// A simple 3D cube (Daytona has no Simple Icon; mirrors home.html's #i-cube).
-export function cubeMark(color: string, size = 22): ReactElement {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-    >
-      <path d="M12 2 21 7v10l-9 5-9-5V7z" />
-      <path d="M12 12 21 7M12 12v10M12 12 3 7" />
-    </svg>
+export function iconImg(src: string | null, size = 24): ReactElement {
+  if (!src) return <div style={{ display: 'flex', width: size, height: size }} />;
+  return <img src={src} width={size} height={size} style={{ objectFit: 'contain' }} />;
+}
+
+// The home page's pixel sprites (pixels-v7.js in the design), one character per
+// pixel: k ink, w white, c owner colour, d darker owner colour, g green, a amber,
+// l light grey, L status light, E eye, 1/2 ink and 3/4 owner colour of the first
+// and second wave frame.
+const SPRITES = {
+  box: [
+    '.kkkkkkkkkk.',
+    'kwwwwwwwwwwk',
+    'kwkkkkkkkkwk',
+    'kwkcccccckwk',
+    'kwkcEccEckwk',
+    'kwkcEccEckwk',
+    'kwkcccccckwk',
+    'kwkcckkcckwk',
+    'kwkkkkkkkkwk',
+    'kwllllwwLLwk',
+    'kwwwwwwwwwwk',
+    '.kkkkkkkkkk.',
+  ],
+  bot: [
+    '......LL......',
+    '......kk......',
+    '...kkkkkkkk...',
+    '..kcccccccck..',
+    '..kcEEccEEck..',
+    '..kcEEccEEck..',
+    '..kcccccccck.4',
+    '..kcckkkkcck.2',
+    '...kkkkkkkk..2',
+    '..kkkkkkkkkk2.',
+    '.kkddddddddk1.',
+    '.kkddccccddk1.',
+    '.cckkkkkkkk33.',
+    '...kk....kk...',
+    '..kkk....kkk..',
+  ],
+  spark: ['..g..', '..g..', 'ggwgg', '..g..', '..g..'],
+  plus: ['.a.', 'aaa', '.a.'],
+} as const;
+
+export function sprite(
+  name: keyof typeof SPRITES,
+  owner: string = OG.accent,
+  led = '#28a745',
+): { src: string; w: number; h: number } {
+  const rows = SPRITES[name];
+  const color: Record<string, string> = {
+    k: OG.ink,
+    '2': OG.ink,
+    w: '#ffffff',
+    c: owner,
+    '4': owner,
+    g: '#128a4f',
+    a: '#e0a526',
+    l: '#d6d6cf',
+    L: led,
+    E: OG.ink,
+  };
+  let rects = '';
+  rows.forEach((row, y) =>
+    [...row].forEach((ch, x) => {
+      const at = `x="${x}" y="${y}" width="1" height="1"`;
+      if (ch === 'd') {
+        rects += `<rect ${at} fill="${owner}"/><rect ${at} fill="#000" fill-opacity=".26"/>`;
+      } else if (color[ch]) rects += `<rect ${at} fill="${color[ch]}"/>`;
+    }),
   );
+  const w = rows[0].length;
+  const h = rows.length;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w * 10}" height="${h * 10}" shape-rendering="crispEdges">${rects}</svg>`;
+  return { src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, w, h };
 }
 
 // The AgentBox box mark (public/logo.svg), tintable to sit on light or dark.

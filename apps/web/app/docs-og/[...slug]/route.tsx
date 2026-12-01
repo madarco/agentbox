@@ -78,7 +78,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
           }}
         >
           <div style={{ fontSize: 26, color: OG.ink }}>
-            One command teleport for agents, in parallel.
+            From local sandboxes to software factory.
           </div>
           <div
             style={{
