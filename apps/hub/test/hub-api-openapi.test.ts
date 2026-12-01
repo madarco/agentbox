@@ -17,6 +17,19 @@ type Json = Record<string, unknown>;
 const DOCUMENTED_NOW: Record<string, string[]> = {
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  'get /accounts': ['500'],
+  'post /accounts': ['500', '503'],
+  'post /accounts/import': ['403', '500', '503'],
+  'get /accounts/default': ['409', '500'],
+  'put /accounts/default': ['409', '500', '503'],
+  'get /accounts/policy': ['500'],
+  'put /accounts/policy': ['500'],
+  'delete /accounts/{agent}/{id}': ['500', '503'],
+  'post /accounts/{agent}/{id}/renew': ['500', '503'],
+  'post /accounts/{agent}/{id}/login': ['500', '503'],
+  'get /accounts/{agent}/{id}/login': ['400', '500', '503'],
+  'delete /accounts/{agent}/{id}/login': ['400', '500', '503'],
+  'post /accounts/{agent}/{id}/login/code': ['500', '503'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -39,15 +52,15 @@ function shape(doc: Json, raw: unknown): unknown {
     return { anyOf: branches };
   }
   let type = s.type;
-  // `nullable: true` is how parts of the hand-written document spell it (OpenAPI 3.0).
-  let nullable = s.nullable === true;
+  let nullable = false;
   if (Array.isArray(type)) {
     nullable = type.includes('null');
     const rest = type.filter((t) => t !== 'null');
     type = rest.length === 1 ? rest[0] : rest;
   }
   const out: Json = { type };
-  if (nullable) out.nullable = true;
+  // OpenAPI 3.0's `nullable: true`, which parts of the hand-written document use.
+  if (nullable || s.nullable === true) out.nullable = true;
   if (s.format) out.format = s.format;
   if (s.properties) {
     out.properties = Object.fromEntries(
@@ -84,11 +97,17 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     expect(h, `hand-written openapi.ts has no ${method} ${r.path}`).toBeDefined();
     if (!h) return;
 
-    const params = (o: Json) =>
-      ((o.parameters as Json[] | undefined) ?? [])
-        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required ?? false)}`)
+    // A path item's own `parameters` apply to each of its operations.
+    const params = (item: Json, o: Json) =>
+      [
+        ...((item.parameters as Json[] | undefined) ?? []),
+        ...((o.parameters as Json[] | undefined) ?? []),
+      ]
+        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required === true)}`)
         .sort();
-    expect(params(g)).toEqual(params(h));
+    expect(params((gen.paths as Json)[r.path] as Json, g)).toEqual(
+      params((hand.paths as Json)[r.path] as Json, h),
+    );
 
     const body = (doc: Json, o: Json) => {
       const rb = o.requestBody as Json | undefined;

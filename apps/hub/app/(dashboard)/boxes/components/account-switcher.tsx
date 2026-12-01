@@ -7,7 +7,12 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
-import { refreshAccounts, topPct, useAccounts, type Account } from '@/lib/accounts-client';
+import {
+  refreshAccounts,
+  topPct,
+  useAccounts,
+  type Account,
+} from '@/app/(subscriptions)/lib/accounts-client';
 import type { Box } from '@/lib/boxes/types';
 import { DRow } from './d-row';
 import { useToasts, ToastStack } from './toasts';

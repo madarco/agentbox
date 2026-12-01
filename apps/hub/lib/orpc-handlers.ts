@@ -64,12 +64,14 @@ async function withLenientJsonBody(req: Request): Promise<{ req: Request; invali
   if (req.method === 'GET' || req.method === 'HEAD') return { req, invalid: false };
   const text = await req.text();
   let json: string | undefined;
+  let invalid = false;
   if (text.trim() !== '') {
     try {
       JSON.parse(text);
       json = text;
     } catch {
       json = undefined;
+      invalid = true;
     }
   }
   const headers = new Headers(req.headers);
@@ -78,7 +80,7 @@ async function withLenientJsonBody(req: Request): Promise<{ req: Request; invali
   else headers.set('content-type', 'application/json');
   return {
     req: new Request(req.url, { method: req.method, headers, body: json, signal: req.signal }),
-    invalid: json === undefined && text.trim() !== '',
+    invalid,
   };
 }
 

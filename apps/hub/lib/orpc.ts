@@ -20,9 +20,9 @@ export interface HubRpcContext {
    */
   tenant: TenantScope;
   /**
-   * The request carried a body that is not JSON. `restRoute` drops it (so the
-   * input schema's own message answers); a route whose hand-written version
-   * answered "body is not valid JSON" first reads this.
+   * The REST request carried a body that is not JSON. It reaches the procedure
+   * as absent (so a schema's own message answers); a domain whose old routes
+   * answered `body is not valid JSON` refuses on this instead.
    */
   invalidJsonBody?: boolean;
   /** Headers added to the response, error or not (oRPC's ResponseHeadersPlugin fills it). */

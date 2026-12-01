@@ -148,11 +148,6 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
 - **Proxy.** `/api/rpc` is the API surface in `lib/api-surface.ts`: JSON 401,
   Bearer and device tokens accepted, CSRF on cookie writes. Nothing else to do
   per domain except public paths.
-- **"body is not valid JSON".** Routes built on `readJson()` answered an
-  unparseable body with that message before any shape check. `restRoute` drops
-  such a body and sets `context.invalidJsonBody`; a middleware placed after the
-  gates throws the old message (`rejectInvalidJson` in `app/(benchmarks)/lib/procedures.ts`).
-  An empty body was `{}` to `readJson()` but is `undefined` to a schema.
 - **Response headers on errors** (`Retry-After`): set `context.resHeaders`
   (oRPC's `ResponseHeadersPlugin`, on both handlers) before throwing.
 - **Two success statuses on one route** (a run answers 202, its dry-run plan
@@ -176,3 +171,21 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   state reader, `lib/boxes/source.ts`) at the top: import them where used.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
+- **A backend that validates `unknown` itself** (accounts): its messages and
+  their order (an unknown agent before a bad kind, per-item refusals in a list)
+  cannot be restated in a schema without drifting. Wrap the input in
+  `asIs(schema)` (`src/accounts.ts`): the schema documents and types the wire,
+  and a value it does not match reaches the handler unchanged for the backend
+  to refuse. Outputs read from user-editable files (accounts.json) go through
+  it too, so an unforeseen row answers as before instead of a 500.
+- **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
+  route that answered that message (the hand-written `readJson()`) checks
+  `context.invalidJsonBody` in a middleware after its 503 gate. An empty body was
+  `{}` to `readJson()` but is `undefined` to a schema.
+- **A DELETE (or any non-GET) with query parameters** needs
+  `inputStructure: 'detailed'`: a compact input is read from the query only on
+  a GET, from the body otherwise. The input is then `{ params, query }`.
+- **`z.literal(true)` has no `type`** in the generated schema (only `const`);
+  use `z.boolean()` where the hand-written document says `type: boolean`.
+- **Path-level `parameters`** in the hand-written document apply to each
+  operation; the comparison test merges them.

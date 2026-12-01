@@ -2,11 +2,13 @@
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
 import { benchmarksContract } from './benchmarks.js';
+import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
 
 export const hubApiContract = {
   devices: devicesContract,
   benchmarks: benchmarksContract,
+  accounts: accountsContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -41,3 +43,31 @@ export {
   type LabScheduleInput,
   type LabStartInput,
 } from './benchmarks.js';
+export {
+  accountsContract,
+  accountAgentSchema,
+  accountAuthSchema,
+  accountDefaultSchema,
+  accountIdentitySchema,
+  accountImportResultSchema,
+  accountKindSchema,
+  accountLimitsSchema,
+  accountLimitWindowSchema,
+  accountLoginSchema,
+  accountPolicySchema,
+  accountRenewSchema,
+  accountSchema,
+  newAccountName,
+  type Account,
+  type AccountAgent,
+  type AccountAuth,
+  type AccountDefault,
+  type AccountIdentity,
+  type AccountImportResult,
+  type AccountKind,
+  type AccountLimits,
+  type AccountLimitWindow,
+  type AccountLogin,
+  type AccountPolicy,
+  type AccountRenew,
+} from './accounts.js';
