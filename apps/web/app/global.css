@@ -201,6 +201,15 @@ kbd {
   font-weight: 500;
 }
 
+/* The light theme's ink-2 is near the dark page's own colour. */
+.dark #nd-page .agb-crumbs .cur {
+  color: var(--color-fd-foreground);
+}
+
+.dark #nd-page .agb-crumbs .sep {
+  color: var(--color-fd-border);
+}
+
 /* Search box near the top of the sidebar — white field, aligned with the
  * content's first line (the breadcrumb), like the mockup. */
 .agb-search {
@@ -282,6 +291,10 @@ kbd {
   font-size: 16.5px;
   line-height: 1.62;
   color: var(--agb-ink-2);
+}
+
+.dark #nd-page h1 + p {
+  color: var(--color-fd-muted-foreground);
 }
 
 #nd-page .prose {

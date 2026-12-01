@@ -274,7 +274,6 @@
 .agb-ver,
 .agb-search kbd,
 #nd-page figure.shiki button,
-#nd-page .prose :not(pre) > code,
 #nd-sidebar a[data-active] {
   --n: 2px;
   border-radius: 0;
@@ -292,6 +291,17 @@
     var(--n) calc(100% - var(--n)),
     0 calc(100% - var(--n))
   );
+}
+/* Inline code wraps across lines, and a clip-path would clip every line to the
+ * first one's box. A mask of two crossed bands notches each line's piece. */
+#nd-page .prose :not(pre) > code {
+  --n: 2px;
+  border-radius: 0;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  mask:
+    linear-gradient(#000 0 0) center / 100% calc(100% - 2 * var(--n)) no-repeat,
+    linear-gradient(#000 0 0) center / calc(100% - 2 * var(--n)) 100% no-repeat;
 }
 /* Their focus ring is drawn outside the box, so it drops the notches while focused. */
 .agb-ver:focus-visible,
@@ -611,5 +621,6 @@
   .agb-dscene .agb-px .p-2,
   .agb-dscene .agb-px .p-4 {
     display: none;
+    animation: none;
   }
 }

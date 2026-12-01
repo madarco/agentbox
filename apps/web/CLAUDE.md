@@ -21,13 +21,19 @@ documentation. Deployed on Vercel as a single Next.js app.
   (`hub-embed-v7.html`) compiled to static files by the same script. Sample data
   only; its GitHub links all point at this repo.
 - Theme matches the AgentBox Docs design mockup (`AgentBox Docs.html`, kept in
-  this folder as a non-served reference): light, green accent `#128a4f`, IBM
-  Plex Sans/Mono. The home uses the same palette with Geist + Pixelify Sans.
+  this folder as a non-served reference): light, green accent `#128a4f`, with a
+  pixel-art layer (sprites, stepped corners, dashed rules, the page-head scene
+  and footer). The docs pages use Geist + Geist Mono with Pixelify Sans for
+  labels, set by `app/docs/layout.tsx` only while a docs page is mounted; the
+  rest of the site (`/bench`, `/s`) keeps IBM Plex Sans/Mono. The design is
+  light only: the docs' dark theme is derived from the site's dark tokens. The
+  home uses the same palette with Geist + Pixelify Sans.
 
 ## Layout
 
 - `app/` — root layout (`RootProvider` + IBM Plex fonts), `app/docs/**` (docs
-  shell + `[[...slug]]` renderer), `app/api/version` (version JSON endpoint).
+  shell with its own fonts + `[[...slug]]` renderer; `app/docs/pixel.css` is
+  the pixel layer), `app/api/version` (version JSON endpoint).
 - `app/global.css` — imports the Fumadocs preset, then maps the Fumadocs
   `--color-fd-*` variables onto the AgentBox design tokens. Edit theme here.
 - `content/docs/` — the `.md` docs sources + `meta.json` (sidebar order).
@@ -36,6 +42,11 @@ documentation. Deployed on Vercel as a single Next.js app.
 - `components/version-badge.tsx` — the version pill (docs nav).
 - `components/figure.tsx` — `<Figure src? caption />`: a docs screenshot/diagram;
   renders a dashed placeholder until a `src` is added.
+- `components/pixel/` — the docs pixel art: sprites as data (`sprites.ts`),
+  `<Px>`, the page-head scene and footer parade (`px.tsx`), the shimmering
+  canvas behind the title (`hero-field.tsx`). Callouts get a pixel icon through
+  the `Callout` wrapper in `mdx-components.tsx` (`head` for notes, `key` for
+  warnings).
 - `public/` — Next public root: `home.html` (the marketing page) + assets
   (`logo.svg`, favicons, `cover.jpg`, …) + generated `schema/` + `screenshots/`
   (docs figure images).
@@ -131,8 +142,10 @@ Latest AgentBox version, shown on both home and docs. Source of truth is
 
 ## Conventions
 
-- Theme via the `--color-fd-*` overrides + `--agb-*` tokens in `app/global.css`;
-  reuse the existing tokens, don't invent new colors.
+- Theme via the `--color-fd-*` overrides + `--agb-*` tokens in `app/global.css`
+  (the pixel layer's own `--agb-px-*` / `--agb-dash` tokens, light and dark,
+  are at the top of `app/docs/pixel.css`); reuse the existing tokens, don't
+  invent new colors.
 - New docs pages: add a `.md` under `content/docs/` and list it in `meta.json`.
 - Docs figures: use `<Figure caption="…" />` (placeholder) and fill `src` from
   `public/screenshots/`; capture/recapture per [`images.md`](./images.md).
