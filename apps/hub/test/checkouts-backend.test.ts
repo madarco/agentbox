@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createCheckoutBackend } from '../lib/backend/checkouts';
+import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
 
 const A = '0b9d6c3e-5f0a-4c1e-9d2b-7a8e6f4c3b21';
 const B = '1c8e7d4f-6a1b-4d2f-8e3c-9b0f7a5d4c32';

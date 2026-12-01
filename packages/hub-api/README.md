@@ -159,7 +159,8 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   it too, so an unforeseen row answers as before instead of a 500.
 - **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
   route that answered that message (the hand-written `readJson()`) checks
-  `context.invalidJsonBody` in a middleware after its 503 gate.
+  `context.invalidJsonBody` in a middleware after its 503 gate (projects:
+  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot.
 - **A DELETE (or any non-GET) with query parameters** needs
   `inputStructure: 'detailed'`: a compact input is read from the query only on
   a GET, from the body otherwise. The input is then `{ params, query }`.
@@ -182,7 +183,8 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   error). `.catch` is transparent to the OpenAPI converter.
 - **A path param plus a non-object body.** oRPC's compact input then drops the
   body and passes the params alone, so a field's "missing" message must equal
-  the route's "body must be ..." message (it usually is the same check).
+  the route's "body must be ..." message (it usually is the same check). Where
+  it is not, use `inputStructure: 'detailed'` (projects: restore, preflight).
 - **Query and body on one non-GET route** (`PUT /skill-bindings?scope=`): compact
   input ignores the query there; use `inputStructure: 'detailed'` and read
   `input.query` / `input.body`.
@@ -198,3 +200,14 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   token in the admin-token header and the server's loopback stamp. Those come
   from `context.headers` through the same helper the plain routes use
   (`app/(skills)/lib/http.ts`), so both paths decide alike.
+- **Cross-field checks keep their order and messages** when the input is
+  `z.preprocess(parse, schema)`: `parse` is the old validator (first message
+  wins, value normalized), `schema` documents the wire (projects: `checked()`).
+- **Outputs that keep unknown keys**: `z.looseObject`, typed as `z.ZodObject`
+  so a backend interface without an index signature satisfies it (projects:
+  `open()`). Known keys still come out in schema order.
+- **Middleware short-circuit.** A route that answered before reading its input
+  (`GET /checkouts` with no backend answers `[]`) uses the middleware's third
+  argument: `(opts, input, output) => output(value)`.
+- **`server-only`.** A procedure that reaches `lib/boxes/source.ts` imports it;
+  vitest resolves it to `test/_server-only-shim.ts`.

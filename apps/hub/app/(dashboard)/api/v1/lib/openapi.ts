@@ -5563,6 +5563,11 @@ export function buildOpenApi(): Record<string, unknown> {
                         'Agent the box would run; decides which agent-specific gates apply. `none` for an agentless box.',
                     },
                     provider: { type: 'string' },
+                    carryAsk: {
+                      type: 'boolean',
+                      description:
+                        "Re-open a carry approval this project already gave, so the table is shown again (the API's `--carry ask`).",
+                    },
                   },
                 },
               },
@@ -8896,6 +8901,10 @@ export function buildOpenApi(): Record<string, unknown> {
               nullable: true,
               description: 'Epoch ms of the create those two fields describe.',
             },
+            workspaceId: {
+              type: 'string',
+              description: 'The workspace this project was discovered under, when one lists it.',
+            },
           },
           required: ['id', 'name'],
         },
@@ -8915,6 +8924,10 @@ export function buildOpenApi(): Record<string, unknown> {
               description: 'Machine-stable reason this prompt exists: `carry`, `model-auth`.',
             },
             kind: { type: 'string', enum: ['confirm', 'select', 'text'] },
+            heading: {
+              type: 'string',
+              description: 'A short label for the question (a tab or step name).',
+            },
             title: { type: 'string' },
             body: { type: 'string' },
             choices: {

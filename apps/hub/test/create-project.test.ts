@@ -12,7 +12,7 @@ import {
   createProjectDir,
   validateProjectName,
   type ExecGit,
-} from '../lib/boxes/create-project';
+} from '../app/(projects)/lib/create-project';
 
 const execFileAsync = promisify(execFile);
 
