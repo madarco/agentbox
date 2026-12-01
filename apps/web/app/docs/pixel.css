@@ -1,0 +1,615 @@
+/*
+ * The docs pages' pixel layer (AgentBox Docs design): sprites, stepped corners,
+ * dashed rules, the page head and the footer. Loaded by app/docs/layout.tsx;
+ * every rule is scoped to the docs chrome (#nd-*, .agb-*), so the CSS staying in
+ * the document after leaving /docs changes nothing elsewhere.
+ *
+ * The design is light only. Dark values are derived from the site's dark theme:
+ * the ink turns light (sprite outlines, tiles, the ground line), paper turns to
+ * the dark card, rules and rings to mid greys.
+ */
+:root:not(.dark) {
+  --agb-px-ink: #16181c;
+  --agb-px-paper: #ffffff;
+  --agb-px-line: #d6d6cf;
+  --agb-px-mid: #a9aeb5;
+  --agb-px-green: #128a4f;
+  --agb-px-amber: #e0a526;
+  --agb-px-blue: #2f6ad0;
+  --agb-px-violet: #6250d6;
+  --agb-px-led: #28a745;
+  --agb-dash: #c9c9c1;
+  --agb-ring: #bdbdb5;
+  --agb-term-ring: #16181c;
+  --agb-dot: #d3d3cc;
+  --agb-tile: #16181c;
+  --agb-tile-fg: #ffffff;
+  --agb-warn-ink: #b07d12;
+  --agb-field-ink: 22, 24, 28;
+}
+.dark {
+  --agb-px-ink: var(--color-fd-foreground);
+  --agb-px-paper: var(--color-fd-card);
+  --agb-px-line: hsl(0, 0%, 28%);
+  --agb-px-mid: hsl(0, 0%, 45%);
+  --agb-px-green: #4ec98a;
+  --agb-px-amber: #e0b657;
+  --agb-px-blue: #7fb0f3;
+  --agb-px-violet: #a597f0;
+  --agb-px-led: #4ec98a;
+  --agb-dash: hsl(0, 0%, 26%);
+  --agb-ring: hsl(0, 0%, 28%);
+  --agb-term-ring: hsl(0, 0%, 30%);
+  --agb-dot: hsl(0, 0%, 30%);
+  --agb-tile: var(--color-fd-foreground);
+  --agb-tile-fg: var(--color-fd-background);
+  --agb-warn-ink: #e0b657;
+  --agb-field-ink: 235, 235, 230;
+}
+
+/* ── sprites (components/pixel) ─────────────────────────────────────────── */
+.agb-px {
+  display: block;
+  flex: none;
+  width: calc(var(--u, 3px) * var(--w));
+  height: calc(var(--u, 3px) * var(--h));
+}
+.agb-px .p-k,
+.agb-px .p-E,
+.agb-px .p-1,
+.agb-px .p-2 {
+  fill: var(--agb-px-ink);
+}
+.agb-px .p-w {
+  fill: var(--agb-px-paper);
+}
+.agb-px .p-c,
+.agb-px .p-3,
+.agb-px .p-4 {
+  fill: var(--c, var(--agb-px-green));
+}
+.agb-px .p-d {
+  fill: color-mix(in srgb, var(--c, var(--agb-px-green)) 74%, #000);
+}
+.agb-px .p-g {
+  fill: var(--agb-px-green);
+}
+.agb-px .p-a {
+  fill: var(--agb-px-amber);
+}
+.agb-px .p-l {
+  fill: var(--agb-px-line);
+}
+.agb-px .p-m {
+  fill: var(--agb-px-mid);
+}
+.agb-px .p-L {
+  fill: var(--led, var(--agb-px-led));
+  animation: agb-px-led 1.7s steps(1) infinite;
+  animation-delay: calc(var(--i, 0) * -290ms);
+}
+.agb-px .p-E {
+  animation: agb-px-blink 4.6s steps(1) infinite;
+  animation-delay: calc(var(--i, 0) * -770ms);
+}
+.agb-px .p-2,
+.agb-px .p-4 {
+  display: none;
+}
+@keyframes agb-px-led {
+  0%,
+  62% {
+    opacity: 1;
+  }
+  63%,
+  100% {
+    opacity: 0.22;
+  }
+}
+@keyframes agb-px-blink {
+  0%,
+  95% {
+    opacity: 1;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes agb-px-f1 {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes agb-px-f2 {
+  0%,
+  49% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes agb-px-tw {
+  0%,
+  58% {
+    opacity: 1;
+  }
+  59%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes agb-px-hop {
+  0%,
+  84% {
+    transform: none;
+  }
+  85%,
+  93% {
+    transform: translateY(calc(var(--u) * -2));
+  }
+  94%,
+  100% {
+    transform: none;
+  }
+}
+
+/* ── stepped corners ─────────────────────────────────────────────────────────
+ * The block is clipped to a stepped outline, and ::after paints the border as a
+ * ring between that outline and the same one a border in. Scrolling stays on
+ * the inner element, so wide code still scrolls; focus rings inside are inset. */
+#nd-page figure.shiki,
+#nd-page .agb-callout,
+#nd-page .agb-figure-frame,
+#nd-page .agb-pgnav > a,
+.agb-search {
+  --s: 4px;
+  --b: 1px;
+  position: relative;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: polygon(
+    0px calc(0px + 2 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(0px + 2 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(0px + 2 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(0px + 2 * var(--s)) 0px,
+    calc(100% - 0px - 2 * var(--s)) 0px,
+    calc(100% - 0px - 2 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(0px + 2 * var(--s)),
+    calc(100% - 0px) calc(0px + 2 * var(--s)),
+    calc(100% - 0px) calc(100% - 0px - 2 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(100% - 0px - 2 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(100% - 0px - 2 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(100% - 0px - 2 * var(--s)) calc(100% - 0px),
+    calc(0px + 2 * var(--s)) calc(100% - 0px),
+    calc(0px + 2 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(100% - 0px - 2 * var(--s)),
+    0px calc(100% - 0px - 2 * var(--s))
+  );
+}
+#nd-page figure.shiki::after,
+#nd-page .agb-callout::after,
+#nd-page .agb-figure-frame::after,
+#nd-page .agb-pgnav > a::after,
+.agb-search::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--bd, var(--agb-ring));
+  clip-path: polygon(
+    evenodd,
+    0px calc(0px + 2 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(0px + 2 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(0px + 2 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(0px + 2 * var(--s)) 0px,
+    calc(100% - 0px - 2 * var(--s)) 0px,
+    calc(100% - 0px - 2 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(0px + 1 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(0px + 2 * var(--s)),
+    calc(100% - 0px) calc(0px + 2 * var(--s)),
+    calc(100% - 0px) calc(100% - 0px - 2 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(100% - 0px - 2 * var(--s)),
+    calc(100% - 0px - 1 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(100% - 0px - 2 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(100% - 0px - 2 * var(--s)) calc(100% - 0px),
+    calc(0px + 2 * var(--s)) calc(100% - 0px),
+    calc(0px + 2 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(100% - 0px - 1 * var(--s)),
+    calc(0px + 1 * var(--s)) calc(100% - 0px - 2 * var(--s)),
+    0px calc(100% - 0px - 2 * var(--s)),
+    0px calc(0px + 2 * var(--s)),
+    var(--b) calc(var(--b) + 2 * var(--s)),
+    calc(var(--b) + 1 * var(--s)) calc(var(--b) + 2 * var(--s)),
+    calc(var(--b) + 1 * var(--s)) calc(var(--b) + 1 * var(--s)),
+    calc(var(--b) + 2 * var(--s)) calc(var(--b) + 1 * var(--s)),
+    calc(var(--b) + 2 * var(--s)) var(--b),
+    calc(100% - var(--b) - 2 * var(--s)) var(--b),
+    calc(100% - var(--b) - 2 * var(--s)) calc(var(--b) + 1 * var(--s)),
+    calc(100% - var(--b) - 1 * var(--s)) calc(var(--b) + 1 * var(--s)),
+    calc(100% - var(--b) - 1 * var(--s)) calc(var(--b) + 2 * var(--s)),
+    calc(100% - var(--b)) calc(var(--b) + 2 * var(--s)),
+    calc(100% - var(--b)) calc(100% - var(--b) - 2 * var(--s)),
+    calc(100% - var(--b) - 1 * var(--s)) calc(100% - var(--b) - 2 * var(--s)),
+    calc(100% - var(--b) - 1 * var(--s)) calc(100% - var(--b) - 1 * var(--s)),
+    calc(100% - var(--b) - 2 * var(--s)) calc(100% - var(--b) - 1 * var(--s)),
+    calc(100% - var(--b) - 2 * var(--s)) calc(100% - var(--b)),
+    calc(var(--b) + 2 * var(--s)) calc(100% - var(--b)),
+    calc(var(--b) + 2 * var(--s)) calc(100% - var(--b) - 1 * var(--s)),
+    calc(var(--b) + 1 * var(--s)) calc(100% - var(--b) - 1 * var(--s)),
+    calc(var(--b) + 1 * var(--s)) calc(100% - var(--b) - 2 * var(--s)),
+    var(--b) calc(100% - var(--b) - 2 * var(--s)),
+    var(--b) calc(var(--b) + 2 * var(--s))
+  );
+}
+.agb-search {
+  --s: 2px;
+}
+#nd-page figure.shiki[data-terminal] {
+  --b: 2px;
+  --bd: var(--agb-term-ring);
+}
+/* A focusable stepped block shows its ring inside the outline it is clipped to. */
+#nd-page .agb-pgnav > a:focus-visible,
+.agb-search:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -4px;
+}
+
+/* small controls: one notch per corner */
+.agb-ver,
+.agb-search kbd,
+#nd-page figure.shiki button,
+#nd-page .prose :not(pre) > code,
+#nd-sidebar a[data-active] {
+  --n: 2px;
+  border-radius: 0;
+  clip-path: polygon(
+    0 var(--n),
+    var(--n) var(--n),
+    var(--n) 0,
+    calc(100% - var(--n)) 0,
+    calc(100% - var(--n)) var(--n),
+    100% var(--n),
+    100% calc(100% - var(--n)),
+    calc(100% - var(--n)) calc(100% - var(--n)),
+    calc(100% - var(--n)) 100%,
+    var(--n) 100%,
+    var(--n) calc(100% - var(--n)),
+    0 calc(100% - var(--n))
+  );
+}
+/* Their focus ring is drawn outside the box, so it drops the notches while focused. */
+.agb-ver:focus-visible,
+#nd-page figure.shiki button:focus-visible,
+#nd-sidebar a[data-active]:focus-visible {
+  clip-path: none;
+}
+
+/* ── dashed pixel rules in place of hairlines ─────────────────────────────── */
+#nd-subnav [data-header-body] {
+  border-bottom: none;
+  background: linear-gradient(90deg, var(--agb-dash) 50%, transparent 0) 0 100% / 8px 2px repeat-x;
+}
+@media (min-width: 768px) {
+  #nd-sidebar {
+    background-image: linear-gradient(var(--agb-dash) 50%, transparent 0);
+    background-position: 100% 0;
+    background-size: 2px 8px;
+    background-repeat: repeat-y;
+  }
+}
+#nd-toc {
+  border-left: none;
+  background: linear-gradient(var(--agb-dash) 50%, transparent 0) 0 0 / 2px 8px repeat-y;
+}
+#nd-toc .border-s {
+  border-inline-start: none;
+  background: linear-gradient(var(--agb-dash) 50%, transparent 0) 0 0 / 2px 8px repeat-y;
+}
+/* the active-section bar */
+#nd-toc [style*='--track-top'] {
+  width: 4px;
+}
+
+/* ── top bar ──────────────────────────────────────────────────────────────── */
+.agb-mark {
+  --u: 2px;
+  margin-right: 0;
+}
+#nd-subnav .agb-brand,
+#nd-subnav .agb-tag {
+  font-family: var(--font-agb-pixel), var(--font-agb-mono), monospace;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+#nd-subnav .agb-brand {
+  font-size: 19px;
+  font-weight: 500;
+}
+#nd-subnav .agb-tag {
+  font-size: 16px;
+  margin-left: 0;
+}
+@media (max-width: 480px) {
+  #nd-subnav .agb-brand {
+    font-size: 17px;
+  }
+  #nd-subnav .agb-tag {
+    font-size: 14px;
+  }
+}
+
+/* ── sidebar and table of contents ────────────────────────────────────────── */
+#nd-sidebar a[data-active]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  background: var(--agb-dot);
+}
+#nd-sidebar a[data-active='true']::before {
+  background: var(--color-fd-primary);
+}
+#toc-title {
+  font-family: var(--font-agb-pixel), var(--font-agb-mono), monospace;
+  font-size: 14.5px;
+  color: var(--color-fd-foreground);
+}
+#toc-title svg {
+  display: none;
+}
+
+/* ── page head: the title beside a small scene, over shimmering pixels ────── */
+#nd-page .agb-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 36px;
+  align-items: end;
+  padding-bottom: 26px;
+  background: linear-gradient(90deg, var(--agb-dash) 50%, transparent 0) 0 100% / 8px 2px repeat-x;
+}
+#nd-page .agb-hero-text {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+#nd-page .agb-hero-text h1 + p {
+  margin-bottom: 0;
+}
+/* Its right edge sits on the page's own padding, so it never widens the page. */
+#nd-page .agb-hero-fx {
+  position: absolute;
+  top: -24px;
+  right: -16px;
+  width: 66%;
+  height: calc(100% + 24px);
+  z-index: 0;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(115% 125% at 100% 30%, #000 22%, transparent 66%);
+  mask-image: radial-gradient(115% 125% at 100% 30%, #000 22%, transparent 66%);
+}
+@media (min-width: 768px) {
+  #nd-page .agb-hero-fx {
+    top: -32px;
+    right: -24px;
+    height: calc(100% + 32px);
+  }
+}
+@media (min-width: 1280px) {
+  #nd-page .agb-hero-fx {
+    top: -46px;
+    right: -32px;
+    height: calc(100% + 46px);
+  }
+}
+.agb-dscene {
+  --u: 5px;
+  position: relative;
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 30);
+  margin-right: 8px;
+}
+.agb-dscene .agb-px {
+  position: absolute;
+  left: calc(var(--u) * var(--x));
+  top: calc(var(--u) * var(--y));
+}
+.agb-dscene .tw {
+  animation: agb-px-tw 2.6s steps(1) infinite;
+  animation-delay: calc(var(--i) * -470ms);
+}
+.agb-dscene .p-1,
+.agb-dscene .p-3 {
+  animation: agb-px-f1 1.2s steps(1) infinite;
+}
+.agb-dscene .agb-px .p-2,
+.agb-dscene .agb-px .p-4 {
+  display: block;
+  opacity: 0;
+  animation: agb-px-f2 1.2s steps(1) infinite;
+}
+.agb-dscene::after,
+.agb-doc-foot .parade::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--u) * 2);
+  background:
+    linear-gradient(var(--agb-px-ink), var(--agb-px-ink)) 0 0 / 100% var(--u) no-repeat,
+    linear-gradient(90deg, var(--agb-px-ink) 50%, transparent 0) 0 100% / calc(var(--u) * 2)
+      var(--u) repeat-x;
+}
+@media (max-width: 640px) {
+  #nd-page .agb-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agb-dscene {
+    display: none;
+  }
+  #nd-page .agb-hero-fx {
+    width: 100%;
+    opacity: 0.6;
+  }
+}
+
+/* ── headings, lists, callouts, figures, page links ───────────────────────── */
+#nd-page .prose h2::before {
+  --n: 2px;
+  font-family: var(--font-agb-pixel), var(--font-agb-mono), monospace;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--agb-tile-fg);
+  background: var(--agb-tile);
+  padding: 5px 7px 6px;
+  clip-path: polygon(
+    0 var(--n),
+    var(--n) var(--n),
+    var(--n) 0,
+    calc(100% - var(--n)) 0,
+    calc(100% - var(--n)) var(--n),
+    100% var(--n),
+    100% calc(100% - var(--n)),
+    calc(100% - var(--n)) calc(100% - var(--n)),
+    calc(100% - var(--n)) 100%,
+    var(--n) 100%,
+    var(--n) calc(100% - var(--n)),
+    0 calc(100% - var(--n))
+  );
+}
+#nd-page .prose ul {
+  list-style: none;
+}
+#nd-page .prose ul > li {
+  position: relative;
+}
+#nd-page .prose ul > li::before {
+  content: '';
+  position: absolute;
+  left: -1.15em;
+  top: 0.62em;
+  width: 7px;
+  height: 7px;
+  background: var(--color-fd-primary);
+}
+#nd-page .agb-callout {
+  box-shadow: inset 5px 0 0 var(--color-fd-primary);
+  padding-left: 22px;
+  align-items: center;
+}
+#nd-page .agb-callout-warn {
+  box-shadow: inset 5px 0 0 var(--agb-px-amber);
+}
+#nd-page .agb-callout > div[role='none'] {
+  display: none;
+}
+#nd-page .agb-callout-ico {
+  --u: 4px;
+}
+#nd-page .agb-callout-warn .agb-callout-ico {
+  --u: 3px;
+}
+#nd-page .agb-callout p.font-medium:first-child {
+  font-family: var(--font-agb-pixel), var(--font-agb-mono), monospace;
+  font-size: 14.5px;
+  letter-spacing: 0;
+  color: var(--color-fd-primary);
+}
+#nd-page .agb-callout-warn p.font-medium:first-child {
+  color: var(--agb-warn-ink);
+}
+#nd-page .agb-figure-frame {
+  display: block;
+  line-height: 0;
+}
+#nd-page .agb-figure-frame img {
+  border: none;
+  border-radius: 0;
+}
+#nd-page .agb-pgnav > a {
+  transition: none;
+}
+#nd-page .agb-pgnav > a:hover {
+  --bd: var(--color-fd-primary);
+  background: var(--color-fd-accent);
+}
+
+/* ── footer: where boxes run, on a ground line ────────────────────────────── */
+#nd-page .agb-doc-foot {
+  margin-top: 56px;
+}
+.agb-doc-foot .parade {
+  --u: 3px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 6px calc(var(--u) * 2);
+}
+.agb-doc-foot .hop {
+  animation: agb-px-hop 3.4s steps(1) infinite;
+  animation-delay: calc(var(--i, 0) * 420ms);
+}
+.agb-doc-foot .float {
+  margin-bottom: calc(var(--u) * 10);
+}
+.agb-doc-foot p {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 14px 0 0;
+  font-family: var(--font-agb-mono), monospace;
+  font-size: 12px;
+  color: var(--color-fd-muted-foreground);
+}
+.agb-doc-foot p span {
+  display: flex;
+  gap: 18px;
+}
+.agb-doc-foot a:hover {
+  color: var(--color-fd-primary);
+}
+.agb-doc-foot a:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .agb-doc-foot .parade > :nth-child(n + 6) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agb-px .p-L,
+  .agb-px .p-E,
+  .agb-dscene .tw,
+  .agb-dscene .p-1,
+  .agb-dscene .p-3,
+  .agb-doc-foot .hop {
+    animation: none;
+  }
+  .agb-dscene .agb-px .p-2,
+  .agb-dscene .agb-px .p-4 {
+    display: none;
+  }
+}

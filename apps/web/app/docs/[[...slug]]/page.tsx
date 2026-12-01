@@ -1,9 +1,12 @@
 import { source } from '@/lib/source';
 import { DocsPage, DocsBody, DocsTitle, DocsDescription } from 'fumadocs-ui/page';
+import { PageFooter } from 'fumadocs-ui/layouts/notebook/page';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getMDXComponents } from '@/mdx-components';
 import { SITE } from '@/lib/site';
+import { HeroField } from '@/components/pixel/hero-field';
+import { DocFoot, DocScene } from '@/components/pixel/px';
 
 // The sidebar groups are flat `---Label---` separators in meta.json, so the page
 // tree is a flat list. A page's group is the nearest separator that precedes it.
@@ -28,23 +31,33 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
   const group = groupForUrl(page.url);
 
   return (
-    <DocsPage toc={page.data.toc} full={page.data.full}>
-      <nav className="agb-crumbs" aria-label="Breadcrumb">
-        <a href="/docs">Docs</a>
-        {group ? (
-          <>
+    // The page's own footer goes after the previous/next links, so Fumadocs'
+    // footer is rendered here rather than by DocsPage.
+    <DocsPage toc={page.data.toc} full={page.data.full} footer={{ enabled: false }}>
+      <div className="agb-hero">
+        <HeroField />
+        <div className="agb-hero-text">
+          <nav className="agb-crumbs" aria-label="Breadcrumb">
+            <a href="/docs">Docs</a>
+            {group ? (
+              <>
+                <span className="sep">/</span>
+                <span>{group}</span>
+              </>
+            ) : null}
             <span className="sep">/</span>
-            <span>{group}</span>
-          </>
-        ) : null}
-        <span className="sep">/</span>
-        <span className="cur">{page.data.title}</span>
-      </nav>
-      <DocsTitle>{page.data.title}</DocsTitle>
-      <DocsDescription>{page.data.description}</DocsDescription>
+            <span className="cur">{page.data.title}</span>
+          </nav>
+          <DocsTitle>{page.data.title}</DocsTitle>
+          <DocsDescription>{page.data.description}</DocsDescription>
+        </div>
+        <DocScene />
+      </div>
       <DocsBody>
         <MDX components={getMDXComponents()} />
       </DocsBody>
+      <PageFooter className="agb-pgnav" />
+      <DocFoot />
     </DocsPage>
   );
 }
