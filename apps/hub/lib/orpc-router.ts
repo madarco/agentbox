@@ -4,6 +4,8 @@ import { devicesRouter } from '@/app/(devices)/lib/procedures';
 import { accountsRouter } from '@/app/(subscriptions)/lib/procedures';
 import { historyRouter } from '@/app/(history)/lib/procedures';
 import { usageRouter } from '@/app/(usage)/lib/procedures';
+import { skillsRouter } from '@/app/(skills)/lib/procedures';
+import { projectsRouter } from '@/app/(projects)/lib/procedures';
 import { hub } from './orpc';
 
 export const hubRouter = hub.router({
@@ -11,4 +13,6 @@ export const hubRouter = hub.router({
   accounts: accountsRouter,
   history: historyRouter,
   usage: usageRouter,
+  skills: skillsRouter,
+  projects: projectsRouter,
 });

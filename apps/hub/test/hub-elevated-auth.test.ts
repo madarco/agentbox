@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeviceService, createMemoryDeviceRepo } from '../lib/backend/devices';
 import { adminTokenMatches } from '../lib/admin-token';
-import { skillContentReadAuthorized } from '../lib/skill-auth';
+import { skillContentReadAuthorized } from '../app/(skills)/lib/skill-auth';
 import { custodyByteReadAuthorized } from '../lib/custody-auth';
 
 const ADMIN = 'admin-token-0123456789abcdef';
@@ -150,9 +150,11 @@ describe('skillBytesReadAllowed on a password hub (the route gate)', () => {
     });
 
   it('lets a session read and refuses the API key alone', async () => {
-    const { skillBytesReadAllowed } = await import('../app/(dashboard)/api/v1/skills/_service');
-    expect(skillBytesReadAllowed(read('session'))).toBe(true);
-    expect(skillBytesReadAllowed(read('api-key'))).toBe(false);
-    expect(skillBytesReadAllowed(read('api-key', ADMIN))).toBe(true);
+    const { skillBytesReadAllowed } = await import('../app/(skills)/lib/http');
+    const { requestActor } = await import('../lib/request-actor');
+    const allowed = (req: Request) => skillBytesReadAllowed(requestActor(req), req.headers);
+    expect(allowed(read('session'))).toBe(true);
+    expect(allowed(read('api-key'))).toBe(false);
+    expect(allowed(read('api-key', ADMIN))).toBe(true);
   });
 });

@@ -10,6 +10,8 @@ import {
   contractRoutes,
   deviceSchema,
   hubApiContract,
+  projectsCommonSchemas,
+  skillsCommonSchemas,
   type HubApiMeta,
 } from '@agentbox/hub-api';
 import { buildOpenApi } from '@/app/(dashboard)/api/v1/lib/openapi';
@@ -32,6 +34,8 @@ export function contractOpenApi(): Promise<Json> {
       commonSchemas: {
         Device: { schema: deviceSchema },
         AccountPolicy: { schema: accountPolicySchema },
+        ...skillsCommonSchemas,
+        ...projectsCommonSchemas,
       },
       customErrorResponseBodySchema: () => ({ $ref: '#/components/schemas/Error' }),
     })

@@ -2,8 +2,7 @@ import type { HostSessionsBackend } from '../../app/(history)/lib/history-host';
 import type { AddBoxAgentResult } from '../backend/box-agents';
 import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
-import type { SkillsBackend } from '../backend/skills-backend';
-import type { PcSkillsBackend } from '../backend/skills-pc';
+import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
 import type {
   HubState,
   ManagerView,
@@ -12,13 +11,11 @@ import type {
   WorkspaceView,
 } from './types';
 import type { AgentId } from '@agentbox/core';
+import type { CheckoutBackend, ProjectsBackend } from '../../app/(projects)/lib/backend-types';
 import type { GitAccountView } from '@agentbox/relay';
 import type {
   AddWorkspaceInput,
   BoxTaskSummary,
-  CheckoutFilter,
-  CheckoutRecord,
-  CheckoutReport,
   HostSession,
   ManagerBoxTarget,
   ManagerHeartbeat,
@@ -42,19 +39,18 @@ import type {
 // ledger keeps it out of the failure rates (benchmark Phase 1).
 export type ActionResult = { ok: true } | { ok: false; error: string; refused?: true };
 
-// Result of registering or creating a project: the registry id (hash of the
-// canonical root) and that root, so a client can select the project without a
-// second `GET /projects`.
-export type ProjectResult = { ok: true; id: string; path: string } | { ok: false; error: string };
-
-// `POST /projects` create shape: make `<parent>/<name>` and register it.
-export interface CreateProjectInput {
-  parent: string;
-  name: string;
-  // `git init` + a `.gitignore` (`.agentbox/`) + an initial commit on `main`, so
-  // an in-container worktree has a HEAD to branch from. Off = an empty folder.
-  git: boolean;
-}
+export type {
+  BranchList,
+  CheckoutBackend,
+  CheckpointDefaultResult,
+  CheckpointItemView,
+  CheckpointListing,
+  CheckpointProjectView,
+  CheckpointRemoveResult,
+  CreateProjectInput,
+  ProjectResult,
+  ProjectsBackend,
+} from '../../app/(projects)/lib/backend-types';
 
 // Result of a box git/service operation that runs a command in the box. On
 // success it carries the command's stdout/stderr so the UI can surface git's
@@ -389,12 +385,6 @@ export interface CreateBoxInput {
   managerId?: string;
 }
 
-// Branch listing for a project's create-box base-branch picker: the current
-// HEAD (the default base) plus local + remote branch names.
-export type BranchList =
-  | { ok: true; current: string | null; branches: string[] }
-  | { ok: false; error: string };
-
 // Create returns immediately with the background job id — the box is built by a
 // detached queue worker; progress streams over the per-job log SSE.
 export type CreateBoxResult = { ok: true; jobId: string } | { ok: false; error: string };
@@ -505,66 +495,6 @@ export type CheckpointCreateResult =
     }
   | { ok: false; error: string; refused?: true };
 
-// One checkpoint row for the listing (docker or a cloud backend). `provider` is
-// 'docker' or the backend name; `isDefault` is resolved server-side against the
-// project's effective config so the CLI need not re-resolve it.
-export interface CheckpointItemView {
-  name: string;
-  provider: string;
-  kind: string;
-  sourceBoxName: string;
-  createdAt: string;
-  isDefault: boolean;
-}
-
-// A project's checkpoints, grouped for the `-g` (all-projects) listing. `label`
-// is the display name (project basename, or the store segment when the project
-// config was GC'd); `projectRoot` is absent for an orphan segment.
-export interface CheckpointProjectView {
-  segment: string;
-  projectRoot?: string;
-  label: string;
-  // Set for the checkpoints of boxes a hub worker built from a repo: the repo
-  // (`host/path`) and the project's folder inside it (docs/hub-checkpoints-plan.md).
-  repo?: string;
-  subdir?: string;
-  // A group with neither a project config nor a repo (an old worker clone's
-  // path): removable only by `segment`.
-  unmatched?: boolean;
-  items: CheckpointItemView[];
-}
-
-export interface CheckpointListing {
-  projects: CheckpointProjectView[];
-}
-
-// Result of deleting a checkpoint from every store that had it. `removed` lists
-// the providers it was deleted from; `clearedKeys` / `warnedKeys` are the default-
-// checkpoint config pointers this delete swept (cleared in the project layer, or
-// warned when the dangling pointer lives in a layer we can't auto-edit).
-export type CheckpointRemoveResult =
-  | {
-      ok: true;
-      removed: string[];
-      clearedKeys: string[];
-      warnedKeys: string[];
-      // Providers whose hub repo default named the removed checkpoint (cleared).
-      clearedHubDefaults?: string[];
-    }
-  | { ok: false; error: string };
-
-// Result of setting / clearing the hub's default checkpoint for a repo + provider.
-export type CheckpointDefaultResult =
-  | {
-      ok: true;
-      provider: string;
-      ref: string | null;
-      repo: string;
-      subdir?: string;
-      previous?: string;
-    }
-  | { ok: false; error: string };
-
 // ── prune (fleet cleanup) ──
 
 // Local (docker) prune outcome — mirrors sandbox-docker's PruneResult (duplicated
@@ -642,13 +572,13 @@ export interface HubBackend
     ManagerBackend,
     TimelineBackend,
     CheckoutBackend,
+    ProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
     GitIdentityBackend,
     GitAccessBackend,
     GitAccountsBackend,
-    SkillsBackend,
-    PcSkillsBackend,
+    HubSkillsBackend,
     HostSessionsBackend {
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
@@ -750,17 +680,6 @@ export interface HubBackend
       name?: string;
     },
   ): Promise<CreateBoxResult>;
-  // List a project's branches (local + remote) + its current HEAD, for the
-  // create-box base-branch picker. Resolves the project by id server-side.
-  listBranches(projectId: string): Promise<BranchList>;
-  // Register a folder (absolute path) as a project so it can host boxes.
-  addProject(absPath: string): Promise<ProjectResult>;
-  // Create `<parent>/<name>` (empty, or a fresh git repo) and register it.
-  // Refuses an existing target and a parent that sits inside another project.
-  createProject(input: CreateProjectInput): Promise<ProjectResult>;
-  // Unregister a project by id (hash). Refuses if the project still has boxes or
-  // in-flight create jobs — only an empty project can be removed.
-  removeProject(projectId: string): Promise<ActionResult>;
   // List a directory on the hub host for the folder picker. `dir` defaults to the
   // user's home; entries are the immediate subdirectories.
   browseDir(dir?: string): Promise<BrowseDirResult>;
@@ -825,36 +744,6 @@ export interface HubBackend
     id: string,
     opts: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean },
   ): Promise<CheckpointCreateResult>;
-  // List a project's checkpoints (docker + every cloud backend), or all projects'
-  // when `global`. `project` is an absolute project root on the hub's machine.
-  // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
-  // built from that repo instead (docs/hub-checkpoints-plan.md).
-  listCheckpoints(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    global?: boolean;
-  }): Promise<CheckpointListing>;
-  // Delete a checkpoint from every store that has it (or just `provider`'s store),
-  // clearing any dangling default-checkpoint config pointer. Exactly one of
-  // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
-  removeCheckpoint(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    segment?: string;
-    ref: string;
-    provider?: string;
-  }): Promise<CheckpointRemoveResult>;
-  // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
-  // (+ folder) and provider: what a worker create from that repo starts from
-  // when the requester sends no snapshot.
-  setCheckpointDefault(opts: {
-    repo: string;
-    subdir?: string;
-    provider: string;
-    ref: string | null;
-  }): Promise<CheckpointDefaultResult>;
 
   // ── prune (fleet cleanup) ──
   // Without `provider` (or provider === 'docker'): remove orphan docker records/
@@ -1549,17 +1438,6 @@ export interface ManagerBackend {
  * monolithic backend so new domains land in their own file; `HubBackend`
  * extends it, so callers still see one object.
  */
-/** The checkouts registry (`apps/hub/lib/backend/checkouts.ts`). */
-export interface CheckoutBackend {
-  listCheckouts(filter?: CheckoutFilter): Promise<CheckoutRecord[]>;
-  /** Apply one machine's report (idempotent; only its own rows are touched). */
-  reportCheckouts(
-    report: CheckoutReport,
-  ): Promise<{ ok: true; checkouts: CheckoutRecord[] } | { ok: false; error: string }>;
-  /** Record folders on THIS hub's own disk (project registration). Best-effort. */
-  recordLocalCheckouts(folders: readonly string[]): Promise<void>;
-}
-
 export interface WorkspaceBackend {
   listWorkspaces(): Promise<WorkspaceView[]>;
   getWorkspace(id: string): Promise<WorkspaceView | null>;
