@@ -93,6 +93,11 @@ changes that file in review. Regenerate it with
 - **Writes** stamp `organization_id` / `team_id` from the scope. **Reads** filter
   by `organizationId`. The hub's own machinery (queue claims, sweeps, boot
   hydration) uses `ALL_ORGANIZATIONS`, never a request.
+- **A payload that carries a credential** (a URL with a password or token in
+  it): strip it below admin where the data leaves the hub, as
+  `lib/box-redaction.ts` does for `vncUrl`, `previewUrls` and `originUrl`
+  userinfo. Admin, owner and the non-user actors keep today's bytes.
+- **HEAD** follows the GET rule of the same path (Next runs the GET handler).
 - **A route whose rule is not the method's** (a read-only POST, a secret behind a
   GET, an owner-only write): add it to `ACCESS_EXCEPTIONS` with its reason, and
   regenerate the fixture.
