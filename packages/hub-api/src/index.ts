@@ -6,6 +6,7 @@ import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
+import { systemContract } from './system.js';
 
 export const hubApiContract = {
   devices: devicesContract,
@@ -14,6 +15,7 @@ export const hubApiContract = {
   accounts: accountsContract,
   skills: skillsContract,
   projects: projectsContract,
+  system: systemContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -97,3 +99,13 @@ export {
   type AccountPolicy,
   type AccountRenew,
 } from './accounts.js';
+export { asReturned } from './as-returned.js';
+export {
+  BAKEABLE_AGENTS,
+  HOST_ALIAS_RE,
+  systemCommonSchemas,
+  systemContract,
+  type AgentInfo,
+  type ProviderInfo,
+  type SystemInfo,
+} from './system.js';

@@ -36,6 +36,10 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'get /accounts/{agent}/{id}/login': ['400', '500', '503'],
   'delete /accounts/{agent}/{id}/login': ['400', '500', '503'],
   'post /accounts/{agent}/{id}/login/code': ['500', '503'],
+  // A refused remove or bake is a 409, an unknown provider plugin's bake a 404.
+  'delete /hosts/{alias}': ['409'],
+  'post /hosts/{alias}/bake': ['409'],
+  'post /providers/{id}/prepare': ['404'],
 };
 
 function deref(doc: Json, s: unknown): unknown {

@@ -16,6 +16,7 @@ packages/hub-api/src/
   base.ts        hubContract (oc with HubApiMeta), NO_SECURITY
   errors.ts      the envelope: API_ERROR_STATUS, apiError, apiErrors, toApiError, fromApiErrorBody
   routes.ts      contractRoutes(): every procedure with its REST and RPC path
+  as-returned.ts asReturned(): a schema that documents without reshaping
   <domain>.ts    <domain>Contract + the domain's schemas
   index.ts       hubApiContract = { <domain>: <domain>Contract, ... }
 
@@ -35,6 +36,8 @@ apps/cli/src/control-plane/hub-contract-client.ts   hubApiClient + hubCall
 ```
 
 Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
+System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
+`detailed` input structure and pass-through outputs.
 
 ## Converting a domain
 
@@ -67,6 +70,7 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
      zod strips unknown keys, so a missing key silently disappears from the wire.
    - Shared shapes that the hand-written document names (`Device`) go in
      `commonSchemas` in `lib/orpc-openapi.ts`, so `$ref`s keep their names.
+
    Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
 
 3. **Write `app/(<domain>)/lib/procedures.ts`.** Build on `hub.<domain>.<proc>`:
@@ -78,6 +82,7 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
      `Response`, never call `fail()`.
    - Read the caller from `context.actor` / `context.adminToken`, never from
      headers. Use `context.tenant` for anything organization-scoped.
+
    Add the router to `lib/orpc-router.ts`.
 
 4. **Replace the route files.** Delete `app/(dashboard)/api/v1/<domain>/`, and
@@ -221,3 +226,23 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   argument: `(opts, input, output) => output(value)`.
 - **`server-only`.** A procedure that reaches `lib/boxes/source.ts` imports it;
   vitest resolves it to `test/_server-only-shim.ts`.
+- **Pass-through payloads: `asReturned(schema)`** (`src/as-returned.ts`). Unlike
+  `asIs` or `lenient`, a value that matches is not rebuilt either: zod would
+  put its keys in schema order and drop unlisted ones. For a payload the
+  contract does not own (a provider row read from a control box, a descriptor
+  another package builds, records whose key order varies row to row) wrap the
+  top-level schema: the document and the client types follow the schema, the
+  value goes out as the handler returned it, unvalidated. On an input it
+  documents a body the backend parses (and words the errors for) itself. Only
+  the top level is affected. `system.ts` uses it for every output.
+- **A body that is absent, `null` or not an object on a path with params**
+  reaches a compact input as the params alone, and a body key named like a
+  param is overwritten. Where the route words those cases apart ("body must be
+  valid JSON" vs "body must be a JSON object"), use `inputStructure: 'detailed'`
+  (`{ params, query, body }`); the RPC client then passes `{ params, body }`.
+- **The hand-written section may need completing.** It is the reference, but
+  it forgot keys some routes always sent (`version` on `/health`, `deploy`'s
+  fields on `/system`). Add them there rather than leave them out of the
+  contract; write a `z.literal(true)` field there as `{ const: true }`.
+- **Only files, no tables?** A domain whose state is files under
+  `~/.agentbox` (system) has nothing to scope: files stay hub-wide.
