@@ -17,7 +17,7 @@ CLI, not the raw commits.
 
 ### Fixed
 
-- **Creates on a control box no longer fail with `spawn rsync ENOENT`.** A deployed hub stops writing claude sessions into its own home and never copies that home into a box.
+- **Creates on a control box no longer fail with `spawn rsync ENOENT`.** A deployed hub stops writing claude sessions into its own home and never copies that home's agent config into a box.
 - **`-i` runs honor `--from-branch` and `--use-branch`.**
 - **Hetzner and DigitalOcean checkpoints keep files written just before the capture.**
 
