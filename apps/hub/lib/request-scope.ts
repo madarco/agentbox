@@ -45,6 +45,11 @@ export interface SessionMembership {
   organizationId: string;
   teamId: string | null;
   role: MemberRole;
+  /**
+   * The organization requires a second factor this user does not have: the
+   * gate refuses their writes except setting one up (lib/access-policy.ts).
+   */
+  twoFactorOwed?: boolean;
 }
 
 /** A device's organization and team, stored when it was enrolled. */

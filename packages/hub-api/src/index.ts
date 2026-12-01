@@ -5,6 +5,8 @@ import { benchmarksContract } from './benchmarks.js';
 import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { iamContract } from './iam.js';
+import { userContract } from './user.js';
 import { historyContract } from './history.js';
 import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
@@ -22,6 +24,8 @@ export const hubApiContract = {
   usage: usageContract,
   skills: skillsContract,
   projects: projectsContract,
+  iam: iamContract,
+  user: userContract,
   system: systemContract,
   workspaces: workspacesContract,
   managers: managersContract,
@@ -50,6 +54,28 @@ export {
   type Device,
   type PendingCode,
 } from './devices.js';
+export {
+  iamContract,
+  INVITATION_EXPIRY_DAYS,
+  invitationPreviewSchema,
+  invitationSchema,
+  invitationStatusSchema,
+  memberRoleSchema,
+  memberSchema,
+  organizationSchema,
+  passkeySchema,
+  securityOverviewSchema,
+  teamSchema,
+  type Invitation,
+  type InvitationPreview,
+  type Member,
+  type MemberRoleName,
+  type Organization,
+  type Passkey,
+  type SecurityOverview,
+  type Team,
+} from './iam.js';
+export { meSchema, userContract, type Me } from './user.js';
 export {
   ACTIVITY_EVENT_TYPE_VALUES,
   activityContract,

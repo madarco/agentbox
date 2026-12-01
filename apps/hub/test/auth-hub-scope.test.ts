@@ -31,15 +31,13 @@ async function addUser(email: string, role: 'admin' | 'member'): Promise<void> {
     password: await ctx.password.hash('user-password-123'),
   });
   const { db, t } = await getAuthDb();
-  await db
-    .insert(t.member)
-    .values({
-      id: `m-${email}`,
-      organizationId: ORG,
-      userId: user.id,
-      role,
-      createdAt: new Date(),
-    });
+  await db.insert(t.member).values({
+    id: `m-${email}`,
+    organizationId: ORG,
+    userId: user.id,
+    role,
+    createdAt: new Date(),
+  });
   await db.insert(t.teamMember).values({
     id: `tm-${email}`,
     teamId: TEAM,
@@ -81,10 +79,27 @@ describe('/api/auth/hub-scope', () => {
   it('answers the organization, team and role of each user', async () => {
     expect(await scope(cookies.owner!)).toEqual({
       status: 200,
-      body: { organizationId: ORG, teamId: TEAM, role: 'owner' },
+      body: { organizationId: ORG, teamId: TEAM, role: 'owner', twoFactorOwed: false },
     });
     expect((await scope(cookies.admin!)).body).toMatchObject({ role: 'admin' });
     expect((await scope(cookies.member!)).body).toMatchObject({ role: 'member' });
+  });
+
+  it('says when the organization requires a second factor the user lacks, at once', async () => {
+    const { db, t } = await getAuthDb();
+    await db
+      .update(t.organization)
+      .set({ requireTwoFactor: true })
+      .where(eq(t.organization.id, ORG));
+    try {
+      expect((await scope(cookies.owner!)).body).toMatchObject({ twoFactorOwed: true });
+    } finally {
+      await db
+        .update(t.organization)
+        .set({ requireTwoFactor: false })
+        .where(eq(t.organization.id, ORG));
+    }
+    expect((await scope(cookies.owner!)).body).toMatchObject({ twoFactorOwed: false });
   });
 
   it('refuses a caller with no session', async () => {

@@ -102,6 +102,51 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     level: 'member',
     why: 'read-only: checks the token in the body against GitHub',
   },
+  // A member's own account: their profile, second factors and leaving.
+  { methods: ['PATCH'], path: '/api/v1/me', level: 'member', why: 'your own name' },
+  {
+    methods: ['POST'],
+    path: '/api/v1/me/two-factor/disable',
+    level: 'member',
+    why: 'your own second factor',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/me/two-factor/backup-codes',
+    level: 'member',
+    why: 'your own backup codes',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/me/passkeys/authorize',
+    level: 'member',
+    why: 'confirming your password before adding your own passkey',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/members/leave',
+    level: 'member',
+    why: 'leaving gives up access',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/organizations/active',
+    level: 'member',
+    why: 'switching between organizations you belong to',
+  },
+  // Owner only: roles. Admins invite and remove admins and members (the default).
+  {
+    methods: ['PATCH'],
+    path: '/api/v1/members/:id',
+    level: 'owner',
+    why: 'changing a role',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/invitations',
+    level: 'admin',
+    why: 'who was invited, by whom: the invitation managers only',
+  },
   {
     methods: '*',
     path: '/api/mcp',
@@ -174,4 +219,48 @@ export function requiredLevel(
 /** Whether `role` may make the request. */
 export function roleAllows(role: MemberRole, level: AccessLevel): boolean {
   return level === 'public' || isRoleHigherOrEqual(role, level);
+}
+
+/**
+ * Writes left open to someone who owes their organization a second factor:
+ * setting one up (better-auth's `/api/auth/*` is outside the gate anyway),
+ * their own profile, leaving, joining, switching, and lifting the requirement
+ * (`PATCH /organization` refuses anything else in that state itself).
+ */
+const OPEN_WHILE_TWO_FACTOR_OWED: readonly { method: string; path: string }[] = [
+  { method: 'PATCH', path: '/api/v1/me' },
+  { method: 'POST', path: '/api/v1/me/two-factor/disable' },
+  { method: 'POST', path: '/api/v1/me/two-factor/backup-codes' },
+  { method: 'POST', path: '/api/v1/me/passkeys/authorize' },
+  { method: 'POST', path: '/api/v1/members/leave' },
+  { method: 'POST', path: '/api/v1/invitations/accept' },
+  { method: 'POST', path: '/api/v1/organizations/active' },
+  { method: 'PATCH', path: '/api/v1/organization' },
+];
+
+/**
+ * What happens to a request of someone owing a second factor:
+ * - `refuse`: every write but the ones above, and every read above a member's
+ *   level (custody, VNC, logins in progress): until they enrol they act as a
+ *   member, the least they could be;
+ * - `as-member`: everything else goes through with the role lowered to member,
+ *   so payload redaction and links follow that role too;
+ * - `as-is`: the writes above keep the real role (an owner lifting the
+ *   requirement needs to be an owner).
+ * RPC calls are decided by their REST twin.
+ */
+export function twoFactorOwedDecision(
+  method: string,
+  pathname: string,
+): 'refuse' | 'as-member' | 'as-is' {
+  if (pathname === '/api/rpc' || pathname.startsWith('/api/rpc/')) {
+    const rest = restOfRpc(pathname);
+    return rest ? twoFactorOwedDecision(rest.method, rest.path) : 'refuse';
+  }
+  const m = method.toUpperCase();
+  if (OPEN_WHILE_TWO_FACTOR_OWED.some((r) => r.method === m && pathMatches(r.path, pathname))) {
+    return 'as-is';
+  }
+  if (!READ_METHODS.has(m)) return 'refuse';
+  return requiredLevel(m, pathname) === 'member' ? 'as-member' : 'refuse';
 }

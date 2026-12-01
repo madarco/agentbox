@@ -18,7 +18,14 @@ import { dirname } from 'node:path';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import { AUTH_DB_PATH, hubProfile } from '../auth-config';
-import { pgAuthMeta, pgAuthSchema, sqliteAuthMeta, sqliteAuthSchema } from './schema/auth';
+import {
+  pgAuthAttempts,
+  pgAuthMeta,
+  pgAuthSchema,
+  sqliteAuthAttempts,
+  sqliteAuthMeta,
+  sqliteAuthSchema,
+} from './schema/auth';
 
 /** The subset of `node:sqlite`'s DatabaseSync this module drives. */
 interface SqliteDatabase {
@@ -48,6 +55,8 @@ export interface AuthDb {
   t: typeof pgAuthSchema;
   /** The hub's own bookkeeping table (`agentbox_auth_meta`). */
   meta: typeof pgAuthMeta;
+  /** Failed-attempt budgets (`agentbox_auth_attempts`, see `lib/attempt-budget.ts`). */
+  attempts: typeof pgAuthAttempts;
   /** The schema keyed by better-auth model name, for its Drizzle adapter. */
   schema: typeof pgAuthSchema | typeof sqliteAuthSchema;
   raw: unknown;
@@ -120,6 +129,7 @@ async function openSqlite(path: string): Promise<AuthDb> {
     db: db as unknown as NodePgDatabase,
     t: sqliteAuthSchema as unknown as typeof pgAuthSchema,
     meta: sqliteAuthMeta as unknown as typeof pgAuthMeta,
+    attempts: sqliteAuthAttempts as unknown as typeof pgAuthAttempts,
     schema: sqliteAuthSchema,
     raw,
   };
@@ -142,6 +152,7 @@ async function openPostgres(connectionString: string): Promise<AuthDb> {
     db: drizzle(raw),
     t: pgAuthSchema,
     meta: pgAuthMeta,
+    attempts: pgAuthAttempts,
     schema: pgAuthSchema,
     raw,
     connectionString,
