@@ -4,7 +4,7 @@
 // envelope mapping. The custody store is reached through globalThis, like the
 // custody routes, so @agentbox/relay stays out of Next's bundle.
 import type { ApiErrorCode } from '@agentbox/hub-api';
-import { fail } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail } from '@/lib/envelope';
 import { authMode } from '@/lib/auth-config';
 import { ADMIN_TOKEN_HEADER } from '@/lib/admin-token';
 import { PEER_LOOPBACK_HEADER } from '@/lib/peer';

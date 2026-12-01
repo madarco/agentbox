@@ -8,7 +8,7 @@
 import { ensureTenantColumns } from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { DeviceRecord, DeviceRepo } from './backend/devices';
+import type { DeviceRecord, DeviceRepo } from '../app/(devices)/lib/devices';
 
 interface Row {
   id: string;

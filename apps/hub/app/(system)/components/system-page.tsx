@@ -25,9 +25,9 @@ import {
   type CustodyEntry,
 } from '@/app/(system)/lib/custody-view';
 import { bakeVerdict, type HubBuild, type ProviderBake } from '@/app/(system)/lib/system-info';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
-import { Stat, StatGrid } from '@/app/(dashboard)/boxes/components/stat-grid';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
+import { Stat, StatGrid } from '@/components/stat-grid';
 
 interface SystemResponse {
   hub: { version: string | null; commit: string | null; profile: string; apiVersion: string };

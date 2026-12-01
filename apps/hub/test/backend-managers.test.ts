@@ -10,7 +10,7 @@ import { MANAGER_CARRIER_MISSING } from '../app/(workspaces)/lib/errors';
 import { createServer, type Server } from 'node:net';
 import { ptyDir, writePtyMeta } from '@agentbox/sandbox-core';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
-import type { BackendDeps } from '../lib/backend/deps';
+import type { BackendDeps } from '../lib/backend-deps';
 import {
   configureTimelineSink,
   MANAGER_SEEN_WINDOW_MS,

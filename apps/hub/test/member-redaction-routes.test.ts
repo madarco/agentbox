@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Next's `server-only` marker is not installed outside the Next build.
 vi.mock('server-only', () => ({}));
 
-import * as list from '../app/(dashboard)/api/v1/boxes/route';
-import * as one from '../app/(dashboard)/api/v1/boxes/[id]/route';
-import * as webApi from '../app/(dashboard)/api/v1/boxes/[id]/web/route';
-import * as webPage from '../app/(dashboard)/boxes/[id]/web/route';
+import * as list from '../app/(boxes)/api/v1/boxes/route';
+import * as one from '../app/(boxes)/api/v1/boxes/[id]/route';
+import * as webApi from '../app/(boxes)/api/v1/boxes/[id]/web/route';
+import { handleRpc } from '../lib/orpc-handlers';
+import * as webPage from '../app/(boxes)/boxes/[id]/web/route';
 
 // The routes a member reads boxes through: no VNC password, no preview tokens,
 // no service sign-in token. An admin, and a non-user actor, get today's bytes.
@@ -33,6 +34,7 @@ beforeEach(() => {
       providers: [],
       controlPlane: null,
     }),
+    boxInOrganization: async () => true,
     webUrl: async () => ({
       ok: true,
       url: 'http://127.0.0.1:3000/',
@@ -71,6 +73,48 @@ describe('box payload below admin', () => {
     for (const req of [as('session', 'admin'), as('api-key'), as('device:d1'), as('hub-token')]) {
       expect(await (await list.GET(req)).text()).toContain('s3cret');
     }
+  });
+});
+
+/** The same procedures over /api/rpc. */
+async function rpc(procedure: string, role: string, input?: unknown): Promise<string> {
+  const res = await handleRpc(
+    new Request(`http://hub.test/api/rpc/boxes/${procedure}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-agentbox-actor': 'session',
+        'x-agentbox-organization': 'org_default',
+        'x-agentbox-role': role,
+      },
+      body: JSON.stringify({ json: input ?? {} }),
+    }),
+  );
+  expect(res.status).toBe(200);
+  return res.text();
+}
+
+describe('over RPC', () => {
+  const one = { params: { id: 'b1' } };
+
+  it('a member gets no VNC password, preview token or sign-in token', async () => {
+    for (const body of [
+      await rpc('list', 'member'),
+      await rpc('list', 'member', { query: { ref: 'b1' } }),
+      await rpc('get', 'member', one),
+      await rpc('web', 'member', one),
+    ]) {
+      expect(body).not.toContain('s3cret');
+      expect(body).not.toContain('tok.proxy');
+      expect(body).not.toContain('gw-secret');
+    }
+    expect(JSON.parse(await rpc('get', 'member', one))).toMatchObject({ json: { vncUrl: null } });
+  });
+
+  it('an admin gets them', async () => {
+    expect(await rpc('list', 'admin')).toContain('s3cret');
+    expect(await rpc('get', 'admin', one)).toContain('tok.proxy');
+    expect(await rpc('web', 'admin', one)).toContain('gw-secret');
   });
 });
 

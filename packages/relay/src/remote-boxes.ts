@@ -15,7 +15,7 @@ import { rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import type { CustodyStore } from './custody/store.js';
-import type { CreateJobRequest, Store } from './store/store.js';
+import type { CreateJobRequest, CreateJobRow, Store } from './store/store.js';
 
 /** Structurally identical to `RelayResponse` in `core/handler.ts` (kept local to avoid a cycle). */
 export interface RemoteBoxesResponse {
@@ -76,6 +76,13 @@ export function isSafeJobId(id: string): boolean {
 /** True when `path` addresses the create-queue surface. */
 export function isRemoteBoxesPath(path: string): boolean {
   return path === REMOTE_BOXES_PREFIX || path.startsWith(`${REMOTE_BOXES_PREFIX}/`);
+}
+
+/** A job as this surface answers it: without the tenant, which only the worker reads. */
+function jobBody(row: CreateJobRow): CreateJobRow {
+  const job = { ...row };
+  delete job.tenant;
+  return job;
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
@@ -160,7 +167,7 @@ export async function handleRemoteBoxesRequest(
       return { status: 501, body: { error: 'create-job queue not available on this store' } };
     }
     const jobs = await store.listCreateJobs({ limit: 100 });
-    return { status: 200, body: { jobs } };
+    return { status: 200, body: { jobs: jobs.map(jobBody) } };
   }
 
   // A job's progress log, by byte offset. The worker's per-step lines (clone,
@@ -188,7 +195,9 @@ export async function handleRemoteBoxesRequest(
     }
     const id = decodeURIComponent(req.path.slice(`${REMOTE_BOXES_PREFIX}/`.length));
     const job = await store.getCreateJob(id);
-    return job ? { status: 200, body: job } : { status: 404, body: { error: 'no such job' } };
+    return job
+      ? { status: 200, body: jobBody(job) }
+      : { status: 404, body: { error: 'no such job' } };
   }
 
   // Reap a control-plane box's state from the control box: registration + status

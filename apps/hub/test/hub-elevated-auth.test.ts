@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeviceService, createMemoryDeviceRepo } from '../lib/backend/devices';
+import { createDeviceService, createMemoryDeviceRepo } from '../app/(devices)/lib/devices';
 import { adminTokenMatches } from '../lib/admin-token';
 import { skillContentReadAuthorized } from '../app/(skills)/lib/skill-auth';
 import { custodyByteReadAuthorized } from '../lib/custody-auth';

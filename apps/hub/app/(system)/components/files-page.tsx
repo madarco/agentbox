@@ -23,9 +23,9 @@ import {
 import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
-import { Stat, StatGrid } from '@/app/(dashboard)/boxes/components/stat-grid';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
+import { Stat, StatGrid } from '@/components/stat-grid';
 
 interface CustodyResponse {
   enabled: boolean;

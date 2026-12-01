@@ -10,7 +10,7 @@ import {
   type CheckoutReport,
 } from '@agentbox/relay';
 import { checkoutEntriesFor } from '@agentbox/sandbox-core';
-import { hubMachine, type BackendDeps } from '../../../lib/backend/deps';
+import { hubMachine, type BackendDeps } from '../../../lib/backend-deps';
 import type { CheckoutBackend } from './backend-types';
 
 export function createCheckoutBackend(

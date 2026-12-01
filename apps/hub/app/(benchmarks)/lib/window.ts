@@ -1,7 +1,7 @@
 // The `since`/`until` window every perf procedure takes: ISO-8601 or a
 // duration back from now, [since, until), optionally clamped to a retention.
 import { apiError } from '@agentbox/hub-api';
-import { timeParam } from '@/app/(dashboard)/api/v1/lib/time-param';
+import { timeParam } from '@/lib/time-param';
 
 export function perfWindow(
   p: { since?: string; until?: string } | undefined,

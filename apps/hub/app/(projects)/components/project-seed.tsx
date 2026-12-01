@@ -7,8 +7,8 @@ import { Card } from '@/components/ui/card';
 import { fmtBytes } from '@/lib/boxes/format';
 import { hubRpc } from '@/lib/orpc-client';
 import type { ProjectSeedResult } from '@/app/(projects)/lib/seed-status';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 
 // The seed / custody status is the control box's copy of what a fresh clone
 // can't provide (untracked files + env/secrets). It lives outside the SSR'd

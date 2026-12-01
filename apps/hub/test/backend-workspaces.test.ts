@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertTempHome } from '../../../scripts/test-home.js';
 import { workspaceAdd } from './_workspace-input';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
-import type { BackendDeps } from '../lib/backend/deps';
+import type { BackendDeps } from '../lib/backend-deps';
 import { attachBoxToManager, readManagers, upsertDetectedManager } from '@agentbox/relay';
 import type { QueueJob } from '@agentbox/relay';
 

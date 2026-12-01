@@ -96,6 +96,10 @@ export class WriteThroughStore implements Store {
     return existed;
   }
 
+  async boxTenant(boxId: string): Promise<TenantScope | undefined> {
+    return this.inner.boxTenant?.(boxId);
+  }
+
   countBoxes(filter?: TenantFilter): Promise<number> {
     return this.inner.countBoxes(filter);
   }

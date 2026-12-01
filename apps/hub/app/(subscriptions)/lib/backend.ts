@@ -1,5 +1,6 @@
 // The subscriptions part of the host backend (lib/hub-backend.ts): the account
 // store of this hub's machine and the hub-driven sign-in, wired to the relay.
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import type { RelayServerHandle } from '@agentbox/relay';
 import { readAccountSecret, readState } from '@agentbox/sandbox-core';
 import { historyAccountAuth, historyAccountLimits } from '@/app/(history)/lib/history-accounts';
@@ -36,7 +37,7 @@ export function createSubscriptionsBackend(
       const seen = new Set(local.map((b) => b.id));
       return [
         ...local,
-        ...(await handle.store.listBoxes().catch(() => []))
+        ...(await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []))
           .filter((r) => !seen.has(r.boxId))
           .map((r) => ({ name: r.name, ...(r.accounts ? { accounts: r.accounts } : {}) })),
       ];

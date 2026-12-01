@@ -23,7 +23,7 @@ import { Readable } from 'node:stream';
 import { authMode } from '@/lib/auth-config';
 import { custodyByteReadAuthorized } from '@/lib/custody-auth';
 import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
-import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail, ok } from '@/lib/envelope';
 import { normalizeCustodyPathSegments } from '@/app/(system)/lib/custody-path';
 
 export const runtime = 'nodejs';

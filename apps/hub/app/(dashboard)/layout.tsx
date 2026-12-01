@@ -15,9 +15,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // member) or belongs to no organization, goes back to sign-in.
   const identity = await getShellIdentity();
   if (identity.kind === 'signed-out') redirect('/signin?reason=signed-out');
-  const data = await getDashboardData();
+  const { organizationId, teamId, role } = scopeFromHeaders(new Headers(await headers()));
+  const data = await getDashboardData({ tenant: { organizationId, teamId } });
   // The state is serialized into the page: a member must not get credentialed URLs.
-  const { role } = scopeFromHeaders(new Headers(await headers()));
   return (
     <HubShell
       data={redactHubStateForRole(data, role)}

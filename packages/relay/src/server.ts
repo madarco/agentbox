@@ -27,6 +27,7 @@ import { describeCpCacheEntries, lookupCpCache, serveCpFromCache } from './cp-ca
 import { cpOutboxPrefix, listCpOutbox, parkCpOutbox, removeCpOutboxItem } from './cp-outbox.js';
 import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
+import { parseTenant, tenantOfBox } from './box-tenant.js';
 import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
@@ -42,6 +43,7 @@ import {
   accountIdProblem,
   namedAccounts,
   ALL_ORGANIZATIONS,
+  type TenantScope,
 } from '@agentbox/core';
 import {
   checkoutGuards,
@@ -296,7 +298,7 @@ export interface RelayServerOptions {
    * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
    * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
    */
-  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot) => void;
+  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot, tenant: TenantScope) => void;
 }
 
 export interface RelayServerHandle {
@@ -493,9 +495,13 @@ function bearerToken(req: IncomingMessage): string {
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const log = opts.logger ?? (() => {});
-  const notifyBoxStatus = (boxId: string, snapshot: BoxStatusSnapshot): void => {
+  const notifyBoxStatus = (
+    boxId: string,
+    snapshot: BoxStatusSnapshot,
+    tenant: TenantScope,
+  ): void => {
     try {
-      opts.onBoxStatus?.(boxId, snapshot);
+      opts.onBoxStatus?.(boxId, snapshot, tenant);
     } catch (e) {
       log(`box-status hook failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -767,7 +773,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // caller reclaim (kill by `pid`) and respawn instead of reusing it.
       send(res, 200, {
         ok: true,
-        boxes: await store.countBoxes(),
+        boxes: await store.countBoxes(ALL_ORGANIZATIONS),
         events: await store.countEvents(),
         pid: process.pid,
         // True when a Next UI is delegated here (the embedded hub) vs a bare relay.
@@ -1259,7 +1265,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           log,
           // Same gate and normalization as a box's own POST, so a hook sees one shape.
           onSetStatus: (boxId, snapshot) => {
-            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+            if (!isValidBoxStatus(snapshot)) return;
+            const status = normalizeBoxStatus(snapshot);
+            void tenantOfBox(store, boxId).then((t) => notifyBoxStatus(boxId, status, t));
           },
         },
       );
@@ -1311,8 +1319,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // broadcast below all carry the keyed agent map even when the box's
         // baked ctl still posts the old named blocks.
         const snapshot = normalizeBoxStatus(body.payload);
-        await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
-        notifyBoxStatus(reg.boxId, snapshot);
+        const tenant = await tenantOfBox(store, reg.boxId);
+        await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+        notifyBoxStatus(reg.boxId, snapshot, tenant);
         // Push it to attached wrappers. The durable file only serves a footer on
         // THIS machine; a box owned by a remote hub has no such file on the
         // user's laptop, so the stream is the only way its footer learns the
@@ -1349,12 +1358,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 202, { ok: true, recorded: verdict.recorded });
         return;
       }
-      const ev = await store.appendEvent({
-        boxId: reg.boxId,
-        type: body.type,
-        ts: typeof body.ts === 'string' ? body.ts : undefined,
-        payload: body.payload,
-      });
+      const ev = await store.appendEvent(
+        {
+          boxId: reg.boxId,
+          type: body.type,
+          ts: typeof body.ts === 'string' ? body.ts : undefined,
+          payload: body.payload,
+        },
+        await tenantOfBox(store, reg.boxId),
+      );
       log(`event ${String(ev.id)} box=${reg.boxId} type=${body.type}`);
       send(res, 202, { id: ev.id });
       return;
@@ -2022,7 +2034,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // The box already opened the link in its own browser; this RPC is
         // just a notification. Record the event and answer at once — never
         // block the box on the host user's decision.
-        await store.appendEvent({ boxId: reg.boxId, type: 'browser-open', payload: { url } });
+        await store.appendEvent(
+          { boxId: reg.boxId, type: 'browser-open', payload: { url } },
+          await tenantOfBox(store, reg.boxId),
+        );
         send(res, 200, { exitCode: 0, stdout: '', stderr: '' });
         // Mirror the link to the host browser. Part of the safe host-action
         // subset (`box.autoApproveSafeHostActions`), so it normally just opens
@@ -2079,7 +2094,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const reg = await authBox(req, res);
       if (!reg) return;
       const promptId = decodeURIComponent(url.pathname.slice('/rpc/status/'.length));
-      const row = await store.getPrompt(promptId);
+      const row = await store.getPrompt(promptId, ALL_ORGANIZATIONS);
       if (!row || row.boxId !== reg.boxId) {
         send(res, 404, { error: 'no such prompt', promptId });
         return;
@@ -2099,7 +2114,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // polls sequentially so there is no concurrent first-execute race here.
       const cached = row.result;
       const result = cached ?? (await dispatchApprovedAction(reg, row.method, row.params));
-      if (!cached) await store.setPromptResult(promptId, result);
+      if (!cached) await store.setPromptResult(promptId, result, ALL_ORGANIZATIONS);
       send(res, 200, { status: 'done', result });
       return;
     }
@@ -2128,7 +2143,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           ? Math.trunc(body.projectIndex)
           : undefined;
       const kind = body.kind === 'cloud' ? 'cloud' : 'docker';
-      const existingReg = await store.getBox(body.boxId).catch(() => undefined);
+      const existingReg = await store.getBox(body.boxId, ALL_ORGANIZATIONS).catch(() => undefined);
       const skillSelection = parseSkillSelection(body.skills);
       const reg: BoxRegistration = {
         boxId: body.boxId,
@@ -2214,7 +2229,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             : undefined,
         ...mergeRegistrationOrigin(body, existingReg),
       };
-      await store.registerBox(reg);
+      await store.registerBox(reg, parseTenant(body.tenant));
       log(
         `registered ${kind} box ${reg.boxId} (${reg.name})` +
           (worktrees && worktrees.length > 0
@@ -2252,19 +2267,24 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                   );
                   continue;
                 }
-                await store.appendEvent({
-                  boxId: reg.boxId,
-                  type: ev.type,
-                  payload: ev.payload,
-                  ts: ev.ts,
-                });
+                await store.appendEvent(
+                  {
+                    boxId: reg.boxId,
+                    type: ev.type,
+                    payload: ev.payload,
+                    ts: ev.ts,
+                  },
+                  await tenantOfBox(store, reg.boxId),
+                );
               }
             },
             onStatus: (status) => {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
-                void store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
-                notifyBoxStatus(reg.boxId, snapshot);
+                void tenantOfBox(store, reg.boxId).then((tenant) => {
+                  notifyBoxStatus(reg.boxId, snapshot, tenant);
+                  return store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+                });
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);
@@ -2293,7 +2313,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       // (`agentbox openclaw <box>`) is a store write, and the
                       // box's next `agents.list` must already see it.
                       boxAgents: registrationAgents(
-                        (await store.getBox(reg.boxId).catch(() => undefined)) ?? reg,
+                        (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
+                          reg,
                       ),
                       history: historyRpc(reg),
                       mcp: mcpRpc(reg),
@@ -2343,8 +2364,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'expected {boxId}' });
         return;
       }
-      const existed = await store.forgetBox(body.boxId);
-      await store.deleteStatus(body.boxId);
+      const existed = await store.forgetBox(body.boxId, ALL_ORGANIZATIONS);
+      await store.deleteStatus(body.boxId, ALL_ORGANIZATIONS);
       if (pollers) await pollers.stop(body.boxId);
       log(`forgot box ${body.boxId} (existed=${String(existed)})`);
       send(res, 204, null);
@@ -2368,7 +2389,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
 
     if (route === 'GET /admin/box-status') {
       const box = url.searchParams.get('box') ?? '';
-      const status = box ? await store.getStatus(box) : undefined;
+      const status = box ? await store.getStatus(box, ALL_ORGANIZATIONS) : undefined;
       if (!status) {
         send(res, 404, { error: 'no status for box', box });
         return;
@@ -2380,7 +2401,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (route === 'GET /admin/events') {
       const since = Number.parseInt(url.searchParams.get('since') ?? '0', 10) || 0;
       const box = url.searchParams.get('box') ?? undefined;
-      const list = await store.listEvents(since, box ?? undefined);
+      const list = await store.listEvents(since, box ?? undefined, ALL_ORGANIZATIONS);
       send(res, 200, { events: list });
       return;
     }
@@ -2388,7 +2409,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (route === 'GET /admin/registry') {
       // Redact tokens; callers on the admin path don't need them and we don't
       // want them showing up in logs if someone curls this.
-      const redacted = (await store.listBoxes()).map((r) => ({
+      const redacted = (await store.listBoxes(ALL_ORGANIZATIONS)).map((r) => ({
         boxId: r.boxId,
         name: r.name,
         registeredAt: r.registeredAt,
@@ -2415,7 +2436,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // Poll mode parks prompts in the store; block mode keeps them in-process.
       const pending =
         promptMode === 'poll'
-          ? (await store.listPendingPrompts(boxId)).map((r) => r.ev)
+          ? (await store.listPendingPrompts(boxId, ALL_ORGANIZATIONS)).map((r) => r.ev)
           : prompts.forBox(boxId);
       send(res, 200, { prompts: pending });
       return;
@@ -2478,8 +2499,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // Poll mode: the answer lands on the store row; the box's /rpc/status
       // poll picks it up and runs (or denies) the parked action.
       if (promptMode === 'poll') {
-        const row = await store.getPrompt(body.id);
-        const hit = await store.answerPrompt(body.id, body.answer, body.cancelled);
+        const row = await store.getPrompt(body.id, ALL_ORGANIZATIONS);
+        const hit = await store.answerPrompt(
+          body.id,
+          body.answer,
+          body.cancelled,
+          ALL_ORGANIZATIONS,
+        );
         if (!hit) {
           send(res, 404, { error: 'no pending prompt with that id' });
           return;
@@ -2645,7 +2671,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       send(res, 401, { error: 'missing bearer token' });
       return null;
     }
-    const match = await store.authenticateBox(token);
+    const match = await store.authenticateBox(token, ALL_ORGANIZATIONS);
     if (!match) {
       send(res, 401, { error: 'unknown box token' });
       return null;

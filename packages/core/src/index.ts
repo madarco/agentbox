@@ -12,6 +12,7 @@ export {
   ALL_ORGANIZATIONS,
   DEFAULT_ORGANIZATION_ID,
   DEFAULT_TEAM_ID,
+  explicitTenant,
   DEFAULT_TENANT_SCOPE,
   organizationOf,
 } from './tenant.js';

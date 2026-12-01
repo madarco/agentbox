@@ -2,7 +2,7 @@
 // hub-owned agent memory and this machine's host-session watcher. Served at
 // /api/v1/history/* and /api/rpc/history/* (lib/orpc-handlers.ts).
 //
-// Inputs reach the handlers as sent (the contract's `asIs`): every check below
+// Inputs reach the handlers as sent (the contract's `asReturned`): every check below
 // is the old route's, in its order and with its message.
 import { safeMemoryPath, type TenantFilter } from '@agentbox/core';
 import { apiError, type HostSessionsView } from '@agentbox/hub-api';

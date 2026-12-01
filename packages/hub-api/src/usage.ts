@@ -2,15 +2,16 @@
 // other PCs' usage contributions and public usage shares. Served at
 // /api/v1/usage/* and /api/rpc/usage/*.
 //
-// As for history, every check is the handler's (`asIs` inputs). One route
+// As for history, every check is the handler's (`asReturned` inputs). One route
 // stays a plain route handler, outside the contract: `POST /usage/contributions`
 // (a strict parse of the raw body under a byte cap read before parsing).
 import { z } from 'zod';
-import { asIs, hubContract } from './base.js';
+import { asReturned } from './as-returned.js';
+import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
 import { shareNameInput } from './forms.js';
 
-const optionalQuery = asIs(z.string().optional());
+const optionalQuery = asReturned(z.string().optional());
 const RANGE_IDS = ['7d', '30d', 'month', '90d', 'year'] as const;
 
 const usageTotalsShape = {
@@ -113,8 +114,11 @@ const windowQuery = {
   tz: optionalQuery.describe(
     'IANA time zone the days are bucketed in (`Europe/Rome`), correct across DST. Default `UTC`.',
   ),
-  range: asIs(z.enum(RANGE_IDS).optional()).describe(
-    "The page's range label. Default from the window's length.",
+  range: asReturned(
+    z
+      .enum(RANGE_IDS)
+      .optional()
+      .describe("The page's range label. Default from the window's length."),
   ),
   subscription: optionalQuery.describe(
     'Only sessions and boxes on this subscription, `<agent>/<account>`.',
@@ -200,7 +204,9 @@ export const usageContract = {
     .input(
       z.object({
         query: z.object({
-          full: asIs(z.enum(['1']).optional()).describe('`1`: send the year whatever changed.'),
+          full: asReturned(
+            z.enum(['1']).optional().describe('`1`: send the year whatever changed.'),
+          ),
         }),
       }),
     )
@@ -246,7 +252,7 @@ export const usageContract = {
       ),
     )
     .input(
-      asIs(
+      asReturned(
         z.object({
           name: z.optional(shareNameInput),
           preview: z.boolean().optional(),

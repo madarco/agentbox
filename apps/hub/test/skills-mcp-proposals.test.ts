@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { McpApprovalRequest, McpBoxScope } from '@agentbox/core';
 import { treeHash, writeTar, type TarFile } from '@agentbox/sandbox-core';
-import { createMcpServer, type McpHubScope, type McpScope } from '../lib/backend/mcp';
+import { createMcpServer, type McpHubScope, type McpScope } from '../lib/mcp-server';
 import { skillsMcpTools } from '../app/(skills)/lib/mcp-skills';
 import { getSkillBindings, putSkillBindings } from '../app/(skills)/lib/skill-bindings';
 import { createSkillProposals } from '../app/(skills)/lib/skill-proposals';

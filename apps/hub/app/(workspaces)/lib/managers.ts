@@ -91,7 +91,7 @@ import {
 } from '@agentbox/config';
 import { PTY_PROTOCOL_VERSION } from '@agentbox/core';
 import { readPtyMeta } from '@agentbox/sandbox-core';
-import { hubMachine, reconcileContext, type BackendDeps } from '../../../lib/backend/deps';
+import { hubMachine, reconcileContext, type BackendDeps } from '../../../lib/backend-deps';
 import { stampInWorkspace } from './timeline';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 import type {

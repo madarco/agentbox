@@ -13,7 +13,7 @@ import {
   type SkillBindingContext,
 } from '@agentbox/core';
 import { readTar } from '@agentbox/sandbox-core';
-import { McpToolError, type McpScope, type McpTool } from '../../../lib/backend/mcp';
+import { McpToolError, type McpScope, type McpTool } from '../../../lib/mcp-server';
 import { putSkillBindings } from './skill-bindings';
 import { readSkillMeta, SEEDED_MARKER, SKILLS_SCOPE, type SkillsStore } from './skills';
 

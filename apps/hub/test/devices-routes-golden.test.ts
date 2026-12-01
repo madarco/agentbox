@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeviceService, createMemoryDeviceRepo } from '../lib/backend/devices';
+import { createDeviceService, createMemoryDeviceRepo } from '../app/(devices)/lib/devices';
 import { dispatchDevices } from './_devices-dispatch';
 
 const FIXTURE = join(

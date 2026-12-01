@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { checkoutEntriesFor, deviceTokenFor } from '@agentbox/sandbox-core';
 import { loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
 import { homedir } from 'node:os';
@@ -500,7 +501,7 @@ async function startLlmProxy(
 ): Promise<{ close: () => void } | null> {
   const server = createLlmProxyServer({
     authorize: async (boxId, credential) => {
-      const reg = await handle.store.getBox(boxId);
+      const reg = await handle.store.getBox(boxId, ALL_ORGANIZATIONS);
       return reg ? llmProxyCredentialMatches(reg.token, credential) : false;
     },
     allowedHosts: llmProxyHosts,

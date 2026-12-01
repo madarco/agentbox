@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
-import { opaque, tolerant, unchecked } from './lenient.js';
+import { asReturned } from './as-returned.js';
 
 /** An optional flag the routes read as `=== true`; any other value is ignored. */
 const flag = () => z.boolean().optional().catch(undefined);
@@ -47,8 +47,10 @@ export const skillSummarySchema = z.object({
     path: z.string().optional(),
   }),
   versions: z.int().describe('Stored versions (max 5)'),
-  origin: opaque<SkillOrigin>().describe(
-    'Where the skill comes from: `{kind: upload | folder | git | marketplace, ...}`',
+  origin: asReturned(
+    (z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillOrigin>).describe(
+      'Where the skill comes from: `{kind: upload | folder | git | marketplace, ...}`',
+    ),
   ),
   policy: skillPolicySchema.describe(
     '`auto`: a new version becomes current; `manual`: it waits as `pending`',
@@ -133,7 +135,9 @@ export const skillCompareSchema = z.object({
           size: z.int(),
           files: z.int(),
           problems: z.array(z.string()),
-          findings: z.array(opaque<Finding>()),
+          findings: z.array(
+            asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<Finding>),
+          ),
           conflicting: z.boolean().optional(),
         })
         .optional(),
@@ -304,7 +308,7 @@ export const skillsContract = {
       successDescription: 'The library',
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable'))
-    .output(tolerant(skillsListingSchema)),
+    .output(asReturned(skillsListingSchema)),
 
   add: hubContract
     .route({
@@ -318,7 +322,7 @@ export const skillsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
     .input(
-      unchecked(
+      asReturned(
         z.object({
           git: z
             .object({ url: z.string(), ref: z.string().optional(), path: z.string().optional() })
@@ -338,7 +342,7 @@ export const skillsContract = {
         }),
       ),
     )
-    .output(opaque<AddSkillsResult>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<AddSkillsResult>)),
 
   setPolicy: hubContract
     .route({
@@ -361,7 +365,7 @@ export const skillsContract = {
           .describe('The update policy'),
       }),
     )
-    .output(tolerant(skillSummarySchema)),
+    .output(asReturned(skillSummarySchema)),
 
   discard: hubContract
     .route({
@@ -400,7 +404,7 @@ export const skillsContract = {
           .describe('The pending version the caller reviewed (7 to 64 hex)'),
       }),
     )
-    .output(opaque<ApprovedSkill>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<ApprovedSkill>)),
 
   diff: hubContract
     .route({
@@ -428,7 +432,7 @@ export const skillsContract = {
           .describe('Version (default: pending, else current)'),
       }),
     )
-    .output(opaque<SkillDiff>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillDiff>)),
 
   refresh: hubContract
     .route({
@@ -442,7 +446,7 @@ export const skillsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
     .input(z.object({ name: skillName, allowFindings: flag() }))
-    .output(opaque<RefreshOutcome>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<RefreshOutcome>)),
 
   readMd: hubContract
     .route({
@@ -465,7 +469,7 @@ export const skillsContract = {
           .describe('Version (7 to 64 hex; default: current)'),
       }),
     )
-    .output(opaque<SkillMdRead>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillMdRead>)),
 
   saveMd: hubContract
     .route({
@@ -492,7 +496,7 @@ export const skillsContract = {
         allowFindings: flag(),
       }),
     )
-    .output(opaque<SkillMdSaved>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillMdSaved>)),
 
   status: hubContract
     .route({
@@ -505,7 +509,7 @@ export const skillsContract = {
       successDescription: 'The overview',
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable'))
-    .output(opaque<SkillsStatus>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillsStatus>)),
 
   machines: hubContract
     .route({
@@ -519,7 +523,7 @@ export const skillsContract = {
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable'))
     .output(
-      tolerant(
+      asReturned(
         z.object({ machines: z.array(skillMachineSchema), defaultId: z.string().nullable() }),
       ),
     ),
@@ -536,7 +540,7 @@ export const skillsContract = {
     })
     .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'backend_unavailable'))
     .input(z.object({ id: machineId }))
-    .output(tolerant(skillCompareSchema)),
+    .output(asReturned(skillCompareSchema)),
 
   pull: hubContract
     .route({
@@ -560,11 +564,15 @@ export const skillsContract = {
     .input(
       z.object({
         id: machineId,
-        names: unchecked(z.array(z.string())),
+        names: asReturned(z.array(z.string())),
         allowFindings: flag(),
       }),
     )
-    .output(opaque<{ results: PullResult[] }>()),
+    .output(
+      asReturned(
+        z.record(z.string(), z.unknown()) as unknown as z.ZodType<{ results: PullResult[] }>,
+      ),
+    ),
 
   send: hubContract
     .route({
@@ -588,11 +596,15 @@ export const skillsContract = {
     .input(
       z.object({
         id: machineId,
-        names: unchecked(z.array(z.string())),
+        names: asReturned(z.array(z.string())),
         overwrite: flag(),
       }),
     )
-    .output(opaque<{ results: SendResult[] }>()),
+    .output(
+      asReturned(
+        z.record(z.string(), z.unknown()) as unknown as z.ZodType<{ results: SendResult[] }>,
+      ),
+    ),
 
   skips: hubContract
     .route({
@@ -605,7 +617,7 @@ export const skillsContract = {
       successDescription: 'The skipped names',
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable'))
-    .output(tolerant(skillSkipsSchema)),
+    .output(asReturned(skillSkipsSchema)),
 
   skip: hubContract
     .route({
@@ -619,7 +631,7 @@ export const skillsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
     .input(z.object({ name: skillName }))
-    .output(tolerant(skillSkipsSchema)),
+    .output(asReturned(skillSkipsSchema)),
 
   unskip: hubContract
     .route({
@@ -632,7 +644,7 @@ export const skillsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
     .input(z.object({ name: skillName }))
-    .output(tolerant(skillSkipsSchema)),
+    .output(asReturned(skillSkipsSchema)),
 
   bindings: hubContract
     .route({
@@ -646,7 +658,11 @@ export const skillsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
     .input(z.object(bindingsScopeQuery))
-    .output(opaque<SkillBindingsDoc | ScopeBindings>()),
+    .output(
+      asReturned(
+        z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillBindingsDoc | ScopeBindings>,
+      ),
+    ),
 
   putBindings: hubContract
     .route({
@@ -663,14 +679,14 @@ export const skillsContract = {
     .input(
       z.object({
         query: z.object(bindingsScopeQuery),
-        body: unchecked(
+        body: asReturned(
           z.object({
             bindings: z.record(z.string(), z.enum(['include', 'exclude']).nullable()),
           }),
         ),
       }),
     )
-    .output(opaque<ScopeBindings>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<ScopeBindings>)),
 
   resolve: hubContract
     .route({
@@ -694,7 +710,7 @@ export const skillsContract = {
         boxId: z.string().optional().describe('Box id, for box bindings'),
       }),
     )
-    .output(opaque<SkillSetPreview>()),
+    .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillSetPreview>)),
 };
 
 /** The shapes the hand-written document names, so the generated `$ref`s keep those names. */

@@ -3,6 +3,7 @@ import type {
   LlmProxyRecord,
   ResolvedGitIdentity,
   SkillSelection,
+  TenantScope,
   StepTiming,
 } from '@agentbox/core';
 import { recordCreateJobTimeline } from './timeline-hooks.js';
@@ -247,6 +248,8 @@ export interface QueueJobCreateOpts {
   borrowCredentials?: string[];
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
   skills?: SkillSelection;
+  /** The organization and team that asked for the box, when not the default (`BoxRecord.tenant`). */
+  tenant?: TenantScope;
   /** Named LLM account per agent (`--account`), resolved before enqueue. */
   accounts?: Record<string, string>;
   /** The hub egress proxy (`--llm-proxy`), resolved before enqueue. */

@@ -10,7 +10,7 @@
  * `apps/cli/src/control-plane/ensure-repo-installed.ts`.
  */
 import { execa } from 'execa';
-import type { LlmProxyRecord, SkillSelection } from '@agentbox/core';
+import type { LlmProxyRecord, SkillSelection, TenantScope } from '@agentbox/core';
 import { registrationOrigin } from '@agentbox/sandbox-core';
 
 export interface RegisterBoxWithPlaneArgs {
@@ -49,6 +49,8 @@ export interface RegisterBoxWithPlaneArgs {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection from the create flags (`BoxRecord.skills`). */
   skills?: SkillSelection;
+  /** See `CreateBoxRequest.tenant` in @agentbox/core. */
+  tenant?: TenantScope;
   /**
    * Public VM IP/host for direct-SSH backends. A PC adopting this box
    * (`agentbox hub adopt`) rebuilds its SSH target from this — the registration
@@ -129,6 +131,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
       autoApproveHostActions: args.autoApproveHostActions,
       autoApproveSafeHostActions: args.autoApproveSafeHostActions,
       ...(args.skills ? { skills: args.skills } : {}),
+      ...(args.tenant ? { tenant: args.tenant } : {}),
       publicHost: args.publicHost,
       ...(args.sandboxClass ? { sandboxClass: args.sandboxClass } : {}),
       image: args.image,

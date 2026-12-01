@@ -357,6 +357,8 @@ export function rowToPrompt(r: PromptDbRow): PromptRow {
 }
 
 export interface CreateJobDbRow {
+  organizationId: string;
+  teamId: string | null;
   id: string;
   status: CreateJobRow['status'];
   request: CreateJobRow['request'];
@@ -377,5 +379,6 @@ export function rowToJob(r: CreateJobDbRow): CreateJobRow {
     createdAt: toIso(r.createdAt),
     startedAt: toIsoOrUndefined(r.startedAt),
     finishedAt: toIsoOrUndefined(r.finishedAt),
+    tenant: { organizationId: r.organizationId, teamId: r.teamId },
   };
 }

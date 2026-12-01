@@ -1,0 +1,292 @@
+// The whole state a client lists (`getData`): boxes of every source, their
+// projects, workspaces, approvals and providers.
+import { ownsQueueJob, type BoxScope } from './box-scope';
+import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
+import type { ManagerBackend, WorkspaceBackend } from '../../(workspaces)/lib/backend-types';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import { loadEffectiveConfig } from '@agentbox/config';
+import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
+import { readAccounts } from '@agentbox/sandbox-core';
+import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
+import { listApprovals } from '../../(approvals)/lib/approvals';
+import { createProjectCustodySlugs } from '../../(projects)/lib/project-custody';
+import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
+import { listProjects } from '../../(projects)/lib/project-list';
+import { custodyIdentityFromRegistration } from '../../(projects)/lib/seed-slug';
+import { accountsInfoOf, subscriptionsOf } from '../../(subscriptions)/lib/accounts';
+import { listProviders, withRemoteProviders } from '../../(system)/lib/provider-list';
+import type { HubBackend } from '../../../lib/boxes/backend-types';
+import type { Box, BoxTaskSummary, HubState, User } from '../../../lib/boxes/types';
+import { providerForBox } from './box-access';
+import { createBoxPrLookup } from './box-prs';
+import {
+  boxHasGitResolver,
+  mapBox,
+  mapJobToBox,
+  mapRegistrationToBox,
+  originOfRegistration,
+  projectRootOf,
+  type ProjectRegrouping,
+  withRegisteredAgent,
+} from './box-view';
+import { createLiveStatus } from './live-status';
+
+/** Per-box probe budget. A hung cloud SDK call must not stall the whole listing. */
+const LIVE_PROBE_TIMEOUT_MS = 4000;
+
+/** Resolve to the promise's value, or null if it doesn't settle within `ms`. */
+function withProbeTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise<T | null>((resolve) => {
+    const t = setTimeout(() => resolve(null), ms);
+    if (typeof t.unref === 'function') t.unref();
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(t);
+        resolve(null);
+      },
+    );
+  });
+}
+
+/**
+ * Overwrite the optimistic `state` that `listBoxes()` hardcodes to `running` for
+ * cloud boxes (it skips the SDK round-trip) with a real `provider.probeState()`.
+ * The hub-side half of the CLI's old client `applyLiveCloudStates`: now that the
+ * hub holds the provider credentials, `agentbox ls --live` asks the hub to probe
+ * rather than doing it from the laptop. Docker boxes already carry a live
+ * `docker inspect` state and are skipped. Mutates `listed` in place; a probe that
+ * throws or times out leaves the persisted state as-is so the listing stays
+ * responsive (expired creds, a wedged SDK call).
+ */
+async function applyLiveCloudStates(listed: ListedBox[]): Promise<void> {
+  await Promise.all(
+    listed.map(async (b) => {
+      if (!b.provider || b.provider === 'docker') return;
+      try {
+        const provider = await providerForBox(b);
+        const state = await withProbeTimeout(provider.probeState(b), LIVE_PROBE_TIMEOUT_MS);
+        if (state !== null) b.state = state;
+      } catch {
+        // Leave b.state at the listBoxes literal — best-effort freshness.
+      }
+    }),
+  );
+}
+
+/**
+ * The control box this hub operates through (`relay.controlPlaneUrl`), or null.
+ * Present on the PC's localhost hub; the control box's own hub leaves the key
+ * unset, so it correctly reports no control box (it IS one). Best-effort.
+ */
+async function readControlPlane(): Promise<{ url: string } | null> {
+  try {
+    const cfg = await loadEffectiveConfig(os.homedir());
+    const url = (cfg.effective.relay.controlPlaneUrl ?? '').replace(/\/$/, '');
+    return url ? { url } : null;
+  } catch {
+    return null;
+  }
+}
+
+function currentUser(): User {
+  let login = 'user';
+  try {
+    login = os.userInfo().username || 'user';
+  } catch {
+    // os.userInfo can throw on some images; fall back.
+  }
+  return { login, name: login };
+}
+
+export function createDashboardState(deps: {
+  handle: RelayServerHandle;
+  boxScope: BoxScope;
+  workspaces: Pick<WorkspaceBackend, 'listWorkspaces' | 'workspaceIdByProject' | 'taskSummaries'>;
+  managers: Pick<ManagerBackend, 'managerByBox'>;
+  boxPrs: ReturnType<typeof createBoxPrLookup>;
+  custodySlugs: ReturnType<typeof createProjectCustodySlugs>;
+  liveStatus: ReturnType<typeof createLiveStatus>;
+}): Pick<HubBackend, 'getData'> {
+  const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus } = deps;
+  return {
+    // authMode is layered on by source.ts (an env-derived concern), so the host
+    // backend produces everything else.
+    async getData(opts): Promise<Omit<HubState, 'authMode'>> {
+      const tenant = opts?.tenant ?? DEFAULT_TENANT_SCOPE;
+      const [records, jobs] = await Promise.all([listBoxes(), loadQueue()]);
+      const visible = await boxScope.visible(records, tenant);
+      const listed = records.filter((b) => visible.has(b.id));
+      // Workspace facts for the two payload fields they own. Read once here so
+      // the mapping below stays synchronous.
+      const [workspaceViews, wsByProject, taskSummaries, managerByBox] = await Promise.all([
+        workspaces.listWorkspaces().catch(() => []),
+        workspaces.workspaceIdByProject().catch(() => new Map<string, string>()),
+        workspaces.taskSummaries().catch(() => ({
+          byBox: new Map<string, BoxTaskSummary>(),
+          byJob: new Map<string, BoxTaskSummary>(),
+        })),
+        managers.managerByBox().catch(() => new Map<string, string>()),
+      ]);
+      const prOf = await boxPrs.resolver(wsByProject);
+      // `?live=1` (opt-in, expensive — mirrors providers' `?freshness=1`): refresh
+      // each cloud box's `state` with an authoritative SDK probe before mapping.
+      // Off the default path — a plain listing shows the fast persisted state.
+      if (opts?.live) await applyLiveCloudStates(listed);
+      // Surface in-flight create jobs as synthetic `creating` boxes (and just-
+      // failed ones as `error`) until the real box lands in listBoxes() and
+      // takes over — matched by the boxId the worker writes back to the manifest.
+      const liveIds = new Set(listed.map((b) => b.id));
+      const liveSandboxIds = new Set(
+        listed.map((b) => b.cloud?.sandboxId).filter((s): s is string => Boolean(s)),
+      );
+      const jobBoxes: Box[] = [];
+      for (const j of jobs) {
+        // A prepare (image-bake) job produces an artifact, not a box — it never
+        // surfaces in the box list (its progress is provider status instead).
+        if (j.kind === 'prepare' || !ownsQueueJob(j, tenant)) continue;
+        if (j.boxId && liveIds.has(j.boxId)) continue;
+        const jobTasks = taskSummaries.byJob.get(j.id);
+        const jobManager = managerByBox.get(j.id);
+        const withTasks = (box: Box): Box => ({
+          ...box,
+          ...(jobTasks ? { tasks: jobTasks } : {}),
+          ...(jobManager ? { managerId: jobManager } : {}),
+        });
+        if (j.status === 'queued' || j.status === 'running')
+          jobBoxes.push(withTasks(mapJobToBox(j, 'creating')));
+        else if (j.status === 'failed') jobBoxes.push(withTasks(mapJobToBox(j, 'error')));
+      }
+      const allRegistrations = await handle.store.listBoxes(tenant).catch(() => []);
+      // Boxes the Store holds but this VPS's local state doesn't — i.e.
+      // registered from a PC. Deduped by box id AND sandbox id (a box the
+      // control box created locally is in both, under possibly different ids).
+      const registered = allRegistrations.filter(
+        (r) => !liveIds.has(r.boxId) && !(r.sandboxId && liveSandboxIds.has(r.sandboxId)),
+      );
+      const registeredBoxes = registered.map(mapRegistrationToBox);
+      // A local box whose project folder is gone (every control-box create: it
+      // builds from a per-job clone and deletes it) has no project card to group
+      // under. Its own registration carries the durable identity — the repo — so
+      // regroup it there, which is also what gives the card the repo's name
+      // instead of the clone dir's.
+      const regByBoxId = new Map(allRegistrations.map((r) => [r.boxId, r]));
+      const repoGrouped = new Map<string, ProjectRegrouping>();
+      for (const b of listed) {
+        const root = projectRootOf(b);
+        if (!isHubWorkerClone(root) && existsSync(root)) continue;
+        const reg = regByBoxId.get(b.id);
+        if (!reg) continue;
+        const { id, repo } = registrationProjectKey(reg);
+        repoGrouped.set(b.id, { projectId: id, repo, reg });
+      }
+      // Each registered box needs a project to render under (the dashboard groups
+      // strictly by projectId). Add a synthetic one per new project key not
+      // already produced by listProjects — sharing the box row's id.
+      const projects = await Promise.all(
+        (await listProjects(listed)).map(async (p) => ({
+          ...p,
+          custodySlugs: await custodySlugs.local(p),
+        })),
+      );
+      const projectIds = new Set(projects.map((p) => p.id));
+      // Repo-identity cards for the regrouped local boxes, before the registered
+      // ones (same shape, same dedupe by project id).
+      for (const { projectId, repo, reg } of repoGrouped.values()) {
+        if (projectIds.has(projectId)) continue;
+        projectIds.add(projectId);
+        projects.push({
+          id: projectId,
+          name: repo,
+          repo,
+          defaultBranch: reg.worktrees?.[0]?.branch ?? 'main',
+          provider: reg.backend ?? 'cloud',
+          createdAt: Date.parse(reg.createdAt ?? reg.registeredAt) || Date.now(),
+          ...custodyIdentityFromRegistration(reg),
+          custodySlugs: custodySlugs.registered(reg),
+        });
+      }
+      for (const reg of registered) {
+        const { id, repo } = registrationProjectKey(reg);
+        if (projectIds.has(id)) continue;
+        projectIds.add(id);
+        projects.push({
+          id,
+          name: repo,
+          repo,
+          defaultBranch: reg.worktrees?.[0]?.branch ?? 'main',
+          provider: reg.backend ?? 'cloud',
+          createdAt: Date.parse(reg.createdAt ?? reg.registeredAt) || Date.now(),
+          // The registration carries the box's git identity — thread it onto the
+          // synthetic project so the seed/custody panel can resolve its custody
+          // slug (`seedSlugsFor`). Without this, the primary self-hosted control
+          // box (SQLite store, no Postgres source) shows an empty panel even when
+          // custody genuinely holds the seed.
+          ...custodyIdentityFromRegistration(reg),
+          custodySlugs: custodySlugs.registered(reg),
+        });
+      }
+      // Resolved before mapping because `mapBox` is sync and the git answer is a
+      // filesystem probe; the resolver caches per project root, so a fleet of
+      // boxes over three projects costs three stats, not one per box.
+      const hasGitOf = boxHasGitResolver();
+      // One store read per listing: label + kind for every box's named accounts.
+      const accountFile = await readAccounts().catch(() => null);
+      const withTasks = (box: Box): Box => {
+        const summary = taskSummaries.byBox.get(box.id);
+        const managerId = managerByBox.get(box.id);
+        const pr = prOf(box);
+        const accountsInfo = accountsInfoOf(box.accounts, accountFile);
+        const subscriptions = subscriptionsOf(box);
+        return {
+          ...box,
+          ...(subscriptions ? { subscriptions } : {}),
+          ...(summary ? { tasks: summary } : {}),
+          ...(managerId ? { managerId } : {}),
+          ...(pr ? { pr } : {}),
+          ...(accountsInfo ? { accountsInfo } : {}),
+        };
+      };
+      const listedBoxes = await Promise.all(
+        listed.map(async (b) =>
+          withTasks(
+            withRegisteredAgent(
+              {
+                ...mapBox(
+                  b,
+                  repoGrouped.get(b.id),
+                  regByBoxId.get(b.id)?.originUrl,
+                  await hasGitOf(b),
+                ),
+                ...originOfRegistration(regByBoxId.get(b.id)),
+              },
+              regByBoxId.get(b.id),
+            ),
+          ),
+        ),
+      );
+      return {
+        user: currentUser(),
+        projects: projects.map((p) => {
+          const wsId = wsByProject.get(p.id);
+          return wsId ? { ...p, workspaceId: wsId } : p;
+        }),
+        workspaces: workspaceViews,
+        boxes: [
+          ...jobBoxes,
+          ...(await Promise.all(
+            [...listedBoxes, ...registeredBoxes.map(withTasks)].map((b) => liveStatus.apply(b)),
+          )),
+        ],
+        // Block-mode approvals live in-process on the relay handle, not the Store.
+        approvals: await listApprovals(handle, tenant),
+        providers: await withRemoteProviders(listProviders(jobs)),
+        controlPlane: await readControlPlane(),
+      };
+    },
+  };
+}

@@ -19,7 +19,7 @@ import { Select } from '@/components/ui/select';
 import { fmtBytes } from '@/lib/boxes/format';
 import { useStore } from '@/lib/boxes/store';
 import { ApprovalActions } from '@/app/(approvals)/components/approval-actions';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
+import { EmptyBox } from '@/components/empty-box';
 import { AddSourceDialog } from './add-source-dialog';
 import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';

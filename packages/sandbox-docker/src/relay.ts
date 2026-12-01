@@ -1,3 +1,4 @@
+import type { TenantScope } from '@agentbox/core';
 import { spawn } from 'node:child_process';
 import { registrationFromRecord, type BoxRecord, type LlmProxyRecord } from '@agentbox/core';
 import { randomBytes } from 'node:crypto';
@@ -683,6 +684,8 @@ export interface RegisterBoxArgs {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection from the create flags (`BoxRecord.skills`). */
   skills?: SkillSelection;
+  /** See `CreateBoxRequest.tenant` in @agentbox/core. */
+  tenant?: TenantScope;
   /**
    * The box repo's origin remote URL. The hosted control plane resolves
    * owner/repo from this when leasing a GitHub-App push token. Absent for
@@ -773,6 +776,7 @@ export async function registerBoxWithRelay(args: RegisterBoxArgs): Promise<Regis
     autoApproveHostActions: args.autoApproveHostActions,
     autoApproveSafeHostActions: args.autoApproveSafeHostActions,
     ...(args.skills ? { skills: args.skills } : {}),
+    ...(args.tenant ? { tenant: args.tenant } : {}),
     originUrl: args.originUrl,
     agent: args.agent,
     ...(args.agents && args.agents.length > 0 ? { agents: args.agents } : {}),

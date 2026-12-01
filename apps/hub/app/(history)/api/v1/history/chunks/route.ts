@@ -19,7 +19,7 @@ function scopeOf(req: Request) {
 }
 
 import { DEVICE_ID_HEADER } from '@/lib/peer';
-import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail, ok } from '@/lib/envelope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

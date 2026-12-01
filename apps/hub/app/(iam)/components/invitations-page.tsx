@@ -11,8 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
 import { hubRpc } from '@/lib/orpc-client';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 import { expiryText, InviteDialog, LinkDialog } from './invite-dialog';
 import { ErrorLine, errorMessage, FormDialog, RoleBadge, SettingsPage } from './ui';
 

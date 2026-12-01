@@ -5,7 +5,7 @@
 // scan) and parks one approval; the answer is `pending` (or `unchanged` when
 // the library already has this version). Nothing is stored until a human
 // approves it.
-import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail, ok } from '@/lib/envelope';
 import { failFromSkills } from '@/app/(skills)/lib/http';
 
 export const runtime = 'nodejs';

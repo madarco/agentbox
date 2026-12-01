@@ -20,7 +20,7 @@ import {
 } from '../app/(workspaces)/lib/github-prs';
 import { createGitAccountLoginBackend } from '../app/(system)/lib/git-account-login';
 import { createGitAccountsBackend } from '../app/(system)/lib/git-accounts';
-import type { BackendDeps } from '../lib/backend/deps';
+import type { BackendDeps } from '../lib/backend-deps';
 import { activateHubGitAccounts } from '../lib/git-auth';
 import { hubCloneUrl } from '../lib/hub-worker';
 

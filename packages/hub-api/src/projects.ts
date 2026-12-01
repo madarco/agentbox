@@ -10,6 +10,7 @@
 // same way. Each input is therefore `checked(parse, schema)`: `parse` answers
 // the old message or the normalized value, and `schema` describes the wire.
 import { z } from 'zod';
+import { asReturned } from './as-returned.js';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
 import { PROJECT_NAME_MESSAGE, PROJECT_NAME_RE } from './forms.js';
@@ -53,24 +54,14 @@ function optionalBool(v: unknown, field: string): Parsed<boolean | undefined> {
   return { ok: true, value: v };
 }
 
-/**
- * An output object that keeps the keys it does not list (a key the backend
- * adds later still reaches the client). Typed as a plain object, so a backend
- * interface without an index signature satisfies it.
- */
-function open<T extends z.core.$ZodLooseShape>(shape: T): z.ZodObject<T> {
-  return z.looseObject(shape) as unknown as z.ZodObject<T>;
-}
-
 const idParams = z.object({ id: z.string() });
 const okSchema = z.object({ ok: z.literal(true) });
 
 // ── shared output shapes ──
 //
-// Keys are listed in the order the backend builds them: zod emits known keys
-// in schema order.
+// Served as the backend builds them (`asReturned`): its keys, in its order.
 
-export const projectSchema = open({
+export const projectSchema = z.object({
   id: z.string(),
   name: z.string(),
   repo: z.string().optional(),
@@ -124,7 +115,7 @@ export const projectSchema = open({
 });
 export type Project = z.infer<typeof projectSchema>;
 
-export const branchListSchema = open({
+export const branchListSchema = z.object({
   current: z
     .string()
     .nullable()
@@ -133,92 +124,96 @@ export const branchListSchema = open({
   branches: z.array(z.string()).describe('Local + remote-tracking branch names'),
 });
 
-export const promptRequestSchema = open({
-  id: z
-    .string()
-    .describe(
-      'Content-addressed over the question itself (`<topic>:<digest>`). Echo it back in the answer; if the question has since changed the id no longer matches and the create refuses rather than applying an answer to a different question.',
-    ),
-  topic: z.string().describe('Machine-stable reason this prompt exists: `carry`, `model-auth`.'),
-  kind: z.enum(['confirm', 'select', 'text']),
-  heading: z.string().optional().describe('A short label for the question (a tab or step name).'),
-  title: z.string(),
-  body: z.string().optional(),
-  choices: z
-    .array(
-      open({
-        value: z.string(),
-        label: z.string(),
-        hint: z.string().optional(),
-        danger: z.boolean().optional(),
-        exclusive: z
-          .boolean()
-          .optional()
-          .describe('In a `multiple` select, means "none of the others". Ignored otherwise.'),
-      }),
-    )
-    .optional()
-    .describe('Required for `select`.'),
-  multiple: z
-    .boolean()
-    .optional()
-    .describe(
-      '`select` only: several choices may be picked, and the answer is their values joined by `,`. A client that does not know the flag renders a plain single select and posts ONE value, which is the n=1 encoding of the same answer.',
-    ),
-  defaultValue: z.string().optional(),
-  detail: open({ type: z.string(), summary: z.string() })
-    .optional()
-    .describe(
-      'Typed extra content, discriminated by `type` (`file-table` | `credential` | `credential-list` | `text`). Every variant carries `summary`, so an unknown one still renders.',
-    ),
-  required: z
-    .boolean()
-    .optional()
-    .describe(
-      'No safe fallback: a create that leaves this unanswered is refused rather than defaulted.',
-    ),
-  fallback: open({ value: z.string(), reason: z.string() }).describe(
-    'What happens if nobody answers.',
-  ),
-  nonInteractiveHint: z
-    .string()
-    .optional()
-    .describe('The flags or env vars that decide this question up front.'),
-}).describe(
-  'One question to put to the user. The generic half (`kind`, `title`, `body`, `choices`) is enough to render and answer ANY prompt, including one this client has never seen. `detail` is the opt-in half: a client that recognises the variant draws it properly (a file table, a credential card) and one that does not renders its `summary`.',
-);
+export const promptRequestSchema = z
+  .object({
+    id: z
+      .string()
+      .describe(
+        'Content-addressed over the question itself (`<topic>:<digest>`). Echo it back in the answer; if the question has since changed the id no longer matches and the create refuses rather than applying an answer to a different question.',
+      ),
+    topic: z.string().describe('Machine-stable reason this prompt exists: `carry`, `model-auth`.'),
+    kind: z.enum(['confirm', 'select', 'text']),
+    heading: z.string().optional().describe('A short label for the question (a tab or step name).'),
+    title: z.string(),
+    body: z.string().optional(),
+    choices: z
+      .array(
+        z.object({
+          value: z.string(),
+          label: z.string(),
+          hint: z.string().optional(),
+          danger: z.boolean().optional(),
+          exclusive: z
+            .boolean()
+            .optional()
+            .describe('In a `multiple` select, means "none of the others". Ignored otherwise.'),
+        }),
+      )
+      .optional()
+      .describe('Required for `select`.'),
+    multiple: z
+      .boolean()
+      .optional()
+      .describe(
+        '`select` only: several choices may be picked, and the answer is their values joined by `,`. A client that does not know the flag renders a plain single select and posts ONE value, which is the n=1 encoding of the same answer.',
+      ),
+    defaultValue: z.string().optional(),
+    detail: z
+      .object({ type: z.string(), summary: z.string() })
+      .optional()
+      .describe(
+        'Typed extra content, discriminated by `type` (`file-table` | `credential` | `credential-list` | `text`). Every variant carries `summary`, so an unknown one still renders.',
+      ),
+    required: z
+      .boolean()
+      .optional()
+      .describe(
+        'No safe fallback: a create that leaves this unanswered is refused rather than defaulted.',
+      ),
+    fallback: z
+      .object({ value: z.string(), reason: z.string() })
+      .describe('What happens if nobody answers.'),
+    nonInteractiveHint: z
+      .string()
+      .optional()
+      .describe('The flags or env vars that decide this question up front.'),
+  })
+  .describe(
+    'One question to put to the user. The generic half (`kind`, `title`, `body`, `choices`) is enough to render and answer ANY prompt, including one this client has never seen. `detail` is the opt-in half: a client that recognises the variant draws it properly (a file table, a credential card) and one that does not renders its `summary`.',
+  );
 
-export const createPreflightSchema = open({
+export const createPreflightSchema = z.object({
   prompts: z.array(promptRequestSchema),
   unavailable: z
-    .array(open({ topic: z.string(), reason: z.string() }))
+    .array(z.object({ topic: z.string(), reason: z.string() }))
     .describe('Gates this hub cannot run, and why.'),
 });
 
 export type CreatePreflight = z.infer<typeof createPreflightSchema>;
 
-export const projectSeedSchema = open({
+export const projectSeedSchema = z.object({
   custodyAvailable: z
     .boolean()
     .describe('False when this hub is not a control box (no custody store)'),
-  seed: open({
-    slug: z.string(),
-    originUrl: z.string().optional(),
-    baseBranch: z.string().optional(),
-    repoHeadSha: z.string().optional().describe('Full commit the working tree sat on'),
-    capturedAt: z.string().optional().describe('ISO timestamp of the last seed push'),
-    hasEnv: z.boolean().describe('env/secret tarball present'),
-    hasUntracked: z.boolean().describe('untracked-files tarball present'),
-    totalBytes: z.number(),
-    entries: z.array(
-      open({
-        name: z.string(),
-        size: z.number(),
-        sha256: z.string(),
-        updatedAt: z.string(),
-      }),
-    ),
-  })
+  seed: z
+    .object({
+      slug: z.string(),
+      originUrl: z.string().optional(),
+      baseBranch: z.string().optional(),
+      repoHeadSha: z.string().optional().describe('Full commit the working tree sat on'),
+      capturedAt: z.string().optional().describe('ISO timestamp of the last seed push'),
+      hasEnv: z.boolean().describe('env/secret tarball present'),
+      hasUntracked: z.boolean().describe('untracked-files tarball present'),
+      totalBytes: z.number(),
+      entries: z.array(
+        z.object({
+          name: z.string(),
+          size: z.number(),
+          sha256: z.string(),
+          updatedAt: z.string(),
+        }),
+      ),
+    })
     .nullable()
     .describe('Null when nothing has been pushed for this project.'),
 });
@@ -232,21 +227,23 @@ function storedFormat(format: 'uuid' | 'date-time') {
   return z.stringFormat(format, () => true);
 }
 
-export const checkoutSchema = open({
-  repoKey: z
-    .string()
-    .describe(
-      'Machine-independent repo identity: `host/path`, lowercased, without scheme, user, port or `.git` (`github.com/acme/web`); `local:<machineId>:<path>` for a local-path remote.',
-    ),
-  machineId: storedFormat('uuid'),
-  folder: z.string().describe('Absolute folder on that machine.'),
-  label: z.string().describe('The machine’s hostname, display only.'),
-  seenAt: storedFormat('date-time').describe('Last report.'),
-  head: z.string().optional().describe('Checked-out branch at the last report.'),
-}).describe('One machine’s checkout of one repo.');
+export const checkoutSchema = z
+  .object({
+    repoKey: z
+      .string()
+      .describe(
+        'Machine-independent repo identity: `host/path`, lowercased, without scheme, user, port or `.git` (`github.com/acme/web`); `local:<machineId>:<path>` for a local-path remote.',
+      ),
+    machineId: storedFormat('uuid'),
+    folder: z.string().describe('Absolute folder on that machine.'),
+    label: z.string().describe('The machine’s hostname, display only.'),
+    seenAt: storedFormat('date-time').describe('Last report.'),
+    head: z.string().optional().describe('Checked-out branch at the last report.'),
+  })
+  .describe('One machine’s checkout of one repo.');
 export type Checkout = z.infer<typeof checkoutSchema>;
 
-export const checkpointItemSchema = open({
+export const checkpointItemSchema = z.object({
   name: z.string(),
   provider: z.string().describe("'docker' or the cloud backend name."),
   kind: z.string(),
@@ -255,9 +252,9 @@ export const checkpointItemSchema = open({
   isDefault: z.boolean().describe("Resolved server-side against the project's effective config."),
 });
 
-export const checkpointListingSchema = open({
+export const checkpointListingSchema = z.object({
   projects: z.array(
-    open({
+    z.object({
       segment: z.string().describe('The store segment (`<hash>-<name>`).'),
       projectRoot: z
         .string()
@@ -280,7 +277,7 @@ export const checkpointListingSchema = open({
   ),
 });
 
-export const checkpointRemoveResultSchema = open({
+export const checkpointRemoveResultSchema = z.object({
   ok: z.literal(true),
   removed: z.array(z.string()).describe('Providers the checkpoint was deleted from.'),
   clearedKeys: z
@@ -295,7 +292,7 @@ export const checkpointRemoveResultSchema = open({
     .describe('Providers whose hub repo default named the removed checkpoint (cleared).'),
 });
 
-export const checkpointDefaultResultSchema = open({
+export const checkpointDefaultResultSchema = z.object({
   ok: z.literal(true),
   provider: z.string(),
   ref: z.string().nullable(),
@@ -774,7 +771,7 @@ export const checkoutsContract = {
         }),
       ),
     )
-    .output(open({ checkouts: z.array(checkoutSchema) })),
+    .output(asReturned(z.object({ checkouts: z.array(checkoutSchema) }))),
 
   report: hubContract
     .route({
@@ -806,7 +803,7 @@ export const checkoutsContract = {
         }),
       ),
     )
-    .output(open({ checkouts: z.array(checkoutSchema) })),
+    .output(asReturned(z.object({ checkouts: z.array(checkoutSchema) }))),
 };
 
 export const checkpointsContract = {
@@ -837,7 +834,7 @@ export const checkpointsContract = {
         }),
       ),
     )
-    .output(checkpointListingSchema),
+    .output(asReturned(checkpointListingSchema)),
 
   remove: hubContract
     .route({
@@ -883,7 +880,7 @@ export const checkpointsContract = {
         ),
       }),
     )
-    .output(checkpointRemoveResultSchema),
+    .output(asReturned(checkpointRemoveResultSchema)),
 
   setDefault: hubContract
     .route({
@@ -909,7 +906,7 @@ export const checkpointsContract = {
         }),
       ),
     )
-    .output(checkpointDefaultResultSchema),
+    .output(asReturned(checkpointDefaultResultSchema)),
 };
 
 export const projectsContract = {
@@ -922,7 +919,7 @@ export const projectsContract = {
       successDescription: 'Projects',
     })
     .errors(apiErrors('unauthorized'))
-    .output(open({ projects: z.array(projectSchema) })),
+    .output(asReturned(z.object({ projects: z.array(projectSchema) }))),
 
   add: hubContract
     .route({
@@ -940,11 +937,13 @@ export const projectsContract = {
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
     .input(projectInput)
     .output(
-      open({
-        ok: z.literal(true),
-        id: z.string().describe('Project id (hash of the canonical root).'),
-        path: z.string().describe('Canonical project root.'),
-      }),
+      asReturned(
+        z.object({
+          ok: z.literal(true),
+          id: z.string().describe('Project id (hash of the canonical root).'),
+          path: z.string().describe('Canonical project root.'),
+        }),
+      ),
     ),
 
   remove: hubContract
@@ -973,27 +972,29 @@ export const projectsContract = {
     .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
     .input(idParams)
     .output(
-      open({
-        bots: z
-          .array(
-            open({
-              bot: z.string().optional(),
-              latest: z.string().optional(),
-              backups: z
-                .array(
-                  open({
-                    stamp: z.string().optional(),
-                    agent: z.string().optional(),
-                    state: z.boolean().optional(),
-                    boxName: z.string().optional(),
-                    provider: z.string().optional(),
-                  }),
-                )
-                .optional(),
-            }),
-          )
-          .optional(),
-      }),
+      asReturned(
+        z.object({
+          bots: z
+            .array(
+              z.object({
+                bot: z.string().optional(),
+                latest: z.string().optional(),
+                backups: z
+                  .array(
+                    z.object({
+                      stamp: z.string().optional(),
+                      agent: z.string().optional(),
+                      state: z.boolean().optional(),
+                      boxName: z.string().optional(),
+                      provider: z.string().optional(),
+                    }),
+                  )
+                  .optional(),
+              }),
+            )
+            .optional(),
+        }),
+      ),
     ),
 
   restore: hubContract
@@ -1014,17 +1015,19 @@ export const projectsContract = {
     )
     .input(z.object({ params: idParams, body: restoreBody }))
     .output(
-      open({
-        jobId: z.string().optional(),
-        name: z.string().optional(),
-        workspace: z.string().optional(),
-        provider: z.string().optional(),
-        bot: z.string().optional(),
-        stamp: z.string().optional(),
-        agent: z.string().optional(),
-        files: z.number().optional(),
-        persistent: z.boolean().optional(),
-      }),
+      asReturned(
+        z.object({
+          jobId: z.string().optional(),
+          name: z.string().optional(),
+          workspace: z.string().optional(),
+          provider: z.string().optional(),
+          bot: z.string().optional(),
+          stamp: z.string().optional(),
+          agent: z.string().optional(),
+          files: z.number().optional(),
+          persistent: z.boolean().optional(),
+        }),
+      ),
     ),
 
   branches: hubContract
@@ -1039,7 +1042,7 @@ export const projectsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
     .input(idParams)
-    .output(branchListSchema),
+    .output(asReturned(branchListSchema)),
 
   createPreflight: hubContract
     .route({
@@ -1054,7 +1057,7 @@ export const projectsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
     .input(z.object({ params: idParams, body: createPreflightBody }))
-    .output(createPreflightSchema),
+    .output(asReturned(createPreflightSchema)),
 
   seed: hubContract
     .route({
@@ -1068,7 +1071,7 @@ export const projectsContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found'))
     .input(idParams)
-    .output(projectSeedSchema),
+    .output(asReturned(projectSeedSchema)),
 
   checkouts: checkoutsContract,
   checkpoints: checkpointsContract,

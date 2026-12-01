@@ -1,12 +1,13 @@
-// The generated description of every converted route against the hand-written
-// one it replaces in the served document (lib/orpc-openapi.ts). Wording may
-// differ; the wire may not: same paths and methods, same request and success
-// shapes, same success status, the same error statuses or more, and the same
-// public operations.
+// The generated OpenAPI document against the last hand-written one, frozen in
+// fixtures/openapi-hand-written.json when its source was deleted: the wire the
+// API had before the contract. Wording may differ; the wire may not: same paths
+// and methods, same request and success shapes, same success status, the same
+// error statuses or more, and the same public operations. A route added since
+// is not in it: list it in ADDED_SINCE.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { API_ERROR_STATUS } from '@agentbox/hub-api';
-import { buildOpenApi } from '../app/(dashboard)/api/v1/lib/openapi';
-import { contractOpenApi, restRoutes, servedOpenApi } from '../lib/orpc-openapi';
+import { contractOpenApi, PLAIN_OPERATIONS, restRoutes, servedOpenApi } from '../lib/orpc-openapi';
 
 type Json = Record<string, unknown>;
 
@@ -49,6 +50,9 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
 
 /** Contract domains that never had a hand-written route: nothing to compare against. */
 const BORN_ON_CONTRACT = new Set(['iam', 'user']);
+
+/** Operations (`get /x`) of the other domains that are newer than the frozen document. */
+const ADDED_SINCE: readonly string[] = [];
 
 function deref(doc: Json, s: unknown): unknown {
   const ref = (s as Json | undefined)?.$ref;
@@ -99,15 +103,18 @@ function jsonSchemaOf(content: unknown): unknown {
 }
 
 describe('generated OpenAPI matches the hand-written description', async () => {
-  const hand = buildOpenApi();
+  const hand = JSON.parse(
+    readFileSync(new URL('./fixtures/openapi-hand-written.json', import.meta.url), 'utf8'),
+  ) as Json;
   const gen = await contractOpenApi();
   const served = await servedOpenApi();
 
   const all = restRoutes().map((r) => ({ key: `${r.method.toLowerCase()} ${r.path}`, r }));
   // Domains born on the contract have no hand-written description to match.
   const isNew = (name: string) => BORN_ON_CONTRACT.has(name.split('.')[0] ?? '');
-  const ops = all.filter((o) => !isNew(o.r.name));
-  const born = all.filter((o) => isNew(o.r.name));
+  const isBorn = (o: (typeof all)[number]) => isNew(o.r.name) || ADDED_SINCE.includes(o.key);
+  const ops = all.filter((o) => !isBorn(o));
+  const born = all.filter(isBorn);
 
   it('covers the routes the contract serves, and only those', () => {
     const genOps = Object.entries(gen.paths as Json).flatMap(([p, o]) =>
@@ -179,16 +186,31 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     expect(g.tags).toEqual(h.tags);
   });
 
-  it('serves the generated operations in place of the hand-written ones', () => {
-    for (const { r } of ops) {
-      const m = r.method.toLowerCase();
-      expect(((served.paths as Json)[r.path] as Json)[m]).toBe(
-        ((gen.paths as Json)[r.path] as Json)[m],
+  it('serves the generated operations and the plain ones, and nothing else', () => {
+    const operations = (paths: Json) =>
+      Object.entries(paths).flatMap(([p, o]) =>
+        Object.keys(o as Json)
+          .filter((m) => m !== 'parameters')
+          .map((m) => `${m} ${p}`),
       );
-    }
-    expect(Object.keys(served.paths as Json).sort()).toEqual(
-      [...new Set([...Object.keys(hand.paths as Json), ...born.map((o) => o.r.path)])].sort(),
+    const plain = PLAIN_OPERATIONS.flatMap((d) => operations(d.paths));
+    expect(operations(served.paths as Json).sort()).toEqual(
+      [...all.map((o) => o.key), ...plain].sort(),
     );
+    for (const p of PLAIN_OPERATIONS) {
+      for (const [path, item] of Object.entries(p.paths)) {
+        expect((served.paths as Json)[path], path).toMatchObject(item);
+      }
+    }
+    expect(operations(served.paths as Json).sort()).toEqual(
+      [...operations(hand.paths as Json), ...born.map((o) => o.key)].sort(),
+    );
+  });
+
+  it('resolves every $ref', () => {
+    const names = new Set(Object.keys((served.components as Json).schemas as Json));
+    const refs = JSON.stringify(served).match(/#\/components\/schemas\/\w+/g) ?? [];
+    for (const ref of refs) expect(names, ref).toContain(ref.split('/').pop());
   });
 
   it('lists every envelope code in the served Error schema', () => {
