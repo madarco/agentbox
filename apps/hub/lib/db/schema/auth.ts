@@ -86,6 +86,7 @@ export const sqliteOrganization = sq.sqliteTable('organization', {
   logo: sq.text('logo'),
   createdAt: sqDate('createdAt').notNull(),
   metadata: sq.text('metadata'),
+  requireTwoFactor: sq.integer('requireTwoFactor', { mode: 'boolean' }).default(false),
 });
 
 export const sqliteTeam = sq.sqliteTable('team', {
@@ -123,6 +124,7 @@ export const sqliteInvitation = sq.sqliteTable('invitation', {
   expiresAt: sqDate('expiresAt').notNull(),
   createdAt: sqDate('createdAt').notNull(),
   inviterId: sq.text('inviterId').notNull(),
+  tokenHash: sq.text('tokenHash'),
 });
 
 export const sqliteTwoFactor = sq.sqliteTable('twoFactor', {
@@ -209,6 +211,7 @@ export const pgOrganization = pg.pgTable('organization', {
   logo: pg.text('logo'),
   createdAt: pgDate('createdAt').notNull(),
   metadata: pg.text('metadata'),
+  requireTwoFactor: pg.boolean('requireTwoFactor').default(false),
 });
 
 export const pgTeam = pg.pgTable('team', {
@@ -246,6 +249,7 @@ export const pgInvitation = pg.pgTable('invitation', {
   expiresAt: pgDate('expiresAt').notNull(),
   createdAt: pgDate('createdAt').notNull(),
   inviterId: pg.text('inviterId').notNull(),
+  tokenHash: pg.text('tokenHash'),
 });
 
 export const pgTwoFactor = pg.pgTable('twoFactor', {
@@ -314,4 +318,22 @@ export const sqliteAuthMeta = sq.sqliteTable('agentbox_auth_meta', {
 export const pgAuthMeta = pg.pgTable('agentbox_auth_meta', {
   key: pg.text('key').primaryKey(),
   value: pg.text('value').notNull(),
+});
+
+/**
+ * Failed-attempt budgets for the hub's own password checks (authorizing a
+ * passkey, accepting an invitation with a password), keyed by what is being
+ * guessed at. `lockedUntil` is epoch milliseconds, so one type serves both
+ * dialects. DDL in `../auth-ddl.ts`.
+ */
+export const sqliteAuthAttempts = sq.sqliteTable('agentbox_auth_attempts', {
+  key: sq.text('key').primaryKey(),
+  failures: sq.integer('failures').notNull(),
+  lockedUntil: sq.integer('lockedUntil'),
+});
+
+export const pgAuthAttempts = pg.pgTable('agentbox_auth_attempts', {
+  key: pg.text('key').primaryKey(),
+  failures: pg.integer('failures').notNull(),
+  lockedUntil: pg.bigint('lockedUntil', { mode: 'number' }),
 });

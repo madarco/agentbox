@@ -27,7 +27,7 @@ import {
   type TimelineStamp,
   type WorkTask,
 } from '@agentbox/relay';
-import { inBackground } from '../../../lib/backend/background';
+import { inBackground } from '../../../lib/background';
 import type { MachineRef } from '@agentbox/config';
 import {
   hubMachine,
@@ -35,9 +35,9 @@ import {
   type BackendDeps,
   type DiffStat,
   type TimelineBoxFact,
-} from '../../../lib/backend/deps';
+} from '../../../lib/backend-deps';
 import { createGithubPrSync, type GithubPrSync } from './github-prs';
-import { measurePushResult, type PushTarget } from '../../../lib/backend/push-measure';
+import { measurePushResult, type PushTarget } from '../../(boxes)/lib/push-measure';
 import { assignLanes, jobIdOfKey } from './timeline-lanes';
 import type {
   HubBackend,
@@ -765,8 +765,8 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
   const gitCheckout = hub.gitCheckout.bind(hub);
   const gitNewBranch = hub.gitNewBranch.bind(hub);
 
-  hub.create = async (input, meta) => {
-    const res = await create(input, meta);
+  hub.create = async (input, meta, scope) => {
+    const res = await create(input, meta, scope);
     // Exactly one of the two is set: a local create names a project, a hub-routed
     // one names the repo it will clone and holds no folder for it. Guarding on
     // `projectId` alone made the repo join below unreachable.

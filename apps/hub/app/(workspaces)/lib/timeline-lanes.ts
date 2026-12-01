@@ -3,7 +3,7 @@
 // base; a pull request no box is known to own gets a lane for its head branch;
 // everything else is on the trunk. Pure, and run over the whole aggregated log
 // before paging, so a lane whose fork is on an older page keeps its id.
-import type { TimelineBoxFact } from '../../../lib/backend/deps';
+import type { TimelineBoxFact } from '../../../lib/backend-deps';
 import type { TimelineItem, TimelineLane, TimelineLiveItem } from '../../../lib/boxes/backend-types';
 
 export const TRUNK = 'trunk';

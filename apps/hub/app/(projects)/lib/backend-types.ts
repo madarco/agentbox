@@ -129,6 +129,17 @@ export interface ProjectsBackend {
     provider: string;
     ref: string | null;
   }): Promise<CheckpointDefaultResult>;
+  // List a directory on the hub host for the folder picker. `dir` defaults to the
+  // user's home; entries are the immediate subdirectories.
+  browseDir(dir?: string): Promise<BrowseDirResult>;
+  // Every bot a project holds a backup of, each with its stamps newest first and
+  // its manifest folded in — the restore picker's source. Read-only.
+  listBots(projectId: string): Promise<BotsResult>;
+  // Stage a restore: resolve the bundle, refuse when it would produce two live
+  // gateways on one identity, and copy the workspace half into the live dir the
+  // new box will run on. Returns what `create` needs; the STATE half rides
+  // `CreateBoxOpts.restore` and is applied by the worker once the box is up.
+  prepareRestore(projectId: string, input: RestoreProjectInput): Promise<PrepareRestoreResult>;
 }
 
 /** The checkouts registry (`checkouts.ts`). */
@@ -141,3 +152,89 @@ export interface CheckoutBackend {
   /** Record folders on THIS hub's own disk (project registration). Best-effort. */
   recordLocalCheckouts(folders: readonly string[]): Promise<void>;
 }
+
+// One subdirectory in the server-side folder browser. `isProject` flags a folder
+// that already looks like a project root (has a .git or agentbox.yaml) so the UI
+// can hint which folders are ready to host a box.
+export interface DirEntry {
+  name: string;
+  path: string;
+  isProject: boolean;
+}
+
+// Listing of one directory on the hub host: the resolved absolute path, its
+// parent (null at the filesystem root), and its immediate subdirectories.
+export type BrowseDirResult =
+  | { ok: true; path: string; parent: string | null; entries: DirEntry[] }
+  | { ok: false; error: string };
+
+export type BotsResult =
+  | {
+      ok: true;
+      bots: Array<{
+        bot: string;
+        /** The stamp `latest` resolves to, when the link is there and intact. */
+        latest?: string;
+        backups: Array<{
+          stamp: string;
+          agent?: string;
+          /**
+           * False when the bundle carries only a workspace. A picker must show
+           * this: restoring one gives a working box with a FRESH identity, which
+           * is not what "restore this bot" promises.
+           */
+          state: boolean;
+          boxName?: string;
+          provider?: string;
+        }>;
+      }>;
+    }
+  | { ok: false; error: string };
+
+// Options for POST /projects/:id/restore.
+export interface RestoreProjectInput {
+  /** Which bot to bring back. Required. */
+  bot: string;
+  /** Which backup (default: whatever `latest` points at). */
+  stamp?: string;
+  /** Name for the new box (default: the bot name). */
+  name?: string;
+  /** Provider for the new box (default: the one the bundle was captured on). */
+  provider?: string;
+  /**
+   * Dir for the restored workspace ON THE HUB'S MACHINE (default
+   * `<project>/.agentbox/bots/<bot>/workspace`). MUST be absolute, for the same
+   * reason clone's `into` must be: this process's cwd is wherever the hub daemon
+   * was started, so a relative path has no defensible meaning.
+   */
+  into?: string;
+  /**
+   * Proceed even when the source box is still running, or the destination dir is
+   * not empty. Both defaults refuse — the first because two live gateways cannot
+   * share one identity, the second because a non-empty destination is usually an
+   * earlier restore still in use.
+   */
+  force?: boolean;
+  persistent?: boolean;
+}
+
+export type PrepareRestoreResult =
+  | {
+      ok: true;
+      /** Registered project id for the staged dir — feed straight to create. */
+      projectId: string;
+      /** Absolute host dir the bundle's workspace was staged into. */
+      workspace: string;
+      /** Absolute bundle dir, so the worker can find the state half. */
+      bundleDir: string;
+      name: string;
+      provider: string;
+      bot: string;
+      stamp: string;
+      /** Files staged from the bundle's workspace half. */
+      files: number;
+      /** The agent whose identity this restores. */
+      agent: string;
+      persistent?: boolean;
+    }
+  | { ok: false; error: string };

@@ -375,6 +375,7 @@ export async function recordCreateJobTimeline(job: QueueJob): Promise<void> {
       type: ready ? 'box.ready' : 'box.failed',
       actor: 'hub',
       jobId: job.id,
+      ...(job.createOpts.tenant ? { tenant: job.createOpts.tenant } : {}),
       ...(job.boxId ? { boxId: job.boxId } : {}),
       ...(name ? { boxName: name } : {}),
       ...(agent ? { agent } : {}),

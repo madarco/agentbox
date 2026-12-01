@@ -83,68 +83,39 @@ beforeAll(async () => {
   for (const r of await db.select().from(t.member)) memberIds[r.role] = r.id;
 });
 
-describe('organization endpoints follow the hub roles', () => {
-  it('an admin cannot change a role, or remove or demote an owner', async () => {
-    expect(
-      await call('admin', '/organization/update-member-role', {
-        memberId: memberIds.member,
-        role: 'admin',
-      }),
-    ).toBe(403);
-    expect(
-      await call('admin', '/organization/update-member-role', {
-        memberId: memberIds.owner,
-        role: 'member',
-      }),
-    ).toBe(403);
-    expect(
-      await call('admin', '/organization/remove-member', { memberIdOrEmail: memberIds.owner }),
-    ).toBeGreaterThanOrEqual(400);
+describe('organization endpoints', () => {
+  // The hub's own procedures (app/(iam)/lib) are the only way to change the
+  // organization: they end a removed member's sessions, cancel their
+  // invitations and re-check the inviter, which better-auth's endpoints do not.
+  it('refuse every browser call, the owner included', async () => {
+    for (const [as, path, body] of [
+      ['owner', '/organization/update-member-role', { memberId: memberIds.member, role: 'admin' }],
+      ['owner', '/organization/remove-member', { memberIdOrEmail: memberIds.admin }],
+      ['owner', '/organization/invite-member', { email: 'x@example.com', role: 'owner' }],
+      ['admin', '/organization/cancel-invitation', { invitationId: 'x' }],
+      ['member', '/organization/accept-invitation', { invitationId: 'x' }],
+      ['owner', '/organization/update', { data: { requireTwoFactor: true } }],
+      ['owner', '/organization/delete', { organizationId: ORG }],
+      ['member', '/organization/create-team', { name: 'nope' }],
+    ] as const) {
+      expect(await call(as, path, body), path).toBe(403);
+    }
     const { db, t } = await getAuthDb();
-    expect(await db.select().from(t.member).where(eq(t.member.id, memberIds.owner!))).toHaveLength(
-      1,
-    );
-  });
-
-  it('a member cannot invite or create a team', async () => {
-    expect(
-      await call('member', '/organization/invite-member', {
-        email: 'x@example.com',
-        role: 'member',
-      }),
-    ).toBe(403);
-    expect(await call('member', '/organization/create-team', { name: 'nope' })).toBe(403);
-  });
-
-  it('nobody deletes the organization, not even its owner', async () => {
-    expect(await call('owner', '/organization/delete', { organizationId: ORG })).not.toBe(200);
-    const { db, t } = await getAuthDb();
+    expect(await db.select().from(t.member)).toHaveLength(3);
     expect(await db.select().from(t.organization)).toHaveLength(1);
   });
 
-  it('the owner changes a role, and a removal lowers the team count', async () => {
-    expect(
-      await call('owner', '/organization/update-member-role', {
-        memberId: memberIds.member,
-        role: 'admin',
+  it('still enforce the hub roles when the server calls them', async () => {
+    const auth = await getAuth();
+    await expect(
+      auth.api.updateMemberRole({
+        headers: new Headers({ cookie: cookies.admin! }),
+        body: { memberId: memberIds.member!, role: 'admin' },
       }),
-    ).toBe(200);
-    expect(
-      await call('owner', '/organization/update-member-role', {
-        memberId: memberIds.member,
-        role: 'member',
-      }),
-    ).toBe(200);
+    ).rejects.toThrow();
     const { db, t } = await getAuthDb();
-    await ensureAuthReady(); // recount after the direct inserts above
-    const before = (await db.select().from(t.team).where(eq(t.team.id, TEAM)))[0]!.memberCount;
-    const memberUser = (
-      await db.select().from(t.member).where(eq(t.member.id, memberIds.member))
-    )[0]!.userId;
     expect(
-      await call('owner', '/organization/remove-team-member', { teamId: TEAM, userId: memberUser }),
-    ).toBe(200);
-    const after = (await db.select().from(t.team).where(eq(t.team.id, TEAM)))[0]!.memberCount;
-    expect(after).toBe(before - 1);
+      (await db.select().from(t.member).where(eq(t.member.id, memberIds.member!)))[0]!.role,
+    ).toBe('member');
   });
 });

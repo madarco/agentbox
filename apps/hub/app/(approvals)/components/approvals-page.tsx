@@ -14,8 +14,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useStore } from '@/lib/boxes/store';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 import { ApprovalActions } from './approval-actions';
 
 export default function ApprovalsPage() {

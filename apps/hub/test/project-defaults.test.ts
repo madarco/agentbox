@@ -4,7 +4,7 @@ import {
   defaultProviderFor,
   lastUsedFromRegistrations,
   usableProvider,
-} from '../lib/boxes/project-defaults';
+} from '../app/(projects)/lib/project-defaults';
 import type { AgentOption, ProviderOption } from '../lib/boxes/types';
 
 const provider = (id: string, extra: Partial<ProviderOption> = {}): ProviderOption => ({

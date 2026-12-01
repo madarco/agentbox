@@ -13,7 +13,7 @@ import { hubApiContract } from '@agentbox/hub-api';
 import { procedureInput } from '../../../lib/mcp-input';
 import type { HistoryService, HistorySessionRow, HistoryTurnRow } from './history';
 import type { MemoryKey, MemoryService } from './history-memory';
-import { McpToolError, type McpScope, type McpTool } from '../../../lib/backend/mcp';
+import { McpToolError, type McpScope, type McpTool } from '../../../lib/mcp-server';
 
 export interface HistoryMcpDeps {
   history: () => HistoryService | undefined;

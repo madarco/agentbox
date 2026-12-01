@@ -20,7 +20,7 @@ const API_RPC = '/api/rpc';
 // Endpoints that never require auth: liveness + the spec + its docs page (no state),
 // and the two halves of device enrollment a not-yet-enrolled PC must reach. Those
 // two hand out nothing without an owner's approval in the UI (see
-// lib/backend/devices.ts), and the set of open codes is bounded. Enrollment is
+// app/(devices)/lib/devices.ts), and the set of open codes is bounded. Enrollment is
 // public under both encodings; test/proxy-public-paths.test.ts keeps this set
 // equal to the procedures the contract marks `access: 'public'`.
 export const API_PUBLIC = new Set([
@@ -31,6 +31,14 @@ export const API_PUBLIC = new Set([
   '/api/v1/devices/token',
   '/api/rpc/devices/code',
   '/api/rpc/devices/token',
+  // An invitee may have no session (no account yet, or removed and unable to
+  // sign in): the token in the link is the proof, with a password to accept.
+  '/api/v1/invitations/lookup',
+  '/api/v1/invitations/register',
+  '/api/v1/invitations/accept',
+  '/api/rpc/iam/previewInvitation',
+  '/api/rpc/iam/registerInvitation',
+  '/api/rpc/iam/acceptInvitation',
   '/api/rpc/system/health',
 ]);
 

@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import { backgroundSettled } from '../lib/backend/background';
+import { backgroundSettled } from '../lib/background';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
 import { recordCreateJobRowTimeline } from '../lib/hub-worker';
-import type { BackendDeps, TimelineBoxFact } from '../lib/backend/deps';
+import type { BackendDeps, TimelineBoxFact } from '../lib/backend-deps';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import {
   configureTimelineSink,

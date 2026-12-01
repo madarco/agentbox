@@ -32,8 +32,8 @@ import { groupSubscriptions, subscriptionKey } from '@/lib/subscriptions';
 import { useStore } from '@/lib/boxes/store';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 import { AddKeyDialog, NewLoginDialog } from './add-account-dialogs';
 import { SignInDialog } from './sign-in-dialog';
 

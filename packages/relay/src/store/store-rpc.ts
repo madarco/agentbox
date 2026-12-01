@@ -35,6 +35,7 @@ const STORE_RPC_METHODS = new Set<string>([
   'listBoxes',
   'forgetBox',
   'countBoxes',
+  'boxTenant',
   'appendEvent',
   'listEvents',
   'countEvents',
@@ -76,6 +77,8 @@ export function applyStoreOp(store: Store, method: string, args: unknown[]): Pro
       return store.forgetBox(args[0] as string, filterArg(args[1]));
     case 'countBoxes':
       return store.countBoxes(filterArg(args[0]));
+    case 'boxTenant':
+      return store.boxTenant?.(args[0] as string) ?? Promise.resolve(undefined);
     case 'appendEvent':
       return store.appendEvent(args[0] as Omit<RelayEvent, 'id' | 'receivedAt'>, scopeArg(args[1]));
     case 'listEvents':

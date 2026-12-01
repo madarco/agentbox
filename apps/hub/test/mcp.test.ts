@@ -10,7 +10,7 @@ import {
 } from '@agentbox/core';
 import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { createMemoryService } from '../app/(history)/lib/history-memory';
-import { createMcpServer, type McpHubScope, type McpScope } from '../lib/backend/mcp';
+import { createMcpServer, type McpHubScope, type McpScope } from '../lib/mcp-server';
 import { historyMcpTools } from '../app/(history)/lib/mcp-history';
 import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
 

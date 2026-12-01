@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { seedSlugsFor } from '@/lib/boxes/seed-slug';
+import { seedSlugsFor } from '@/app/(projects)/lib/seed-slug';
 // Type-only — importing the CustodyStore VALUE (FsCustodyStore) here would bundle
 // @agentbox/relay (→ execa) into the /api/v1/projects/{id}/seed route and
 // ERR_MODULE_NOT_FOUND in the standalone build. We reach the live store through

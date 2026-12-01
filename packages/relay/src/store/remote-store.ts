@@ -62,6 +62,9 @@ export class RemoteStore implements Store {
   forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean> {
     return this.call('forgetBox', [boxId, filter]);
   }
+  boxTenant(boxId: string): Promise<TenantScope | undefined> {
+    return this.call<TenantScope | null>('boxTenant', [boxId]).then((r) => r ?? undefined);
+  }
   countBoxes(filter?: TenantFilter): Promise<number> {
     return this.call('countBoxes', [filter]);
   }

@@ -1,6 +1,6 @@
 import type { EffectiveConfig } from '@agentbox/config';
 import { describe, expect, it } from 'vitest';
-import { parseCreateBox } from '../app/(dashboard)/api/v1/lib/validate';
+import { parseCreateBox } from '../app/(boxes)/lib/input';
 // The CLI's own builder, not a hand-written copy of its output: the point is
 // that what the CLI sends is what this hub accepts. A key the CLI starts
 // emitting that the validator does not know fails here, not as a 400 on a

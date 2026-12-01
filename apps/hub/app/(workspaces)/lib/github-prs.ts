@@ -38,7 +38,7 @@ import {
   type WorkspaceProject,
   type WorkspaceRecord,
 } from '@agentbox/relay';
-import { hubMachine, type BackendDeps, type GhExec } from '../../../lib/backend/deps';
+import { hubMachine, type BackendDeps, type GhExec } from '../../../lib/backend-deps';
 
 /** `unavailable`: no `gh`, not logged in, or no GitHub repo behind the workspace. */
 export type GithubSyncStatus = 'ok' | 'syncing' | 'unavailable';

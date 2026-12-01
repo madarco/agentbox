@@ -9,6 +9,6 @@ export async function readApprovals(filter: TenantFilter): Promise<Approval[]> {
   if (backend) return backend.listApprovals(filter);
   // Only this path needs the Postgres source, a server-only module: the router
   // that imports this file is also loaded where none is configured.
-  const pg = await import('@/lib/boxes/postgres-source');
+  const pg = await import('@/app/(boxes)/lib/postgres-source');
   return pg.hasPostgresSource() ? pg.getPostgresApprovals(filter) : [];
 }

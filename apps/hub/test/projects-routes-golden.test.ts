@@ -38,7 +38,7 @@ interface Recorded {
 }
 
 // The projects the backend's getData() reports, keys in the order the real
-// listing builds them (lib/hub-backend.ts listProjects + getData).
+// listing builds them (project-list.ts, dashboard-state.ts).
 const P1 = {
   id: 'p1',
   name: 'web',
@@ -74,7 +74,8 @@ function stubBackend(calls: Calls, script: Record<string, (...args: unknown[]) =
   const record =
     (name: string) =>
     async (...args: unknown[]) => {
-      calls.push({ [name]: args });
+      // A create's trailing meta and scope arguments came after the fixture.
+      calls.push({ [name]: name === 'create' ? args.slice(0, 1) : args });
       const fn = script[name];
       if (!fn) throw new Error(`unexpected backend call ${name}`);
       return fn(...args);

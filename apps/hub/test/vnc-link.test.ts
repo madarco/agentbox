@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseVncTtl, vncUnavailableReason, VNC_TTL_MAX } from '../lib/boxes/vnc-link';
-import { failFromAction } from '../app/(dashboard)/api/v1/lib/envelope';
+import { parseVncTtl, vncUnavailableReason, VNC_TTL_MAX } from '../app/(boxes)/lib/vnc-link';
+import { failFromAction } from '../lib/envelope';
 
 describe('parseVncTtl', () => {
   it('treats an absent ttl as the provider default', () => {

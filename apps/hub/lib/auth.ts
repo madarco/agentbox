@@ -15,18 +15,19 @@
  * Next-aliased `server-only` module does not resolve). Keep it out of the client
  * bundle by discipline: client code imports `auth.client.ts`, never this file.
  */
-import { betterAuth, type BetterAuthPlugin } from 'better-auth';
+import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { nextCookies } from 'better-auth/next-js';
 import { organization, twoFactor } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { hubAccessControl, hubRoles } from './auth-access';
+import { assertMaySignIn, hubAuthGuards } from './auth-guards';
 import { hubScopePlugin } from './auth-scope';
-import { cookieSecure, passkeyOrigin, passkeysAvailable } from './auth-config';
+import { cookieSecure, hubProfile, passkeyOrigin } from './auth-config';
 import { ensureDefaultTenant, resolveMembership } from './auth-tenant';
 import { type AuthDb, getAuthDb } from './db/index';
 import { migrateAuthSchema, withAuthBootLock } from './db/auth-ddl';
+import { PEER_LOOPBACK_HEADER, SOURCE_IP_HEADER } from './peer';
 
 /** Display name in authenticator apps and the passkey prompt. */
 const AUTH_APP_NAME = 'AgentBox hub';
@@ -34,33 +35,48 @@ const AUTH_APP_NAME = 'AgentBox hub';
 /** How long a pending second-factor challenge (the `two_factor` cookie) lives. */
 const TWO_FACTOR_CHALLENGE_MAX_AGE_SECONDS = 600;
 
-/**
- * Refuse the passkey endpoints on a hub that cannot offer passkeys (plain http).
- * The plugin stays registered so every hub has the same schema.
- */
-function passkeysOnlyWhenAvailable(): BetterAuthPlugin {
-  return {
-    id: 'agentbox-passkeys-gate',
-    hooks: {
-      before: [
-        {
-          matcher: (ctx) => Boolean(ctx.path?.startsWith('/passkey/')),
-          handler: createAuthMiddleware(async () => {
-            if (passkeysAvailable()) return;
-            throw new APIError('NOT_FOUND', {
-              message: 'Passkeys need the hub to be reached over https (set BETTER_AUTH_URL).',
-              code: 'PASSKEYS_UNAVAILABLE',
-            });
-          }),
-        },
-      ],
-    },
-  };
-}
-
 function passkeyRelyingParty(): { rpID?: string; origin?: string } {
   const url = passkeyOrigin();
   return url ? { rpID: url.hostname, origin: url.origin } : {};
+}
+
+/**
+ * Which origins may make a cookie-carrying call to `/api/auth/*`.
+ *
+ * With `BETTER_AUTH_URL` set (every deployed hub, and a passkey hub must), only
+ * that origin, plus a page the owner opens on the hub's own machine
+ * (`http://127.0.0.1:<port>`): server.ts stamps the loopback verdict only for a
+ * socket peer on loopback with no tunnel or proxy headers, so a remote caller
+ * cannot claim it.
+ *
+ * Unset, the hub does not know its own address (`hub expose` on a LAN address,
+ * a tunnel's random hostname, a plain-http hetzner hub reached by IP), so the
+ * request's own origin is accepted. A cross-site page still cannot act as a
+ * signed-in user there: the session cookie is `SameSite=Lax`, so a browser
+ * leaves it off a cross-site POST.
+ */
+export function trustedOrigins(request?: Request): string[] {
+  const origin = request?.headers.get('origin');
+  const pinned = process.env.BETTER_AUTH_URL;
+  if (!pinned) return origin ? [origin] : [];
+  let trusted: string[];
+  try {
+    trusted = [new URL(pinned).origin];
+  } catch {
+    // A malformed BETTER_AUTH_URL fails better-auth's own start-up; trust nothing here.
+    return [];
+  }
+  if (origin && request?.headers.get(PEER_LOOPBACK_HEADER) === '1') {
+    // A browser sends `Origin: null` from an opaque origin; that is no origin to trust.
+    let host = '';
+    try {
+      host = new URL(origin).hostname;
+    } catch {
+      host = '';
+    }
+    if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') trusted.push(origin);
+  }
+  return trusted;
 }
 
 function authOptions(authDb: AuthDb) {
@@ -83,6 +99,10 @@ function authOptions(authDb: AuthDb) {
     // would deny them all as soon as a few dashboards poll.
     rateLimit: { customRules: { '/hub-scope': false as const } },
     advanced: {
+      // Rate limits key on the address server.ts stamps (the socket peer, or the
+      // last X-Forwarded-For hop Caddy or a tunnel appended), never on a header
+      // the client controls. Vercel has no server.ts; its edge sets the default.
+      ...(hubProfile() === 'vercel' ? {} : { ipAddress: { ipAddressHeaders: [SOURCE_IP_HEADER] } }),
       defaultCookieAttributes: {
         httpOnly: true,
         sameSite: 'lax' as const,
@@ -90,18 +110,17 @@ function authOptions(authDb: AuthDb) {
         secure: cookieSecure(),
       },
     },
-    // Self-hosted single-origin trust: accept the request's own origin. An
-    // operator can pin it by setting BETTER_AUTH_URL (used as baseURL above).
-    trustedOrigins: (request?: Request) => {
-      const origin = request?.headers.get('origin');
-      return origin ? [origin] : [];
-    },
+    trustedOrigins,
     databaseHooks: {
       session: {
         create: {
           // Every new session starts in an organization and team the user is in,
           // so the active organization is never null for a member.
-          before: async (session: { userId: string } & Record<string, unknown>) => {
+          before: async (
+            session: { userId: string } & Record<string, unknown>,
+            ctx?: { path?: string } | null,
+          ) => {
+            await assertMaySignIn(authDb, session.userId, ctx?.path);
             const m = await resolveMembership(authDb, session.userId);
             if (!m) return { data: session };
             return {
@@ -120,6 +139,26 @@ function authOptions(authDb: AuthDb) {
         ac: hubAccessControl,
         roles: hubRoles,
         teams: { enabled: true },
+        schema: {
+          invitation: {
+            additionalFields: {
+              // sha256 of the link's secret: the id is only a handle, so an admin
+              // listing invitations learns nothing that registers an account.
+              tokenHash: { type: 'string' as const, required: false, input: false },
+            },
+          },
+          organization: {
+            additionalFields: {
+              // Owners turn it on from Settings > Organization; nobody sets it through better-auth.
+              requireTwoFactor: {
+                type: 'boolean' as const,
+                required: false,
+                defaultValue: false,
+                input: false,
+              },
+            },
+          },
+        },
       }),
       // TOTP and backup codes. The emailed-OTP factor needs a mail sender the hub
       // does not have. The plugin's own after-hook turns a password sign-in of an
@@ -141,7 +180,7 @@ function authOptions(authDb: AuthDb) {
         ...passkeyRelyingParty(),
         authenticatorSelection: { userVerification: 'required' },
       }),
-      passkeysOnlyWhenAvailable(),
+      hubAuthGuards(authDb),
       hubScopePlugin(authDb),
       nextCookies(),
     ],

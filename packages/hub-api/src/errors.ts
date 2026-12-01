@@ -1,6 +1,6 @@
 // The error envelope every hub API answer shares, whichever handler served it:
 // `{ error: { code, message, details? } }` with the status this table names.
-// The hand-written routes (`apps/hub/app/(dashboard)/api/v1/lib/envelope.ts`)
+// The hand-written routes (`apps/hub/lib/envelope.ts`)
 // and the contract handlers both read it, so a code has one status everywhere.
 import { ORPCError } from '@orpc/contract';
 import { z } from 'zod';

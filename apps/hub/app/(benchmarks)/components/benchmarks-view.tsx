@@ -28,8 +28,8 @@ import {
   type PerfFlag,
   type PerfState,
 } from '@/lib/perf-flags';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 import {
   fmtNum,
   Legend,

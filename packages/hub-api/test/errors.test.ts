@@ -83,6 +83,9 @@ describe('contractRoutes', () => {
     expect(routes.filter((r) => r.access === 'public').map((r) => r.name)).toEqual([
       'devices.code',
       'devices.token',
+      'iam.acceptInvitation',
+      'iam.previewInvitation',
+      'iam.registerInvitation',
       'system.health',
     ]);
   });

@@ -2,9 +2,12 @@
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
 import { benchmarksContract } from './benchmarks.js';
+import { boxesContract, jobsContract } from './boxes.js';
 import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { iamContract } from './iam.js';
+import { userContract } from './user.js';
 import { historyContract } from './history.js';
 import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
@@ -22,14 +25,18 @@ export const hubApiContract = {
   usage: usageContract,
   skills: skillsContract,
   projects: projectsContract,
+  iam: iamContract,
+  user: userContract,
   system: systemContract,
   workspaces: workspacesContract,
   managers: managersContract,
   tasks: tasksContract,
+  boxes: boxesContract,
+  jobs: jobsContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
-export { asIs, hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
 export * from './history.js';
 export * from './usage.js';
 export {
@@ -51,6 +58,28 @@ export {
   type PendingCode,
 } from './devices.js';
 export {
+  iamContract,
+  INVITATION_EXPIRY_DAYS,
+  invitationPreviewSchema,
+  invitationSchema,
+  invitationStatusSchema,
+  memberRoleSchema,
+  memberSchema,
+  organizationSchema,
+  passkeySchema,
+  securityOverviewSchema,
+  teamSchema,
+  type Invitation,
+  type InvitationPreview,
+  type Member,
+  type MemberRoleName,
+  type Organization,
+  type Passkey,
+  type SecurityOverview,
+  type Team,
+} from './iam.js';
+export { meSchema, userContract, type Me } from './user.js';
+export {
   ACTIVITY_EVENT_TYPE_VALUES,
   activityContract,
   activityEventSchema,
@@ -60,7 +89,6 @@ export {
   type ApprovalView,
 } from './approvals.js';
 export * from './skills.js';
-export { opaque, tolerant, unchecked } from './lenient.js';
 export {
   branchListSchema,
   checkoutsContract,
@@ -133,3 +161,4 @@ export {
   type SystemInfo,
 } from './system.js';
 export * from './workspaces.js';
+export * from './boxes.js';

@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { repoKey } from '@agentbox/config';
 import { execa } from 'execa';
+import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import { readState } from '@agentbox/sandbox-core';
 import { managerIdForTarget } from '../workspaces/manager.js';
 import { activityStoreFromSpec, activityStoreSpec } from './store.js';
@@ -40,7 +41,10 @@ export async function openActivityLedger(
 export type ActivityBoxContext = Pick<
   ActivityEvent,
   'boxName' | 'provider' | 'agent' | 'account' | 'repoUrl' | 'managerId' | 'branch'
->;
+> & {
+  /** The organization and team the box belongs to; the default when absent. */
+  tenant?: TenantScope;
+};
 
 export type ActivityBoxContextFn = (boxId: string) => Promise<ActivityBoxContext | undefined>;
 
@@ -77,6 +81,7 @@ const recordContext: ActivityBoxContextFn = async (boxId) => {
     ...(repoUrl ? { repoUrl } : {}),
     ...(branch ? { branch } : {}),
     ...(managerId ? { managerId } : {}),
+    ...(box.tenant ? { tenant: box.tenant } : {}),
   };
 };
 
@@ -98,17 +103,31 @@ export function newActivityId(ms: number = Date.now()): string {
  * it in), and the project key derived from the repo.
  */
 export async function activityEventOf(input: ActivityInput): Promise<ActivityEvent> {
+  return (await activityRowOf(input)).event;
+}
+
+/** {@link activityEventOf}, and the organization and team the row is filed under. */
+async function activityRowOf(
+  input: ActivityInput,
+): Promise<{ event: ActivityEvent; scope: TenantScope }> {
   const ctx = input.boxId ? await boxContext(input.boxId).catch(() => undefined) : undefined;
-  const merged = { ...stripUndefined(ctx ?? {}), ...stripUndefined(input), type: input.type };
+  const { tenant, ...merged } = {
+    ...stripUndefined(ctx ?? {}),
+    ...stripUndefined(input),
+    type: input.type,
+  };
   const at = merged.at ?? new Date().toISOString();
   const projectKey = repoKey(merged.repoUrl);
   return {
-    ...merged,
-    id: merged.id ?? newActivityId(Date.parse(at)),
-    at,
-    ...(projectKey ? { projectKey } : {}),
-    source: 'live',
-  } as ActivityEvent;
+    event: {
+      ...merged,
+      id: merged.id ?? newActivityId(Date.parse(at)),
+      at,
+      ...(projectKey ? { projectKey } : {}),
+      source: 'live',
+    } as ActivityEvent,
+    scope: tenant ?? DEFAULT_TENANT_SCOPE,
+  };
 }
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
@@ -124,8 +143,8 @@ export async function recordActivity(input: ActivityInput): Promise<ActivityEven
   const store = current;
   if (!store) return null;
   try {
-    const ev = await activityEventOf(input);
-    return (await store.append([ev])) > 0 ? ev : null;
+    const { event, scope } = await activityRowOf(input);
+    return (await store.append([event], scope)) > 0 ? event : null;
   } catch {
     return null;
   }

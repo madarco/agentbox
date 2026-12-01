@@ -1,7 +1,6 @@
-// The OpenAPI document `/api/v1/openapi.json` serves: the hand-written one
-// (app/(dashboard)/api/v1/lib/openapi.ts) with every path the contract serves
-// replaced by the generated description of that procedure. Phase 4 of the
-// multi-user plan converts the rest domain by domain, then drops openapi.ts.
+// The OpenAPI document `/api/v1/openapi.json` serves, generated from the
+// contract. The few routes that are not contract procedures describe themselves
+// in their domain's `lib/openapi.ts`.
 import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import {
@@ -9,15 +8,27 @@ import {
   API_ERROR_STATUS,
   approvalSchema,
   benchmarksComponents,
+  boxesCommonSchemas,
   contractRoutes,
   deviceSchema,
   hubApiContract,
   projectsCommonSchemas,
   workspacesCommonSchemas,
   skillsCommonSchemas,
+  systemCommonSchemas,
   type HubApiMeta,
 } from '@agentbox/hub-api';
-import { buildOpenApi } from '@/app/(dashboard)/api/v1/lib/openapi';
+import { plainOperations as boxesPlain } from '@/app/(boxes)/lib/openapi';
+import { plainOperations as historyPlain } from '@/app/(history)/lib/openapi';
+import { plainOperations as skillsPlain } from '@/app/(skills)/lib/openapi';
+import { plainOperations as systemPlain } from '@/app/(system)/lib/openapi';
+import { plainOperations as usagePlain } from '@/app/(usage)/lib/openapi';
+import {
+  ERROR_SCHEMA,
+  OPENAPI_FRAME,
+  SECURITY_SCHEMES,
+  type PlainOperations,
+} from './openapi-document';
 
 type Json = Record<string, unknown>;
 
@@ -44,7 +55,9 @@ export function contractOpenApi(): Promise<Json> {
         Approval: { schema: approvalSchema },
         AccountPolicy: { schema: accountPolicySchema },
         ...benchmarksComponents,
+        ...boxesCommonSchemas,
         ...workspacesCommonSchemas,
+        ...systemCommonSchemas,
         ...skillsCommonSchemas,
         ...projectsCommonSchemas,
       },
@@ -70,23 +83,31 @@ export function contractOpenApi(): Promise<Json> {
   return generated;
 }
 
-/** The served document: hand-written, with the converted paths and their schemas generated. */
+/** The routes that are not contract procedures, each described by its domain. */
+export const PLAIN_OPERATIONS: readonly PlainOperations[] = [
+  boxesPlain,
+  historyPlain,
+  usagePlain,
+  skillsPlain,
+  systemPlain,
+];
+
+/** The served document: the contract's operations, and the plain routes next to them. */
 export async function servedOpenApi(): Promise<Json> {
-  const doc = buildOpenApi();
   const gen = await contractOpenApi();
-  const paths = { ...(doc.paths as Json) };
-  for (const [path, ops] of Object.entries(gen.paths as Json)) {
-    paths[path] = { ...(paths[path] as Json | undefined), ...(ops as Json) };
+  const paths = { ...(gen.paths as Record<string, Json>) };
+  const schemas: Json = { ...((gen.components as Json | undefined)?.schemas as Json | undefined) };
+  for (const plain of PLAIN_OPERATIONS) {
+    for (const [path, ops] of Object.entries(plain.paths)) paths[path] = { ...paths[path], ...ops };
+    Object.assign(schemas, plain.schemas);
   }
-  const components = (doc.components ?? {}) as Json;
-  const schemas = {
-    ...((components.schemas ?? {}) as Json),
-    ...(((gen.components as Json | undefined)?.schemas ?? {}) as Json),
-  };
   return {
-    ...doc,
+    ...OPENAPI_FRAME,
     paths,
-    components: { ...components, schemas: { ...schemas, Error: withAllErrorCodes(schemas.Error) } },
+    components: {
+      securitySchemes: SECURITY_SCHEMES,
+      schemas: { ...schemas, Error: withAllErrorCodes(ERROR_SCHEMA) },
+    },
   };
 }
 

@@ -25,15 +25,15 @@ import {
   runningAtOnce,
   type FeedEntry,
 } from '@/lib/dashboard-view';
-import { formatTokenCount, liveActivity, primaryLive, usageTotal } from '@/lib/live-status-view';
+import { formatTokenCount, liveActivity, primaryLive, usageTotal } from '@/app/(boxes)/lib/live-status-view';
 import { subscriptionKey, usageKeyLabel } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 import { ApprovalBanner } from '@/app/(approvals)/components/approval-banner';
-import { AddProjectButton } from '../boxes/components/add-project-modal';
-import { DeleteProjectButton } from '../boxes/components/delete-project-button';
-import { BoxTable } from '../boxes/components/box-table';
-import { CreateBoxButton } from '../boxes/components/create-box-modal';
-import { EmptyBox } from '../boxes/components/empty-box';
+import { AddProjectButton } from '../../(projects)/components/add-project-modal';
+import { DeleteProjectButton } from '../../(projects)/components/delete-project-button';
+import { BoxTable } from '../../(boxes)/components/box-table';
+import { CreateBoxButton } from '../../(boxes)/components/create-box-modal';
+import { EmptyBox } from '../../../components/empty-box';
 import { Legend, Lanes, MiniBars, Sparkline, WeekBars } from './charts';
 import { Facet } from './facet';
 import { useDashboardData } from './use-dashboard-data';
