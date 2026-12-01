@@ -150,6 +150,23 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   per domain except public paths.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
+- **A backend that validates `unknown` itself** (accounts): its messages and
+  their order (an unknown agent before a bad kind, per-item refusals in a list)
+  cannot be restated in a schema without drifting. Wrap the input in
+  `asIs(schema)` (`src/accounts.ts`): the schema documents and types the wire,
+  and a value it does not match reaches the handler unchanged for the backend
+  to refuse. Outputs read from user-editable files (accounts.json) go through
+  it too, so an unforeseen row answers as before instead of a 500.
+- **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
+  route that answered that message (the hand-written `readJson()`) checks
+  `context.invalidJsonBody` in a middleware after its 503 gate.
+- **A DELETE (or any non-GET) with query parameters** needs
+  `inputStructure: 'detailed'`: a compact input is read from the query only on
+  a GET, from the body otherwise. The input is then `{ params, query }`.
+- **`z.literal(true)` has no `type`** in the generated schema (only `const`);
+  use `z.boolean()` where the hand-written document says `type: boolean`.
+- **Path-level `parameters`** in the hand-written document apply to each
+  operation; the comparison test merges them.
 - **Record the wire as text.** zod emits an object's keys in schema order, so
   an output schema must list them in the order the backend builds them. Compare
   the golden fixture as text (`JSON.stringify`), not with `toEqual`, or a

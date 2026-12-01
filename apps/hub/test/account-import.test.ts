@@ -9,7 +9,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 const home = mkdtempSync(join(tmpdir(), 'agentbox-acct-import-'));
 const realHome = process.env.HOME;
 process.env.HOME = home;
-const mod = await import('../lib/backend/account-import');
+const mod = await import('../app/(subscriptions)/lib/account-import');
 const core = await import('@agentbox/sandbox-core');
 afterAll(() => {
   process.env.HOME = realHome;

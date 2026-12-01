@@ -63,6 +63,44 @@ export function cookieSecure(): boolean {
   return hubProfile() === 'vercel';
 }
 
+/**
+ * The origin passkeys are bound to, or null when the hub has none that is https.
+ *
+ * WebAuthn only works in a secure context, and a passkey is bound to the host it
+ * was registered on. `BETTER_AUTH_URL` wins. On vercel without it, the stable
+ * production domain stands in, never the per-deployment `VERCEL_URL`, whose
+ * passkeys would stop working when that deployment is replaced.
+ */
+export function passkeyOrigin(): URL | null {
+  const candidates = [
+    process.env.BETTER_AUTH_URL,
+    hubProfile() === 'vercel' && process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : undefined,
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    try {
+      const url = new URL(raw);
+      if (url.protocol === 'https:') return url;
+    } catch {
+      // Not a URL: try the next candidate.
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether this hub offers passkeys: a password profile with a pinned https origin
+ * (`BETTER_AUTH_URL`, or vercel's production domain). Without one the plugin
+ * would bind passkeys to whatever host a request came in on. The plugin is
+ * registered either way so the schema is the same on every hub; when this is
+ * false its endpoints refuse.
+ */
+export function passkeysAvailable(): boolean {
+  return authMode() === 'password' && passkeyOrigin() !== null;
+}
+
 /** SQLite auth DB for the hetzner profile (localhost/vercel never create it). */
 export const AUTH_DB_PATH = join(STATE_DIR, 'hub', 'auth.db');
 

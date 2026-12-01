@@ -41,6 +41,7 @@ import {
   upstreamRef,
   accountIdProblem,
   namedAccounts,
+  ALL_ORGANIZATIONS,
 } from '@agentbox/core';
 import {
   checkoutGuards,
@@ -502,7 +503,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const registry = new BoxRegistry();
   const historyRelay =
     opts.history && (opts.mode ?? 'host') !== 'box'
-      ? new HistoryRelay({ sink: opts.history, listBoxes: () => store.listBoxes(), log })
+      ? new HistoryRelay({
+          sink: opts.history,
+          // History ships from every box the relay holds, whichever organization.
+          listBoxes: () => store.listBoxes(ALL_ORGANIZATIONS),
+          log,
+        })
       : null;
   historyRelay?.start();
   const memoryRelay =

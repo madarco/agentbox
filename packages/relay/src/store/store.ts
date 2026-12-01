@@ -1,4 +1,6 @@
 import type {
+  TenantFilter,
+  TenantScope,
   GitIdentity,
   LifecycleErrorCategory,
   LlmProxyRecord,
@@ -282,6 +284,13 @@ export interface CreateJobRow {
  * a SQL round-trip without change. Phase 0 covers boxes + events + status; the
  * prompt mailbox (Phase 2), host-initiated tokens (Phase 3), and the box-create
  * job queue (Phase 5) extend this interface in their own phases.
+ *
+ * Tenancy: every method takes a trailing, optional scope. A write that adds a
+ * row stamps its `TenantScope`; every other call takes a `TenantFilter` and
+ * only sees rows of that organization. Both default to `DEFAULT_TENANT_SCOPE`,
+ * so the relay and the box daemons, which pass nothing, behave as before. A
+ * read across organizations names `ALL_ORGANIZATIONS`. Teams are stamped and
+ * never filtered on. Row ids (box, event, prompt, job) stay globally unique.
  */
 export interface Store {
   /**
@@ -292,19 +301,26 @@ export interface Store {
   migrate?(): Promise<void>;
 
   // --- boxes (was BoxRegistry) ---
-  registerBox(reg: BoxRegistration): Promise<void>;
-  getBox(boxId: string): Promise<BoxRegistration | undefined>;
+  registerBox(reg: BoxRegistration, scope?: TenantScope): Promise<void>;
+  getBox(boxId: string, filter?: TenantFilter): Promise<BoxRegistration | undefined>;
   /** Returns the registration whose token matches, or null. */
-  authenticateBox(token: string): Promise<BoxRegistration | null>;
-  listBoxes(): Promise<BoxRegistration[]>;
-  forgetBox(boxId: string): Promise<boolean>;
-  countBoxes(): Promise<number>;
+  authenticateBox(token: string, filter?: TenantFilter): Promise<BoxRegistration | null>;
+  listBoxes(filter?: TenantFilter): Promise<BoxRegistration[]>;
+  forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean>;
+  countBoxes(filter?: TenantFilter): Promise<number>;
 
   // --- events (was EventBuffer) ---
-  appendEvent(input: Omit<RelayEvent, 'id' | 'receivedAt'>): Promise<RelayEvent>;
+  /**
+   * The event cap trims the oldest rows of every organization: it bounds the
+   * table, not one tenant's share of it.
+   */
+  appendEvent(
+    input: Omit<RelayEvent, 'id' | 'receivedAt'>,
+    scope?: TenantScope,
+  ): Promise<RelayEvent>;
   /** Events with id > since. If `boxId` is given, filters to that box. */
-  listEvents(since: number, boxId?: string): Promise<RelayEvent[]>;
-  countEvents(): Promise<number>;
+  listEvents(since: number, boxId?: string, filter?: TenantFilter): Promise<RelayEvent[]>;
+  countEvents(filter?: TenantFilter): Promise<number>;
 
   // --- status (was BoxStatusStore) ---
   setStatus(
@@ -312,48 +328,62 @@ export interface Store {
     name: string,
     projectIndex: number | undefined,
     status: BoxStatusSnapshot,
+    scope?: TenantScope,
   ): Promise<void>;
-  getStatus(boxId: string): Promise<BoxStatusSnapshot | undefined>;
-  deleteStatus(boxId: string): Promise<void>;
+  getStatus(boxId: string, filter?: TenantFilter): Promise<BoxStatusSnapshot | undefined>;
+  deleteStatus(boxId: string, filter?: TenantFilter): Promise<void>;
   /**
    * Every box's latest status snapshot in one round-trip (avoids N+1 over
    * `listBoxes` + per-box `getStatus`). The hub UI renders every box's live
    * status from this; promoted onto the interface in phase 4 so the hub can
    * read statuses without knowing the concrete backend.
    */
-  listStatuses(): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>>;
+  listStatuses(filter?: TenantFilter): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>>;
 
   // --- prompt mailbox (poll-mode approvals; Phase 2) ---
-  createPrompt(row: PromptRow): Promise<void>;
-  getPrompt(promptId: string): Promise<PromptRow | null>;
+  createPrompt(row: PromptRow, scope?: TenantScope): Promise<void>;
+  getPrompt(promptId: string, filter?: TenantFilter): Promise<PromptRow | null>;
   /** pending → answered. Idempotent: returns true only on the first transition. */
-  answerPrompt(promptId: string, answer: 'y' | 'n', cancelled?: boolean): Promise<boolean>;
-  listPendingPrompts(boxId: string): Promise<PromptRow[]>;
+  answerPrompt(
+    promptId: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    filter?: TenantFilter,
+  ): Promise<boolean>;
+  listPendingPrompts(boxId: string, filter?: TenantFilter): Promise<PromptRow[]>;
   /** Cache the executed result of an approved action (idempotent re-polls). */
-  setPromptResult(promptId: string, result: GitRpcResult): Promise<void>;
+  setPromptResult(promptId: string, result: GitRpcResult, filter?: TenantFilter): Promise<void>;
 
   // --- box-create job queue (Phase 5; hosted plane only, hence optional —
   // the federated laptop's RemoteStore omits these, only the plane creates boxes) ---
-  enqueueCreateJob?(job: CreateJobRow): Promise<void>;
-  getCreateJob?(id: string): Promise<CreateJobRow | null>;
+  enqueueCreateJob?(job: CreateJobRow, scope?: TenantScope): Promise<void>;
+  getCreateJob?(id: string, filter?: TenantFilter): Promise<CreateJobRow | null>;
   /**
    * Recent jobs, newest first. The plane's queue is otherwise only addressable
    * by id, so a PC that enqueued a background run has no way to see what else is
    * in flight — `agentbox queue list` would show only its own local jobs.
    */
-  listCreateJobs?(opts?: {
-    limit?: number;
-    status?: Array<CreateJobRow['status']>;
-  }): Promise<CreateJobRow[]>;
+  listCreateJobs?(
+    opts?: {
+      limit?: number;
+      status?: Array<CreateJobRow['status']>;
+    },
+    filter?: TenantFilter,
+  ): Promise<CreateJobRow[]>;
   /** Atomically claim the oldest queued job (→ running), or null when none. */
-  claimNextCreateJob?(workerId: string): Promise<CreateJobRow | null>;
-  completeCreateJob?(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void>;
+  claimNextCreateJob?(workerId: string, filter?: TenantFilter): Promise<CreateJobRow | null>;
+  completeCreateJob?(
+    id: string,
+    status: 'done' | 'failed',
+    result: CreateJobResult,
+    filter?: TenantFilter,
+  ): Promise<void>;
 
   // --- retention (durable stores only; the laptop's memory is process-lifetime).
   // A resident control box runs forever, so answered prompts + finished jobs must
   // be swept or the tables only grow. Both return the number of rows removed. ---
   /** Delete answered prompts (and expired-past-`expires_at` rows) older than `beforeIso`. */
-  prunePrompts?(beforeIso: string): Promise<number>;
+  prunePrompts?(beforeIso: string, filter?: TenantFilter): Promise<number>;
   /** Delete done/failed create jobs whose `finishedAt` is older than `beforeIso`. */
-  pruneCreateJobs?(beforeIso: string): Promise<number>;
+  pruneCreateJobs?(beforeIso: string, filter?: TenantFilter): Promise<number>;
 }

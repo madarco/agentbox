@@ -1,3 +1,4 @@
+import { DEFAULT_ORGANIZATION_ID, DEFAULT_TEAM_ID } from '@agentbox/core';
 import * as pg from 'drizzle-orm/pg-core';
 import * as sq from 'drizzle-orm/sqlite-core';
 import type { BoxStatusSnapshot } from '../status-store.js';
@@ -25,9 +26,33 @@ import type { CreateJobRow, PromptRow } from './store.js';
  * the schema it must match. Every *query* is drizzle-built.
  */
 
+/**
+ * The tenant columns every relay table carries. They are not in the CREATE
+ * TABLE statements below: one path (`ensureTenantColumns`, run after them) adds
+ * them to a new and an upgraded database alike, so the two cannot differ.
+ */
+export const STORE_TENANT_TABLES = [
+  'boxes',
+  'box_status',
+  'events',
+  'prompts',
+  'create_jobs',
+] as const;
+
+const pgTenant = () => ({
+  organizationId: pg.text('organization_id').notNull().default(DEFAULT_ORGANIZATION_ID),
+  teamId: pg.text('team_id').default(DEFAULT_TEAM_ID),
+});
+
+const sqTenant = () => ({
+  organizationId: sq.text('organization_id').notNull().default(DEFAULT_ORGANIZATION_ID),
+  teamId: sq.text('team_id').default(DEFAULT_TEAM_ID),
+});
+
 // --- postgres ---
 
 export const pgBoxes = pg.pgTable('boxes', {
+  ...pgTenant(),
   boxId: pg.text('box_id').primaryKey(),
   token: pg.text('token').notNull(),
   originUrl: pg.text('origin_url'),
@@ -36,6 +61,7 @@ export const pgBoxes = pg.pgTable('boxes', {
 });
 
 export const pgEvents = pg.pgTable('events', {
+  ...pgTenant(),
   id: pg.bigint('id', { mode: 'number' }).generatedAlwaysAsIdentity().primaryKey(),
   boxId: pg.text('box_id').notNull(),
   type: pg.text('type').notNull(),
@@ -45,6 +71,7 @@ export const pgEvents = pg.pgTable('events', {
 });
 
 export const pgBoxStatus = pg.pgTable('box_status', {
+  ...pgTenant(),
   boxId: pg.text('box_id').primaryKey(),
   name: pg.text('name'),
   projectIndex: pg.integer('project_index'),
@@ -53,6 +80,7 @@ export const pgBoxStatus = pg.pgTable('box_status', {
 });
 
 export const pgPrompts = pg.pgTable('prompts', {
+  ...pgTenant(),
   id: pg.text('id').primaryKey(),
   boxId: pg.text('box_id').notNull(),
   ev: pg.jsonb('ev').$type<PromptAskEvent>().notNull(),
@@ -67,6 +95,7 @@ export const pgPrompts = pg.pgTable('prompts', {
 });
 
 export const pgCreateJobs = pg.pgTable('create_jobs', {
+  ...pgTenant(),
   id: pg.text('id').primaryKey(),
   status: pg.text('status').$type<CreateJobRow['status']>().notNull(),
   request: pg.jsonb('request').$type<CreateJobRow['request']>().notNull(),
@@ -139,6 +168,7 @@ CREATE INDEX IF NOT EXISTS create_jobs_queued_idx ON create_jobs (created_at) WH
 export const sqliteBoxes = sq.sqliteTable(
   'boxes',
   {
+    ...sqTenant(),
     boxId: sq.text('box_id').primaryKey(),
     token: sq.text('token').notNull(),
     originUrl: sq.text('origin_url'),
@@ -151,6 +181,7 @@ export const sqliteBoxes = sq.sqliteTable(
 export const sqliteEvents = sq.sqliteTable(
   'events',
   {
+    ...sqTenant(),
     id: sq.integer('id').primaryKey({ autoIncrement: true }),
     boxId: sq.text('box_id').notNull(),
     type: sq.text('type').notNull(),
@@ -162,6 +193,7 @@ export const sqliteEvents = sq.sqliteTable(
 );
 
 export const sqliteBoxStatus = sq.sqliteTable('box_status', {
+  ...sqTenant(),
   boxId: sq.text('box_id').primaryKey(),
   name: sq.text('name'),
   projectIndex: sq.integer('project_index'),
@@ -172,6 +204,7 @@ export const sqliteBoxStatus = sq.sqliteTable('box_status', {
 export const sqlitePrompts = sq.sqliteTable(
   'prompts',
   {
+    ...sqTenant(),
     id: sq.text('id').primaryKey(),
     boxId: sq.text('box_id').notNull(),
     ev: sq.text('ev', { mode: 'json' }).$type<PromptAskEvent>().notNull(),
@@ -190,6 +223,7 @@ export const sqlitePrompts = sq.sqliteTable(
 export const sqliteCreateJobs = sq.sqliteTable(
   'create_jobs',
   {
+    ...sqTenant(),
     id: sq.text('id').primaryKey(),
     status: sq.text('status').$type<CreateJobRow['status']>().notNull(),
     request: sq.text('request', { mode: 'json' }).$type<CreateJobRow['request']>().notNull(),
