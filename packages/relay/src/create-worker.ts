@@ -1,4 +1,9 @@
-import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
+import {
+  ALL_ORGANIZATIONS,
+  classifyLifecycleError,
+  createStepClock,
+  type LifecycleStep,
+} from '@agentbox/core';
 import { sshHostOfRemote } from '@agentbox/config';
 import {
   activeGitAccountsFile,
@@ -433,7 +438,8 @@ export async function drainOneCreateJob(
   workerId: string,
 ): Promise<string | null> {
   if (!store.claimNextCreateJob || !store.completeCreateJob) return null;
-  const job = await store.claimNextCreateJob(workerId);
+  // The worker serves the whole hub: it claims every organization's jobs.
+  const job = await store.claimNextCreateJob(workerId, ALL_ORGANIZATIONS);
   if (!job) return null;
   // Step timing (docs/sandbox-benchmark-plan.md, Phase 1): the create marks its
   // phases, this drain closes the last one and records them on the job.
@@ -482,7 +488,7 @@ export async function drainOneCreateJob(
       },
     };
   }
-  await store.completeCreateJob(job.id, outcome.status, outcome.result);
+  await store.completeCreateJob(job.id, outcome.status, outcome.result, ALL_ORGANIZATIONS);
   return job.id;
 }
 

@@ -4,7 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { repoKey } from '@agentbox/config';
-import { isInjectedPrompt } from '@agentbox/core';
+import { ensureTenantColumns, isInjectedPrompt } from '@agentbox/core';
 import { PERF_TURNS_SCHEMA } from './perf-turns-schema';
 import {
   DEFAULT_IDLE_GAP_MS,
@@ -146,6 +146,28 @@ CREATE TABLE IF NOT EXISTS history_live (
   updated_at INTEGER NOT NULL
 );
 `;
+
+/**
+ * Every table of `history.db` but `history_memory` (its own connection adds
+ * it) and the FTS index (a virtual table takes no columns). Tenant columns only:
+ * nothing reads by organization yet, so there is no index to pay for.
+ */
+const HISTORY_TENANT_TABLES = [
+  'history_sessions',
+  'history_files',
+  'history_chunks',
+  'history_blobs',
+  'history_chunk_blobs',
+  'history_turns',
+  'history_usage',
+  'history_auth',
+  'history_spans',
+  'history_live',
+  'history_meta',
+  'history_usage_backup',
+  'perf_turns',
+  'perf_api_errors',
+] as const;
 
 interface Db {
   exec(sql: string): void;
@@ -664,6 +686,7 @@ export async function openSqliteHistoryRepo(
   db.exec(
     'CREATE TABLE IF NOT EXISTS history_usage_backup (session_key TEXT PRIMARY KEY, rows_json TEXT NOT NULL)',
   );
+  ensureTenantColumns(db, HISTORY_TENANT_TABLES, { index: false });
   // Full-text over turn text, for Phase 2's search. Optional: a node built
   // without FTS5 still ingests.
   let fts = true;
@@ -1710,6 +1733,7 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec(MEMORY_SCHEMA);
+  ensureTenantColumns(db, ['history_memory'], { index: false });
   return {
     async latest(k) {
       return (
