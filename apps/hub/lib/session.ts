@@ -57,7 +57,9 @@ export async function getSession(requestHeaders?: Headers): Promise<HubSession |
     import('./auth-tenant'),
   ]);
   const auth = await getAuth();
-  const res = await auth.api.getSession({ headers: hdrs });
+  // Past the cookie cache: a removed member's deleted session must stop working
+  // now, not when the 5-minute cache cookie lapses.
+  const res = await auth.api.getSession({ headers: hdrs, query: { disableCookieCache: true } });
   if (!res) return null;
 
   // A session from before the upgrade, or a cookie cache minted then, has no

@@ -1,0 +1,464 @@
+import { createHmac } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+// The (iam) and (user) procedures over REST, signed in as real better-auth
+// sessions: invitations end to end, the role rules (the last owner stays, an
+// admin makes no owners), removal ending the removed member's sessions, the
+// organization's two-factor requirement, and sign-up staying off.
+
+process.env.AGENTBOX_HUB_PROFILE = 'hetzner';
+process.env.BETTER_AUTH_SECRET = 'test-secret-for-iam-procedures-0123456789';
+process.env.AGENTBOX_HUB_ADMIN_EMAIL = 'owner@example.com';
+process.env.AGENTBOX_HUB_ADMIN_PASSWORD = 'owner-password-123';
+
+const { ensureAuthReady, getAuth } = await import('../lib/auth');
+const { getAuthDb } = await import('../lib/db/index');
+const { handleRest } = await import('../lib/orpc-handlers');
+
+const ORIGIN = 'http://localhost:3000';
+
+async function signIn(email: string, password: string): Promise<string> {
+  const auth = await getAuth();
+  const res = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+  expect(res.status).toBe(200);
+  return res.headers
+    .getSetCookie()
+    .map((c) => c.split(';')[0])
+    .join('; ');
+}
+
+async function api(
+  cookie: string | null,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await handleRest(
+    new Request(`${ORIGIN}/api/v1${path}`, {
+      method,
+      headers: {
+        ...(cookie ? { cookie } : {}),
+        'x-agentbox-actor': cookie ? 'session' : 'anonymous',
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+const errorCode = (r: { body: Record<string, unknown> }) =>
+  (r.body.error as { code?: string } | undefined)?.code;
+
+/** Invite `email`, register them from the link, and sign them in. */
+async function onboard(
+  inviter: string,
+  email: string,
+  role: 'owner' | 'admin' | 'member',
+): Promise<string> {
+  const inv = await api(inviter, 'POST', '/invitations', { email, role });
+  expect(inv.status).toBe(201);
+  const id = (inv.body.invitation as { id: string }).id;
+  const reg = await api(null, 'POST', '/invitations/register', {
+    invitationId: id,
+    name: email.split('@')[0],
+    password: `${role}-password-123`,
+  });
+  expect(reg.status).toBe(201);
+  return signIn(email, `${role}-password-123`);
+}
+
+async function memberId(cookie: string, email: string): Promise<string> {
+  const res = await api(cookie, 'GET', '/members');
+  const m = (res.body.members as { id: string; email: string }[]).find((x) => x.email === email);
+  if (!m) throw new Error(`no member ${email}`);
+  return m.id;
+}
+
+let owner = '';
+
+beforeAll(async () => {
+  await ensureAuthReady();
+  owner = await signIn('owner@example.com', 'owner-password-123');
+});
+
+describe('invitations', () => {
+  it('turns a copied link into an account and a membership', async () => {
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'Bob@Example.com',
+      role: 'member',
+      expiresInDays: 1,
+    });
+    expect(inv.status).toBe(201);
+    const invitation = inv.body.invitation as { id: string; path: string; email: string };
+    expect(invitation.email).toBe('bob@example.com');
+    expect(invitation.path).toBe(`/invite/${invitation.id}`);
+
+    const listed = await api(owner, 'GET', '/invitations');
+    expect((listed.body.invitations as { id: string }[]).map((i) => i.id)).toContain(invitation.id);
+
+    const again = await api(owner, 'POST', '/invitations', {
+      email: 'bob@example.com',
+      role: 'member',
+    });
+    expect(again.status).toBe(409);
+
+    const preview = await api(null, 'POST', '/invitations/lookup', {
+      invitationId: invitation.id,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.body.invitation).toMatchObject({
+      email: 'bob@example.com',
+      role: 'member',
+      organizationName: 'Default',
+      accountExists: false,
+    });
+
+    const reg = await api(null, 'POST', '/invitations/register', {
+      invitationId: invitation.id,
+      name: 'Bob',
+      password: 'bob-password-123',
+    });
+    expect(reg.status).toBe(201);
+
+    const used = await api(null, 'POST', '/invitations/register', {
+      invitationId: invitation.id,
+      name: 'Bob',
+      password: 'bob-password-123',
+    });
+    expect(used.status).toBe(404);
+
+    const bob = await signIn('bob@example.com', 'bob-password-123');
+    const me = await api(bob, 'GET', '/me');
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ role: 'member', user: { name: 'Bob' } });
+    expect(me.body.teamIds).toEqual(['team_default']);
+
+    // A member reads, and invites nobody.
+    expect((await api(bob, 'GET', '/members')).status).toBe(200);
+    expect(
+      (await api(bob, 'POST', '/invitations', { email: 'x@example.com', role: 'member' })).status,
+    ).toBe(403);
+  });
+
+  it('stops a revoked link and refuses an unknown one', async () => {
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'gone@example.com',
+      role: 'member',
+    });
+    const id = (inv.body.invitation as { id: string }).id;
+    expect((await api(owner, 'POST', `/invitations/${id}/revoke`)).status).toBe(200);
+    expect((await api(null, 'POST', '/invitations/lookup', { invitationId: id })).status).toBe(404);
+    expect((await api(null, 'POST', '/invitations/lookup', { invitationId: 'nope' })).status).toBe(
+      404,
+    );
+    expect((await api(owner, 'POST', `/invitations/${id}/revoke`)).status).toBe(409);
+  });
+
+  it('lets a signed-in user accept only an invitation for their own address', async () => {
+    const carol = await onboard(owner, 'carol@example.com', 'member');
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'dave@example.com',
+      role: 'member',
+    });
+    const id = (inv.body.invitation as { id: string }).id;
+    const res = await api(carol, 'POST', `/invitations/${id}/accept`);
+    expect(res.status).toBe(403);
+    expect(errorCode(res)).toBe('forbidden');
+  });
+});
+
+describe('roles', () => {
+  it('keeps an admin from making owners or changing roles', async () => {
+    const admin = await onboard(owner, 'admin@example.com', 'admin');
+    expect(
+      (await api(admin, 'POST', '/invitations', { email: 'o2@example.com', role: 'owner' })).status,
+    ).toBe(403);
+    const carolId = await memberId(owner, 'carol@example.com');
+    expect((await api(admin, 'PATCH', `/members/${carolId}`, { role: 'admin' })).status).toBe(403);
+    const list = await api(admin, 'GET', '/members');
+    expect(list.body.assignableRoles).toEqual(['admin', 'member']);
+  });
+
+  it('keeps the last owner: no demotion, removal or leaving', async () => {
+    const self = await memberId(owner, 'owner@example.com');
+    expect((await api(owner, 'POST', '/members/leave')).status).toBe(409);
+    expect((await api(owner, 'PATCH', `/members/${self}`, { role: 'admin' })).status).toBe(403);
+    expect((await api(owner, 'DELETE', `/members/${self}`)).status).toBe(400);
+
+    const admin = await signIn('admin@example.com', 'admin-password-123');
+    expect((await api(admin, 'DELETE', `/members/${self}`)).status).toBe(403);
+  });
+
+  it('changes a role, then removes the member and ends their session', async () => {
+    const bob = await signIn('bob@example.com', 'bob-password-123');
+    const bobId = await memberId(owner, 'bob@example.com');
+    const promoted = await api(owner, 'PATCH', `/members/${bobId}`, { role: 'admin' });
+    expect(promoted.status).toBe(200);
+    expect((promoted.body.member as { role: string }).role).toBe('admin');
+    expect(((await api(bob, 'GET', '/me')).body as { role: string }).role).toBe('admin');
+
+    expect((await api(owner, 'DELETE', `/members/${bobId}`)).status).toBe(200);
+    expect((await api(bob, 'GET', '/me')).status).toBe(401);
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    const users = await db.select().from(t.user).where(eq(t.user.email, 'bob@example.com'));
+    const sessions = await db.select().from(t.session).where(eq(t.session.userId, users[0]!.id));
+    expect(sessions).toEqual([]);
+  });
+});
+
+describe('teams', () => {
+  it('creates, fills, renames and deletes a team; the default one stays', async () => {
+    const created = await api(owner, 'POST', '/teams', { name: 'Platform' });
+    expect(created.status).toBe(201);
+    const team = created.body.team as { id: string };
+    const carol = (await api(owner, 'GET', '/members')).body.members as {
+      userId: string;
+      email: string;
+    }[];
+    const carolUser = carol.find((m) => m.email === 'carol@example.com')!.userId;
+    expect(
+      (await api(owner, 'POST', `/teams/${team.id}/members`, { userId: carolUser })).status,
+    ).toBe(200);
+    expect((await api(owner, 'POST', '/teams', { name: 'platform' })).status).toBe(409);
+    expect((await api(owner, 'PATCH', `/teams/${team.id}`, { name: 'Infra' })).status).toBe(200);
+    const listed = (await api(owner, 'GET', '/teams')).body.teams as {
+      id: string;
+      name: string;
+      members: { userId: string }[];
+    }[];
+    expect(listed.find((x) => x.id === team.id)).toMatchObject({
+      name: 'Infra',
+      members: [{ userId: carolUser }],
+    });
+    expect((await api(owner, 'DELETE', `/teams/${team.id}/members/${carolUser}`)).status).toBe(200);
+    expect((await api(owner, 'DELETE', `/teams/${team.id}`)).status).toBe(200);
+    expect((await api(owner, 'DELETE', '/teams/team_default')).status).toBe(400);
+  });
+});
+
+describe('the two-factor requirement', () => {
+  it('needs the owner to have a second factor first, then blocks writes of anyone without', async () => {
+    const refused = await api(owner, 'PATCH', '/organization', { requireTwoFactor: true });
+    expect(refused.status).toBe(400);
+
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    const [me] = await db.select().from(t.user).where(eq(t.user.email, 'owner@example.com'));
+    await db.insert(t.passkey).values({
+      id: 'pk-owner',
+      name: 'test key',
+      publicKey: 'x',
+      userId: me!.id,
+      credentialID: 'cred-owner',
+      counter: 0,
+      deviceType: 'singleDevice',
+      backedUp: false,
+      createdAt: new Date(),
+    });
+    const on = await api(owner, 'PATCH', '/organization', { requireTwoFactor: true });
+    expect(on.status).toBe(200);
+    expect((on.body.organization as { requireTwoFactor: boolean }).requireTwoFactor).toBe(true);
+
+    const admin = await signIn('admin@example.com', 'admin-password-123');
+    const blocked = await api(admin, 'POST', '/teams', { name: 'Nope' });
+    expect(blocked.status).toBe(403);
+    expect((blocked.body.error as { message: string }).message).toMatch(/two-step/);
+    // Reading and enrolment stay open.
+    expect((await api(admin, 'GET', '/teams')).status).toBe(200);
+    const security = await api(admin, 'GET', '/me/security');
+    expect(security.body).toMatchObject({ setupRequired: true, twoFactorEnabled: false });
+    expect(
+      ((await api(admin, 'GET', '/me')).body as { setupRequired: boolean }).setupRequired,
+    ).toBe(true);
+
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: false })).status).toBe(
+      200,
+    );
+    expect((await api(admin, 'POST', '/teams', { name: 'Now' })).status).toBe(201);
+  });
+
+  it('lets an admin rename but not change the requirement', async () => {
+    const admin = await signIn('admin@example.com', 'admin-password-123');
+    expect((await api(admin, 'PATCH', '/organization', { name: 'Acme' })).status).toBe(200);
+    expect((await api(admin, 'PATCH', '/organization', { requireTwoFactor: false })).status).toBe(
+      403,
+    );
+  });
+});
+
+describe('better-auth endpoints the hub keeps closed', () => {
+  async function authPost(path: string, body: unknown, cookie?: string): Promise<number> {
+    const auth = await getAuth();
+    const res = await auth.handler(
+      new Request(`${ORIGIN}/api/auth${path}`, {
+        method: 'POST',
+        headers: {
+          origin: ORIGIN,
+          'content-type': 'application/json',
+          ...(cookie ? { cookie } : {}),
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+    return res.status;
+  }
+
+  it('refuses sign-up', async () => {
+    const status = await authPost('/sign-up/email', {
+      email: 'mallory@example.com',
+      password: 'mallory-password-123',
+      name: 'Mallory',
+    });
+    expect(status).toBeGreaterThanOrEqual(400);
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    expect(await db.select().from(t.user).where(eq(t.user.email, 'mallory@example.com'))).toEqual(
+      [],
+    );
+  });
+
+  it('refuses turning two-factor off or new backup codes from a browser', async () => {
+    expect(await authPost('/two-factor/disable', { password: 'owner-password-123' }, owner)).toBe(
+      403,
+    );
+    expect(
+      await authPost(
+        '/two-factor/generate-backup-codes',
+        { password: 'owner-password-123' },
+        owner,
+      ),
+    ).toBe(403);
+  });
+});
+
+describe('a hub without users', () => {
+  it('answers 404 on localhost', async () => {
+    process.env.AGENTBOX_HUB_PROFILE = 'localhost';
+    try {
+      expect((await api(owner, 'GET', '/members')).status).toBe(404);
+    } finally {
+      process.env.AGENTBOX_HUB_PROFILE = 'hetzner';
+    }
+  });
+});
+
+describe('review fixes', () => {
+  function totp(uri: string, step = 0): string {
+    const secret = new URL(uri).searchParams.get('secret')!;
+    const al = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = '';
+    for (const c of secret.replace(/=+$/, '')) bits += al.indexOf(c).toString(2).padStart(5, '0');
+    const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+    const ctr = Buffer.alloc(8);
+    ctr.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + step));
+    const h = createHmac('sha1', key).update(ctr).digest();
+    const o = h[19]! & 15;
+    return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+  }
+
+  it('hides an owner invitation link from an admin, who cannot revoke it either', async () => {
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'boss@example.com',
+      role: 'owner',
+    });
+    const id = (inv.body.invitation as { id: string }).id;
+    const admin = await signIn('admin@example.com', 'admin-password-123');
+    const list = (await api(admin, 'GET', '/invitations')).body.invitations as {
+      id: string;
+      path: string | null;
+      canManage: boolean;
+    }[];
+    expect(list.find((i) => i.id === id)).toMatchObject({ path: null, canManage: false });
+    expect((await api(admin, 'POST', `/invitations/${id}/revoke`)).status).toBe(403);
+    expect((await api(owner, 'POST', `/invitations/${id}/revoke`)).status).toBe(200);
+  });
+
+  it("cancels a removed member's invitations, so their links stop working", async () => {
+    const eve = await onboard(owner, 'eve@example.com', 'admin');
+    const inv = await api(eve, 'POST', '/invitations', {
+      email: 'eve2@example.com',
+      role: 'admin',
+    });
+    const id = (inv.body.invitation as { id: string }).id;
+    await api(owner, 'DELETE', `/members/${await memberId(owner, 'eve@example.com')}`);
+    expect((await api(null, 'POST', '/invitations/lookup', { invitationId: id })).status).toBe(404);
+    expect(
+      (
+        await api(null, 'POST', '/invitations/register', {
+          invitationId: id,
+          name: 'Eve',
+          password: 'eve-password-123',
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it('checks a current code before turning the authenticator app off', async () => {
+    const frank = await onboard(owner, 'frank@example.com', 'member');
+    const auth = await getAuth();
+    const res = (await auth.api.enableTwoFactor({
+      body: { password: 'member-password-123' },
+      headers: new Headers({ cookie: frank }),
+    })) as { totpURI: string };
+    const enabled = await auth.api.verifyTOTP({
+      body: { code: totp(res.totpURI) },
+      headers: new Headers({ cookie: frank }),
+      asResponse: true,
+    });
+    // Enrolment swaps the session: carry the new cookie.
+    const fresh = enabled.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    const cookie = fresh || frank;
+    expect(
+      ((await api(cookie, 'GET', '/me/security')).body as { twoFactorEnabled: boolean })
+        .twoFactorEnabled,
+    ).toBe(true);
+
+    const wrong = await api(cookie, 'POST', '/me/two-factor/disable', {
+      code: '000000',
+      password: 'member-password-123',
+    });
+    expect(wrong.status).toBe(400);
+    expect((wrong.body.error as { message: string }).message).toMatch(/didn't match/);
+
+    const codes = await api(cookie, 'POST', '/me/two-factor/backup-codes', {
+      code: totp(res.totpURI),
+      password: 'member-password-123',
+    });
+    expect(codes.status).toBe(200);
+    expect((codes.body.backupCodes as string[]).length).toBeGreaterThan(0);
+
+    const off = await api(cookie, 'POST', '/me/two-factor/disable', {
+      code: totp(res.totpURI),
+      password: 'member-password-123',
+    });
+    expect(off.status).toBe(200);
+  });
+
+  it('refuses deleting the last passkey while two-step sign-in is required', async () => {
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: true })).status).toBe(
+      200,
+    );
+    const auth = await getAuth();
+    // Passkeys answer only on a hub reached over https.
+    process.env.BETTER_AUTH_URL = 'https://hub.example.com';
+    const res = await auth.handler(
+      new Request(`${ORIGIN}/api/auth/passkey/delete-passkey`, {
+        method: 'POST',
+        headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: owner },
+        body: JSON.stringify({ id: 'pk-owner' }),
+      }),
+    );
+    delete process.env.BETTER_AUTH_URL;
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code?: string }).code).toBe('LAST_REQUIRED_FACTOR');
+    // Lifting the requirement is never blocked by it.
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: false })).status).toBe(
+      200,
+    );
+  });
+});

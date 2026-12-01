@@ -86,6 +86,7 @@ export const sqliteOrganization = sq.sqliteTable('organization', {
   logo: sq.text('logo'),
   createdAt: sqDate('createdAt').notNull(),
   metadata: sq.text('metadata'),
+  requireTwoFactor: sq.integer('requireTwoFactor', { mode: 'boolean' }).default(false),
 });
 
 export const sqliteTeam = sq.sqliteTable('team', {
@@ -209,6 +210,7 @@ export const pgOrganization = pg.pgTable('organization', {
   logo: pg.text('logo'),
   createdAt: pgDate('createdAt').notNull(),
   metadata: pg.text('metadata'),
+  requireTwoFactor: pg.boolean('requireTwoFactor').default(false),
 });
 
 export const pgTeam = pg.pgTable('team', {

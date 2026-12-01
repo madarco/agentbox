@@ -87,8 +87,8 @@ When it finishes, open `https://<ip>.sslip.io`, sign in with those credentials, 
   itself open. `hub setup`, `hub deploy` and `hub expose` all stop if you cancel it. To script a
   deploy, pre-seed `AGENTBOX_HUB_ADMIN_EMAIL`, `AGENTBOX_HUB_ADMIN_PASSWORD` and
   `BETTER_AUTH_SECRET` in `~/.agentbox/control-plane/control-plane.env` and the prompt is skipped.
-  There is **no signup page** — that seeded admin is the only account, and changing the env vars
-  later does not rotate its password.
+  There is **no signup page**: the seeded admin is the first account, everyone else joins through an
+  invitation (below), and changing the env vars later does not rotate the admin's password.
 </Callout>
 
 ### The organization and its owner
@@ -113,6 +113,38 @@ BETTER_AUTH_URL=https://<ip>.sslip.io
 
 On plain http the passkey endpoints answer 404. A passkey must verify you (a PIN or a biometric)
 each time it is used: a security key with no PIN set cannot be added or used.
+
+### Members, teams and invitations
+
+Owners and admins add people from **Team > Members** (or **Team > Invitations**): enter an email,
+pick a role and a team, and choose how long the link works (1, 7 or 30 days). The hub sends no
+email, so it shows you a link to copy and send yourself. The person opens it, picks a name and a
+password, and is signed in. Someone who already has an account signs in and accepts. A link works
+once, and **Revoke** stops it at once.
+
+| Role   | Can                                                                                |
+| ------ | ---------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and enrolled devices.        |
+| Admin  | Every write on boxes, projects and settings; invite and remove admins and members. |
+| Member | Read boxes, projects, approvals, usage and history; change nothing.                |
+
+Only an owner changes roles, and an admin cannot invite or make owners. The organization always
+keeps an owner: the last one cannot be removed, demoted, or leave. Removing someone signs them out
+of every browser at once; their boxes keep running. Removing or demoting someone also cancels the
+pending invitations they made that their role no longer allows, and an admin never sees the link
+of an owner invitation.
+
+**Teams** group members. For now a team is a label: everyone in the organization sees every box.
+The default team cannot be deleted.
+
+Each person manages their own sign-in under **You > Security** (authenticator app, backup codes,
+passkeys) and their name and password under **You > My profile**. Turning the authenticator app
+off, or making new backup codes, asks for a current code and the password.
+
+An owner can **require two-step sign-in** for everyone from **Team > Organization**, once they
+have it themselves. Members without an authenticator app or a passkey are then sent to Security
+and can read but not change anything until they set one up; nobody is signed out. A local hub has
+no accounts and shows none of these pages.
 
 The deploy also mints a headless **API key** (`AGENTBOX_HUB_API_KEY`) and records it alongside the other deploy secrets in `~/.agentbox/control-plane/control-plane.env` (mode `0600`). It's the `Authorization: Bearer` credential for the hub's public [REST API](/docs/api) on the control box — so scripts and the menu-bar app can call `/api/v1` on the deployed hub without a browser login. It gates only `/api/v1`, never the web UI (that still needs your admin password).
 

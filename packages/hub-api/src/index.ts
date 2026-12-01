@@ -2,9 +2,13 @@
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
 import { devicesContract } from './devices.js';
+import { iamContract } from './iam.js';
+import { userContract } from './user.js';
 
 export const hubApiContract = {
   devices: devicesContract,
+  iam: iamContract,
+  user: userContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -27,4 +31,26 @@ export {
   type Device,
   type PendingCode,
 } from './devices.js';
+export {
+  iamContract,
+  INVITATION_EXPIRY_DAYS,
+  invitationPreviewSchema,
+  invitationSchema,
+  invitationStatusSchema,
+  memberRoleSchema,
+  memberSchema,
+  organizationSchema,
+  passkeySchema,
+  securityOverviewSchema,
+  teamSchema,
+  type Invitation,
+  type InvitationPreview,
+  type Member,
+  type MemberRoleName,
+  type Organization,
+  type Passkey,
+  type SecurityOverview,
+  type Team,
+} from './iam.js';
+export { meSchema, userContract, type Me } from './user.js';
 export { contractRoutes, type ContractRoute } from './routes.js';

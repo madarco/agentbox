@@ -31,6 +31,11 @@ export const API_PUBLIC = new Set([
   '/api/v1/devices/token',
   '/api/rpc/devices/code',
   '/api/rpc/devices/token',
+  // An invitee has no account yet: the invitation id in the link is the proof.
+  '/api/v1/invitations/lookup',
+  '/api/v1/invitations/register',
+  '/api/rpc/iam/previewInvitation',
+  '/api/rpc/iam/registerInvitation',
 ]);
 
 export function isApiSurface(pathname: string): boolean {

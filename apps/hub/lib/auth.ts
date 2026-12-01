@@ -17,7 +17,7 @@
  */
 import { betterAuth, type BetterAuthPlugin } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { nextCookies } from 'better-auth/next-js';
 import { organization, twoFactor } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
@@ -26,6 +26,7 @@ import { cookieSecure, passkeyOrigin, passkeysAvailable } from './auth-config';
 import { ensureDefaultTenant, resolveMembership } from './auth-tenant';
 import { type AuthDb, getAuthDb } from './db/index';
 import { migrateAuthSchema, withAuthBootLock } from './db/auth-ddl';
+import { passkeyRemovalLocksOut } from './two-factor-requirement';
 
 /** Display name in authenticator apps and the passkey prompt. */
 const AUTH_APP_NAME = 'AgentBox hub';
@@ -50,6 +51,67 @@ function passkeysOnlyWhenAvailable(): BetterAuthPlugin {
               message: 'Passkeys need the hub to be reached over https (set BETTER_AUTH_URL).',
               code: 'PASSKEYS_UNAVAILABLE',
             });
+          }),
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Better-auth checks only the password before turning two-factor off or minting
+ * new backup codes, so a stolen session plus a remembered password would undo
+ * the second factor. Both go through the hub's own procedures instead
+ * (`app/(iam)/lib/two-factor.ts`), which check a current code first; a request
+ * from a browser is refused here. Server-side calls carry no `request`.
+ */
+const SERVER_ONLY_TWO_FACTOR_PATHS = new Set([
+  '/two-factor/disable',
+  '/two-factor/generate-backup-codes',
+]);
+
+function twoFactorChangesServerOnly(): BetterAuthPlugin {
+  return {
+    id: 'agentbox-two-factor-server-only',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx) => Boolean(ctx.path && SERVER_ONLY_TWO_FACTOR_PATHS.has(ctx.path)),
+          handler: createAuthMiddleware(async (ctx) => {
+            if (!ctx.request) return;
+            throw new APIError('FORBIDDEN', {
+              message: 'Change two-factor sign-in from Settings > Security.',
+              code: 'TWO_FACTOR_CHANGE_NOT_DIRECT',
+            });
+          }),
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Deleting a passkey goes straight to better-auth, so the hub checks here that
+ * it is not the person's last second factor while an organization of theirs
+ * requires one: that would lock them (an owner too) out of every write.
+ */
+function keepRequiredSecondFactor(authDb: AuthDb): BetterAuthPlugin {
+  return {
+    id: 'agentbox-keep-required-second-factor',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx) => ctx.path === '/passkey/delete-passkey',
+          handler: createAuthMiddleware(async (ctx) => {
+            const session = await getSessionFromCtx(ctx);
+            if (!session) return;
+            if (await passkeyRemovalLocksOut(authDb, session.user.id)) {
+              throw new APIError('BAD_REQUEST', {
+                message:
+                  'Your organization requires two-step sign-in and this is your last second step. Set up an authenticator app first.',
+                code: 'LAST_REQUIRED_FACTOR',
+              });
+            }
           }),
         },
       ],
@@ -115,6 +177,19 @@ function authOptions(authDb: AuthDb) {
         ac: hubAccessControl,
         roles: hubRoles,
         teams: { enabled: true },
+        schema: {
+          organization: {
+            additionalFields: {
+              // Owners turn it on from Settings > Organization; nobody sets it through better-auth.
+              requireTwoFactor: {
+                type: 'boolean' as const,
+                required: false,
+                defaultValue: false,
+                input: false,
+              },
+            },
+          },
+        },
       }),
       // TOTP and backup codes. The emailed-OTP factor needs a mail sender the hub
       // does not have. The plugin's own after-hook turns a password sign-in of an
@@ -137,6 +212,8 @@ function authOptions(authDb: AuthDb) {
         authenticatorSelection: { userVerification: 'required' },
       }),
       passkeysOnlyWhenAvailable(),
+      twoFactorChangesServerOnly(),
+      keepRequiredSecondFactor(authDb),
       nextCookies(),
     ],
   };
