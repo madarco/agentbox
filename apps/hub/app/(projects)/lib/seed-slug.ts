@@ -1,7 +1,7 @@
 /*
  * Pure custody-slug resolution, shared by the two projects that need it: the
  * synthetic projects the embedded/self-hosted control box builds from a box
- * registration (`hub-backend.ts`) and the seed route's server-only read
+ * registration (`dashboard-state.ts`) and the seed route's server-only read
  * (`seed-status.ts`). Kept dependency-light (no `server-only`, no store) so it
  * unit-tests against plain objects — a regression here silently empties the
  * seed/custody panel on the primary self-hosted control box.

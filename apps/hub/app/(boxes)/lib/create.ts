@@ -19,6 +19,9 @@ import {
   resolveCreatePersistent,
   type LlmProxyRecord,
   type PromptAnswer,
+  DEFAULT_TENANT_SCOPE,
+  explicitTenant,
+  type TenantScope,
 } from '@agentbox/core';
 import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@agentbox/relay';
 import { findAgentSpec, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
@@ -49,7 +52,7 @@ export function createBoxCreateBackend({
    * repos — it holds no working copy — so the origin comes from a box
    * registration rather than from `git remote` in a folder that isn't there.
    */
-  async function projectRepoUrl(projectId: string): Promise<string | null> {
+  async function projectRepoUrl(projectId: string, scope: TenantScope): Promise<string | null> {
     const path = await resolveProjectPath(projectId);
     if (path && existsSync(path)) {
       const origin = await hostOriginOf(path);
@@ -59,7 +62,7 @@ export function createBoxCreateBackend({
     // recorded while it was there, then to a box registration's git identity.
     const entry = (await listProjectsConfigured()).find((e) => e.hash === projectId);
     if (entry?.originUrl) return entry.originUrl;
-    const regs = await handle.store.listBoxes().catch(() => []);
+    const regs = await handle.store.listBoxes(scope).catch(() => []);
     for (const reg of regs) {
       if (!reg.originUrl) continue;
       if (registrationProjectKey(reg).id === projectId) return reg.originUrl;
@@ -76,7 +79,10 @@ export function createBoxCreateBackend({
    * writes `~/.agentbox/logs/queue-<id>.log`, so the UI follows it exactly like a
    * local queue job.
    */
-  async function createViaControlPlane(input: CreateBoxInput): Promise<CreateBoxResult> {
+  async function createViaControlPlane(
+    input: CreateBoxInput,
+    scope: TenantScope,
+  ): Promise<CreateBoxResult> {
     if (process.env.AGENTBOX_HUB_WORKER !== 'on' || !handle.store.enqueueCreateJob) {
       const what = input.repoUrl ?? `project ${input.projectId ?? '(none)'}`;
       return {
@@ -87,7 +93,7 @@ export function createBoxCreateBackend({
     // The CLI sends `repoUrl` directly (it holds the origin); the web UI sends a
     // projectId whose repo the hub resolves. Prefer the explicit repoUrl.
     const repoUrl =
-      input.repoUrl ?? (input.projectId ? await projectRepoUrl(input.projectId) : null);
+      input.repoUrl ?? (input.projectId ? await projectRepoUrl(input.projectId, scope) : null);
     if (!repoUrl) {
       return {
         ok: false,
@@ -121,17 +127,20 @@ export function createBoxCreateBackend({
       );
     }
     const id = randomUUID();
-    await handle.store.enqueueCreateJob({
-      id,
-      status: 'queued',
-      request: mapped.request,
-      createdAt: new Date().toISOString(),
-    });
+    await handle.store.enqueueCreateJob(
+      {
+        id,
+        status: 'queued',
+        request: mapped.request,
+        createdAt: new Date().toISOString(),
+      },
+      scope,
+    );
     return { ok: true, jobId: id };
   }
 
   return {
-    async create(input: CreateBoxInput): Promise<CreateBoxResult> {
+    async create(input, _meta, scope = DEFAULT_TENANT_SCOPE): Promise<CreateBoxResult> {
       try {
         // The canonical fork (same route, behavior differs inside): a `repoUrl`
         // (or a projectId with no local folder — a control box's projects are
@@ -165,6 +174,7 @@ export function createBoxCreateBackend({
           // only forwards `opts.persistent`, so an unset one would drop it.
           return await createViaControlPlane(
             persistent === undefined ? input : { ...input, opts: { ...input.opts, persistent } },
+            scope,
           );
         }
         // Provider gate (defense-in-depth: a client could bypass the disabled UI
@@ -368,6 +378,7 @@ export function createBoxCreateBackend({
             vnc: o.vnc,
             persistent,
             ...(o.skills ? { skills: o.skills } : {}),
+            ...(explicitTenant(scope) ? { tenant: scope } : {}),
             resync: o.resync,
             sharedDockerCache: o.sharedDockerCache,
             portless: o.portless,

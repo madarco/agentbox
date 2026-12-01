@@ -1,4 +1,6 @@
 // The create jobs: the local file queue's and, on a control box, the Store's.
+import { ownsQueueJob } from './box-scope';
+import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import { loadQueue, queueLogPath, readJob, writeQueueLoginCode } from '@agentbox/relay';
 import type { HubBackend, JobListItem } from '../../../lib/boxes/backend-types';
 import type { BoxBackendDeps } from './box-access';
@@ -8,13 +10,14 @@ export function createJobsBackend({
   handle,
 }: Pick<BoxBackendDeps, 'handle'>): Pick<HubBackend, 'getJob' | 'listJobs' | 'submitLoginCode'> {
   return {
-    async getJob(id) {
+    async getJob(id, filter = DEFAULT_TENANT_SCOPE) {
       const job = await readJob(id);
+      if (job && !ownsQueueJob(job, filter)) return null;
       if (!job) {
         // Not a local queue manifest — it may be a control-plane create job (the
         // path a control box takes, where there is no host checkout to build
         // from). Same shape, so the UI's poll + log stream work unchanged.
-        const cp = await handle.store.getCreateJob?.(id).catch(() => null);
+        const cp = await handle.store.getCreateJob?.(id, filter).catch(() => null);
         if (!cp) return null;
         return {
           id: cp.id,
@@ -60,17 +63,18 @@ export function createJobsBackend({
         ...queueJobTiming(job),
       };
     },
-    async listJobs() {
+    async listJobs(filter = DEFAULT_TENANT_SCOPE) {
       // The unified job view: local file-queue create jobs + (on a control box)
       // the control-plane create queue. Prepare (bake) jobs are excluded — they
       // produce an artifact, not a box. Newest first.
       const [local, cp] = await Promise.all([
         loadQueue(),
-        handle.store.listCreateJobs?.({ limit: 100 }).catch(() => []) ?? Promise.resolve([]),
+        handle.store.listCreateJobs?.({ limit: 100 }, filter).catch(() => []) ??
+          Promise.resolve([]),
       ]);
       const items: JobListItem[] = [];
       for (const j of local) {
-        if (j.kind === 'prepare') continue;
+        if (j.kind === 'prepare' || !ownsQueueJob(j, filter)) continue;
         items.push({
           id: j.id,
           status: j.status,
@@ -100,14 +104,15 @@ export function createJobsBackend({
       items.sort((a, b) => ((a.createdAt ?? '') < (b.createdAt ?? '') ? 1 : -1));
       return items;
     },
-    async submitLoginCode(id, code) {
-      const job = await readJob(id);
+    async submitLoginCode(id, code, filter = DEFAULT_TENANT_SCOPE) {
+      const found = await readJob(id);
+      const job = found && ownsQueueJob(found, filter) ? found : null;
       if (!job) {
         // A control-plane create job (visible to getJob via the Store) has no
         // in-box login-code channel — the clone-side worker seeds creds from
         // custody rather than driving an interactive browser re-login. Say that
         // distinctly from a genuinely-missing job rather than a bare "not found".
-        const cp = await handle.store.getCreateJob?.(id).catch(() => null);
+        const cp = await handle.store.getCreateJob?.(id, filter).catch(() => null);
         if (cp) {
           return {
             ok: false,

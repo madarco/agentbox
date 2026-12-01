@@ -103,6 +103,8 @@ export interface ActivityEvent {
 export type ActivityInput = Omit<ActivityEvent, 'id' | 'at' | 'source' | 'projectKey'> & {
   id?: string;
   at?: string;
+  /** Whose row it is, when the box (read from its context) does not say: a job's. */
+  tenant?: TenantScope;
 };
 
 export interface ActivityQuery {

@@ -2,7 +2,7 @@
  * Human-readable project/repo name for the hosted (control-box) box source.
  *
  * The LOCAL hub labels a project with `path.basename(projectRoot)` — the repo's
- * last path segment (see `lib/hub-backend.ts`). The hosted source has no local
+ * last path segment (see `project-list.ts`). The hosted source has no local
  * checkout to read, so a box registered on a remote hub arrived here with only
  * its git identity (`originUrl`) and custody key (`projectSlug`). Deriving the
  * same last-segment label from those keeps the remote hub's project cards

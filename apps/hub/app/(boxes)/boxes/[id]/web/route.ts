@@ -12,6 +12,7 @@
 // token>` on page routes, so a click carrying no Authorization header can still
 // authenticate itself. Under /api/v1 the gate answers a JSON 401 a browser
 // cannot follow.
+import { boxVisibleTo } from '@/app/(boxes)/lib/plain-guard';
 import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { requireOrg } from '@/lib/request-scope';
 import { backendOrNull } from '@/lib/api-state';
@@ -36,6 +37,9 @@ export async function GET(
     return problem(503, 'AgentBox hub backend unavailable — this hub cannot mint box URLs.');
   }
 
+  if (!(await boxVisibleTo(req, backend, id))) {
+    return problem(404, `Can't open the web UI for ${id}: box ${id} not found`);
+  }
   const res = await backend.webUrl(id);
   if (!res.ok) {
     const notFound = /\b(not found|no such|does not exist)\b/i.test(res.error);

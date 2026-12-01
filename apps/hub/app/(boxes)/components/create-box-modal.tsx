@@ -2,7 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
-import { defaultAgentFor, defaultProviderFor, usableProvider } from '@/app/(projects)/lib/project-defaults';
+import {
+  defaultAgentFor,
+  defaultProviderFor,
+  usableProvider,
+} from '@/app/(projects)/lib/project-defaults';
 import { sizeAfterLocationChange, sizeChoicesFor } from '@/app/(system)/lib/region-sizes';
 import { Icons, type Icon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';

@@ -9,6 +9,7 @@
 // the clean URL), so a click that carries no Authorization header can still
 // authenticate itself. Under /api/v1 the gate answers a JSON 401 a browser
 // cannot follow.
+import { boxVisibleTo } from '@/app/(boxes)/lib/plain-guard';
 import { backendOrNull } from '@/lib/api-state';
 import { parseVncTtl } from '@/app/(boxes)/lib/vnc-link';
 
@@ -34,6 +35,9 @@ export async function GET(
   const ttl = parseVncTtl(new URL(req.url).searchParams.get('ttl'));
   if (!ttl.ok) return problem(400, ttl.message);
 
+  if (!(await boxVisibleTo(req, backend, id))) {
+    return problem(404, `Can't open the desktop for ${id}: box ${id} not found`);
+  }
   const res = await backend.vncUrl(id, ttl.ttl === undefined ? {} : { ttl: ttl.ttl });
   if (!res.ok) {
     const notFound = /\b(not found|no such|does not exist)\b/i.test(res.error);

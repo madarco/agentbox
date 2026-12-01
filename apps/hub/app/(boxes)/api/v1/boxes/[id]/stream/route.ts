@@ -16,6 +16,10 @@
 // Reaches the relay's in-process prompt fan-out via the __AGENTBOX_HUB_PROMPTS
 // seam (set by server.ts). Absent on the Postgres/plane topology (no in-process
 // relay) — there it degrades to open + heartbeat, same as /api/events.
+import { boxVisibleTo } from '@/app/(boxes)/lib/plain-guard';
+import { backendOrNull } from '@/lib/api-state';
+import { fail } from '@/lib/envelope';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +30,10 @@ export async function GET(
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const { id } = await ctx.params;
+  const backend = backendOrNull();
+  if (backend && !(await boxVisibleTo(req, backend, id))) {
+    return fail('not_found', `box ${id} not found`);
+  }
   const prompts = globalThis.__AGENTBOX_HUB_PROMPTS;
   const enc = new TextEncoder();
 

@@ -8,6 +8,7 @@
 // backend (globalThis) so this route never imports the relay/sandbox toolchain —
 // it only does plain fs reads. The streaming itself lives in lib/job-log-stream.ts,
 // shared with the public /api/v1/jobs/[id]/logs route.
+import { requireOrg } from '@/lib/request-scope';
 import { streamJobLog } from '@/app/(boxes)/lib/job-log-stream';
 
 export const runtime = 'nodejs';
@@ -22,9 +23,10 @@ export async function GET(
   if (!backend) {
     return new Response('hub backend unavailable', { status: 503 });
   }
-  const job = await backend.getJob(id);
+  const scope = requireOrg(req);
+  const job = await backend.getJob(id, scope);
   if (!job) {
     return new Response('job not found', { status: 404 });
   }
-  return streamJobLog(req, id, backend, job.logPath);
+  return streamJobLog(req, id, backend, job.logPath, scope);
 }

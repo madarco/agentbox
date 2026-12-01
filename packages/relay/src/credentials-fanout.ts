@@ -22,6 +22,8 @@ import { chmod, mkdir } from 'node:fs/promises';
 import { tryGetMachineId, withFileLock } from '@agentbox/config';
 import { dirname } from 'node:path';
 import {
+  ALL_ORGANIZATIONS,
+  type TenantFilter,
   accountCustodyPath,
   accountSecretPath,
   DEFAULT_ACCOUNT_ID,
@@ -136,13 +138,18 @@ export async function stateBoxAccount(boxId: string, agent: string): Promise<str
  * (a docker box the PC hub never registered) falls through to `state.json`.
  */
 export async function registrationBoxAccount(
-  store: { getBox(boxId: string): Promise<{ accounts?: Record<string, string> } | undefined> },
+  store: {
+    getBox(
+      boxId: string,
+      filter?: TenantFilter,
+    ): Promise<{ accounts?: Record<string, string> } | undefined>;
+  },
   boxId: string,
   agent: string,
 ): Promise<string | undefined> {
   let reg: { accounts?: Record<string, string> } | undefined;
   try {
-    reg = await store.getBox(boxId);
+    reg = await store.getBox(boxId, ALL_ORGANIZATIONS);
   } catch {
     return UNVERIFIABLE_ACCOUNT;
   }

@@ -2,11 +2,12 @@
 // hub has none), its provider, and what is reaped when it is gone.
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { BoxRecord, Provider } from '@agentbox/core';
+import { type BoxRecord, type Provider, ALL_ORGANIZATIONS, explicitTenant } from '@agentbox/core';
 import {
   registrationToBoxRecord,
   type CustodyStore,
   type RelayServerHandle,
+  tenantOfBox,
 } from '@agentbox/relay';
 import { boxSshDirForProvider, readState, recordBox } from '@agentbox/sandbox-core';
 import { generateRelayToken } from '@agentbox/sandbox-docker';
@@ -65,14 +66,18 @@ export async function hydrateRegisteredBox(
   handle: RelayServerHandle,
   id: string,
 ): Promise<BoxRecord | null> {
-  const reg = await handle.store.getBox(id).catch(() => undefined);
+  const reg = await handle.store.getBox(id, ALL_ORGANIZATIONS).catch(() => undefined);
   if (!reg) return null;
-  const record = registrationToBoxRecord(reg, {
-    // The control box IS the control plane; persist its own public URL so the
-    // record's topology matches a worker-created box's.
-    controlPlaneUrl: process.env.AGENTBOX_HUB_PUBLIC_URL ?? '',
-    freshToken: generateRelayToken,
-  });
+  const tenant = explicitTenant(await tenantOfBox(handle.store, id));
+  const record: BoxRecord = {
+    ...registrationToBoxRecord(reg, {
+      // The control box IS the control plane; persist its own public URL so the
+      // record's topology matches a worker-created box's.
+      controlPlaneUrl: process.env.AGENTBOX_HUB_PUBLIC_URL ?? '',
+      freshToken: generateRelayToken,
+    }),
+    ...(tenant ? { tenant } : {}),
+  };
   // Only adopt a box we can actually drive: resolving the provider loads its
   // module + credentials, so a missing-cred / unknown-provider box returns null
   // rather than leaving behind a local record we can't act on.
@@ -97,9 +102,9 @@ export async function hydrateRegisteredBox(
  * fallback when the cloud resource can't be driven (state cleanup only).
  */
 export async function reapStoreState(handle: RelayServerHandle, id: string): Promise<boolean> {
-  const reg = await handle.store.getBox(id).catch(() => undefined);
-  const existed = await handle.store.forgetBox(id).catch(() => false);
-  await handle.store.deleteStatus(id).catch(() => {});
+  const reg = await handle.store.getBox(id, ALL_ORGANIZATIONS).catch(() => undefined);
+  const existed = await handle.store.forgetBox(id, ALL_ORGANIZATIONS).catch(() => false);
+  await handle.store.deleteStatus(id, ALL_ORGANIZATIONS).catch(() => {});
   if (handle.custody) {
     const key = reg?.sandboxId ?? id;
     const entries = await handle.custody.list(`boxes/${key}`).catch(() => []);

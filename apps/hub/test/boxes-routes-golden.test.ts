@@ -107,6 +107,21 @@ interface World {
   log: unknown[];
 }
 
+/** The call without the caller's scope, which the fixture predates. */
+function withoutScope(args: unknown[]): unknown[] {
+  const isScope = (a: unknown) => typeof a === 'object' && a !== null && 'organizationId' in a;
+  const out = args
+    .filter((a) => !isScope(a))
+    .map((a) => {
+      if (typeof a !== 'object' || a === null || !('tenant' in a)) return a;
+      const { tenant: _tenant, ...rest } = a;
+      return Object.keys(rest).length > 0 ? rest : undefined;
+    });
+  // The meta a create passes only to reach its scope.
+  if (args.length > out.length && out.length > 1 && out.at(-1) === undefined) out.pop();
+  return out;
+}
+
 function makeBackend(w: World): HubBackend {
   const defaults: Record<string, unknown> = {
     getData: {
@@ -247,8 +262,10 @@ function makeBackend(w: World): HubBackend {
   return new Proxy({} as HubBackend, {
     get(_t, name) {
       if (typeof name !== 'string' || name === 'then') return undefined;
+      // The organization guard (boxes-tenant.test.ts): the caller's own boxes here.
+      if (name === 'boxInOrganization') return async () => true;
       return async (...args: unknown[]) => {
-        w.log.push({ [name]: args });
+        w.log.push({ [name]: withoutScope(args) });
         if (Object.hasOwn(w.answers, name)) return w.answers[name];
         if (!Object.hasOwn(defaults, name)) throw new Error(`unexpected backend.${name}`);
         return defaults[name];

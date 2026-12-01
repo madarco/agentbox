@@ -1,7 +1,7 @@
 // The boxes domain's slice of the host backend, and the shapes its methods take
 // and answer. Types only: Next bundles this, and `@agentbox/*` runtime code must
 // stay out of it.
-import type { AgentId } from '@agentbox/core';
+import type { AgentId, TenantFilter, TenantScope } from '@agentbox/core';
 import type { SwitchRequest, SwitchResult } from '../../(subscriptions)/lib/account-switch';
 import type { TimelineMeta } from '../../(workspaces)/lib/backend-types';
 import type { HubState } from '../../../lib/boxes/types';
@@ -26,7 +26,7 @@ export type BoxOpResult =
 
 // Host apps a box can be opened in (`agentbox open --in <app>`). Mirrors the
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
-// @agentbox/* packages out of the Next bundle, like AGENTS/PROVIDERS in validate.ts.
+// @agentbox/* packages out of the Next bundle, like AGENTS/PROVIDERS in input.ts.
 export type OpenInApp = 'claude' | 'codex' | 'herdr' | 'cmux' | 'vscode' | 'iterm2' | 'finder';
 
 // One supervised service, normalized from either a live `agentbox-ctl status`
@@ -559,7 +559,12 @@ export interface BoxesBackend {
   // backend — so the backend produces everything else. `live` (opt-in, expensive
   // — mirrors providers' `?freshness=1`) refreshes each cloud box's `state` with
   // an SDK probe; omitted/false serves the fast persisted state.
-  getData(opts?: { live?: boolean }): Promise<Omit<HubState, 'authMode'>>;
+  // `tenant`: whose boxes, jobs and approvals (the default organization's when
+  // omitted); projects, workspaces and providers are hub-wide files.
+  getData(opts?: { live?: boolean; tenant?: TenantFilter }): Promise<Omit<HubState, 'authMode'>>;
+  // Whether a box (or a `job:` row) belongs to the organization. A route that
+  // acts on a box id asks first: another organization's box does not exist for it.
+  boxInOrganization(id: string, filter: TenantFilter): Promise<boolean>;
   // Start a fully-stopped box (resumes when paused, no-op when running). This is
   // the box's *compute* lifecycle only; restoring the agent's tmux session is box
   // IO (it reads the box's per-box session pointers and relaunches a detached
@@ -597,21 +602,23 @@ export interface BoxesBackend {
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
   // Enqueue a background create job for a registered project; returns the jobId.
-  create(input: CreateBoxInput, meta?: TimelineMeta): Promise<CreateBoxResult>;
+  // `scope`: the organization and team the box registers under.
+  create(input: CreateBoxInput, meta?: TimelineMeta, scope?: TenantScope): Promise<CreateBoxResult>;
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
   createPreflight(input: CreatePreflightInput): Promise<CreatePreflightResult>;
   // Read a background job (log path + status + login sub-state + failure reason)
   // for the per-job log SSE and the create-path verdict poll. null when gone.
-  getJob(id: string): Promise<JobView | null>;
+  // Another organization's create job does not exist for `filter`; a bake is hub-wide.
+  getJob(id: string, filter?: TenantFilter): Promise<JobView | null>;
   // The unified job listing (`agentbox queue list` / `hub jobs`): the local file
   // queue's create jobs plus, on a control box, the control-plane create queue.
   // Newest first.
-  listJobs(): Promise<JobListItem[]>;
+  listJobs(filter?: TenantFilter): Promise<JobListItem[]>;
   // Deliver a pasted OAuth code to a create job that is awaiting a Claude
   // re-login (writes it onto the manifest for the worker to consume).
-  submitLoginCode(id: string, code: string): Promise<ActionResult>;
+  submitLoginCode(id: string, code: string, filter?: TenantFilter): Promise<ActionResult>;
 
   // ── box git operations ──
   // Change the box's working branch (git checkout, local to the worktree).

@@ -202,7 +202,7 @@ export const benchmarksRouter = hub.benchmarks.router({
       // imported by every procedure's tests.
       const known = rows.length
         ? new Map(
-            (await (await import('@/lib/api-state')).readState()).boxes.map(
+            (await (await import('@/lib/api-state')).readState({ tenant: context.tenant })).boxes.map(
               (x) => [x.id, x] as const,
             ),
           )

@@ -1,5 +1,6 @@
 'use server';
 
+import type { TenantScope } from '@agentbox/core';
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { isRoleHigherOrEqual } from '../../../lib/permissions';
@@ -12,6 +13,7 @@ import type {
   CreateBoxInput,
   CreateBoxResult,
   CreateProjectInput,
+  HubBackend,
   ProjectResult,
 } from '../../../lib/boxes/backend-types';
 
@@ -24,18 +26,31 @@ import type {
  * member's. proxy.ts refuses a member's server action first; this holds for an
  * action that reaches here some other way.
  */
-async function adminBackend(): Promise<
-  NonNullable<typeof globalThis.__AGENTBOX_HUB_BACKEND> | string
-> {
+async function adminBackend(): Promise<HubBackend | string> {
   const { role } = scopeFromHeaders(new Headers(await headers()));
   if (!isRoleHigherOrEqual(role, 'admin')) return 'this needs the Admin role in the organization';
   return globalThis.__AGENTBOX_HUB_BACKEND ?? 'hub backend unavailable (run the hub server)';
 }
+
+/** {@link adminBackend}, for an action on box `id` of the caller's organization. */
+async function adminBackendForBox(id: string): Promise<HubBackend | string> {
+  const backend = await adminBackend();
+  if (typeof backend === 'string') return backend;
+  return (await backend.boxInOrganization(id, await callerTenant()))
+    ? backend
+    : `box ${id} not found`;
+}
+
+async function callerTenant(): Promise<TenantScope> {
+  const { organizationId, teamId } = scopeFromHeaders(new Headers(await headers()));
+  return { organizationId, teamId };
+}
+
 async function dispatch(
   op: 'pause' | 'resume' | 'stop' | 'destroy',
   id: string,
 ): Promise<ActionResult> {
-  const backend = await adminBackend();
+  const backend = await adminBackendForBox(id);
   if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend[op](id);
   if (res.ok) revalidatePath('/', 'layout');
@@ -58,7 +73,7 @@ export async function destroyBoxAction(id: string): Promise<ActionResult> {
 // Rename a box: set its cosmetic display label (empty string clears it). Pure
 // state — the container/branch/URL are untouched.
 export async function renameBoxAction(id: string, displayName: string): Promise<ActionResult> {
-  const backend = await adminBackend();
+  const backend = await adminBackendForBox(id);
   if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.rename(id, displayName);
   if (res.ok) revalidatePath('/', 'layout');
@@ -70,7 +85,7 @@ export async function renameBoxAction(id: string, displayName: string): Promise<
 export async function createBoxAction(input: CreateBoxInput): Promise<CreateBoxResult> {
   const backend = await adminBackend();
   if (typeof backend === 'string') return { ok: false, error: backend };
-  const res = await backend.create(input);
+  const res = await backend.create(input, undefined, await callerTenant());
   if (res.ok) revalidatePath('/', 'layout');
   return res;
 }
@@ -124,9 +139,10 @@ export async function browseDirAction(dir?: string): Promise<BrowseDirResult> {
 // revalidate on success so a branch change / restart is reflected in the next
 // dashboard snapshot; the git + services panels also refresh via their own fetch.
 async function opDispatch(
-  fn: (backend: NonNullable<typeof globalThis.__AGENTBOX_HUB_BACKEND>) => Promise<BoxOpResult>,
+  id: string,
+  fn: (backend: HubBackend) => Promise<BoxOpResult>,
 ): Promise<BoxOpResult> {
-  const backend = await adminBackend();
+  const backend = await adminBackendForBox(id);
   if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await fn(backend);
   if (res.ok) revalidatePath('/', 'layout');
@@ -134,35 +150,35 @@ async function opDispatch(
 }
 
 export async function gitCheckoutAction(id: string, branch: string): Promise<BoxOpResult> {
-  return opDispatch((b) => b.gitCheckout(id, branch));
+  return opDispatch(id, (b) => b.gitCheckout(id, branch));
 }
 export async function gitBranchAction(
   id: string,
   name: string,
   from?: string,
 ): Promise<BoxOpResult> {
-  return opDispatch((b) => b.gitNewBranch(id, { name, from }));
+  return opDispatch(id, (b) => b.gitNewBranch(id, { name, from }));
 }
 export async function gitPushAction(
   id: string,
   input?: { remote?: string; force?: boolean },
 ): Promise<BoxOpResult> {
-  return opDispatch((b) => b.gitPush(id, input));
+  return opDispatch(id, (b) => b.gitPush(id, input));
 }
 export async function gitPullAction(
   id: string,
   input?: { remote?: string; ffOnly?: boolean },
 ): Promise<BoxOpResult> {
-  return opDispatch((b) => b.gitPull(id, input));
+  return opDispatch(id, (b) => b.gitPull(id, input));
 }
 export async function gitPushHostAction(
   id: string,
   input?: { as?: string; force?: boolean },
 ): Promise<BoxOpResult> {
-  return opDispatch((b) => b.gitPushHost(id, input));
+  return opDispatch(id, (b) => b.gitPushHost(id, input));
 }
 export async function restartServiceAction(id: string, name?: string): Promise<ActionResult> {
-  const backend = await adminBackend();
+  const backend = await adminBackendForBox(id);
   if (typeof backend === 'string') return { ok: false, error: backend };
   const res = await backend.restartService(id, name);
   if (res.ok) revalidatePath('/', 'layout');

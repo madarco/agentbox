@@ -105,6 +105,7 @@ import {
   type ResolvedCarryEntry,
   type ResyncResult,
   type SkillSelection,
+  type TenantScope,
 } from '@agentbox/core';
 import { createSnapshot, snapshotPathFor } from './snapshot.js';
 import { resolveCheckpoint } from './checkpoint.js';
@@ -143,6 +144,8 @@ export interface CreateBoxOptions {
    * `--no-skills`). Absent = all. Recorded on the box and its relay registration.
    */
   skills?: SkillSelection;
+  /** See `CreateBoxRequest.tenant` in @agentbox/core. */
+  tenant?: TenantScope;
   workspacePath: string;
   name?: string;
   /**
@@ -997,6 +1000,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         autoApproveHostActions,
         autoApproveSafeHostActions,
         ...(opts.skills ? { skills: opts.skills } : {}),
+        ...(opts.tenant ? { tenant: opts.tenant } : {}),
         originUrl,
         workspacePath: originRepo,
         agent: opts.agents?.[0],
@@ -1128,6 +1132,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     // `!== false` read); an absent field on an older record stays relaxed.
     autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
     ...(opts.skills ? { skills: opts.skills } : {}),
+    ...(opts.tenant ? { tenant: opts.tenant } : {}),
     persistent: persistent ? true : undefined,
     vncEnabled: vncEnabled ? true : undefined,
     vncContainerPort: vncEnabled ? VNC_CONTAINER_PORT : undefined,

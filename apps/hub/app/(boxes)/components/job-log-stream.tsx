@@ -113,7 +113,9 @@ function LoginBanner({ jobId, login }: { jobId: string; login: JobLoginState }) 
         body: JSON.stringify({ code: trimmed }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        const body = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
         setSubmitError(body?.error?.message ?? `request failed (${res.status})`);
         return;
       }
@@ -129,8 +131,8 @@ function LoginBanner({ jobId, login }: { jobId: string; login: JobLoginState }) 
     <div className="flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
       <div className="text-sm font-semibold text-amber-200">Claude login required</div>
       <p className="text-xs text-amber-100/80">
-        Your saved Claude login is expired. Open the sign-in page, approve access, then paste the code Claude
-        shows you.
+        Your saved Claude login is expired. Open the sign-in page, approve access, then paste the
+        code Claude shows you.
       </p>
       {login.url ? (
         <a
@@ -155,7 +157,11 @@ function LoginBanner({ jobId, login }: { jobId: string; login: JobLoginState }) 
           disabled={exchanging}
           className="flex-1 font-mono text-xs"
         />
-        <Button type="button" onClick={() => void submit()} disabled={!code.trim() || submitting || exchanging}>
+        <Button
+          type="button"
+          onClick={() => void submit()}
+          disabled={!code.trim() || submitting || exchanging}
+        >
           {exchanging ? 'Verifying…' : submitting ? 'Submitting…' : 'Submit'}
         </Button>
       </div>

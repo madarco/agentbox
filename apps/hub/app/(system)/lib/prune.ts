@@ -1,6 +1,6 @@
 // `agentbox prune`: the docker sweep, and a cloud provider's untracked sandboxes.
 import { pruneOrphanProjectConfigs } from '@agentbox/config';
-import type { CloudSandboxSummary } from '@agentbox/core';
+import { type CloudSandboxSummary, ALL_ORGANIZATIONS } from '@agentbox/core';
 import type { RelayServerHandle } from '@agentbox/relay';
 import { readState } from '@agentbox/sandbox-core';
 import { listBoxes, pruneBoxes } from '@agentbox/sandbox-docker';
@@ -147,7 +147,7 @@ export function createPruneBackend(deps: {
         let reaped = 0;
         if (deletedIds.length > 0) {
           const wanted = new Set(deletedIds);
-          const regs = await handle.store.listBoxes().catch(() => []);
+          const regs = await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []);
           for (const reg of regs) {
             if (reg.sandboxId && wanted.has(reg.sandboxId)) {
               if (await reapStoreState(handle, reg.boxId)) reaped++;

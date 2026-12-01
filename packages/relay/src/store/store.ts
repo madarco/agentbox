@@ -261,6 +261,8 @@ export interface CreateJobRow {
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
+  /** The organization and team the job was enqueued for, so its box registers there. */
+  tenant?: TenantScope;
 }
 
 /**
@@ -308,6 +310,12 @@ export interface Store {
   listBoxes(filter?: TenantFilter): Promise<BoxRegistration[]>;
   forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean>;
   countBoxes(filter?: TenantFilter): Promise<number>;
+  /**
+   * The organization and team a box is registered under, in whichever
+   * organization; undefined for a box the store does not know. Optional: a
+   * remote plane may predate it (`tenantOfBox` then answers the default).
+   */
+  boxTenant?(boxId: string): Promise<TenantScope | undefined>;
 
   // --- events (was EventBuffer) ---
   /**

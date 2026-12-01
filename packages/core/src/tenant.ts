@@ -18,6 +18,14 @@ export const DEFAULT_TENANT_SCOPE: TenantScope = {
   teamId: DEFAULT_TEAM_ID,
 };
 
+/** `scope` when it differs from the default one, which no record needs to spell out. */
+export function explicitTenant(scope: TenantScope | undefined): TenantScope | undefined {
+  return !scope ||
+    (scope.organizationId === DEFAULT_ORGANIZATION_ID && scope.teamId === DEFAULT_TEAM_ID)
+    ? undefined
+    : scope;
+}
+
 /**
  * A read that spans every organization. Only the hub's own machinery uses it
  * (the create-queue claim, retention sweeps, boot-time hydration, history

@@ -1,5 +1,10 @@
 // A box's agents: adding one, switching its account, and what each reports.
-import { findAccount, normalizeAgentStatus, registrationFromRecord } from '@agentbox/core';
+import {
+  findAccount,
+  normalizeAgentStatus,
+  registrationFromRecord,
+  ALL_ORGANIZATIONS,
+} from '@agentbox/core';
 import type { BoxStatus as CtlBoxStatus } from '@agentbox/ctl';
 import { isValidBoxStatus } from '@agentbox/relay';
 import { rewriteCloudAgentEnv } from '@agentbox/sandbox-cloud';
@@ -32,7 +37,8 @@ export function createBoxAgentBackend({
         {
           findBox: (ref) => findOrHydrateBox(ref, hydrate).catch(() => null),
           recordAgent: (boxId, a) => recordAgentAdded(boxId, a),
-          getRegistration: (boxId) => handle.store.getBox(boxId).catch(() => undefined),
+          getRegistration: (boxId) =>
+            handle.store.getBox(boxId, ALL_ORGANIZATIONS).catch(() => undefined),
           register: (reg) => handle.store.registerBox(reg),
           agentId: (name) => findAgentSpec(name)?.id,
         },
@@ -69,7 +75,7 @@ export function createBoxAgentBackend({
           recordSwitch: (boxId, entry) => recordAccountSwitch(boxId, entry),
           revertSwitch: (boxId, previous) => revertAccountSwitch(boxId, previous),
           reregister: async (box) => {
-            const reg = await handle.store.getBox(box.id).catch(() => undefined);
+            const reg = await handle.store.getBox(box.id, ALL_ORGANIZATIONS).catch(() => undefined);
             if (reg) {
               await handle.store.registerBox(
                 withRecordAccounts({ ...reg, ...registrationFromRecord(box) }, box),

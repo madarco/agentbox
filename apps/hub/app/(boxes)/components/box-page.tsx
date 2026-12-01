@@ -12,7 +12,12 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useStore } from '@/lib/boxes/store';
 import type { Box } from '@/lib/boxes/types';
-import { boxRunning, formatTokenCount, primaryLive, usageTotal } from '@/app/(boxes)/lib/live-status-view';
+import {
+  boxRunning,
+  formatTokenCount,
+  primaryLive,
+  usageTotal,
+} from '@/app/(boxes)/lib/live-status-view';
 import { safeDecode } from '@/lib/utils';
 import { BoxApprovals } from '@/app/(approvals)/components/box-approvals';
 import { AccountRows } from './account-switcher';

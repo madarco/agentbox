@@ -167,7 +167,7 @@ export interface ManagerWrongHost {
   details: { host: string; machineId?: string; hosts?: string[]; machineIds?: (string | null)[] };
 }
 
-/** The timeline domain slice (`lib/backend/timeline.ts`). */
+/** The timeline domain slice (`timeline.ts`). */
 /**
  * The result of appending one forwarded event: the event when it landed, nothing
  * when its `key` was already in the log (a retried report lands once).
@@ -328,7 +328,7 @@ export interface ManagerFilter {
 }
 
 /**
- * The manager domain slice (`lib/backend/managers.ts`): host agent sessions
+ * The manager domain slice (`managers.ts`): host agent sessions
  * that orchestrate boxes, many per workspace.
  */
 export interface ManagerBackend {
@@ -406,7 +406,7 @@ export interface ManagerBackend {
 }
 
 /**
- * The workspace domain slice (`lib/backend/workspaces.ts`). Split out of the
+ * The workspace domain slice (`workspaces.ts`). Split out of the
  * monolithic backend so new domains land in their own file; `HubBackend`
  * extends it, so callers still see one object.
  */

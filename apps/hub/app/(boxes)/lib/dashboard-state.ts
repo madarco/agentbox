@@ -1,5 +1,7 @@
 // The whole state a client lists (`getData`): boxes of every source, their
 // projects, workspaces, approvals and providers.
+import { ownsQueueJob, type BoxScope } from './box-scope';
+import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import type { ManagerBackend, WorkspaceBackend } from '../../(workspaces)/lib/backend-types';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
@@ -7,7 +9,7 @@ import { loadEffectiveConfig } from '@agentbox/config';
 import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
-import { mapApproval } from '../../(approvals)/lib/approvals';
+import { mapApproval, listApprovals } from '../../(approvals)/lib/approvals';
 import { createProjectCustodySlugs } from '../../(projects)/lib/project-custody';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
 import { listProjects } from '../../(projects)/lib/project-list';
@@ -103,18 +105,22 @@ function currentUser(): User {
 
 export function createDashboardState(deps: {
   handle: RelayServerHandle;
+  boxScope: BoxScope;
   workspaces: Pick<WorkspaceBackend, 'listWorkspaces' | 'workspaceIdByProject' | 'taskSummaries'>;
   managers: Pick<ManagerBackend, 'managerByBox'>;
   boxPrs: ReturnType<typeof createBoxPrLookup>;
   custodySlugs: ReturnType<typeof createProjectCustodySlugs>;
   liveStatus: ReturnType<typeof createLiveStatus>;
 }): Pick<HubBackend, 'getData'> {
-  const { handle, workspaces, managers, boxPrs, custodySlugs, liveStatus } = deps;
+  const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus } = deps;
   return {
     // authMode is layered on by source.ts (an env-derived concern), so the host
     // backend produces everything else.
     async getData(opts): Promise<Omit<HubState, 'authMode'>> {
-      const [listed, jobs] = await Promise.all([listBoxes(), loadQueue()]);
+      const tenant = opts?.tenant ?? DEFAULT_TENANT_SCOPE;
+      const [records, jobs] = await Promise.all([listBoxes(), loadQueue()]);
+      const visible = await boxScope.visible(records, tenant);
+      const listed = records.filter((b) => visible.has(b.id));
       // Workspace facts for the two payload fields they own. Read once here so
       // the mapping below stays synchronous.
       const [workspaceViews, wsByProject, taskSummaries, managerByBox] = await Promise.all([
@@ -142,7 +148,7 @@ export function createDashboardState(deps: {
       for (const j of jobs) {
         // A prepare (image-bake) job produces an artifact, not a box — it never
         // surfaces in the box list (its progress is provider status instead).
-        if (j.kind === 'prepare') continue;
+        if (j.kind === 'prepare' || !ownsQueueJob(j, tenant)) continue;
         if (j.boxId && liveIds.has(j.boxId)) continue;
         const jobTasks = taskSummaries.byJob.get(j.id);
         const jobManager = managerByBox.get(j.id);
@@ -155,7 +161,7 @@ export function createDashboardState(deps: {
           jobBoxes.push(withTasks(mapJobToBox(j, 'creating')));
         else if (j.status === 'failed') jobBoxes.push(withTasks(mapJobToBox(j, 'error')));
       }
-      const allRegistrations = await handle.store.listBoxes().catch(() => []);
+      const allRegistrations = await handle.store.listBoxes(tenant).catch(() => []);
       // Boxes the Store holds but this VPS's local state doesn't — i.e.
       // registered from a PC. Deduped by box id AND sandbox id (a box the
       // control box created locally is in both, under possibly different ids).
@@ -277,7 +283,7 @@ export function createDashboardState(deps: {
           )),
         ],
         // Block-mode approvals live in-process on the relay handle, not the Store.
-        approvals: handle.prompts.all().map(mapApproval),
+        approvals: await listApprovals(handle, tenant),
         providers: await withRemoteProviders(listProviders(jobs)),
         controlPlane: await readControlPlane(),
       };

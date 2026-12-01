@@ -51,7 +51,7 @@ import { browseDirHost } from './browse-dir';
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export interface ProjectsBackendDeps {
-  /** A project id to its folder on this hub (lib/hub-backend.ts `resolveProjectPath`). */
+  /** A project id to its folder on this hub (`project-list.ts`). */
   resolveProjectPath(projectId: string): Promise<string | null>;
   /** A repo's branches and current HEAD. */
   branchListHost(repo: string): Promise<BranchList>;

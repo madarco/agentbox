@@ -483,10 +483,10 @@ async function openBenchLab(
             carrySkip: true,
           },
         }),
-      getJob: (id) => backend.getJob(id),
+      getJob: (id) => backend.getJob(id, ALL_ORGANIZATIONS),
       destroy: (id) => backend.destroy(id),
       boxes: async () =>
-        (await backend.getData()).boxes
+        (await backend.getData({ tenant: ALL_ORGANIZATIONS })).boxes
           .filter((b) => !b.id.startsWith('job:'))
           .map((b) => ({ id: b.id, ...(b.name ? { name: b.name } : {}) })),
       sandboxes: (provider) => listProviderSandboxes(provider),
@@ -818,7 +818,9 @@ async function main(): Promise<void> {
     ...(history ? { history } : {}),
     ...(memory ? { memory } : {}),
     mcp: (scope, message) => mcpServer.handle(message, scope),
-    ...(perf ? { onBoxStatus: (boxId, snapshot) => perf.ingest(boxId, snapshot) } : {}),
+    ...(perf
+      ? { onBoxStatus: (boxId, snapshot, tenant) => perf.ingest(boxId, snapshot, tenant) }
+      : {}),
     // A device token is accepted wherever a PC used the shared admin token.
     ...(devices ? { deviceAuth: relayDeviceAuth(devices) } : {}),
     // Custody carries project seed tars, which dwarf the relay's 1 MiB
@@ -951,7 +953,7 @@ async function main(): Promise<void> {
       accounts: async () => (await backend.listAccounts()).accounts,
       runningBoxes: async () => {
         const own = new Set((await readState()).boxes.map((b) => b.id));
-        return (await backend.getData()).boxes
+        return (await backend.getData({ tenant: ALL_ORGANIZATIONS })).boxes
           .filter((b) => b.status === 'running')
           .map((b) => ({
             owned: own.has(b.id),

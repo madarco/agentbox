@@ -65,7 +65,7 @@ const jsonBody = hub.middleware(async ({ context, next }) => {
 
 /**
  * A backend refusal. Genuine missing-resource errors are 404, everything else a
- * 409, matched as narrowly as `failFromAction` in api/v1/lib/envelope.ts.
+ * 409, matched as narrowly as `failFromAction` in lib/envelope.ts.
  */
 function actionError(error: string, details?: unknown) {
   const notFound =

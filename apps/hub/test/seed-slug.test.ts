@@ -5,7 +5,7 @@ import { custodyIdentityFromRegistration, seedSlugsFor } from '../app/(projects)
  * Regression guard for the embedded/self-hosted control box: a synthetic project
  * built from a box registration MUST resolve its custody slugs, or the seed panel
  * renders empty even when custody holds the seed. We test the exact composition
- * `hub-backend.ts` uses — the registration → project mapping, then `seedSlugsFor`.
+ * `dashboard-state.ts` uses — the registration → project mapping, then `seedSlugsFor`.
  */
 describe('a project built from a registration resolves its seed slugs', () => {
   it('via the projectSlug the box registered with', () => {

@@ -201,13 +201,7 @@ export function Access({ box }: { box: Box }) {
             )}
             {webUrl ? <CopyButton url={webUrl} /> : null}
             {vncHref ? (
-              <Button
-                variant="outline"
-                size="sm"
-                href={vncHref}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <Button variant="outline" size="sm" href={vncHref} target="_blank" rel="noreferrer">
                 <Icons.ext />
                 Open VNC
               </Button>

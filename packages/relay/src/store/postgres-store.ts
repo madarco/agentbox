@@ -171,6 +171,15 @@ export class PostgresStore implements Store {
     return rows.length > 0;
   }
 
+  async boxTenant(boxId: string): Promise<TenantScope | undefined> {
+    const db = await this.db();
+    const rows = await db
+      .select({ organizationId: pgBoxes.organizationId, teamId: pgBoxes.teamId })
+      .from(pgBoxes)
+      .where(eq(pgBoxes.boxId, boxId));
+    return rows[0];
+  }
+
   async countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
     return db.$count(pgBoxes, tenantWhere(pgBoxes.organizationId, filter));

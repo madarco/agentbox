@@ -85,6 +85,7 @@ export const CLONE_RECORD_POLICY = {
   originMachineId: 'n/a',
   originMachineLabel: 'n/a',
   originFolder: 'n/a',
+  tenant: 'n/a', // the organization of whoever asks for the clone
   projectIndex: 'n/a',
   checkpointImage: 'drop',
   checkpointSource: 'drop',

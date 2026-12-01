@@ -10,6 +10,9 @@
 // relay route (the relay owns `/events` POST, not `/api/events`), so it falls
 // through to Next on the embedded server. On vercel there is no notifier — the
 // stream degrades to heartbeats only.
+//
+// A `change` carries no data, so there is nothing of an organization to filter:
+// the refetch it triggers is the scoped read.
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 

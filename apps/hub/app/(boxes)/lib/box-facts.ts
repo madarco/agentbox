@@ -1,6 +1,6 @@
 // The box seams the timeline reads (`BackendDeps.boxFacts` / `boxFact` /
 // `boxDiffStat`), built from the host's box records. Kept out of
-// `hub-backend.ts`, which only hands in the functions it owns.
+// `lib/hub-backend.ts`, which only hands in the functions it owns.
 import { hashProjectPath, type MachineRef } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
 import { BOX_WORKSPACE } from '@agentbox/sandbox-core';

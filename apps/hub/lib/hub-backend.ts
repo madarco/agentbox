@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import {
   configureBoxPushStat,
   listWorkspaces as listWorkspaceRecords,
@@ -22,6 +23,7 @@ import { createBoxCheckpointBackend } from '../app/(boxes)/lib/box-checkpoint';
 import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
 import { createBoxGitBackend } from '../app/(boxes)/lib/box-git';
 import { createBoxLinksBackend } from '../app/(boxes)/lib/box-links';
+import { createBoxScope } from '../app/(boxes)/lib/box-scope';
 import { createBoxPrLookup } from '../app/(boxes)/lib/box-prs';
 import { createBoxServicesBackend } from '../app/(boxes)/lib/box-services';
 import { createBoxTransferBackend } from '../app/(boxes)/lib/box-transfer';
@@ -84,9 +86,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   // demand. Threaded into every provider-driven path below.
   const hydrate: HydrateFn = (bid) => hydrateRegisteredBox(handle, bid);
   const boxDeps: BoxBackendDeps = { handle, hydrate };
+  const boxScope = createBoxScope({ store: handle.store });
 
-  // Domain slices (app/(<domain>)/lib). Each gets only the seams it needs, so it
-  // is testable without a relay handle and reviewable without this file.
   // Title, working-on line and tokens per agent, from the shipped history.
   const liveStatus = createLiveStatus({
     history: () => globalThis.__AGENTBOX_HUB_HISTORY,
@@ -102,7 +103,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       // would unassign its tasks on every dashboard poll.
       const [local, registered] = await Promise.all([
         listBoxes().catch(() => []),
-        handle.store.listBoxes().catch(() => []),
+        handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []),
       ]);
       return new Set([...local.map((b) => b.id), ...registered.map((r) => r.boxId)]);
     },
@@ -120,10 +121,11 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
           const origin = await hostOriginOf(root);
           if (origin) return origin;
         }
-        const reg = await handle.store.getBox(box.id).catch(() => undefined);
+        const reg = await handle.store.getBox(box.id, ALL_ORGANIZATIONS).catch(() => undefined);
         return reg?.originUrl ?? undefined;
       },
     }),
+    boxTenant: (id) => boxScope.tenantOf(id),
     pendingApprovalBoxIds: () => handle.prompts.all().map((p) => p.boxId),
     async projectBranch(projectId) {
       const root = await resolveProjectPath(projectId);
@@ -162,7 +164,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     // The repos an access check may probe: what boxes registered and what
     // workspaces name, never anything a client sends.
     knownRepoUrls: async () => {
-      const regs = await handle.store.listBoxes().catch(() => []);
+      const regs = await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []);
       const ws = await listWorkspaceRecords().catch(() => []);
       return [
         ...regs.map((r) => r.originUrl ?? ''),
@@ -197,7 +199,16 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...workspaces,
     ...managers,
     ...timeline,
-    ...createDashboardState({ handle, workspaces, managers, boxPrs, custodySlugs, liveStatus }),
+    ...createDashboardState({
+      handle,
+      boxScope,
+      workspaces,
+      managers,
+      boxPrs,
+      custodySlugs,
+      liveStatus,
+    }),
+    boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),
     ...createPruneBackend({ handle, boxGone: (id) => workspaces.boxGone(id) }),
     ...openTargetsBackend,
@@ -219,8 +230,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   // Wrapped here rather than threaded through create()'s many return paths, and
   // best-effort — a bookkeeping miss must never fail a create that succeeded.
   const createBox = hub.create;
-  hub.create = async (input, meta) => {
-    const res = await createBox(input, meta);
+  hub.create = async (input, meta, scope) => {
+    const res = await createBox(input, meta, scope);
     if (res.ok && input.managerId) {
       const attached = await managers
         .attachManagerBox(input.managerId, { boxJobId: res.jobId })

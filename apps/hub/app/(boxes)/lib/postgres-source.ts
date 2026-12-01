@@ -270,19 +270,21 @@ export async function getPostgresApprovals(filter: TenantFilter): Promise<Approv
   return approvals;
 }
 
-export async function getPostgresDashboardData(): Promise<Omit<HubState, 'authMode'>> {
+export async function getPostgresDashboardData(
+  filter: TenantFilter,
+): Promise<Omit<HubState, 'authMode'>> {
   const url = process.env.POSTGRES_URL ?? process.env.RELAY_STORE_URL;
   if (!url) throw new Error('hub: POSTGRES_URL required for the hosted source');
   const store = await getStore(url);
 
-  const regs = (await store.listBoxes()) as unknown as Registration[];
-  const statuses = await store.listStatuses();
+  const regs = (await store.listBoxes(filter)) as unknown as Registration[];
+  const statuses = await store.listStatuses(filter);
   const statusByBox = new Map(statuses.map((s) => [s.boxId, s.status as Snapshot]));
 
   // Poll-mode approvals live in Postgres, one query per box (backlog is small).
   const approvals: Approval[] = [];
   for (const r of regs) {
-    const pending = (await store.listPendingPrompts(r.boxId)) as unknown as PromptRow[];
+    const pending = (await store.listPendingPrompts(r.boxId, filter)) as unknown as PromptRow[];
     for (const row of pending) approvals.push(mapApproval(r.boxId, row));
   }
 

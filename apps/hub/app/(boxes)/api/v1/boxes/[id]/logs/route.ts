@@ -5,6 +5,7 @@
 //                       spawns the in-box `agentbox-ctl logs --follow` (docker exec
 //                       or the provider attach argv) and pipes stdout to SSE.
 // Needs the in-process host backend; the Postgres/plane path 503s.
+import { boxVisibleTo } from '@/app/(boxes)/lib/plain-guard';
 import { streamBoxLog } from '@/app/(boxes)/lib/box-log-stream';
 import { backendOrNull } from '@/lib/api-state';
 import { fail, failFromAction, ok } from '@/lib/envelope';
@@ -22,6 +23,8 @@ export async function GET(
   }
   const backend = backendOrNull();
   if (!backend) return fail('backend_unavailable', 'hub backend unavailable (run the hub server)');
+
+  if (!(await boxVisibleTo(req, backend, id))) return fail('not_found', `box ${id} not found`);
 
   const url = new URL(req.url);
   const daemon = url.searchParams.get('daemon') === '1';

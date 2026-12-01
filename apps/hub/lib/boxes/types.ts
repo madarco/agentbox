@@ -368,7 +368,7 @@ export interface Approval {
 }
 
 // A provider the box could be created on. `configured` = usable on this host
-// (docker always; a cloud provider needs its base baked — see hub-backend). The
+// (docker always; a cloud provider needs its base baked — see app/(system)/lib/provider-list.ts). The
 // modal disables unconfigured options and shows `reason`.
 /** Answer to `POST /api/v1/providers/{id}/size-check`. */
 export interface ProviderSizeCheck {

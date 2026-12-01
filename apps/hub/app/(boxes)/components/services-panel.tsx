@@ -43,7 +43,9 @@ function ServiceRow({
   return (
     <div className="flex items-center gap-3 px-4 py-2.5">
       <span className={cn('badge-dot', DOT[t])} aria-hidden />
-      <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-secondary-foreground">{svc.name}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-secondary-foreground">
+        {svc.name}
+      </span>
       <span className={cn('font-mono text-xs', TEXT[t])}>{svc.state}</span>
       {svc.restarts > 0 ? (
         <span className="font-mono text-[11px] text-muted-foreground">↻{svc.restarts}</span>
@@ -106,7 +108,12 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
       <SectionLabel
         right={
           hasServices ? (
-            <Button variant="outline" size="sm" disabled={!running || pending} onClick={() => restart(undefined)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!running || pending}
+              onClick={() => restart(undefined)}
+            >
               <Icons.refresh />
               Restart all
             </Button>
@@ -119,7 +126,9 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
         {!data && !error ? (
           <div className="px-4 py-3 text-sm text-muted-foreground">Loading…</div>
         ) : error ? (
-          <div className="px-4 py-3 text-sm text-muted-foreground">Could not load services ({error}).</div>
+          <div className="px-4 py-3 text-sm text-muted-foreground">
+            Could not load services ({error}).
+          </div>
         ) : !hasServices ? (
           <div className="px-4 py-3 text-sm text-muted-foreground">
             {data?.source === 'unavailable'
@@ -134,7 +143,12 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
               </div>
             ) : null}
             {services.map((svc) => (
-              <ServiceRow key={svc.name} svc={svc} disabled={!running || pending} onRestart={(n) => restart(n)} />
+              <ServiceRow
+                key={svc.name}
+                svc={svc}
+                disabled={!running || pending}
+                onRestart={(n) => restart(n)}
+              />
             ))}
           </>
         )}

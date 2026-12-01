@@ -4,6 +4,7 @@
 // modal) and /api/v1/jobs/[id]/logs (the public API) so the streaming logic lives
 // in one place. Plain fs reads only — never imports the relay/sandbox toolchain;
 // the log path + status come from the in-process hub backend.
+import { type TenantFilter } from '@agentbox/core';
 import { open, stat } from 'node:fs/promises';
 import type { HubBackend } from '../../../lib/boxes/backend-types';
 
@@ -37,6 +38,7 @@ export function streamJobLog(
   id: string,
   backend: HubBackend,
   logPath: string,
+  tenant: TenantFilter,
 ): Response {
   const enc = new TextEncoder();
   let offset = 0;
@@ -103,7 +105,7 @@ export function streamJobLog(
         void (async () => {
           await drain().catch(() => {});
           if (!closed && Date.now() - lastEmitAt >= HEARTBEAT_MS) write(':ping\n');
-          const cur = await backend.getJob(id).catch(() => null);
+          const cur = await backend.getJob(id, tenant).catch(() => null);
           // Surface the Claude re-login sub-state (phase/url/error) on change so the
           // UI can show the login banner + clickable link while the job is running.
           const loginJson = cur?.login ? JSON.stringify(cur.login) : '';

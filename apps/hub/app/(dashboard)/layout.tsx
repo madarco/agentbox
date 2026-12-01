@@ -9,8 +9,8 @@ import { scopeFromHeaders } from '@/lib/request-scope';
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
-  const data = await getDashboardData();
+  const { organizationId, teamId, role } = scopeFromHeaders(new Headers(await headers()));
+  const data = await getDashboardData({ tenant: { organizationId, teamId } });
   // The state is serialized into the page: a member must not get credentialed URLs.
-  const { role } = scopeFromHeaders(new Headers(await headers()));
   return <HubShell data={redactHubStateForRole(data, role)}>{children}</HubShell>;
 }

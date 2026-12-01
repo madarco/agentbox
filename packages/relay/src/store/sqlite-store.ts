@@ -238,6 +238,15 @@ export class SqliteStore implements Store {
     return rows.length > 0;
   }
 
+  async boxTenant(boxId: string): Promise<TenantScope | undefined> {
+    const db = await this.db();
+    const rows = await db
+      .select({ organizationId: sqliteBoxes.organizationId, teamId: sqliteBoxes.teamId })
+      .from(sqliteBoxes)
+      .where(eq(sqliteBoxes.boxId, boxId));
+    return rows[0];
+  }
+
   async countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
     return db.$count(sqliteBoxes, tenantWhere(sqliteBoxes.organizationId, filter));

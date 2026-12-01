@@ -1,10 +1,8 @@
+import type { TenantScope } from '@agentbox/core';
 import type { ManagerCarrier, ManagerExec, PushLineStat, SpawnPtyHost } from '@agentbox/relay';
-// The seams a domain backend slice is built from.
-//
-// `lib/hub-backend.ts` had grown past 3800 lines because every feature appended
-// its methods there. A slice takes this narrow dependency object instead of the
-// relay handle, so it can be unit-tested without a relay and reviewed without
-// reading the box/provider code it does not touch.
+// The seams a domain backend slice (`app/(<domain>)/lib`) is built from: a narrow
+// object instead of the relay handle, so a slice is unit-tested without a relay
+// and reviewed without reading the box/provider code it does not touch.
 import type { HostArg, QueueJob, ReconcileContext } from '@agentbox/relay';
 import { hostname as osHostname } from 'node:os';
 import { tryGetMachineId, type MachineRef } from '@agentbox/config';
@@ -110,6 +108,8 @@ export interface BackendDeps {
    * control box has never seen it.
    */
   projectRoot?(projectId: string): Promise<string | undefined>;
+  /** The organization and team a box belongs to; undefined when nothing says (the default). */
+  boxTenant?(id: string): Promise<TenantScope | undefined>;
   /** `git diff --shortstat` in a running box; null when the exec fails. */
   boxDiffStat?(box: TimelineBoxFact): Promise<DiffStat | null>;
   /**

@@ -765,8 +765,8 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
   const gitCheckout = hub.gitCheckout.bind(hub);
   const gitNewBranch = hub.gitNewBranch.bind(hub);
 
-  hub.create = async (input, meta) => {
-    const res = await create(input, meta);
+  hub.create = async (input, meta, scope) => {
+    const res = await create(input, meta, scope);
     // Exactly one of the two is set: a local create names a project, a hub-routed
     // one names the repo it will clone and holds no folder for it. Guarding on
     // `projectId` alone made the repo join below unreachable.

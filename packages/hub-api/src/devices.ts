@@ -28,7 +28,7 @@ export const pendingCodeSchema = z.object({
   label: z.string(),
   createdAt: isoDate,
   expiresAt: isoDate,
-  // Key order is the service's own (lib/backend/devices.ts): zod emits keys in
+  // Key order is the service's own (app/(devices)/lib/devices.ts): zod emits keys in
   // schema order, and the wire kept that order before the contract.
   proven: z.boolean().describe("The request carried that device's current token"),
   sourceIp: z.string().describe('Address the code was opened from (empty when unknown)'),
