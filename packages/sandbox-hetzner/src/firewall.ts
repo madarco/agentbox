@@ -240,15 +240,17 @@ export async function writeBoxFirewall(
  * server when we try to delete it — `deleteServer()` returns as soon as the
  * delete action is *enqueued*, not after the server's firewall attachment
  * is torn down, so a quick subsequent `deleteFirewall()` will collide.
- * We poll for a short window (default 60s, intervals doubled to 8s) to
- * cover the typical 5–15s detach lag before giving up.
+ * We poll (default 180s, intervals doubled to 8s): the detach lag is
+ * typically 5–15s but has been seen past 60s, and giving up fails the
+ * destroy and leaks the firewall, since a retry finds no server to read
+ * its id from.
  */
 export async function deletePerBoxFirewall(
   client: HetznerClient,
   firewallId: number,
   opts: { detachWaitMs?: number } = {},
 ): Promise<void> {
-  const deadline = Date.now() + (opts.detachWaitMs ?? 60_000);
+  const deadline = Date.now() + (opts.detachWaitMs ?? 180_000);
   let interval = 1_000;
   while (true) {
     try {
