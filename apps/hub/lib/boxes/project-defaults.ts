@@ -9,7 +9,7 @@
 // pre-selection degrades to the plain default instead of a create that fails.
 import type { AgentOption, Project, ProviderOption } from './types';
 
-/** The fallbacks, matching what the pickers did before any memory existed. */
+/** What the pickers show before (or without) a catalog. */
 export const FALLBACK_PROVIDER = 'docker';
 export const FALLBACK_AGENT = 'claude';
 
@@ -28,7 +28,9 @@ export function usableProvider(
 }
 
 /**
- * The provider a create form should open on. A `docker:<alias>` remote-docker
+ * The provider a create form should open on: what the project last used, else the
+ * hub's configured default, else the first provider it can create on. Never a name
+ * the catalog lacks — a control box lists no plain `docker` at all. A `docker:<alias>` remote-docker
  * spec round-trips only when the catalog was fetched with `hosts=expand` (the
  * create picker does); otherwise it fails the lookup and falls back, which is
  * the right answer — that host isn't offered.
@@ -38,7 +40,10 @@ export function defaultProviderFor(
   providers: readonly ProviderOption[],
 ): string {
   const want = project?.lastProvider ?? undefined;
-  return usableProvider(want, providers) ? want! : FALLBACK_PROVIDER;
+  if (usableProvider(want, providers)) return want!;
+  const usable = providers.filter((p) => usableProvider(p.id, providers));
+  const pick = usable.find((p) => p.default) ?? usable[0] ?? providers[0];
+  return pick?.id ?? FALLBACK_PROVIDER;
 }
 
 /**

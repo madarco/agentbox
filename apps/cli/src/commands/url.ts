@@ -18,7 +18,7 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { withOwningHub } from '../control-plane/with-hub.js';
+import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -110,10 +110,10 @@ async function resolveViaProvider(box: BoxRecord, opts: UrlOptions): Promise<str
   const p = await providerForBox(box);
   const state = await p.probeState(box);
   if (state === 'paused') {
-    log.info('box is paused; resuming');
+    startNotice(opts, 'box is paused; resuming');
     await p.resume(box);
   } else if (state === 'stopped') {
-    log.info('box is stopped; starting');
+    startNotice(opts, 'box is stopped; starting');
     await p.start(box);
   } else if (state === 'missing') {
     throw new Error(`cloud sandbox for ${box.name} is missing; was it deleted?`);
@@ -123,6 +123,12 @@ async function resolveViaProvider(box: BoxRecord, opts: UrlOptions): Promise<str
   // `agentbox url --loopback` silently return the proxied URL for every cloud
   // box — the flag's one job.
   return p.resolveUrl(box, { kind: 'web', ttl, ...(opts.loopback ? { loopback: true } : {}) });
+}
+
+/** Keep `--print` pipeable: clack writes to stdout, so the notice goes to stderr there. */
+function startNotice(opts: UrlOptions, message: string): void {
+  if (opts.print) process.stderr.write(`${message}\n`);
+  else log.info(message);
 }
 
 /**
@@ -194,7 +200,9 @@ export const urlCommand = new Command('url')
       //
       // `--loopback` / `--ttl` are the exception: they need provider-level URL
       // computation the route does not express, so they fall through below.
-      if (!opts.loopback && opts.ttl === undefined) {
+      // So is a control box's docker box, whose URL only this machine can open
+      // (see boxUrlsResolveHere).
+      if (!opts.loopback && opts.ttl === undefined && !boxUrlsResolveHere(box)) {
         // Box-scoped, so it goes to the box's OWNING hub (withOwningHub); a plain
         // withHubClient would send a docker box's request to a configured remote
         // control box that never owned it → `not_found`. Captured via closure

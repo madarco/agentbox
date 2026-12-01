@@ -154,6 +154,8 @@ function CreateBoxModal({
   // The project whose remembered defaults have been applied. Seeding is latched
   // on it so a background refresh cannot overwrite what the user is looking at.
   const [seededFor, setSeededFor] = useState<string | null>(null);
+  // The user chose a provider for this project: the catalog must not move it.
+  const providerPicked = useRef(false);
   // The agent catalog (GET /api/v1/agents). Null until it lands — the built-ins
   // paint meanwhile so the form doesn't flash an empty picker.
   const [fetchedAgents, setFetchedAgents] = useState<AgentOption[] | null>(null);
@@ -421,6 +423,7 @@ function CreateBoxModal({
   // an unchanged value bails out, so an unusable `desired*` cannot loop.
   useEffect(() => {
     if (seededFor !== projectId || !providerUsable) {
+      providerPicked.current = false;
       setProvider(desiredProvider);
       setAgent(desiredAgent as Agent);
       setSeededFor(projectId);
@@ -430,6 +433,14 @@ function CreateBoxModal({
     // `desired*` is deliberately NOT a dependency: it is READ when the latch
     // opens, never followed.
   }, [projectId, seededFor, providerUsable, agentUsable]);
+
+  // The store list that seeds the first paint names neither the hub's default nor
+  // its `docker:<alias>` hosts, and the seed is usable, so the latch would keep it.
+  // Seed once more from the fetched catalog.
+  const catalogLoaded = fetchedProviders !== null;
+  useEffect(() => {
+    if (catalogLoaded && !providerPicked.current) setProvider(desiredProvider);
+  }, [catalogLoaded]);
 
   // `provider` state always holds a concrete id (init 'docker'), but its TYPE is optional.
   const providerId = provider ?? 'docker';
@@ -1031,7 +1042,13 @@ function CreateBoxModal({
               </Field>
             ) : null}
             <Field label="Provider">
-              <Select value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <Select
+                value={provider}
+                onChange={(e) => {
+                  providerPicked.current = true;
+                  setProvider(e.target.value);
+                }}
+              >
                 {providers.map((p) => (
                   <option
                     key={p.id}

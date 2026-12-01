@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { HubTarget } from '../src/commands/hub.js';
 import {
   boxOwningHubIsLocal,
+  boxUrlsResolveHere,
   exitCodeForApiError,
+  hostFileHubIsLocal,
   hubApiTargetFrom,
   isSupportedApiVersion,
 } from '../src/control-plane/with-hub.js';
@@ -78,10 +80,41 @@ describe('boxOwningHubIsLocal (the one ownership predicate)', () => {
     expect(boxOwningHubIsLocal({})).toBe(true); // undefined provider defaults to docker
   });
 
+  it('is NOT local-owned for a remote-docker box a control box built (docker:hub)', () => {
+    const cloud = { controlPlaneUrl: 'https://cp.example' };
+    expect(boxOwningHubIsLocal({ provider: 'remote-docker', cloud })).toBe(false);
+    expect(boxOwningHubIsLocal({ provider: 'docker', cloud })).toBe(false);
+  });
+
+  it('stays local for a box this machine seeded, whose plane is only its relay', () => {
+    const cloud = { controlPlaneUrl: 'https://cp.example', hostSeeded: true };
+    expect(boxOwningHubIsLocal({ provider: 'remote-docker', cloud })).toBe(true);
+  });
+
   it('is NOT local-owned for any cloud provider', () => {
     for (const p of ['e2b', 'vercel', 'hetzner', 'daytona', 'digitalocean']) {
       expect(boxOwningHubIsLocal({ provider: p }), p).toBe(false);
     }
+  });
+});
+
+describe('what stays on this machine for a hub-owned box', () => {
+  const hubBox = {
+    provider: 'remote-docker',
+    cloud: { controlPlaneUrl: 'https://cp.example' },
+  };
+
+  it('resolves its URLs here: the owner could only name its own loopback', () => {
+    expect(boxUrlsResolveHere(hubBox)).toBe(true);
+    expect(boxUrlsResolveHere({ provider: 'remote-docker' })).toBe(false);
+    expect(boxUrlsResolveHere({ provider: 'docker' })).toBe(false);
+    expect(boxUrlsResolveHere({ provider: 'e2b', cloud: hubBox.cloud })).toBe(false);
+  });
+
+  it('uploads through the hub that has the files', () => {
+    expect(hostFileHubIsLocal(hubBox)).toBe(true);
+    expect(hostFileHubIsLocal({ provider: 'docker' })).toBe(true);
+    expect(hostFileHubIsLocal({ provider: 'e2b' })).toBe(false);
   });
 });
 

@@ -856,13 +856,12 @@ const HUB_NOT_FOUND = Symbol('hub-not-found');
  * `resolveBoxPromptSource` — the SAME resolver `approvals`/`approve` use, so all
  * five agent commands agree about ownership.
  *
- * It cannot be `withOwningHub` here. That routes by provider family and retries
- * the other hub on `not_found`, which sounds equivalent but isn't: a hub box the
- * local registry knows (every hub create adopts one) makes the local hub answer
- * `{claude: null}` — a 200, not a `not_found` — so the retry never fires and the
- * command reports "no snapshot yet" for a box that is parked on a prompt.
- * Observed live on a `docker:hub` box: `approvals` listed its plan while `state`
- * and `get-plan-question` both said there was nothing.
+ * It cannot be `withOwningHub` here: that answers who drives the box's COMPUTE,
+ * and the snapshot lives where the box's relay is. The two differ for a
+ * remote-docker box created inline next to a control box (its relay is the plane,
+ * its engine is dialed from here), and the retry on `not_found` cannot save a
+ * wrong guess — a hub that merely knows the record answers `{claude: null}`, a
+ * 200, for a box that is parked on a prompt.
  *
  * Returns:
  *   - the snapshot, or null when the box is known but has no snapshot yet,
