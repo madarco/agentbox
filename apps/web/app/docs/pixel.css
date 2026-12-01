@@ -274,7 +274,8 @@
 .agb-ver,
 .agb-search kbd,
 #nd-page figure.shiki button,
-#nd-sidebar a[data-active] {
+#nd-sidebar [data-radix-scroll-area-viewport] a[data-active],
+#nd-sidebar-mobile [data-radix-scroll-area-viewport] a[data-active] {
   --n: 2px;
   border-radius: 0;
   clip-path: polygon(
@@ -306,7 +307,8 @@
 /* Their focus ring is drawn outside the box, so it drops the notches while focused. */
 .agb-ver:focus-visible,
 #nd-page figure.shiki button:focus-visible,
-#nd-sidebar a[data-active]:focus-visible {
+#nd-sidebar [data-radix-scroll-area-viewport] a[data-active]:focus-visible,
+#nd-sidebar-mobile [data-radix-scroll-area-viewport] a[data-active]:focus-visible {
   clip-path: none;
 }
 
@@ -365,14 +367,16 @@
 }
 
 /* ── sidebar and table of contents ────────────────────────────────────────── */
-#nd-sidebar a[data-active]::before {
+#nd-sidebar [data-radix-scroll-area-viewport] a[data-active]::before,
+#nd-sidebar-mobile [data-radix-scroll-area-viewport] a[data-active]::before {
   content: '';
   width: 6px;
   height: 6px;
   flex: none;
   background: var(--agb-dot);
 }
-#nd-sidebar a[data-active='true']::before {
+#nd-sidebar [data-radix-scroll-area-viewport] a[data-active='true']::before,
+#nd-sidebar-mobile [data-radix-scroll-area-viewport] a[data-active='true']::before {
   background: var(--color-fd-primary);
 }
 #toc-title {

@@ -170,7 +170,8 @@ kbd {
 }
 
 /* Sidebar group separators (e.g. "Getting started") — Pixelify, like the mockup. */
-#nd-sidebar p {
+#nd-sidebar p,
+#nd-sidebar-mobile p {
   font-family: var(--font-agb-pixel), var(--font-agb-mono), monospace !important;
   font-size: 14.5px !important;
   letter-spacing: 0;
