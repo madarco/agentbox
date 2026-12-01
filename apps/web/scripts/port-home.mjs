@@ -90,7 +90,7 @@ async function home(require, icons) {
     css: [{ raw: read('feature-widgets.css') }],
     keyframes: true,
   });
-  const css = `${purged.css.trim()}\n\n${read('home-v7.css').trim()}`;
+  const css = `${purged.css.trim()}\n\n${read('home-v7.css').trim()}\n\n${read('game-v7.css').trim()}`;
 
   const head = `<title>${title}</title>
 <meta name="description" content="${description}" />
@@ -142,6 +142,7 @@ ${css}
     'feature-widgets.js': widgetsJs,
     'pixels-v7.js': read('pixels-v7.js'),
     'home-v7.js': swap(read('home-v7.js'), 'src="assets/', 'src="/assets/'),
+    'game-v7.js': read('game-v7.js'),
   };
   for (const [src, js] of Object.entries(scripts)) {
     html = swap(html, `<script src="${src}"></script>`, inline(js));

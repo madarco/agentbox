@@ -14,7 +14,7 @@ documentation. Deployed on Vercel as a single Next.js app.
   sprites) — that's why it stays a static document instead of being ported to
   React. **Don't edit `home.html` by hand**: the design source is the sibling
   `../agentbox-design` folder (`AgentBox Home v7.html` + `home-v7.css`/`.js`,
-  `pixels-v7.js`, `feature-widgets.*`), and `node scripts/port-home.mjs` writes
+  `pixels-v7.js`, `game-v7.*` (the hero mini game), `feature-widgets.*`), and `node scripts/port-home.mjs` writes
   `home.html`, `public/hub-demo/` and `public/assets/brands/` from it. The
   canonical/social `<head>` tags live in that script.
 - The home's hub section frames **`public/hub-demo/`**, the hub prototype
