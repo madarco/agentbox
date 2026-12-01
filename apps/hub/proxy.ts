@@ -201,7 +201,15 @@ async function sessionMembership(
 }
 
 function forbidden(request: NextRequest, message: string): NextResponse {
-  return isApiSurface(request.nextUrl.pathname)
+  const path = request.nextUrl.pathname;
+  // `/api/rpc` answers in oRPC's RPC error body, which the pages' RPCLink decodes.
+  if (path === '/api/rpc' || path.startsWith('/api/rpc/')) {
+    return NextResponse.json(
+      { json: { defined: false, code: 'forbidden', status: 403, message } },
+      { status: 403 },
+    );
+  }
+  return isApiSurface(path)
     ? NextResponse.json({ error: { code: 'forbidden', message } }, { status: 403 })
     : new NextResponse(message, { status: 403, headers: { 'content-type': 'text/plain' } });
 }

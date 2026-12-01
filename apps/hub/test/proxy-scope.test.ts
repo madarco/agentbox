@@ -147,7 +147,9 @@ describe('actor x role x method on /api/v1/boxes', () => {
   it('applies the table to /api/rpc and to server actions', async () => {
     const member = { as: 'session', role: 'member' } as const;
     expect((await proxy(request(member, 'POST', '/api/rpc/devices/list'))).status).toBe(200);
-    expect((await proxy(request(member, 'POST', '/api/rpc/devices/approve'))).status).toBe(403);
+    const rpc = await proxy(request(member, 'POST', '/api/rpc/devices/approve'));
+    expect(rpc.status).toBe(403);
+    expect(await rpc.json()).toMatchObject({ json: { code: 'forbidden', status: 403 } });
     const action = await proxy(request(member, 'POST', '/', { 'next-action': 'abc' }));
     expect(action.status).toBe(403);
     expect(action.headers.get('content-type')).toContain('text/plain');
