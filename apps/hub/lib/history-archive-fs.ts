@@ -2,7 +2,7 @@
 // Object storage slots in behind the same `HistoryArchive` interface later.
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import type { HistoryArchive } from './backend/history';
+import type { HistoryArchive } from '../app/(history)/lib/history';
 
 export function fsHistoryArchive(root: string): HistoryArchive {
   const base = resolve(root);

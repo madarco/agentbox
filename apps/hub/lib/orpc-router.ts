@@ -4,6 +4,8 @@ import { benchmarksRouter } from '@/app/(benchmarks)/lib/procedures';
 import { devicesRouter } from '@/app/(devices)/lib/procedures';
 import { activityRouter, approvalsRouter } from '@/app/(approvals)/lib/procedures';
 import { accountsRouter } from '@/app/(subscriptions)/lib/procedures';
+import { historyRouter } from '@/app/(history)/lib/procedures';
+import { usageRouter } from '@/app/(usage)/lib/procedures';
 import { skillsRouter } from '@/app/(skills)/lib/procedures';
 import { projectsRouter } from '@/app/(projects)/lib/procedures';
 import { systemRouter } from '@/app/(system)/lib/procedures';
@@ -16,6 +18,8 @@ export const hubRouter = hub.router({
   approvals: approvalsRouter,
   activity: activityRouter,
   accounts: accountsRouter,
+  history: historyRouter,
+  usage: usageRouter,
   skills: skillsRouter,
   projects: projectsRouter,
   system: systemRouter,

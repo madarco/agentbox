@@ -13,7 +13,7 @@ import {
   type TenantFilter,
   type TenantScope,
 } from '@agentbox/core';
-import type { BoxPlacement } from '../../../lib/backend/history';
+import type { BoxPlacement } from '../../(history)/lib/history';
 
 /** min / sum / max over a bucket's samples; the view turns sum into avg. */
 export interface Agg {

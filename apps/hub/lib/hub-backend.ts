@@ -53,12 +53,12 @@ import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/
 import { installActivityBoxContext, withBoxActivity } from '../app/(approvals)/lib/activity';
 import { answerApproval, listApprovals, mapApproval } from '../app/(approvals)/lib/approvals';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
-import { lifecycleHistoryFlush } from './backend/history-flush';
-import { refreshUsageAfterFlush } from './backend/usage-stats';
+import { lifecycleHistoryFlush } from '../app/(history)/lib/history-flush';
+import { refreshUsageAfterFlush } from '../app/(usage)/lib/usage-stats';
 import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
 import { createRepoCheckpoints } from '../app/(projects)/lib/checkpoints';
+import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
 import { createProjectsBackend } from '../app/(projects)/lib/projects-backend';
-import { createHostSessionsBackend } from './backend/history-host';
 import { addBoxAgent } from './backend/box-agents';
 import {
   isSwitchingAccount,

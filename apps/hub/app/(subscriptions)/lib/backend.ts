@@ -2,6 +2,7 @@
 // store of this hub's machine and the hub-driven sign-in, wired to the relay.
 import type { RelayServerHandle } from '@agentbox/relay';
 import { readAccountSecret, readState } from '@agentbox/sandbox-core';
+import { historyAccountAuth, historyAccountLimits } from '@/app/(history)/lib/history-accounts';
 import { createLimitsSource } from './account-limits';
 import { createAccountLoginBackend } from './account-login';
 import { cliPropagate, createAccountBackend } from './accounts';
@@ -13,8 +14,7 @@ export function createSubscriptionsBackend(
   // One per hub: it caches each account's last usage-endpoint read.
   const accountLimits = createLimitsSource({
     readSecret: (agent, id) => readAccountSecret(agent, id),
-    transcriptLimits: async (subscription) =>
-      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountLimits(subscription)) ?? null,
+    transcriptLimits: historyAccountLimits,
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
   // A box records its account in state.json AND in its relay registration;
@@ -29,8 +29,7 @@ export function createSubscriptionsBackend(
         : cliPropagate(agent, id),
     // Imports mirror a login into the hub's custody; `rm` drops its copies.
     custody: () => handle.custody ?? null,
-    authEvidence: async (subscription) =>
-      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountAuth(subscription)) ?? null,
+    authEvidence: historyAccountAuth,
     // A local box is in both: its state.json record (the richer one) wins.
     boxes: async () => {
       const local = (await readState()).boxes;

@@ -5,7 +5,10 @@
 // box's current session is ingested, and the change notifier fires only when
 // a value changed, at most once every 30s for the whole hub (the notifier is
 // global: every client refetches every box on it).
-import type { HistoryLiveRow, HistoryRepo, HistoryService } from './history';
+// Box ids and box state are the machine's, not an organization's: a box's
+// sessions are read wherever they are stored.
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
+import type { HistoryLiveRow, HistoryRepo, HistoryService } from '../../app/(history)/lib/history';
 import type { AgentLiveUsage, AgentStatusWire, Box } from '../boxes/types';
 
 export const LIVE_NOTIFY_MIN_INTERVAL_MS = 30_000;
@@ -57,12 +60,12 @@ export async function currentSessionKey(
   if (entry.sessionId) {
     const key = `${agent}:${entry.sessionId}`;
     // Keys are global: a session another box ran is not this box's to show.
-    const session = await repo.getSession(key);
+    const session = await repo.getSession(key, ALL_ORGANIZATIONS);
     return session?.boxId && session.boxId !== boxId ? null : key;
   }
-  const key = await repo.latestBoxSession(boxId, agent);
+  const key = await repo.latestBoxSession(boxId, agent, ALL_ORGANIZATIONS);
   if (!key || !entry.updatedAt) return key;
-  const last = Date.parse((await repo.getSession(key))?.lastTs ?? '');
+  const last = Date.parse((await repo.getSession(key, ALL_ORGANIZATIONS))?.lastTs ?? '');
   const reported = Date.parse(entry.updatedAt);
   return Number.isFinite(last) && Number.isFinite(reported) && last < reported - FALLBACK_STALE_MS
     ? null
@@ -101,7 +104,10 @@ export async function liveSummary(
   repo: Pick<HistoryRepo, 'getSession' | 'liveRow'>,
   sessionKey: string,
 ): Promise<AgentLiveSummary | null> {
-  const [session, row] = await Promise.all([repo.getSession(sessionKey), repo.liveRow(sessionKey)]);
+  const [session, row] = await Promise.all([
+    repo.getSession(sessionKey, ALL_ORGANIZATIONS),
+    repo.liveRow(sessionKey, ALL_ORGANIZATIONS),
+  ]);
   if (!session && !row) return null;
   const activity = row?.plan ?? row?.activity ?? undefined;
   const usage = row ? liveUsage(row) : undefined;

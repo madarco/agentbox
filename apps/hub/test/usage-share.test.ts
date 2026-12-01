@@ -13,7 +13,7 @@ import {
   previewUsageShare,
   type ShareStore,
   type UsageShareDeps,
-} from '../lib/backend/usage-share';
+} from '../app/(usage)/lib/usage-share';
 
 let dir: string;
 let store: ShareStore;

@@ -1,4 +1,4 @@
-import type { HostSessionsBackend } from '../backend/history-host';
+import type { HostSessionsBackend } from '../../app/(history)/lib/history-host';
 import type { AddBoxAgentResult } from '../backend/box-agents';
 import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';

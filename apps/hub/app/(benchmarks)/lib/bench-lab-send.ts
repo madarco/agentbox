@@ -26,7 +26,7 @@ import {
 import type { LabCellRow, LabRunRow } from './bench-lab';
 import { providerKind } from './bench-lab-matrix';
 import type { EngineClass, MachineInfo } from './docker-machine';
-import { siteUrlProblem } from '../../../lib/backend/usage-share';
+import { siteUrlProblem } from '../../(usage)/lib/usage-share';
 
 export const DEFAULT_BENCH_LAB_ENDPOINT = BUILT_IN_DEFAULTS.bench.lab.endpoint;
 /** The site takes runs whose day is at most this old (`BENCH_LAB_MAX_AGE_DAYS`). */

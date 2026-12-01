@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -7,10 +8,10 @@ import {
   type McpApprovalRequest,
   type McpBoxScope,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
-import { createMemoryService } from '../lib/backend/history-memory';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
+import { createMemoryService } from '../app/(history)/lib/history-memory';
 import { createMcpServer, type McpHubScope, type McpScope } from '../lib/backend/mcp';
-import { historyMcpTools } from '../lib/backend/mcp-history';
+import { historyMcpTools } from '../app/(history)/lib/mcp-history';
 import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
 
 const mod: AgentHistoryModule = {
@@ -244,7 +245,7 @@ describe('history tools', () => {
     expect(approvals[0]!.message).toContain('feedback-tests.md');
     await new Promise((res) => setTimeout(res, 20));
     const key = { repoKey: 'github.com/owner/repo', agent: 'claude', scope: 'project' as const };
-    const file = await memory.file(key, 'feedback-tests.md');
+    const file = await memory.file(key, 'feedback-tests.md', undefined, ALL_ORGANIZATIONS);
     expect(file?.bytes.toString()).toBe('run the tests first; token ******');
     expect(file?.view.origin.boxId).toBe('box-new');
     const list = await call(server, scope, 'memory_list', {});
@@ -265,7 +266,7 @@ describe('history tools', () => {
     );
     expect(rejected.structuredContent.status).toBe('pending');
     await new Promise((res) => setTimeout(res, 20));
-    expect(await memory.file(key, 'other.md')).toBeNull();
+    expect(await memory.file(key, 'other.md', undefined, ALL_ORGANIZATIONS)).toBeNull();
     const bad = await call(server, scope, 'memory_propose', {
       path: '../etc/passwd',
       content: 'x',
@@ -294,7 +295,9 @@ describe('history tools', () => {
     });
     approve(true);
     await new Promise((res) => setTimeout(res, 20));
-    expect((await memory.file(key, 'x.md'))?.bytes.toString()).toBe('newer');
+    expect((await memory.file(key, 'x.md', undefined, ALL_ORGANIZATIONS))?.bytes.toString()).toBe(
+      'newer',
+    );
   });
 
   it('pages sessions_list inside the 500-row listing and flags a capped session_get range', async () => {

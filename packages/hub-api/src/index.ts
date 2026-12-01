@@ -5,6 +5,8 @@ import { benchmarksContract } from './benchmarks.js';
 import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { historyContract } from './history.js';
+import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
 import { systemContract } from './system.js';
@@ -16,6 +18,8 @@ export const hubApiContract = {
   approvals: approvalsContract,
   activity: activityContract,
   accounts: accountsContract,
+  history: historyContract,
+  usage: usageContract,
   skills: skillsContract,
   projects: projectsContract,
   system: systemContract,
@@ -25,7 +29,9 @@ export const hubApiContract = {
 };
 export type HubApiContract = typeof hubApiContract;
 
-export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export { asIs, hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export * from './history.js';
+export * from './usage.js';
 export {
   API_ERROR_STATUS,
   apiError,

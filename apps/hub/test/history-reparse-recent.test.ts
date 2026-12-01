@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import {
   type AgentHistoryModule,
   type HistoryRecord,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 
 // Its own agent id and file: it re-registers the agent's parser at newer versions.
@@ -113,12 +114,12 @@ describe('re-parse scoped to the recent window', () => {
     await ship('old', NOW - 30 * DAY, 10);
     registerAgentHistoryModule(moduleAt(2, 1));
     expect(await svc.reparse()).toBe(1);
-    expect(await repo.getSession(`${AGENT}:recent`)).toMatchObject({
+    expect(await repo.getSession(`${AGENT}:recent`, ALL_ORGANIZATIONS)).toMatchObject({
       parserVersion: 2,
       outputTokens: 20,
     });
     // Stamped current, its projection untouched.
-    expect(await repo.getSession(`${AGENT}:old`)).toMatchObject({
+    expect(await repo.getSession(`${AGENT}:old`, ALL_ORGANIZATIONS)).toMatchObject({
       parserVersion: 2,
       outputTokens: 10,
     });
@@ -131,7 +132,7 @@ describe('re-parse scoped to the recent window', () => {
     await ship('old', NOW - 30 * DAY, 10);
     registerAgentHistoryModule(moduleAt(3, 2));
     expect(await svc.reparse()).toBe(1);
-    expect(await repo.getSession(`${AGENT}:old`)).toMatchObject({
+    expect(await repo.getSession(`${AGENT}:old`, ALL_ORGANIZATIONS)).toMatchObject({
       parserVersion: 3,
       outputTokens: 20,
     });
@@ -149,6 +150,7 @@ describe('re-parse scoped to the recent window', () => {
     raw.close();
     const reopened = await open();
     const rows = await reopened.repo.usage({
+      scope: ALL_ORGANIZATIONS,
       by: ['session'],
       tzOffsetMin: 0,
       limit: 10,
