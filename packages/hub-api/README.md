@@ -167,3 +167,19 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   use `z.boolean()` where the hand-written document says `type: boolean`.
 - **Path-level `parameters`** in the hand-written document apply to each
   operation; the comparison test merges them.
+- **Outputs whose key order is data** (workspaces): a record spread from a
+  file and patched over time has no fixed key order, and a zod output schema
+  (or `asIs`, whose matching values are rebuilt too) re-emits keys in schema
+  order and drops unknown ones. `wire(schema)` (`src/wire.ts`) serves the
+  handler's value untouched and only documents it: the hub's generator reads
+  `schema` through a converter in `lib/orpc-openapi.ts`. Nothing checks it at
+  request time, so pair it with a test that parses recorded bodies against
+  the schema (`apps/hub/test/workspaces-wire.test.ts`).
+- **A path `id` and a body `id`** (`POST /workspaces/{id}/managers/register`):
+  a compact input merges params over the body, so the body's `id` is lost.
+  Use `inputStructure: 'detailed'`; it also lets a body schema answer "body
+  must be a JSON object" for an array, which a compact input with path params
+  silently drops.
+- **Agent accept-lists from the registry**: the contract cannot import the
+  hub, so `setManagerAgents(fn)` lets the hub supply the list the schema and
+  its message read at validation time.

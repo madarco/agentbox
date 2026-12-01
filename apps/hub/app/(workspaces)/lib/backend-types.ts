@@ -23,7 +23,6 @@ import type {
   WorkTaskStatus,
 } from '@agentbox/relay';
 
-
 /**
  * A host agent session as the CLI names it (`X-AgentBox-Session`), plus the turn
  * that caller read from its own transcript (`X-AgentBox-Session-Turn`).

@@ -4,13 +4,7 @@ import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { SkillsBackend } from '../backend/skills-backend';
 import type { PcSkillsBackend } from '../backend/skills-pc';
-import type {
-  HubState,
-  ManagerView,
-  ProviderOption,
-  ProviderSizeCheck,
-  WorkspaceView,
-} from './types';
+import type { HubState, ProviderOption, ProviderSizeCheck } from './types';
 import type { AgentId } from '@agentbox/core';
 import type { GitAccountView } from '@agentbox/relay';
 import type {
@@ -20,29 +14,9 @@ import type {
   WorkspaceBackend,
 } from '../../app/(workspaces)/lib/backend-types';
 
+import type { CheckoutFilter, CheckoutRecord, CheckoutReport } from '@agentbox/relay';
+
 export type * from '../../app/(workspaces)/lib/backend-types';
-import type {
-  AddWorkspaceInput,
-  BoxTaskSummary,
-  CheckoutFilter,
-  CheckoutRecord,
-  CheckoutReport,
-  HostSession,
-  ManagerBoxTarget,
-  ManagerHeartbeat,
-  ManagerRegistration,
-  ManagerStatus,
-  TimelineEvent,
-  TimelineEventInput,
-  TimelineEventType,
-  TimelineNoteKind,
-  TimelinePr,
-  TimelineStamp,
-  WorkspaceProjectInput,
-  WorkTask,
-  WorkTaskExternalRef,
-  WorkTaskStatus,
-} from '@agentbox/relay';
 
 // Result of a lifecycle server action.
 // `refused`: the hub said no before trying (an unknown box, a box mid account
@@ -1178,7 +1152,6 @@ export interface CheckoutBackend {
   /** Record folders on THIS hub's own disk (project registration). Best-effort. */
   recordLocalCheckouts(folders: readonly string[]): Promise<void>;
 }
-
 
 export type AccountResult<T> =
   | { ok: true; value: T }

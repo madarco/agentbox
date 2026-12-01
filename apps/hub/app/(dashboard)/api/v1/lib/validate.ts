@@ -7,7 +7,6 @@ import type {
   CreateBoxOpts,
   RestoreProjectInput,
 } from '@/lib/boxes/backend-types';
-import type { ManagerBoxTarget, TimelineEventInput } from '@agentbox/relay';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; details?: unknown };
 

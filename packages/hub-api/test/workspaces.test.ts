@@ -14,7 +14,10 @@ type Proc = { '~orpc': { inputSchema?: AnySchema } };
 
 /** Validates `{ body }` against a procedure's input; `ok` with the parsed body, or the first message. */
 function parseBody(proc: Proc, body: unknown) {
-  const res = proc['~orpc'].inputSchema!['~standard'].validate({ params: { id: 'w', taskId: 'T-1' }, body });
+  const res = proc['~orpc'].inputSchema!['~standard'].validate({
+    params: { id: 'w', taskId: 'T-1' },
+    body,
+  });
   if (res instanceof Promise) throw new Error('async schema');
   if (res.issues) return { ok: false as const, message: res.issues[0]!.message };
   return { ok: true as const, value: (res.value as { body: Record<string, unknown> }).body };

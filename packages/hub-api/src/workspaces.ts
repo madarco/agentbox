@@ -128,7 +128,7 @@ const optManagerId = (field: string) => {
 const MACHINE_ID_MSG = 'machineId must be a machine id (a lowercase UUID)';
 const machineId = z
   .guid({ error: MACHINE_ID_MSG })
-  .regex(MACHINE_ID_RE, MACHINE_ID_MSG)
+  .refine((v) => MACHINE_ID_RE.test(v), { error: MACHINE_ID_MSG })
   .optional()
   .describe(
     "That machine's `~/.agentbox/machine-id`: its identity. `host` is only its label. Optional for clients that predate machine ids.",
@@ -958,9 +958,12 @@ export const workspacesContract = {
                   .optional(),
                 // An empty list clears the dependencies; a non-empty one must hold task ids.
                 dependsOn: z
-                  .union([z.array(z.never()).length(0), taskIds('dependsOn')], {
-                    error: 'dependsOn is required (non-empty array of task ids)',
-                  })
+                  .array(
+                    z
+                      .string({ error: 'dependsOn entries must be task ids like T-1' })
+                      .regex(TASK_ID_RE, 'dependsOn entries must be task ids like T-1'),
+                    { error: 'dependsOn is required (non-empty array of task ids)' },
+                  )
                   .optional(),
                 externalRef: externalRefInput,
                 managerId: optManagerId('managerId')
@@ -973,8 +976,8 @@ export const workspacesContract = {
               { error: BODY },
             )
             .superRefine((v, ctx) => {
-              const { note: _note, ...fields } = v;
-              if (Object.values(fields).every((f) => f === undefined)) {
+              const fields = Object.entries(v).filter(([k]) => k !== 'note');
+              if (fields.every(([, f]) => f === undefined)) {
                 ctx.addIssue({ code: 'custom', message: 'no updatable field in body' });
               }
             }),
@@ -1436,7 +1439,13 @@ export const managersContract = {
     .input(
       z.object({
         params: managerIdParams,
-        body: body({ pinned: z.boolean({ error: 'pinned must be a boolean' }) }),
+        // The old route never checked for an object: any non-object read as a missing `pinned`.
+        body: orEmpty(
+          z.object(
+            { pinned: z.boolean({ error: 'pinned must be a boolean' }) },
+            { error: 'pinned must be a boolean' },
+          ),
+        ),
       }),
     )
     .output(wire(managerSchema)),

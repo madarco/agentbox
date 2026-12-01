@@ -43,8 +43,10 @@ function deref(doc: Json, s: unknown): unknown {
 function shape(doc: Json, raw: unknown): unknown {
   const s = deref(doc, raw) as Json | undefined;
   if (!s) return undefined;
-  if (Array.isArray(s.anyOf)) {
-    const branches = (s.anyOf as Json[]).map((b) => shape(doc, b) as Json);
+  // `oneOf` of a value and null reads the same as `anyOf`.
+  const union = s.anyOf ?? s.oneOf;
+  if (Array.isArray(union)) {
+    const branches = (union as Json[]).map((b) => shape(doc, b) as Json);
     const nonNull = branches.filter((b) => b.type !== 'null');
     if (nonNull.length === 1 && branches.length === 2) {
       return { ...nonNull[0], nullable: true };
@@ -58,6 +60,8 @@ function shape(doc: Json, raw: unknown): unknown {
     const rest = type.filter((t) => t !== 'null');
     type = rest.length === 1 ? rest[0] : rest;
   }
+  // An integer is a number on the wire; the hand-written document said `number` for both.
+  if (type === 'integer') type = 'number';
   const out: Json = { type };
   // OpenAPI 3.0's `nullable: true`, which parts of the hand-written document use.
   if (nullable || s.nullable === true) out.nullable = true;

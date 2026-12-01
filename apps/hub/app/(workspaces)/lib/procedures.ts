@@ -218,13 +218,11 @@ export const workspacesRouter = hub.workspaces.router({
       return { tasks: res.tasks };
     }),
 
-  getTask: w.getTask
-    .use(backendOr404('task'))
-    .handler(async ({ context, input: { params } }) => {
-      const task = await context.backend.getTask(params.id, params.taskId);
-      if (!task) throw apiError('not_found', `unknown task ${params.taskId}`);
-      return task;
-    }),
+  getTask: w.getTask.use(backendOr404('task')).handler(async ({ context, input: { params } }) => {
+    const task = await context.backend.getTask(params.id, params.taskId);
+    if (!task) throw apiError('not_found', `unknown task ${params.taskId}`);
+    return task;
+  }),
 
   updateTask: w.updateTask
     .use(withBackend)
