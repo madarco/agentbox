@@ -1,13 +1,13 @@
 // Routes a /api/v1/devices request to its App-Router handler the way Next would,
 // so a test exercises the real route modules without a Next runtime.
-import * as list from '../app/(dashboard)/api/v1/devices/route';
-import * as approve from '../app/(dashboard)/api/v1/devices/approve/route';
-import * as code from '../app/(dashboard)/api/v1/devices/code/route';
-import * as deny from '../app/(dashboard)/api/v1/devices/deny/route';
-import * as pending from '../app/(dashboard)/api/v1/devices/pending/route';
-import * as token from '../app/(dashboard)/api/v1/devices/token/route';
-import * as one from '../app/(dashboard)/api/v1/devices/[id]/route';
-import * as revoke from '../app/(dashboard)/api/v1/devices/[id]/revoke/route';
+import * as list from '../app/(devices)/api/v1/devices/route';
+import * as approve from '../app/(devices)/api/v1/devices/approve/route';
+import * as code from '../app/(devices)/api/v1/devices/code/route';
+import * as deny from '../app/(devices)/api/v1/devices/deny/route';
+import * as pending from '../app/(devices)/api/v1/devices/pending/route';
+import * as token from '../app/(devices)/api/v1/devices/token/route';
+import * as one from '../app/(devices)/api/v1/devices/[id]/route';
+import * as revoke from '../app/(devices)/api/v1/devices/[id]/revoke/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 
