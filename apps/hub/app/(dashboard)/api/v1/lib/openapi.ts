@@ -6903,7 +6903,38 @@ export function buildOpenApi(): Record<string, unknown> {
             "The HUB fetches the source. Body: `{git: {url, ref?, path?}}` (url: https, ssh, git@host:path or owner/repo; `file:///` only from loopback on a local hub) or `{marketplace: {marketplace, url, ref?, plugin}}` (the marketplace repo; only the plugin's skills are imported), plus `skills?` (names; default every skill found), `policy?` (`auto`|`manual`; default `manual` for both sources), `allowFindings?`, `dryRun?`. Each skill goes through the PC upload's normalization, size cap and secret scan. Answers `{commit, candidates, imported, skipped}`. Backs `agentbox skills add`.",
           requestBody: {
             required: true,
-            content: { 'application/json': { schema: { type: 'object' } } },
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    git: {
+                      type: 'object',
+                      properties: {
+                        url: { type: 'string' },
+                        ref: { type: 'string' },
+                        path: { type: 'string' },
+                      },
+                      required: ['url'],
+                    },
+                    marketplace: {
+                      type: 'object',
+                      properties: {
+                        url: { type: 'string' },
+                        plugin: { type: 'string' },
+                        marketplace: { type: 'string' },
+                        ref: { type: 'string' },
+                      },
+                      required: ['url', 'plugin'],
+                    },
+                    skills: { type: 'array', items: { type: 'string' } },
+                    policy: { type: 'string', enum: ['auto', 'manual'] },
+                    allowFindings: { type: 'boolean' },
+                    dryRun: { type: 'boolean' },
+                  },
+                },
+              },
+            },
           },
           responses: {
             '200': {
@@ -6962,12 +6993,28 @@ export function buildOpenApi(): Record<string, unknown> {
         patch: {
           tags: ['Skills'],
           summary: "Set a skill's update policy",
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { policy: { type: 'string', enum: ['auto', 'manual'] } },
+                  required: ['policy'],
+                },
+              },
+            },
+          },
           description:
             'Body `{policy: "auto"|"manual"}`. `auto`: a new version becomes current and running boxes sync. `manual`: it waits as `pending` until approved.',
           responses: {
+            '503': errorResponse,
             '200': {
               description: 'The skill row',
-              content: { 'application/json': { schema: { type: 'object' } } },
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/SkillSummary' } },
+              },
             },
             '400': errorResponse,
             '401': errorResponse,
@@ -6977,9 +7024,11 @@ export function buildOpenApi(): Record<string, unknown> {
         delete: {
           tags: ['Skills'],
           summary: 'Discard a skill',
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             'Deletes the skill and every stored version. The library stays marked seeded. Backs `agentbox skills --discard`.',
           responses: {
+            '503': errorResponse,
             '200': {
               description: 'Discarded',
               content: {
@@ -7011,9 +7060,19 @@ export function buildOpenApi(): Record<string, unknown> {
         post: {
           tags: ['Skills'],
           summary: 'Re-fetch a git or marketplace skill',
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { allowFindings: { type: 'boolean' } } },
+              },
+            },
+          },
           description:
             "The hub fetches the skill's upstream. A changed tree lands as `pending` under the `manual` policy (the git/marketplace default: the skill is behind until approved) or becomes current under `auto`, which syncs the running boxes behind on it. Body: `{allowFindings?}`. Answers `{name, status: up-to-date|pending|applied|blocked|failed|not-refreshable, from?, to?, commit?, reason?}`. Backs `agentbox skills refresh`.",
           responses: {
+            '400': errorResponse,
             '200': {
               description: 'The outcome',
               content: { 'application/json': { schema: { type: 'object' } } },
@@ -7037,9 +7096,19 @@ export function buildOpenApi(): Record<string, unknown> {
         post: {
           tags: ['Skills'],
           summary: 'Apply a pending update',
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { version: { type: 'string' } } },
+              },
+            },
+          },
           description:
             'The pending version becomes current and every running box behind on the skill runs `agentbox-ctl skills sync`. Answers `{name, from, to, skill}`. `400` when nothing is pending. Optional body `{version}`: the version the caller reviewed; a pending version that moved since answers `409 conflict` instead of approving something unseen. Backs `agentbox skills update` and the web Review update.',
           responses: {
+            '503': errorResponse,
             '200': {
               description: 'Applied',
               content: { 'application/json': { schema: { type: 'object' } } },
@@ -7078,9 +7147,15 @@ export function buildOpenApi(): Record<string, unknown> {
         get: {
           tags: ['Skills'],
           summary: 'Diff two versions of a skill',
+          parameters: [
+            { name: 'name', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'from', in: 'query', schema: { type: 'string' } },
+            { name: 'to', in: 'query', schema: { type: 'string' } },
+          ],
           description:
             "Answers `{name, from, to, files: [{path, status: added|removed|modified, modeOnly?, binary?, before?, after?}], findings: [{rule, path, line}]}`; text bodies over 256 KiB and binary files are named without content. `findings` is the hub's secret scan of the `to` tree. Takes the same read as the tarball (a signed-in session may). Backs `agentbox skills diff` and the web pending-update view.",
           responses: {
+            '503': errorResponse,
             '200': {
               description: 'The diff',
               content: { 'application/json': { schema: { type: 'object' } } },
@@ -7107,15 +7182,16 @@ export function buildOpenApi(): Record<string, unknown> {
           description:
             'Answers `{name, version, content, files: [{path, size, mode}]}` for `?version=` (default: current). Takes the same read as `/diff` (admin token, an enrolled device token, loopback on a local hub, or a signed-in owner session). Backs the web SKILL.md editor.',
           parameters: [
+            { name: 'name', in: 'path', required: true, schema: { type: 'string' } },
             {
               name: 'version',
               in: 'query',
-              required: false,
               schema: { type: 'string' },
               description: 'Version (7 to 64 hex; default: current)',
             },
           ],
           responses: {
+            '503': errorResponse,
             '200': {
               description: 'SKILL.md and the file list',
               content: { 'application/json': { schema: { type: 'object' } } },
@@ -7128,13 +7204,29 @@ export function buildOpenApi(): Record<string, unknown> {
         put: {
           tags: ['Skills'],
           summary: 'Save SKILL.md as a new version',
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             "Body `{content, base?, allowFindings?}`. The hub copies the `base` version's other files, swaps SKILL.md, checks the frontmatter (name matches, description present) and the secret scan, and stores the tree as a new `upload` version that becomes current; running boxes holding the skill sync. A `base` other than the current version is refused with `409 conflict` (the skill moved since the editor opened it), checked under the skill's lock. Without `base` the skill must not exist yet: a new skill with SKILL.md only. Answers the import result plus `findings`.",
           requestBody: {
             required: true,
-            content: { 'application/json': { schema: { type: 'object' } } },
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    content: { type: 'string' },
+                    base: { type: 'string' },
+                    allowFindings: { type: 'boolean' },
+                  },
+                  required: ['content'],
+                },
+              },
+            },
           },
           responses: {
+            '401': errorResponse,
+            '409': errorResponse,
+            '503': errorResponse,
             '200': {
               description: 'Stored',
               content: { 'application/json': { schema: { type: 'object' } } },
@@ -7151,6 +7243,8 @@ export function buildOpenApi(): Record<string, unknown> {
           description:
             "Answers `{pending: [{name, version}], boxes: [{boxId, behind: [name]}]}`: the skills with a version waiting for approval, and the live boxes holding something other than the library's current version. Metadata only; one call for a badge. Approve with `POST /skills/{name}/approve`, bring a box level with `POST /boxes/{id}/skills/sync`.",
           responses: {
+            '401': errorResponse,
+            '503': errorResponse,
             '200': {
               description: 'The overview',
               content: { 'application/json': { schema: { type: 'object' } } },
@@ -7165,6 +7259,8 @@ export function buildOpenApi(): Record<string, unknown> {
           description:
             "The hub's own machine (unless it is a deployed server) and the enrolled devices, each with `online` (its relay is connected now). `defaultId` is the one the skills page opens on.",
           responses: {
+            '401': errorResponse,
+            '503': errorResponse,
             '200': {
               description: 'The machines',
               content: {
@@ -7176,7 +7272,7 @@ export function buildOpenApi(): Record<string, unknown> {
                         type: 'array',
                         items: { $ref: '#/components/schemas/SkillMachine' },
                       },
-                      defaultId: { type: 'string', nullable: true },
+                      defaultId: { type: ['string', 'null'] },
                     },
                     required: ['machines', 'defaultId'],
                   },
@@ -7199,9 +7295,12 @@ export function buildOpenApi(): Record<string, unknown> {
         get: {
           tags: ['Skills'],
           summary: 'Compare the skills library with a machine',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             "Asks that machine's relay for the skills in its agent skill dirs (with tree hashes) and lines them up with the library by name: `same`, `differs` (`newer` says which side changed last), `local-only`, `hub-only`, or `skipped` for a name marked never-sync (`/skill-skips`; never counted in `outOfSync`). When the machine can't be asked (offline, failed), `error` says why and every library skill is listed as `unknown`. `agents` names the agents whose PC skill dirs the skill came from; delivery to boxes is unaffected. Nothing about the machine is stored. It names the machine's paths and secret-scan hits, so it needs the owner (a session or the admin token), or the device token of that same machine: an enrolled computer may compare itself, never another one.",
           responses: {
+            '401': errorResponse,
+            '503': errorResponse,
             '200': {
               description: 'The comparison',
               content: {
@@ -7229,6 +7328,7 @@ export function buildOpenApi(): Record<string, unknown> {
         post: {
           tags: ['Skills'],
           summary: 'Pull skills from a machine into the library',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             'Reads each named skill off that machine (an enrolled device confirms on its side first, mirrored to `/approvals`) and imports it, as `agentbox skills` uploads. A skill with secret-scan findings is refused unless `allowFindings`. A skipped name (`/skill-skips`) refuses the whole request with 409. Needs the owner: a session or the admin token (a device token is refused). A device that does not answer within 3 min fails that skill and the rest of the batch.',
           requestBody: {
@@ -7247,6 +7347,10 @@ export function buildOpenApi(): Record<string, unknown> {
             },
           },
           responses: {
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
             '200': {
               description:
                 'One result per name: `{name, status: imported|unchanged|held, version}` or `{name, status: failed, reason}`',
@@ -7272,6 +7376,7 @@ export function buildOpenApi(): Record<string, unknown> {
         post: {
           tags: ['Skills'],
           summary: 'Send library skills to a machine',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             "Installs each named skill's current version at `~/.agents/skills/<name>` on that machine (plus a link for an agent that does not read that dir), after a confirm on an enrolled device. The machine re-derives the tree hash before writing. A different local copy is replaced only with `overwrite`. A skipped name (`/skill-skips`) refuses the whole request with 409. Needs the owner: a session or the admin token (a device token is refused). A device that does not answer within 3 min fails that skill and the rest of the batch. A local copy that cannot be read is never replaced.",
           requestBody: {
@@ -7290,6 +7395,10 @@ export function buildOpenApi(): Record<string, unknown> {
             },
           },
           responses: {
+            '400': errorResponse,
+            '401': errorResponse,
+            '404': errorResponse,
+            '503': errorResponse,
             '200': {
               description:
                 'One result per name: `{name, status: installed|replaced|unchanged, dir, links?, kept?}`, `{name, status: skipped, reason}` or `{name, status: failed, reason}`',
@@ -7415,6 +7524,7 @@ export function buildOpenApi(): Record<string, unknown> {
         put: {
           tags: ['Skills'],
           summary: 'Skip a skill (never sync it)',
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             'Marks the name never-sync. Running boxes that hold it sync now and drop it. Deletes nothing from the library or any PC. Answers `{changed, skipped}`. Backs `agentbox skills skip`.',
           responses: {
@@ -7432,6 +7542,7 @@ export function buildOpenApi(): Record<string, unknown> {
         delete: {
           tags: ['Skills'],
           summary: 'Sync a skipped skill again',
+          parameters: [{ name: 'name', in: 'path', required: true, schema: { type: 'string' } }],
           description:
             'Clears the skip. New boxes get the skill again, and every box that pulled from this hub syncs now. Answers `{changed, skipped}`. Backs `agentbox skills unskip`.',
           responses: {
@@ -7468,6 +7579,10 @@ export function buildOpenApi(): Record<string, unknown> {
         get: {
           tags: ['Skills'],
           summary: 'Read skill bindings',
+          parameters: [
+            { name: 'scope', in: 'query', schema: { type: 'string' } },
+            { name: 'scopeId', in: 'query', schema: { type: 'string' } },
+          ],
           description:
             'Which library skills each scope includes or excludes. Without `scope`: the whole document `{schema, global, workspace, project, box}`, each a `{<skill>: include|exclude}` map (keyed by scope id below global). With `scope`: `{scope, scopeId?, bindings}`. Resolution per skill, most specific first: create flags > box > project > workspace > global; a skill bound nowhere is in every box. Backs `agentbox skills bindings`.',
           responses: {
@@ -7483,6 +7598,10 @@ export function buildOpenApi(): Record<string, unknown> {
         put: {
           tags: ['Skills'],
           summary: 'Change skill bindings in one scope',
+          parameters: [
+            { name: 'scope', in: 'query', schema: { type: 'string' } },
+            { name: 'scopeId', in: 'query', schema: { type: 'string' } },
+          ],
           description:
             "Merges `{bindings: {<skill>: 'include' | 'exclude' | null}}` into the scope named by `?scope&scopeId`; `null` clears a binding so the skill inherits from the next scope down. Returns `{scope, scopeId?, bindings}` after the write. A running box applies the change at its next skills sync. Backs `agentbox skills enable|disable`.",
           requestBody: {
@@ -7551,6 +7670,12 @@ export function buildOpenApi(): Record<string, unknown> {
         get: {
           tags: ['Skills'],
           summary: 'Preview the skill set of a box',
+          parameters: [
+            { name: 'repo', in: 'query', schema: { type: 'string' } },
+            { name: 'projectKey', in: 'query', schema: { type: 'string' } },
+            { name: 'workspaceId', in: 'query', schema: { type: 'string' } },
+            { name: 'boxId', in: 'query', schema: { type: 'string' } },
+          ],
           description:
             "The library skills a box in this project/workspace would get from the bindings alone (before create flags): `{library, projectKey?, skills: [{name, description, included, from}]}`, `from` = `box | project | workspace | global | default`. `library: false` = never seeded. Backs the create modal's Skills picker.",
           responses: {
@@ -7694,13 +7819,47 @@ export function buildOpenApi(): Record<string, unknown> {
               },
             },
             versions: { type: 'integer', description: 'Stored versions (max 5)' },
+            origin: {
+              type: 'object',
+              description:
+                'Where the skill comes from: `{kind: upload | folder | git | marketplace, ...}`',
+            },
+            policy: {
+              type: 'string',
+              enum: ['auto', 'manual'],
+              description: '`auto`: a new version becomes current; `manual`: it waits as `pending`',
+            },
+            pending: {
+              type: 'object',
+              description: 'A newer version waiting for approval: the skill is behind',
+              properties: {
+                version: { type: 'string' },
+                uploadedAt: { type: 'string' },
+                size: { type: 'integer' },
+                files: { type: 'integer' },
+                commit: { type: 'string' },
+              },
+              required: ['version', 'uploadedAt', 'size', 'files'],
+            },
             broken: {
               type: 'string',
               description:
                 "Why the current version's stored tarball is unusable (stored cut short before imports were verified). Boxes can't install it; a re-upload of the skill replaces it.",
             },
           },
-          required: ['name', 'description', 'current', 'size', 'files', 'updatedAt', 'versions'],
+          required: [
+            'name',
+            'description',
+            'current',
+            'size',
+            'files',
+            'tarballBytes',
+            'updatedAt',
+            'source',
+            'versions',
+            'origin',
+            'policy',
+          ],
         },
         SkillMachine: {
           type: 'object',
@@ -7747,6 +7906,7 @@ export function buildOpenApi(): Record<string, unknown> {
                         description: 'The stored copy is unusable; a Pull replaces it',
                       },
                     },
+                    required: ['current', 'updatedAt', 'pending'],
                   },
                   pc: {
                     type: 'object',
@@ -7764,6 +7924,7 @@ export function buildOpenApi(): Record<string, unknown> {
                       findings: { type: 'array', items: { type: 'object' } },
                       conflicting: { type: 'boolean' },
                     },
+                    required: ['treeSha', 'dirs', 'path', 'size', 'files', 'problems', 'findings'],
                   },
                 },
                 required: ['name', 'description', 'status', 'agents'],

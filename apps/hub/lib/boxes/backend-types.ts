@@ -1,8 +1,7 @@
 import type { HostSessionsBackend } from '../backend/history-host';
 import type { AddBoxAgentResult } from '../backend/box-agents';
 import type { SwitchRequest, SwitchResult } from '../backend/account-switch';
-import type { SkillsBackend } from '../backend/skills-backend';
-import type { PcSkillsBackend } from '../backend/skills-pc';
+import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
 import type {
   HubState,
   ManagerView,
@@ -646,8 +645,7 @@ export interface HubBackend
     GitIdentityBackend,
     GitAccessBackend,
     GitAccountsBackend,
-    SkillsBackend,
-    PcSkillsBackend,
+    HubSkillsBackend,
     HostSessionsBackend {
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive

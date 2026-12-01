@@ -10,7 +10,7 @@ import {
   openSkillTarball,
   parseImportMeta,
   skillNameProblem,
-} from '../lib/backend/skills';
+} from '../app/(skills)/lib/skills';
 import { memStore } from './_skills-mem-store';
 import { fixtureBody, fixtureSha, skillTar } from './_skill-tar';
 

@@ -20,9 +20,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { executePcSkillsAction, isPcSkillsMethod } from '@agentbox/relay';
 import { treeHash, writeTar } from '@agentbox/sandbox-core';
-import { createSkillsBackend } from '../lib/backend/skills-backend';
-import { createPcSkillsBackend, type PcReach } from '../lib/backend/skills-pc';
-import { createSkillProposals } from '../lib/backend/skill-proposals';
+import { createSkillsBackend } from '../app/(skills)/lib/skills-backend';
+import { createPcSkillsBackend, type PcReach } from '../app/(skills)/lib/skills-pc';
+import { createSkillProposals } from '../app/(skills)/lib/skill-proposals';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { memStore } from './_skills-mem-store';
 import { dispatchSkills } from './_skills-dispatch';
@@ -122,8 +122,9 @@ async function scenario(): Promise<Recorded[]> {
   const send = async (label: string, c: Call): Promise<Record<string, unknown>> => {
     const headers = new Headers(c.headers);
     if (c.actor) headers.set('x-agentbox-actor', c.actor);
-    let body: string | Buffer | undefined;
-    if (c.rawBody !== undefined) body = c.rawBody;
+    let body: string | Uint8Array<ArrayBuffer> | undefined;
+    if (typeof c.rawBody === 'string') body = c.rawBody;
+    else if (c.rawBody !== undefined) body = new Uint8Array(c.rawBody);
     else if (c.body !== undefined) body = JSON.stringify(c.body);
     if (typeof body === 'string' && !headers.has('content-type')) {
       headers.set('content-type', 'application/json');
