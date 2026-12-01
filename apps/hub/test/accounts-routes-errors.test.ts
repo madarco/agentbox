@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { HubBackend } from '../lib/boxes/backend-types';
 
 /**
  * A store that cannot be read (a corrupt accounts.json) must come back as the
@@ -12,16 +13,13 @@ const { throwing } = vi.hoisted(() => ({
       new Error('/home/u/.agentbox/accounts.json: not valid JSON. Refusing to rewrite it'),
     ),
 }));
-// The routes reach the backend through this module (the real one pulls in the
-// Next-only `@/lib/boxes/source`); a backend whose store cannot be read.
-vi.mock('../app/(dashboard)/api/v1/lib/backend', () => ({
-  backendOrNull: () => ({
-    addPastedAccount: throwing,
-    removeAccount: throwing,
-  }),
-}));
-const { POST } = await import('../app/(dashboard)/api/v1/accounts/route');
-const { DELETE } = await import('../app/(dashboard)/api/v1/accounts/[agent]/[id]/route');
+// A backend whose store cannot be read.
+globalThis.__AGENTBOX_HUB_BACKEND = {
+  addPastedAccount: throwing,
+  removeAccount: throwing,
+} as unknown as HubBackend;
+const { POST } = await import('../app/(subscriptions)/api/v1/accounts/route');
+const { DELETE } = await import('../app/(subscriptions)/api/v1/accounts/[agent]/[id]/route');
 
 const ctx = { params: Promise.resolve({ agent: 'claude', id: 'work' }) };
 const json = (body: unknown) =>

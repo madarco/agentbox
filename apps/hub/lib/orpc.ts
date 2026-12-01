@@ -19,6 +19,12 @@ export interface HubRpcContext {
    * the hub's one default tenant.
    */
   tenant: TenantScope;
+  /**
+   * The REST request carried a body that is not JSON. It reaches the procedure
+   * as absent (so a schema's own message answers); a domain whose old routes
+   * answered `body is not valid JSON` refuses on this instead.
+   */
+  invalidJsonBody?: boolean;
 }
 
 export function contextFromRequest(req: Request): HubRpcContext {
