@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -151,7 +152,7 @@ describe('perf turns store', () => {
         tps: { p10: 80, p50: 80, p90: 80 },
       }),
     ]);
-    expect((await repo.getSession(`${AGENT}:${SID}`))?.outputTokens).toBe(800);
+    expect((await repo.getSession(`${AGENT}:${SID}`, ALL_ORGANIZATIONS))?.outputTokens).toBe(800);
   });
 
   it('counts API errors by category with the placement, and skips rows past retention', async () => {

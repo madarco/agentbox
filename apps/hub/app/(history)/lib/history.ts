@@ -10,6 +10,8 @@ import { zstdCompressSync, zstdDecompressSync, gunzipSync, gzipSync } from 'node
 import { repoKey } from '@agentbox/config';
 import type { ZoneSegment } from '@agentbox/usage-view';
 import {
+  ALL_ORGANIZATIONS,
+  DEFAULT_TENANT_SCOPE,
   agentHistoryModule,
   agentHistoryModules,
   extractLargeStrings,
@@ -21,9 +23,12 @@ import {
   type HistoryLimitWindow,
   type HistoryRecord,
   type ParseState,
+  type TenantFilter,
+  type TenantScope,
 } from '@agentbox/core';
 
-export interface HistoryFileRow {
+/** A file's and a session's organization is the one their first frame was shipped under. */
+export interface HistoryFileRow extends TenantScope {
   id: number;
   originKey: string;
   agent: string;
@@ -38,7 +43,7 @@ export interface HistoryFileRow {
   updatedAt: number;
 }
 
-export interface HistorySessionRow {
+export interface HistorySessionRow extends TenantScope {
   key: string;
   agent: string;
   sessionId: string;
@@ -172,6 +177,8 @@ export interface UsageFilter {
 }
 
 export interface UsageQuery extends UsageFilter {
+  /** The organization whose rows are summed. */
+  scope: TenantFilter;
   /** Group keys, at most two; none = totals only. */
   by: UsageDimension[];
   /** Minutes east of UTC that `day` buckets in (e.g. 60 for CET). */
@@ -299,6 +306,8 @@ export interface HistoryLiveRow {
 
 /** The usage dashboard's reads (usage dashboard Phase 2): timestamps and sums, never turn text. */
 export interface UsageWindow {
+  /** The organization whose rows are read. */
+  scope: TenantFilter;
   /** Inclusive, epoch ms. */
   sinceMs: number;
   /** Exclusive, epoch ms. */
@@ -337,9 +346,17 @@ export interface UsageTokenDay {
 
 /** Rows. Async so a postgres implementation fits the same seam. */
 export interface HistoryRepo {
-  getFile(originKey: string, agent: string, path: string): Promise<HistoryFileRow | null>;
+  getFile(
+    originKey: string,
+    agent: string,
+    path: string,
+    filter: TenantFilter,
+  ): Promise<HistoryFileRow | null>;
   getFileById(id: number): Promise<HistoryFileRow | null>;
-  createFile(row: Omit<HistoryFileRow, 'id'>): Promise<HistoryFileRow>;
+  createFile(
+    row: Omit<HistoryFileRow, 'id' | keyof TenantScope>,
+    scope: TenantScope,
+  ): Promise<HistoryFileRow>;
   updateFile(
     id: number,
     patch: Partial<
@@ -348,16 +365,29 @@ export interface HistoryRepo {
   ): Promise<void>;
   /** Drop a file's projection (a reset re-derives it from the new generation). */
   clearFileRecords(fileId: number): Promise<void>;
-  getSession(key: string): Promise<HistorySessionRow | null>;
-  upsertSession(row: HistorySessionRow): Promise<void>;
-  listSessions(): Promise<HistorySessionRow[]>;
-  addChunk(row: NewChunk): Promise<number>;
+  getSession(key: string, filter: TenantFilter): Promise<HistorySessionRow | null>;
+  /** Insert, or update the row of the same key when it is `scope`'s own. */
+  upsertSession(row: Omit<HistorySessionRow, keyof TenantScope>, scope: TenantScope): Promise<void>;
+  listSessions(filter: TenantFilter): Promise<HistorySessionRow[]>;
+  addChunk(row: NewChunk, scope: TenantScope): Promise<number>;
+  /** A file's chunks; the file was found through a scoped read. */
   listChunks(fileId: number, generation: number): Promise<HistoryChunkRow[]>;
   /** Swap `removeIds` for one sealed chunk referencing `blobShas`, atomically. */
-  replaceChunks(removeIds: number[], sealed: NewChunk, blobShas: string[]): Promise<void>;
-  putBlob(sha256: string, bytes: Buffer): Promise<void>;
+  replaceChunks(
+    removeIds: number[],
+    sealed: NewChunk,
+    blobShas: string[],
+    scope: TenantScope,
+  ): Promise<void>;
+  putBlob(sha256: string, bytes: Buffer, scope: TenantScope): Promise<void>;
+  /** Content-addressed: reached only through a chunk of a scoped file. */
   getBlob(sha256: string): Promise<Buffer | null>;
-  insertRecords(sessionKey: string, fileId: number, records: HistoryRecord[]): Promise<void>;
+  insertRecords(
+    sessionKey: string,
+    fileId: number,
+    records: HistoryRecord[],
+    scope: TenantScope,
+  ): Promise<void>;
   /** Recompute turns/token totals and first/last ts from the projection. */
   refreshSessionTotals(sessionKey: string, nowMs: number): Promise<void>;
   /** Files with unsealed chunks last written before `beforeMs`. */
@@ -412,7 +442,7 @@ export interface HistoryRepo {
    * over the window (`zoneSegments`), so the store needs no zone support.
    */
   usageTokens(q: UsageWindow & { zone: readonly ZoneSegment[] }): Promise<UsageTokenDay[]>;
-  usageSessions(keys: readonly string[]): Promise<UsageSessionMeta[]>;
+  usageSessions(keys: readonly string[], filter: TenantFilter): Promise<UsageSessionMeta[]>;
   /**
    * Recompute the intervals of up to `limit` sessions whose turns changed; returns
    * how many. A session whose `parser_version` is below its agent's entry in
@@ -440,28 +470,33 @@ export interface HistoryRepo {
    * The newest plan limits a session on subscription `account`
    * (`agent/account`) reported, or null (hub settings Phase 3b).
    */
-  accountLimits(account: string): Promise<HistoryAccountLimits | null>;
+  accountLimits(account: string, filter: TenantFilter): Promise<HistoryAccountLimits | null>;
   /** Credential evidence for subscription `account` (`agent/account`). */
-  accountAuth(account: string): Promise<HistoryAccountAuth>;
-  recordAuth(e: HistoryAuthEvent): Promise<void>;
+  accountAuth(account: string, filter: TenantFilter): Promise<HistoryAccountAuth>;
+  recordAuth(e: HistoryAuthEvent, scope: TenantScope): Promise<void>;
   /** A session's live-status inputs, or null when it has none. */
-  liveRow(key: string): Promise<HistoryLiveRow | null>;
+  liveRow(key: string, filter: TenantFilter): Promise<HistoryLiveRow | null>;
   /** The most recent session `agent` ran in box `boxId`, by its own last activity. */
-  latestBoxSession(boxId: string, agent: string): Promise<string | null>;
+  latestBoxSession(boxId: string, agent: string, filter: TenantFilter): Promise<string | null>;
 
   // ---- reads (Phase 2) ----
-  querySessions(filter: HistorySessionFilter): Promise<HistorySessionRow[]>;
+  querySessions(f: HistorySessionFilter, filter: TenantFilter): Promise<HistorySessionRow[]>;
   /** Keys matching a reference: the exact key, an exact session id, or an id prefix. */
-  matchSessionKeys(ref: string): Promise<string[]>;
-  filesOfSession(key: string): Promise<HistoryFileRow[]>;
-  countTurns(key: string): Promise<number>;
+  matchSessionKeys(ref: string, filter: TenantFilter): Promise<string[]>;
+  filesOfSession(key: string, filter: TenantFilter): Promise<HistoryFileRow[]>;
+  countTurns(key: string, filter: TenantFilter): Promise<number>;
   /** Turn/tool rows in session order, `limit` from `from`. */
-  turns(key: string, from: number, limit: number): Promise<HistoryTurnRow[]>;
-  toolCounts(key: string): Promise<Array<{ name: string; count: number }>>;
+  turns(key: string, from: number, limit: number, filter: TenantFilter): Promise<HistoryTurnRow[]>;
+  toolCounts(key: string, filter: TenantFilter): Promise<Array<{ name: string; count: number }>>;
   /** FTS hits for an already-quoted query (see `ftsQuery`), optionally within these repo URLs. */
-  search(fts: string, limit: number, projectUrls?: readonly string[]): Promise<HistorySearchHit[]>;
+  search(
+    fts: string,
+    limit: number,
+    filter: TenantFilter,
+    projectUrls?: readonly string[],
+  ): Promise<HistorySearchHit[]>;
   /** Every distinct `project_repo_url` stored. */
-  projectUrls(): Promise<string[]>;
+  projectUrls(filter: TenantFilter): Promise<string[]>;
 }
 
 /** Chunk bytes. */
@@ -529,7 +564,13 @@ export type ResolvedSession =
   | { ok: true; key: string }
   | { ok: false; code: 'not_found' | 'ambiguous'; candidates: string[] };
 
+/**
+ * The ingest sink (`HistoryIngestSink`) the relay calls in-process takes no
+ * organization: its frames come from this hub's own boxes and PC, the default
+ * organization's. `POST /history/chunks` passes the caller's.
+ */
 export interface HistoryService extends HistoryIngestSink {
+  ingest(frame: HistoryFrame, scope?: TenantScope): Promise<HistoryIngestResult>;
   /** Reassemble a file's current generation byte for byte. */
   readRaw(fileId: number): Promise<Buffer>;
   /**
@@ -538,19 +579,29 @@ export interface HistoryService extends HistoryIngestSink {
    * `startOffset`, so a tail read does not decompress the whole file.
    */
   rawStream(fileId: number, endOffset?: number, startOffset?: number): AsyncGenerator<Buffer>;
-  listSessions(filter: HistorySessionFilter): Promise<HistorySessionRow[]>;
-  resolveSession(ref: string): Promise<ResolvedSession>;
-  sessionDetail(key: string): Promise<HistorySessionDetail | null>;
-  sessionTurns(key: string, from: number, limit: number): Promise<HistoryTurnRow[]>;
+  listSessions(f: HistorySessionFilter, scope: TenantFilter): Promise<HistorySessionRow[]>;
+  resolveSession(ref: string, scope: TenantFilter): Promise<ResolvedSession>;
+  sessionDetail(key: string, scope: TenantFilter): Promise<HistorySessionDetail | null>;
+  sessionTurns(
+    key: string,
+    from: number,
+    limit: number,
+    scope: TenantFilter,
+  ): Promise<HistoryTurnRow[]>;
   /** The file to download: `path` when it belongs to the session, else its main file. */
-  sessionFile(key: string, path?: string): Promise<HistoryFileRow | null>;
+  sessionFile(
+    key: string,
+    path: string | undefined,
+    scope: TenantFilter,
+  ): Promise<HistoryFileRow | null>;
   search(
     q: string,
     limit: number,
+    scope: TenantFilter,
     opts?: { projectUrls?: readonly string[] },
   ): Promise<HistorySearchHit[]>;
   /** The stored repo URLs whose `repoKey` is `key` (ssh and https spellings of one repo). */
-  projectUrlsFor(key: string): Promise<string[]>;
+  projectUrlsFor(key: string, scope: TenantFilter): Promise<string[]>;
   /** Token usage, grouped and filtered (limits clamped here). */
   usage(q: UsageQuery): Promise<UsageReport>;
   /** Stamp the account on sessions stored without one whose box is still known. */
@@ -646,6 +697,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     records: readonly HistoryRecord[],
     origin: { boxId?: string; boxName?: string },
     agent: string,
+    scope: TenantScope,
   ): Promise<void> => {
     const events = records.filter(
       (r) => r.kind === 'auth' || (r.kind === 'usage' && r.outputTokens > 0),
@@ -659,9 +711,9 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     const at = (ts: string | undefined): string => ts ?? new Date(now()).toISOString();
     for (const r of events) {
       if (r.kind === 'auth') {
-        await repo.recordAuth({ account, box, kind: 'fail', ts: at(r.ts), error: r.error });
+        await repo.recordAuth({ account, box, kind: 'fail', ts: at(r.ts), error: r.error }, scope);
       } else if (r.kind === 'usage') {
-        await repo.recordAuth({ account, box, kind: 'ok', ts: at(r.ts) });
+        await repo.recordAuth({ account, box, kind: 'ok', ts: at(r.ts) }, scope);
       }
     }
   };
@@ -701,7 +753,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       await Promise.all(run.map(async (c) => decompress(c.codec, await archive.get(c.key)))),
     );
     const ex = extractLargeStrings(raw);
-    for (const b of ex.blobs) await repo.putBlob(b.sha256, b.bytes);
+    for (const b of ex.blobs) await repo.putBlob(b.sha256, b.bytes, file);
     const packed = compress(ex.bytes);
     const start = run[0]!.start;
     const end = run[run.length - 1]!.end;
@@ -722,12 +774,13 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
         storedBytes: packed.bytes.length,
       },
       ex.blobs.map((b) => b.sha256),
+      file,
     );
     for (const c of run) await archive.delete(c.key).catch(() => undefined);
     return true;
   }
 
-  async function ingestOne(frame: HistoryFrame): Promise<HistoryIngestResult> {
+  async function ingestOne(frame: HistoryFrame, scope: TenantScope): Promise<HistoryIngestResult> {
     const host = frame.origin?.kind === 'host';
     const boxId = host ? '' : (frame.origin?.boxId ?? '');
     const hostId = frame.origin?.hostId ?? '';
@@ -745,51 +798,57 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     // A host session (Phase 5) is keyed by the PC that ran it.
     const originKey = host ? `host:${hostId}` : `box:${boxId}`;
     const mod = agentHistoryModule(frame.agent);
-    let file = await repo.getFile(originKey, frame.agent, frame.path);
+    let file = await repo.getFile(originKey, frame.agent, frame.path, scope);
 
     if (!file) {
       if (frame.offset !== 0) return mismatch(null, 'unknown file: ship from offset 0');
       const id = mod?.identify(data, frame.path) ?? null;
       const sessionKey = id ? `${frame.agent}:${id.sessionId}` : null;
-      file = await repo.createFile({
-        originKey,
-        agent: frame.agent,
-        path: frame.path,
-        sessionKey,
-        generation: 0,
-        offset: 0,
-        sha256: '',
-        parseState: null,
-        child: id?.child === true,
-        updatedAt: now(),
-      });
+      file = await repo.createFile(
+        {
+          originKey,
+          agent: frame.agent,
+          path: frame.path,
+          sessionKey,
+          generation: 0,
+          offset: 0,
+          sha256: '',
+          parseState: null,
+          child: id?.child === true,
+          updatedAt: now(),
+        },
+        scope,
+      );
       if (id && sessionKey) {
-        const existing = await repo.getSession(sessionKey);
+        const existing = await repo.getSession(sessionKey, scope);
         const o = frame.origin;
         const account = existing?.account ?? (host ? null : await accountFor(o.boxId, frame.agent));
-        await repo.upsertSession({
-          key: sessionKey,
-          agent: frame.agent,
-          sessionId: id.sessionId,
-          boxId: existing?.boxId ?? (host ? null : o.boxId),
-          boxName: existing?.boxName ?? (host ? null : (o.boxName ?? null)),
-          provider: existing?.provider ?? (host ? 'host' : (o.provider ?? null)),
-          hostId: existing?.hostId ?? o.hostId ?? null,
-          projectRepoUrl: existing?.projectRepoUrl ?? o.projectRepoUrl ?? null,
-          account,
-          parentSessionId: existing?.parentSessionId ?? id.parentSessionId ?? null,
-          firstTs: existing?.firstTs ?? null,
-          lastTs: existing?.lastTs ?? null,
-          title: existing?.title ?? null,
-          turns: existing?.turns ?? 0,
-          inputTokens: existing?.inputTokens ?? 0,
-          outputTokens: existing?.outputTokens ?? 0,
-          // An existing session keeps its version: a new file must not mark
-          // the older files' projection current before the re-parse job runs.
-          parserVersion: existing?.parserVersion ?? mod?.parserVersion ?? 0,
-          createdAt: existing?.createdAt ?? now(),
-          updatedAt: now(),
-        });
+        await repo.upsertSession(
+          {
+            key: sessionKey,
+            agent: frame.agent,
+            sessionId: id.sessionId,
+            boxId: existing?.boxId ?? (host ? null : o.boxId),
+            boxName: existing?.boxName ?? (host ? null : (o.boxName ?? null)),
+            provider: existing?.provider ?? (host ? 'host' : (o.provider ?? null)),
+            hostId: existing?.hostId ?? o.hostId ?? null,
+            projectRepoUrl: existing?.projectRepoUrl ?? o.projectRepoUrl ?? null,
+            account,
+            parentSessionId: existing?.parentSessionId ?? id.parentSessionId ?? null,
+            firstTs: existing?.firstTs ?? null,
+            lastTs: existing?.lastTs ?? null,
+            title: existing?.title ?? null,
+            turns: existing?.turns ?? 0,
+            inputTokens: existing?.inputTokens ?? 0,
+            outputTokens: existing?.outputTokens ?? 0,
+            // An existing session keeps its version: a new file must not mark
+            // the older files' projection current before the re-parse job runs.
+            parserVersion: existing?.parserVersion ?? mod?.parserVersion ?? 0,
+            createdAt: existing?.createdAt ?? now(),
+            updatedAt: now(),
+          },
+          scope,
+        );
         // Before any record is written, so the session's first perf rows carry it.
         if (!existing && !host) {
           const place = await placementFor(o.boxId);
@@ -825,18 +884,21 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       `g${String(file.generation)}-${String(frame.offset)}.${packed.codec}`,
     ].join('/');
     await archive.put(key, packed.bytes);
-    await repo.addChunk({
-      fileId: file.id,
-      generation: file.generation,
-      start: frame.offset,
-      end: frame.offset + data.length,
-      key,
-      codec: packed.codec,
-      sealed: false,
-      deduped: false,
-      endsWithNewline: data[data.length - 1] === 0x0a,
-      storedBytes: packed.bytes.length,
-    });
+    await repo.addChunk(
+      {
+        fileId: file.id,
+        generation: file.generation,
+        start: frame.offset,
+        end: frame.offset + data.length,
+        key,
+        codec: packed.codec,
+        sealed: false,
+        deduped: false,
+        endsWithNewline: data[data.length - 1] === 0x0a,
+        storedBytes: packed.bytes.length,
+      },
+      file,
+    );
 
     let parseState = file.parseState;
     if (mod && file.sessionKey) {
@@ -846,8 +908,10 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
           parseState ?? {},
         );
         parseState = r.state;
-        if (r.records.length > 0) await repo.insertRecords(file.sessionKey, file.id, r.records);
-        if (!host) await recordAuthOf(r.records, frame.origin, frame.agent);
+        if (r.records.length > 0) {
+          await repo.insertRecords(file.sessionKey, file.id, r.records, file);
+        }
+        if (!host) await recordAuthOf(r.records, frame.origin, frame.agent, file);
         await repo.refreshSessionTotals(file.sessionKey, now());
         if (r.records.length > 0) sessionUpdated(file.sessionKey, host ? null : boxId);
       } catch (e) {
@@ -866,8 +930,9 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
 
   /** One session's projection, from raw. Runs inside the ingest queue. */
   async function reparseSession(key: string, mod: AgentHistoryModule): Promise<boolean> {
-    const session = await repo.getSession(key);
-    const files = await repo.filesOfSession(key);
+    // The hub's own job: the session's rows, whichever organization holds them.
+    const session = await repo.getSession(key, ALL_ORGANIZATIONS);
+    const files = await repo.filesOfSession(key, session ?? ALL_ORGANIZATIONS);
     // Usage outlives the transcript (Decision 3): a failed re-parse must not
     // lose the rows the previous parser stored.
     await repo.backupUsage(key);
@@ -886,7 +951,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
           const r = mod.parse({ path: f.path, offset: pos, bytes }, state);
           state = r.state;
           pos += bytes.length;
-          if (r.records.length > 0) await repo.insertRecords(key, f.id, r.records);
+          if (r.records.length > 0) await repo.insertRecords(key, f.id, r.records, f);
         }
       } catch (e) {
         // The raw is intact; the session stays stale so a later run redoes it.
@@ -917,9 +982,9 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
 
   const service: HistoryService = {
     repo,
-    ingest: (frame) =>
+    ingest: (frame, scope = DEFAULT_TENANT_SCOPE) =>
       serialized(() =>
-        ingestOne(frame).catch(
+        ingestOne(frame, scope).catch(
           (e: unknown): HistoryIngestResult => ({
             ok: false,
             code: 'unavailable',
@@ -937,14 +1002,18 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
           log(`history: credentials-dead from unknown box ${e.boxId} (${e.agent}); not recorded`);
           return;
         }
-        await repo.recordAuth({
-          account,
-          box: e.boxName ?? e.boxId,
-          ...(e.alive
-            ? { kind: 'ok' as const }
-            : { kind: 'fail' as const, error: 'credentials-dead', source: 'box' as const }),
-          ts: e.ts,
-        });
+        // From the box's ctl through this hub's relay: the default organization's box.
+        await repo.recordAuth(
+          {
+            account,
+            box: e.boxName ?? e.boxId,
+            ...(e.alive
+              ? { kind: 'ok' as const }
+              : { kind: 'fail' as const, error: 'credentials-dead', source: 'box' as const }),
+            ts: e.ts,
+          },
+          DEFAULT_TENANT_SCOPE,
+        );
       }),
 
     async readRaw(fileId) {
@@ -987,21 +1056,24 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       }
     },
 
-    listSessions(filter) {
+    listSessions(filter, scope) {
       const { q, ...rest } = filter;
       const fts = q ? ftsQuery(q) : null;
       // A query with no words matches nothing (as `search` does), not everything.
       if (q && !fts) return Promise.resolve([]);
       if (filter.projectUrls && filter.projectUrls.length === 0) return Promise.resolve([]);
-      return repo.querySessions({
-        ...rest,
-        ...(fts ? { q: fts } : {}),
-        limit: Math.min(Math.max(filter.limit ?? 50, 1), 500),
-      });
+      return repo.querySessions(
+        {
+          ...rest,
+          ...(fts ? { q: fts } : {}),
+          limit: Math.min(Math.max(filter.limit ?? 50, 1), 500),
+        },
+        scope,
+      );
     },
 
-    async resolveSession(ref) {
-      const keys = await repo.matchSessionKeys(ref.trim());
+    async resolveSession(ref, scope) {
+      const keys = await repo.matchSessionKeys(ref.trim(), scope);
       if (keys.length === 1) return { ok: true, key: keys[0]! };
       return {
         ok: false,
@@ -1010,13 +1082,13 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       };
     },
 
-    async sessionDetail(key) {
-      const session = await repo.getSession(key);
+    async sessionDetail(key, scope) {
+      const session = await repo.getSession(key, scope);
       if (!session) return null;
-      const files = await repo.filesOfSession(key);
-      const total = await repo.countTurns(key);
-      const head = await repo.turns(key, 0, 50);
-      const tail = total > 50 ? await repo.turns(key, Math.max(0, total - 50), 50) : head;
+      const files = await repo.filesOfSession(key, scope);
+      const total = await repo.countTurns(key, scope);
+      const head = await repo.turns(key, 0, 50, scope);
+      const tail = total > 50 ? await repo.turns(key, Math.max(0, total - 50), 50, scope) : head;
       const firstPrompt = head.find((t) => t.kind === 'turn' && t.role === 'user')?.text ?? null;
       const lastReply =
         [...tail].reverse().find((t) => t.kind === 'turn' && t.role === 'assistant')?.text ?? null;
@@ -1024,30 +1096,30 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
         session,
         files: files.map((f) => ({ path: f.path, child: f.child, bytes: f.offset })),
         turns: total,
-        tools: await repo.toolCounts(key),
+        tools: await repo.toolCounts(key, scope),
         firstPrompt,
         lastReply,
       };
     },
 
-    sessionTurns: (key, from, limit) =>
-      repo.turns(key, Math.max(0, from), Math.min(Math.max(limit, 1), 1000)),
+    sessionTurns: (key, from, limit, scope) =>
+      repo.turns(key, Math.max(0, from), Math.min(Math.max(limit, 1), 1000), scope),
 
-    async sessionFile(key, path) {
-      const files = await repo.filesOfSession(key);
+    async sessionFile(key, path, scope) {
+      const files = await repo.filesOfSession(key, scope);
       if (path) return files.find((f) => f.path === path) ?? null;
       return files.find((f) => !f.child) ?? files[0] ?? null;
     },
 
-    async search(q, limit, opts) {
+    async search(q, limit, scope, opts) {
       const fts = ftsQuery(q);
       if (!fts) return [];
       if (opts?.projectUrls && opts.projectUrls.length === 0) return [];
-      return repo.search(fts, Math.min(Math.max(limit, 1), 200), opts?.projectUrls);
+      return repo.search(fts, Math.min(Math.max(limit, 1), 200), scope, opts?.projectUrls);
     },
 
-    async projectUrlsFor(key) {
-      return (await repo.projectUrls()).filter((u) => u === key || repoKey(u) === key);
+    async projectUrlsFor(key, scope) {
+      return (await repo.projectUrls(scope)).filter((u) => u === key || repoKey(u) === key);
     },
 
     usage: (q) =>

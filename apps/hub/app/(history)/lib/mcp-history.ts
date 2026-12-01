@@ -3,7 +3,7 @@
 // `/api/v1/history`, and `memory_propose`, which asks a human before it writes.
 // A box sees only its own repo's sessions and memory; a hub caller sees all.
 import { repoKey } from '@agentbox/config';
-import { MEMORY_FILE_MAX_BYTES, safeMemoryPath } from '@agentbox/core';
+import { DEFAULT_TENANT_SCOPE, MEMORY_FILE_MAX_BYTES, safeMemoryPath } from '@agentbox/core';
 import type { HistoryService, HistorySessionRow, HistoryTurnRow } from './history';
 import type { MemoryKey, MemoryService } from './history-memory';
 import { McpToolError, type McpScope, type McpTool } from '../../../lib/backend/mcp';
@@ -21,6 +21,12 @@ const PAGE_CHARS = 48_000;
 const PROPOSAL_PREVIEW_CHARS = 1_500;
 /** The history service's own cap on one listing. */
 const SESSIONS_LIST_MAX = 500;
+
+/**
+ * The organization the tools read in. Boxes and the hub's own callers are the
+ * default organization's until the MCP endpoint carries the caller's.
+ */
+const TENANT = DEFAULT_TENANT_SCOPE;
 
 const str = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
@@ -68,7 +74,7 @@ async function scopeUrls(
   const key = scopedRepo(scope, args);
   if (key === undefined) return undefined;
   if (key === null) return [];
-  return history.projectUrlsFor(key);
+  return history.projectUrlsFor(key, TENANT);
 }
 
 function visible(scope: McpScope, s: HistorySessionRow): boolean {
@@ -117,12 +123,12 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     scope: McpScope,
     ref: string,
   ): Promise<HistorySessionRow> {
-    const r = await history.resolveSession(ref);
+    const r = await history.resolveSession(ref, TENANT);
     // An ambiguous prefix may still name one session this caller can see.
     const keys = r.ok ? [r.key] : r.code === 'ambiguous' ? r.candidates : [];
     const rows: HistorySessionRow[] = [];
     for (const k of keys) {
-      const s = await history.repo.getSession(k);
+      const s = await history.repo.getSession(k, TENANT);
       if (s && visible(scope, s)) rows.push(s);
     }
     if (rows.length === 1) return rows[0]!;
@@ -168,13 +174,16 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
         throw new McpToolError('since must be an ISO-8601 timestamp');
       }
       const projectUrls = await scopeUrls(history, scope, args);
-      const rows = await history.listSessions({
-        ...(str(args.agent) ? { agent: str(args.agent) } : {}),
-        ...(str(args.box) ? { box: str(args.box) } : {}),
-        ...(sinceMs !== undefined ? { sinceMs } : {}),
-        ...(projectUrls ? { projectUrls } : {}),
-        limit: Math.min(offset + limit + 1, SESSIONS_LIST_MAX),
-      });
+      const rows = await history.listSessions(
+        {
+          ...(str(args.agent) ? { agent: str(args.agent) } : {}),
+          ...(str(args.box) ? { box: str(args.box) } : {}),
+          ...(sinceMs !== undefined ? { sinceMs } : {}),
+          ...(projectUrls ? { projectUrls } : {}),
+          limit: Math.min(offset + limit + 1, SESSIONS_LIST_MAX),
+        },
+        TENANT,
+      );
       const page = rows.slice(offset, offset + limit);
       return {
         data: {
@@ -209,14 +218,14 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       const q = str(args.query);
       if (!q) throw new McpToolError('query is required');
       const projectUrls = await scopeUrls(history, scope, args);
-      const hits = await history.search(q, int(args.limit, 10, 1, 50), {
+      const hits = await history.search(q, int(args.limit, 10, 1, 50), TENANT, {
         ...(projectUrls ? { projectUrls } : {}),
       });
       const sessions = new Map<string, HistorySessionRow | null>();
       const out: Array<Record<string, unknown>> = [];
       for (const h of hits) {
         if (!sessions.has(h.sessionKey)) {
-          sessions.set(h.sessionKey, await history.repo.getSession(h.sessionKey));
+          sessions.set(h.sessionKey, await history.repo.getSession(h.sessionKey, TENANT));
         }
         const s = sessions.get(h.sessionKey);
         if (!s || !visible(scope, s)) continue;
@@ -261,7 +270,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       const toArg =
         args.to === undefined ? undefined : int(args.to, from, from, Number.MAX_SAFE_INTEGER);
       const span = Math.min((toArg ?? from + 199) - from + 1, 200);
-      const rows = await history.sessionTurns(s.key, from, span);
+      const rows = await history.sessionTurns(s.key, from, span, TENANT);
       const items: Array<Record<string, unknown>> = [];
       let chars = 0;
       let nextFrom: number | undefined;
@@ -289,7 +298,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
         );
       }
       flushTools();
-      const total = await history.repo.countTurns(s.key);
+      const total = await history.repo.countTurns(s.key, TENANT);
       // More rows exist past this page: the default window, or a `to` beyond
       // the 200-row cap.
       const wanted = toArg === undefined ? total - 1 : Math.min(toArg, total - 1);
@@ -299,7 +308,9 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       return {
         data: {
           session: sessionSummary(s),
-          ...(from === 0 && !full ? { toolCounts: await history.repo.toolCounts(s.key) } : {}),
+          ...(from === 0 && !full
+            ? { toolCounts: await history.repo.toolCounts(s.key, TENANT) }
+            : {}),
           totalTurns: total,
           from,
           items,
@@ -323,7 +334,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
     async run(args, scope) {
       const memory = memoryOf(deps);
       const key = memoryKeyOf(scope, args);
-      const files = await memory.list(key);
+      const files = await memory.list(key, TENANT);
       return {
         data: {
           repo: key.repoKey,
@@ -362,7 +373,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       const path = safeMemoryPath(args.path);
       if (!path) throw new McpToolError('path must be a relative memory file path');
       const version = args.version === undefined ? undefined : int(args.version, 1, 1, 1e9);
-      const hit = await memory.file(key, path, version);
+      const hit = await memory.file(key, path, version, TENANT);
       if (!hit) throw new McpToolError(`no memory file ${path}`);
       return {
         data: {
@@ -403,14 +414,14 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       if (bytes.length > MEMORY_FILE_MAX_BYTES) {
         throw new McpToolError(`content is over ${String(MEMORY_FILE_MAX_BYTES)} bytes`);
       }
-      const current = await memory.file(key, path);
+      const current = await memory.file(key, path, undefined, TENANT);
       if (current && current.bytes.equals(bytes)) {
         return { data: { status: 'unchanged', path, version: current.view.version } };
       }
       // The proposal is a whole file written against this version. A version
       // that lands before the approval would be lost under it, so the approval
       // then writes nothing.
-      const baseVersion = (await memory.versions(key, path)).at(-1)?.version ?? 0;
+      const baseVersion = (await memory.versions(key, path, TENANT)).at(-1)?.version ?? 0;
       const who = scope.kind === 'box' ? `Box ${scope.boxName}` : 'A hub client';
       const reason = str(args.reason);
       const approved = scope.approve({
@@ -422,7 +433,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
       void approved
         .then(async (yes) => {
           if (!yes) return;
-          const latest = (await memory.versions(key, path)).at(-1)?.version ?? 0;
+          const latest = (await memory.versions(key, path, TENANT)).at(-1)?.version ?? 0;
           if (latest !== baseVersion) {
             deps.log?.(
               `mcp: memory_propose ${path} approved but not applied: v${String(latest)} landed after the proposal (based on v${String(baseVersion)})`,

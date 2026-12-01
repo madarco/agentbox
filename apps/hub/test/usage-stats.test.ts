@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS, DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,39 +43,45 @@ async function session(
 ): Promise<string> {
   const agent = o.agent ?? 'claude';
   const key = `${agent}:${o.id}`;
-  await repo.upsertSession({
-    key,
-    agent,
-    sessionId: o.id,
-    boxId: o.boxId,
-    boxName: o.boxId ? `${o.boxId}-name` : null,
-    provider: o.boxId ? (o.provider ?? 'docker') : null,
-    hostId: o.boxId ? null : 'pc-1',
-    projectRepoUrl: o.project ?? 'https://github.com/acme/api.git',
-    account: o.account ?? `${agent}/default`,
-    parentSessionId: null,
-    firstTs: null,
-    lastTs: null,
-    title: null,
-    turns: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    parserVersion: 1,
-    createdAt: NOW,
-    updatedAt: NOW,
-  });
-  const file = await repo.createFile({
-    originKey: `o${String(++fileSeq)}`,
-    agent,
-    path: `/x/${o.id}.jsonl`,
-    sessionKey: key,
-    generation: 0,
-    offset: 0,
-    sha256: '',
-    parseState: null,
-    child: false,
-    updatedAt: NOW,
-  });
+  await repo.upsertSession(
+    {
+      key,
+      agent,
+      sessionId: o.id,
+      boxId: o.boxId,
+      boxName: o.boxId ? `${o.boxId}-name` : null,
+      provider: o.boxId ? (o.provider ?? 'docker') : null,
+      hostId: o.boxId ? null : 'pc-1',
+      projectRepoUrl: o.project ?? 'https://github.com/acme/api.git',
+      account: o.account ?? `${agent}/default`,
+      parentSessionId: null,
+      firstTs: null,
+      lastTs: null,
+      title: null,
+      turns: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      parserVersion: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+    },
+    DEFAULT_TENANT_SCOPE,
+  );
+  const file = await repo.createFile(
+    {
+      originKey: `o${String(++fileSeq)}`,
+      agent,
+      path: `/x/${o.id}.jsonl`,
+      sessionKey: key,
+      generation: 0,
+      offset: 0,
+      sha256: '',
+      parseState: null,
+      child: false,
+      updatedAt: NOW,
+    },
+    DEFAULT_TENANT_SCOPE,
+  );
   // One prompt, then the agent's replies: continuous work.
   const records: HistoryRecord[] =
     o.records ??
@@ -98,7 +105,7 @@ async function session(
       at: 10_000 + i,
     });
   }
-  await repo.insertRecords(key, file.id, records);
+  await repo.insertRecords(key, file.id, records, DEFAULT_TENANT_SCOPE);
   return key;
 }
 
@@ -289,7 +296,10 @@ describe('computeUsageStats', () => {
       ev('box.stopped', at(13), { boxId: 'a' }),
     ]);
     await repo.refreshSpans(1000);
-    const stats = await computeUsageStats({ history: repo, ledger, now: () => NOW }, window);
+    const stats = await computeUsageStats(
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger, now: () => NOW },
+      window,
+    );
     expect(() => UsageStats.parse(stats)).not.toThrow();
     // a 3h1m + b 1h1m + host 1h1m.
     expect(stats.hero.agentHours).toBeCloseTo(5.1, 1);
@@ -328,7 +338,7 @@ describe('computeUsageStats', () => {
       new Map([['acme/api#7', { title: 'Add the thing', additions: 40, deletions: 2 }]]);
     // The ledger's repo spelled differently from GitHub's still matches.
     const stats = await computeUsageStats(
-      { history: null, ledger, prDetails, now: () => NOW },
+      { scope: ALL_ORGANIZATIONS, history: null, ledger, prDetails, now: () => NOW },
       window,
     );
     expect(stats.feedTotal).toBe(2);
@@ -339,6 +349,7 @@ describe('computeUsageStats', () => {
     // The same PR spelled in another case is one merge, not two.
     const twice = await computeUsageStats(
       {
+        scope: ALL_ORGANIZATIONS,
         history: null,
         ledger: fakeLedger([
           ev('pr.merged', at(10), { boxId: 'a', pr: { repo: 'Acme/API', number: 7 } }),
@@ -350,7 +361,10 @@ describe('computeUsageStats', () => {
     );
     expect(twice.hero.prsMerged).toBe(1);
     // Without timelines the branch still names each one: the list matches the count.
-    const bare = await computeUsageStats({ history: null, ledger, now: () => NOW }, window);
+    const bare = await computeUsageStats(
+      { scope: ALL_ORGANIZATIONS, history: null, ledger, now: () => NOW },
+      window,
+    );
     expect(bare.feed).toHaveLength(2);
   });
 
@@ -358,7 +372,10 @@ describe('computeUsageStats', () => {
     const ledger = fakeLedger([ev('box.ready', at(1), { boxId: 'a' })]);
     const past = parseUsageStatsQuery({ since: '2026-11-19', until: '2026-11-20' }, NOW);
     if (!past.ok) throw new Error(past.message);
-    const stats = await computeUsageStats({ history: null, ledger, now: () => NOW }, past.query);
+    const stats = await computeUsageStats(
+      { scope: ALL_ORGANIZATIONS, history: null, ledger, now: () => NOW },
+      past.query,
+    );
     expect(stats.kpis.peak.runningNow).toBe(0);
   });
 
@@ -372,7 +389,7 @@ describe('computeUsageStats', () => {
     ]);
     await repo.refreshSpans(1000);
     const stats = await computeUsageStats(
-      { history: repo, ledger, now: () => NOW },
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger, now: () => NOW },
       { ...window, subscription: 'claude/work' },
     );
     expect(stats.hero.agentHours).toBeCloseTo(1, 1);
@@ -382,7 +399,12 @@ describe('computeUsageStats', () => {
   it('reads only stored intervals; the refresh brings new turns in', async () => {
     const repo = await openSqliteHistoryRepo(':memory:');
     await session(repo, { id: 's1', boxId: 'a', turns: every(9, 10) });
-    const win = { sinceMs: at(0), untilMs: at(24), idleGapMs: 10 * MIN };
+    const win = {
+      scope: ALL_ORGANIZATIONS as typeof ALL_ORGANIZATIONS,
+      sinceMs: at(0),
+      untilMs: at(24),
+      idleGapMs: 10 * MIN,
+    };
     expect(await repo.usageSpans(win)).toEqual([]);
     expect(await repo.refreshSpans(1000)).toBe(1);
     expect(await repo.usageSpans(win)).toHaveLength(1);
@@ -397,9 +419,15 @@ describe('computeUsageStats', () => {
       turns: [...every(9, 10), ...every(11, 12)],
     });
     await repo.refreshSpans(1000);
-    const before = await computeUsageStats({ history: repo, ledger: null, now: () => NOW }, window);
+    const before = await computeUsageStats(
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger: null, now: () => NOW },
+      window,
+    );
     await repo.purgeSession(key, NOW);
-    const after = await computeUsageStats({ history: repo, ledger: null, now: () => NOW }, window);
+    const after = await computeUsageStats(
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger: null, now: () => NOW },
+      window,
+    );
     expect(after.hero.agentHours).toBe(before.hero.agentHours);
     expect(after.daily).toEqual(before.daily);
   });
@@ -415,7 +443,7 @@ describe('computeUsageStats', () => {
     if (!rome.ok) throw new Error(rome.message);
     await repo.refreshSpans(1000);
     const stats = await computeUsageStats(
-      { history: repo, ledger: null, now: () => NOW },
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger: null, now: () => NOW },
       rome.query,
     );
     expect(stats.daily.find((d) => d.date === '2026-11-21')!.agentHours).toBeGreaterThan(0);
@@ -428,7 +456,12 @@ describe('computeUsageStats', () => {
     );
     const ledger = fakeLedger(rows);
     let now = NOW;
-    const deps = { history: null, ledger, now: () => now };
+    const deps = {
+      scope: ALL_ORGANIZATIONS as typeof ALL_ORGANIZATIONS,
+      history: null,
+      ledger,
+      now: () => now,
+    };
     const a = await usageStats(deps, window);
     expect(a.hero.commits).toBe(50_010);
     const calls = ledger.calls.length;
@@ -511,6 +544,7 @@ describe('usage contributions (Phase 4b)', () => {
     await control.refreshSpans(1000);
     const stats = await computeUsageStats(
       {
+        scope: ALL_ORGANIZATIONS,
         history: control,
         ledger: fakeLedger([]),
         contributions: { list: async () => [contribution] },
@@ -533,6 +567,7 @@ describe('usage contributions (Phase 4b)', () => {
     clearUsageStatsCache();
     const self = await computeUsageStats(
       {
+        scope: ALL_ORGANIZATIONS,
         history: control,
         ledger: fakeLedger([]),
         contributions: { list: async () => [{ ...contribution, machineId: 'control-machine' }] },
@@ -548,7 +583,10 @@ describe('usage contributions (Phase 4b)', () => {
 describe('the stats cache', () => {
   it('lives on globalThis, so the server bundle clears what the route bundle reads', async () => {
     const repo = await openSqliteHistoryRepo(':memory:');
-    await usageStats({ history: repo, ledger: fakeLedger([]), now: () => NOW }, window);
+    await usageStats(
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger: fakeLedger([]), now: () => NOW },
+      window,
+    );
     const shared = (globalThis as { __AGENTBOX_USAGE_STATS_CACHE?: Map<string, unknown> })
       .__AGENTBOX_USAGE_STATS_CACHE;
     expect(shared?.size).toBe(1);
@@ -628,7 +666,12 @@ describe('busy spans in the store', () => {
     await session(repo, { id: 's1', boxId: 'a', turns: [], records });
     await repo.refreshSpans(1000);
     const stored = (
-      await repo.usageSpans({ sinceMs: at(0), untilMs: at(48), idleGapMs: 10 * MIN })
+      await repo.usageSpans({
+        scope: ALL_ORGANIZATIONS,
+        sinceMs: at(0),
+        untilMs: at(48),
+        idleGapMs: 10 * MIN,
+      })
     ).map((r) => ({ start: r.start, end: r.last + DEFAULT_TAIL_MS }));
     const ts = activeIntervals(
       records.map((r) => ({
@@ -655,7 +698,10 @@ describe('busy spans in the store', () => {
     await repo.refreshSpans(1000);
     const q = parseUsageStatsQuery({ since: '2026-11-20', until: '2026-11-21' }, NOW);
     if (!q.ok) throw new Error(q.message);
-    const stats = await computeUsageStats({ history: repo, ledger: null, now: () => NOW }, q.query);
+    const stats = await computeUsageStats(
+      { scope: ALL_ORGANIZATIONS, history: repo, ledger: null, now: () => NOW },
+      q.query,
+    );
     expect(stats.hero.agentHours).toBeCloseTo(14 / 60, 1);
     expect(stats.hero.wallHours).toBeCloseTo(14 / 60, 1);
   });
@@ -685,7 +731,12 @@ describe('busy spans in the store', () => {
       // 23 heartbeats, the reminder and the working wakeup; the flagged prompt's flag was not in the text.
       expect(Object.fromEntries(autos.map((a) => [a.auto, a.c]))).toEqual({ 0: 3, 1: 25 });
       expect(await again.refreshSpans(1000)).toBe(1);
-      const spans = await again.usageSpans({ sinceMs: 0, untilMs: at(48), idleGapMs: 10 * MIN });
+      const spans = await again.usageSpans({
+        scope: ALL_ORGANIZATIONS,
+        sinceMs: 0,
+        untilMs: at(48),
+        idleGapMs: 10 * MIN,
+      });
       expect(spans.map((s) => s.start)).toEqual([
         0,
         at(20),
@@ -715,7 +766,7 @@ describe('busy spans in the store', () => {
     const key = await session(repo, { id: 's1', boxId: 'a', turns: [], records: night() });
     await repo.refreshSpans(1000);
     const before = await repo.sessionSpans(key);
-    await repo.clearFileRecords((await repo.filesOfSession(key))[0]!.id);
+    await repo.clearFileRecords((await repo.filesOfSession(key, ALL_ORGANIZATIONS))[0]!.id);
     await repo.restoreSpans(key, before);
     // Clean: a refresh does not recompute them from the cleared turns.
     expect(await repo.refreshSpans(1000)).toBe(0);
@@ -748,8 +799,8 @@ describe('busy spans in the store', () => {
   it('keeps result rows out of the turns a session lists', async () => {
     const repo = await openSqliteHistoryRepo(':memory:');
     const key = await session(repo, { id: 's1', boxId: 'a', turns: [], records: night() });
-    const listed = await repo.turns(key, 0, 1000);
-    expect(listed.length).toBe(await repo.countTurns(key));
+    const listed = await repo.turns(key, 0, 1000, ALL_ORGANIZATIONS);
+    expect(listed.length).toBe(await repo.countTurns(key, ALL_ORGANIZATIONS));
     expect(listed.every((t) => t.kind === 'tool' || t.role !== null)).toBe(true);
   });
 });

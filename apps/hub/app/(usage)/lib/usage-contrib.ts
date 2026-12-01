@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import {
   CONTRIBUTION_LIMITS,
   addDays,
@@ -179,8 +180,9 @@ export async function buildContribution(
   const since = addDays(until, -(opts.days - 1));
   const from = dayStart(since, opts.tz);
   const to = dayStart(addDays(until, 1), opts.tz);
+  // The machine's usage, whichever organization its sessions are stored under.
   const rows = await loadUsageRows(
-    { ...deps, now: () => opts.now },
+    { ...deps, scope: ALL_ORGANIZATIONS, now: () => opts.now },
     { readFrom: from, from, to, tz: opts.tz, now: opts.now },
   );
   return toContribution(

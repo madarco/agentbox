@@ -12,6 +12,7 @@ import { link, mkdir, open, rename, rm, stat, type FileHandle } from 'node:fs/pr
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  ALL_ORGANIZATIONS,
   hostProjectKey,
   safeMemoryPath,
   type AgentHistorySpec,
@@ -372,7 +373,8 @@ export function createSessionMaterializer(deps: MaterializeDeps): SessionMateria
     stats: MaterializeStats,
     folders: Map<string, Promise<string | null>>,
   ): Promise<Job[]> {
-    const session = await deps.history.repo.getSession(key);
+    // Writes into this machine's own checkouts: every organization's box sessions.
+    const session = await deps.history.repo.getSession(key, ALL_ORGANIZATIONS);
     if (!session?.boxId) return []; // host sessions are already on their PC
     const target = targets.get(session.agent);
     if (!target) return [];
@@ -388,7 +390,7 @@ export function createSessionMaterializer(deps: MaterializeDeps): SessionMateria
     if (!(await (deps.enabled ?? materializeEnabled)(folder))) return [];
     stats.sessions++;
     const byPath = new Map<string, HistoryFileRow[]>();
-    for (const file of await deps.history.repo.filesOfSession(key)) {
+    for (const file of await deps.history.repo.filesOfSession(key, session)) {
       if (file.offset === 0) continue;
       const path = hostPathFor(target, file.path, folder);
       if (!path) continue;
@@ -488,7 +490,7 @@ export function createSessionMaterializer(deps: MaterializeDeps): SessionMateria
       serialized(() =>
         run(
           async () =>
-            (await deps.history.repo.listSessions())
+            (await deps.history.repo.listSessions(ALL_ORGANIZATIONS))
               .filter((s) => s.boxId && targets.has(s.agent))
               .map((s) => s.key),
           { prune: true },

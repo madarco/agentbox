@@ -5,6 +5,7 @@
 //
 // Types only from `@agentbox/relay`: the Next route bundles this file, and a value
 // import pulls in the relay's cloud backend loaders.
+import { organizationOf, type TenantFilter } from '@agentbox/core';
 import type { ActivityEvent, ActivityStore } from '@agentbox/relay';
 import {
   AGENT_IDS,
@@ -58,6 +59,11 @@ export interface UsageStatsQuery {
 }
 
 export interface UsageStatsDeps {
+  /**
+   * The organization whose sessions and ledger rows are read. Contributions are
+   * files on this machine and are merged whatever it is.
+   */
+  scope: TenantFilter;
   history: Pick<HistoryRepo, 'usageSpans' | 'usageTokens' | 'usageSessions'> | null;
   ledger: Pick<ActivityStore, 'list'> | null;
   /** Other machines' usage contributions (Phase 4b); absent on a hub that takes none. */
@@ -167,6 +173,7 @@ async function readLedger(
   ledger: Pick<ActivityStore, 'list'>,
   sinceMs: number,
   untilMs: number,
+  scope: TenantFilter,
 ): Promise<ActivityEvent[]> {
   const out: ActivityEvent[] = [];
   const seen = new Set<string>();
@@ -174,7 +181,10 @@ async function readLedger(
   // Page on until a read adds nothing: `list` may return fewer rows than it read (it
   // drops a row it cannot parse), so a short page is no sign of the end.
   for (;;) {
-    const page = await ledger.list({ sinceMs: from, untilMs, order: 'asc', limit: LEDGER_PAGE });
+    const page = await ledger.list(
+      { sinceMs: from, untilMs, order: 'asc', limit: LEDGER_PAGE },
+      scope,
+    );
     let added = 0;
     for (const e of page) {
       if (seen.has(e.id)) continue;
@@ -275,6 +285,7 @@ export async function loadUsageRows(
   const [spanRows, tokenRows, ledgerRows] = await Promise.all([
     deps.history
       ? deps.history.usageSpans({
+          scope: deps.scope,
           sinceMs: readFrom,
           untilMs: to,
           idleGapMs: DEFAULT_IDLE_GAP_MS,
@@ -283,6 +294,7 @@ export async function loadUsageRows(
       : [],
     deps.history
       ? deps.history.usageTokens({
+          scope: deps.scope,
           sinceMs: readFrom,
           untilMs: to,
           zone: zoneSegments(readFrom, to, tz),
@@ -291,15 +303,15 @@ export async function loadUsageRows(
       : [],
     // Up to now, not `to`: a published push after the window decides whether a
     // host-only landing inside it counts.
-    deps.ledger ? readLedger(deps.ledger, readFrom, Math.max(to, now)) : [],
+    deps.ledger ? readLedger(deps.ledger, readFrom, Math.max(to, now), deps.scope) : [],
   ]);
 
   const metaKeys = [...new Set([...spanRows, ...tokenRows].map((r) => r.sessionKey))];
   const metas = new Map<string, UsageSessionMeta>(
-    (deps.history && metaKeys.length ? await deps.history.usageSessions(metaKeys) : []).map((m) => [
-      m.key,
-      m,
-    ]),
+    (deps.history && metaKeys.length
+      ? await deps.history.usageSessions(metaKeys, deps.scope)
+      : []
+    ).map((m) => [m.key, m]),
   );
 
   // Boxes this subscription's sessions ran in; their ledger rows count with it.
@@ -596,10 +608,18 @@ const shared = globalThis as typeof globalThis & {
 };
 const cache = (shared.__AGENTBOX_USAGE_STATS_CACHE ??= new Map());
 
-/** `computeUsageStats`, shared for a minute per (window, zone, subscription). */
+/** `computeUsageStats`, shared for a minute per (organization, window, zone, subscription). */
 export function usageStats(deps: UsageStatsDeps, q: UsageStatsQuery): Promise<UsageStats> {
   const now = (deps.now ?? Date.now)();
-  const key = JSON.stringify([q.id, q.since, q.until, q.today, q.tz, q.subscription ?? null]);
+  const key = JSON.stringify([
+    organizationOf(deps.scope),
+    q.id,
+    q.since,
+    q.until,
+    q.today,
+    q.tz,
+    q.subscription ?? null,
+  ]);
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_TTL_MS) return hit.value;
   const value = computeUsageStats(deps, q);

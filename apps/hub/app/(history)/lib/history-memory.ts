@@ -7,12 +7,15 @@
 // this file holds no SQL.
 import { createHash } from 'node:crypto';
 import {
+  DEFAULT_TENANT_SCOPE,
   MEMORY_FILE_MAX_BYTES,
   MEMORY_MAX_FILES,
   safeMemoryPath,
   type HistoryMemorySink,
   type MemoryOrigin,
   type MemorySeedFile,
+  type TenantFilter,
+  type TenantScope,
 } from '@agentbox/core';
 
 export type MemoryScope = 'project' | 'global';
@@ -45,14 +48,21 @@ export interface MemoryKey {
 
 export interface MemoryRepo {
   /** The newest version of every path under `key`, tombstones included. */
-  latest(key: MemoryKey): Promise<MemoryVersionRow[]>;
+  latest(key: MemoryKey, filter: TenantFilter): Promise<MemoryVersionRow[]>;
   /** Every version of one path, oldest first. */
-  versions(key: MemoryKey, path: string): Promise<MemoryVersionRow[]>;
+  versions(key: MemoryKey, path: string, filter: TenantFilter): Promise<MemoryVersionRow[]>;
+  /** A version's bytes, by the id a scoped read returned. */
   content(id: number): Promise<Buffer | null>;
   /** Append a version (`max + 1`) atomically. */
-  insert(row: NewMemoryVersion, content: Buffer | null): Promise<MemoryVersionRow>;
+  insert(
+    row: NewMemoryVersion,
+    content: Buffer | null,
+    scope: TenantScope,
+  ): Promise<MemoryVersionRow>;
   /** One row per (repo, agent, scope) with its live file count and last write. */
-  sets(): Promise<Array<MemoryKey & { files: number; versions: number; updatedAt: number }>>;
+  sets(
+    filter: TenantFilter,
+  ): Promise<Array<MemoryKey & { files: number; versions: number; updatedAt: number }>>;
 }
 
 export interface MemoryFileView {
@@ -70,16 +80,27 @@ export interface MemoryFileView {
   };
 }
 
+/**
+ * The sink (`memorySeed`, `memoryPut`) is the relay's, for this hub's own boxes
+ * and PC: the default organization. The reads are a caller's, in its scope.
+ */
 export interface MemoryService extends HistoryMemorySink {
-  sets(): Promise<Array<MemoryKey & { files: number; versions: number; updatedAt: number }>>;
+  sets(
+    scope: TenantFilter,
+  ): Promise<Array<MemoryKey & { files: number; versions: number; updatedAt: number }>>;
   /** Live files (latest version, not deleted) of one set; with `includeDeleted`, tombstones too. */
-  list(key: MemoryKey, opts?: { includeDeleted?: boolean }): Promise<MemoryFileView[]>;
-  versions(key: MemoryKey, path: string): Promise<MemoryFileView[]>;
+  list(
+    key: MemoryKey,
+    scope: TenantFilter,
+    opts?: { includeDeleted?: boolean },
+  ): Promise<MemoryFileView[]>;
+  versions(key: MemoryKey, path: string, scope: TenantFilter): Promise<MemoryFileView[]>;
   /** A version's bytes (default: the latest); null when absent or a tombstone. */
   file(
     key: MemoryKey,
     path: string,
-    version?: number,
+    version: number | undefined,
+    scope: TenantFilter,
   ): Promise<{ view: MemoryFileView; bytes: Buffer } | null>;
 }
 
@@ -96,6 +117,9 @@ function view(r: MemoryVersionRow): MemoryFileView {
 }
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+
+/** What the relay's boxes and PC write and seed from. */
+const SINK_SCOPE = DEFAULT_TENANT_SCOPE;
 
 export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number }): MemoryService {
   const { repo } = deps;
@@ -114,7 +138,7 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
     bytes: Uint8Array | null,
     origin: MemoryOrigin,
   ): Promise<{ version: number; changed: boolean }> => {
-    const prev = (await repo.versions(key, path)).at(-1);
+    const prev = (await repo.versions(key, path, SINK_SCOPE)).at(-1);
     const digest = bytes ? sha(bytes) : '';
     // Same content as the latest (or deleting what is already gone): no version.
     if (prev && (bytes ? !prev.deleted && prev.sha256 === digest : prev.deleted)) {
@@ -135,6 +159,7 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
         createdAt: now(),
       },
       bytes ? Buffer.from(bytes) : null,
+      SINK_SCOPE,
     );
     return { version: row.version, changed: true };
   };
@@ -149,7 +174,7 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
     memorySeed(input) {
       return serialized(async () => {
         const key: MemoryKey = { repoKey: input.repoKey, agent: input.agent, scope: input.scope };
-        const known = new Set((await repo.latest(key)).map((r) => r.path));
+        const known = new Set((await repo.latest(key, SINK_SCOPE)).map((r) => r.path));
         // The host copy is one more writer in the last-writer-wins order. A
         // host file is imported when this host never imported that path, or
         // when it changed since its last import here; an unchanged host file
@@ -159,7 +184,7 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
           const p = safeMemoryPath(f.path);
           if (!p || f.bytes.length > MEMORY_FILE_MAX_BYTES) continue;
           if (!known.has(p) && known.size >= MEMORY_MAX_FILES) continue;
-          const lastFromHost = (await repo.versions(key, p))
+          const lastFromHost = (await repo.versions(key, p, SINK_SCOPE))
             .filter(
               (v) =>
                 v.boxId === null &&
@@ -175,7 +200,7 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
         // Tombstones ride along with their time: a box decides from them whether
         // a file it holds was deleted after it wrote it, or written after.
         const out: MemorySeedFile[] = [];
-        for (const r of await repo.latest(key)) {
+        for (const r of await repo.latest(key, SINK_SCOPE)) {
           if (r.deleted) {
             out.push({
               path: r.path,
@@ -203,18 +228,20 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
       });
     },
 
-    sets: () => repo.sets(),
+    sets: (scope) => repo.sets(scope),
 
-    async list(key, opts) {
-      return (await repo.latest(key)).filter((r) => opts?.includeDeleted || !r.deleted).map(view);
+    async list(key, scope, opts) {
+      return (await repo.latest(key, scope))
+        .filter((r) => opts?.includeDeleted || !r.deleted)
+        .map(view);
     },
 
-    async versions(key, path) {
-      return (await repo.versions(key, path)).map(view);
+    async versions(key, path, scope) {
+      return (await repo.versions(key, path, scope)).map(view);
     },
 
-    async file(key, path, version) {
-      const all = await repo.versions(key, path);
+    async file(key, path, version, scope) {
+      const all = await repo.versions(key, path, scope);
       const row = version === undefined ? all.at(-1) : all.find((r) => r.version === version);
       if (!row || row.deleted) return null;
       const bytes = await repo.content(row.id);

@@ -4,7 +4,14 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { repoKey } from '@agentbox/config';
-import { ensureTenantColumns, isInjectedPrompt } from '@agentbox/core';
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumns,
+  isInjectedPrompt,
+  organizationOf,
+  type TenantFilter,
+  type TenantScope,
+} from '@agentbox/core';
 import { PERF_TURNS_SCHEMA } from './perf-turns-schema';
 import {
   DEFAULT_IDLE_GAP_MS,
@@ -131,7 +138,6 @@ CREATE TABLE IF NOT EXISTS history_spans (
   last_ms INTEGER NOT NULL,
   PRIMARY KEY (session_key, start_ms)
 );
-CREATE INDEX IF NOT EXISTS history_spans_start ON history_spans(start_ms);
 CREATE TABLE IF NOT EXISTS history_live (
   session_key TEXT PRIMARY KEY,
   activity TEXT,
@@ -149,8 +155,9 @@ CREATE TABLE IF NOT EXISTS history_live (
 
 /**
  * Every table of `history.db` but `history_memory` (its own connection adds
- * it) and the FTS index (a virtual table takes no columns). Tenant columns only:
- * nothing reads by organization yet, so there is no index to pay for.
+ * it) and the FTS index (a virtual table takes no columns). No `<table>_org`
+ * index: the reads that need one get a composite (`tenantIndexes`), the rest
+ * filter by organization on top of a more selective key.
  */
 const HISTORY_TENANT_TABLES = [
   'history_sessions',
@@ -180,6 +187,41 @@ interface Db {
 
 type Row = Record<string, unknown>;
 const n = (v: unknown): number => Number(v ?? 0);
+
+/** `AND <alias>organization_id = ?` and its argument; nothing for every organization. */
+function orgWhere(filter: TenantFilter, alias = ''): { sql: string; args: unknown[] } {
+  const org = organizationOf(filter);
+  return org === null
+    ? { sql: '', args: [] }
+    : { sql: ` AND ${alias}organization_id = ?`, args: [org] };
+}
+
+/** The values of a row's `organization_id, team_id`. */
+const tenantArgs = (t: TenantScope): [string, string | null] => [t.organizationId, t.teamId];
+
+function tenantOfRow(r: Row | undefined): TenantScope {
+  return r && typeof r.organization_id === 'string'
+    ? { organizationId: r.organization_id, teamId: s(r.team_id) }
+    : DEFAULT_TENANT_SCOPE;
+}
+
+/**
+ * The composite indexes the organization-scoped reads use, in place of the
+ * single-column ones they had: the usage window (`usageTokens`) and the span
+ * window (`usageSpans`). A hub is one organization today, so the leading column
+ * costs nothing in selectivity; with several it keeps one organization's
+ * window from walking every other's rows.
+ */
+function tenantIndexes(db: Db): void {
+  db.exec('DROP INDEX IF EXISTS history_usage_ts');
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS history_usage_org_ts ON history_usage(organization_id, ts_ms)',
+  );
+  db.exec('DROP INDEX IF EXISTS history_spans_start');
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS history_spans_org_start ON history_spans(organization_id, start_ms)',
+  );
+}
 const nowMs = (): number => Date.now();
 
 type LiveRecord = Extract<HistoryRecord, { kind: 'activity' | 'totals' | 'context' | 'limits' }>;
@@ -190,44 +232,49 @@ type LiveRecord = Extract<HistoryRecord, { kind: 'activity' | 'totals' | 'contex
  * one wins outright. A plan line is set or cleared independently of the rest.
  */
 function liveStatements(db: Db): {
-  apply(key: string, r: LiveRecord, now: number): void;
+  apply(key: string, r: LiveRecord, now: number, scope: TenantScope): void;
 } {
   const ensure = db.prepare(
-    'INSERT OR IGNORE INTO history_live (session_key, updated_at) VALUES (?, ?)',
+    'INSERT OR IGNORE INTO history_live (session_key, updated_at, organization_id, team_id) VALUES (?, ?, ?, ?)',
   );
+  // Every update names the organization: the row of another one's session is never touched.
   const activity = db.prepare(
     `UPDATE history_live SET activity = ?2, activity_ts = ?3, updated_at = ?4
-     WHERE session_key = ?1 AND (?3 IS NULL OR activity_ts IS NULL OR activity_ts <= ?3)`,
+     WHERE session_key = ?1 AND organization_id = ?5
+       AND (?3 IS NULL OR activity_ts IS NULL OR activity_ts <= ?3)`,
   );
   const plan = db.prepare(
-    'UPDATE history_live SET plan = ?2, updated_at = ?3 WHERE session_key = ?1',
+    'UPDATE history_live SET plan = ?2, updated_at = ?3 WHERE session_key = ?1 AND organization_id = ?4',
   );
   const context = db.prepare(
     `UPDATE history_live SET context_tokens = ?2, context_window = ?3, context_ts = ?4, updated_at = ?5
-     WHERE session_key = ?1 AND (?4 IS NULL OR context_ts IS NULL OR context_ts <= ?4)`,
+     WHERE session_key = ?1 AND organization_id = ?6
+       AND (?4 IS NULL OR context_ts IS NULL OR context_ts <= ?4)`,
   );
   const totals = db.prepare(
-    'UPDATE history_live SET totals = ?2, updated_at = ?3 WHERE session_key = ?1',
+    'UPDATE history_live SET totals = ?2, updated_at = ?3 WHERE session_key = ?1 AND organization_id = ?4',
   );
   const limits = db.prepare(
     `UPDATE history_live SET limits = ?2, limits_ts = ?3, updated_at = ?4
-     WHERE session_key = ?1 AND (?3 IS NULL OR limits_ts IS NULL OR limits_ts <= ?3)`,
+     WHERE session_key = ?1 AND organization_id = ?5
+       AND (?3 IS NULL OR limits_ts IS NULL OR limits_ts <= ?3)`,
   );
   return {
-    apply(key, r, now) {
-      ensure.run(key, now);
+    apply(key, r, now, scope) {
+      const org = scope.organizationId;
+      ensure.run(key, now, ...tenantArgs(scope));
       if (r.kind === 'activity') {
-        if (r.plan) plan.run(key, r.text || null, now);
-        else if (r.text) activity.run(key, r.text, r.ts ?? null, now);
+        if (r.plan) plan.run(key, r.text || null, now, org);
+        else if (r.text) activity.run(key, r.text, r.ts ?? null, now, org);
       } else if (r.kind === 'context') {
-        context.run(key, r.tokens, r.window ?? null, r.ts ?? null, now);
+        context.run(key, r.tokens, r.window ?? null, r.ts ?? null, now, org);
       } else if (r.kind === 'limits') {
         const stored: StoredLimits = {
           windows: r.windows,
           ...(r.reached ? { reached: r.reached } : {}),
           ...(r.plan ? { plan: r.plan } : {}),
         };
-        limits.run(key, JSON.stringify(stored), r.ts ?? null, now);
+        limits.run(key, JSON.stringify(stored), r.ts ?? null, now, org);
       } else {
         totals.run(
           key,
@@ -241,6 +288,7 @@ function liveStatements(db: Db): {
             ...(r.ts ? { ts: r.ts } : {}),
           }),
           now,
+          org,
         );
       }
     },
@@ -265,6 +313,7 @@ function toFile(r: Row): HistoryFileRow {
       : null,
     child: n(r.child) === 1,
     updatedAt: n(r.updated_at),
+    ...tenantOfRow(r),
   };
 }
 
@@ -289,6 +338,7 @@ function toSession(r: Row): HistorySessionRow {
     parserVersion: n(r.parser_version),
     createdAt: n(r.created_at),
     updatedAt: n(r.updated_at),
+    ...tenantOfRow(r),
   };
 }
 
@@ -426,7 +476,6 @@ function migrateUsage(db: Db, o: HistoryRepoOptions): void {
        WHERE ts IS NOT NULL`,
     );
   }
-  db.exec('CREATE INDEX IF NOT EXISTS history_usage_ts ON history_usage(ts_ms)');
   // Usage dashboard Phase 2: each session's busy intervals are kept in
   // history_spans, recomputed from its rows only for sessions marked dirty.
   if (!columns(db, 'history_turns').has('ts_ms')) {
@@ -475,6 +524,8 @@ const SPANS_RULE = 2;
 
 function migrateSpansRule(db: Db): void {
   db.exec('CREATE TABLE IF NOT EXISTS history_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  // Before the stamp below names them; the open's own pass covers every other table.
+  ensureTenantColumns(db, ['history_meta'], { index: false });
   if (!columns(db, 'history_turns').has('auto')) {
     db.exec('ALTER TABLE history_turns ADD COLUMN auto INTEGER');
   }
@@ -510,9 +561,10 @@ function migrateSpansRule(db: Db): void {
     }
     // A purged session's turns are gone: it keeps the spans it has.
     db.exec('UPDATE history_sessions SET spans_dirty = 1 WHERE purged_at IS NULL');
-    db.prepare("INSERT OR REPLACE INTO history_meta (key, value) VALUES ('spans_rule', ?)").run(
-      String(SPANS_RULE),
-    );
+    // The hub's own bookkeeping, not a tenant's: the default organization's row.
+    db.prepare(
+      "INSERT OR REPLACE INTO history_meta (key, value, organization_id, team_id) VALUES ('spans_rule', ?, ?, ?)",
+    ).run(String(SPANS_RULE), ...tenantArgs(DEFAULT_TENANT_SCOPE));
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');
@@ -580,6 +632,11 @@ const ACCOUNT_SCOPE = 'AND session_key IN (SELECT key FROM history_sessions WHER
 function usageReport(db: Db, q: UsageQuery): UsageReport {
   const where: string[] = [];
   const args: unknown[] = [];
+  const org = organizationOf(q.scope);
+  if (org !== null) {
+    where.push('u.organization_id = ?');
+    args.push(org);
+  }
   const eq = (col: string, v: string | undefined): void => {
     if (v === undefined) return;
     where.push(`${col} = ?`);
@@ -687,6 +744,7 @@ export async function openSqliteHistoryRepo(
     'CREATE TABLE IF NOT EXISTS history_usage_backup (session_key TEXT PRIMARY KEY, rows_json TEXT NOT NULL)',
   );
   ensureTenantColumns(db, HISTORY_TENANT_TABLES, { index: false });
+  tenantIndexes(db);
   // Full-text over turn text, for Phase 2's search. Optional: a node built
   // without FTS5 still ingests.
   let fts = true;
@@ -699,42 +757,77 @@ export async function openSqliteHistoryRepo(
   }
 
   const live = liveStatements(db);
-  const liveGet = db.prepare('SELECT * FROM history_live WHERE session_key = ?');
+  const liveGet = (key: string, filter: TenantFilter): Row | undefined => {
+    const o = orgWhere(filter);
+    return db
+      .prepare(`SELECT * FROM history_live WHERE session_key = ?${o.sql}`)
+      .get(key, ...o.args) as Row | undefined;
+  };
   // The newest limits any session on the subscription reported, by the
   // record's own time (ingest time breaks a tie, and stands in for a missing one).
-  const limitsGet = db.prepare(
-    `SELECT l.limits, l.limits_ts, l.updated_at FROM history_live l
-       JOIN history_sessions s ON s.key = l.session_key
-     WHERE s.account = ? AND l.limits IS NOT NULL
-     ORDER BY COALESCE(l.limits_ts, '') DESC, l.updated_at DESC LIMIT 1`,
-  );
+  const limitsGet = (account: string, filter: TenantFilter): Row | undefined => {
+    const o = orgWhere(filter, 'l.');
+    return db
+      .prepare(
+        `SELECT l.limits, l.limits_ts, l.updated_at FROM history_live l
+           JOIN history_sessions s ON s.key = l.session_key
+         WHERE s.account = ? AND l.limits IS NOT NULL${o.sql}
+         ORDER BY COALESCE(l.limits_ts, '') DESC, l.updated_at DESC LIMIT 1`,
+      )
+      .get(account, ...o.args) as Row | undefined;
+  };
   // Auth evidence is per (account, box), stamped at ingest with the account
   // the box ran on then: a session resumed on another account after a switch
   // keeps its first `history_sessions.account`, its new events do not.
+  // An (account, box) row of another organization is never updated: the conflict
+  // leaves it as it is.
   const authFail = db.prepare(
-    `INSERT INTO history_auth (account, box, fail_ts, fail_error, fail_source) VALUES (?1, ?2, ?3, ?4, ?5)
+    `INSERT INTO history_auth (account, box, fail_ts, fail_error, fail_source, organization_id, team_id)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
      ON CONFLICT(account, box) DO UPDATE SET fail_ts = ?3, fail_error = ?4, fail_source = ?5
-     WHERE history_auth.fail_ts IS NULL OR history_auth.fail_ts <= ?3`,
+     WHERE history_auth.organization_id = ?6 AND (history_auth.fail_ts IS NULL OR history_auth.fail_ts <= ?3)`,
   );
   const authOk = db.prepare(
-    `INSERT INTO history_auth (account, box, ok_ts) VALUES (?1, ?2, ?3)
+    `INSERT INTO history_auth (account, box, ok_ts, organization_id, team_id) VALUES (?1, ?2, ?3, ?4, ?5)
      ON CONFLICT(account, box) DO UPDATE SET ok_ts = ?3
-     WHERE history_auth.ok_ts IS NULL OR history_auth.ok_ts <= ?3`,
+     WHERE history_auth.organization_id = ?4 AND (history_auth.ok_ts IS NULL OR history_auth.ok_ts <= ?3)`,
   );
-  const authGet = db.prepare(
-    'SELECT box, fail_ts, fail_error, fail_source, ok_ts FROM history_auth WHERE account = ? ORDER BY box',
-  );
-  const liveSums = db.prepare(
-    `SELECT COUNT(*) AS c, SUM(input_tokens) AS i, SUM(output_tokens) AS o, SUM(cache_read_tokens) AS cr,
-       SUM(cache_write_tokens) AS cw, SUM(cost_usd) AS cost, MAX(ts) AS ts
-     FROM history_usage WHERE session_key = ?`,
-  );
+  const authGet = (account: string, filter: TenantFilter): Row[] => {
+    const o = orgWhere(filter);
+    return db
+      .prepare(
+        `SELECT box, fail_ts, fail_error, fail_source, ok_ts FROM history_auth WHERE account = ?${o.sql} ORDER BY box`,
+      )
+      .all(account, ...o.args) as Row[];
+  };
+  const liveSums = (key: string, filter: TenantFilter): Row => {
+    const o = orgWhere(filter);
+    return db
+      .prepare(
+        `SELECT COUNT(*) AS c, SUM(input_tokens) AS i, SUM(output_tokens) AS o, SUM(cache_read_tokens) AS cr,
+           SUM(cache_write_tokens) AS cw, SUM(cost_usd) AS cost, MAX(ts) AS ts
+         FROM history_usage WHERE session_key = ?${o.sql}`,
+      )
+      .get(key, ...o.args) as Row;
+  };
   // A session that is not a child of another (a subagent's or fork's) first:
   // the fallback for a box whose ctl reports no session id.
-  const latestOfBox = db.prepare(
-    `SELECT key FROM history_sessions WHERE box_id = ? AND agent = ? AND purged_at IS NULL
-     ORDER BY parent_session_id IS NOT NULL, COALESCE(last_ts, '') DESC, updated_at DESC LIMIT 1`,
-  );
+  const latestOfBox = (boxId: string, agent: string, filter: TenantFilter): Row | undefined => {
+    const o = orgWhere(filter);
+    return db
+      .prepare(
+        `SELECT key FROM history_sessions WHERE box_id = ? AND agent = ? AND purged_at IS NULL${o.sql}
+         ORDER BY parent_session_id IS NOT NULL, COALESCE(last_ts, '') DESC, updated_at DESC LIMIT 1`,
+      )
+      .get(boxId, agent, ...o.args) as Row | undefined;
+  };
+  /** The organization a session's derived rows (spans, usage backup) are stamped with. */
+  const sessionTenant = (key: string): TenantScope =>
+    tenantOfRow(
+      db.prepare('SELECT organization_id, team_id FROM history_sessions WHERE key = ?').get(key) as
+        | Row
+        | undefined,
+    );
 
   const tx = <T>(fn: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
@@ -748,16 +841,29 @@ export async function openSqliteHistoryRepo(
     }
   };
 
-  const usageRowsOf = (key: string): Row[] =>
-    db.prepare('SELECT * FROM history_usage WHERE session_key = ?').all(key) as Row[];
+  const usageRowsOf = (key: string, t: TenantScope): Row[] =>
+    db
+      .prepare('SELECT * FROM history_usage WHERE session_key = ? AND organization_id = ?')
+      .all(key, t.organizationId) as Row[];
   /** Put a session's backed-up usage rows back and drop the backup. Inside a transaction. */
   const restoreUsageFromBackup = (key: string): void => {
     const b = db
       .prepare('SELECT rows_json FROM history_usage_backup WHERE session_key = ?')
       .get(key) as Row | undefined;
     if (!b) return;
-    const rows = JSON.parse(String(b.rows_json)) as Row[];
-    db.prepare('DELETE FROM history_usage WHERE session_key = ?').run(key);
+    const t = sessionTenant(key);
+    // A backup taken before the tenant columns carries none: the session's own.
+    const rows = (JSON.parse(String(b.rows_json)) as Row[]).map(
+      (r): Row => ({
+        ...r,
+        organization_id: r.organization_id ?? t.organizationId,
+        team_id: r.organization_id === undefined ? t.teamId : r.team_id,
+      }),
+    );
+    db.prepare('DELETE FROM history_usage WHERE session_key = ? AND organization_id = ?').run(
+      key,
+      t.organizationId,
+    );
     // Only the columns the table still has: a later migration may have changed them.
     const have = columns(db, 'history_usage');
     const cols = rows[0] ? Object.keys(rows[0]).filter((c) => have.has(c)) : [];
@@ -780,8 +886,9 @@ export async function openSqliteHistoryRepo(
   }
 
   const insertChunk = db.prepare(
-    `INSERT INTO history_chunks (file_id, generation, start_offset, end_offset, archive_key, codec, sealed, deduped, ends_nl, stored_bytes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO history_chunks (file_id, generation, start_offset, end_offset, archive_key, codec, sealed, deduped, ends_nl, stored_bytes,
+       organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const dropSameStart = db.prepare(
     'DELETE FROM history_chunks WHERE file_id = ? AND generation = ? AND start_offset = ?',
@@ -789,7 +896,7 @@ export async function openSqliteHistoryRepo(
   // Idempotent on (file, generation, start): a frame retried after a failure
   // between this insert and the offset update replaces its earlier row
   // instead of duplicating its bytes.
-  const addChunkSync = (c: NewChunk): number => {
+  const addChunkSync = (c: NewChunk, scope: TenantScope): number => {
     dropSameStart.run(c.fileId, c.generation, c.start);
     return Number(
       insertChunk.run(
@@ -803,6 +910,7 @@ export async function openSqliteHistoryRepo(
         c.deduped ? 1 : 0,
         c.endsWithNewline ? 1 : 0,
         c.storedBytes,
+        ...tenantArgs(scope),
       ).lastInsertRowid,
     );
   };
@@ -831,22 +939,23 @@ export async function openSqliteHistoryRepo(
    * earliest turn are kept: they are a purged past the turns no longer hold.
    */
   const refreshSpansOf = (key: string): void => {
+    const t = sessionTenant(key);
+    const org = t.organizationId;
     const first = db
       .prepare(
-        'SELECT MIN(ts_ms) AS m FROM history_turns WHERE session_key = ? AND ts_ms IS NOT NULL',
+        'SELECT MIN(ts_ms) AS m FROM history_turns WHERE session_key = ? AND organization_id = ? AND ts_ms IS NOT NULL',
       )
-      .get(key) as Row | undefined;
+      .get(key, org) as Row | undefined;
     if (first?.m !== null && first?.m !== undefined) {
-      db.prepare('DELETE FROM history_spans WHERE session_key = ? AND last_ms >= ?').run(
-        key,
-        n(first.m),
-      );
+      db.prepare(
+        'DELETE FROM history_spans WHERE session_key = ? AND organization_id = ? AND last_ms >= ?',
+      ).run(key, org, n(first.m));
       const rows = db
         .prepare(
           `SELECT ts_ms, kind, role, auto FROM history_turns
-           WHERE session_key = ? AND ts_ms IS NOT NULL ORDER BY ts_ms, id`,
+           WHERE session_key = ? AND organization_id = ? AND ts_ms IS NOT NULL ORDER BY ts_ms, id`,
         )
-        .all(key) as Row[];
+        .all(key, org) as Row[];
       const spans = activeIntervals(
         rows.map((r) => ({
           at: n(r.ts_ms),
@@ -854,17 +963,19 @@ export async function openSqliteHistoryRepo(
         })),
       );
       const ins = db.prepare(
-        'INSERT OR REPLACE INTO history_spans (session_key, start_ms, last_ms) VALUES (?, ?, ?)',
+        'INSERT OR REPLACE INTO history_spans (session_key, start_ms, last_ms, organization_id, team_id) VALUES (?, ?, ?, ?, ?)',
       );
       // Stored as the last row's time; readers add the tail back.
-      for (const sp of spans) ins.run(key, sp.start, sp.end - DEFAULT_TAIL_MS);
+      for (const sp of spans) ins.run(key, sp.start, sp.end - DEFAULT_TAIL_MS, ...tenantArgs(t));
     }
     db.prepare('UPDATE history_sessions SET spans_dirty = 0 WHERE key = ?').run(key);
   };
   /** Delete a session's files with their chunks and turns (its usage stays). */
   const dropFilesOf = (key: string): string[] => {
     const files = (
-      db.prepare('SELECT id FROM history_files WHERE session_key = ?').all(key) as Row[]
+      db
+        .prepare('SELECT id FROM history_files WHERE session_key = ? AND organization_id = ?')
+        .all(key, sessionTenant(key).organizationId) as Row[]
     ).map((r) => n(r.id));
     const keys: string[] = [];
     for (const id of files) {
@@ -971,22 +1082,26 @@ export async function openSqliteHistoryRepo(
   };
 
   return {
-    async getFile(originKey, agent, p) {
+    async getFile(originKey, agent, p, filter) {
+      const o = orgWhere(filter);
       const r = db
-        .prepare('SELECT * FROM history_files WHERE origin_key = ? AND agent = ? AND path = ?')
-        .get(originKey, agent, p) as Row | undefined;
+        .prepare(
+          `SELECT * FROM history_files WHERE origin_key = ? AND agent = ? AND path = ?${o.sql}`,
+        )
+        .get(originKey, agent, p, ...o.args) as Row | undefined;
       return r ? toFile(r) : null;
     },
     async getFileById(id) {
       const r = db.prepare('SELECT * FROM history_files WHERE id = ?').get(id) as Row | undefined;
       return r ? toFile(r) : null;
     },
-    async createFile(f) {
+    async createFile(f, scope) {
       const id = Number(
         db
           .prepare(
-            `INSERT INTO history_files (origin_key, agent, path, session_key, generation, byte_offset, sha256, parse_state, child, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO history_files (origin_key, agent, path, session_key, generation, byte_offset, sha256, parse_state, child, updated_at,
+               organization_id, team_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             f.originKey,
@@ -999,9 +1114,10 @@ export async function openSqliteHistoryRepo(
             f.parseState ? JSON.stringify(f.parseState) : null,
             f.child ? 1 : 0,
             f.updatedAt,
+            ...tenantArgs(scope),
           ).lastInsertRowid,
       );
-      return { ...f, id };
+      return { ...f, id, ...scope };
     },
     async updateFile(id, patch) {
       const sets: string[] = [];
@@ -1023,23 +1139,26 @@ export async function openSqliteHistoryRepo(
     async clearFileRecords(fileId) {
       tx(() => deleteTurnsOfFile(fileId));
     },
-    async getSession(key) {
-      const r = db.prepare('SELECT * FROM history_sessions WHERE key = ?').get(key) as
-        | Row
-        | undefined;
+    async getSession(key, filter) {
+      const o = orgWhere(filter);
+      const r = db
+        .prepare(`SELECT * FROM history_sessions WHERE key = ?${o.sql}`)
+        .get(key, ...o.args) as Row | undefined;
       return r ? toSession(r) : null;
     },
-    async upsertSession(x) {
+    async upsertSession(x, scope) {
+      // A key another organization holds is left alone: its row is not this write's.
       db.prepare(
         `INSERT INTO history_sessions (key, agent, session_id, box_id, box_name, provider, host_id, project_repo_url,
            project_key, account, parent_session_id, first_ts, last_ts, title, turns, input_tokens, output_tokens,
-           parser_version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           parser_version, created_at, updated_at, organization_id, team_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET box_id = excluded.box_id, box_name = excluded.box_name,
            provider = excluded.provider, host_id = excluded.host_id, project_repo_url = excluded.project_repo_url,
            project_key = excluded.project_key, account = COALESCE(history_sessions.account, excluded.account),
            parent_session_id = excluded.parent_session_id, parser_version = excluded.parser_version,
-           purged_at = NULL, updated_at = excluded.updated_at`,
+           purged_at = NULL, updated_at = excluded.updated_at
+         WHERE history_sessions.organization_id = excluded.organization_id`,
       ).run(
         x.key,
         x.agent,
@@ -1061,15 +1180,21 @@ export async function openSqliteHistoryRepo(
         x.parserVersion,
         x.createdAt,
         x.updatedAt,
+        ...tenantArgs(scope),
       );
     },
-    async listSessions() {
+    async listSessions(filter) {
+      const o = orgWhere(filter);
       return (
-        db.prepare('SELECT * FROM history_sessions ORDER BY updated_at DESC').all() as Row[]
+        db
+          .prepare(
+            `SELECT * FROM history_sessions${o.sql ? ` WHERE ${o.sql.slice(5)}` : ''} ORDER BY updated_at DESC`,
+          )
+          .all(...o.args) as Row[]
       ).map(toSession);
     },
-    async addChunk(c) {
-      return addChunkSync(c);
+    async addChunk(c, scope) {
+      return addChunkSync(c, scope);
     },
     async listChunks(fileId, generation) {
       return (
@@ -1080,7 +1205,7 @@ export async function openSqliteHistoryRepo(
           .all(fileId, generation) as Row[]
       ).map(toChunk);
     },
-    async replaceChunks(removeIds, sealed, blobShas) {
+    async replaceChunks(removeIds, sealed, blobShas, scope) {
       tx(() => {
         const del = db.prepare('DELETE FROM history_chunks WHERE id = ?');
         const delRefs = db.prepare('DELETE FROM history_chunk_blobs WHERE chunk_id = ?');
@@ -1088,18 +1213,19 @@ export async function openSqliteHistoryRepo(
           del.run(id);
           delRefs.run(id);
         }
-        const id = addChunkSync(sealed);
+        const id = addChunkSync(sealed, scope);
         const ref = db.prepare(
-          'INSERT OR IGNORE INTO history_chunk_blobs (chunk_id, sha256) VALUES (?, ?)',
+          'INSERT OR IGNORE INTO history_chunk_blobs (chunk_id, sha256, organization_id, team_id) VALUES (?, ?, ?, ?)',
         );
-        for (const sha of blobShas) ref.run(id, sha);
+        for (const sha of blobShas) ref.run(id, sha, ...tenantArgs(scope));
       });
     },
-    async putBlob(sha, bytes) {
-      db.prepare('INSERT OR IGNORE INTO history_blobs (sha256, bytes) VALUES (?, ?)').run(
-        sha,
-        bytes,
-      );
+    async putBlob(sha, bytes, scope) {
+      // Content-addressed: the first writer's stamp stays, and a blob is only ever
+      // read through a chunk of the reader's own organization.
+      db.prepare(
+        'INSERT OR IGNORE INTO history_blobs (sha256, bytes, organization_id, team_id) VALUES (?, ?, ?, ?)',
+      ).run(sha, bytes, ...tenantArgs(scope));
     },
     async getBlob(sha) {
       const r = db.prepare('SELECT bytes FROM history_blobs WHERE sha256 = ?').get(sha) as
@@ -1107,12 +1233,17 @@ export async function openSqliteHistoryRepo(
         | undefined;
       return r ? Buffer.from(r.bytes as Uint8Array) : null;
     },
-    async insertRecords(sessionKey, fileId, records) {
+    async insertRecords(sessionKey, fileId, records, scope) {
+      const org = scope.organizationId;
+      const tenant = tenantArgs(scope);
       tx(() => {
-        db.prepare('UPDATE history_sessions SET spans_dirty = 1 WHERE key = ?').run(sessionKey);
+        db.prepare(
+          'UPDATE history_sessions SET spans_dirty = 1 WHERE key = ? AND organization_id = ?',
+        ).run(sessionKey, org);
         const turn = db.prepare(
-          `INSERT OR IGNORE INTO history_turns (session_key, file_id, at, seq, kind, role, name, text, ts, ts_ms, auto)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO history_turns (session_key, file_id, at, seq, kind, role, name, text, ts, ts_ms, auto,
+             organization_id, team_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
         const ftsIns = fts
           ? db.prepare('INSERT INTO history_turns_fts (rowid, text) VALUES (?, ?)')
@@ -1123,15 +1254,19 @@ export async function openSqliteHistoryRepo(
         // line's time.
         const usage = db.prepare(
           `INSERT INTO history_usage (session_key, message_id, file_id, model, input_tokens, output_tokens,
-             cache_read_tokens, cache_write_tokens, ts, ts_ms, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             cache_read_tokens, cache_write_tokens, ts, ts_ms, cost_usd, organization_id, team_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(session_key, message_id) DO UPDATE SET
              input_tokens = MAX(history_usage.input_tokens, excluded.input_tokens),
              output_tokens = MAX(history_usage.output_tokens, excluded.output_tokens),
              cache_read_tokens = MAX(history_usage.cache_read_tokens, excluded.cache_read_tokens),
              cache_write_tokens = MAX(history_usage.cache_write_tokens, excluded.cache_write_tokens),
-             cost_usd = COALESCE(MAX(history_usage.cost_usd, excluded.cost_usd), history_usage.cost_usd, excluded.cost_usd)`,
+             cost_usd = COALESCE(MAX(history_usage.cost_usd, excluded.cost_usd), history_usage.cost_usd, excluded.cost_usd)
+           WHERE history_usage.organization_id = excluded.organization_id`,
         );
-        const meta = db.prepare('UPDATE history_sessions SET title = ? WHERE key = ?');
+        const meta = db.prepare(
+          'UPDATE history_sessions SET title = ? WHERE key = ? AND organization_id = ?',
+        );
         const seqAt = new Map<number, number>();
         const perf = perfWriter(sessionKey, fileId);
         for (const r of records) {
@@ -1152,6 +1287,7 @@ export async function openSqliteHistoryRepo(
               r.ts ?? null,
               epochMs(r.ts),
               r.costUsd ?? null,
+              ...tenant,
             );
             continue;
           }
@@ -1161,13 +1297,13 @@ export async function openSqliteHistoryRepo(
             r.kind === 'context' ||
             r.kind === 'limits'
           ) {
-            live.apply(sessionKey, r, nowMs());
+            live.apply(sessionKey, r, nowMs(), scope);
             continue;
           }
           // Auth evidence goes through `recordAuth`, keyed by the box's account.
           if (r.kind === 'auth') continue;
           if (r.kind === 'meta') {
-            if (r.title) meta.run(r.title, sessionKey);
+            if (r.title) meta.run(r.title, sessionKey, org);
             continue;
           }
           const seq = seqAt.get(r.at) ?? 0;
@@ -1188,6 +1324,7 @@ export async function openSqliteHistoryRepo(
                 ? 1
                 : 0
               : null,
+            ...tenant,
           ) as { changes?: number | bigint; lastInsertRowid: number | bigint };
           if (ftsIns && r.kind === 'turn' && Number(res.changes ?? 0) > 0) {
             ftsIns.run(Number(res.lastInsertRowid), r.text);
@@ -1196,15 +1333,22 @@ export async function openSqliteHistoryRepo(
       });
     },
     async refreshSessionTotals(key, nowMs) {
+      // Only the session's own organization's rows count toward it.
       db.prepare(
         `UPDATE history_sessions SET
-           turns = (SELECT COUNT(*) FROM history_turns WHERE session_key = ?1 AND kind = 'turn'),
-           input_tokens = COALESCE((SELECT SUM(input_tokens) FROM history_usage WHERE session_key = ?1), 0),
-           output_tokens = COALESCE((SELECT SUM(output_tokens) FROM history_usage WHERE session_key = ?1), 0),
-           first_ts = COALESCE((SELECT MIN(ts) FROM history_turns WHERE session_key = ?1), first_ts),
-           last_ts = COALESCE((SELECT MAX(ts) FROM history_turns WHERE session_key = ?1), last_ts),
-           title = COALESCE(title, (SELECT substr(text, 1, 120) FROM history_turns
-             WHERE session_key = ?1 AND kind = 'turn' AND role = 'user' ORDER BY file_id, at LIMIT 1)),
+           turns = (SELECT COUNT(*) FROM history_turns t WHERE t.session_key = ?1
+             AND t.organization_id = history_sessions.organization_id AND t.kind = 'turn'),
+           input_tokens = COALESCE((SELECT SUM(u.input_tokens) FROM history_usage u WHERE u.session_key = ?1
+             AND u.organization_id = history_sessions.organization_id), 0),
+           output_tokens = COALESCE((SELECT SUM(u.output_tokens) FROM history_usage u WHERE u.session_key = ?1
+             AND u.organization_id = history_sessions.organization_id), 0),
+           first_ts = COALESCE((SELECT MIN(t.ts) FROM history_turns t WHERE t.session_key = ?1
+             AND t.organization_id = history_sessions.organization_id), first_ts),
+           last_ts = COALESCE((SELECT MAX(t.ts) FROM history_turns t WHERE t.session_key = ?1
+             AND t.organization_id = history_sessions.organization_id), last_ts),
+           title = COALESCE(title, (SELECT substr(t.text, 1, 120) FROM history_turns t
+             WHERE t.session_key = ?1 AND t.organization_id = history_sessions.organization_id
+               AND t.kind = 'turn' AND t.role = 'user' ORDER BY t.file_id, t.at LIMIT 1)),
            updated_at = ?2
          WHERE key = ?1`,
       ).run(key, nowMs);
@@ -1232,8 +1376,15 @@ export async function openSqliteHistoryRepo(
         // The intervals outlive the turns, so the usage dashboard's hours do too.
         refreshSpansOf(key);
         const keys = dropFilesOf(key);
-        db.prepare('DELETE FROM history_turns WHERE session_key = ?').run(key);
-        db.prepare('DELETE FROM history_live WHERE session_key = ?').run(key);
+        const org = sessionTenant(key).organizationId;
+        db.prepare('DELETE FROM history_turns WHERE session_key = ? AND organization_id = ?').run(
+          key,
+          org,
+        );
+        db.prepare('DELETE FROM history_live WHERE session_key = ? AND organization_id = ?').run(
+          key,
+          org,
+        );
         db.prepare('UPDATE history_sessions SET purged_at = ?, spans_dirty = 0 WHERE key = ?').run(
           nowMs,
           key,
@@ -1251,10 +1402,11 @@ export async function openSqliteHistoryRepo(
       ).map((r) => ({ key: String(r.key), boxId: String(r.box_id), agent: String(r.agent) }));
     },
     async backupUsage(key) {
+      const t = sessionTenant(key);
       db.prepare(
         // A backup left by a failed run is the only copy of the rows from before it: keep it.
-        'INSERT OR IGNORE INTO history_usage_backup (session_key, rows_json) VALUES (?, ?)',
-      ).run(key, JSON.stringify(usageRowsOf(key)));
+        'INSERT OR IGNORE INTO history_usage_backup (session_key, rows_json, organization_id, team_id) VALUES (?, ?, ?, ?)',
+      ).run(key, JSON.stringify(usageRowsOf(key, t)), ...tenantArgs(t));
     },
     async restoreUsageBackup(key) {
       tx(() => restoreUsageFromBackup(key));
@@ -1329,13 +1481,14 @@ export async function openSqliteHistoryRepo(
         throw new Error(`history_spans are cut at ${String(DEFAULT_IDLE_GAP_MS)} ms`);
       }
       const acct = q.account !== undefined;
+      const o = orgWhere(q.scope);
       return (
         db
           .prepare(
             `SELECT session_key, start_ms, last_ms FROM history_spans
-             WHERE last_ms >= ? AND start_ms < ? ${acct ? ACCOUNT_SCOPE : ''}`,
+             WHERE last_ms >= ? AND start_ms < ?${o.sql} ${acct ? ACCOUNT_SCOPE : ''}`,
           )
-          .all(q.sinceMs, q.untilMs, ...(acct ? [q.account] : [])) as Row[]
+          .all(q.sinceMs, q.untilMs, ...o.args, ...(acct ? [q.account] : [])) as Row[]
       ).map((r) => ({
         sessionKey: String(r.session_key),
         start: n(r.start_ms),
@@ -1344,6 +1497,7 @@ export async function openSqliteHistoryRepo(
     },
     async usageTokens(q) {
       const acct = q.account !== undefined;
+      const o = orgWhere(q.scope, 'u.');
       const int = (v: number): string => {
         if (!Number.isSafeInteger(v)) throw new Error(`not an integer: ${String(v)}`);
         return String(v);
@@ -1363,11 +1517,18 @@ export async function openSqliteHistoryRepo(
                SUM(u.cost_usd) AS cost
              FROM history_usage u JOIN history_sessions s ON s.key = u.session_key
              WHERE ((u.ts_ms >= ? AND u.ts_ms < ?)
-               OR (u.ts_ms IS NULL AND ${USAGE_TIME} >= ? AND ${USAGE_TIME} < ?))
+               OR (u.ts_ms IS NULL AND ${USAGE_TIME} >= ? AND ${USAGE_TIME} < ?))${o.sql}
                ${acct ? 'AND s.account = ?' : ''}
              GROUP BY session_key, d`,
           )
-          .all(q.sinceMs, q.untilMs, q.sinceMs, q.untilMs, ...(acct ? [q.account] : [])) as Row[]
+          .all(
+            q.sinceMs,
+            q.untilMs,
+            q.sinceMs,
+            q.untilMs,
+            ...o.args,
+            ...(acct ? [q.account] : []),
+          ) as Row[]
       ).map((r) => ({
         sessionKey: String(r.session_key),
         day: n(r.d),
@@ -1398,26 +1559,31 @@ export async function openSqliteHistoryRepo(
     },
     async restoreSpans(key, spans) {
       tx(() => {
-        db.prepare('DELETE FROM history_spans WHERE session_key = ?').run(key);
-        const ins = db.prepare(
-          'INSERT OR REPLACE INTO history_spans (session_key, start_ms, last_ms) VALUES (?, ?, ?)',
+        const t = sessionTenant(key);
+        db.prepare('DELETE FROM history_spans WHERE session_key = ? AND organization_id = ?').run(
+          key,
+          t.organizationId,
         );
-        for (const sp of spans) ins.run(key, sp.start, sp.last);
+        const ins = db.prepare(
+          'INSERT OR REPLACE INTO history_spans (session_key, start_ms, last_ms, organization_id, team_id) VALUES (?, ?, ?, ?, ?)',
+        );
+        for (const sp of spans) ins.run(key, sp.start, sp.last, ...tenantArgs(t));
         db.prepare('UPDATE history_sessions SET spans_dirty = 0 WHERE key = ?').run(key);
       });
     },
-    async usageSessions(keys) {
+    async usageSessions(keys, filter) {
       const out: UsageSessionMeta[] = [];
       const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+      const o = orgWhere(filter);
       for (let i = 0; i < keys.length; i += 500) {
         const part = keys.slice(i, i + 500);
         const rows = db
           .prepare(
             `SELECT key, agent, session_id, box_id, box_name, provider, host_id,
                COALESCE(project_key, project_repo_url) AS project, account
-             FROM history_sessions WHERE key IN (${part.map(() => '?').join(', ')})`,
+             FROM history_sessions WHERE key IN (${part.map(() => '?').join(', ')})${o.sql}`,
           )
-          .all(...part) as Row[];
+          .all(...part, ...o.args) as Row[];
         for (const r of rows) {
           out.push({
             key: String(r.key),
@@ -1466,8 +1632,8 @@ export async function openSqliteHistoryRepo(
     async clearLive(key) {
       db.prepare('DELETE FROM history_live WHERE session_key = ?').run(key);
     },
-    async accountLimits(account) {
-      const r = limitsGet.get(account) as Row | undefined;
+    async accountLimits(account, filter) {
+      const r = limitsGet(account, filter);
       if (!r) return null;
       try {
         const stored = JSON.parse(String(r.limits)) as StoredLimits;
@@ -1476,14 +1642,21 @@ export async function openSqliteHistoryRepo(
         return null;
       }
     },
-    async recordAuth(e) {
+    async recordAuth(e, scope) {
       if (e.kind === 'fail') {
-        authFail.run(e.account, e.box, e.ts, e.error ?? null, e.source ?? 'transcript');
-      } else authOk.run(e.account, e.box, e.ts);
+        authFail.run(
+          e.account,
+          e.box,
+          e.ts,
+          e.error ?? null,
+          e.source ?? 'transcript',
+          ...tenantArgs(scope),
+        );
+      } else authOk.run(e.account, e.box, e.ts, ...tenantArgs(scope));
     },
-    async accountAuth(account) {
+    async accountAuth(account, filter) {
       return {
-        boxes: (authGet.all(account) as Row[]).map((r) => ({
+        boxes: authGet(account, filter).map((r) => ({
           box: String(r.box),
           failedAt: s(r.fail_ts),
           error: s(r.fail_error),
@@ -1492,14 +1665,14 @@ export async function openSqliteHistoryRepo(
         })),
       };
     },
-    async liveRow(key) {
-      const r = liveGet.get(key) as Row | undefined;
-      const u = liveSums.get(key) as Row;
+    async liveRow(key, filter) {
+      const r = liveGet(key, filter);
+      const u = liveSums(key, filter);
       if (!r && n(u.c) === 0) return null;
       return toLive(r, u);
     },
-    async latestBoxSession(boxId, agent) {
-      const r = latestOfBox.get(boxId, agent) as Row | undefined;
+    async latestBoxSession(boxId, agent, filter) {
+      const r = latestOfBox(boxId, agent, filter);
       return r ? String(r.key) : null;
     },
     async setSessionParserVersion(key, version) {
@@ -1514,9 +1687,14 @@ export async function openSqliteHistoryRepo(
       return Number(r.changes ?? 0);
     },
 
-    async querySessions(f: HistorySessionFilter) {
+    async querySessions(f: HistorySessionFilter, filter) {
       const where: string[] = ['purged_at IS NULL'];
       const args: unknown[] = [];
+      const org = organizationOf(filter);
+      if (org !== null) {
+        where.push('organization_id = ?');
+        args.push(org);
+      }
       if (f.agent) {
         where.push('agent = ?');
         args.push(f.agent);
@@ -1560,23 +1738,25 @@ export async function openSqliteHistoryRepo(
       return (db.prepare(sql).all(...args, f.limit ?? 50) as Row[]).map(toSession);
     },
 
-    async projectUrls() {
+    async projectUrls(filter) {
+      const o = orgWhere(filter);
       return (
         db
           .prepare(
-            'SELECT DISTINCT project_repo_url AS u FROM history_sessions WHERE project_repo_url IS NOT NULL',
+            `SELECT DISTINCT project_repo_url AS u FROM history_sessions WHERE project_repo_url IS NOT NULL${o.sql}`,
           )
-          .all() as Row[]
+          .all(...o.args) as Row[]
       ).map((r) => String(r.u));
     },
 
-    async matchSessionKeys(ref) {
+    async matchSessionKeys(ref, filter) {
       if (!ref) return [];
+      const o = orgWhere(filter);
       const exact = db
         .prepare(
-          'SELECT key FROM history_sessions WHERE (key = ? OR session_id = ?) AND purged_at IS NULL',
+          `SELECT key FROM history_sessions WHERE (key = ? OR session_id = ?) AND purged_at IS NULL${o.sql}`,
         )
-        .all(ref, ref) as Row[];
+        .all(ref, ref, ...o.args) as Row[];
       if (exact.length > 0) return exact.map((r) => String(r.key));
       if (ref.length < 8) return [];
       // opencode ids carry `_` (`ses_…`): escape LIKE's wildcards instead of
@@ -1585,30 +1765,34 @@ export async function openSqliteHistoryRepo(
       return (
         db
           .prepare(
-            "SELECT key FROM history_sessions WHERE session_id LIKE ? ESCAPE '\\' AND purged_at IS NULL ORDER BY updated_at DESC LIMIT 11",
+            `SELECT key FROM history_sessions WHERE session_id LIKE ? ESCAPE '\\' AND purged_at IS NULL${o.sql}
+             ORDER BY updated_at DESC LIMIT 11`,
           )
-          .all(pattern) as Row[]
+          .all(pattern, ...o.args) as Row[]
       ).map((r) => String(r.key));
     },
 
-    async filesOfSession(key) {
+    async filesOfSession(key, filter) {
+      const o = orgWhere(filter);
       return (
         db
-          .prepare('SELECT * FROM history_files WHERE session_key = ? ORDER BY child, id')
-          .all(key) as Row[]
+          .prepare(`SELECT * FROM history_files WHERE session_key = ?${o.sql} ORDER BY child, id`)
+          .all(key, ...o.args) as Row[]
       ).map(toFile);
     },
 
-    async countTurns(key) {
+    async countTurns(key, filter) {
+      const o = orgWhere(filter);
       const r = db
         .prepare(
-          "SELECT COUNT(*) AS n FROM history_turns WHERE session_key = ? AND kind <> 'result'",
+          `SELECT COUNT(*) AS n FROM history_turns WHERE session_key = ? AND kind <> 'result'${o.sql}`,
         )
-        .get(key) as Row;
+        .get(key, ...o.args) as Row;
       return n(r.n);
     },
 
-    async turns(key, from, limit) {
+    async turns(key, from, limit, filter) {
+      const o = orgWhere(filter, 't.');
       // Session order: by timestamp where the agent wrote one, then by file and
       // position, so a subagent's turns interleave with the parent's.
       const rows = db
@@ -1621,10 +1805,10 @@ export async function openSqliteHistoryRepo(
                MAX(t.ts) OVER (PARTITION BY t.file_id ORDER BY t.at, t.seq
                                ROWS UNBOUNDED PRECEDING) AS order_ts
              FROM history_turns t JOIN history_files f ON f.id = t.file_id
-             WHERE t.session_key = ? AND t.kind <> 'result')
+             WHERE t.session_key = ? AND t.kind <> 'result'${o.sql})
            ORDER BY COALESCE(order_ts, ''), file_id, at, seq LIMIT ? OFFSET ?`,
         )
-        .all(key, limit, from) as Row[];
+        .all(key, ...o.args, limit, from) as Row[];
       return rows.map(
         (r, i): HistoryTurnRow => ({
           index: from + i,
@@ -1639,25 +1823,29 @@ export async function openSqliteHistoryRepo(
       );
     },
 
-    async toolCounts(key) {
+    async toolCounts(key, filter) {
+      const o = orgWhere(filter);
       return (
         db
           .prepare(
-            `SELECT name, COUNT(*) AS c FROM history_turns WHERE session_key = ? AND kind = 'tool'
+            `SELECT name, COUNT(*) AS c FROM history_turns WHERE session_key = ? AND kind = 'tool'${o.sql}
              GROUP BY name ORDER BY c DESC, name`,
           )
-          .all(key) as Row[]
+          .all(key, ...o.args) as Row[]
       ).map((r) => ({ name: String(r.name), count: n(r.c) }));
     },
 
-    async search(q, limit, projectUrls) {
+    async search(q, limit, filter, projectUrls) {
       // Scoped: only turns of sessions stored under one of these repo URLs.
-      const scope = projectUrls
-        ? `AND t.session_key IN (SELECT key FROM history_sessions WHERE project_repo_url IN (${
-            projectUrls.map(() => '?').join(', ') || 'NULL'
-          }))`
-        : '';
-      const scopeArgs = projectUrls ?? [];
+      const o = orgWhere(filter, 't.');
+      const scope = `${o.sql}${
+        projectUrls
+          ? ` AND t.session_key IN (SELECT key FROM history_sessions WHERE project_repo_url IN (${
+              projectUrls.map(() => '?').join(', ') || 'NULL'
+            }))`
+          : ''
+      }`;
+      const scopeArgs = [...o.args, ...(projectUrls ?? [])];
       const rows = fts
         ? (db
             .prepare(
@@ -1735,27 +1923,32 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
   db.exec(MEMORY_SCHEMA);
   ensureTenantColumns(db, ['history_memory'], { index: false });
   return {
-    async latest(k) {
+    async latest(k, filter) {
+      // The unique (repo_key, agent, scope, path, version) index serves both
+      // levels; the organization narrows its matches.
+      const m = orgWhere(filter, 'm.');
+      const x = orgWhere(filter, 'x.');
       return (
         db
           .prepare(
             `SELECT ${MEMORY_COLS} FROM history_memory m
-             WHERE repo_key = ? AND agent = ? AND scope = ?
+             WHERE repo_key = ? AND agent = ? AND scope = ?${m.sql}
                AND version = (SELECT MAX(version) FROM history_memory x
-                 WHERE x.repo_key = m.repo_key AND x.agent = m.agent AND x.scope = m.scope AND x.path = m.path)
+                 WHERE x.repo_key = m.repo_key AND x.agent = m.agent AND x.scope = m.scope AND x.path = m.path${x.sql})
              ORDER BY path`,
           )
-          .all(k.repoKey, k.agent, k.scope) as Row[]
+          .all(k.repoKey, k.agent, k.scope, ...m.args, ...x.args) as Row[]
       ).map(toMemory);
     },
-    async versions(k, p) {
+    async versions(k, p, filter) {
+      const o = orgWhere(filter);
       return (
         db
           .prepare(
             `SELECT ${MEMORY_COLS} FROM history_memory
-             WHERE repo_key = ? AND agent = ? AND scope = ? AND path = ? ORDER BY version`,
+             WHERE repo_key = ? AND agent = ? AND scope = ? AND path = ?${o.sql} ORDER BY version`,
           )
-          .all(k.repoKey, k.agent, k.scope, p) as Row[]
+          .all(k.repoKey, k.agent, k.scope, p, ...o.args) as Row[]
       ).map(toMemory);
     },
     async content(id) {
@@ -1764,9 +1957,10 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
         | undefined;
       return r?.content ? Buffer.from(r.content as Uint8Array) : null;
     },
-    async insert(row, content) {
+    async insert(row, content, scope) {
       db.exec('BEGIN IMMEDIATE');
       try {
+        // Numbered across organizations: the unique index spans them all.
         const max = db
           .prepare(
             'SELECT MAX(version) AS v FROM history_memory WHERE repo_key = ? AND agent = ? AND scope = ? AND path = ?',
@@ -1776,8 +1970,8 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
         const r = db
           .prepare(
             `INSERT INTO history_memory (repo_key, agent, scope, path, version, sha256, size, deleted, content,
-               box_id, box_name, provider, host_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               box_id, box_name, provider, host_id, created_at, organization_id, team_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             row.repoKey,
@@ -1794,6 +1988,8 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
             row.provider,
             row.hostId,
             row.createdAt,
+            scope.organizationId,
+            scope.teamId,
           );
         db.exec('COMMIT');
         return { ...row, id: Number(r.lastInsertRowid), version };
@@ -1802,19 +1998,23 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
         throw e;
       }
     },
-    async sets() {
+    async sets(filter) {
+      const m = orgWhere(filter, 'm.');
+      const l = orgWhere(filter, 'l.');
+      const x = orgWhere(filter, 'x.');
       return (
         db
           .prepare(
             `SELECT repo_key, agent, scope, COUNT(*) AS versions, MAX(created_at) AS updated,
                (SELECT COUNT(*) FROM history_memory l
-                 WHERE l.repo_key = m.repo_key AND l.agent = m.agent AND l.scope = m.scope AND l.deleted = 0
+                 WHERE l.repo_key = m.repo_key AND l.agent = m.agent AND l.scope = m.scope AND l.deleted = 0${l.sql}
                    AND l.version = (SELECT MAX(version) FROM history_memory x
-                     WHERE x.repo_key = l.repo_key AND x.agent = l.agent AND x.scope = l.scope AND x.path = l.path)
+                     WHERE x.repo_key = l.repo_key AND x.agent = l.agent AND x.scope = l.scope AND x.path = l.path${x.sql})
                ) AS files
-             FROM history_memory m GROUP BY repo_key, agent, scope ORDER BY updated DESC`,
+             FROM history_memory m${m.sql ? ` WHERE ${m.sql.slice(5)}` : ''}
+             GROUP BY repo_key, agent, scope ORDER BY updated DESC`,
           )
-          .all() as Row[]
+          .all(...l.args, ...x.args, ...m.args) as Row[]
       ).map((r) => ({
         repoKey: String(r.repo_key),
         agent: String(r.agent),

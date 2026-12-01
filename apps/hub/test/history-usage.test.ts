@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -139,7 +140,7 @@ describe('usage (Phase 7)', () => {
       [{ id: 'r1', ts: day2, model: 'gpt', in: 50, out: 7 }],
     );
 
-    const all = await svc.usage({ by: [], tzOffsetMin: 0, limit: 50 });
+    const all = await svc.usage({ scope: ALL_ORGANIZATIONS, by: [], tzOffsetMin: 0, limit: 50 });
     expect(all.totals).toEqual({
       inputTokens: 61,
       outputTokens: 13,
@@ -150,32 +151,53 @@ describe('usage (Phase 7)', () => {
       sessions: 2,
     });
 
-    const byDay = await svc.usage({ by: ['day'], tzOffsetMin: 0, limit: 50 });
+    const byDay = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['day'],
+      tzOffsetMin: 0,
+      limit: 50,
+    });
     expect(byDay.groups.map((g) => [g.keys.day, g.totalTokens])).toEqual([
       ['2026-11-20', 137],
       ['2026-11-21', 57],
     ]);
     // 23:30Z is the next day an hour east of UTC.
-    const cet = await svc.usage({ by: ['day'], tzOffsetMin: 60, limit: 50 });
+    const cet = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['day'],
+      tzOffsetMin: 60,
+      limit: 50,
+    });
     expect(cet.groups.map((g) => [g.keys.day, g.messages])).toEqual([
       ['2026-11-20', 1],
       ['2026-11-21', 2],
     ]);
 
-    const byBox = await svc.usage({ by: ['box', 'agent'], tzOffsetMin: 0, limit: 50 });
+    const byBox = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['box', 'agent'],
+      tzOffsetMin: 0,
+      limit: 50,
+    });
     expect(byBox.groups[0]).toMatchObject({
       keys: { box: 'b1', agent: 'claude' },
       labels: { box: 'one' },
       totalTokens: 137,
     });
 
-    const byAccount = await svc.usage({ by: ['account'], tzOffsetMin: 0, limit: 50 });
+    const byAccount = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['account'],
+      tzOffsetMin: 0,
+      limit: 50,
+    });
     expect(byAccount.groups.map((g) => g.keys.account).sort()).toEqual([
       'claude/default',
       'codex/work',
     ]);
     const msgs = async (account: string) =>
-      (await svc.usage({ by: [], tzOffsetMin: 0, limit: 50, account })).totals.messages;
+      (await svc.usage({ scope: ALL_ORGANIZATIONS, by: [], tzOffsetMin: 0, limit: 50, account }))
+        .totals.messages;
     expect(await msgs('codex/work')).toBe(1);
     expect(await msgs('claude/work')).toBe(0);
     expect(await msgs('work')).toBe(1);
@@ -183,19 +205,45 @@ describe('usage (Phase 7)', () => {
     expect(await msgs('w%')).toBe(0);
 
     expect(
-      (await svc.usage({ by: [], tzOffsetMin: 0, limit: 50, project: 'o/b' })).totals.messages,
+      (
+        await svc.usage({
+          scope: ALL_ORGANIZATIONS,
+          by: [],
+          tzOffsetMin: 0,
+          limit: 50,
+          project: 'o/b',
+        })
+      ).totals.messages,
     ).toBe(1);
     expect(
-      (await svc.usage({ by: [], tzOffsetMin: 0, limit: 50, box: 'one' })).totals.messages,
-    ).toBe(2);
-    expect(
-      (await svc.usage({ by: [], tzOffsetMin: 0, limit: 50, host: 'pc2' })).totals.messages,
-    ).toBe(1);
-    expect(
-      (await svc.usage({ by: [], tzOffsetMin: 0, limit: 50, model: 'opus', agent: 'claude' }))
+      (await svc.usage({ scope: ALL_ORGANIZATIONS, by: [], tzOffsetMin: 0, limit: 50, box: 'one' }))
         .totals.messages,
     ).toBe(2);
+    expect(
+      (
+        await svc.usage({
+          scope: ALL_ORGANIZATIONS,
+          by: [],
+          tzOffsetMin: 0,
+          limit: 50,
+          host: 'pc2',
+        })
+      ).totals.messages,
+    ).toBe(1);
+    expect(
+      (
+        await svc.usage({
+          scope: ALL_ORGANIZATIONS,
+          by: [],
+          tzOffsetMin: 0,
+          limit: 50,
+          model: 'opus',
+          agent: 'claude',
+        })
+      ).totals.messages,
+    ).toBe(2);
     const window = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
       by: [],
       tzOffsetMin: 0,
       limit: 50,
@@ -205,12 +253,27 @@ describe('usage (Phase 7)', () => {
     expect(window.totals.messages).toBe(1);
 
     // A truncated day report keeps the newest days, still in time order.
-    const lastDay = await svc.usage({ by: ['day'], tzOffsetMin: 0, limit: 1 });
+    const lastDay = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['day'],
+      tzOffsetMin: 0,
+      limit: 1,
+    });
     expect(lastDay).toMatchObject({ truncated: true, groups: [{ keys: { day: '2026-11-21' } }] });
-    const days = await svc.usage({ by: ['day', 'agent'], tzOffsetMin: 0, limit: 50 });
+    const days = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['day', 'agent'],
+      tzOffsetMin: 0,
+      limit: 50,
+    });
     expect(days.groups.map((g) => g.keys.day)).toEqual(['2026-11-20', '2026-11-21']);
 
-    const one = await svc.usage({ by: ['agent'], tzOffsetMin: 0, limit: 1 });
+    const one = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['agent'],
+      tzOffsetMin: 0,
+      limit: 1,
+    });
     expect(one).toMatchObject({ truncated: true, groups: [{ keys: { agent: 'claude' } }] });
   });
 
@@ -219,11 +282,22 @@ describe('usage (Phase 7)', () => {
     const row = { id: 'm', ts: day1, model: 'x', in: 1, out: 1 };
     await ship({ boxId: 'b1', repo: 'git@github.com:Acme/API.git' }, 'claude', 'p1', [row]);
     await ship({ boxId: 'b2', repo: 'https://github.com/acme/api' }, 'claude', 'p2', [row]);
-    const r = await svc.usage({ by: ['project'], tzOffsetMin: 0, limit: 10 });
+    const r = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['project'],
+      tzOffsetMin: 0,
+      limit: 10,
+    });
     expect(r.groups).toHaveLength(1);
     expect(r.groups[0]).toMatchObject({ keys: { project: 'github.com/acme/api' }, sessions: 2 });
     for (const project of ['github.com/acme/api', 'acme/api', 'git@github.com:acme/api.git']) {
-      const f = await svc.usage({ by: [], tzOffsetMin: 0, limit: 10, project });
+      const f = await svc.usage({
+        scope: ALL_ORGANIZATIONS,
+        by: [],
+        tzOffsetMin: 0,
+        limit: 10,
+        project,
+      });
       expect(f.totals.sessions).toBe(2);
     }
   });
@@ -252,7 +326,8 @@ describe('usage (Phase 7)', () => {
     await ship({ boxId: 'b4', repo: '/home/u/agentbox' }, 'claude', 'r4', tokens(1000));
     await ship({ boxId: 'b5', repo: '/home/u/agentbox2' }, 'claude', 'r5', tokens(10000));
     const total = async (project: string) =>
-      (await svc.usage({ by: [], tzOffsetMin: 0, limit: 10, project })).totals.inputTokens;
+      (await svc.usage({ scope: ALL_ORGANIZATIONS, by: [], tzOffsetMin: 0, limit: 10, project }))
+        .totals.inputTokens;
     // What the page sends from a By-project row, and the URL spellings.
     expect(await total('github.com/madarco/agentbox')).toBe(100);
     expect(await total('https://github.com/madarco/agentbox')).toBe(100);
@@ -261,7 +336,12 @@ describe('usage (Phase 7)', () => {
     // A fragment is a substring search, as documented.
     expect(await total('madarco/agentbox')).toBe(111);
     // The group keys round-trip through the filter.
-    const groups = await svc.usage({ by: ['project'], tzOffsetMin: 0, limit: 10 });
+    const groups = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['project'],
+      tzOffsetMin: 0,
+      limit: 10,
+    });
     for (const g of groups.groups) {
       expect(await total(g.keys.project!)).toBe(g.inputTokens);
     }
@@ -274,11 +354,11 @@ describe('usage (Phase 7)', () => {
     await ship({ boxId: 'gone' }, 'claude', 's8', [
       { id: 'm', ts: day1, model: 'x', in: 1, out: 1 },
     ]);
-    expect((await repo.getSession('claude:s9'))!.account).toBeNull();
+    expect((await repo.getSession('claude:s9', ALL_ORGANIZATIONS))!.account).toBeNull();
     accounts.b9 = 'team';
     expect(await svc.backfillAccounts()).toBe(1);
-    expect((await repo.getSession('claude:s9'))!.account).toBe('claude/team');
-    expect((await repo.getSession('claude:s8'))!.account).toBeNull();
+    expect((await repo.getSession('claude:s9', ALL_ORGANIZATIONS))!.account).toBe('claude/team');
+    expect((await repo.getSession('claude:s8', ALL_ORGANIZATIONS))!.account).toBeNull();
   });
 
   it('keeps the newest limits per subscription, across its sessions (3b)', async () => {
@@ -288,19 +368,24 @@ describe('usage (Phase 7)', () => {
     // An older record shipped later does not win.
     await ship({ boxId: 'b1' }, 'codex', 'x3', [{ limits: 10, ts: day1late }]);
     await ship({ boxId: 'b3' }, 'codex', 'x4', [{ limits: 90, ts: day1 }]);
-    expect(await repo.accountLimits('codex/work')).toMatchObject({
+    expect(await repo.accountLimits('codex/work', ALL_ORGANIZATIONS)).toMatchObject({
       windows: [{ id: 'primary', pct: 55, windowMinutes: 10080 }],
       ts: day2,
     });
-    expect((await repo.accountLimits('codex/default'))?.windows[0]?.pct).toBe(90);
-    expect(await repo.accountLimits('codex/none')).toBeNull();
+    expect((await repo.accountLimits('codex/default', ALL_ORGANIZATIONS))?.windows[0]?.pct).toBe(
+      90,
+    );
+    expect(await repo.accountLimits('codex/none', ALL_ORGANIZATIONS)).toBeNull();
     // Limits are not turns or usage.
-    expect((await svc.usage({ by: [], tzOffsetMin: 0, limit: 10 })).totals.messages).toBe(0);
+    expect(
+      (await svc.usage({ scope: ALL_ORGANIZATIONS, by: [], tzOffsetMin: 0, limit: 10 })).totals
+        .messages,
+    ).toBe(0);
   });
 
   it('keeps the newest refused credential and real reply per subscription and box', async () => {
     const { ship, repo } = await setup({ b1: 'work', b2: 'work', b3: '' });
-    expect(await repo.accountAuth('claude/work')).toEqual({ boxes: [] });
+    expect(await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).toEqual({ boxes: [] });
     await ship({ boxId: 'b1', boxName: 'one' }, 'claude', 'a1', [
       { id: 'm1', ts: day1, model: 'x', in: 1, out: 3 },
     ]);
@@ -311,7 +396,7 @@ describe('usage (Phase 7)', () => {
     await ship({ boxId: 'b2', boxName: 'two' }, 'claude', 'a3', [
       { id: 'e1', ts: day2, model: '<synthetic>', in: 0, out: 0 },
     ]);
-    expect(await repo.accountAuth('claude/work')).toEqual({
+    expect(await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).toEqual({
       boxes: [
         { box: 'one', failedAt: null, error: null, okAt: day1 },
         {
@@ -324,12 +409,14 @@ describe('usage (Phase 7)', () => {
       ],
     });
     // Another subscription is untouched.
-    expect(await repo.accountAuth('claude/default')).toEqual({ boxes: [] });
+    expect(await repo.accountAuth('claude/default', ALL_ORGANIZATIONS)).toEqual({ boxes: [] });
     // A real reply in box one later does not count for box two.
     await ship({ boxId: 'b1', boxName: 'one' }, 'claude', 'a4', [
       { id: 'm2', ts: day2, model: 'x', in: 1, out: 2 },
     ]);
-    const two = (await repo.accountAuth('claude/work')).boxes.find((x) => x.box === 'two');
+    const two = (await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).boxes.find(
+      (x) => x.box === 'two',
+    );
     expect(two).toMatchObject({ failedAt: day1late, okAt: null });
   });
 
@@ -338,15 +425,15 @@ describe('usage (Phase 7)', () => {
     await svc.recordCredentialsDead!({ boxId: 'b1', boxName: 'one', agent: 'claude', ts: day1 });
     // A box this hub does not know is not recorded under any account.
     await svc.recordCredentialsDead!({ boxId: 'nope', agent: 'claude', ts: day1 });
-    expect(await repo.accountAuth('claude/work')).toEqual({
+    expect(await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).toEqual({
       boxes: [{ box: 'one', failedAt: day1, error: 'credentials-dead', source: 'box', okAt: null }],
     });
-    expect(await repo.accountAuth('claude/default')).toEqual({ boxes: [] });
+    expect(await repo.accountAuth('claude/default', ALL_ORGANIZATIONS)).toEqual({ boxes: [] });
     // A real reply in that box afterwards is newer than the refusal.
     await ship({ boxId: 'b1', boxName: 'one' }, 'claude', 'a1', [
       { id: 'm1', ts: day2, model: 'x', in: 1, out: 3 },
     ]);
-    expect((await repo.accountAuth('claude/work')).boxes[0]).toMatchObject({
+    expect((await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).boxes[0]).toMatchObject({
       failedAt: day1,
       okAt: day2,
     });
@@ -354,7 +441,7 @@ describe('usage (Phase 7)', () => {
     await ship({ boxId: 'b1', boxName: 'one' }, 'claude', 'a2', [
       { auth: 'authentication_failed', ts: '2026-11-22T09:00:00.000Z' },
     ]);
-    expect((await repo.accountAuth('claude/work')).boxes[0]).toMatchObject({
+    expect((await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).boxes[0]).toMatchObject({
       error: 'authentication_failed',
       source: 'transcript',
     });
@@ -370,7 +457,7 @@ describe('usage (Phase 7)', () => {
       ts: day2,
       alive: true,
     });
-    expect((await repo.accountAuth('claude/work')).boxes[0]).toMatchObject({
+    expect((await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).boxes[0]).toMatchObject({
       failedAt: day1,
       okAt: day2,
     });
@@ -385,7 +472,7 @@ describe('usage (Phase 7)', () => {
       INSERT INTO history_auth VALUES ('claude/work', 'one', '${day1}', 'authentication_failed', NULL);`);
     old.close();
     const repo = await openSqliteHistoryRepo(path);
-    expect(await repo.accountAuth('claude/work')).toEqual({
+    expect(await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).toEqual({
       boxes: [
         {
           box: 'one',
@@ -409,8 +496,8 @@ describe('usage (Phase 7)', () => {
     await ship({ boxId: 'b1', boxName: 'one', file: 's1-resumed' }, 'claude', 's1', [
       { id: 'm1', ts: day2, model: 'x', in: 1, out: 3 },
     ]);
-    expect((await repo.getSession('claude:s1'))!.account).toBe('claude/work');
-    expect(await repo.accountAuth('claude/work')).toEqual({
+    expect((await repo.getSession('claude:s1', ALL_ORGANIZATIONS))!.account).toBe('claude/work');
+    expect(await repo.accountAuth('claude/work', ALL_ORGANIZATIONS)).toEqual({
       boxes: [
         {
           box: 'one',
@@ -421,7 +508,7 @@ describe('usage (Phase 7)', () => {
         },
       ],
     });
-    expect(await repo.accountAuth('claude/personal')).toEqual({
+    expect(await repo.accountAuth('claude/personal', ALL_ORGANIZATIONS)).toEqual({
       boxes: [{ box: 'one', failedAt: null, error: null, okAt: day2 }],
     });
   });
@@ -447,9 +534,15 @@ describe('usage (Phase 7)', () => {
       INSERT INTO history_usage VALUES ('claude:o', 'm', 1, 'x', 4, 2, 0, 0, '${day2}');`);
     old.close();
     const repo = await openSqliteHistoryRepo(path, { borrowingAgents: ['pi'] });
-    const r = await repo.usage({ by: ['day'], tzOffsetMin: 0, limit: 10 });
+    const r = await repo.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['day'],
+      tzOffsetMin: 0,
+      limit: 10,
+    });
     expect(r.groups).toMatchObject([{ keys: { day: '2026-11-21' }, totalTokens: 6 }]);
     const inWindow = await repo.usage({
+      scope: ALL_ORGANIZATIONS,
       by: [],
       tzOffsetMin: 0,
       limit: 10,
@@ -458,9 +551,9 @@ describe('usage (Phase 7)', () => {
     });
     expect(inWindow.totals.messages).toBe(1);
     // A bare account id (before hub settings 3a) becomes the agent's subscription.
-    expect((await repo.getSession('codex:p'))!.account).toBe('codex/work');
+    expect((await repo.getSession('codex:p', ALL_ORGANIZATIONS))!.account).toBe('codex/work');
     // A borrowing agent's bare id may be a lender's: cleared for the backfill.
-    expect((await repo.getSession('pi:q'))!.account).toBeNull();
+    expect((await repo.getSession('pi:q', ALL_ORGANIZATIONS))!.account).toBeNull();
     const svc = createHistoryService({
       repo,
       archive: memArchive(),
@@ -469,11 +562,11 @@ describe('usage (Phase 7)', () => {
         boxId === 'bq' ? subscriptionOf({ borrowedCredentials: ['codex'] }, agent) : null,
     });
     expect(await svc.backfillAccounts()).toBe(1);
-    expect((await repo.getSession('pi:q'))!.account).toBe('codex/default');
+    expect((await repo.getSession('pi:q', ALL_ORGANIZATIONS))!.account).toBe('codex/default');
 
     // A second open changes nothing.
     const again = await openSqliteHistoryRepo(path, { borrowingAgents: ['pi'] });
-    expect((await again.getSession('pi:q'))!.account).toBe('codex/default');
-    expect((await again.getSession('codex:p'))!.account).toBe('codex/work');
+    expect((await again.getSession('pi:q', ALL_ORGANIZATIONS))!.account).toBe('codex/default');
+    expect((await again.getSession('codex:p', ALL_ORGANIZATIONS))!.account).toBe('codex/work');
   });
 });

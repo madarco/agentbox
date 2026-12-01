@@ -1,3 +1,4 @@
+import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import {
   appendFile,
   mkdtemp,
@@ -41,6 +42,7 @@ function sessionRow(p: Partial<HistorySessionRow> = {}): HistorySessionRow {
     parserVersion: 1,
     createdAt: 0,
     updatedAt: 0,
+    ...DEFAULT_TENANT_SCOPE,
     ...p,
   };
 }
@@ -58,6 +60,7 @@ function fileRow(id: number, path: string, bytes: Buffer): HistoryFileRow {
     parseState: null,
     child: path.includes('/subagents/'),
     updatedAt: 0,
+    ...DEFAULT_TENANT_SCOPE,
   };
 }
 

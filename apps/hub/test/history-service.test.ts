@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -147,7 +148,7 @@ describe('history service', () => {
         },
       }),
     );
-    const [s] = await repo.listSessions();
+    const [s] = await repo.listSessions(ALL_ORGANIZATIONS);
     expect(s).toMatchObject({
       key: `claude:${S}`,
       sessionId: S,
@@ -211,7 +212,7 @@ describe('history service', () => {
         line({ type: 'user', message: { content: `turn ${String(i)}` }, blob: big }),
       );
     }
-    const fileId = (await repo.getFile('box:box1', 'claude', PATH))!.id;
+    const fileId = (await repo.getFile('box:box1', 'claude', PATH, ALL_ORGANIZATIONS))!.id;
     expect((await repo.listChunks(fileId, 0)).filter((c) => !c.sealed)).toHaveLength(5);
     now.t += SEAL_IDLE_MS + 1;
     expect((await svc.sweep()).sealed).toBe(1);
@@ -234,7 +235,7 @@ describe('history service', () => {
     const edge = new Edge(svc);
     const pad = 'x'.repeat(256 * 1024);
     for (let i = 0; i * 256 * 1024 < SEAL_BYTES + 1; i++) await edge.append(line({ i, pad }));
-    const fileId = (await repo.getFile('box:box1', 'claude', PATH))!.id;
+    const fileId = (await repo.getFile('box:box1', 'claude', PATH, ALL_ORGANIZATIONS))!.id;
     expect((await repo.listChunks(fileId, 0)).some((c) => c.sealed)).toBe(true);
     expect((await svc.readRaw(fileId)).equals(edge.bytes)).toBe(true);
   });
@@ -255,10 +256,10 @@ describe('history service', () => {
       reset: true,
     });
     expect(r).toMatchObject({ ok: true, offset: data.length });
-    const file = (await repo.getFile('box:box1', 'claude', PATH))!;
+    const file = (await repo.getFile('box:box1', 'claude', PATH, ALL_ORGANIZATIONS))!;
     expect(file.generation).toBe(1);
     expect((await svc.readRaw(file.id)).equals(data)).toBe(true);
-    expect((await repo.listSessions())[0]!.turns).toBe(1);
+    expect((await repo.listSessions(ALL_ORGANIZATIONS))[0]!.turns).toBe(1);
   });
 
   it('keeps subagent files inside their parent session', async () => {
@@ -267,7 +268,7 @@ describe('history service', () => {
     await new Edge(svc, 'box1', `projects/-workspace/${S}/subagents/agent-1.jsonl`).append(
       line({ type: 'user', sessionId: S, isSidechain: true, message: { content: 'sub' } }),
     );
-    const sessions = await repo.listSessions();
+    const sessions = await repo.listSessions(ALL_ORGANIZATIONS);
     expect(sessions).toHaveLength(1);
     expect(sessions[0]!.turns).toBe(2);
   });
@@ -291,10 +292,18 @@ describe('history service', () => {
     expect(r).toMatchObject({ expired: 1, blobs: 1 });
     expect(archive.keys()).toHaveLength(0);
     // Hidden from the session reads, still counted by usage.
-    expect(await svc.listSessions({})).toHaveLength(0);
-    expect(await svc.resolveSession(S)).toMatchObject({ ok: false, code: 'not_found' });
-    expect(await repo.filesOfSession(`claude:${S}`)).toHaveLength(0);
-    const u = await svc.usage({ by: ['agent'], tzOffsetMin: 0, limit: 10 });
+    expect(await svc.listSessions({}, ALL_ORGANIZATIONS)).toHaveLength(0);
+    expect(await svc.resolveSession(S, ALL_ORGANIZATIONS)).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
+    expect(await repo.filesOfSession(`claude:${S}`, ALL_ORGANIZATIONS)).toHaveLength(0);
+    const u = await svc.usage({
+      scope: ALL_ORGANIZATIONS,
+      by: ['agent'],
+      tzOffsetMin: 0,
+      limit: 10,
+    });
     expect(u.totals).toMatchObject({ inputTokens: 7, outputTokens: 3, messages: 1, sessions: 1 });
     // A second sweep does not purge it again.
     expect((await svc.sweep({ retention: true })).expired).toBe(0);
@@ -348,31 +357,50 @@ describe('history reads (Phase 2)', () => {
 
   it('lists newest first and filters by box, agent, since and words', async () => {
     const { svc } = await seeded();
-    expect((await svc.listSessions({})).map((s) => s.sessionId)).toEqual([T, S]);
-    expect((await svc.listSessions({ box: 'box1' })).map((s) => s.sessionId)).toEqual([S]);
-    expect((await svc.listSessions({ box: 'smoke' })).length).toBe(2); // the box name
-    expect(await svc.listSessions({ agent: 'codex' })).toEqual([]);
+    expect((await svc.listSessions({}, ALL_ORGANIZATIONS)).map((s) => s.sessionId)).toEqual([T, S]);
+    expect(
+      (await svc.listSessions({ box: 'box1' }, ALL_ORGANIZATIONS)).map((s) => s.sessionId),
+    ).toEqual([S]);
+    expect((await svc.listSessions({ box: 'smoke' }, ALL_ORGANIZATIONS)).length).toBe(2); // the box name
+    expect(await svc.listSessions({ agent: 'codex' }, ALL_ORGANIZATIONS)).toEqual([]);
     // `since` is activity (the transcript's own timestamps), not ingest time.
     expect(
-      (await svc.listSessions({ sinceMs: Date.parse('2026-11-22T10:30:00Z') })).map(
-        (s) => s.sessionId,
-      ),
+      (
+        await svc.listSessions({ sinceMs: Date.parse('2026-11-22T10:30:00Z') }, ALL_ORGANIZATIONS)
+      ).map((s) => s.sessionId),
     ).toEqual([T]);
-    expect((await svc.listSessions({ q: 'flaky retry' })).map((s) => s.sessionId)).toEqual([S]);
+    expect(
+      (await svc.listSessions({ q: 'flaky retry' }, ALL_ORGANIZATIONS)).map((s) => s.sessionId),
+    ).toEqual([S]);
     // FTS syntax in user input is quoted away, never an error.
-    expect(await svc.listSessions({ q: 'flaky"' })).toHaveLength(1);
+    expect(await svc.listSessions({ q: 'flaky"' }, ALL_ORGANIZATIONS)).toHaveLength(1);
     // Operators become plain words that must also match: no error, no hits.
-    expect(await svc.listSessions({ q: '"flaky OR NEAR(' })).toEqual([]);
-    expect(await svc.listSessions({ q: '***' })).toEqual([]); // no words: no match, like search
+    expect(await svc.listSessions({ q: '"flaky OR NEAR(' }, ALL_ORGANIZATIONS)).toEqual([]);
+    expect(await svc.listSessions({ q: '***' }, ALL_ORGANIZATIONS)).toEqual([]); // no words: no match, like search
   });
 
   it('resolves a session by key, id or a unique 8+ char prefix', async () => {
     const { svc } = await seeded();
-    expect(await svc.resolveSession(S)).toEqual({ ok: true, key: `claude:${S}` });
-    expect(await svc.resolveSession(`claude:${T}`)).toEqual({ ok: true, key: `claude:${T}` });
-    expect(await svc.resolveSession('aaaaaaaa')).toEqual({ ok: true, key: `claude:${S}` });
-    expect(await svc.resolveSession('aaaa')).toMatchObject({ ok: false, code: 'not_found' });
-    expect(await svc.resolveSession('aaaaaaa%')).toMatchObject({ ok: false, code: 'not_found' });
+    expect(await svc.resolveSession(S, ALL_ORGANIZATIONS)).toEqual({
+      ok: true,
+      key: `claude:${S}`,
+    });
+    expect(await svc.resolveSession(`claude:${T}`, ALL_ORGANIZATIONS)).toEqual({
+      ok: true,
+      key: `claude:${T}`,
+    });
+    expect(await svc.resolveSession('aaaaaaaa', ALL_ORGANIZATIONS)).toEqual({
+      ok: true,
+      key: `claude:${S}`,
+    });
+    expect(await svc.resolveSession('aaaa', ALL_ORGANIZATIONS)).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
+    expect(await svc.resolveSession('aaaaaaa%', ALL_ORGANIZATIONS)).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
   });
 
   it('resolves a prefix containing `_` (opencode ids) literally', async () => {
@@ -383,7 +411,7 @@ describe('history reads (Phase 2)', () => {
     await new Edge(svc, 'box1', 'projects/-workspace/sesXdf9264f6cffe.jsonl').append(
       line({ type: 'user', message: { content: 'y' } }),
     );
-    expect(await svc.resolveSession('ses_df92')).toEqual({
+    expect(await svc.resolveSession('ses_df92', ALL_ORGANIZATIONS)).toEqual({
       ok: true,
       key: 'claude:ses_df9264f6cffe',
     });
@@ -396,14 +424,14 @@ describe('history reads (Phase 2)', () => {
       'box3',
       'projects/-workspace/aaaaaaaa-9999-2222-3333-444444444444.jsonl',
     ).append(line({ type: 'user', message: { content: 'x' } }));
-    const r = await svc.resolveSession('aaaaaaaa');
+    const r = await svc.resolveSession('aaaaaaaa', ALL_ORGANIZATIONS);
     expect(r).toMatchObject({ ok: false, code: 'ambiguous' });
     expect(r.ok ? [] : r.candidates).toHaveLength(2);
   });
 
   it('condenses a session: files, tools, first prompt, last reply', async () => {
     const { svc } = await seeded();
-    const d = (await svc.sessionDetail(`claude:${S}`))!;
+    const d = (await svc.sessionDetail(`claude:${S}`, ALL_ORGANIZATIONS))!;
     expect(d.files.map((f) => [f.path, f.child])).toEqual([
       [`projects/-workspace/${S}.jsonl`, false],
       [`projects/-workspace/${S}/subagents/agent-1.jsonl`, true],
@@ -416,22 +444,28 @@ describe('history reads (Phase 2)', () => {
 
   it('pages turns in time order with subagent rows interleaved', async () => {
     const { svc } = await seeded();
-    const rows = await svc.sessionTurns(`claude:${S}`, 0, 10);
+    const rows = await svc.sessionTurns(`claude:${S}`, 0, 10, ALL_ORGANIZATIONS);
     expect(rows.map((r) => [r.index, r.kind, r.text ?? r.name])).toEqual([
       [0, 'turn', 'fix the flaky retry test'],
       [1, 'turn', 'subagent task'],
       [2, 'turn', 'reply'],
       [3, 'tool', 'Bash'],
     ]);
-    expect((await svc.sessionTurns(`claude:${S}`, 2, 1)).map((r) => r.index)).toEqual([2]);
+    expect(
+      (await svc.sessionTurns(`claude:${S}`, 2, 1, ALL_ORGANIZATIONS)).map((r) => r.index),
+    ).toEqual([2]);
   });
 
   it('picks the main file by default and a listed path on request', async () => {
     const { svc } = await seeded();
-    expect((await svc.sessionFile(`claude:${S}`))!.path).toBe(`projects/-workspace/${S}.jsonl`);
+    expect((await svc.sessionFile(`claude:${S}`, undefined, ALL_ORGANIZATIONS))!.path).toBe(
+      `projects/-workspace/${S}.jsonl`,
+    );
     const sub = `projects/-workspace/${S}/subagents/agent-1.jsonl`;
-    expect((await svc.sessionFile(`claude:${S}`, sub))!.path).toBe(sub);
-    expect(await svc.sessionFile(`claude:${S}`, `projects/-workspace/${T}.jsonl`)).toBeNull();
+    expect((await svc.sessionFile(`claude:${S}`, sub, ALL_ORGANIZATIONS))!.path).toBe(sub);
+    expect(
+      await svc.sessionFile(`claude:${S}`, `projects/-workspace/${T}.jsonl`, ALL_ORGANIZATIONS),
+    ).toBeNull();
   });
 
   it('streams raw bytes exactly, even when a seal replaces chunks mid-download', async () => {
@@ -440,7 +474,7 @@ describe('history reads (Phase 2)', () => {
     const edge = new Edge(svc);
     const big = 'Z'.repeat(6000);
     for (let i = 0; i < 4; i++) await edge.append(line({ i, big }));
-    const fileId = (await repo.getFile('box:box1', 'claude', PATH))!.id;
+    const fileId = (await repo.getFile('box:box1', 'claude', PATH, ALL_ORGANIZATIONS))!.id;
     const it = svc.rawStream(fileId);
     const parts: Buffer[] = [];
     const first = await it.next();
@@ -457,12 +491,12 @@ describe('history reads (Phase 2)', () => {
 
   it('searches turns with snippets, quoting user input', async () => {
     const { svc } = await seeded();
-    const hits = await svc.search('flaky', 10);
+    const hits = await svc.search('flaky', 10, ALL_ORGANIZATIONS);
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ sessionKey: `claude:${S}`, role: 'user' });
     expect(hits[0]!.snippet).toContain('[flaky]');
-    expect(await svc.search('"unbalanced', 10)).toEqual([]);
-    expect(await svc.search('   ', 10)).toEqual([]);
+    expect(await svc.search('"unbalanced', 10, ALL_ORGANIZATIONS)).toEqual([]);
+    expect(await svc.search('   ', 10, ALL_ORGANIZATIONS)).toEqual([]);
   });
 
   it('stops a download at the length taken when it started, while the file keeps growing', async () => {
@@ -470,7 +504,7 @@ describe('history reads (Phase 2)', () => {
     const edge = new Edge(svc);
     await edge.append(line({ a: 1 }));
     await edge.append(line({ b: 2 }));
-    const file = (await repo.getFile('box:box1', 'claude', PATH))!;
+    const file = (await repo.getFile('box:box1', 'claude', PATH, ALL_ORGANIZATIONS))!;
     const snapshot = Buffer.from(edge.bytes);
     const it = svc.rawStream(file.id, file.offset);
     const parts: Buffer[] = [(await it.next()).value as Buffer];
@@ -498,7 +532,7 @@ describe('history reads (Phase 2)', () => {
     await edge.append(
       line({ type: 'user', timestamp: '2026-11-22T10:00:05Z', message: { content: 'second' } }),
     );
-    const rows = await svc.sessionTurns(`claude:${S}`, 0, 10);
+    const rows = await svc.sessionTurns(`claude:${S}`, 0, 10, ALL_ORGANIZATIONS);
     expect(rows.map((r) => r.text ?? r.name)).toEqual(['first', 'reply', 'Read', 'second']);
   });
 });
@@ -522,7 +556,7 @@ describe('host sessions (Phase 5)', () => {
       message: { content: 'hi' },
     });
     expect(await svc.ingest(hostFrame('pc-a', text))).toMatchObject({ ok: true });
-    const [s] = await repo.listSessions();
+    const [s] = await repo.listSessions(ALL_ORGANIZATIONS);
     expect(s).toMatchObject({
       key: `claude:${S}`,
       boxId: null,
@@ -532,9 +566,14 @@ describe('host sessions (Phase 5)', () => {
       projectRepoUrl: 'git@x:o/r.git',
       turns: 1,
     });
-    expect(await svc.listSessions({ host: 'pc-a' })).toHaveLength(1);
+    expect(await svc.listSessions({ host: 'pc-a' }, ALL_ORGANIZATIONS)).toHaveLength(1);
     expect(
-      await repo.getFile('host:pc-a', 'claude', `projects/-Users-me-r/${S}.jsonl`),
+      await repo.getFile(
+        'host:pc-a',
+        'claude',
+        `projects/-Users-me-r/${S}.jsonl`,
+        ALL_ORGANIZATIONS,
+      ),
     ).not.toBeNull();
   });
 
