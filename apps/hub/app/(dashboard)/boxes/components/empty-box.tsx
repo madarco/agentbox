@@ -4,7 +4,7 @@ import type { SpriteName } from '@/components/pixel-sprites';
 
 /**
  * An empty state: an idle pixel box (or the sprite named in `px`) over the
- * message. The idle box is drawn in the faint grey, its light off.
+ * message. The default box is drawn in the faint grey, light included.
  */
 export function EmptyBox({ children, px }: { children: ReactNode; px?: SpriteName }) {
   return (

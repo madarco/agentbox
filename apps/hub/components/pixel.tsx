@@ -89,9 +89,12 @@ export function PixelAvatar({
       </span>
     );
   }
+  const head = headFor(login || name);
+  // Whole CSS px per sprite pixel, so the grid stays even; the box centres it.
+  const u = Math.max(1, Math.floor(size / SPRITES[head][0].length));
   return (
     <span className={cn('pxl-av', className)} style={{ width: size, height: size }} aria-hidden>
-      <Px name={headFor(login || name)} size={size} />
+      <Px name={head} u={u} />
     </span>
   );
 }
