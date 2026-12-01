@@ -12,7 +12,7 @@ import {
   type HistoryRecord,
 } from '@agentbox/core';
 import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
-import { subscriptionOf } from '../lib/backend/accounts';
+import { subscriptionOf } from '../app/(subscriptions)/lib/accounts';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
 
 function memArchive(): HistoryArchive {
