@@ -315,6 +315,10 @@ kbd {
   color: var(--agb-muted);
 }
 
+.dark #nd-page .agb-doc-meta {
+  border-bottom-color: var(--color-fd-border);
+}
+
 #nd-page .agb-doc-meta span {
   display: inline-flex;
   align-items: center;
@@ -325,7 +329,6 @@ kbd {
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--agb-accent);
   flex: none;
 }

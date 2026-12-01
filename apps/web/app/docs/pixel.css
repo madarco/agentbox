@@ -402,7 +402,7 @@
   min-width: 0;
 }
 #nd-page .agb-hero-text h1 + p {
-  margin-bottom: 0;
+  margin: 16px 0 0;
 }
 /* Its right edge sits on the page's own padding; the page clips sideways too,
  * so a change in that padding can never widen the page. */
