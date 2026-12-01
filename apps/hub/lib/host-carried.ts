@@ -19,7 +19,7 @@
  *
  * Note on a deployed control box: `homedir()` there is the VPS's home, not the
  * laptop's, and a hub stages no agent config from its own home
- * (`agentConfig: false`), so only the rows outside the registry remain.
+ * (`agentConfig: false`), so only the git identity remains.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -150,6 +150,7 @@ export function collectHostCarried(
     ['.claude.json', 'Claude project config', 'config'],
     ['.gitconfig', 'Git identity', 'identity'],
   ] as const) {
+    if (rel === '.claude.json' && !agentConfig) continue;
     if (exists(join(home, rel))) {
       out.push({
         agent: rel === '.gitconfig' ? 'host' : 'claude',

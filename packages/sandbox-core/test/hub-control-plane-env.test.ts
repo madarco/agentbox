@@ -71,4 +71,9 @@ describe('isDeployedHubProcess', () => {
       false,
     );
   });
+
+  it('is false in a local hub respawned from an exposed one', () => {
+    const env = scrubControlPlaneHubEnv({ AGENTBOX_HUB_WORKER: 'on', AGENTBOX_HUB_EXPOSED: '1' });
+    expect(isDeployedHubProcess(env)).toBe(false);
+  });
 });

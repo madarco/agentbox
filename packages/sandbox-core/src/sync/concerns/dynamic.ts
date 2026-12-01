@@ -25,6 +25,7 @@
  * re-exports these for its existing importers.
  */
 
+import { isDeployedHubProcess } from '../../hub-expose.js';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -162,6 +163,15 @@ export async function buildHostSyncManifest(
   workspacePath: string,
   hostHome: string = homedir(),
 ): Promise<HostSyncManifest> {
+  // A deployed hub's home is not a user's config.
+  if (isDeployedHubProcess()) {
+    return {
+      sets: {
+        workflows: await buildHostSet('workflows', null, BOX_WORKFLOWS_DIR),
+        memory: await buildHostSet('memory', null, BOX_MEMORY_DIR),
+      },
+    };
+  }
   const workflowsDir = join(hostHome, '.claude', 'workflows');
   const workflowsHost = (await pathExists(workflowsDir)) ? workflowsDir : null;
   const memoryHost = await resolveClaudeMemoryDir(workspacePath, hostHome);

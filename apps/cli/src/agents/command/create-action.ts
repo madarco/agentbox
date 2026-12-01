@@ -661,6 +661,21 @@ export async function runAgentCreate(
         `control box configured but ${iRouting.fellBackReason}; running this -i job locally.`,
       );
     }
+    // Same selection as the foreground path; the worker only forwards it.
+    let branches: { fromBranch?: string; useBranch?: string };
+    try {
+      branches = await resolveBranchSelection({
+        useBranch: opts.useBranch,
+        fromBranch: opts.fromBranch,
+        repo: opts.workspace,
+        providerName,
+        cloudUseCurrentBranch: cfg.cloud.useCurrentBranch,
+        log: (m) => cmdLog.write(m),
+      });
+    } catch (err) {
+      if (err instanceof FromBranchError || err instanceof UseBranchError) fail(err.message);
+      throw err;
+    }
     try {
       await assertAgentCredsAvailable({
         agent: a.spec.wireId ?? a.id,
@@ -691,21 +706,6 @@ export async function runAgentCreate(
     // Expanded like the workspace scan, or an aliased origin would not match.
     const originForQueue = await readGitOriginUrl(projectRoot).catch(() => undefined);
     const queueRepoUrl = originForQueue ? await expandRemoteUrlAtEdge(originForQueue) : undefined;
-    // Same selection as the foreground path; the worker only forwards it.
-    let branches: { fromBranch?: string; useBranch?: string };
-    try {
-      branches = await resolveBranchSelection({
-        useBranch: opts.useBranch,
-        fromBranch: opts.fromBranch,
-        repo: opts.workspace,
-        providerName,
-        cloudUseCurrentBranch: cfg.cloud.useCurrentBranch,
-        log: (m) => cmdLog.write(m),
-      });
-    } catch (err) {
-      if (err instanceof FromBranchError || err instanceof UseBranchError) fail(err.message);
-      throw err;
-    }
     const result = await submitQueueJob({
       agent: a.spec.wireId ?? a.id,
       boxName: opts.name ?? '',
