@@ -15,10 +15,10 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertTempHome } from '../../../scripts/test-home.js';
 import type { BackendDeps } from '../lib/backend/deps';
-import type { GithubPrSync } from '../lib/backend/github-prs';
-import { createManagerBackend } from '../lib/backend/managers';
-import { createTimelineBackend } from '../lib/backend/timeline';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
+import type { GithubPrSync } from '../app/(workspaces)/lib/github-prs';
+import { createManagerBackend } from '../app/(workspaces)/lib/managers';
+import { createTimelineBackend } from '../app/(workspaces)/lib/timeline';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { dispatchWorkspaces } from './_workspaces-dispatch';
 

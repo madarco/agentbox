@@ -2,13 +2,16 @@
 // (app/(dashboard)/api/v1/lib/openapi.ts) with every path the contract serves
 // replaced by the generated description of that procedure. Phase 4 of the
 // multi-user plan converts the rest domain by domain, then drops openapi.ts.
-import { OpenAPIGenerator } from '@orpc/openapi';
+import { OpenAPIGenerator, type ConditionalSchemaConverter } from '@orpc/openapi';
+import type { AnySchema } from '@orpc/contract';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import {
   API_ERROR_STATUS,
   contractRoutes,
   deviceSchema,
   hubApiContract,
+  isWireSchema,
+  workspacesCommonSchemas,
   type HubApiMeta,
 } from '@agentbox/hub-api';
 import { buildOpenApi } from '@/app/(dashboard)/api/v1/lib/openapi';
@@ -20,15 +23,24 @@ export function restRoutes() {
   return contractRoutes(hubApiContract).filter((r) => r.access !== 'private');
 }
 
+const zodConverter = new ZodToJsonSchemaConverter();
+
+/** A `wire()` output is documented by the zod schema it carries (packages/hub-api/src/wire.ts). */
+const wireConverter: ConditionalSchemaConverter = {
+  condition: (schema) => isWireSchema(schema),
+  convert: (schema, options) =>
+    zodConverter.convert(isWireSchema(schema) ? (schema.doc as AnySchema) : schema, options),
+};
+
 let generated: Promise<Json> | undefined;
 
 /** The contract's own OpenAPI document (paths relative to `/api/v1`). Built once. */
 export function contractOpenApi(): Promise<Json> {
-  generated ??= new OpenAPIGenerator({ schemaConverters: [new ZodToJsonSchemaConverter()] })
+  generated ??= new OpenAPIGenerator({ schemaConverters: [wireConverter, zodConverter] })
     .generate(hubApiContract, {
       filter: ({ contract }) => (contract['~orpc'].meta as HubApiMeta).access !== 'private',
       // Named the way the hand-written document names them, so a `$ref` reads the same.
-      commonSchemas: { Device: { schema: deviceSchema } },
+      commonSchemas: { Device: { schema: deviceSchema }, ...workspacesCommonSchemas },
       customErrorResponseBodySchema: () => ({ $ref: '#/components/schemas/Error' }),
     })
     .then((doc) => {

@@ -2,9 +2,13 @@
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
 import { devicesContract } from './devices.js';
+import { managersContract, tasksContract, workspacesContract } from './workspaces.js';
 
 export const hubApiContract = {
   devices: devicesContract,
+  workspaces: workspacesContract,
+  managers: managersContract,
+  tasks: tasksContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -28,3 +32,5 @@ export {
   type PendingCode,
 } from './devices.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
+export * from './workspaces.js';
+export { isWireSchema, wire, WIRE_VENDOR, type WireSchema } from './wire.js';

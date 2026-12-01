@@ -6,7 +6,7 @@ import { workspaceAdd } from './_workspace-input';
 import { appendTimelineEvent, readTimeline, type TimelineEvent } from '@agentbox/relay';
 import { assertTempHome } from '../../../scripts/test-home.js';
 import { createBoxPrLookup, indexTimelinePrs, prForBox } from '../lib/backend/box-prs';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { BackendDeps } from '../lib/backend/deps';
 import type { Box } from '../lib/boxes/types';
 

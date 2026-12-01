@@ -48,7 +48,7 @@ import {
 } from '@agentbox/sandbox-core';
 import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
 import type { HubBackend } from './lib/boxes/backend-types';
-import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
+import { HEARTBEAT_INTERVAL_MS } from './app/(workspaces)/lib/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
 import { createLimitWatch, type OnLimit } from './lib/backend/account-limit-watch';
@@ -64,7 +64,7 @@ import {
   resolveControlBox,
 } from '@agentbox/relay';
 import { startActivityPrSweep } from './lib/backend/activity';
-import { defaultGhExec } from './lib/backend/github-prs';
+import { defaultGhExec } from './app/(workspaces)/lib/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
 import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
