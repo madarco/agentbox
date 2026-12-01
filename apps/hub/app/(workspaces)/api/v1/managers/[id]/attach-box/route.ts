@@ -1,7 +1,7 @@
-import { bodyRoute } from '@/app/(workspaces)/lib/rest';
+import { restRoute } from '@/lib/orpc-handlers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const handler = bodyRoute('/managers/{id}/attach-box');
+const handler = restRoute('/managers/{id}/attach-box');
 export const POST = handler;

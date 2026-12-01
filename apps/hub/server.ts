@@ -51,7 +51,7 @@ import type { HubBackend } from './lib/boxes/backend-types';
 import { HEARTBEAT_INTERVAL_MS } from './app/(workspaces)/lib/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
-import { createLimitWatch, type OnLimit } from './lib/backend/account-limit-watch';
+import { createLimitWatch, type OnLimit } from './app/(subscriptions)/lib/account-limit-watch';
 import {
   askPrompt,
   askMcpApproval,
@@ -76,7 +76,7 @@ import {
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './lib/backend/devices';
-import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
+import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
   createHistoryService,
   type BoxPlacement,

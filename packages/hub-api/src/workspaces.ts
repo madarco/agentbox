@@ -88,14 +88,18 @@ const managerAgent = (description: string) =>
     .describe(description);
 
 const BODY = 'body must be a JSON object';
-const body = <S extends z.ZodRawShape>(shape: S) => z.object(shape, { error: BODY });
+
+/** The old routes read an absent or blank body as `{}`, so its fields' own messages answer. */
+const orEmpty = <S extends z.ZodType>(schema: S) =>
+  z.preprocess((v) => (v === undefined ? {} : v), schema);
+
+const body = <S extends z.ZodRawShape>(shape: S) => orEmpty(z.object(shape, { error: BODY }));
 
 /** `optionalString` of the old validator: absent, or a string. */
 const optString = (field: string) => z.string({ error: `${field} must be a string` }).optional();
 
 /** A string the old route dropped when empty. */
-const optNonEmpty = (field: string) =>
-  optString(field).transform((v) => (v ? v : undefined));
+const optNonEmpty = (field: string) => optString(field).transform((v) => (v ? v : undefined));
 
 const NOTE_DESCRIPTION =
   "Why: recorded on the workspace timeline as a `manager.note` next to this change (stamped with the caller's manager and turn when the CLI sends `X-AgentBox-Session`).";
@@ -148,9 +152,7 @@ const stringArray = (field: string) => {
 };
 
 const absolutePath = (msg: string) =>
-  z
-    .string({ error: msg })
-    .refine((v) => v.startsWith('/') && v.length <= 4096, { error: msg });
+  z.string({ error: msg }).refine((v) => v.startsWith('/') && v.length <= 4096, { error: msg });
 
 const workspaceProjects = z
   .array(
@@ -934,47 +936,49 @@ export const workspacesContract = {
     .input(
       z.object({
         params: taskParams,
-        body: z
-          .object(
-            {
-              title: z
-                .string({ error: 'title must be a non-empty string' })
-                .refine((t) => t.trim().length > 0, { error: 'title must be a non-empty string' })
-                .refine((t) => t.length <= 300, { error: 'title too long (max 300 chars)' })
-                .transform((t) => t.trim())
-                .optional(),
-              description: optString('description'),
-              status: z
-                .enum(TASK_STATUSES, {
-                  error: `status must be one of ${TASK_STATUSES.join(', ')}`,
-                })
-                .optional(),
-              projectId: z
-                .string({ error: 'projectId must be a string or null' })
-                .nullable()
-                .optional(),
-              // An empty list clears the dependencies; a non-empty one must hold task ids.
-              dependsOn: z
-                .union([z.array(z.never()).length(0), taskIds('dependsOn')], {
-                  error: 'dependsOn is required (non-empty array of task ids)',
-                })
-                .optional(),
-              externalRef: externalRefInput,
-              managerId: optManagerId('managerId')
-                .nullable()
-                .describe(
-                  '`null` clears the manager; 400 for a manager of another workspace (or an unknown one).',
-                ),
-              note: note(),
-            },
-            { error: BODY },
-          )
-          .superRefine((v, ctx) => {
-            const { note: _note, ...fields } = v;
-            if (Object.values(fields).every((f) => f === undefined)) {
-              ctx.addIssue({ code: 'custom', message: 'no updatable field in body' });
-            }
-          }),
+        body: orEmpty(
+          z
+            .object(
+              {
+                title: z
+                  .string({ error: 'title must be a non-empty string' })
+                  .refine((t) => t.trim().length > 0, { error: 'title must be a non-empty string' })
+                  .refine((t) => t.length <= 300, { error: 'title too long (max 300 chars)' })
+                  .transform((t) => t.trim())
+                  .optional(),
+                description: optString('description'),
+                status: z
+                  .enum(TASK_STATUSES, {
+                    error: `status must be one of ${TASK_STATUSES.join(', ')}`,
+                  })
+                  .optional(),
+                projectId: z
+                  .string({ error: 'projectId must be a string or null' })
+                  .nullable()
+                  .optional(),
+                // An empty list clears the dependencies; a non-empty one must hold task ids.
+                dependsOn: z
+                  .union([z.array(z.never()).length(0), taskIds('dependsOn')], {
+                    error: 'dependsOn is required (non-empty array of task ids)',
+                  })
+                  .optional(),
+                externalRef: externalRefInput,
+                managerId: optManagerId('managerId')
+                  .nullable()
+                  .describe(
+                    '`null` clears the manager; 400 for a manager of another workspace (or an unknown one).',
+                  ),
+                note: note(),
+              },
+              { error: BODY },
+            )
+            .superRefine((v, ctx) => {
+              const { note: _note, ...fields } = v;
+              if (Object.values(fields).every((f) => f === undefined)) {
+                ctx.addIssue({ code: 'custom', message: 'no updatable field in body' });
+              }
+            }),
+        ),
       }),
     )
     .output(wire(workTaskSchema)),
@@ -1019,17 +1023,19 @@ export const workspacesContract = {
     .input(
       z.object({
         params: taskParams,
-        body: z
-          .object(
-            {
-              // The path names the task; a list here is still checked, as it always was.
-              ids: taskIds('ids').optional(),
-              ...boxTarget,
-              note: note(),
-            },
-            { error: BODY },
-          )
-          .superRefine((v, ctx) => exactlyOneBox(v, ctx, true)),
+        body: orEmpty(
+          z
+            .object(
+              {
+                // The path names the task; a list here is still checked, as it always was.
+                ids: taskIds('ids').optional(),
+                ...boxTarget,
+                note: note(),
+              },
+              { error: BODY },
+            )
+            .superRefine((v, ctx) => exactlyOneBox(v, ctx, true)),
+        ),
       }),
     )
     .output(wire(workTaskSchema)),
@@ -1189,9 +1195,7 @@ export const workspacesContract = {
           agent: managerAgent('An agent this hub knows (GET /agents).'),
           kind: z
             .enum(['tmux', 'pty'], { error: 'kind must be "tmux" or "pty"' })
-            .describe(
-              'Which carrier ran it. `pty` requires `pty`, `tmux` requires `tmuxSession`.',
-            ),
+            .describe('Which carrier ran it. `pty` requires `pty`, `tmux` requires `tmuxSession`.'),
           host: z
             .string({ error: 'host is required (max 255 chars)' })
             .min(1, 'host is required (max 255 chars)')
@@ -1309,7 +1313,9 @@ export const managersContract = {
             .string({ error: 'runId must be 32 hex characters' })
             .regex(RUN_ID_RE, 'runId must be 32 hex characters')
             .optional()
-            .describe("`$AGENTBOX_MANAGER_RUN`: the run id the pty host that started this session minted."),
+            .describe(
+              '`$AGENTBOX_MANAGER_RUN`: the run id the pty host that started this session minted.',
+            ),
           tmuxPane: z
             .string({ error: 'tmuxPane must be a tmux pane id like %3' })
             .regex(/^%\d+$/, 'tmuxPane must be a tmux pane id like %3')

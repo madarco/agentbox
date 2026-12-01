@@ -1,7 +1,7 @@
-import { bodyRoute } from '@/app/(workspaces)/lib/rest';
+import { restRoute } from '@/lib/orpc-handlers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const handler = bodyRoute('/managers/{id}/heartbeat');
+const handler = restRoute('/managers/{id}/heartbeat');
 export const POST = handler;

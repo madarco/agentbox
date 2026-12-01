@@ -6,7 +6,7 @@ import type { BoxRecord, Provider } from '@agentbox/core';
 import { BOX_WORKSPACE } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { boxPushLineStat, type HostArg, type PushLineStat } from '@agentbox/relay';
-import { subscriptionOf } from './accounts';
+import { subscriptionOf } from '../../app/(subscriptions)/lib/accounts';
 import { hubMachine, type DiffStat, type TimelineBoxFact } from './deps';
 import { parseShortstat } from '../../app/(workspaces)/lib/timeline';
 

@@ -14,7 +14,7 @@ type Proc = { '~orpc': { inputSchema?: AnySchema } };
 
 /** Validates `{ body }` against a procedure's input; `ok` with the parsed body, or the first message. */
 function parseBody(proc: Proc, body: unknown) {
-  const res = proc['~orpc'].inputSchema!['~standard'].validate({ params: { id: 'w' }, body });
+  const res = proc['~orpc'].inputSchema!['~standard'].validate({ params: { id: 'w', taskId: 'T-1' }, body });
   if (res instanceof Promise) throw new Error('async schema');
   if (res.issues) return { ok: false as const, message: res.issues[0]!.message };
   return { ok: true as const, value: (res.value as { body: Record<string, unknown> }).body };
@@ -72,7 +72,10 @@ describe('workspaces.add', () => {
 describe('workspaces.addTask', () => {
   const create = (b: unknown) => parseBody(workspacesContract.addTask, b);
   it('requires a non-empty title and trims it', () => {
-    expect(create({ title: '  ship it  ' })).toMatchObject({ ok: true, value: { title: 'ship it' } });
+    expect(create({ title: '  ship it  ' })).toMatchObject({
+      ok: true,
+      value: { title: 'ship it' },
+    });
     expect(create({ title: '   ' })).toEqual({
       ok: false,
       message: 'title is required (non-empty string)',
@@ -101,7 +104,10 @@ describe('workspaces.addTask', () => {
       ok: false,
       message: 'send either boxId or boxJobId, not both',
     });
-    expect(create({ title: 'a', note: '   ' })).toMatchObject({ ok: true, value: { note: undefined } });
+    expect(create({ title: 'a', note: '   ' })).toMatchObject({
+      ok: true,
+      value: { note: undefined },
+    });
     expect(create({ title: 't', managerId: '0123456789abcdef' })).toMatchObject({
       ok: true,
       value: { managerId: '0123456789abcdef' },
@@ -166,11 +172,17 @@ describe('workspaces.startManager', () => {
   const start = (b: unknown) => parseBody(workspacesContract.startManager, b);
   it('requires a known agent, from the registry the hub installed', () => {
     expect(start({ agent: 'claude' })).toMatchObject({ ok: true });
-    expect(start({})).toEqual({ ok: false, message: 'agent must be one of claude, codex, opencode, pi' });
+    expect(start({})).toEqual({
+      ok: false,
+      message: 'agent must be one of claude, codex, opencode, pi',
+    });
     expect(start({ agent: 'gemini' })).toMatchObject({ ok: false });
     setManagerAgents(() => ['claude', 'gemini']);
     expect(start({ agent: 'gemini' })).toMatchObject({ ok: true });
-    expect(start({ agent: 'pi' })).toEqual({ ok: false, message: 'agent must be one of claude, gemini' });
+    expect(start({ agent: 'pi' })).toEqual({
+      ok: false,
+      message: 'agent must be one of claude, gemini',
+    });
   });
 
   it('refuses a free-form command: the manager runs on the hub host, not in a box', () => {
@@ -194,9 +206,9 @@ describe('workspaces.startManager', () => {
         message: 'sessionId must be alphanumeric with - or _',
       });
     }
-    expect(start({ agent: 'codex', sessionId: '01a07b01-5831-7302-b856-b0adfbfccad9' })).toMatchObject(
-      { ok: true },
-    );
+    expect(
+      start({ agent: 'codex', sessionId: '01a07b01-5831-7302-b856-b0adfbfccad9' }),
+    ).toMatchObject({ ok: true });
     expect(start({ agent: 'claude', restart: 'yes' })).toMatchObject({ ok: false });
   });
 });
@@ -206,9 +218,12 @@ describe('managers.detect', () => {
   const base = { agent: 'claude', sessionId: '5edc0ee0-ce9a-4e30-962d-bc630388d8bc', cwd: '/w' };
 
   it('accepts a session with its optional process facts', () => {
-    expect(detect({ ...base, pid: 12, host: 'laptop', managerId: '0123456789abcdef' })).toMatchObject(
-      { ok: true, value: { pid: 12, host: 'laptop', managerId: '0123456789abcdef' } },
-    );
+    expect(
+      detect({ ...base, pid: 12, host: 'laptop', managerId: '0123456789abcdef' }),
+    ).toMatchObject({
+      ok: true,
+      value: { pid: 12, host: 'laptop', managerId: '0123456789abcdef' },
+    });
   });
 
   it('refuses what could not be a session', () => {
@@ -239,20 +254,29 @@ describe('managers.message', () => {
     expect(msg({ text: 'go', prNumber: 3, repo: 'o/r/x' }).ok).toBe(false);
     expect(msg({ text: 'go', prNumber: 3, repo: 7 }).ok).toBe(false);
     expect(msg({ text: 'go', repo: 'o/r' })).toEqual({ ok: false, message: 'repo needs prNumber' });
-    expect(msg({ text: '  ' })).toEqual({ ok: false, message: 'text is required (non-empty string)' });
+    expect(msg({ text: '  ' })).toEqual({
+      ok: false,
+      message: 'text is required (non-empty string)',
+    });
   });
 });
 
 describe('workspaces.timeline query', () => {
   const q = (query: Record<string, string>) => parseQuery(workspacesContract.timeline, query);
   it('turns sync=0 into sync: false and leaves any other value to the default', () => {
-    expect(q({ limit: '2', sync: '0' })).toMatchObject({ ok: true, value: { limit: 2, sync: false } });
+    expect(q({ limit: '2', sync: '0' })).toMatchObject({
+      ok: true,
+      value: { limit: 2, sync: false },
+    });
     expect(q({ sync: '1' })).toMatchObject({ ok: true, value: { sync: undefined } });
     expect(q({ limit: '501' })).toEqual({
       ok: false,
       message: 'limit must be an integer from 1 to 500',
     });
-    expect(q({ before: 'nope' })).toEqual({ ok: false, message: 'before must be an ISO date-time' });
+    expect(q({ before: 'nope' })).toEqual({
+      ok: false,
+      message: 'before must be an ISO date-time',
+    });
     expect(q({ since: '2026-09-01T10:00:00Z' })).toMatchObject({
       ok: true,
       value: { since: '2026-09-01T10:00:00.000Z' },
@@ -274,7 +298,12 @@ describe('a forwarded timeline event', () => {
   });
 
   it('drops a client id, normalizes the time and caps the text', () => {
-    const parsed = parse({ ...base, id: 'forged', at: '2026-09-01T10:00:00Z', key: 'k'.repeat(300) });
+    const parsed = parse({
+      ...base,
+      id: 'forged',
+      at: '2026-09-01T10:00:00Z',
+      key: 'k'.repeat(300),
+    });
     expect(parsed.data).not.toHaveProperty('id');
     expect(parsed.data?.at).toBe('2026-09-01T10:00:00.000Z');
     expect(parsed.data?.key).toHaveLength(200);

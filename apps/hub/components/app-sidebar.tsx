@@ -9,7 +9,7 @@ import { Icons, type Icon } from '@/components/icons';
 import { PixelAvatar } from '@/components/pixel';
 import { useSidebarCollapsed } from '@/components/shell-state';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
-import { useAccounts } from '@/lib/accounts-client';
+import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { signOut } from '@/lib/auth.client';
 import { useStore } from '@/lib/boxes/store';
 import { cn } from '@/lib/utils';

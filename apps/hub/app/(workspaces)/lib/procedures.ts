@@ -9,7 +9,6 @@ import { timelineMeta } from '@/app/(dashboard)/api/v1/lib/actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
 import { hub } from '@/lib/orpc';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
-import { INVALID_JSON_HEADER } from './rest';
 
 // The live registry when this hub has one (plugin agents included), minus the
 // service agents, which have no session to attach to. Whether an agent is
@@ -57,7 +56,7 @@ function backendOr404(what: 'workspace' | 'task' | 'manager') {
 
 /** After the backend gate, before input validation: where `readJson` answered. */
 const jsonBody = hub.middleware(async ({ context, next }) => {
-  if (context.headers.get(INVALID_JSON_HEADER)) {
+  if (context.invalidJsonBody) {
     throw apiError('invalid_request', 'body is not valid JSON');
   }
   return next();
@@ -431,9 +430,9 @@ export const managersRouter = hub.managers.router({
   // state: the hosted path holds no managers.
   list: m.list
     .use(async ({ next }) => {
-      const backend = backendOrNull();
-      if (!backend) return { output: { managers: [] }, context: { backend: null } };
-      return next({ context: { backend } });
+      const backend: HubBackend | null = backendOrNull();
+      if (!backend) return { output: { managers: [] }, context: { backend } };
+      return next({ context: { backend: backend as HubBackend | null } });
     })
     .handler(async ({ context, input: { query } }) => ({
       managers: await context.backend!.listManagers({
@@ -605,9 +604,9 @@ export const tasksRouter = hub.tasks.router({
   // which workspace owns it. Host-machine state: the hosted path holds none.
   list: hub.tasks.list
     .use(async ({ next }) => {
-      const backend = backendOrNull();
-      if (!backend) return { output: { tasks: [] }, context: { backend: null } };
-      return next({ context: { backend } });
+      const backend: HubBackend | null = backendOrNull();
+      if (!backend) return { output: { tasks: [] }, context: { backend } };
+      return next({ context: { backend: backend as HubBackend | null } });
     })
     .handler(async ({ context, input: { query } }) => ({
       tasks: await context.backend!.listAllTasks({
