@@ -10,7 +10,7 @@
 // never touched: the first is a session id collision, logged once.
 import { link, mkdir, open, rename, rm, stat, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import {
   ALL_ORGANIZATIONS,
   hostProjectKey,
@@ -118,7 +118,15 @@ export async function hostFoldersOf(session: HistorySessionRow): Promise<string[
       if (p.originUrl && repoKey(p.originUrl) === key) out.push(p.originalPath);
     }
   }
-  return [...new Set(out)];
+  return [...new Set(out)].filter((f) => !isHubOwnedFolder(f));
+}
+
+/** A folder under the hub's own state dir (the lab benchmark project): not a user's project. */
+export function isHubOwnedFolder(
+  folder: string,
+  hubDir: string = dirname(MATERIALIZED_FILE),
+): boolean {
+  return folder === hubDir || folder.startsWith(hubDir + sep);
 }
 
 /** The first of `hostFoldersOf` that is a folder here. */

@@ -20,7 +20,7 @@ FROM node:22-slim
 # the checkout), a hetzner box needs ssh/scp for its ControlMaster, and `gh` backs
 # the credential helper in `hub.gitAuth=gh` mode plus the `gh.pr.*` / `gh.api`
 # host actions. Installed from GitHub's apt repo — Debian's own package lags badly.
-RUN apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client ca-certificates curl gnupg \
+RUN apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client rsync ca-certificates curl gnupg \
   && mkdir -p -m 755 /etc/apt/keyrings \
   && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
   && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \

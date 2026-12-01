@@ -33,6 +33,11 @@ describe('stageRsync', () => {
     await expect(stageRsync(['-a', 'src/', 'dst/'])).resolves.toBeUndefined();
   });
 
+  it('names rsync when it is not installed', async () => {
+    process.env['PATH'] = join(binDir, 'empty');
+    await expect(stageRsync(['-a', 'src/', 'dst/'])).rejects.toThrow(/rsync is not installed/);
+  });
+
   it('throws on any other failure', async () => {
     process.env['FAKE_RSYNC_EXIT'] = '23';
     await expect(stageRsync(['-a', 'src/', 'dst/'])).rejects.toMatchObject({ exitCode: 23 });

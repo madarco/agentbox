@@ -32,7 +32,7 @@ RUN corepack enable
 # the credential helper for clone/push (via `gh auth setup-git`) and serves the
 # `gh.pr.*` / `gh.api` host actions, which exited 127 here before. Installed from
 # GitHub's apt repo — Debian's own package lags badly.
-RUN apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client ca-certificates curl gnupg \
+RUN apt-get update && apt-get install -y --no-install-recommends git git-lfs openssh-client rsync ca-certificates curl gnupg \
   && mkdir -p -m 755 /etc/apt/keyrings \
   && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
   && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \

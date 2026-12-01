@@ -16,6 +16,7 @@ import type { HistoryFileRow, HistorySessionRow } from '../app/(history)/lib/his
 import {
   createSessionMaterializer,
   hostPathFor,
+  isHubOwnedFolder,
   materializeTargets,
 } from '../app/(history)/lib/history-materialize';
 
@@ -151,6 +152,14 @@ describe('hostPathFor', () => {
     );
     expect(hostPathFor(claude!, 'projects/-workspace/../../etc/x.jsonl', '/x')).toBeNull();
     expect(hostPathFor(claude!, 'todos/x.jsonl', '/x')).toBeNull();
+  });
+});
+
+describe('isHubOwnedFolder', () => {
+  it('is true for the lab project and false for a folder beside the hub dir', () => {
+    expect(isHubOwnedFolder('/h/.agentbox/hub/bench-lab/project', '/h/.agentbox/hub')).toBe(true);
+    expect(isHubOwnedFolder('/h/.agentbox/hub-mine', '/h/.agentbox/hub')).toBe(false);
+    expect(isHubOwnedFolder('/h/code/app', '/h/.agentbox/hub')).toBe(false);
   });
 });
 

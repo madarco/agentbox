@@ -45,6 +45,7 @@ import {
   listProviderDescriptors,
   readSecretsEnvValue,
   writeManagedSecrets,
+  isDeployedHubProcess,
 } from '@agentbox/sandbox-core';
 import { createHubBackend } from './lib/hub-backend';
 import { listProviderSandboxes } from './app/(system)/lib/prune';
@@ -98,6 +99,7 @@ import {
   type BoxPlace,
 } from './app/(benchmarks)/lib/bench-share';
 import { createSessionMaterializer } from './app/(history)/lib/history-materialize';
+import { hubRunsOnPc } from './app/(skills)/lib/skills-pc';
 import {
   createLabService,
   type LabConfig,
@@ -676,12 +678,14 @@ async function main(): Promise<void> {
   globalThis.__AGENTBOX_HUB_HISTORY = history;
   // Box claude sessions written into this PC's `~/.claude/projects` (usage
   // dashboard Phase 4a). `history.materialize` is read per project on every write.
-  const materializer = history
-    ? createSessionMaterializer({
-        history,
-        log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
-      })
-    : undefined;
+  // Only where this machine is a PC: nobody runs claude in a deployed hub's home.
+  const materializer =
+    history && hubRunsOnPc()
+      ? createSessionMaterializer({
+          history,
+          log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+        })
+      : undefined;
   materializer?.start();
   // The activity ledger (usage dashboard Phase 1). Opened before the relay,
   // whose push and create-job hooks and autopause loop write to it. Like
@@ -1066,7 +1070,8 @@ async function main(): Promise<void> {
         return null; // no deploy record on this machine (a plain hub)
       }
     },
-    hostCarried: () => collectHostCarried(AGENT_SYNC_SPECS),
+    hostCarried: () =>
+      collectHostCarried(AGENT_SYNC_SPECS, { agentConfig: !isDeployedHubProcess() }),
     // The agent picker's catalog. `visibleAgentSpecs()` (not AGENT_SYNC_SPECS)
     // because this one is asked on a human's behalf: it drops the `example`
     // canary that exists only to exercise the registry seam.
