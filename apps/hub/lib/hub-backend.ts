@@ -69,9 +69,7 @@ import {
 } from '../app/(subscriptions)/lib/account-switch';
 import { captureBoxLogin, writeBoxLogin } from './backend/box-login';
 import { restartBoxAgent } from './backend/agent-restart';
-import { createSkillsBackend } from './backend/skills-backend';
-import { createPcSkillsBackend } from './backend/skills-pc';
-import { pcSkillsDeps } from './backend/skills-pc-wiring';
+import { createHubSkillsBackend } from '../app/(skills)/lib/hub-skills';
 import type { BackendDeps } from './backend/deps';
 import {
   configureBoxPushStat,
@@ -2332,9 +2330,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   configureBoxPushStat(backendDeps.boxPushStat ?? null);
   installActivityBoxContext(backendDeps, handle.store);
   const checkouts = createCheckoutBackend(backendDeps);
-  const skills = createSkillsBackend({
-    store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
-    maxTarballBytes: () => globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES,
+  const skills = createHubSkillsBackend(handle, {
     boxIds: async () => [...(await backendDeps.liveBoxIds())],
     async probeState(id) {
       const rp = await resolveBoxProvider(id, hydrate);
@@ -2345,16 +2341,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       if (!rp) throw new Error(`box ${id} not found`);
       return rp.provider.exec(rp.box, argv, { user: 'vscode' });
     },
-    log: (m) => console.warn(`[hub] ${m}`),
   });
-  const pcSkills = createPcSkillsBackend(
-    pcSkillsDeps(handle, {
-      store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
-      maxTarballBytes: () => globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES,
-      skillsChanged: (names) => skills.skillsChanged(names),
-      skillsRepaired: (names) => skills.skillsRepaired(names),
-    }),
-  );
   const subscriptions = createSubscriptionsBackend(handle);
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what
@@ -2469,7 +2456,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   const hub: HubBackend = {
     ...checkouts,
     ...skills,
-    ...pcSkills,
     ...createHostSessionsBackend(),
     ...subscriptions,
     ...createGitIdentityBackend(),

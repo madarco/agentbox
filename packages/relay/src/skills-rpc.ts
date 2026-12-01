@@ -3,7 +3,7 @@
  * library (docs/hub-skills-plan.md, Phase 2).
  *
  * The library lives in the custody `skills` scope the hub's `/api/v1/skills`
- * routes write (`apps/hub/lib/backend/skills.ts`):
+ * routes write (`apps/hub/app/(skills)/lib/skills.ts`):
  *
  *   skills/<name>/meta.json          { current, versions: [{ sha256, tarballBytes, ... }] }
  *   skills/<name>/<treeSha>.tar.gz   one normalized tree per version

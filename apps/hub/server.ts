@@ -110,8 +110,8 @@ import {
 } from './lib/backend/docker-machine';
 import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
 import { historyMcpTools } from './lib/backend/mcp-history';
-import { skillsMcpTools } from './lib/backend/mcp-skills';
-import { createSkillProposals } from './lib/backend/skill-proposals';
+import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
+import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import {
   buildContribution,
   ContributionStore,
