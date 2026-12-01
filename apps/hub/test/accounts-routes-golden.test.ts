@@ -37,10 +37,10 @@ import {
   writeAccountSecret,
 } from '@agentbox/sandbox-core';
 import type { HubBackend } from '../lib/boxes/backend-types';
-import type { AccountLoginBackend, AccountLoginView } from '../lib/boxes/backend-types';
-import { accountLoginView } from '../lib/backend/account-login';
-import type { AccountLimits, LimitsSource } from '../lib/backend/account-limits';
-import { createAccountBackend } from '../lib/backend/accounts';
+import type { AccountLoginBackend, AccountLoginView } from '../app/(subscriptions)/lib/types';
+import { accountLoginView } from '../app/(subscriptions)/lib/account-login';
+import type { AccountLimits, LimitsSource } from '../app/(subscriptions)/lib/account-limits';
+import { createAccountBackend } from '../app/(subscriptions)/lib/accounts';
 import type { HistoryAccountAuth } from '../lib/backend/history';
 import { dispatchAccounts } from './_accounts-dispatch';
 
@@ -139,6 +139,7 @@ function loginStub(): AccountLoginBackend {
           input: { kind: 'code' },
           lastError: `start ${echo({ mode: b.mode, replace: b.replace })}`,
           updatedAt: '2026-12-01T11:00:01.000Z',
+          pid: 1,
         }),
       });
     },
@@ -156,6 +157,7 @@ function loginStub(): AccountLoginBackend {
           identity: { email: 'w@example.com', org: 'Acme', plan: 'max' },
           mismatch: { stored: { email: 'a@example.com' }, signedIn: { email: 'b@example.com' } },
           updatedAt: '2026-12-01T11:00:02.000Z',
+          pid: 1,
         }),
       });
     },
@@ -176,12 +178,14 @@ function loginStub(): AccountLoginBackend {
             userCode: 'ABCD-EFGH',
             identity: { email: 'w@example.com' },
             updatedAt: '2026-12-01T11:00:03.000Z',
+            pid: 1,
           },
           {
             pushed: 1,
             failed: 1,
             output: [`code ${echo({ code: b.code, session: b.session })}`],
             error: 'one box failed',
+            at: '2026-12-01T11:00:03.000Z',
           },
         ),
       });
@@ -195,6 +199,7 @@ function loginStub(): AccountLoginBackend {
           phase: 'error',
           error: `cancelled ${echo({ session })}`,
           updatedAt: '2026-12-01T11:00:04.000Z',
+          pid: 1,
         }),
       });
     },

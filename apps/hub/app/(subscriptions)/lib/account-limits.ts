@@ -16,7 +16,7 @@ import {
   type HistoryLimitWindow,
   type PlanLimitWindow,
 } from '@agentbox/core';
-import type { HistoryAccountLimits } from './history';
+import type { HistoryAccountLimits } from '@/lib/backend/history';
 
 export type AccountLimitWindow = PlanLimitWindow;
 

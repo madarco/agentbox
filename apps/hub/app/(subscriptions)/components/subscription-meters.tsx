@@ -6,7 +6,7 @@
 
 import { agentIcon, Icons, type Icon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
-import { agoText, resetText, type Account } from '@/lib/accounts-client';
+import { agoText, resetText, type Account } from '@/app/(subscriptions)/lib/accounts-client';
 import { vendorOf } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 

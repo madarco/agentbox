@@ -4,6 +4,7 @@
 // account reaches its plan limit.
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
+import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 
 type OnLimit = 'ask' | 'switch';
@@ -28,10 +29,10 @@ export function LimitPolicyCard() {
 
   useEffect(() => {
     let alive = true;
-    fetch('/api/v1/accounts/policy', { credentials: 'same-origin' })
-      .then(async (r) => (r.ok ? ((await r.json()) as { onLimit: OnLimit }) : null))
+    hubRpc.accounts
+      .policy()
       .then((j) => {
-        if (alive && j) setValue(j.onLimit);
+        if (alive) setValue(j.onLimit);
       })
       .catch(() => {});
     return () => {
@@ -44,18 +45,7 @@ export function LimitPolicyCard() {
     setSaving(true);
     setError(null);
     try {
-      const r = await fetch('/api/v1/accounts/policy', {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ onLimit: next }),
-      });
-      if (!r.ok) {
-        const body = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setError(body?.error?.message ?? `HTTP ${String(r.status)}`);
-        return;
-      }
-      setValue(((await r.json()) as { onLimit: OnLimit }).onLimit);
+      setValue((await hubRpc.accounts.setPolicy({ onLimit: next })).onLimit);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

@@ -43,12 +43,8 @@ import {
   type AccountStoreOptions,
 } from '@agentbox/sandbox-core';
 import type { DockerRun } from '@agentbox/sandbox-docker';
-import type {
-  AccountLoginBackend,
-  AccountLoginView,
-  AccountRenewView,
-  AccountResult,
-} from '../boxes/backend-types';
+import type { AccountResult } from '@/lib/boxes/backend-types';
+import type { AccountLoginBackend, AccountLoginView, AccountRenewView } from './types';
 
 export interface AccountLoginDeps {
   /** The renew fan-out (`POST …/renew`), run once the login is stored. */

@@ -7,7 +7,7 @@ import {
   tokenShapeProblem,
   withRecordAccounts,
   type AccountSwitchDeps,
-} from '../lib/backend/account-switch';
+} from '../app/(subscriptions)/lib/account-switch';
 
 const SPEC = {
   id: 'claude',

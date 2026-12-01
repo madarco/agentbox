@@ -17,8 +17,13 @@ import {
   subGlyph,
   subName,
   toneOf,
-} from '@/components/subscription-meters';
-import { rankInUse, topPct, useAccounts, type Account } from '@/lib/accounts-client';
+} from '@/app/(subscriptions)/components/subscription-meters';
+import {
+  rankInUse,
+  topPct,
+  useAccounts,
+  type Account,
+} from '@/app/(subscriptions)/lib/accounts-client';
 import { subscriptionKey } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 

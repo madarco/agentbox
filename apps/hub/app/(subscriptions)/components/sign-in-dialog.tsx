@@ -19,7 +19,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { AccountLoginView } from '@/lib/boxes/backend-types';
+import type { AccountLogin as AccountLoginView } from '@agentbox/hub-api';
+import { hubRpc } from '@/lib/orpc-client';
 
 const POLL_MS = 1_500;
 
@@ -30,20 +31,6 @@ const LIVE: ReadonlySet<AccountLoginView['state']> = new Set([
   'exchanging',
   'pushing',
 ]);
-
-async function call(path: string, init?: RequestInit): Promise<AccountLoginView> {
-  const r = await fetch(`/api/v1/accounts${path}`, {
-    credentials: 'same-origin',
-    ...init,
-    headers: { 'content-type': 'application/json', ...init?.headers },
-  });
-  const body = (await r.json().catch(() => ({}))) as unknown;
-  if (!r.ok) {
-    const message = (body as { error?: { message?: string } }).error?.message;
-    throw new Error(message ?? `request failed (${String(r.status)})`);
-  }
-  return body as AccountLoginView;
-}
 
 export function SignInDialog({
   agent,
@@ -59,7 +46,8 @@ export function SignInDialog({
   /** The login is stored (the list should refresh). */
   onFinished: () => void;
 }) {
-  const base = `/${encodeURIComponent(agent)}/${encodeURIComponent(account)}/login`;
+  const cancel = (session: string) =>
+    hubRpc.accounts.cancelLogin({ params: { agent, id: account }, query: { session } });
   const [view, setView] = useState<AccountLoginView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -78,17 +66,13 @@ export function SignInDialog({
     replaceNext.current = false;
     setView(null);
     setFailure(null);
-    call(base, {
-      method: 'POST',
-      body: JSON.stringify({ mode, ...(replace ? { replace: true } : {}) }),
-    })
+    hubRpc.accounts
+      .startLogin({ agent, id: account, mode, ...(replace ? { replace: true } : {}) })
       .then((v) => {
         // Closed while the start was still answering: cancel what it started.
         if (gone) {
           if (v.state === 'starting' || v.state.startsWith('awaiting')) {
-            void call(`${base}?session=${encodeURIComponent(v.session)}`, {
-              method: 'DELETE',
-            }).catch(() => undefined);
+            void cancel(v.session).catch(() => undefined);
           }
           return;
         }
@@ -100,7 +84,7 @@ export function SignInDialog({
     return () => {
       gone = true;
     };
-  }, [base, mode, attempt]);
+  }, [agent, account, mode, attempt]);
 
   // Follow it while it runs. A failed poll (a blip, a hub restart) is shown
   // and retried: the sign-in itself goes on regardless.
@@ -109,7 +93,8 @@ export function SignInDialog({
   useEffect(() => {
     if (!view || !LIVE.has(view.state)) return;
     const t = setTimeout(() => {
-      call(`${base}?session=${encodeURIComponent(view.session)}`)
+      hubRpc.accounts
+        .getLogin({ agent, id: account, session: view.session })
         .then((v) => {
           setPollError(null);
           setView(v);
@@ -120,7 +105,7 @@ export function SignInDialog({
         });
     }, POLL_MS);
     return () => clearTimeout(t);
-  }, [base, view, pollTick]);
+  }, [agent, account, view, pollTick]);
 
   useEffect(() => {
     if (finished.current) return;
@@ -135,20 +120,20 @@ export function SignInDialog({
     // (with no view yet, the start's own answer cancels it; see above).
     if (view && (view.state === 'starting' || view.state.startsWith('awaiting'))) {
       // Only this dialog's sign-in: another client's for the same account stays.
-      void call(`${base}?session=${encodeURIComponent(view.session)}`, {
-        method: 'DELETE',
-      }).catch(() => undefined);
+      void cancel(view.session).catch(() => undefined);
     }
     onClose();
-  }, [base, view, onClose]);
+  }, [agent, account, view, onClose]);
 
   const submit = async () => {
     if (!view || !code.trim()) return;
     setSending(true);
     try {
-      const v = await call(`${base}/code`, {
-        method: 'POST',
-        body: JSON.stringify({ code: code.trim(), session: view.session }),
+      const v = await hubRpc.accounts.submitLoginCode({
+        agent,
+        id: account,
+        code: code.trim(),
+        session: view.session,
       });
       setView(v);
       if (v.state !== 'awaiting-code') setCode('');

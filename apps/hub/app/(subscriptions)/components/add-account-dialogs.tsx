@@ -19,9 +19,10 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { accountsApi, type Account, type AgentKinds } from '@/lib/accounts-client';
+import { type Account, type AgentKinds } from '@/app/(subscriptions)/lib/accounts-client';
+import { hubRpc } from '@/lib/orpc-client';
 import type { AccountKind } from '@/lib/subscriptions';
-import { newAccountName } from '@/app/(dashboard)/api/v1/lib/validate';
+import { newAccountName } from '@agentbox/hub-api';
 
 const KIND_LABEL: Record<AccountKind, string> = {
   login: 'login',
@@ -170,18 +171,15 @@ export function AddKeyDialog({
       : null;
 
   const submit = async (): Promise<void> => {
-    if (!chosen || !chosenKind) return;
+    if (!chosen || !chosenKind || chosenKind === 'login') return;
     setBusy(true);
     setError(null);
     try {
-      await accountsApi('', {
-        method: 'POST',
-        body: JSON.stringify({
-          agent: chosen.id,
-          id: typed,
-          kind: chosenKind,
-          token: token.trim(),
-        }),
+      await hubRpc.accounts.add({
+        agent: chosen.id,
+        id: typed,
+        kind: chosenKind,
+        token: token.trim(),
       });
       onAdded();
     } catch (err) {

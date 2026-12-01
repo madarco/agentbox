@@ -6,7 +6,7 @@
 // The trigger is the account's `atLimit` from its limits (3b); stale limits do
 // not count. Each (box, agent, account, reset time) is acted on once: a refused
 // approval is not raised again until the window resets or the box moves.
-import type { AccountView } from '../boxes/backend-types';
+import type { AccountView } from './types';
 import type { SwitchRequest, SwitchResult } from './account-switch';
 
 export type OnLimit = 'ask' | 'switch';

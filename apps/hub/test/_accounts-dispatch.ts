@@ -1,13 +1,13 @@
 // Routes a /api/v1/accounts request to its App-Router handler the way Next would,
 // so a test exercises the real route modules without a Next runtime.
-import * as list from '../app/(dashboard)/api/v1/accounts/route';
-import * as importRoute from '../app/(dashboard)/api/v1/accounts/import/route';
-import * as defaults from '../app/(dashboard)/api/v1/accounts/default/route';
-import * as policy from '../app/(dashboard)/api/v1/accounts/policy/route';
-import * as one from '../app/(dashboard)/api/v1/accounts/[agent]/[id]/route';
-import * as login from '../app/(dashboard)/api/v1/accounts/[agent]/[id]/login/route';
-import * as loginCode from '../app/(dashboard)/api/v1/accounts/[agent]/[id]/login/code/route';
-import * as renew from '../app/(dashboard)/api/v1/accounts/[agent]/[id]/renew/route';
+import * as list from '../app/(subscriptions)/api/v1/accounts/route';
+import * as importRoute from '../app/(subscriptions)/api/v1/accounts/import/route';
+import * as defaults from '../app/(subscriptions)/api/v1/accounts/default/route';
+import * as policy from '../app/(subscriptions)/api/v1/accounts/policy/route';
+import * as one from '../app/(subscriptions)/api/v1/accounts/[agent]/[id]/route';
+import * as login from '../app/(subscriptions)/api/v1/accounts/[agent]/[id]/login/route';
+import * as loginCode from '../app/(subscriptions)/api/v1/accounts/[agent]/[id]/login/code/route';
+import * as renew from '../app/(subscriptions)/api/v1/accounts/[agent]/[id]/renew/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

@@ -1566,6 +1566,8 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      // Accounts are served by the contract (packages/hub-api/src/accounts.ts); these
+      // entries stay as the reference test/hub-api-openapi.test.ts compares it with.
       '/accounts/policy': {
         get: {
           tags: ['Accounts'],
@@ -1720,6 +1722,12 @@ export function buildOpenApi(): Record<string, unknown> {
                                   type: 'string',
                                   description: "The agent's error code (`authentication_failed`).",
                                 },
+                                source: {
+                                  type: 'string',
+                                  enum: ['transcript', 'box'],
+                                  description:
+                                    "`transcript`: the agent's refusal on a turn; `box`: the box's login file seen signed out.",
+                                },
                               },
                               required: ['state'],
                             },
@@ -1761,6 +1769,7 @@ export function buildOpenApi(): Record<string, unknown> {
                               items: { type: 'string', enum: ['login', 'setup-token', 'api-key'] },
                             },
                           },
+                          required: ['id', 'kinds'],
                         },
                       },
                       machine: {

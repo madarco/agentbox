@@ -38,10 +38,10 @@ import type {
   AccountPolicyView,
   AccountRenewView,
   AccountView,
-} from '../boxes/backend-types';
+} from './types';
 import type { LimitsSource } from './account-limits';
 import { createAccountImporter, type AccountImporter, type ImportCustody } from './account-import';
-import type { HistoryAccountAuth } from './history';
+import type { HistoryAccountAuth } from '@/lib/backend/history';
 import {
   accountDefaults,
   AGENT_SYNC_SPECS,

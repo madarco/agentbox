@@ -22,7 +22,10 @@ import {
   tryGetMachineId,
   withFileLock,
 } from '@agentbox/config';
-import { createAccountImporter, resolveHubCreateAccounts } from './backend/account-import.js';
+import {
+  createAccountImporter,
+  resolveHubCreateAccounts,
+} from '../app/(subscriptions)/lib/account-import.js';
 import {
   cloneRepoWithLfs,
   drainCreateJobs,

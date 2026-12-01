@@ -5,10 +5,11 @@
 // "at limit" count and the Subscriptions page, so a page with all three asks
 // once. Polled every minute while the tab is visible; the hub itself reads a
 // claude account's usage at most every 5 minutes, so polling faster buys
-// nothing. Pure REST client.
+// nothing. A client of the typed contract (`hubRpc`).
 
 import { useEffect, useSyncExternalStore } from 'react';
-import type { AccountLimits, AccountLimitWindow } from '@/lib/boxes/backend-types';
+import { hubRpc } from '@/lib/orpc-client';
+import type { AccountLimits, AccountLimitWindow } from './types';
 import type { AccountKind } from '@/lib/subscriptions';
 
 export type { AccountLimits, AccountLimitWindow as LimitWindow };
@@ -67,19 +68,12 @@ export function refreshAccounts(): Promise<void> {
   }
   inflight = (async () => {
     try {
-      const r = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
-      const body = (await r.json().catch(() => ({}))) as {
-        accounts?: Account[];
-        agents?: AgentKinds[];
-        storeError?: string;
-        error?: { message?: string };
-      };
-      if (!r.ok) throw new Error(body.error?.message ?? `request failed (${String(r.status)})`);
+      const r = await hubRpc.accounts.list({});
       emit({
-        accounts: body.accounts ?? [],
-        agents: body.agents ?? [],
+        accounts: r.accounts,
+        agents: r.agents.map((a) => ({ id: a.id, kinds: [...a.kinds] })),
         error: null,
-        ...(body.storeError ? { storeError: body.storeError } : {}),
+        ...(r.storeError ? { storeError: r.storeError } : {}),
       });
     } catch (err) {
       emit({ ...snapshot, error: err instanceof Error ? err.message : String(err) });
@@ -158,16 +152,4 @@ export function agoText(iso: string, now = Date.now()): string {
   if (ms < 60 * 60_000) return `updated ${String(Math.round(ms / 60_000))} min ago`;
   if (ms < 48 * 60 * 60_000) return `updated ${String(Math.round(ms / 3_600_000))} h ago`;
   return `updated ${String(Math.round(ms / 86_400_000))} days ago`;
-}
-
-/** A call to `/api/v1/accounts<path>`; a non-2xx throws the API's error message. */
-export async function accountsApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api/v1/accounts${path}`, {
-    credentials: 'same-origin',
-    ...init,
-    headers: { 'content-type': 'application/json', ...init?.headers },
-  });
-  const body = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
-  if (!r.ok) throw new Error(body.error?.message ?? `request failed (${String(r.status)})`);
-  return body as T;
 }
