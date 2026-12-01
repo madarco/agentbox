@@ -12,6 +12,8 @@
 // token>` on page routes, so a click carrying no Authorization header can still
 // authenticate itself. Under /api/v1 the gate answers a JSON 401 a browser
 // cannot follow.
+import { isRoleHigherOrEqual } from '@/lib/permissions';
+import { requireOrg } from '@/lib/request-scope';
 import { backendOrNull } from '../../../api/v1/lib/backend';
 
 export const runtime = 'nodejs';
@@ -25,7 +27,7 @@ function problem(status: number, body: string): Response {
 }
 
 export async function GET(
-  _req: Request,
+  req: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<Response> {
   const { id } = await ctx.params;
@@ -42,9 +44,12 @@ export async function GET(
   return new Response(null, {
     status: 302,
     headers: {
-      // The sign-in link when there is one: it is the same URL with the token in
-      // its fragment, which a browser keeps to itself.
-      location: res.signInUrl ?? res.url,
+      // The sign-in link when there is one (an admin's only: it is a live gateway
+      // token): the same URL with the token in its fragment, which a browser keeps
+      // to itself.
+      location: isRoleHigherOrEqual(requireOrg(req).role, 'admin')
+        ? (res.signInUrl ?? res.url)
+        : res.url,
       'cache-control': 'no-store',
       // Without this the box's own UI would receive this URL — which may carry
       // `?token=<hub token>` — as its Referer.

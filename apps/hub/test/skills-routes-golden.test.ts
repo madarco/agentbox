@@ -122,6 +122,11 @@ async function scenario(): Promise<Recorded[]> {
   const send = async (label: string, c: Call): Promise<Record<string, unknown>> => {
     const headers = new Headers(c.headers);
     if (c.actor) headers.set('x-agentbox-actor', c.actor);
+    // What proxy.ts stamps for the hub's one signed-in user today: its owner.
+    if (c.actor === 'session') {
+      headers.set('x-agentbox-organization', 'org_default');
+      headers.set('x-agentbox-role', 'owner');
+    }
     let body: string | Uint8Array<ArrayBuffer> | undefined;
     if (typeof c.rawBody === 'string') body = c.rawBody;
     else if (c.rawBody !== undefined) body = new Uint8Array(c.rawBody);

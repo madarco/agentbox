@@ -8,7 +8,13 @@ import { ORPCError } from '@orpc/server';
 import { toApiError } from '@agentbox/hub-api';
 import { fail } from '@/app/(dashboard)/api/v1/lib/envelope';
 import { resolveSessionRef } from '@/app/(history)/lib/procedures';
-import { contextFromRequest } from '@/lib/orpc';
+import { requireOrg } from '@/lib/request-scope';
+
+/** The caller's `{ organizationId, teamId }`, as the gate stamped it. */
+function scopeOf(req: Request) {
+  const { organizationId, teamId } = requireOrg(req);
+  return { organizationId, teamId };
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,7 +25,7 @@ export async function GET(
 ): Promise<Response> {
   const history = globalThis.__AGENTBOX_HUB_HISTORY;
   if (!history) return fail('backend_unavailable', 'session history is not enabled on this hub');
-  const { tenant } = contextFromRequest(req);
+  const tenant = scopeOf(req);
   let key: string;
   try {
     key = await resolveSessionRef(history, (await ctx.params).ref, tenant);

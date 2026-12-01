@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CODE_TTL_MS,
@@ -10,7 +13,11 @@ import {
   normalizeUserCode,
 } from '../lib/backend/devices';
 import { openSqliteDeviceRepo } from '../lib/devices-sqlite';
-import { canApproveDevices, canManageDevice, parseActor } from '../lib/request-actor';
+import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
+import { canApproveDevices, canManageDevice, type MemberRole } from '../lib/permissions';
+import { parseActor, type RequestActor } from '../lib/request-actor';
+
+const as = (actor: RequestActor, role: MemberRole = 'owner') => ({ actor, role });
 
 const ID = '0123456789abcdef0123456789abcdef';
 
@@ -173,6 +180,34 @@ describe('sqlite device repo', () => {
     const again = enroll(svc);
     expect(svc.verifyToken(again)?.id).toBe(ID);
   });
+
+  it('stores the approver organization, and gives a device from before the default', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'devices-'));
+    const path = join(dir, 'devices.db');
+    const { DatabaseSync } = await import('node:sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE devices (id TEXT PRIMARY KEY, label TEXT NOT NULL, token_hash TEXT UNIQUE,
+      created_at INTEGER NOT NULL, last_seen_at INTEGER, revoked_at INTEGER, user_id TEXT)`);
+    old
+      .prepare('INSERT INTO devices (id, label, token_hash, created_at) VALUES (?, ?, ?, ?)')
+      .run('legacy-device-1', 'old', hashDeviceToken('abdev_legacy'), 1);
+    old.close();
+
+    const repo = await openSqliteDeviceRepo(path);
+    const svc = createDeviceService({ repo });
+    expect(svc.verifyToken('abdev_legacy')).toMatchObject({
+      organizationId: 'org_default',
+      teamId: 'team_default',
+    });
+
+    const c = svc.startCode({ deviceId: ID, label: 'pc-a' });
+    if (!c.ok) throw new Error('start');
+    svc.approve(c.userCode, { organizationId: 'org_other', teamId: null });
+    const res = svc.claim(c.deviceCode);
+    if (res.status !== 'approved') throw new Error(res.status);
+    expect(svc.verifyToken(res.token)).toMatchObject({ organizationId: 'org_other', teamId: null });
+    rmSync(dir, { recursive: true, force: true });
+  });
 });
 
 describe('request actor', () => {
@@ -185,26 +220,32 @@ describe('request actor', () => {
   });
 
   it('a device can never approve another device', () => {
-    expect(canApproveDevices({ kind: 'device', deviceId: ID })).toBe(false);
-    expect(canApproveDevices({ kind: 'anonymous' })).toBe(false);
-    expect(canApproveDevices({ kind: 'hub-token' })).toBe(false);
-    expect(canApproveDevices({ kind: 'session' })).toBe(true);
+    expect(canApproveDevices(as({ kind: 'device', deviceId: ID }))).toBe(false);
+    expect(canApproveDevices(as({ kind: 'anonymous' }))).toBe(false);
+    expect(canApproveDevices(as({ kind: 'hub-token' }))).toBe(false);
+    expect(canApproveDevices(as({ kind: 'session' }))).toBe(true);
+    // A signed-in admin or member is not the owner.
+    expect(canApproveDevices(as({ kind: 'session' }, 'admin'))).toBe(false);
+    expect(canApproveDevices(as({ kind: 'session' }, 'member'))).toBe(false);
     // The API key alone can't mint a device token (an elevated credential).
-    expect(canApproveDevices({ kind: 'api-key' })).toBe(false);
-    expect(canApproveDevices({ kind: 'api-key' }, { adminToken: true })).toBe(true);
-    expect(canApproveDevices({ kind: 'device', deviceId: ID }, { adminToken: true })).toBe(false);
+    expect(canApproveDevices(as({ kind: 'api-key' }))).toBe(false);
+    expect(canApproveDevices(as({ kind: 'api-key' }), { adminToken: true })).toBe(true);
+    expect(canApproveDevices(as({ kind: 'device', deviceId: ID }), { adminToken: true })).toBe(
+      false,
+    );
   });
 });
 
 describe('review fixes', () => {
   it('a device may revoke or rename only itself; the owner any', () => {
     const other = 'ffffffffffffffffffffffffffffffff';
-    expect(canManageDevice({ kind: 'device', deviceId: ID }, ID)).toBe(true);
-    expect(canManageDevice({ kind: 'device', deviceId: ID }, other)).toBe(false);
-    expect(canManageDevice({ kind: 'session' }, other)).toBe(true);
-    expect(canManageDevice({ kind: 'api-key' }, other)).toBe(false);
-    expect(canManageDevice({ kind: 'api-key' }, other, { adminToken: true })).toBe(true);
-    expect(canManageDevice({ kind: 'anonymous' }, other)).toBe(false);
+    expect(canManageDevice(as({ kind: 'device', deviceId: ID }), ID)).toBe(true);
+    expect(canManageDevice(as({ kind: 'device', deviceId: ID }), other)).toBe(false);
+    expect(canManageDevice(as({ kind: 'session' }), other)).toBe(true);
+    expect(canManageDevice(as({ kind: 'session' }, 'admin'), other)).toBe(false);
+    expect(canManageDevice(as({ kind: 'api-key' }), other)).toBe(false);
+    expect(canManageDevice(as({ kind: 'api-key' }), other, { adminToken: true })).toBe(true);
+    expect(canManageDevice(as({ kind: 'anonymous' }), other)).toBe(false);
   });
 
   it('a re-login with the current token is proven; a bare claim to the id is not', () => {
@@ -223,7 +264,13 @@ describe('review fixes', () => {
     const c = svc.startCode({ deviceId: ID, label: 'a' });
     if (!c.ok) throw new Error('start');
     // Enrolled behind the code's back (the code still says reenroll=false).
-    repo.enroll({ id: ID, label: 'a', tokenHash: hashDeviceToken('abdev_old'), now: 1 });
+    repo.enroll({
+      id: ID,
+      label: 'a',
+      tokenHash: hashDeviceToken('abdev_old'),
+      now: 1,
+      tenant: DEFAULT_TENANT_SCOPE,
+    });
     const seen: string[] = [];
     svc.onRevoked((id) => seen.push(id));
     svc.approve(c.userCode);
@@ -293,5 +340,61 @@ describe('independent review fixes', () => {
     expect(svc.approve(c.userCode)).toMatchObject({ ok: true, device: { id: ID } });
     // The CLI died before polling: the code expires, the old token still works.
     expect(svc.verifyToken(old)?.id).toBe(ID);
+  });
+});
+
+describe('devices belong to an organization', () => {
+  const OTHER = { organizationId: 'org_other', teamId: null };
+
+  it('will not re-enroll another organization device into the approver one', () => {
+    const { svc } = setup();
+    const c1 = svc.startCode({ deviceId: ID, label: 'pc-a' });
+    if (!c1.ok) throw new Error('start');
+    svc.approve(c1.userCode, OTHER);
+    svc.claim(c1.deviceCode);
+    const c2 = svc.startCode({ deviceId: ID, label: 'pc-a' });
+    if (!c2.ok) throw new Error('start');
+    expect(svc.approve(c2.userCode)).toEqual({ ok: false, error: 'no pending code matches' });
+    expect(svc.approve(c2.userCode, OTHER).ok).toBe(true);
+  });
+
+  it('lists, renames and revokes only the caller organization devices', async () => {
+    const { svc } = setup();
+    const c = svc.startCode({ deviceId: ID, label: 'pc-a' });
+    if (!c.ok) throw new Error('start');
+    svc.approve(c.userCode, OTHER);
+    svc.claim(c.deviceCode);
+    globalThis.__AGENTBOX_HUB_DEVICES = svc;
+    const { dispatchDevices } = await import('./_devices-dispatch');
+    const call = (method: string, path: string, org: string, body?: unknown) =>
+      dispatchDevices(
+        new Request(`http://hub.test/api/v1${path}`, {
+          method,
+          headers: {
+            'content-type': 'application/json',
+            'x-agentbox-actor': 'session',
+            'x-agentbox-organization': org,
+            'x-agentbox-role': 'owner',
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+      );
+    try {
+      const mine = (await (await call('GET', '/devices', 'org_other')).json()) as {
+        devices: unknown[];
+      };
+      expect(mine.devices).toHaveLength(1);
+      const theirs = (await (await call('GET', '/devices', 'org_default')).json()) as {
+        devices: unknown[];
+      };
+      expect(theirs.devices).toHaveLength(0);
+      expect((await call('PATCH', `/devices/${ID}`, 'org_default', { label: 'x' })).status).toBe(
+        404,
+      );
+      expect((await call('POST', `/devices/${ID}/revoke`, 'org_default')).status).toBe(404);
+      expect((await call('POST', `/devices/${ID}/revoke`, 'org_other')).status).toBe(200);
+    } finally {
+      delete globalThis.__AGENTBOX_HUB_DEVICES;
+    }
   });
 });

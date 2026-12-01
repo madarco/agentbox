@@ -8,6 +8,7 @@ import { fail } from '@/app/(dashboard)/api/v1/lib/envelope';
 import { authMode } from '@/lib/auth-config';
 import { ADMIN_TOKEN_HEADER } from '@/lib/admin-token';
 import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
+import type { Caller } from '@/lib/permissions';
 import type { RequestActor } from '@/lib/request-actor';
 import { SkillsError } from './skills';
 import {
@@ -35,7 +36,7 @@ function gateArgs(actor: RequestActor, headers: Headers) {
  * it (the PC-side scan is a heuristic, and `--allow-findings` overrides it),
  * while the API key travels to the tray and every thin client. Same contract as
  * the custody blob route: the admin token, an enrolled device's own token, or
- * loopback on a local hub, or a signed-in owner session (skill-auth.ts). A box
+ * loopback on a local hub, or any signed-in session (skill-auth.ts). A box
  * never needs this: it reads its skills over the relay's `/rpc`, authenticated
  * as that box.
  */
@@ -50,21 +51,21 @@ export function skillBytesReadAllowed(actor: RequestActor, headers: Headers): bo
 }
 
 /**
- * Pulling and sending with a machine: the owner session, the admin token, or
+ * Pulling and sending with a machine: an owner session, the admin token, or
  * loopback on a token hub. Never an enrolled device's token (see
  * `skillMachineActAuthorized`).
  */
-export function skillMachineActAllowed(actor: RequestActor, headers: Headers): boolean {
-  return skillMachineActAuthorized(gateArgs(actor, headers));
+export function skillMachineActAllowed(caller: Caller, headers: Headers): boolean {
+  return skillMachineActAuthorized({ ...gateArgs(caller.actor, headers), role: caller.role });
 }
 
 /** Comparing with machine `id`: as {@link skillMachineActAllowed}, plus that machine's own device token. */
-export function skillMachineCompareAllowed(
-  actor: RequestActor,
-  headers: Headers,
-  id: string,
-): boolean {
-  return skillMachineCompareAuthorized({ ...gateArgs(actor, headers), machineId: id });
+export function skillMachineCompareAllowed(caller: Caller, headers: Headers, id: string): boolean {
+  return skillMachineCompareAuthorized({
+    ...gateArgs(caller.actor, headers),
+    role: caller.role,
+    machineId: id,
+  });
 }
 
 /**

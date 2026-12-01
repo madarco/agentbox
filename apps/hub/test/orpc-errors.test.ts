@@ -13,7 +13,11 @@ import { handleRest, handleRpc } from '../lib/orpc-handlers';
 const rpc: ContractRouterClient<HubApiContract> = createORPCClient(
   new RPCLink({
     url: 'http://hub.test/api/rpc',
-    headers: { 'x-agentbox-actor': 'session' },
+    headers: {
+      'x-agentbox-actor': 'session',
+      'x-agentbox-organization': 'org_default',
+      'x-agentbox-role': 'owner',
+    },
     fetch: (req) => handleRpc(req),
   }),
 );
@@ -22,7 +26,12 @@ async function rest(method: string, path: string, body?: unknown): Promise<[numb
   const res = await handleRest(
     new Request(`http://hub.test/api/v1${path}`, {
       method,
-      headers: { 'content-type': 'application/json', 'x-agentbox-actor': 'session' },
+      headers: {
+        'content-type': 'application/json',
+        'x-agentbox-actor': 'session',
+        'x-agentbox-organization': 'org_default',
+        'x-agentbox-role': 'owner',
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
   );

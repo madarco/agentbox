@@ -78,7 +78,12 @@ declare global {
   // custom server; boxes reach the same server through the relay.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_MCP:
-    | { handle(message: unknown, opts?: { skillBytes?: boolean }): Promise<unknown> }
+    | {
+        handle(
+          message: unknown,
+          opts?: { skillBytes?: boolean; tenant?: import('@agentbox/core').TenantScope },
+        ): Promise<unknown>;
+      }
     | undefined;
 
   // Skill proposals from boxes (docs/hub-skills-plan.md, Phase 7), set by the

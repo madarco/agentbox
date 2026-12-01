@@ -177,6 +177,20 @@ describe('MCP protocol', () => {
 });
 
 describe('history tools', () => {
+  it("reads in the hub caller's organization", async () => {
+    const { server } = await setup();
+    const own = await call(server, hubScope, 'sessions_list', {});
+    expect((own.structuredContent.sessions as unknown[]).length).toBeGreaterThan(0);
+    const other: McpHubScope = {
+      ...hubScope,
+      tenant: { organizationId: 'org_other', teamId: null },
+    };
+    const none = await call(server, other, 'sessions_list', {});
+    expect(none.structuredContent.sessions).toEqual([]);
+    const got = await call(server, other, 'session_get', { id: A });
+    expect(got.isError).toBe(true);
+  });
+
   it("limits a box to its own repository's sessions, across URL spellings", async () => {
     const { server } = await setup();
     const scope = boxScope('github.com/owner/repo');

@@ -76,7 +76,7 @@ const contentRead = hub.middleware(async ({ context, next }) => {
 
 /** Pull and send act on a PC: the owner only, never a device token. */
 const machineAct = hub.middleware(async ({ context, next }) => {
-  if (!skillMachineActAllowed(context.actor, context.headers)) {
+  if (!skillMachineActAllowed(context, context.headers)) {
     throw apiError('forbidden', MACHINE_ACT);
   }
   return next();
@@ -85,9 +85,7 @@ const machineAct = hub.middleware(async ({ context, next }) => {
 /** Compare: the owner, or that machine's own device token. */
 const machineCompare = hub.middleware(async ({ context, next }, input: unknown) => {
   const id = (input as { id?: unknown } | undefined)?.id;
-  if (
-    !skillMachineCompareAllowed(context.actor, context.headers, typeof id === 'string' ? id : '')
-  ) {
+  if (!skillMachineCompareAllowed(context, context.headers, typeof id === 'string' ? id : '')) {
     throw apiError(
       'forbidden',
       "reading a machine's skills needs the owner session, the admin token, or that machine's own device token",
