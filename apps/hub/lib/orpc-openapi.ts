@@ -5,6 +5,7 @@
 import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 import {
+  accountPolicySchema,
   API_ERROR_STATUS,
   approvalSchema,
   contractRoutes,
@@ -32,6 +33,7 @@ export function contractOpenApi(): Promise<Json> {
       commonSchemas: {
         Device: { schema: deviceSchema },
         Approval: { schema: approvalSchema },
+        AccountPolicy: { schema: accountPolicySchema },
       },
       customErrorResponseBodySchema: () => ({ $ref: '#/components/schemas/Error' }),
     })

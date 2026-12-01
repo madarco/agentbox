@@ -20,15 +20,20 @@ export interface HubRpcContext {
    */
   tenant: TenantScope;
   /**
-   * REST only, when the request carried a body: its JSON value, or
-   * `unparseable`. Compact input drops a body that is not a JSON object (and
-   * restRoute an unparseable one), so a procedure whose old route refused those
-   * with their own message reads them here.
+   * The REST request carried a body that is not JSON. It reaches the procedure
+   * as absent (so a schema's own message answers); a domain whose old routes
+   * answered `body is not valid JSON` refuses on this instead.
    */
-  restBody?: RestBody;
+  invalidJsonBody?: boolean;
+  /**
+   * The REST request's body is JSON but not an object (`[]`, `null`, `5`).
+   * Compact input merges a body into the path params only when it is an
+   * object, so on a route with path params such a body reaches the schema as
+   * absent; a domain whose old route answered `body must be a JSON object`
+   * refuses on this instead.
+   */
+  nonObjectJsonBody?: boolean;
 }
-
-export type RestBody = { json: unknown } | 'unparseable';
 
 export function contextFromRequest(req: Request): HubRpcContext {
   return {

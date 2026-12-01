@@ -16,11 +16,8 @@ const withBackend = hub.middleware(async ({ next }) => {
 
 /** After the 503, before the body's own checks: the order the hand-written route kept. */
 const jsonObjectBody = hub.middleware(async ({ context, next }) => {
-  const body = context.restBody;
-  if (body === 'unparseable') throw apiError('invalid_request', 'body is not valid JSON');
-  if (body && (typeof body.json !== 'object' || body.json === null || Array.isArray(body.json))) {
-    throw apiError('invalid_request', 'body must be a JSON object');
-  }
+  if (context.invalidJsonBody) throw apiError('invalid_request', 'body is not valid JSON');
+  if (context.nonObjectJsonBody) throw apiError('invalid_request', 'body must be a JSON object');
   return next();
 });
 

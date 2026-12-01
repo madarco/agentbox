@@ -24,9 +24,16 @@ function SignInForm() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error: err } = await signIn.email({ email, password });
+    const { data, error: err } = await signIn.email({ email, password });
     if (err) {
       setError(err.message ?? 'Sign in failed');
+      setBusy(false);
+      return;
+    }
+    // An account with two-factor on gets a challenge, not a session. Going on to
+    // `returnUrl` would only bounce back here.
+    if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) {
+      setError('This account has two-factor sign-in on, which this page does not support yet.');
       setBusy(false);
       return;
     }

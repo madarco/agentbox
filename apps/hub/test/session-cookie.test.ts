@@ -17,14 +17,29 @@ function mintCacheCookie(opts: {
   sessionExpiresAt: Date;
   cacheExpiresAt?: number;
 }): string {
+  // better-auth 1.7 validates the decoded payload against its full session and
+  // user schemas, so the fixture carries every required field a real cookie has.
+  const now = new Date();
   const sessionData = {
     session: {
       id: 's1',
       token: 'some-session-token',
       expiresAt: opts.sessionExpiresAt,
+      createdAt: now,
+      updatedAt: now,
+      ipAddress: '',
+      userAgent: '',
       userId: 'u1',
     },
-    user: { id: 'u1', email: 'admin@example.com' },
+    user: {
+      id: 'u1',
+      name: 'admin',
+      email: 'admin@example.com',
+      emailVerified: false,
+      image: null,
+      createdAt: now,
+      updatedAt: now,
+    },
     updatedAt: Date.now(),
     version: '1',
   };

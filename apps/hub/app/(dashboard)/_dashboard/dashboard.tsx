@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Tabs } from '@/components/ui/tabs';
-import { useAccounts } from '@/lib/accounts-client';
+import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { useStore } from '@/lib/boxes/store';
 import type { Box, BoxStatus } from '@/lib/boxes/types';
 import {

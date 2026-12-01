@@ -92,7 +92,14 @@ const EXTERNAL = [
   // password-mode auth: lazy chunk, never loaded in localhost token mode.
   'better-auth',
   'better-auth/*',
+  // Must resolve the same @better-auth/core as better-auth above: an inlined copy
+  // would carry its own adapter context and miss the external one's.
+  '@better-auth/passkey',
   'kysely',
+  // better-auth's Drizzle adapter (external, above) imports drizzle-orm itself;
+  // external here too so the auth DB handle and the adapter share one copy.
+  'drizzle-orm',
+  'drizzle-orm/*',
   // The native pty of the dashboard/login TUIs. The hub reaches it through an
   // agent's CLI module (agent-restart.ts -> loadAgentCliModule) but never calls
   // it; esbuild has no loader for its .node prebuild, so it must stay external.

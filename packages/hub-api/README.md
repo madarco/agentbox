@@ -133,10 +133,10 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
 - **A body that is not a JSON object disappears.** Compact input merges path
   params and body keys, so a `[]`, `null`, `"y"` or `5` body reaches the schema
   as `{ id }` and answers the first missing field's message, not "body must be
-  a JSON object". An old route that refused those (and an unparseable body)
-  with their own message reads the raw body from `context.restBody` (`{ json }`
-  or `'unparseable'`, REST only) in a middleware placed after its 503 gate; see
-  `jsonObjectBody` in `app/(approvals)/lib/procedures.ts`.
+  a JSON object". An old route that refused those with that message checks
+  `context.nonObjectJsonBody` (REST only) in a middleware after its 503 gate,
+  next to `invalidJsonBody`; see `jsonObjectBody` in
+  `app/(approvals)/lib/procedures.ts`.
 - **A repeated query key arrives as an array.** `?type=a&type=b` is
   `['a', 'b']`, which a `z.string()` refuses; `URLSearchParams.get` took the
   first. Keep that with `z.preprocess((v) => (Array.isArray(v) ? v[0] : v), ...)`.
@@ -160,3 +160,20 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   per domain except public paths.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
+- **A backend that validates `unknown` itself** (accounts): its messages and
+  their order (an unknown agent before a bad kind, per-item refusals in a list)
+  cannot be restated in a schema without drifting. Wrap the input in
+  `asIs(schema)` (`src/accounts.ts`): the schema documents and types the wire,
+  and a value it does not match reaches the handler unchanged for the backend
+  to refuse. Outputs read from user-editable files (accounts.json) go through
+  it too, so an unforeseen row answers as before instead of a 500.
+- **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
+  route that answered that message (the hand-written `readJson()`) checks
+  `context.invalidJsonBody` in a middleware after its 503 gate.
+- **A DELETE (or any non-GET) with query parameters** needs
+  `inputStructure: 'detailed'`: a compact input is read from the query only on
+  a GET, from the body otherwise. The input is then `{ params, query }`.
+- **`z.literal(true)` has no `type`** in the generated schema (only `const`);
+  use `z.boolean()` where the hand-written document says `type: boolean`.
+- **Path-level `parameters`** in the hand-written document apply to each
+  operation; the comparison test merges them.

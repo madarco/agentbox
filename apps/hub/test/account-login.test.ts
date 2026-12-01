@@ -46,7 +46,7 @@ import {
   createAccountLoginBackend,
   remoteScratchVolumes,
   signinScratchSession,
-} from '../lib/backend/account-login';
+} from '../app/(subscriptions)/lib/account-login';
 
 let dir: string;
 let renews: string[];

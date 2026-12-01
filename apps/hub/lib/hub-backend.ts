@@ -63,7 +63,11 @@ import { createCheckoutBackend } from './backend/checkouts';
 import { createRepoCheckpoints } from './backend/checkpoints';
 import { createHostSessionsBackend } from './backend/history-host';
 import { addBoxAgent } from './backend/box-agents';
-import { isSwitchingAccount, switchBoxAccount, withRecordAccounts } from './backend/account-switch';
+import {
+  isSwitchingAccount,
+  switchBoxAccount,
+  withRecordAccounts,
+} from '../app/(subscriptions)/lib/account-switch';
 import { captureBoxLogin, writeBoxLogin } from './backend/box-login';
 import { restartBoxAgent } from './backend/agent-restart';
 import { createSkillsBackend } from './backend/skills-backend';
@@ -153,7 +157,6 @@ import {
   listProviderDescriptors,
   resolveProviderDescriptor,
   readAccounts,
-  readAccountSecret,
   resolveLlmProxyRecord,
   accountEnvPolicy,
   findBox as findBoxRecord,
@@ -239,13 +242,10 @@ import { hubProfile } from './auth-config';
 import {
   accountsInfoOf,
   subscriptionsOf,
-  cliPropagate,
-  createAccountBackend,
   resolveCreateAccounts,
   setDefaultCheckpointRefusal,
-} from './backend/accounts';
-import { createLimitsSource } from './backend/account-limits';
-import { createAccountLoginBackend } from './backend/account-login';
+} from '../app/(subscriptions)/lib/accounts';
+import { createSubscriptionsBackend } from '../app/(subscriptions)/lib/backend';
 import { custodyIdentityFromRegistration } from './boxes/seed-slug';
 import { createProjectCustodySlugs } from './backend/project-custody';
 import { controlPlaneCreateRequest } from './boxes/control-plane-create';
@@ -2337,42 +2337,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       skillsRepaired: (names) => skills.skillsRepaired(names),
     }),
   );
-  // One per hub: it caches each account's last usage-endpoint read.
-  const accountLimits = createLimitsSource({
-    readSecret: (agent, id) => readAccountSecret(agent, id),
-    transcriptLimits: async (subscription) =>
-      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountLimits(subscription)) ?? null,
-    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
-  });
-  // A box records its account in state.json AND in its relay registration;
-  // a Store-only box has only the latter, and must still block `credentials rm`.
-  const accounts = createAccountBackend({
-    limits: accountLimits,
-    // On the relay's per-(agent, account) chain: a renew never pushes at the
-    // same time as a box's refresh fan-out of that account.
-    runPropagate: (agent, id) =>
-      handle.credentialsFanout
-        ? handle.credentialsFanout.runExclusive(agent, id, () => cliPropagate(agent, id))
-        : cliPropagate(agent, id),
-    // Imports mirror a login into the hub's custody; `rm` drops its copies.
-    custody: () => handle.custody ?? null,
-    authEvidence: async (subscription) =>
-      (await globalThis.__AGENTBOX_HUB_HISTORY?.repo.accountAuth(subscription)) ?? null,
-    // A local box is in both: its state.json record (the richer one) wins.
-    boxes: async () => {
-      const local = (await readState()).boxes;
-      const seen = new Set(local.map((b) => b.id));
-      return [
-        ...local,
-        ...(await handle.store.listBoxes().catch(() => []))
-          .filter((r) => !seen.has(r.boxId))
-          .map((r) => ({ name: r.name, ...(r.accounts ? { accounts: r.accounts } : {}) })),
-      ];
-    },
-  });
-  const accountLogin = createAccountLoginBackend({
-    renew: (agent, id) => accounts.renewAccount(agent, id),
-  });
+  const subscriptions = createSubscriptionsBackend(handle);
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what
     // workspaces name, never anything a client sends.
@@ -2488,8 +2453,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...skills,
     ...pcSkills,
     ...createHostSessionsBackend(),
-    ...accounts,
-    ...accountLogin,
+    ...subscriptions,
     ...createGitIdentityBackend(),
     ...createGitAccessBackend(),
     ...gitAccounts,
