@@ -39,7 +39,7 @@ export const accountLimitWindowSchema = z.object({
 });
 export type AccountLimitWindow = z.infer<typeof accountLimitWindowSchema>;
 
-// Key order is the producers' own (lib/backend/account-limits.ts): `stale` is
+// Key order is the producers' own (apps/hub/app/(subscriptions)/lib/account-limits.ts): `stale` is
 // appended last when a read ages out.
 export const accountLimitsSchema = z
   .object({
@@ -384,7 +384,7 @@ export const accountsContract = {
         "`accounts.onLimit` from this machine's global config: `ask` (default) raises an approval offering the next account of the same agent that is not at its limit; `switch` moves the box on its own.",
       successDescription: 'The policy',
     })
-    .errors(apiErrors('unauthorized', 'backend_unavailable'))
+    .errors(apiErrors('unauthorized', 'backend_unavailable', 'internal'))
     .output(asIs(accountPolicySchema)),
 
   setPolicy: hubContract
@@ -424,7 +424,7 @@ export const accountsContract = {
     .output(
       asIs(
         z.object({
-          ok: z.literal(true),
+          ok: z.boolean(),
           volumeRemoved: z.boolean(),
           volumeError: z.string().optional(),
           defaultsCleared: z.array(z.string()).optional(),

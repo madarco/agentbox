@@ -22,6 +22,7 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'post /accounts/import': ['403', '500', '503'],
   'get /accounts/default': ['409', '500'],
   'put /accounts/default': ['409', '500', '503'],
+  'get /accounts/policy': ['500'],
   'put /accounts/policy': ['500'],
   'delete /accounts/{agent}/{id}': ['500', '503'],
   'post /accounts/{agent}/{id}/renew': ['500', '503'],

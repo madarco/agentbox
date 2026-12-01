@@ -19,7 +19,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { type Account, type AgentKinds } from '@/app/(subscriptions)/lib/accounts-client';
+import type { Account, AgentKinds } from '@/app/(subscriptions)/lib/accounts-client';
 import { hubRpc } from '@/lib/orpc-client';
 import type { AccountKind } from '@/lib/subscriptions';
 import { newAccountName } from '@agentbox/hub-api';

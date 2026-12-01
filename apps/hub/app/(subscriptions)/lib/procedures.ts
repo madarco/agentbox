@@ -113,7 +113,9 @@ export const accountsRouter = hub.accounts.router({
       })),
     ),
 
-  policy: a.policy.use(withBackend).handler(({ context }) => context.backend.getAccountPolicy()),
+  policy: a.policy
+    .use(withBackend)
+    .handler(({ context }) => orInternal(() => context.backend.getAccountPolicy())),
 
   setPolicy: a.setPolicy
     .use(withBackend)
