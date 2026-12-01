@@ -28,7 +28,7 @@ import {
 import { formatTokenCount, liveActivity, primaryLive, usageTotal } from '@/lib/live-status-view';
 import { subscriptionKey, usageKeyLabel } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
-import { ApprovalBanner } from '../approvals/components/approval-banner';
+import { ApprovalBanner } from '@/app/(approvals)/components/approval-banner';
 import { AddProjectButton } from '../boxes/components/add-project-modal';
 import { DeleteProjectButton } from '../boxes/components/delete-project-button';
 import { BoxTable } from '../boxes/components/box-table';

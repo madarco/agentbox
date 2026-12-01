@@ -2,15 +2,22 @@
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
 import { benchmarksContract } from './benchmarks.js';
+import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
+import { systemContract } from './system.js';
 
 export const hubApiContract = {
   devices: devicesContract,
   benchmarks: benchmarksContract,
+  approvals: approvalsContract,
+  activity: activityContract,
   accounts: accountsContract,
   skills: skillsContract,
+  projects: projectsContract,
+  system: systemContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -33,8 +40,38 @@ export {
   type Device,
   type PendingCode,
 } from './devices.js';
+export {
+  ACTIVITY_EVENT_TYPE_VALUES,
+  activityContract,
+  activityEventSchema,
+  approvalsContract,
+  approvalSchema,
+  type ActivityEventView,
+  type ApprovalView,
+} from './approvals.js';
 export * from './skills.js';
 export { opaque, tolerant, unchecked } from './lenient.js';
+export {
+  branchListSchema,
+  checkoutsContract,
+  checkoutSchema,
+  checkpointDefaultResultSchema,
+  checkpointItemSchema,
+  checkpointListingSchema,
+  checkpointRemoveResultSchema,
+  checkpointsContract,
+  createPreflightSchema,
+  normalizeProjectSubdirLocal,
+  PROJECT_NAME_RE,
+  projectSchema,
+  projectsCommonSchemas,
+  projectsContract,
+  projectSeedSchema,
+  promptRequestSchema,
+  type Checkout,
+  type CreatePreflight,
+  type Project,
+} from './projects.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
 export {
   benchmarksComponents,
@@ -75,3 +112,13 @@ export {
   type AccountPolicy,
   type AccountRenew,
 } from './accounts.js';
+export { asReturned } from './as-returned.js';
+export {
+  BAKEABLE_AGENTS,
+  HOST_ALIAS_RE,
+  systemCommonSchemas,
+  systemContract,
+  type AgentInfo,
+  type ProviderInfo,
+  type SystemInfo,
+} from './system.js';

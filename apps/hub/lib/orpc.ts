@@ -25,6 +25,14 @@ export interface HubRpcContext {
    * answered `body is not valid JSON` refuses on this instead.
    */
   invalidJsonBody?: boolean;
+  /**
+   * The REST request's body is JSON but not an object (`[]`, `null`, `5`).
+   * Compact input merges a body into the path params only when it is an
+   * object, so on a route with path params such a body reaches the schema as
+   * absent; a domain whose old route answered `body must be a JSON object`
+   * refuses on this instead.
+   */
+  nonObjectJsonBody?: boolean;
   /** Headers added to the response, error or not (oRPC's ResponseHeadersPlugin fills it). */
   resHeaders?: Headers;
 }

@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { fmtBytes } from '@/lib/boxes/format';
 import { useStore } from '@/lib/boxes/store';
-import { ApprovalActions } from '@/app/(dashboard)/approvals/components/approval-actions';
+import { ApprovalActions } from '@/app/(approvals)/components/approval-actions';
 import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
 import { AddSourceDialog } from './add-source-dialog';
 import { hubRpc } from '@/lib/orpc-client';

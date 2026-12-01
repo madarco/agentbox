@@ -2652,8 +2652,8 @@ export function buildOpenApi(): Record<string, unknown> {
                   schema: {
                     type: 'object',
                     properties: {
-                      since: { type: 'string', nullable: true },
-                      until: { type: 'string', nullable: true },
+                      since: { type: ['string', 'null'] },
+                      until: { type: ['string', 'null'] },
                       truncated: {
                         type: 'boolean',
                         description: 'The window held at least `limit` events.',
@@ -2706,12 +2706,15 @@ export function buildOpenApi(): Record<string, unknown> {
                                 number: { type: 'integer' },
                                 url: { type: 'string' },
                               },
+                              required: ['repo', 'number'],
                             },
                             source: { type: 'string', enum: ['live', 'backfill'] },
                           },
+                          required: ['id', 'type', 'at', 'source'],
                         },
                       },
                     },
+                    required: ['since', 'until', 'events', 'truncated'],
                   },
                 },
               },
@@ -5563,6 +5566,11 @@ export function buildOpenApi(): Record<string, unknown> {
                         'Agent the box would run; decides which agent-specific gates apply. `none` for an agentless box.',
                     },
                     provider: { type: 'string' },
+                    carryAsk: {
+                      type: 'boolean',
+                      description:
+                        "Re-open a carry approval this project already gave, so the table is shown again (the API's `--carry ask`).",
+                    },
                   },
                 },
               },
@@ -5638,6 +5646,22 @@ export function buildOpenApi(): Record<string, unknown> {
           tags: ['Providers'],
           summary: 'List sandbox providers',
           description: 'With credential + baked status on this host.',
+          parameters: [
+            {
+              name: 'freshness',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['1'] },
+              description: 'Add base-image freshness.',
+            },
+            {
+              name: 'hosts',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['expand'] },
+              description: 'One `docker:<alias>` row per registered remote-docker host.',
+            },
+          ],
           responses: {
             '200': {
               description: 'Providers',
@@ -5811,7 +5835,7 @@ export function buildOpenApi(): Record<string, unknown> {
             content: {
               'application/json': {
                 schema: {
-                  type: 'object',
+                  type: ['object', 'null'],
                   properties: {
                     force: { type: 'boolean' },
                     agentSettings: {
@@ -6200,6 +6224,7 @@ export function buildOpenApi(): Record<string, unknown> {
                             baked: { type: 'boolean' },
                             bakedImageRef: { type: 'string' },
                             default: { type: 'boolean' },
+                            managedKey: { type: 'boolean' },
                           },
                           required: ['alias', 'ssh', 'baked', 'default'],
                         },
@@ -6232,6 +6257,16 @@ export function buildOpenApi(): Record<string, unknown> {
                       description: 'an ~/.ssh/config alias or [user@]host[:port]',
                     },
                     default: { type: 'boolean' },
+                    connection: {
+                      type: 'object',
+                      properties: {
+                        host: { type: 'string' },
+                        user: { type: 'string' },
+                        port: { type: 'integer' },
+                      },
+                      required: ['host'],
+                    },
+                    identity: { type: 'string' },
                   },
                   required: ['alias', 'ssh'],
                 },
@@ -6483,7 +6518,7 @@ export function buildOpenApi(): Record<string, unknown> {
             content: {
               'application/json': {
                 schema: {
-                  type: 'object',
+                  type: ['object', 'null'],
                   properties: {
                     provider: {
                       type: 'string',
@@ -7746,9 +7781,13 @@ export function buildOpenApi(): Record<string, unknown> {
           properties: {
             ok: { const: true },
             apiVersion: { type: 'string' },
+            version: {
+              type: 'string',
+              description: 'The CLI version this hub runs; `dev` from a source tree',
+            },
             profile: { type: 'string' },
           },
-          required: ['ok', 'apiVersion'],
+          required: ['ok', 'apiVersion', 'version', 'profile'],
         },
         Device: {
           type: 'object',
@@ -8030,6 +8069,7 @@ export function buildOpenApi(): Record<string, unknown> {
                       from: { type: 'string' },
                       to: { type: 'string' },
                     },
+                    required: ['rel', 'from', 'to'],
                   },
                 },
                 added: { type: 'array', items: { type: 'string' } },
@@ -8037,6 +8077,8 @@ export function buildOpenApi(): Record<string, unknown> {
               },
               required: ['hasManifest'],
             },
+            origin: { type: 'string', enum: ['local', 'hub'] },
+            hubUrl: { type: 'string' },
           },
           required: ['id', 'label', 'baked'],
         },
@@ -8051,7 +8093,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 profile: { type: 'string' },
                 apiVersion: { type: 'string' },
               },
-              required: ['profile', 'apiVersion'],
+              required: ['version', 'commit', 'profile', 'apiVersion'],
             },
             build: {
               type: 'object',
@@ -8066,10 +8108,20 @@ export function buildOpenApi(): Record<string, unknown> {
                   description: 'Human build line, e.g. @madarco/agentbox@0.28.0 (npm)',
                 },
               },
+              required: ['version', 'channel', 'build'],
             },
             deploy: {
               type: ['object', 'null'],
               description: 'Present only when this machine is an exposed/deployed control box.',
+              properties: {
+                provider: { type: 'string' },
+                url: { type: 'string' },
+                publicUrl: { type: 'string' },
+                tunnel: { type: 'string' },
+                autostart: { type: 'boolean' },
+                port: { type: 'number' },
+                bind: { type: 'string' },
+              },
             },
             providers: { type: 'array', items: { $ref: '#/components/schemas/ProviderBake' } },
             hostCarried: {
@@ -8099,9 +8151,10 @@ export function buildOpenApi(): Record<string, unknown> {
                 imageRef: { type: 'string' },
                 bakedAt: { type: 'string' },
               },
+              required: ['registry'],
             },
           },
-          required: ['hub', 'build', 'providers', 'hostCarried'],
+          required: ['hub', 'build', 'deploy', 'providers', 'hostCarried', 'boxImage'],
         },
         Error: {
           type: 'object',
@@ -8896,6 +8949,10 @@ export function buildOpenApi(): Record<string, unknown> {
               nullable: true,
               description: 'Epoch ms of the create those two fields describe.',
             },
+            workspaceId: {
+              type: 'string',
+              description: 'The workspace this project was discovered under, when one lists it.',
+            },
           },
           required: ['id', 'name'],
         },
@@ -8915,6 +8972,10 @@ export function buildOpenApi(): Record<string, unknown> {
               description: 'Machine-stable reason this prompt exists: `carry`, `model-auth`.',
             },
             kind: { type: 'string', enum: ['confirm', 'select', 'text'] },
+            heading: {
+              type: 'string',
+              description: 'A short label for the question (a tab or step name).',
+            },
             title: { type: 'string' },
             body: { type: 'string' },
             choices: {
@@ -9063,7 +9124,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 '`open-link` only: the host already approved this link (safe subset + rate budget), so a client that can open URLs should claim it and open it without asking. Absent means a human has to act.',
             },
           },
-          required: ['id', 'boxId', 'message', 'defaultAnswer'],
+          required: ['id', 'boxId', 'message', 'defaultAnswer', 'createdAt'],
         },
         Job: {
           type: 'object',
@@ -9133,7 +9194,7 @@ export function buildOpenApi(): Record<string, unknown> {
             identity: {
               oneOf: [{ $ref: '#/components/schemas/GitIdentity' }, { type: 'null' }],
             },
-            unchanged: { type: 'boolean', enum: [true] },
+            unchanged: { const: true },
           },
         },
         GitAccess: {
@@ -9144,7 +9205,7 @@ export function buildOpenApi(): Record<string, unknown> {
             host: { type: 'string', description: '`github.com` unless `GH_HOST` is set.' },
             login: { type: 'string' },
             tokenPresent: { type: 'boolean', description: '`gh` mode only.' },
-            tokenRejected: { type: 'boolean', enum: [true], description: '`gh` mode only.' },
+            tokenRejected: { const: true, description: '`gh` mode only.' },
             app: {
               type: 'object',
               required: ['id'],
@@ -10133,6 +10194,7 @@ export function buildOpenApi(): Record<string, unknown> {
                   },
                 },
               },
+              required: ['envKeys', 'fields'],
             },
             bake: {
               type: 'object',
@@ -10150,6 +10212,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 },
                 bakeProgressSteps: { type: 'integer' },
               },
+              required: ['required', 'approxMinutes'],
             },
             capabilities: {
               type: 'object',
@@ -10228,6 +10291,29 @@ export function buildOpenApi(): Record<string, unknown> {
               enum: ['local', 'hub'],
               description:
                 'hub = this row came from a remote control box, which is where its boxes are created.',
+            },
+            bakeDiff: {
+              type: 'object',
+              description: 'Only with ?freshness=1, on a stale row: which files differ.',
+              properties: {
+                hasManifest: { type: 'boolean' },
+                liveUnavailable: { type: 'boolean' },
+                changed: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      rel: { type: 'string' },
+                      from: { type: 'string' },
+                      to: { type: 'string' },
+                    },
+                    required: ['rel', 'from', 'to'],
+                  },
+                },
+                added: { type: 'array', items: { type: 'string' } },
+                removed: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['hasManifest'],
             },
             hubUrl: { type: 'string' },
           },

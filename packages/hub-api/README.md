@@ -16,6 +16,7 @@ packages/hub-api/src/
   base.ts        hubContract (oc with HubApiMeta), NO_SECURITY
   errors.ts      the envelope: API_ERROR_STATUS, apiError, apiErrors, toApiError, fromApiErrorBody
   routes.ts      contractRoutes(): every procedure with its REST and RPC path
+  as-returned.ts asReturned(): a schema that documents without reshaping
   <domain>.ts    <domain>Contract + the domain's schemas
   index.ts       hubApiContract = { <domain>: <domain>Contract, ... }
 
@@ -35,6 +36,8 @@ apps/cli/src/control-plane/hub-contract-client.ts   hubApiClient + hubCall
 ```
 
 Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
+System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
+`detailed` input structure and pass-through outputs.
 
 ## Converting a domain
 
@@ -67,6 +70,7 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
      zod strips unknown keys, so a missing key silently disappears from the wire.
    - Shared shapes that the hand-written document names (`Device`) go in
      `commonSchemas` in `lib/orpc-openapi.ts`, so `$ref`s keep their names.
+
    Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
 
 3. **Write `app/(<domain>)/lib/procedures.ts`.** Build on `hub.<domain>.<proc>`:
@@ -78,6 +82,7 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
      `Response`, never call `fail()`.
    - Read the caller from `context.actor` / `context.adminToken`, never from
      headers. Use `context.tenant` for anything organization-scoped.
+
    Add the router to `lib/orpc-router.ts`.
 
 4. **Replace the route files.** Delete `app/(dashboard)/api/v1/<domain>/`, and
@@ -130,6 +135,16 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   "Malformed request". `restRoute` reads the body as JSON whatever its content
   type and drops it when unparseable, which is what the hand-written
   `jsonBody()` did, so the schema's own message answers instead.
+- **A body that is not a JSON object disappears.** Compact input merges path
+  params and body keys, so a `[]`, `null`, `"y"` or `5` body reaches the schema
+  as `{ id }` and answers the first missing field's message, not "body must be
+  a JSON object". An old route that refused those with that message checks
+  `context.nonObjectJsonBody` (REST only) in a middleware after its 503 gate,
+  next to `invalidJsonBody`; see `jsonObjectBody` in
+  `app/(approvals)/lib/procedures.ts`.
+- **A repeated query key arrives as an array.** `?type=a&type=b` is
+  `['a', 'b']`, which a `z.string()` refuses; `URLSearchParams.get` took the
+  first. Keep that with `z.preprocess((v) => (Array.isArray(v) ? v[0] : v), ...)`.
 - **Route files are bound to their contract path.** `restRoute(path)` fills the
   path from Next's `ctx.params`, not from the request URL. Next already matched
   the file. This also keeps tests that call a handler with a made-up URL working.
@@ -166,9 +181,6 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   fields, or the comparison sees extra `required` keys. The comparison treats
   `nullable: true` and an absent `required` on a parameter as the hand-written
   document meant them.
-- **Server-only imports.** `lib/orpc-router.ts` is loaded by every domain's
-  tests, so a procedure file must not import `server-only` modules (the box
-  state reader, `lib/boxes/source.ts`) at the top: import them where used.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
 - **A backend that validates `unknown` itself** (accounts): its messages and
@@ -180,8 +192,9 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   it too, so an unforeseen row answers as before instead of a 500.
 - **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
   route that answered that message (the hand-written `readJson()`) checks
-  `context.invalidJsonBody` in a middleware after its 503 gate. An empty body was
-  `{}` to `readJson()` but is `undefined` to a schema.
+  `context.invalidJsonBody` in a middleware after its 503 gate (projects:
+  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot. An empty body
+  was `{}` to `readJson()` but is `undefined` to a schema.
 - **A DELETE (or any non-GET) with query parameters** needs
   `inputStructure: 'detailed'`: a compact input is read from the query only on
   a GET, from the body otherwise. The input is then `{ params, query }`.
@@ -204,7 +217,8 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   error). `.catch` is transparent to the OpenAPI converter.
 - **A path param plus a non-object body.** oRPC's compact input then drops the
   body and passes the params alone, so a field's "missing" message must equal
-  the route's "body must be ..." message (it usually is the same check).
+  the route's "body must be ..." message (it usually is the same check). Where
+  it is not, use `inputStructure: 'detailed'` (projects: restore, preflight).
 - **Query and body on one non-GET route** (`PUT /skill-bindings?scope=`): compact
   input ignores the query there; use `inputStructure: 'detailed'` and read
   `input.query` / `input.body`.
@@ -220,3 +234,34 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   token in the admin-token header and the server's loopback stamp. Those come
   from `context.headers` through the same helper the plain routes use
   (`app/(skills)/lib/http.ts`), so both paths decide alike.
+- **Cross-field checks keep their order and messages** when the input is
+  `z.preprocess(parse, schema)`: `parse` is the old validator (first message
+  wins, value normalized), `schema` documents the wire (projects: `checked()`).
+- **Outputs that keep unknown keys**: `z.looseObject`, typed as `z.ZodObject`
+  so a backend interface without an index signature satisfies it (projects:
+  `open()`). Known keys still come out in schema order.
+- **Middleware short-circuit.** A route that answered before reading its input
+  (`GET /checkouts` with no backend answers `[]`) uses the middleware's third
+  argument: `(opts, input, output) => output(value)`.
+- **`server-only`.** A procedure that reaches `lib/boxes/source.ts` imports it;
+  vitest resolves it to `test/_server-only-shim.ts`.
+- **Pass-through payloads: `asReturned(schema)`** (`src/as-returned.ts`). Unlike
+  `asIs` or `lenient`, a value that matches is not rebuilt either: zod would
+  put its keys in schema order and drop unlisted ones. For a payload the
+  contract does not own (a provider row read from a control box, a descriptor
+  another package builds, records whose key order varies row to row) wrap the
+  top-level schema: the document and the client types follow the schema, the
+  value goes out as the handler returned it, unvalidated. On an input it
+  documents a body the backend parses (and words the errors for) itself. Only
+  the top level is affected. `system.ts` uses it for every output.
+- **A body that is absent, `null` or not an object on a path with params**
+  reaches a compact input as the params alone, and a body key named like a
+  param is overwritten. Where the route words those cases apart ("body must be
+  valid JSON" vs "body must be a JSON object"), use `inputStructure: 'detailed'`
+  (`{ params, query, body }`); the RPC client then passes `{ params, body }`.
+- **The hand-written section may need completing.** It is the reference, but
+  it forgot keys some routes always sent (`version` on `/health`, `deploy`'s
+  fields on `/system`). Add them there rather than leave them out of the
+  contract; write a `z.literal(true)` field there as `{ const: true }`.
+- **Only files, no tables?** A domain whose state is files under
+  `~/.agentbox` (system) has nothing to scope: files stay hub-wide.

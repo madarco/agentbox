@@ -1,0 +1,1421 @@
+[
+  {
+    "call": "bare health: GET /health",
+    "status": 200,
+    "body": "{\"ok\":true,\"apiVersion\":\"v1\",\"version\":\"dev\",\"profile\":\"localhost\"}"
+  },
+  {
+    "call": "bare system: GET /system",
+    "status": 200,
+    "body": "{\"hub\":{\"version\":null,\"commit\":null,\"profile\":\"localhost\",\"apiVersion\":\"v1\"},\"build\":{\"version\":null,\"channel\":null,\"build\":null},\"deploy\":null,\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"baked\":false},{\"id\":\"daytona\",\"label\":\"Daytona\",\"baked\":false},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"baked\":false},{\"id\":\"vercel\",\"label\":\"Vercel\",\"baked\":false},{\"id\":\"e2b\",\"label\":\"E2B\",\"baked\":false},{\"id\":\"digitalocean\",\"label\":\"DigitalOcean\",\"baked\":false}],\"hostCarried\":[],\"boxImage\":null}"
+  },
+  {
+    "call": "bare agents: GET /agents",
+    "status": 200,
+    "body": "{\"agents\":[{\"id\":\"claude\",\"label\":\"Claude\"},{\"id\":\"codex\",\"label\":\"Codex\"},{\"id\":\"opencode\",\"label\":\"OpenCode\"},{\"id\":\"pi\",\"label\":\"Pi\"},{\"id\":\"openclaw\",\"label\":\"OpenClaw\"}]}"
+  },
+  {
+    "call": "bare open-targets: GET /open-targets",
+    "status": 200,
+    "body": "{\"supported\":false,\"targets\":null}"
+  },
+  {
+    "call": "bare providers: GET /providers",
+    "status": 200,
+    "body": "{\"providers\":[]}"
+  },
+  {
+    "call": "bare providers freshness: GET /providers?freshness=1",
+    "status": 200,
+    "body": "{\"providers\":[]}"
+  },
+  {
+    "call": "bare custody: GET /custody?prefix=../etc",
+    "status": 200,
+    "body": "{\"enabled\":false,\"entries\":[]}"
+  },
+  {
+    "call": "bare prune: POST /prune",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare hosts: GET /hosts",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare hosts post: POST /hosts",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare host delete: DELETE /hosts/studio",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare host bake: POST /hosts/studio/bake",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare credentials bad id: POST /providers/Bad_Id/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown provider: Bad_Id\"}}"
+  },
+  {
+    "call": "bare credentials: POST /providers/hetzner/credentials",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare size-check bad id: POST /providers/9x/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown provider: 9x\"}}"
+  },
+  {
+    "call": "bare size-check: POST /providers/hetzner/size-check",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare prepare bad id: POST /providers/UPPER/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown provider: UPPER\"}}"
+  },
+  {
+    "call": "bare prepare: POST /providers/hetzner/prepare",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-identity: GET /settings/git-identity",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-identity put: PUT /settings/git-identity",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-access: GET /settings/git-access",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-accounts: GET /settings/git-accounts",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-accounts post: POST /settings/git-accounts",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-accounts check: POST /settings/git-accounts/check",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-accounts login: POST /settings/git-accounts/login",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-accounts login get: GET /settings/git-accounts/login/s",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-accounts login delete: DELETE /settings/git-accounts/login/s",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "bare git-account delete: DELETE /settings/git-accounts/github.com/ada",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+  },
+  {
+    "call": "health: GET /health",
+    "status": 200,
+    "body": "{\"ok\":true,\"apiVersion\":\"v1\",\"version\":\"0.34.0\",\"profile\":\"localhost\"}"
+  },
+  {
+    "call": "health ignores a body: GET /health?x=1",
+    "status": 200,
+    "body": "{\"ok\":true,\"apiVersion\":\"v1\",\"version\":\"0.34.0\",\"profile\":\"localhost\"}"
+  },
+  {
+    "call": "system: GET /system",
+    "status": 200,
+    "body": "{\"hub\":{\"version\":\"0.34.0\",\"commit\":\"abc1234\",\"profile\":\"localhost\",\"apiVersion\":\"v1\"},\"build\":{\"version\":\"0.34.0\",\"channel\":\"stable\",\"build\":\"@madarco/agentbox@@madarco/agentbox@0.34.0 (npm)\"},\"deploy\":{\"provider\":\"hetzner\",\"url\":\"https://control.example\",\"tunnel\":\"cloudflare\",\"autostart\":true,\"port\":8787,\"bind\":\"0.0.0.0\"},\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"baked\":true,\"fingerprint\":\"abcdef012345\",\"cliVersion\":\"0.34.0\",\"bakedAt\":\"2026-01-01T00:00:00Z\",\"baseStatus\":\"fresh\"},{\"id\":\"daytona\",\"label\":\"Daytona\",\"baked\":false},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"baked\":true,\"fingerprint\":\"999999999999\",\"imageRef\":\"snap-1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]}},{\"id\":\"vercel\",\"label\":\"Vercel\",\"baked\":true,\"baseStatus\":\"unknown\",\"origin\":\"hub\",\"hubUrl\":\"https://control.example\"},{\"id\":\"e2b\",\"label\":\"E2B\",\"baked\":false},{\"id\":\"digitalocean\",\"label\":\"DigitalOcean\",\"baked\":false}],\"hostCarried\":[{\"agent\":\"claude\",\"label\":\"Claude\",\"hostPath\":\"/home/u/.claude/skills\",\"kind\":\"skills\",\"skills\":[\"a\"]},{\"agent\":\"git\",\"label\":\"Git\",\"hostPath\":\"/home/u/.gitconfig\",\"kind\":\"identity\"}],\"boxImage\":{\"registry\":\"ghcr.io/x\",\"pullTag\":\"sha-1\",\"stampedFingerprint\":\"f\"}}",
+    "backend": [
+      {
+        "providersWithFreshness": [
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "system freshness throws: GET /system",
+    "status": 200,
+    "body": "{\"hub\":{\"version\":\"0.34.0\",\"commit\":\"abc1234\",\"profile\":\"localhost\",\"apiVersion\":\"v1\"},\"build\":{\"version\":\"0.34.0\",\"channel\":\"stable\",\"build\":\"@madarco/agentbox@@madarco/agentbox@0.34.0 (npm)\"},\"deploy\":{\"provider\":\"hetzner\",\"url\":\"https://control.example\",\"tunnel\":\"cloudflare\",\"autostart\":true,\"port\":8787,\"bind\":\"0.0.0.0\"},\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"baked\":true,\"fingerprint\":\"abcdef012345\",\"cliVersion\":\"0.34.0\",\"bakedAt\":\"2026-01-01T00:00:00Z\"},{\"id\":\"daytona\",\"label\":\"Daytona\",\"baked\":false},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"baked\":true,\"fingerprint\":\"999999999999\",\"imageRef\":\"snap-1\"},{\"id\":\"vercel\",\"label\":\"Vercel\",\"baked\":false},{\"id\":\"e2b\",\"label\":\"E2B\",\"baked\":false},{\"id\":\"digitalocean\",\"label\":\"DigitalOcean\",\"baked\":false}],\"hostCarried\":[{\"agent\":\"claude\",\"label\":\"Claude\",\"hostPath\":\"/home/u/.claude/skills\",\"kind\":\"skills\",\"skills\":[\"a\"]},{\"agent\":\"git\",\"label\":\"Git\",\"hostPath\":\"/home/u/.gitconfig\",\"kind\":\"identity\"}],\"boxImage\":{\"registry\":\"ghcr.io/x\",\"pullTag\":\"sha-1\",\"stampedFingerprint\":\"f\"}}",
+    "backend": [
+      {
+        "providersWithFreshness": [
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "agents: GET /agents",
+    "status": 200,
+    "body": "{\"agents\":[{\"id\":\"claude\",\"label\":\"Claude\",\"installed\":true,\"surface\":\"tui\"},{\"id\":\"openclaw\",\"label\":\"OpenClaw\",\"installed\":false,\"surface\":\"service\"}]}"
+  },
+  {
+    "call": "open-targets: GET /open-targets",
+    "status": 200,
+    "body": "{\"supported\":true,\"targets\":{\"vscode\":{\"available\":true},\"codex\":{\"available\":false,\"providers\":[\"hetzner\"]}}}",
+    "backend": [
+      {
+        "openTargets": []
+      }
+    ]
+  },
+  {
+    "call": "providers: GET /providers",
+    "status": 200,
+    "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}}]}",
+    "backend": [
+      {
+        "getData": [
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "providers freshness: GET /providers?freshness=1",
+    "status": 200,
+    "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}},{\"id\":\"vercel\",\"label\":\"Vercel\",\"configured\":true,\"jobId\":\"job-v\",\"kind\":\"cloud\",\"sizeAppliesAt\":\"bake\",\"origin\":\"hub\",\"hubUrl\":\"https://control.example\",\"baseStatus\":\"unknown\"}]}",
+    "backend": [
+      {
+        "providersWithFreshness": [
+          {
+            "expandRemoteDockerHosts": false
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "providers hosts expand: GET /providers?hosts=expand",
+    "status": 200,
+    "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}},{\"id\":\"vercel\",\"label\":\"Vercel\",\"configured\":true,\"jobId\":\"job-v\",\"kind\":\"cloud\",\"sizeAppliesAt\":\"bake\",\"origin\":\"hub\",\"hubUrl\":\"https://control.example\",\"baseStatus\":\"unknown\"}]}",
+    "backend": [
+      {
+        "providersWithFreshness": [
+          {
+            "expandRemoteDockerHosts": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "providers both: GET /providers?freshness=1&hosts=expand",
+    "status": 200,
+    "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}},{\"id\":\"vercel\",\"label\":\"Vercel\",\"configured\":true,\"jobId\":\"job-v\",\"kind\":\"cloud\",\"sizeAppliesAt\":\"bake\",\"origin\":\"hub\",\"hubUrl\":\"https://control.example\",\"baseStatus\":\"unknown\"}]}",
+    "backend": [
+      {
+        "providersWithFreshness": [
+          {
+            "expandRemoteDockerHosts": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "providers freshness other value: GET /providers?freshness=yes",
+    "status": 200,
+    "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}}]}",
+    "backend": [
+      {
+        "getData": [
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "credentials bad id: POST /providers/no%20way/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown provider: no way\"}}"
+  },
+  {
+    "call": "credentials no body: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be valid JSON\"}}"
+  },
+  {
+    "call": "credentials bad json: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be valid JSON\"}}"
+  },
+  {
+    "call": "credentials null: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "credentials array: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "credentials empty: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"at least one credential field is required\"}}"
+  },
+  {
+    "call": "credentials non-string: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"field teamId must be a string\"}}"
+  },
+  {
+    "call": "credentials rejected: POST /providers/hetzner/credentials",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"hetzner rejected the token\"}}",
+    "backend": [
+      {
+        "setProviderCredentials": [
+          "hetzner",
+          {
+            "token": "rejected"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "credentials ok: POST /providers/vercel/credentials",
+    "status": 200,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "setProviderCredentials": [
+          "vercel",
+          {
+            "token": "t",
+            "teamId": "team",
+            "id": "field-named-id"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "credentials plugin: POST /providers/my-plugin/credentials",
+    "status": 200,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "setProviderCredentials": [
+          "my-plugin",
+          {
+            "apiKey": "k"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "size-check no body: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be valid JSON\"}}"
+  },
+  {
+    "call": "size-check bad json: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be valid JSON\"}}"
+  },
+  {
+    "call": "size-check array: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "size-check empty: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"size or location is required\"}}"
+  },
+  {
+    "call": "size-check blank location: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"size or location is required\"}}"
+  },
+  {
+    "call": "size-check numeric size: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"size must be a string\"}}"
+  },
+  {
+    "call": "size-check null agent: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be a string\"}}"
+  },
+  {
+    "call": "size-check bad projectId: POST /providers/hetzner/size-check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"projectId must be a string\"}}"
+  },
+  {
+    "call": "size-check size: POST /providers/daytona/size-check",
+    "status": 200,
+    "body": "{\"rebakeRequired\":true,\"reason\":\"fixed at bake time\"}",
+    "backend": [
+      {
+        "checkProviderSize": [
+          "daytona",
+          "big",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "size-check empty size: POST /providers/daytona/size-check",
+    "status": 200,
+    "body": "{\"rebakeRequired\":false}",
+    "backend": [
+      {
+        "checkProviderSize": [
+          "daytona",
+          "",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "size-check location: POST /providers/hetzner/size-check",
+    "status": 200,
+    "body": "{\"rebakeRequired\":false,\"offered\":false,\"offeredReason\":\"not offered there\"}",
+    "backend": [
+      {
+        "checkProviderSize": [
+          "hetzner",
+          "",
+          {
+            "location": "ash",
+            "agent": "claude",
+            "projectId": "p1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "size-check blank agent: POST /providers/hetzner/size-check",
+    "status": 200,
+    "body": "{\"rebakeRequired\":false,\"offered\":false,\"offeredReason\":\"not offered there\"}",
+    "backend": [
+      {
+        "checkProviderSize": [
+          "hetzner",
+          "cx23",
+          {
+            "location": "nbg1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare no body: POST /providers/hetzner/prepare",
+    "status": 202,
+    "body": "{\"jobId\":\"prep-hetzner\"}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "hetzner",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare bad json: POST /providers/hetzner/prepare",
+    "status": 202,
+    "body": "{\"jobId\":\"prep-hetzner\"}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "hetzner",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare null: POST /providers/hetzner/prepare",
+    "status": 202,
+    "body": "{\"jobId\":\"prep-hetzner\"}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "hetzner",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare array: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "prepare string: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "prepare force string: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"force must be a boolean\"}}"
+  },
+  {
+    "call": "prepare settings bad: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentSettings must be an object of {agent: {key: string|boolean}}\"}}"
+  },
+  {
+    "call": "prepare settings not object: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentSettings must be an object of {agent: {key: string|boolean}}\"}}"
+  },
+  {
+    "call": "prepare settings block array: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentSettings must be an object of {agent: {key: string|boolean}}\"}}"
+  },
+  {
+    "call": "prepare agents not array: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agents must be an array of strings\"}}"
+  },
+  {
+    "call": "prepare agents numeric: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agents must be an array of strings\"}}"
+  },
+  {
+    "call": "prepare agents unknown: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agents must each be one of claude, codex, opencode, pi\"}}"
+  },
+  {
+    "call": "prepare build string: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"build must be a boolean\"}}"
+  },
+  {
+    "call": "prepare size numeric: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"size must be a string\"}}"
+  },
+  {
+    "call": "prepare location numeric: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"location must be a string\"}}"
+  },
+  {
+    "call": "prepare name numeric: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}"
+  },
+  {
+    "call": "prepare two errors: POST /providers/hetzner/prepare",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"force must be a boolean\"}}"
+  },
+  {
+    "call": "prepare full: POST /providers/hetzner/prepare",
+    "status": 202,
+    "body": "{\"jobId\":\"prep-hetzner\"}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "hetzner",
+          {
+            "force": true,
+            "agentSettings": {
+              "claude": {
+                "install": "npm",
+                "tui": true
+              }
+            },
+            "agents": [
+              "codex",
+              "claude"
+            ],
+            "build": false,
+            "size": "cx43",
+            "location": "hel1",
+            "name": "n"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare empty lists: POST /providers/hetzner/prepare",
+    "status": 202,
+    "body": "{\"jobId\":\"prep-hetzner\"}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "hetzner",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare precheck: POST /providers/daytona/prepare",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"missing credentials for daytona\"}}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "daytona",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prepare not found: POST /providers/my-plugin/prepare",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"provider my-plugin not found\"}}",
+    "backend": [
+      {
+        "prepareProvider": [
+          "my-plugin",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prune no body: POST /prune",
+    "status": 200,
+    "body": "{\"kind\":\"general\",\"result\":{\"removedRecords\":[\"r1\"],\"removedVolumes\":[],\"dryRun\":false},\"projectConfigs\":[]}",
+    "backend": [
+      {
+        "pruneFleet": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prune bad json: POST /prune",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+  },
+  {
+    "call": "prune null: POST /prune",
+    "status": 200,
+    "body": "{\"kind\":\"general\",\"result\":{\"removedRecords\":[\"r1\"],\"removedVolumes\":[],\"dryRun\":false},\"projectConfigs\":[]}",
+    "backend": [
+      {
+        "pruneFleet": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prune array: POST /prune",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "prune bad all: POST /prune",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"all must be a boolean\"}}"
+  },
+  {
+    "call": "prune bad dryRun: POST /prune",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"dryRun must be a boolean\"}}"
+  },
+  {
+    "call": "prune bad provider: POST /prune",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be a string\"}}"
+  },
+  {
+    "call": "prune docker: POST /prune",
+    "status": 200,
+    "body": "{\"kind\":\"general\",\"result\":{\"removedRecords\":[\"r1\"],\"removedVolumes\":[],\"dryRun\":false},\"projectConfigs\":[]}",
+    "backend": [
+      {
+        "pruneFleet": [
+          {
+            "all": true,
+            "dryRun": false
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prune cloud: POST /prune",
+    "status": 200,
+    "body": "{\"kind\":\"cloud\",\"provider\":\"hetzner\",\"dryRun\":true,\"orphans\":[{\"sandboxId\":\"s1\",\"name\":\"n\",\"state\":\"running\",\"createdAt\":\"2026-01-01\"}],\"deleted\":0,\"failed\":0,\"reaped\":0}",
+    "backend": [
+      {
+        "pruneFleet": [
+          {
+            "dryRun": true,
+            "provider": "hetzner"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "prune error: POST /prune",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"a prune is already running\"}}",
+    "backend": [
+      {
+        "pruneFleet": [
+          {
+            "provider": "busy"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "hosts list: GET /hosts",
+    "status": 200,
+    "body": "{\"hosts\":[{\"alias\":\"studio\",\"ssh\":\"me@studio:2222\",\"baked\":true,\"bakedImageRef\":\"agentbox/box:abc\",\"default\":true,\"managedKey\":true},{\"alias\":\"spare\",\"ssh\":\"spare\",\"baked\":false,\"default\":false}]}",
+    "backend": [
+      {
+        "listRemoteDockerHosts": []
+      }
+    ]
+  },
+  {
+    "call": "hosts post no body: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be valid JSON\"}}"
+  },
+  {
+    "call": "hosts post bad json: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be valid JSON\"}}"
+  },
+  {
+    "call": "hosts post null: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "hosts post array: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+  },
+  {
+    "call": "hosts post empty: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"alias must be a plain name (letters, digits, ., _, -; no @, :, /)\"}}"
+  },
+  {
+    "call": "hosts post bad alias: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"alias must be a plain name (letters, digits, ., _, -; no @, :, /)\"}}"
+  },
+  {
+    "call": "hosts post numeric alias: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"alias must be a plain name (letters, digits, ., _, -; no @, :, /)\"}}"
+  },
+  {
+    "call": "hosts post no ssh: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ssh is required (an ~/.ssh/config alias or [user@]host[:port])\"}}"
+  },
+  {
+    "call": "hosts post blank ssh: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ssh is required (an ~/.ssh/config alias or [user@]host[:port])\"}}"
+  },
+  {
+    "call": "hosts post bad default: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"default must be a boolean\"}}"
+  },
+  {
+    "call": "hosts post connection not object: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection must be an object\"}}"
+  },
+  {
+    "call": "hosts post connection null: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection must be an object\"}}"
+  },
+  {
+    "call": "hosts post connection no host: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection.host is required when connection is given\"}}"
+  },
+  {
+    "call": "hosts post connection alias host: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection.host must be a hostname or IP\"}}"
+  },
+  {
+    "call": "hosts post connection blank user: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection.user must be a non-empty string\"}}"
+  },
+  {
+    "call": "hosts post connection bad port: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection.port must be a port number\"}}"
+  },
+  {
+    "call": "hosts post connection float port: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"connection.port must be a port number\"}}"
+  },
+  {
+    "call": "hosts post identity not pem: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"identity must be a PEM-encoded private key\"}}"
+  },
+  {
+    "call": "hosts post identity too big: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"identity is too large to be a private key\"}}"
+  },
+  {
+    "call": "hosts post identity no connection: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"identity requires connection (send the ssh -G expansion)\"}}"
+  },
+  {
+    "call": "hosts post duplicate: POST /hosts",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"host alias \\\"dup\\\" already exists\"}}",
+    "backend": [
+      {
+        "addRemoteDockerHost": [
+          "dup",
+          "x",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "hosts post unreachable: POST /hosts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"down: remote engine unusable\"}}",
+    "backend": [
+      {
+        "addRemoteDockerHost": [
+          "down",
+          "x",
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "hosts post ok: POST /hosts",
+    "status": 201,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "addRemoteDockerHost": [
+          "studio2",
+          "me@studio",
+          {
+            "default": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "hosts post shared: POST /hosts",
+    "status": 201,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "addRemoteDockerHost": [
+          "shared.1",
+          "studio",
+          {
+            "connection": {
+              "host": "studio.lan",
+              "user": "me",
+              "port": 2222
+            },
+            "identity": "-----BEGIN OPENSSH PRIVATE KEY-----\nk\n-----END OPENSSH PRIVATE KEY-----\n"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "host delete unknown: DELETE /hosts/nope",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown host alias nope\"}}",
+    "backend": [
+      {
+        "listRemoteDockerHosts": []
+      }
+    ]
+  },
+  {
+    "call": "host delete refused: DELETE /hosts/spare",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"config is locked\"}}",
+    "backend": [
+      {
+        "listRemoteDockerHosts": []
+      },
+      {
+        "removeRemoteDockerHost": [
+          "spare"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "host delete ok: DELETE /hosts/studio",
+    "status": 200,
+    "body": "{\"ok\":true,\"boxesAffected\":[\"box-1\",\"box-2\"]}",
+    "backend": [
+      {
+        "listRemoteDockerHosts": []
+      },
+      {
+        "removeRemoteDockerHost": [
+          "studio"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "host bake unknown: POST /hosts/ghost/bake",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no such host alias ghost\"}}",
+    "backend": [
+      {
+        "bakeRemoteDockerHost": [
+          "ghost"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "host bake conflict: POST /hosts/spare/bake",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"docker daemon is down\"}}",
+    "backend": [
+      {
+        "bakeRemoteDockerHost": [
+          "spare"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "host bake ok: POST /hosts/studio/bake",
+    "status": 202,
+    "body": "{\"jobId\":\"bake-job-1\"}",
+    "backend": [
+      {
+        "bakeRemoteDockerHost": [
+          "studio"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "custody: GET /custody",
+    "status": 200,
+    "body": "{\"enabled\":true,\"entries\":[{\"path\":\"agents/claude/.credentials.json\",\"size\":10,\"sha256\":\"ab\",\"mode\":384,\"updatedAt\":\"2026-01-01T00:00:00Z\"}]}"
+  },
+  {
+    "call": "custody empty prefix: GET /custody?prefix=",
+    "status": 200,
+    "body": "{\"enabled\":true,\"entries\":[{\"path\":\"agents/claude/.credentials.json\",\"size\":10,\"sha256\":\"ab\",\"mode\":384,\"updatedAt\":\"2026-01-01T00:00:00Z\"}]}"
+  },
+  {
+    "call": "custody prefix: GET /custody?prefix=boxes/box-abc",
+    "status": 200,
+    "body": "{\"enabled\":true,\"entries\":[{\"path\":\"boxes/box-abc/claude/.credentials.json\",\"size\":10,\"sha256\":\"ab\",\"mode\":384,\"updatedAt\":\"2026-01-01T00:00:00Z\"}]}"
+  },
+  {
+    "call": "custody bad prefix: GET /custody?prefix=../etc",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"prefix must be a custody scope or scope/subject\"}}"
+  },
+  {
+    "call": "custody unknown scope: GET /custody?prefix=secrets",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"prefix must be a custody scope or scope/subject\"}}"
+  },
+  {
+    "call": "custody list throws: GET /custody?prefix=boxes/broken",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"custody disk unreadable\"}}"
+  },
+  {
+    "call": "custody list throws non-error: GET /custody?prefix=boxes/weird",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"custody list failed\"}}"
+  },
+  {
+    "call": "git-identity: GET /settings/git-identity",
+    "status": 200,
+    "body": "{\"identity\":{\"name\":\"Ada\",\"email\":\"ada@example.com\"}}",
+    "backend": [
+      {
+        "getHubGitIdentity": []
+      }
+    ]
+  },
+  {
+    "call": "git-identity put no body: PUT /settings/git-identity",
+    "status": 200,
+    "body": "{\"identity\":{\"name\":\"Ada\",\"email\":\"ada@example.com\"},\"unchanged\":true}",
+    "backend": [
+      {
+        "setHubGitIdentity": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-identity put bad json: PUT /settings/git-identity",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+  },
+  {
+    "call": "git-identity put null: PUT /settings/git-identity",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": [
+      {
+        "setHubGitIdentity": [
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-identity put array: PUT /settings/git-identity",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": [
+      {
+        "setHubGitIdentity": [
+          [
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-identity put ok: PUT /settings/git-identity",
+    "status": 200,
+    "body": "{\"identity\":{\"name\":\"Ada\",\"email\":\"ada@example.com\"},\"unchanged\":true}",
+    "backend": [
+      {
+        "setHubGitIdentity": [
+          {
+            "ifUnset": true,
+            "identity": {
+              "email": "ada@example.com",
+              "name": "Ada"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-identity put throws: PUT /settings/git-identity",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "setHubGitIdentity": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-access: GET /settings/git-access",
+    "status": 200,
+    "body": "{\"mode\":\"gh\",\"host\":\"github.com\",\"login\":\"ada\",\"tokenPresent\":true}",
+    "backend": [
+      {
+        "getGitAccess": []
+      }
+    ]
+  },
+  {
+    "call": "git-access throws: GET /settings/git-access",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "getGitAccess": []
+      }
+    ]
+  },
+  {
+    "call": "git-accounts: GET /settings/git-accounts",
+    "status": 200,
+    "body": "{\"available\":true,\"accounts\":[{\"host\":\"github.com\",\"login\":\"ada\",\"owners\":[\"acme\"],\"source\":\"token\",\"addedAt\":\"2026-01-02T03:04:05.000Z\",\"lastCheck\":{\"at\":\"2026-01-02T03:04:05.000Z\",\"ok\":true,\"login\":\"ada\"}}]}",
+    "backend": [
+      {
+        "listGitAccounts": []
+      }
+    ]
+  },
+  {
+    "call": "git-accounts throws: GET /settings/git-accounts",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "listGitAccounts": []
+      }
+    ]
+  },
+  {
+    "call": "git-accounts post no body: POST /settings/git-accounts",
+    "status": 201,
+    "body": "{\"account\":{\"host\":\"github.com\",\"login\":\"ada\",\"owners\":[\"acme\"],\"source\":\"token\",\"addedAt\":\"x\"},\"check\":{\"host\":\"github.com\",\"login\":\"ada\",\"scopes\":[\"repo\"],\"overbroad\":[],\"access\":[],\"warnings\":[]},\"warnings\":[],\"moved\":[]}",
+    "backend": [
+      {
+        "addGitAccount": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts post bad json: POST /settings/git-accounts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+  },
+  {
+    "call": "git-accounts post conflict: POST /settings/git-accounts",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"owner acme is held by bob\"}}",
+    "backend": [
+      {
+        "addGitAccount": [
+          {
+            "owners": [
+              "acme"
+            ],
+            "token": "t",
+            "replace": "conflict"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts post ok: POST /settings/git-accounts",
+    "status": 201,
+    "body": "{\"account\":{\"host\":\"github.com\",\"login\":\"ada\",\"owners\":[\"acme\"],\"source\":\"token\",\"addedAt\":\"x\"},\"check\":{\"host\":\"github.com\",\"login\":\"ada\",\"scopes\":[\"repo\"],\"overbroad\":[],\"access\":[],\"warnings\":[]},\"warnings\":[],\"moved\":[]}",
+    "backend": [
+      {
+        "addGitAccount": [
+          {
+            "token": "t",
+            "owners": [
+              "acme"
+            ],
+            "host": "github.com",
+            "source": "token"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts post throws: POST /settings/git-accounts",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "addGitAccount": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts check bad json: POST /settings/git-accounts/check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+  },
+  {
+    "call": "git-accounts check no token: POST /settings/git-accounts/check",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"token is required\"}}",
+    "backend": [
+      {
+        "checkGitAccountToken": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts check ok: POST /settings/git-accounts/check",
+    "status": 200,
+    "body": "{\"host\":\"github.com\",\"login\":\"ada\",\"scopes\":[\"repo\",\"admin:org\"],\"overbroad\":[\"admin:org\"],\"access\":[{\"repo\":\"acme/web\",\"ok\":true,\"status\":200}],\"warnings\":[\"broad\"]}",
+    "backend": [
+      {
+        "checkGitAccountToken": [
+          {
+            "token": "t",
+            "owners": [
+              "acme"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts check throws: POST /settings/git-accounts/check",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "checkGitAccountToken": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login bad json: POST /settings/git-accounts/login",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+  },
+  {
+    "call": "git-accounts login ok: POST /settings/git-accounts/login",
+    "status": 200,
+    "body": "{\"session\":\"sess-1\",\"host\":\"github.com\",\"owners\":[\"acme\"],\"state\":\"waiting\",\"userCode\":\"ABCD-1234\",\"url\":\"https://github.com/login/device\",\"startedAt\":\"2026-01-02T03:04:05.000Z\",\"updatedAt\":\"2026-01-02T03:04:05.000Z\",\"expiresAt\":\"2026-01-02T03:19:05.000Z\"}",
+    "backend": [
+      {
+        "startGitAccountLogin": [
+          {
+            "owners": [
+              "acme"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login throws: POST /settings/git-accounts/login",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "startGitAccountLogin": [
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login get: GET /settings/git-accounts/login/sess-1",
+    "status": 200,
+    "body": "{\"session\":\"sess-1\",\"host\":\"github.com\",\"owners\":[\"acme\"],\"state\":\"error\",\"error\":\"gh exited\",\"startedAt\":\"a\",\"updatedAt\":\"b\",\"expiresAt\":\"c\"}",
+    "backend": [
+      {
+        "getGitAccountLogin": [
+          "sess-1"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login get unknown: GET /settings/git-accounts/login/other",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no sign-in other\"}}",
+    "backend": [
+      {
+        "getGitAccountLogin": [
+          "other"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login get throws: GET /settings/git-accounts/login/sess-1",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "getGitAccountLogin": [
+          "sess-1"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login cancel: DELETE /settings/git-accounts/login/sess-1",
+    "status": 200,
+    "body": "{\"session\":\"sess-1\",\"host\":\"h\",\"owners\":[],\"state\":\"cancelled\",\"startedAt\":\"a\",\"updatedAt\":\"b\",\"expiresAt\":\"c\"}",
+    "backend": [
+      {
+        "cancelGitAccountLogin": [
+          "sess-1"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login cancel unknown: DELETE /settings/git-accounts/login/a%20b",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no sign-in a b\"}}",
+    "backend": [
+      {
+        "cancelGitAccountLogin": [
+          "a b"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-accounts login cancel throws: DELETE /settings/git-accounts/login/sess-1",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "cancelGitAccountLogin": [
+          "sess-1"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-account delete: DELETE /settings/git-accounts/github.com/ada",
+    "status": 200,
+    "body": "{\"host\":\"github.com\",\"login\":\"ada\",\"owners\":[\"acme\"],\"accountRemoved\":true}",
+    "backend": [
+      {
+        "removeGitAccount": [
+          "github.com",
+          "ada",
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-account delete owner: DELETE /settings/git-accounts/github.com/ada?owner=acme",
+    "status": 200,
+    "body": "{\"host\":\"github.com\",\"login\":\"ada\",\"owners\":[],\"accountRemoved\":false}",
+    "backend": [
+      {
+        "removeGitAccount": [
+          "github.com",
+          "ada",
+          "acme"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-account delete empty owner: DELETE /settings/git-accounts/github.com/ada?owner=",
+    "status": 200,
+    "body": "{\"host\":\"github.com\",\"login\":\"ada\",\"owners\":[\"acme\"],\"accountRemoved\":true}",
+    "backend": [
+      {
+        "removeGitAccount": [
+          "github.com",
+          "ada",
+          ""
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-account delete encoded: DELETE /settings/git-accounts/ghe.example%3A8443/a%2Bb?owner=x%20y",
+    "status": 200,
+    "body": "{\"host\":\"ghe.example:8443\",\"login\":\"a+b\",\"owners\":[],\"accountRemoved\":false}",
+    "backend": [
+      {
+        "removeGitAccount": [
+          "ghe.example:8443",
+          "a+b",
+          "x y"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-account delete unknown: DELETE /settings/git-accounts/github.com/ghost",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"no account ghost\"}}",
+    "backend": [
+      {
+        "removeGitAccount": [
+          "github.com",
+          "ghost",
+          null
+        ]
+      }
+    ]
+  },
+  {
+    "call": "git-account delete throws: DELETE /settings/git-accounts/github.com/ada",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"backend exploded\"}}",
+    "backend": [
+      {
+        "removeGitAccount": [
+          "github.com",
+          "ada",
+          null
+        ]
+      }
+    ]
+  }
+]

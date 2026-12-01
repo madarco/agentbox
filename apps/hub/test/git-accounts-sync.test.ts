@@ -14,8 +14,8 @@ import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
 import { createWorkspaceBackend } from '../lib/backend/workspaces';
 import { createGithubPrSync, defaultGhExec, REPO_MISS_TTL_MS } from '../lib/backend/github-prs';
-import { createGitAccountLoginBackend } from '../lib/backend/git-account-login';
-import { createGitAccountsBackend } from '../lib/backend/git-accounts';
+import { createGitAccountLoginBackend } from '../app/(system)/lib/git-account-login';
+import { createGitAccountsBackend } from '../app/(system)/lib/git-accounts';
 import type { BackendDeps } from '../lib/backend/deps';
 import { activateHubGitAccounts } from '../lib/git-auth';
 import { hubCloneUrl } from '../lib/hub-worker';
@@ -145,7 +145,7 @@ describe('workspace PR sync', () => {
 
 describe('activity PR sweep', () => {
   it('passes the recorded repo URL so the account serves its repos', async () => {
-    const { sweepActivityPrs } = await import('../lib/backend/activity');
+    const { sweepActivityPrs } = await import('../app/(approvals)/lib/activity');
     const repoUrls: (string | undefined)[] = [];
     const ledger = {
       openBranches: async () => [

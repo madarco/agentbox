@@ -4,7 +4,7 @@ import {
   summarizeAgentCredentials,
   summarizeSkills,
   type CustodyEntry,
-} from '../lib/custody-view';
+} from '../app/(system)/lib/custody-view';
 
 function entry(path: string, size = 100, updatedAt = '2026-07-27T00:00:00.000Z'): CustodyEntry {
   return { path, size, sha256: 'a'.repeat(64), mode: 0o600, updatedAt };
