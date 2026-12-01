@@ -52,6 +52,9 @@ const LINKED = [
   '.codex',
   '.config/opencode',
   '.local/share/opencode',
+  // macOS finds the login keychain through HOME; without it a host claude (S7's manager)
+  // has only `.claude/.credentials.json`, which goes stale.
+  'Library/Keychains',
 ];
 
 export interface HomeOptions {

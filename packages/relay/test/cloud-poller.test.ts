@@ -433,4 +433,47 @@ describe('CloudBoxPoller actions', () => {
     expect(aborted).toBe(false);
     await set.stopAll();
   });
+
+  it('a re-registration of the same bridge does not lose the actions of the poll in flight', async () => {
+    const { CloudBoxPollers } = await import('../src/cloud-poller.js');
+    // The bridge marks an action delivered when it answers a poll, whether or not
+    // anyone still reads the answer: hold the answer until after the re-registration.
+    const polls: Array<() => void> = [];
+    let closedEarly = 0;
+    const server = createServer((req, res) => {
+      const first = polls.length === 0;
+      const body = { actions: first ? [{ id: 'a1', boxId: 'b', method: 'x' }] : [], events: [] };
+      res.on('close', () => {
+        if (!res.writableEnded) closedEarly++;
+      });
+      polls.push(() => res.end(JSON.stringify({ ...body, status: null, cursor: 0 })));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    cleanups.push(() => new Promise((r) => server.close(() => r())));
+    const port = (server.address() as { port: number }).port;
+    const got: string[] = [];
+    const deps = (label: string) => ({
+      boxId: 'b',
+      previewUrl: `http://127.0.0.1:${String(port)}`,
+      bridgeToken: 'tok',
+      logger: () => {},
+      onAction: async (a: { id: string }) => {
+        got.push(`${label}:${a.id}`);
+      },
+    });
+    const set = new CloudBoxPollers();
+    set.start('b', deps('old'));
+    await expect.poll(() => polls.length).toBe(1);
+    set.start('b', deps('new'));
+    polls[0]!();
+    await expect.poll(() => got).toEqual(['new:a1']);
+    expect(closedEarly).toBe(0);
+
+    // A changed token is another bridge: the poller is replaced.
+    const before = polls.length;
+    set.start('b', { ...deps('token'), bridgeToken: 'tok2' });
+    await expect.poll(() => polls.length).toBeGreaterThan(before);
+    await set.stopAll();
+    server.closeAllConnections();
+  });
 });
