@@ -389,7 +389,7 @@ export interface HistoryRepo {
     scope: TenantScope,
   ): Promise<void>;
   /** Recompute turns/token totals and first/last ts from the projection. */
-  refreshSessionTotals(sessionKey: string, nowMs: number): Promise<void>;
+  refreshSessionTotals(sessionKey: string, nowMs: number, filter: TenantFilter): Promise<void>;
   /** Files with unsealed chunks last written before `beforeMs`. */
   idleUnsealedFiles(beforeMs: number): Promise<number[]>;
   /** Sessions untouched since `beforeMs`. */
@@ -415,7 +415,7 @@ export interface HistoryRepo {
   /** Neither the box record nor the ledger knows the session's box: stop looking. */
   markUnplaceable(key: string): Promise<void>;
   /** Stamp a session's placement and copy it onto its perf rows. */
-  setSessionPlacement(key: string, placement: BoxPlacement): Promise<void>;
+  setSessionPlacement(key: string, placement: BoxPlacement, filter: TenantFilter): Promise<void>;
   /** A session's perf rows as stored, for a re-parse to put back if it fails. */
   perfRowsOf(key: string): Promise<StoredPerfRows>;
   /** Replace a session's perf rows with `rows`, atomically. */
@@ -465,7 +465,7 @@ export interface HistoryRepo {
   clearSessionTitle(key: string): Promise<void>;
   setSessionParserVersion(key: string, version: number): Promise<void>;
   /** Forget a session's live row (a re-parse derives it again). */
-  clearLive(key: string): Promise<void>;
+  clearLive(key: string, filter: TenantFilter): Promise<void>;
   /**
    * The newest plan limits a session on subscription `account`
    * (`agent/account`) reported, or null (hub settings Phase 3b).
@@ -852,7 +852,9 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
         // Before any record is written, so the session's first perf rows carry it.
         if (!existing && !host) {
           const place = await placementFor(o.boxId);
-          if (place && place !== 'unknown') await repo.setSessionPlacement(sessionKey, place);
+          if (place && place !== 'unknown') {
+            await repo.setSessionPlacement(sessionKey, place, scope);
+          }
         }
       }
     } else if (frame.reset && frame.offset === 0) {
@@ -861,7 +863,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       await repo.clearFileRecords(file.id);
       // The live row is derived from every file of the session; the rewritten
       // one's values must not outlive it. The other files refill it as they ship.
-      if (file.sessionKey) await repo.clearLive(file.sessionKey);
+      if (file.sessionKey) await repo.clearLive(file.sessionKey, file);
       file = { ...file, generation: file.generation + 1, offset: 0, sha256: '', parseState: null };
       await repo.updateFile(file.id, {
         generation: file.generation,
@@ -912,7 +914,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
           await repo.insertRecords(file.sessionKey, file.id, r.records, file);
         }
         if (!host) await recordAuthOf(r.records, frame.origin, frame.agent, file);
-        await repo.refreshSessionTotals(file.sessionKey, now());
+        await repo.refreshSessionTotals(file.sessionKey, now(), file);
         if (r.records.length > 0) sessionUpdated(file.sessionKey, host ? null : boxId);
       } catch (e) {
         // A parser bug must not lose raw bytes: the projection is re-derivable.
@@ -941,7 +943,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     const spansBefore = await repo.sessionSpans(key);
     for (const f of files) await repo.clearFileRecords(f.id);
     await repo.clearSessionTitle(key);
-    await repo.clearLive(key);
+    await repo.clearLive(key, session ?? ALL_ORGANIZATIONS);
     let ok = true;
     for (const f of files) {
       let state: ParseState = {};
@@ -967,7 +969,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     }
     // Keep the session's activity time: a re-parse is not activity (ordering,
     // retention).
-    await repo.refreshSessionTotals(key, session?.updatedAt ?? now());
+    await repo.refreshSessionTotals(key, session?.updatedAt ?? now(), session ?? ALL_ORGANIZATIONS);
     if (ok) {
       // Backup first: a crash between the two leaves a stale session whose rows
       // are complete (the next run redoes it), never a current one that a
@@ -1163,7 +1165,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
           const place = byBox.get(r.boxId);
           if (place === 'unknown' || place === undefined) continue;
           if (place) {
-            await serialized(() => repo.setSessionPlacement(r.key, place));
+            await serialized(() => repo.setSessionPlacement(r.key, place, ALL_ORGANIZATIONS));
             done++;
           } else {
             // A box that predates the ledger, or one this hub never saw: asking

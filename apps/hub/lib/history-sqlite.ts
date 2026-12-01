@@ -1332,7 +1332,8 @@ export async function openSqliteHistoryRepo(
         }
       });
     },
-    async refreshSessionTotals(key, nowMs) {
+    async refreshSessionTotals(key, nowMs, filter) {
+      const o = orgWhere(filter);
       // Only the session's own organization's rows count toward it.
       db.prepare(
         `UPDATE history_sessions SET
@@ -1350,8 +1351,8 @@ export async function openSqliteHistoryRepo(
              WHERE t.session_key = ?1 AND t.organization_id = history_sessions.organization_id
                AND t.kind = 'turn' AND t.role = 'user' ORDER BY t.file_id, t.at LIMIT 1)),
            updated_at = ?2
-         WHERE key = ?1`,
-      ).run(key, nowMs);
+         WHERE key = ?1${o.sql}`,
+      ).run(key, nowMs, ...o.args);
     },
     async idleUnsealedFiles(beforeMs) {
       return (
@@ -1429,12 +1430,19 @@ export async function openSqliteHistoryRepo(
           .all(afterKey, limit) as Row[]
       ).map((r) => ({ key: String(r.key), boxId: String(r.box_id) }));
     },
-    async setSessionPlacement(key, p) {
+    async setSessionPlacement(key, p, filter) {
       tx(() => {
-        db.prepare(
-          `UPDATE history_sessions SET perf_provider = ?, perf_size = ?, perf_location = ?, perf_placed = 1
-           WHERE key = ?`,
-        ).run(p.provider, p.size ?? null, p.location ?? null, key);
+        const o = orgWhere(filter);
+        const r = db
+          .prepare(
+            `UPDATE history_sessions SET perf_provider = ?, perf_size = ?, perf_location = ?, perf_placed = 1
+             WHERE key = ?${o.sql}`,
+          )
+          .run(p.provider, p.size ?? null, p.location ?? null, key, ...o.args) as {
+          changes?: number | bigint;
+        };
+        // Another organization's session of this key: its perf rows are not this write's.
+        if (Number(r.changes ?? 0) === 0) return;
         // Rows written before the stamp carry what the session had then.
         for (const t of ['perf_turns', 'perf_api_errors']) {
           db.prepare(
@@ -1629,8 +1637,9 @@ export async function openSqliteHistoryRepo(
     async clearSessionTitle(key) {
       db.prepare('UPDATE history_sessions SET title = NULL WHERE key = ?').run(key);
     },
-    async clearLive(key) {
-      db.prepare('DELETE FROM history_live WHERE session_key = ?').run(key);
+    async clearLive(key, filter) {
+      const o = orgWhere(filter);
+      db.prepare(`DELETE FROM history_live WHERE session_key = ?${o.sql}`).run(key, ...o.args);
     },
     async accountLimits(account, filter) {
       const r = limitsGet(account, filter);

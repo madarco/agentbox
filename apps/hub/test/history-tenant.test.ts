@@ -1,0 +1,157 @@
+// Organization scoping of history.db: a second organization's rows are
+// invisible to the first one's reads and untouched by its writes.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
+import { createHistoryService } from '../app/(history)/lib/history';
+import { createMemoryService } from '../app/(history)/lib/history-memory';
+import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
+import { memArchive, registerTestClaude, transcriptFrames } from './_history-fixture';
+
+const A = DEFAULT_TENANT_SCOPE;
+const B: TenantScope = { organizationId: 'org_second', teamId: 'team_second' };
+const SA = 'aaaaaaaa-1111-2222-3333-444444444444';
+const SB = 'bbbbbbbb-1111-2222-3333-444444444444';
+const TABLES = [
+  'history_sessions',
+  'history_files',
+  'history_chunks',
+  'history_turns',
+  'history_usage',
+  'history_spans',
+  'history_live',
+  'history_auth',
+  'history_memory',
+];
+
+let dir = '';
+beforeAll(() => {
+  registerTestClaude();
+  dir = mkdtempSync(join(tmpdir(), 'history-tenant-'));
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Every row the second organization holds, as stored. */
+function rowsOf(path: string, org: string): Record<string, unknown[]> {
+  const db = new DatabaseSync(path);
+  try {
+    return Object.fromEntries(
+      TABLES.map((t) => [
+        t,
+        db.prepare(`SELECT * FROM ${t} WHERE organization_id = ? ORDER BY rowid`).all(org),
+      ]),
+    );
+  } finally {
+    db.close();
+  }
+}
+
+describe('history scoped by organization', () => {
+  it('keeps each organization to its own rows', async () => {
+    const path = join(dir, 'history.db');
+    let t = Date.UTC(2026, 10, 22, 12);
+    const now = () => t;
+    const repo = await openSqliteHistoryRepo(path);
+    const svc = createHistoryService({ repo, archive: memArchive(), retentionDays: 90, now });
+    const memory = createMemoryService({ repo: await openSqliteMemoryRepo(path), now });
+    const memRepo = await openSqliteMemoryRepo(path);
+
+    // The second organization first: its box, its session, its memory, its auth evidence.
+    for (const f of transcriptFrames({ boxId: 'box-b', boxName: 'b' }, SB, '2026-11-21')) {
+      expect(await svc.ingest(f, B)).toMatchObject({ ok: true });
+    }
+    await memRepo.insert(
+      {
+        repoKey: 'github.com/o/r',
+        agent: 'claude',
+        scope: 'project',
+        path: 'MEMORY.md',
+        sha256: 'x',
+        size: 1,
+        deleted: false,
+        boxId: 'box-b',
+        boxName: 'b',
+        provider: 'docker',
+        hostId: null,
+        createdAt: t,
+      },
+      Buffer.from('b'),
+      B,
+    );
+    await repo.recordAuth(
+      { account: 'claude/default', box: 'b', kind: 'ok', ts: '2026-11-21T10:00:00Z' },
+      B,
+    );
+    await svc.refreshUsageSpans();
+    const before = rowsOf(path, B.organizationId);
+    expect(before.history_sessions).toHaveLength(1);
+    expect(before.history_turns.length).toBeGreaterThan(0);
+    expect(before.history_spans.length).toBeGreaterThan(0);
+
+    // The default organization writes: its own session, a frame naming the other
+    // organization's session id from its own box, memory and auth evidence.
+    t += 60_000;
+    for (const f of transcriptFrames({ boxId: 'box-a', boxName: 'a' }, SA, '2026-11-22')) {
+      expect(await svc.ingest(f)).toMatchObject({ ok: true });
+    }
+    for (const f of transcriptFrames({ boxId: 'box-a2', boxName: 'a2' }, SB, '2026-11-22')) {
+      await svc.ingest(f, A);
+    }
+    await memory.memoryPut({
+      repoKey: 'github.com/o/r',
+      agent: 'claude',
+      scope: 'project',
+      path: 'MEMORY.md',
+      bytes: Buffer.from('a'),
+      origin: { boxId: 'box-a', boxName: 'a', provider: 'docker' },
+    });
+    await repo.recordAuth(
+      {
+        account: 'claude/default',
+        box: 'b',
+        kind: 'fail',
+        ts: '2026-11-22T10:00:00Z',
+        error: 'x',
+      },
+      A,
+    );
+    await svc.refreshUsageSpans();
+    await svc.reparse();
+    expect(rowsOf(path, B.organizationId)).toEqual(before);
+
+    // Reads in the default organization see none of the second's rows.
+    const sessions = await svc.listSessions({}, A);
+    expect(sessions.map((s) => s.boxId)).toEqual(['box-a']);
+    expect(await svc.resolveSession(SB, A)).toMatchObject({ ok: false, code: 'not_found' });
+    expect(await svc.sessionDetail(`claude:${SB}`, A)).toBeNull();
+    // The default organization's own frame under the other's session id keeps its
+    // turns (stamped with it); its usage rows share the other's keys and are left
+    // out rather than written over the other's. The other organization adds nothing.
+    expect(await svc.search('please', 20, A)).toHaveLength(2);
+    const usage = await svc.usage({ scope: A, by: [], tzOffsetMin: 0, limit: 10 });
+    expect(usage.totals).toMatchObject({ messages: 2, totalTokens: 125 });
+    const window = { sinceMs: 0, untilMs: Date.UTC(2030, 0, 1) };
+    const spans = await repo.usageSpans({ ...window, scope: A, idleGapMs: 10 * 60_000 });
+    expect(new Set(spans.map((s) => s.sessionKey))).toEqual(new Set([`claude:${SA}`]));
+    const tokens = await repo.usageTokens({ ...window, scope: A, zone: [] });
+    expect(tokens.reduce((n, r) => n + r.tokens, 0)).toBe(125);
+    const memKey = { repoKey: 'github.com/o/r', agent: 'claude', scope: 'project' as const };
+    expect((await memory.versions(memKey, 'MEMORY.md', A)).map((v) => v.origin.boxId)).toEqual([
+      'box-a',
+    ]);
+    expect((await memory.sets(A))[0]).toMatchObject({ versions: 1 });
+
+    // And the second organization reads its own.
+    expect((await svc.listSessions({}, B)).map((s) => s.boxId)).toEqual(['box-b']);
+    expect(await svc.resolveSession(SB, B)).toMatchObject({ ok: true });
+    expect((await memory.versions(memKey, 'MEMORY.md', B)).map((v) => v.origin.boxId)).toEqual([
+      'box-b',
+    ]);
+    expect((await repo.accountAuth('claude/default', B)).boxes[0]).toMatchObject({
+      failedAt: null,
+    });
+  });
+});
