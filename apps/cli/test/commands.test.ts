@@ -83,13 +83,14 @@ describe('lifecycle CLI surface', () => {
     );
   });
 
-  it('install takes --force and --dry-run, plus `cmux`, `herdr`, `portless`, `codex`, and `app` subcommands', () => {
+  it('install takes --force and --dry-run, plus `cmux`, `herdr`, `portless`, `codex`, `claude`, and `app` subcommands', () => {
     expect(installCommand.name()).toBe('install');
     expect(installCommand.commands.map((c) => c.name())).toEqual([
       'cmux',
       'herdr',
       'portless',
       'codex',
+      'claude',
       'app',
     ]);
     const longs = installCommand.options.map((o) => o.long);
