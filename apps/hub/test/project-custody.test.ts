@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createProjectCustodySlugs } from '../lib/backend/project-custody';
-import { matchProjects } from '../lib/files-view';
+import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
+import { matchProjects } from '../app/(system)/lib/files-view';
 
 describe('project custody slugs', () => {
   it('expands an ssh alias for a project folder on this machine', async () => {

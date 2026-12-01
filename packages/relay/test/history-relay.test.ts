@@ -75,6 +75,25 @@ describe('HistoryRelay', () => {
     });
   });
 
+  it("passes the box's organization next to the frame", async () => {
+    const scopes: unknown[] = [];
+    const other = { organizationId: 'org_other', teamId: null };
+    const relay = new HistoryRelay({
+      ...base,
+      sink: {
+        ingest: async (_f, scope) => {
+          scopes.push(scope);
+          return { ok: true, offset: 0, sha256: 'h' };
+        },
+      },
+      captureEnabled: async () => true,
+      tenantOf: async (boxId) =>
+        boxId === 'box-1' ? other : { organizationId: 'org_default', teamId: null },
+    });
+    await relay.chunk(reg({ kind: 'cloud' }), frame('x\n'));
+    expect(scopes).toEqual([other]);
+  });
+
   it("redacts the host's exact secrets before the sink, length-preserving", async () => {
     const sink = sinkRecorder();
     const relay = new HistoryRelay({ ...base, sink, captureEnabled: async () => true });

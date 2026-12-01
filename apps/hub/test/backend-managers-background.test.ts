@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import { BACKGROUND_STOP_NOTICE, createManagerBackend } from '../lib/backend/managers';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
-import type { BackendDeps } from '../lib/backend/deps';
+import { BACKGROUND_STOP_NOTICE, createManagerBackend } from '../app/(workspaces)/lib/managers';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
+import type { BackendDeps } from '../lib/backend-deps';
 import { readTimeline } from '@agentbox/relay';
 
 const S1 = '885c3dca-61c2-4f2e-9a70-67063a05aa4d';

@@ -7,6 +7,7 @@ import type {
   PromptKind as CorePromptKind,
   SkillSelection,
   LlmProxyRecord,
+  TenantScope,
 } from '@agentbox/core';
 
 export type { SkillSelection };
@@ -267,6 +268,11 @@ export interface RegisterBoxBody {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection (see `BoxRegistration.skills`). */
   skills?: SkillSelection;
+  /**
+   * The organization and team a new box registers under; absent = the default.
+   * Ignored on a re-register: a box never moves.
+   */
+  tenant?: TenantScope;
   /** The box repo's origin remote URL (for GitHub-App lease repo resolution). */
   originUrl?: string;
   /** Public VM IP/host for direct-SSH providers (PC adoption). */

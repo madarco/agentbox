@@ -1,4 +1,10 @@
-import { classifyLifecycleError, createStepClock, type LifecycleStep } from '@agentbox/core';
+import {
+  ALL_ORGANIZATIONS,
+  type TenantScope,
+  classifyLifecycleError,
+  createStepClock,
+  type LifecycleStep,
+} from '@agentbox/core';
 import { sshHostOfRemote } from '@agentbox/config';
 import {
   activeGitAccountsFile,
@@ -41,6 +47,8 @@ export type CreateBoxFn = (
   jobId: string,
   /** A create step began (`CreateBoxRequest.onStep`); the drain owns the clock. */
   onStep?: (step: LifecycleStep) => void,
+  /** The organization and team the job was enqueued for; the box registers there. */
+  tenant?: TenantScope,
 ) => Promise<{ boxId: string; agentStartError?: string; warnings?: string[] }>;
 
 /**
@@ -107,6 +115,8 @@ export interface CreateBoxDeps {
     startAgent?: boolean;
     /** Box-shaping flags the CLI resolved (snapshot/image/withEnv/...); see CreateJobRequestOpts. */
     opts?: CreateJobRequest['opts'];
+    /** The organization and team the box registers under. */
+    tenant?: TenantScope;
     onLog?: (line: string) => void;
     /** Pass to `provider.create` as `onStep`, and mark the agent start with it. */
     onStep?: (step: LifecycleStep) => void;
@@ -326,7 +336,7 @@ function gitFailureReason(message: string): string {
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
 export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
-  return async (request, jobId, onStep) => {
+  return async (request, jobId, onStep, tenant) => {
     const log = deps.logFor?.(jobId) ?? deps.log ?? (() => {});
     const step = onStep ?? (() => {});
     const dir = deps.tmpDir(jobId);
@@ -406,6 +416,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         // Box-shaping flags the CLI resolved, so a control-box create isn't built
         // with defaults where the user asked for a snapshot / image / env / etc.
         opts: request.opts,
+        ...(tenant ? { tenant } : {}),
         onLog: log,
         onStep: step,
       });
@@ -433,7 +444,8 @@ export async function drainOneCreateJob(
   workerId: string,
 ): Promise<string | null> {
   if (!store.claimNextCreateJob || !store.completeCreateJob) return null;
-  const job = await store.claimNextCreateJob(workerId);
+  // The worker serves the whole hub: it claims every organization's jobs.
+  const job = await store.claimNextCreateJob(workerId, ALL_ORGANIZATIONS);
   if (!job) return null;
   // Step timing (docs/sandbox-benchmark-plan.md, Phase 1): the create marks its
   // phases, this drain closes the last one and records them on the job.
@@ -443,8 +455,11 @@ export async function drainOneCreateJob(
   // (which would drop the box id and add a second failed step).
   let outcome: { status: 'done' | 'failed'; result: CreateJobResult };
   try {
-    const { boxId, agentStartError, warnings } = await createBox(job.request, job.id, (s) =>
-      clock.begin(s),
+    const { boxId, agentStartError, warnings } = await createBox(
+      job.request,
+      job.id,
+      (s) => clock.begin(s),
+      job.tenant,
     );
     const warned = warnings?.length ? { warnings } : {};
     if (agentStartError) {
@@ -482,7 +497,7 @@ export async function drainOneCreateJob(
       },
     };
   }
-  await store.completeCreateJob(job.id, outcome.status, outcome.result);
+  await store.completeCreateJob(job.id, outcome.status, outcome.result, ALL_ORGANIZATIONS);
   return job.id;
 }
 

@@ -23,7 +23,7 @@ import {
   createAccountBackend,
   parsePropagateOutput,
   subscriptionsOf,
-} from '../lib/backend/accounts';
+} from '../app/(subscriptions)/lib/accounts';
 
 let dir: string;
 let removed: string[];

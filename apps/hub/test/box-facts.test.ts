@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { createBoxFactSeams } from '../lib/backend/box-facts';
+import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
 
 const box = { id: 'box1', name: 'box-one', projectRoot: '/repo' } as BoxRecord;
 

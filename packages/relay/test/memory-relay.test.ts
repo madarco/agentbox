@@ -85,6 +85,22 @@ describe('MemoryRelay', () => {
     ]);
   });
 
+  it("seeds and writes in the box's organization", async () => {
+    const sink = fakeSink();
+    const tenant = { organizationId: 'org_other', teamId: null };
+    const relay = base({ sink, tenantOf: async () => tenant });
+    await relay.seed(reg());
+    await relay.put(reg(), {
+      agent: 'claude',
+      path: 'MEMORY.md',
+      content: Buffer.from('x').toString('base64'),
+    });
+    expect(sink.calls.map((c) => [c.op, c.tenant])).toEqual([
+      ['seed', tenant],
+      ['put', tenant],
+    ]);
+  });
+
   it('with no hub: the host copy, no write-back', async () => {
     const r = base();
     const reply = await r.seed(reg());

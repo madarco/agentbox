@@ -2,6 +2,11 @@
 
 import { usePathname } from 'next/navigation';
 import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import {
+  IdentityProvider,
+  TwoFactorGate,
+  type ShellIdentity,
+} from '@/app/(iam)/components/identity';
 import { AppSidebar } from '@/components/app-sidebar';
 import { LinkedHubBanner } from '@/components/linked-hub-banner';
 import { LiveRefresh } from '@/components/live-refresh';
@@ -34,18 +39,29 @@ function ShellFrame({ children }: { children: ReactNode }) {
   );
 }
 
-export function HubShell({ data, children }: { data: HubState; children: ReactNode }) {
+export function HubShell({
+  data,
+  identity,
+  children,
+}: {
+  data: HubState;
+  identity: ShellIdentity | null;
+  children: ReactNode;
+}) {
   // The linked-hub banner stays pinned above the topbar, so everything else that
   // sticks to the viewport top has to start below it. One variable keeps the
   // banner's own height and that offset from drifting apart.
   const style = { '--banner-h': data.controlPlane ? '36px' : '0px' } as CSSProperties;
   return (
     <HubProvider data={data}>
-      <LiveRefresh />
-      <div style={style}>
-        <LinkedHubBanner />
-        <ShellFrame>{children}</ShellFrame>
-      </div>
+      <IdentityProvider identity={identity}>
+        <LiveRefresh />
+        <TwoFactorGate />
+        <div style={style}>
+          <LinkedHubBanner />
+          <ShellFrame>{children}</ShellFrame>
+        </div>
+      </IdentityProvider>
     </HubProvider>
   );
 }

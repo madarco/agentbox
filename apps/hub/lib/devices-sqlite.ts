@@ -5,9 +5,10 @@
 //
 // Imported only by server.ts (dynamically, password profile), never by a Next
 // route — those reach the service through `globalThis.__AGENTBOX_HUB_DEVICES`.
+import { ensureTenantColumns } from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { DeviceRecord, DeviceRepo } from './backend/devices';
+import type { DeviceRecord, DeviceRepo } from '../app/(devices)/lib/devices';
 
 interface Row {
   id: string;
@@ -16,6 +17,8 @@ interface Row {
   last_seen_at: number | null;
   revoked_at: number | null;
   user_id: string | null;
+  organization_id: string;
+  team_id: string | null;
 }
 
 const toRecord = (r: Row): DeviceRecord => ({
@@ -25,9 +28,11 @@ const toRecord = (r: Row): DeviceRecord => ({
   lastSeenAt: r.last_seen_at === null ? null : Number(r.last_seen_at),
   revokedAt: r.revoked_at === null ? null : Number(r.revoked_at),
   userId: r.user_id,
+  organizationId: r.organization_id,
+  teamId: r.team_id,
 });
 
-const COLS = 'id, label, created_at, last_seen_at, revoked_at, user_id';
+const COLS = 'id, label, created_at, last_seen_at, revoked_at, user_id, organization_id, team_id';
 
 export async function openSqliteDeviceRepo(path: string): Promise<DeviceRepo> {
   const { DatabaseSync } = await import('node:sqlite');
@@ -44,14 +49,16 @@ export async function openSqliteDeviceRepo(path: string): Promise<DeviceRepo> {
     revoked_at INTEGER,
     user_id TEXT
   )`);
+  ensureTenantColumns(db, ['devices'], { index: false });
 
   const getStmt = db.prepare(`SELECT ${COLS} FROM devices WHERE id = ?`);
   const listStmt = db.prepare(`SELECT ${COLS} FROM devices ORDER BY created_at`);
   const byHashStmt = db.prepare(`SELECT ${COLS} FROM devices WHERE token_hash = ?`);
   const upsertStmt = db.prepare(
-    `INSERT INTO devices (id, label, token_hash, created_at) VALUES (?, ?, ?, ?)
+    `INSERT INTO devices (id, label, token_hash, created_at, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET label = excluded.label, token_hash = excluded.token_hash,
-       revoked_at = NULL`,
+       revoked_at = NULL, organization_id = excluded.organization_id, team_id = excluded.team_id`,
   );
   const labelStmt = db.prepare('UPDATE devices SET label = ? WHERE id = ?');
   const revokeStmt = db.prepare(
@@ -71,8 +78,8 @@ export async function openSqliteDeviceRepo(path: string): Promise<DeviceRepo> {
       const r = byHashStmt.get(hash) as Row | undefined;
       return r ? toRecord(r) : null;
     },
-    enroll: ({ id, label, tokenHash, now }) => {
-      upsertStmt.run(id, label, tokenHash, now);
+    enroll: ({ id, label, tokenHash, now, tenant }) => {
+      upsertStmt.run(id, label, tokenHash, now, tenant.organizationId, tenant.teamId);
       return get(id)!;
     },
     setLabel: (id, label) => Number(labelStmt.run(label, id).changes) > 0,

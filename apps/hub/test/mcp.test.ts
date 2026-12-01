@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -7,10 +8,10 @@ import {
   type McpApprovalRequest,
   type McpBoxScope,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
-import { createMemoryService } from '../lib/backend/history-memory';
-import { createMcpServer, type McpHubScope, type McpScope } from '../lib/backend/mcp';
-import { historyMcpTools } from '../lib/backend/mcp-history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
+import { createMemoryService } from '../app/(history)/lib/history-memory';
+import { createMcpServer, type McpHubScope, type McpScope } from '../lib/mcp-server';
+import { historyMcpTools } from '../app/(history)/lib/mcp-history';
 import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
 
 const mod: AgentHistoryModule = {
@@ -149,7 +150,7 @@ describe('MCP protocol', () => {
     const list = (await server.handle(
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
       hubScope,
-    )) as { result: { tools: Array<{ name: string }> } };
+    )) as { result: { tools: Array<{ name: string; inputSchema: unknown }> } };
     expect(list.result.tools.map((t) => t.name)).toEqual([
       'sessions_list',
       'sessions_search',
@@ -158,6 +159,40 @@ describe('MCP protocol', () => {
       'memory_get',
       'memory_propose',
     ]);
+    // Fields taken from the procedure a tool wraps, with the tool's own types on top.
+    const schemaOf = (name: string) =>
+      list.result.tools.find((t) => t.name === name)?.inputSchema as {
+        properties: Record<string, { type?: string; description?: string }>;
+        required?: string[];
+        additionalProperties: boolean;
+      };
+    const sessions = schemaOf('sessions_list');
+    expect(Object.keys(sessions.properties)).toEqual([
+      'agent',
+      'box',
+      'since',
+      'limit',
+      'offset',
+      'repo',
+    ]);
+    expect(sessions.properties.box).toEqual({
+      type: 'string',
+      description: 'Only this box: its id or name.',
+    });
+    expect(sessions.properties.limit).toEqual({
+      type: 'integer',
+      minimum: 1,
+      maximum: 100,
+      default: 20,
+      description: 'Default 20, max 100.',
+    });
+    expect(schemaOf('session_get').properties.id?.type).toBe('string');
+    expect(schemaOf('session_get').required).toEqual(['id']);
+    expect(schemaOf('memory_get').properties.version).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+    });
+    expect(sessions.additionalProperties).toBe(false);
     expect(await server.handle({ jsonrpc: '2.0', id: 3, method: 'ping' }, hubScope)).toEqual({
       jsonrpc: '2.0',
       id: 3,
@@ -176,6 +211,20 @@ describe('MCP protocol', () => {
 });
 
 describe('history tools', () => {
+  it("reads in the hub caller's organization", async () => {
+    const { server } = await setup();
+    const own = await call(server, hubScope, 'sessions_list', {});
+    expect((own.structuredContent.sessions as unknown[]).length).toBeGreaterThan(0);
+    const other: McpHubScope = {
+      ...hubScope,
+      tenant: { organizationId: 'org_other', teamId: null },
+    };
+    const none = await call(server, other, 'sessions_list', {});
+    expect(none.structuredContent.sessions).toEqual([]);
+    const got = await call(server, other, 'session_get', { id: A });
+    expect(got.isError).toBe(true);
+  });
+
   it("limits a box to its own repository's sessions, across URL spellings", async () => {
     const { server } = await setup();
     const scope = boxScope('github.com/owner/repo');
@@ -244,7 +293,7 @@ describe('history tools', () => {
     expect(approvals[0]!.message).toContain('feedback-tests.md');
     await new Promise((res) => setTimeout(res, 20));
     const key = { repoKey: 'github.com/owner/repo', agent: 'claude', scope: 'project' as const };
-    const file = await memory.file(key, 'feedback-tests.md');
+    const file = await memory.file(key, 'feedback-tests.md', undefined, ALL_ORGANIZATIONS);
     expect(file?.bytes.toString()).toBe('run the tests first; token ******');
     expect(file?.view.origin.boxId).toBe('box-new');
     const list = await call(server, scope, 'memory_list', {});
@@ -265,7 +314,7 @@ describe('history tools', () => {
     );
     expect(rejected.structuredContent.status).toBe('pending');
     await new Promise((res) => setTimeout(res, 20));
-    expect(await memory.file(key, 'other.md')).toBeNull();
+    expect(await memory.file(key, 'other.md', undefined, ALL_ORGANIZATIONS)).toBeNull();
     const bad = await call(server, scope, 'memory_propose', {
       path: '../etc/passwd',
       content: 'x',
@@ -294,7 +343,9 @@ describe('history tools', () => {
     });
     approve(true);
     await new Promise((res) => setTimeout(res, 20));
-    expect((await memory.file(key, 'x.md'))?.bytes.toString()).toBe('newer');
+    expect((await memory.file(key, 'x.md', undefined, ALL_ORGANIZATIONS))?.bytes.toString()).toBe(
+      'newer',
+    );
   });
 
   it('pages sessions_list inside the 500-row listing and flags a capped session_get range', async () => {

@@ -1,10 +1,16 @@
 // The lab benchmark journal and results on `node:sqlite`, in the hub's history
 // database (own connection and tables, as perf does): docs/bench-lab-plan.md,
 // Phase 1. Imported only by server.ts, dynamically.
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumns,
+  organizationOf,
+  type TenantFilter,
+} from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { LabCellRow, LabRepo, LabRunRow } from './backend/bench-lab';
-import type { LabSendRepo, LabSendRow } from './backend/bench-lab-send';
+import type { LabCellRow, LabRepo, LabRunRow } from '../app/(benchmarks)/lib/bench-lab';
+import type { LabSendRepo, LabSendRow } from '../app/(benchmarks)/lib/bench-lab-send';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS bench_lab_runs (
@@ -63,23 +69,52 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 2000');
   db.exec(SCHEMA);
-
-  const putRun = db.prepare(
-    'INSERT OR REPLACE INTO bench_lab_runs (id, created_at, state, data) VALUES (?, ?, ?, ?)',
+  ensureTenantColumns(
+    db,
+    ['bench_lab_runs', 'bench_lab_cells', 'bench_lab_sends', 'bench_lab_meta'],
+    { index: false },
   );
-  const getRun = db.prepare('SELECT data FROM bench_lab_runs WHERE id = ?');
-  const listRuns = db.prepare('SELECT data FROM bench_lab_runs ORDER BY created_at DESC LIMIT ?');
+  // The listing and the ranking's lab split read one organization's rows.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS bench_lab_runs_org_created ON bench_lab_runs(organization_id, created_at);
+     CREATE INDEX IF NOT EXISTS bench_lab_cells_org ON bench_lab_cells(organization_id);`,
+  );
+  /** `{org}` becomes the organization's equality, or a no-op for every organization. */
+  const scoped = (sql: string) => {
+    const one = db.prepare(sql.replaceAll('{org}', 'organization_id = $org'));
+    const all = db.prepare(sql.replaceAll('{org}', '1 = 1'));
+    return (filter: TenantFilter, ...p: unknown[]): Row[] => {
+      const org = organizationOf(filter);
+      return (org === null ? all.all(...p) : one.all({ org }, ...p)) as Row[];
+    };
+  };
+
+  // Only a new run takes `scope`: the lab's own updates (by run id, from its
+  // runner and recovery) keep the run's organization and team.
+  const putRun = db.prepare(
+    `INSERT INTO bench_lab_runs (id, created_at, state, data, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET
+       created_at = excluded.created_at, state = excluded.state, data = excluded.data`,
+  );
+  const getRun = scoped('SELECT data FROM bench_lab_runs WHERE id = ? AND {org}');
+  const listRuns = scoped(
+    'SELECT data FROM bench_lab_runs WHERE {org} ORDER BY created_at DESC LIMIT ?',
+  );
+  // A run's cells and send are its organization's and team's.
+  const runTenant = `COALESCE((SELECT organization_id FROM bench_lab_runs WHERE id = $run), '${DEFAULT_TENANT_SCOPE.organizationId}'),
+       COALESCE((SELECT team_id FROM bench_lab_runs WHERE id = $run), '${String(DEFAULT_TENANT_SCOPE.teamId)}')`;
   const runningRuns = db.prepare("SELECT data FROM bench_lab_runs WHERE state = 'running'");
   const putCell = db.prepare(
     `INSERT OR REPLACE INTO bench_lab_cells
-       (run_id, n, box_name, box_id, job_id, destroyed_at, state, data)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (run_id, n, box_name, box_id, job_id, destroyed_at, state, data, organization_id, team_id)
+     VALUES ($run, ?, ?, ?, ?, ?, ?, ?, ${runTenant})`,
   );
   const listCells = db.prepare('SELECT data FROM bench_lab_cells WHERE run_id = ? ORDER BY n');
   const undestroyed = db.prepare(
     "SELECT data FROM bench_lab_cells WHERE destroyed_at IS NULL OR state = 'leaked' ORDER BY run_id, n",
   );
-  const refs = db.prepare('SELECT box_name, box_id, job_id FROM bench_lab_cells');
+  const refs = scoped('SELECT box_name, box_id, job_id FROM bench_lab_cells WHERE {org}');
   const oldRuns = db.prepare('SELECT id FROM bench_lab_runs WHERE created_at < ?');
   const delCells = db.prepare(
     "DELETE FROM bench_lab_cells WHERE run_id = ? AND destroyed_at IS NOT NULL AND state <> 'leaked'",
@@ -89,12 +124,13 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
   const countByRun = db.prepare(
     'SELECT run_id, state, count(*) AS n FROM bench_lab_cells WHERE run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id, state',
   );
-  const boxesBetween = db.prepare(
-    "SELECT DISTINCT box_id FROM bench_lab_cells WHERE box_id IS NOT NULL AND json_extract(data, '$.startedAt') >= ? AND json_extract(data, '$.startedAt') < ?",
+  const boxesBetween = scoped(
+    "SELECT DISTINCT box_id FROM bench_lab_cells WHERE {org} AND box_id IS NOT NULL AND json_extract(data, '$.startedAt') >= ? AND json_extract(data, '$.startedAt') < ?",
   );
   const getSend = db.prepare('SELECT data FROM bench_lab_sends WHERE run_id = ?');
   const putSend = db.prepare(
-    'INSERT OR REPLACE INTO bench_lab_sends (run_id, state, data) VALUES (?, ?, ?)',
+    `INSERT OR REPLACE INTO bench_lab_sends (run_id, state, data, organization_id, team_id)
+     VALUES ($run, ?, ?, ${runTenant})`,
   );
   const pendingSends = db.prepare("SELECT data FROM bench_lab_sends WHERE state = 'pending'");
   const sendStates = db.prepare(
@@ -102,26 +138,38 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
   );
   const delSend = db.prepare('DELETE FROM bench_lab_sends WHERE run_id = ?');
   const getMeta = db.prepare('SELECT value FROM bench_lab_meta WHERE key = ?');
-  const putMeta = db.prepare('INSERT OR REPLACE INTO bench_lab_meta (key, value) VALUES (?, ?)');
+  // The schedule's bookkeeping is the hub's, filed under the default organization.
+  const putMeta = db.prepare(
+    'INSERT OR REPLACE INTO bench_lab_meta (key, value, organization_id, team_id) VALUES (?, ?, ?, ?)',
+  );
   const delMeta = db.prepare('DELETE FROM bench_lab_meta WHERE key = ?');
 
+  const parsed = <T>(list: Row[]): T[] =>
+    list.map((r) => parse<T>(r.data)).filter((v): v is T => v !== null);
   const rows = <T>(stmt: { all(...p: unknown[]): unknown[] }, ...p: unknown[]): T[] =>
-    (stmt.all(...p) as Row[]).map((r) => parse<T>(r.data)).filter((v): v is T => v !== null);
+    parsed<T>(stmt.all(...p) as Row[]);
 
   return {
-    putRun(run: LabRunRow) {
-      putRun.run(run.id, run.createdAt, run.state, JSON.stringify(run));
+    putRun(run: LabRunRow, scope = DEFAULT_TENANT_SCOPE) {
+      putRun.run(
+        run.id,
+        run.createdAt,
+        run.state,
+        JSON.stringify(run),
+        scope.organizationId,
+        scope.teamId,
+      );
     },
-    getRun(id) {
-      const r = getRun.get(id) as Row | undefined;
+    getRun(id, filter = DEFAULT_TENANT_SCOPE) {
+      const r = getRun(filter, id)[0];
       return r ? parse<LabRunRow>(r.data) : null;
     },
-    listRuns(limit) {
-      return rows<LabRunRow>(listRuns, limit);
+    listRuns(limit, filter = DEFAULT_TENANT_SCOPE) {
+      return parsed<LabRunRow>(listRuns(filter, limit));
     },
     putCell(cell: LabCellRow) {
       putCell.run(
-        cell.runId,
+        { run: cell.runId },
         cell.n,
         cell.boxName,
         cell.boxId ?? null,
@@ -140,13 +188,13 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
     undestroyedCells() {
       return rows<LabCellRow>(undestroyed);
     },
-    labRefs() {
+    labRefs(filter = DEFAULT_TENANT_SCOPE) {
       const out = {
         boxIds: new Set<string>(),
         jobIds: new Set<string>(),
         names: new Set<string>(),
       };
-      for (const r of refs.all() as Row[]) {
+      for (const r of refs(filter)) {
         out.names.add(String(r.box_name));
         if (r.box_id) out.boxIds.add(String(r.box_id));
         if (r.job_id) out.jobIds.add(String(r.job_id));
@@ -164,15 +212,15 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
       }
       return out;
     },
-    boxesBetween(sinceMs, untilMs) {
-      return (boxesBetween.all(sinceMs, untilMs) as Row[]).map((r) => String(r.box_id));
+    boxesBetween(sinceMs, untilMs, filter = DEFAULT_TENANT_SCOPE) {
+      return boxesBetween(filter, sinceMs, untilMs).map((r) => String(r.box_id));
     },
     getSend(runId) {
       const r = getSend.get(runId) as Row | undefined;
       return r ? parse<LabSendRow>(r.data) : null;
     },
     putSend(row) {
-      putSend.run(row.runId, row.state, JSON.stringify(row));
+      putSend.run({ run: row.runId }, row.state, JSON.stringify(row));
     },
     pendingSends() {
       return rows<LabSendRow>(pendingSends);
@@ -191,7 +239,9 @@ export async function openSqliteLabRepo(path: string): Promise<LabRepo & LabSend
     },
     setMeta(key, value) {
       if (value === null) delMeta.run(key);
-      else putMeta.run(key, value);
+      else {
+        putMeta.run(key, value, DEFAULT_TENANT_SCOPE.organizationId, DEFAULT_TENANT_SCOPE.teamId);
+      }
     },
     prune(beforeMs) {
       let n = 0;

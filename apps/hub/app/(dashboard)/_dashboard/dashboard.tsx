@@ -14,7 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Tabs } from '@/components/ui/tabs';
-import { useAccounts } from '@/lib/accounts-client';
+import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { useStore } from '@/lib/boxes/store';
 import type { Box, BoxStatus } from '@/lib/boxes/types';
 import {
@@ -25,15 +26,20 @@ import {
   runningAtOnce,
   type FeedEntry,
 } from '@/lib/dashboard-view';
-import { formatTokenCount, liveActivity, primaryLive, usageTotal } from '@/lib/live-status-view';
+import {
+  formatTokenCount,
+  liveActivity,
+  primaryLive,
+  usageTotal,
+} from '@/app/(boxes)/lib/live-status-view';
 import { subscriptionKey, usageKeyLabel } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
-import { ApprovalBanner } from '../approvals/components/approval-banner';
-import { AddProjectButton } from '../boxes/components/add-project-modal';
-import { DeleteProjectButton } from '../boxes/components/delete-project-button';
-import { BoxTable } from '../boxes/components/box-table';
-import { CreateBoxButton } from '../boxes/components/create-box-modal';
-import { EmptyBox } from '../boxes/components/empty-box';
+import { ApprovalBanner } from '@/app/(approvals)/components/approval-banner';
+import { AddProjectButton } from '../../(projects)/components/add-project-button';
+import { DeleteProjectButton } from '../../(projects)/components/delete-project-button';
+import { BoxTable } from '../../(boxes)/components/box-table';
+import { CreateBoxButton } from '../../(boxes)/components/create-box-modal';
+import { EmptyBox } from '../../../components/empty-box';
 import { Legend, Lanes, MiniBars, Sparkline, WeekBars } from './charts';
 import { Facet } from './facet';
 import { useDashboardData } from './use-dashboard-data';
@@ -141,6 +147,7 @@ function readView(): View {
 export function Dashboard() {
   const router = useRouter();
   const { state, boxesFor } = useStore();
+  const projectsDenied = useDenied('manageProjects');
   const { accounts } = useAccounts();
   const { stats, activity, readAt } = useDashboardData();
   const boxes = state.boxes;
@@ -618,9 +625,13 @@ export function Dashboard() {
           <EmptyBox>
             <div className="font-medium text-foreground">No boxes yet</div>
             <div className="mt-1">
-              {state.projects.length
-                ? 'Create one from a project, or run `agentbox claude` in a repo.'
-                : 'Add a project first, or run `agentbox create` in a folder.'}
+              {state.projects.length && projectsDenied
+                ? `${projectsDenied} to create one.`
+                : state.projects.length
+                  ? 'Create one from a project, or run `agentbox claude` in a repo.'
+                  : projectsDenied
+                    ? `${projectsDenied} to add a project.`
+                    : 'Add a project first, or run `agentbox create` in a folder.'}
             </div>
           </EmptyBox>
         ) : filtered.length ? (
@@ -640,7 +651,9 @@ export function Dashboard() {
         <EmptyBox>
           <div className="font-medium text-foreground">No projects yet</div>
           <div className="mt-1">
-            Add one with New project, or run `agentbox create` in a folder.
+            {projectsDenied
+              ? `${projectsDenied} to add one.`
+              : 'Add one with New project, or run `agentbox create` in a folder.'}
           </div>
         </EmptyBox>
       ) : (

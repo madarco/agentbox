@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createStartsSession, resolveCreateAgentSpec } from '../lib/boxes/create-agent';
+import { createStartsSession, resolveCreateAgentSpec } from '../app/(boxes)/lib/create-agent';
 
 /**
  * The control-plane (repo-clone) create path's agent resolution.

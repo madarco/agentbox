@@ -147,12 +147,24 @@ export class CustodyClient {
 
   /** The manifest (paths + hashes, never values), optionally scoped to a prefix. */
   async list(prefix?: string): Promise<CustodyEntry[]> {
-    const q = prefix ? `?prefix=${encodeURIComponent(prefix)}` : '';
-    const res = await this.fetchImpl(`${this.prefix()}${q}`, { headers: this.headers() });
-    if (!res.ok) throw await this.errorFrom(res, 'custody list failed');
+    if (!this.useApi) {
+      const q = prefix ? `?prefix=${encodeURIComponent(prefix)}` : '';
+      const res = await this.fetchImpl(`${this.prefix()}${q}`, { headers: this.headers() });
+      if (!res.ok) throw await this.errorFrom(res, 'custody list failed');
+      return ((await res.json()) as { entries: CustodyEntry[] }).entries ?? [];
+    }
+    const { contractClient } = await import('./hub-contract-client.js');
+    const api = contractClient(this.base, {
+      fetchImpl: this.fetchImpl,
+      headers: () => this.headers(),
+      settle: async (res) => {
+        if (!res.ok) throw await this.errorFrom(res, 'custody list failed');
+        return res;
+      },
+    });
     // The `/api/v1` list route reports `enabled: false` on a hub with no custody
     // store; treat that as an empty manifest so a push/pull degrades cleanly.
-    return ((await res.json()) as { enabled?: boolean; entries: CustodyEntry[] }).entries ?? [];
+    return (await api.system.custody.list(prefix ? { prefix } : {})).entries ?? [];
   }
 
   /**

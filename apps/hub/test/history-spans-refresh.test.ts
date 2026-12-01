@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHistoryService, type HistoryRepo } from '../lib/backend/history';
+import { createHistoryService, type HistoryRepo } from '../app/(history)/lib/history';
 
 describe('refreshUsageSpans', () => {
   it('a call arriving mid-run waits for one more round, so turns it brings are refreshed', async () => {

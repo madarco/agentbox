@@ -97,11 +97,13 @@ export const s5: ScenarioDef = {
       name: 'a requested tool, approved through /api/v1, works at once',
       covers: ['TOOLS-004'],
       fn: async (ctx) => {
-        // The request blocks until answered, so it runs detached in the box.
+        // The request blocks until answered, so it runs detached in the box. The parens
+        // matter: boxSh prefixes `cd /workspace &&`, and backgrounding the whole list
+        // would leave a subshell holding the exec's stdout, which ssh and e2b wait for.
         await boxSh(
           ctx,
           ctx.box(),
-          `nohup sh -c 'agentbox-ctl tool request ${tool(ctx)} --reason e2e; echo "exit=$?"' > /tmp/e2e-req.out 2>&1 < /dev/null &`,
+          `(nohup sh -c 'agentbox-ctl tool request ${tool(ctx)} --reason e2e; echo "exit=$?"' > /tmp/e2e-req.out 2>&1 < /dev/null &)`,
         );
         // Same expectation on every target: cloud and remote-docker boxes' requests
         // wait in the hub's approvals like docker's. When it never shows up, say

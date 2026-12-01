@@ -1,4 +1,6 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { randomUUID } from 'node:crypto';
+import { tenantOfBox } from './box-tenant.js';
 import { askPrompt, type PendingPrompts, type PromptSubscribers } from './prompts.js';
 import type { Store } from './store/store.js';
 import type { PromptAskEvent } from './types.js';
@@ -58,31 +60,40 @@ export async function gateApproval(
   // poll mode: store-based fast paths (works on the stateless hosted plane, no
   // in-process registry/prompts), then park a row the box will poll for.
   if (process.env.AGENTBOX_PROMPT === 'off') return { kind: 'allow' };
-  const box = await deps.store.getBox(boxId);
+  const [box, tenant] = await Promise.all([
+    deps.store.getBox(boxId, ALL_ORGANIZATIONS),
+    tenantOfBox(deps.store, boxId),
+  ]);
   if (box?.autoApproveHostActions) {
     // Audited bypass — still observable in the event feed.
-    await deps.store.appendEvent({
-      boxId,
-      type: 'host-action-auto-approved',
-      payload: {
-        command: promptParams.context?.command,
-        argv: promptParams.context?.argv,
-        message: promptParams.message,
+    await deps.store.appendEvent(
+      {
+        boxId,
+        type: 'host-action-auto-approved',
+        payload: {
+          command: promptParams.context?.command,
+          argv: promptParams.context?.argv,
+          message: promptParams.message,
+        },
       },
-    });
+      tenant,
+    );
     return { kind: 'allow' };
   }
   const promptId = randomUUID();
   const ev: PromptAskEvent = { id: promptId, ...promptParams };
-  await deps.store.createPrompt({
-    id: promptId,
-    boxId,
-    ev,
-    method,
-    params,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-  });
+  await deps.store.createPrompt(
+    {
+      id: promptId,
+      boxId,
+      ev,
+      method,
+      params,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    },
+    tenant,
+  );
   // Best-effort SSE for an attached human dashboard (no-op when none / on the
   // stateless plane); the box itself never relies on SSE — it polls /rpc/status.
   deps.subscribers?.broadcast(boxId, 'prompt-ask', ev);

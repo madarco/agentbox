@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { writeCarryGrant } from '@agentbox/config';
-import { collectAsker } from '../lib/prompts/askers';
-import { runCreateGates } from '../lib/prompts/create-gates';
+import { collectAsker } from '../app/(boxes)/lib/create-askers';
+import { runCreateGates } from '../app/(boxes)/lib/create-gates';
 
 /**
  * The preflight learns its questions by running the REAL gates with a

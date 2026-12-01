@@ -1,0 +1,3709 @@
+[
+  {
+    "call": "unavailable: GET /perf/boot?since=soon",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the activity ledger is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /perf/boxes?since=soon",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the perf store is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /perf/ranking?since=soon",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "neither the activity ledger nor the perf store is enabled"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /perf/throughput?minTokens=-1",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the perf store is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /perf/turns?minTokens=-1",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the perf store is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: GET /perf/share/preview",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the benchmark sender is not running on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: POST /perf/share/send",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the benchmark sender is not running on this hub"
+      }
+    }
+  },
+  {
+    "call": "unavailable: DELETE /perf/share",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the benchmark sender is not running on this hub"
+      }
+    }
+  },
+  {
+    "call": "lab off: GET /bench/lab/runs",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: POST /bench/lab/runs",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: GET /bench/lab/runs/r1",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: POST /bench/lab/runs/r1/cancel",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: GET /bench/lab/runs/r1/send",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: POST /bench/lab/runs/r1/send",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: GET /bench/lab/token",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: PUT /bench/lab/token",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: DELETE /bench/lab/token",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: GET /bench/lab/schedule",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab off: PUT /bench/lab/schedule",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab switch false: GET /bench/lab/runs",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: GET /bench/lab/runs",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: POST /bench/lab/runs",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: GET /bench/lab/runs/r1",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: POST /bench/lab/runs/r1/cancel",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: GET /bench/lab/runs/r1/send",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: POST /bench/lab/runs/r1/send",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: GET /bench/lab/token",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: PUT /bench/lab/token",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: DELETE /bench/lab/token",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: GET /bench/lab/schedule",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "lab store closed: PUT /bench/lab/schedule",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab store is not open"
+      }
+    }
+  },
+  {
+    "call": "bad since: GET /perf/boot?since=soon",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since and until must be ISO-8601 times or durations like 7d"
+      }
+    }
+  },
+  {
+    "call": "bad until: GET /perf/boot?until=later",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since and until must be ISO-8601 times or durations like 7d"
+      }
+    }
+  },
+  {
+    "call": "since after until: GET /perf/boot?since=1h&until=2h",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since must be before until"
+      }
+    }
+  },
+  {
+    "call": "default window: GET /perf/boot",
+    "status": 200,
+    "body": {
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSamples": 5,
+      "groups": [
+        {
+          "provider": "hetzner",
+          "size": "cx23",
+          "location": "nbg1",
+          "ready": 6,
+          "totalMs": {
+            "n": 6,
+            "p50": 43500,
+            "p90": 55500
+          },
+          "steps": []
+        },
+        {
+          "provider": "docker",
+          "size": null,
+          "location": "local",
+          "ready": 1,
+          "totalMs": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          },
+          "steps": [
+            {
+              "step": "image",
+              "n": 1,
+              "p50": null,
+              "p90": null
+            },
+            {
+              "step": "container",
+              "n": 1,
+              "p50": null,
+              "p90": null
+            }
+          ]
+        }
+      ],
+      "failures": [
+        {
+          "provider": "hetzner",
+          "ready": 6,
+          "failed": 1,
+          "configFailed": 0,
+          "failureRate": 0.143,
+          "errors": {
+            "provider": 1
+          },
+          "steps": {
+            "server": 1
+          }
+        },
+        {
+          "provider": "docker",
+          "ready": 1,
+          "failed": 0,
+          "configFailed": 1,
+          "failureRate": 0,
+          "errors": {
+            "config": 1
+          },
+          "steps": {}
+        }
+      ],
+      "ops": [
+        {
+          "provider": "docker",
+          "op": "start",
+          "ok": 1,
+          "failed": 0,
+          "errors": {},
+          "ms": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          }
+        },
+        {
+          "provider": "docker",
+          "op": "stop",
+          "ok": 0,
+          "failed": 1,
+          "errors": {
+            "unknown": 1
+          },
+          "ms": {
+            "n": 0,
+            "p50": null,
+            "p90": null
+          }
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "blank params: GET /perf/boot?since=&until=%20&provider=",
+    "status": 200,
+    "body": {
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSamples": 5,
+      "groups": [
+        {
+          "provider": "hetzner",
+          "size": "cx23",
+          "location": "nbg1",
+          "ready": 6,
+          "totalMs": {
+            "n": 6,
+            "p50": 43500,
+            "p90": 55500
+          },
+          "steps": []
+        },
+        {
+          "provider": "docker",
+          "size": null,
+          "location": "local",
+          "ready": 1,
+          "totalMs": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          },
+          "steps": [
+            {
+              "step": "image",
+              "n": 1,
+              "p50": null,
+              "p90": null
+            },
+            {
+              "step": "container",
+              "n": 1,
+              "p50": null,
+              "p90": null
+            }
+          ]
+        }
+      ],
+      "failures": [
+        {
+          "provider": "hetzner",
+          "ready": 6,
+          "failed": 1,
+          "configFailed": 0,
+          "failureRate": 0.143,
+          "errors": {
+            "provider": 1
+          },
+          "steps": {
+            "server": 1
+          }
+        },
+        {
+          "provider": "docker",
+          "ready": 1,
+          "failed": 0,
+          "configFailed": 1,
+          "failureRate": 0,
+          "errors": {
+            "config": 1
+          },
+          "steps": {}
+        }
+      ],
+      "ops": [
+        {
+          "provider": "docker",
+          "op": "start",
+          "ok": 1,
+          "failed": 0,
+          "errors": {},
+          "ms": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          }
+        },
+        {
+          "provider": "docker",
+          "op": "stop",
+          "ok": 0,
+          "failed": 1,
+          "errors": {
+            "unknown": 1
+          },
+          "ms": {
+            "n": 0,
+            "p50": null,
+            "p90": null
+          }
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "provider: GET /perf/boot?provider=hetzner",
+    "status": 200,
+    "body": {
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSamples": 5,
+      "groups": [
+        {
+          "provider": "hetzner",
+          "size": "cx23",
+          "location": "nbg1",
+          "ready": 6,
+          "totalMs": {
+            "n": 6,
+            "p50": 43500,
+            "p90": 55500
+          },
+          "steps": []
+        }
+      ],
+      "failures": [
+        {
+          "provider": "hetzner",
+          "ready": 6,
+          "failed": 1,
+          "configFailed": 0,
+          "failureRate": 0.143,
+          "errors": {
+            "provider": 1
+          },
+          "steps": {
+            "server": 1
+          }
+        }
+      ],
+      "ops": [],
+      "truncated": false
+    }
+  },
+  {
+    "call": "iso window: GET /perf/boot?since=2026-10-29T12:00:00.000Z&until=2026-11-28T08:00:00.000Z",
+    "status": 200,
+    "body": {
+      "since": "2026-10-29T12:00:00.000Z",
+      "until": "2026-11-28T08:00:00.000Z",
+      "minSamples": 5,
+      "groups": [
+        {
+          "provider": "hetzner",
+          "size": "cx23",
+          "location": "nbg1",
+          "ready": 4,
+          "totalMs": {
+            "n": 4,
+            "p50": null,
+            "p90": null
+          },
+          "steps": []
+        },
+        {
+          "provider": "vercel",
+          "size": null,
+          "location": null,
+          "ready": 1,
+          "totalMs": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          },
+          "steps": []
+        }
+      ],
+      "failures": [
+        {
+          "provider": "hetzner",
+          "ready": 4,
+          "failed": 0,
+          "configFailed": 0,
+          "failureRate": 0,
+          "errors": {},
+          "steps": {}
+        },
+        {
+          "provider": "docker",
+          "ready": 0,
+          "failed": 0,
+          "configFailed": 1,
+          "failureRate": null,
+          "errors": {
+            "config": 1
+          },
+          "steps": {}
+        },
+        {
+          "provider": "vercel",
+          "ready": 1,
+          "failed": 0,
+          "configFailed": 0,
+          "failureRate": 0,
+          "errors": {},
+          "steps": {}
+        }
+      ],
+      "ops": [],
+      "truncated": false
+    }
+  },
+  {
+    "call": "ledger fails: GET /perf/boot",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the activity ledger could not be read: database is locked"
+      }
+    }
+  },
+  {
+    "call": "bad since: GET /perf/boxes?since=soon",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since and until must be ISO-8601 times or durations like 7d"
+      }
+    }
+  },
+  {
+    "call": "since after until: GET /perf/boxes?since=1m&until=1h",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since must be before until"
+      }
+    }
+  },
+  {
+    "call": "default window: GET /perf/boxes",
+    "status": 200,
+    "body": {
+      "since": "2026-11-28T11:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "clamped": false,
+      "boxes": [
+        {
+          "id": "box-a",
+          "name": "alpha",
+          "provider": "docker",
+          "state": "running",
+          "minute": "2026-11-28T11:55:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 160,
+          "busy": 80,
+          "steal": 12,
+          "throttled": 30,
+          "activity": "agent",
+          "flags": [
+            "steal",
+            "throttled"
+          ],
+          "minutes": 2,
+          "stalledMinutes": 1,
+          "flagged": {
+            "steal": 1,
+            "throttled": 1
+          },
+          "score": {
+            "score": 1250.5,
+            "at": "2026-11-28T11:51:00.000Z"
+          }
+        },
+        {
+          "id": "box-gone",
+          "name": null,
+          "provider": null,
+          "state": null,
+          "minute": "2026-11-28T11:30:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 80,
+          "busy": 40,
+          "steal": 0,
+          "throttled": 0,
+          "activity": "idle",
+          "flags": [],
+          "minutes": 1,
+          "stalledMinutes": 0,
+          "flagged": {}
+        },
+        {
+          "id": "box-h0",
+          "name": null,
+          "provider": null,
+          "state": null,
+          "minute": "2026-11-28T11:10:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 20,
+          "busy": 10,
+          "steal": 0,
+          "throttled": 0,
+          "activity": "idle",
+          "flags": [],
+          "minutes": 1,
+          "stalledMinutes": 0,
+          "flagged": {},
+          "score": {
+            "score": 980,
+            "at": "2026-11-28T11:10:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "day window: GET /perf/boxes?since=24h",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "clamped": false,
+      "boxes": [
+        {
+          "id": "box-a",
+          "name": "alpha",
+          "provider": "docker",
+          "state": "running",
+          "minute": "2026-11-28T11:55:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 160,
+          "busy": 80,
+          "steal": 12,
+          "throttled": 30,
+          "activity": "agent",
+          "flags": [
+            "steal",
+            "throttled"
+          ],
+          "minutes": 2,
+          "stalledMinutes": 1,
+          "flagged": {
+            "steal": 1,
+            "throttled": 1
+          },
+          "score": {
+            "score": 1250.5,
+            "at": "2026-11-28T11:51:00.000Z"
+          }
+        },
+        {
+          "id": "box-gone",
+          "name": null,
+          "provider": null,
+          "state": null,
+          "minute": "2026-11-28T11:30:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 80,
+          "busy": 40,
+          "steal": 0,
+          "throttled": 0,
+          "activity": "idle",
+          "flags": [],
+          "minutes": 1,
+          "stalledMinutes": 0,
+          "flagged": {}
+        },
+        {
+          "id": "box-h0",
+          "name": null,
+          "provider": null,
+          "state": null,
+          "minute": "2026-11-28T11:10:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 20,
+          "busy": 10,
+          "steal": 0,
+          "throttled": 0,
+          "activity": "idle",
+          "flags": [],
+          "minutes": 1,
+          "stalledMinutes": 0,
+          "flagged": {},
+          "score": {
+            "score": 980,
+            "at": "2026-11-28T11:10:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "clamped: GET /perf/boxes?since=3d",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "clamped": true,
+      "boxes": [
+        {
+          "id": "box-a",
+          "name": "alpha",
+          "provider": "docker",
+          "state": "running",
+          "minute": "2026-11-28T11:55:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 160,
+          "busy": 80,
+          "steal": 12,
+          "throttled": 30,
+          "activity": "agent",
+          "flags": [
+            "steal",
+            "throttled"
+          ],
+          "minutes": 2,
+          "stalledMinutes": 1,
+          "flagged": {
+            "steal": 1,
+            "throttled": 1
+          },
+          "score": {
+            "score": 1250.5,
+            "at": "2026-11-28T11:51:00.000Z"
+          }
+        },
+        {
+          "id": "box-gone",
+          "name": null,
+          "provider": null,
+          "state": null,
+          "minute": "2026-11-28T11:30:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 80,
+          "busy": 40,
+          "steal": 0,
+          "throttled": 0,
+          "activity": "idle",
+          "flags": [],
+          "minutes": 1,
+          "stalledMinutes": 0,
+          "flagged": {}
+        },
+        {
+          "id": "box-h0",
+          "name": null,
+          "provider": null,
+          "state": null,
+          "minute": "2026-11-28T11:10:00.000Z",
+          "n": 1,
+          "cpus": 2,
+          "use": 20,
+          "busy": 10,
+          "steal": 0,
+          "throttled": 0,
+          "activity": "idle",
+          "flags": [],
+          "minutes": 1,
+          "stalledMinutes": 0,
+          "flagged": {},
+          "score": {
+            "score": 980,
+            "at": "2026-11-28T11:10:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "past retention: GET /perf/boxes?since=30d&until=20d",
+    "status": 200,
+    "body": {
+      "since": "2026-11-08T12:00:00.000Z",
+      "until": "2026-11-08T12:00:00.000Z",
+      "retentionDays": 7,
+      "clamped": false,
+      "boxes": []
+    }
+  },
+  {
+    "call": "empty window: GET /perf/boxes?since=2h&until=1h",
+    "status": 200,
+    "body": {
+      "since": "2026-11-28T10:00:00.000Z",
+      "until": "2026-11-28T11:00:00.000Z",
+      "retentionDays": 7,
+      "clamped": false,
+      "boxes": []
+    }
+  },
+  {
+    "call": "store fails: GET /perf/boxes",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the perf store could not be read: database is locked"
+      }
+    }
+  },
+  {
+    "call": "store fails: GET /perf/ranking",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the benchmark data could not be read: database is locked"
+      }
+    }
+  },
+  {
+    "call": "bad since: GET /perf/ranking?since=soon",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since and until must be ISO-8601 times or durations like 7d"
+      }
+    }
+  },
+  {
+    "call": "default: GET /perf/ranking",
+    "status": 200,
+    "body": {
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 4000,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 43500,
+              "spread": {
+                "p10": 39500,
+                "p90": 55500
+              },
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 1250.5,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 980,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 410.2,
+              "samples": 1,
+              "extra": {
+                "readMBs": 900.1
+              }
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 120,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "30d: GET /perf/ranking?since=30d",
+    "status": 200,
+    "body": {
+      "since": "2026-10-29T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 4000,
+              "samples": 1
+            },
+            {
+              "provider": "vercel",
+              "size": null,
+              "location": null,
+              "value": 9000,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 43500,
+              "spread": {
+                "p10": 39500,
+                "p90": 55500
+              },
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 1250.5,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 980,
+              "samples": 1
+            }
+          ],
+          "hidden": 1
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 410.2,
+              "samples": 1,
+              "extra": {
+                "readMBs": 900.1
+              }
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 120,
+              "samples": 1
+            }
+          ],
+          "hidden": 1
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 6
+            },
+            {
+              "provider": "vercel",
+              "size": "2",
+              "location": null,
+              "value": 0.3408,
+              "samples": 1,
+              "extra": {
+                "idleUsdPerHour": 0.0848
+              }
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "source while lab off: GET /perf/ranking?source=lab",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "source must be \"all\""
+      }
+    }
+  },
+  {
+    "call": "source all while lab off: GET /perf/ranking?source=all",
+    "status": 200,
+    "body": {
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 4000,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 43500,
+              "spread": {
+                "p10": 39500,
+                "p90": 55500
+              },
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 1250.5,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 980,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 410.2,
+              "samples": 1,
+              "extra": {
+                "readMBs": 900.1
+              }
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 120,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "lab store, switch off: GET /perf/ranking?source=boxes",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "source must be \"all\""
+      }
+    }
+  },
+  {
+    "call": "split all: GET /perf/ranking",
+    "status": 200,
+    "body": {
+      "source": "all",
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 4000,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 43500,
+              "spread": {
+                "p10": 39500,
+                "p90": 55500
+              },
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 1250.5,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 980,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 410.2,
+              "samples": 1,
+              "extra": {
+                "readMBs": 900.1
+              }
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 120,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 6
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "split boxes: GET /perf/ranking?source=boxes",
+    "status": 200,
+    "body": {
+      "source": "boxes",
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 4000,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 45000,
+              "spread": {
+                "p10": 40200,
+                "p90": 56600
+              },
+              "samples": 5
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 1250.5,
+              "samples": 1
+            }
+          ],
+          "hidden": 1
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 410.2,
+              "samples": 1,
+              "extra": {
+                "readMBs": 900.1
+              }
+            }
+          ],
+          "hidden": 1
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 5
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "split lab: GET /perf/ranking?source=lab",
+    "status": 200,
+    "body": {
+      "source": "lab",
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 40000,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 980,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 120,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "split bad source: GET /perf/ranking?source=mine",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "source must be \"all\", \"boxes\" or \"lab\""
+      }
+    }
+  },
+  {
+    "call": "perf only: GET /perf/ranking",
+    "status": 200,
+    "body": {
+      "source": "all",
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [],
+          "hidden": 2
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 1250.5,
+              "samples": 1
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 980,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "io": {
+          "metric": "io",
+          "bars": [
+            {
+              "provider": "docker",
+              "size": null,
+              "location": "local",
+              "value": 410.2,
+              "samples": 1,
+              "extra": {
+                "readMBs": 900.1
+              }
+            },
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 120,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": false,
+        "perf": true
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "ledger only: GET /perf/ranking?source=lab",
+    "status": 200,
+    "body": {
+      "source": "lab",
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "minSpread": 5,
+      "rankings": {
+        "boot": {
+          "metric": "boot",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 40000,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        },
+        "cpu": {
+          "metric": "cpu",
+          "bars": [],
+          "hidden": 1
+        },
+        "io": {
+          "metric": "io",
+          "bars": [],
+          "hidden": 1
+        },
+        "cost": {
+          "metric": "cost",
+          "bars": [
+            {
+              "provider": "hetzner",
+              "size": "cx23",
+              "location": "nbg1",
+              "value": 0.011395279999999999,
+              "samples": 1
+            }
+          ],
+          "hidden": 0
+        }
+      },
+      "sources": {
+        "ledger": true,
+        "perf": false
+      },
+      "truncated": false
+    }
+  },
+  {
+    "call": "ledger fails: GET /perf/ranking",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the benchmark data could not be read: database is locked"
+      }
+    }
+  },
+  {
+    "call": "bad since: GET /perf/throughput?since=soon",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since and until must be ISO-8601 times or durations like 7d"
+      }
+    }
+  },
+  {
+    "call": "negative minTokens: GET /perf/throughput?minTokens=-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "minTokens must be a non-negative integer"
+      }
+    }
+  },
+  {
+    "call": "text minTokens: GET /perf/throughput?minTokens=abc",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "minTokens must be a non-negative integer"
+      }
+    }
+  },
+  {
+    "call": "fraction minTokens: GET /perf/throughput?minTokens=1.5",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "minTokens must be a non-negative integer"
+      }
+    }
+  },
+  {
+    "call": "default: GET /perf/throughput",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "model": "claude-opus",
+      "models": [
+        {
+          "model": "claude-opus",
+          "turns": 4
+        },
+        {
+          "model": "gpt-5",
+          "turns": 1
+        }
+      ],
+      "bucketMs": 3600000,
+      "minTokens": 200,
+      "minSamples": 5,
+      "series": [
+        {
+          "provider": "hetzner",
+          "location": "nbg1",
+          "turns": 2,
+          "measured": 1,
+          "tps": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          },
+          "errors": 0,
+          "points": [
+            {
+              "t": "2026-11-28T08:00:00.000Z",
+              "turns": 2,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 0,
+              "planLimit": 0,
+              "errorRate": 0
+            }
+          ]
+        },
+        {
+          "provider": "docker",
+          "location": "local",
+          "turns": 2,
+          "measured": 2,
+          "tps": {
+            "n": 2,
+            "p50": null,
+            "p90": null
+          },
+          "errors": 2,
+          "points": [
+            {
+              "t": "2026-11-28T09:00:00.000Z",
+              "turns": 1,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 1,
+              "planLimit": 1,
+              "errorRate": 0
+            },
+            {
+              "t": "2026-11-28T10:00:00.000Z",
+              "turns": 1,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 1,
+              "planLimit": 0,
+              "errorRate": 100
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "call": "model: GET /perf/throughput?model=gpt-5&minTokens=0",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "model": "gpt-5",
+      "models": [
+        {
+          "model": "claude-opus",
+          "turns": 4
+        },
+        {
+          "model": "gpt-5",
+          "turns": 1
+        }
+      ],
+      "bucketMs": 3600000,
+      "minTokens": 0,
+      "minSamples": 5,
+      "series": [
+        {
+          "provider": "docker",
+          "location": "local",
+          "turns": 1,
+          "measured": 1,
+          "tps": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          },
+          "errors": 1,
+          "points": [
+            {
+              "t": "2026-11-28T07:00:00.000Z",
+              "turns": 1,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 1,
+              "planLimit": 0,
+              "errorRate": 100
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "call": "agent: GET /perf/throughput?agent=claude&since=7d",
+    "status": 200,
+    "body": {
+      "since": "2026-11-21T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "model": "claude-opus",
+      "models": [
+        {
+          "model": "claude-opus",
+          "turns": 4
+        }
+      ],
+      "bucketMs": 3600000,
+      "minTokens": 200,
+      "minSamples": 5,
+      "series": [
+        {
+          "provider": "hetzner",
+          "location": "nbg1",
+          "turns": 2,
+          "measured": 1,
+          "tps": {
+            "n": 1,
+            "p50": null,
+            "p90": null
+          },
+          "errors": 0,
+          "points": [
+            {
+              "t": "2026-11-28T08:00:00.000Z",
+              "turns": 2,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 0,
+              "planLimit": 0,
+              "errorRate": 0
+            }
+          ]
+        },
+        {
+          "provider": "docker",
+          "location": "local",
+          "turns": 2,
+          "measured": 2,
+          "tps": {
+            "n": 2,
+            "p50": null,
+            "p90": null
+          },
+          "errors": 2,
+          "points": [
+            {
+              "t": "2026-11-28T09:00:00.000Z",
+              "turns": 1,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 1,
+              "planLimit": 1,
+              "errorRate": 0
+            },
+            {
+              "t": "2026-11-28T10:00:00.000Z",
+              "turns": 1,
+              "measured": 1,
+              "tpsP50": null,
+              "errors": 1,
+              "planLimit": 0,
+              "errorRate": 100
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "call": "no turns: GET /perf/throughput?since=40d&until=30d",
+    "status": 200,
+    "body": {
+      "since": "2026-10-29T12:00:00.000Z",
+      "until": "2026-10-29T12:00:00.000Z",
+      "retentionDays": 7,
+      "model": null,
+      "models": [],
+      "bucketMs": 3600000,
+      "minTokens": 200,
+      "minSamples": 5,
+      "series": []
+    }
+  },
+  {
+    "call": "unknown model: GET /perf/throughput?model=nope",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "model": "nope",
+      "models": [
+        {
+          "model": "claude-opus",
+          "turns": 4
+        },
+        {
+          "model": "gpt-5",
+          "turns": 1
+        }
+      ],
+      "bucketMs": 3600000,
+      "minTokens": 200,
+      "minSamples": 5,
+      "series": []
+    }
+  },
+  {
+    "call": "bad until: GET /perf/turns?until=never",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since and until must be ISO-8601 times or durations like 7d"
+      }
+    }
+  },
+  {
+    "call": "negative minTokens: GET /perf/turns?minTokens=-5",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "minTokens must be a non-negative integer"
+      }
+    }
+  },
+  {
+    "call": "default: GET /perf/turns",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "minTokens": 200,
+      "groups": [
+        {
+          "agent": "claude",
+          "model": "claude-opus",
+          "provider": "hetzner",
+          "location": "nbg1",
+          "turns": 2,
+          "measured": 1,
+          "outputTokens": 690,
+          "tps": {
+            "p10": 40,
+            "p50": 40,
+            "p90": 40
+          },
+          "ttftMs": null,
+          "errors": {},
+          "fatalErrors": 0
+        },
+        {
+          "agent": "claude",
+          "model": "claude-opus",
+          "provider": "docker",
+          "location": "local",
+          "turns": 2,
+          "measured": 2,
+          "outputTokens": 2000,
+          "tps": {
+            "p10": 82,
+            "p50": 90,
+            "p90": 98
+          },
+          "ttftMs": null,
+          "errors": {
+            "plan-limit": 1,
+            "rate-limit": 1
+          },
+          "fatalErrors": 1
+        },
+        {
+          "agent": "codex",
+          "model": "gpt-5",
+          "provider": "docker",
+          "location": "local",
+          "turns": 1,
+          "measured": 1,
+          "outputTokens": 1500,
+          "tps": {
+            "p10": 75,
+            "p50": 75,
+            "p90": 75
+          },
+          "ttftMs": {
+            "p50": 900,
+            "n": 1
+          },
+          "errors": {
+            "overloaded": 1
+          },
+          "fatalErrors": 0
+        },
+        {
+          "agent": "claude",
+          "model": null,
+          "provider": "docker",
+          "location": "local",
+          "turns": 0,
+          "measured": 0,
+          "outputTokens": 0,
+          "tps": null,
+          "ttftMs": null,
+          "errors": {
+            "connection": 1
+          },
+          "fatalErrors": 0
+        }
+      ]
+    }
+  },
+  {
+    "call": "filters: GET /perf/turns?agent=claude&model=claude-opus&provider=hetzner&location=nbg1&minTokens=0",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "minTokens": 0,
+      "groups": [
+        {
+          "agent": "claude",
+          "model": "claude-opus",
+          "provider": "hetzner",
+          "location": "nbg1",
+          "turns": 2,
+          "measured": 2,
+          "outputTokens": 690,
+          "tps": {
+            "p10": 31,
+            "p50": 35,
+            "p90": 39
+          },
+          "ttftMs": null,
+          "errors": {},
+          "fatalErrors": 0
+        }
+      ]
+    }
+  },
+  {
+    "call": "blank filters: GET /perf/turns?agent=&model=%20&since=48h",
+    "status": 200,
+    "body": {
+      "since": "2026-11-26T12:00:00.000Z",
+      "until": "2026-11-28T12:00:00.000Z",
+      "retentionDays": 7,
+      "minTokens": 200,
+      "groups": [
+        {
+          "agent": "claude",
+          "model": "claude-opus",
+          "provider": "hetzner",
+          "location": "nbg1",
+          "turns": 2,
+          "measured": 1,
+          "outputTokens": 690,
+          "tps": {
+            "p10": 40,
+            "p50": 40,
+            "p90": 40
+          },
+          "ttftMs": null,
+          "errors": {},
+          "fatalErrors": 0
+        },
+        {
+          "agent": "claude",
+          "model": "claude-opus",
+          "provider": "docker",
+          "location": "local",
+          "turns": 2,
+          "measured": 2,
+          "outputTokens": 2000,
+          "tps": {
+            "p10": 82,
+            "p50": 90,
+            "p90": 98
+          },
+          "ttftMs": null,
+          "errors": {
+            "plan-limit": 1,
+            "rate-limit": 1
+          },
+          "fatalErrors": 1
+        },
+        {
+          "agent": "codex",
+          "model": "gpt-5",
+          "provider": "docker",
+          "location": "local",
+          "turns": 2,
+          "measured": 2,
+          "outputTokens": 2200,
+          "tps": {
+            "p10": 77.5,
+            "p50": 87.5,
+            "p90": 97.5
+          },
+          "ttftMs": {
+            "p50": 1000,
+            "n": 2
+          },
+          "errors": {
+            "overloaded": 1
+          },
+          "fatalErrors": 0
+        },
+        {
+          "agent": "claude",
+          "model": null,
+          "provider": "docker",
+          "location": "local",
+          "turns": 0,
+          "measured": 0,
+          "outputTokens": 0,
+          "tps": null,
+          "ttftMs": null,
+          "errors": {
+            "connection": 1
+          },
+          "fatalErrors": 0
+        }
+      ]
+    }
+  },
+  {
+    "call": "store fails: GET /perf/turns",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the perf store could not be read: database is locked"
+      }
+    }
+  },
+  {
+    "call": "store fails: GET /perf/throughput",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the perf store could not be read: database is locked"
+      }
+    }
+  },
+  {
+    "call": "invalid json: PUT /perf/share",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "empty body: PUT /perf/share",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "share must be \"on\" or \"off\""
+      }
+    }
+  },
+  {
+    "call": "null body: PUT /perf/share",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "share must be \"on\" or \"off\""
+      }
+    }
+  },
+  {
+    "call": "array body: PUT /perf/share",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "share must be \"on\" or \"off\""
+      }
+    }
+  },
+  {
+    "call": "bad share: PUT /perf/share",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "share must be \"on\" or \"off\""
+      }
+    }
+  },
+  {
+    "call": "bool share: PUT /perf/share",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "share must be \"on\" or \"off\""
+      }
+    }
+  },
+  {
+    "call": "on: PUT /perf/share",
+    "status": 200,
+    "body": {
+      "share": "on"
+    }
+  },
+  {
+    "call": "off: PUT /perf/share",
+    "status": 200,
+    "body": {
+      "share": "off"
+    }
+  },
+  {
+    "call": "config fails: PUT /perf/share",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "bench.share could not be written: disk full"
+      }
+    }
+  },
+  {
+    "call": "preview: GET /perf/share/preview",
+    "status": 200,
+    "body": {
+      "share": "on",
+      "endpoint": "https://bench.example.test/api/bench",
+      "retentionDays": 7,
+      "lastRunAt": "2026-11-28T09:00:00.000Z",
+      "lastError": null,
+      "sentDays": [
+        "2026-11-26"
+      ],
+      "submissions": [
+        {
+          "v": 1,
+          "submitter": "sub-1",
+          "month": "2026-11",
+          "days": [
+            {
+              "day": "2026-11-27",
+              "boot": [
+                {
+                  "provider": "docker",
+                  "n": 2
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "bytes": 321
+    }
+  },
+  {
+    "call": "delete: DELETE /perf/share",
+    "status": 200,
+    "body": {
+      "deleted": [
+        "sub-1"
+      ],
+      "failed": [
+        "sub-0"
+      ]
+    }
+  },
+  {
+    "call": "send invalid json: POST /perf/share/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "send null: POST /perf/share/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "send array: POST /perf/share/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "send string: POST /perf/share/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "send bad force: POST /perf/share/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "force must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "send null force: POST /perf/share/send",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "force must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "send empty: POST /perf/share/send",
+    "status": 200,
+    "body": {
+      "posted": [
+        {
+          "month": "2026-11",
+          "days": [
+            "2026-11-27"
+          ],
+          "stored": [
+            "2026-11-27"
+          ],
+          "unchanged": [],
+          "refused": []
+        }
+      ],
+      "skipped": [
+        "2026-11-26"
+      ]
+    }
+  },
+  {
+    "call": "send object: POST /perf/share/send",
+    "status": 200,
+    "body": {
+      "posted": [
+        {
+          "month": "2026-11",
+          "days": [
+            "2026-11-27"
+          ],
+          "stored": [
+            "2026-11-27"
+          ],
+          "unchanged": [],
+          "refused": []
+        }
+      ],
+      "skipped": [
+        "2026-11-26"
+      ]
+    }
+  },
+  {
+    "call": "send force: POST /perf/share/send",
+    "status": 200,
+    "body": {
+      "posted": [
+        {
+          "month": "2026-11",
+          "days": [
+            "2026-11-27"
+          ],
+          "stored": [
+            "2026-11-27"
+          ],
+          "unchanged": [
+            "2026-11-26"
+          ],
+          "refused": []
+        }
+      ],
+      "skipped": []
+    }
+  },
+  {
+    "call": "preview conflict: GET /perf/share/preview",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "bench.share is off"
+      }
+    }
+  },
+  {
+    "call": "send conflict: POST /perf/share/send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "bench.share is off"
+      }
+    }
+  },
+  {
+    "call": "delete conflict: DELETE /perf/share",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "bench.share is off"
+      }
+    }
+  },
+  {
+    "call": "preview rate: GET /perf/share/preview",
+    "status": 429,
+    "retryAfter": "120",
+    "body": {
+      "error": {
+        "code": "rate_limited",
+        "message": "the site rate limited this hub",
+        "details": {
+          "retryAfter": 120
+        }
+      }
+    }
+  },
+  {
+    "call": "send rate: POST /perf/share/send",
+    "status": 429,
+    "retryAfter": "120",
+    "body": {
+      "error": {
+        "code": "rate_limited",
+        "message": "the site rate limited this hub",
+        "details": {
+          "retryAfter": 120
+        }
+      }
+    }
+  },
+  {
+    "call": "delete rate: DELETE /perf/share",
+    "status": 429,
+    "retryAfter": "120",
+    "body": {
+      "error": {
+        "code": "rate_limited",
+        "message": "the site rate limited this hub",
+        "details": {
+          "retryAfter": 120
+        }
+      }
+    }
+  },
+  {
+    "call": "preview upstream: GET /perf/share/preview",
+    "status": 502,
+    "body": {
+      "error": {
+        "code": "upstream_error",
+        "message": "site said 500"
+      }
+    }
+  },
+  {
+    "call": "send upstream: POST /perf/share/send",
+    "status": 502,
+    "body": {
+      "error": {
+        "code": "upstream_error",
+        "message": "site said 500"
+      }
+    }
+  },
+  {
+    "call": "delete upstream: DELETE /perf/share",
+    "status": 502,
+    "body": {
+      "error": {
+        "code": "upstream_error",
+        "message": "site said 500"
+      }
+    }
+  },
+  {
+    "call": "preview boom: GET /perf/share/preview",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "benchmark share failed: socket hang up"
+      }
+    }
+  },
+  {
+    "call": "send boom: POST /perf/share/send",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "benchmark share failed: socket hang up"
+      }
+    }
+  },
+  {
+    "call": "delete boom: DELETE /perf/share",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "benchmark share failed: socket hang up"
+      }
+    }
+  },
+  {
+    "call": "bad limit: GET /bench/lab/runs?limit=0",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 200"
+      }
+    }
+  },
+  {
+    "call": "bad limit: GET /bench/lab/runs?limit=201",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 200"
+      }
+    }
+  },
+  {
+    "call": "bad limit: GET /bench/lab/runs?limit=abc",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 200"
+      }
+    }
+  },
+  {
+    "call": "bad limit: GET /bench/lab/runs?limit=1.5",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 200"
+      }
+    }
+  },
+  {
+    "call": "bad limit: GET /bench/lab/runs?limit=",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 200"
+      }
+    }
+  },
+  {
+    "call": "no sender: GET /bench/lab/runs",
+    "status": 200,
+    "body": {
+      "runs": [
+        {
+          "id": "r2",
+          "trigger": "schedule",
+          "matrix": "docker,hetzner:cx23",
+          "skipped": [],
+          "state": "running",
+          "createdAt": 1795866600000,
+          "counts": {
+            "running": 1,
+            "total": 1
+          }
+        },
+        {
+          "id": "r1",
+          "trigger": "manual",
+          "matrix": "quick",
+          "skipped": [
+            {
+              "cell": "vercel/2",
+              "reason": "not configured"
+            }
+          ],
+          "state": "done",
+          "createdAt": 1795849200000,
+          "finishedAt": 1795852800000,
+          "counts": {
+            "done": 1,
+            "total": 1
+          }
+        }
+      ]
+    }
+  },
+  {
+    "call": "no sender: GET /bench/lab/runs/r1",
+    "status": 200,
+    "body": {
+      "run": {
+        "id": "r1",
+        "trigger": "manual",
+        "matrix": "quick",
+        "skipped": [
+          {
+            "cell": "vercel/2",
+            "reason": "not configured"
+          }
+        ],
+        "state": "done",
+        "createdAt": 1795849200000,
+        "finishedAt": 1795852800000,
+        "cells": [
+          {
+            "runId": "r1",
+            "n": 1,
+            "provider": "hetzner",
+            "size": "cx23",
+            "location": "nbg1",
+            "boxName": "bench-lab-r1-1",
+            "state": "done",
+            "jobId": "job-1",
+            "boxId": "box-h0",
+            "startedAt": 1795849200000,
+            "destroyedAt": 1795852800000,
+            "result": {
+              "create": {
+                "ok": true,
+                "durationMs": 40000,
+                "steps": [
+                  {
+                    "step": "server",
+                    "ms": 30000,
+                    "ok": true
+                  }
+                ]
+              },
+              "workScore": 980,
+              "io": {
+                "w": 120
+              },
+              "apiErrors": {
+                "rate-limit": 1
+              },
+              "price": {
+                "usdPerHour": 0.008,
+                "size": "cx23"
+              },
+              "timedOut": []
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": "no sender: GET /bench/lab/runs/r1/send",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab sender is not running"
+      }
+    }
+  },
+  {
+    "call": "no sender: POST /bench/lab/runs/r1/send",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab sender is not running"
+      }
+    }
+  },
+  {
+    "call": "no sender: GET /bench/lab/token",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab sender is not running"
+      }
+    }
+  },
+  {
+    "call": "no sender: PUT /bench/lab/token",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab sender is not running"
+      }
+    }
+  },
+  {
+    "call": "no sender: DELETE /bench/lab/token",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the lab sender is not running"
+      }
+    }
+  },
+  {
+    "call": "list: GET /bench/lab/runs",
+    "status": 200,
+    "body": {
+      "runs": [
+        {
+          "id": "r2",
+          "trigger": "schedule",
+          "matrix": "docker,hetzner:cx23",
+          "skipped": [],
+          "state": "running",
+          "createdAt": 1795866600000,
+          "counts": {
+            "running": 1,
+            "total": 1
+          },
+          "submission": "not-built"
+        },
+        {
+          "id": "r1",
+          "trigger": "manual",
+          "matrix": "quick",
+          "skipped": [
+            {
+              "cell": "vercel/2",
+              "reason": "not configured"
+            }
+          ],
+          "state": "done",
+          "createdAt": 1795849200000,
+          "finishedAt": 1795852800000,
+          "counts": {
+            "done": 1,
+            "total": 1
+          },
+          "submission": "sent"
+        }
+      ]
+    }
+  },
+  {
+    "call": "list 1: GET /bench/lab/runs?limit=1",
+    "status": 200,
+    "body": {
+      "runs": [
+        {
+          "id": "r2",
+          "trigger": "schedule",
+          "matrix": "docker,hetzner:cx23",
+          "skipped": [],
+          "state": "running",
+          "createdAt": 1795866600000,
+          "counts": {
+            "running": 1,
+            "total": 1
+          },
+          "submission": "not-built"
+        }
+      ]
+    }
+  },
+  {
+    "call": "start invalid json: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "start array: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be an object"
+      }
+    }
+  },
+  {
+    "call": "start number: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be an object"
+      }
+    }
+  },
+  {
+    "call": "start unknown field: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown field cells"
+      }
+    }
+  },
+  {
+    "call": "start bad matrix: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "matrix must be a string"
+      }
+    }
+  },
+  {
+    "call": "start long matrix: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "matrix must be a string"
+      }
+    }
+  },
+  {
+    "call": "start bad providers: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "providers must be a list of provider ids"
+      }
+    }
+  },
+  {
+    "call": "start providers not a list: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "providers must be a list of provider ids"
+      }
+    }
+  },
+  {
+    "call": "start string dryRun: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "dryRun must be a boolean"
+      }
+    }
+  },
+  {
+    "call": "plan: POST /bench/lab/runs",
+    "status": 200,
+    "body": {
+      "plan": {
+        "matrix": "quick",
+        "role": "server",
+        "cells": [
+          {
+            "provider": "docker"
+          },
+          {
+            "provider": "hetzner",
+            "size": "cx23",
+            "location": "nbg1"
+          }
+        ],
+        "skipped": [
+          {
+            "cell": "vercel/2",
+            "reason": "not configured"
+          }
+        ],
+        "estimateUsd": 0.02,
+        "unpriced": []
+      }
+    }
+  },
+  {
+    "call": "start: POST /bench/lab/runs",
+    "status": 202,
+    "body": {
+      "run": {
+        "id": "r3",
+        "trigger": "schedule",
+        "matrix": "docker,hetzner:cx23",
+        "skipped": [],
+        "state": "running",
+        "createdAt": 1795866600000,
+        "cells": []
+      }
+    }
+  },
+  {
+    "call": "start null: POST /bench/lab/runs",
+    "status": 202,
+    "body": {
+      "run": {
+        "id": "r3",
+        "trigger": "schedule",
+        "matrix": "docker,hetzner:cx23",
+        "skipped": [],
+        "state": "running",
+        "createdAt": 1795866600000,
+        "cells": []
+      }
+    }
+  },
+  {
+    "call": "start options: POST /bench/lab/runs",
+    "status": 202,
+    "body": {
+      "run": {
+        "id": "r3",
+        "trigger": "schedule",
+        "matrix": "docker,hetzner:cx23",
+        "skipped": [],
+        "state": "running",
+        "createdAt": 1795866600000,
+        "cells": []
+      }
+    }
+  },
+  {
+    "call": "start busy: POST /bench/lab/runs",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r2 is still running",
+        "details": {
+          "runId": "r2"
+        }
+      }
+    }
+  },
+  {
+    "call": "start matrix: POST /bench/lab/runs",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown provider nope"
+      }
+    }
+  },
+  {
+    "call": "start disabled: POST /bench/lab/runs",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "not found"
+      }
+    }
+  },
+  {
+    "call": "start boom: POST /bench/lab/runs",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "lab run failed: disk full"
+      }
+    }
+  },
+  {
+    "call": "run: GET /bench/lab/runs/r1",
+    "status": 200,
+    "body": {
+      "run": {
+        "id": "r1",
+        "trigger": "manual",
+        "matrix": "quick",
+        "skipped": [
+          {
+            "cell": "vercel/2",
+            "reason": "not configured"
+          }
+        ],
+        "state": "done",
+        "createdAt": 1795849200000,
+        "finishedAt": 1795852800000,
+        "cells": [
+          {
+            "runId": "r1",
+            "n": 1,
+            "provider": "hetzner",
+            "size": "cx23",
+            "location": "nbg1",
+            "boxName": "bench-lab-r1-1",
+            "state": "done",
+            "jobId": "job-1",
+            "boxId": "box-h0",
+            "startedAt": 1795849200000,
+            "destroyedAt": 1795852800000,
+            "result": {
+              "create": {
+                "ok": true,
+                "durationMs": 40000,
+                "steps": [
+                  {
+                    "step": "server",
+                    "ms": 30000,
+                    "ok": true
+                  }
+                ]
+              },
+              "workScore": 980,
+              "io": {
+                "w": 120
+              },
+              "apiErrors": {
+                "rate-limit": 1
+              },
+              "price": {
+                "usdPerHour": 0.008,
+                "size": "cx23"
+              },
+              "timedOut": []
+            }
+          }
+        ],
+        "submission": {
+          "state": "sent",
+          "attempts": 1,
+          "bytes": 2048,
+          "sentAt": "2026-11-28T09:00:00.000Z",
+          "site": "bench.example.test"
+        }
+      }
+    }
+  },
+  {
+    "call": "running run: GET /bench/lab/runs/r2",
+    "status": 200,
+    "body": {
+      "run": {
+        "id": "r2",
+        "trigger": "schedule",
+        "matrix": "docker,hetzner:cx23",
+        "skipped": [],
+        "state": "running",
+        "createdAt": 1795866600000,
+        "cells": [
+          {
+            "runId": "r2",
+            "n": 1,
+            "provider": "docker",
+            "boxName": "bench-lab-r2-1",
+            "state": "running",
+            "jobId": "job-2",
+            "startedAt": 1795866660000
+          }
+        ],
+        "submission": {
+          "state": "not-built",
+          "attempts": 0
+        }
+      }
+    }
+  },
+  {
+    "call": "no run: GET /bench/lab/runs/nope",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "lab run nope not found"
+      }
+    }
+  },
+  {
+    "call": "cancel missing: POST /bench/lab/runs/nope/cancel",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "lab run nope not found"
+      }
+    }
+  },
+  {
+    "call": "cancel done: POST /bench/lab/runs/r1/cancel",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r1 is not running"
+      }
+    }
+  },
+  {
+    "call": "cancel: POST /bench/lab/runs/r2/cancel",
+    "status": 200,
+    "body": {
+      "cancelled": true
+    }
+  },
+  {
+    "call": "submission missing: GET /bench/lab/runs/nope/send",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "lab run nope not found"
+      }
+    }
+  },
+  {
+    "call": "submission: GET /bench/lab/runs/r1/send",
+    "status": 200,
+    "body": {
+      "submission": {
+        "state": "sent",
+        "attempts": 1,
+        "bytes": 2048,
+        "sentAt": "2026-11-28T09:00:00.000Z",
+        "site": "bench.example.test"
+      },
+      "body": {
+        "v": 1,
+        "run": "r1",
+        "cells": [
+          {
+            "provider": "hetzner"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": "submission not built: GET /bench/lab/runs/r2/send",
+    "status": 200,
+    "body": {
+      "submission": {
+        "state": "not-built",
+        "attempts": 0
+      },
+      "body": null
+    }
+  },
+  {
+    "call": "resend missing: POST /bench/lab/runs/nope/send",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "lab run nope not found"
+      }
+    }
+  },
+  {
+    "call": "resend sent: POST /bench/lab/runs/r1/send",
+    "status": 200,
+    "body": {
+      "submission": {
+        "state": "sent",
+        "attempts": 3,
+        "bytes": 2048,
+        "sentAt": "2026-11-28T12:00:00.000Z",
+        "site": "bench.example.test"
+      }
+    }
+  },
+  {
+    "call": "resend not built: POST /bench/lab/runs/r2/send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r2 has not been built for sending yet (it is built a few minutes after the run ends)"
+      }
+    }
+  },
+  {
+    "call": "resend r4: POST /bench/lab/runs/r4/send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r4 has nothing to send (empty)"
+      }
+    }
+  },
+  {
+    "call": "resend r5: POST /bench/lab/runs/r5/send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r5 has nothing to send (invalid: cell 1: bad size)"
+      }
+    }
+  },
+  {
+    "call": "resend r6: POST /bench/lab/runs/r6/send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r6 is older than the site takes"
+      }
+    }
+  },
+  {
+    "call": "resend r7: POST /bench/lab/runs/r7/send",
+    "status": 200,
+    "body": {
+      "submission": {
+        "state": "sent",
+        "attempts": 3,
+        "nextAttemptAt": "2026-11-28T13:00:00.000Z",
+        "lastError": "site said 503",
+        "sentAt": "2026-11-28T12:00:00.000Z"
+      }
+    }
+  },
+  {
+    "call": "resend r8: POST /bench/lab/runs/r8/send",
+    "status": 409,
+    "body": {
+      "error": {
+        "code": "conflict",
+        "message": "lab run r8 has nothing to send (invalid)"
+      }
+    }
+  },
+  {
+    "call": "run with encoded id: GET /bench/lab/runs/r%201",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "lab run r 1 not found"
+      }
+    }
+  },
+  {
+    "call": "token: GET /bench/lab/token",
+    "status": 200,
+    "body": {
+      "set": true
+    }
+  },
+  {
+    "call": "token invalid json: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be JSON"
+      }
+    }
+  },
+  {
+    "call": "token empty: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {token}"
+      }
+    }
+  },
+  {
+    "call": "token null: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {token}"
+      }
+    }
+  },
+  {
+    "call": "token number: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {token}"
+      }
+    }
+  },
+  {
+    "call": "token extra: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {token}"
+      }
+    }
+  },
+  {
+    "call": "token array: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be {token}"
+      }
+    }
+  },
+  {
+    "call": "token refused: PUT /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "the token must be 16 to 512 URL-safe characters"
+      }
+    }
+  },
+  {
+    "call": "token delete refused: DELETE /bench/lab/token",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "the token must be 16 to 512 URL-safe characters"
+      }
+    }
+  },
+  {
+    "call": "token write fails: PUT /bench/lab/token",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the lab token could not be stored"
+      }
+    }
+  },
+  {
+    "call": "token delete fails: DELETE /bench/lab/token",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the lab token could not be stored"
+      }
+    }
+  },
+  {
+    "call": "token set: PUT /bench/lab/token",
+    "status": 200,
+    "body": {
+      "set": true
+    }
+  },
+  {
+    "call": "token delete: DELETE /bench/lab/token",
+    "status": 200,
+    "body": {
+      "set": false
+    }
+  },
+  {
+    "call": "schedule: GET /bench/lab/schedule",
+    "status": 200,
+    "body": {
+      "schedule": "daily",
+      "at": 3,
+      "since": "2026-11-27T12:00:00.000Z",
+      "nextRunAt": "2026-11-29T03:00:00.000Z",
+      "lastRunAt": null,
+      "lastRunId": null,
+      "lastError": null
+    }
+  },
+  {
+    "call": "schedule invalid json: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "schedule empty: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "schedule must be \"off\", \"daily\" or \"monthly\""
+      }
+    }
+  },
+  {
+    "call": "schedule null: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be an object"
+      }
+    }
+  },
+  {
+    "call": "schedule array: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be an object"
+      }
+    }
+  },
+  {
+    "call": "schedule unknown: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "unknown field when"
+      }
+    }
+  },
+  {
+    "call": "schedule bad: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "schedule must be \"off\", \"daily\" or \"monthly\""
+      }
+    }
+  },
+  {
+    "call": "schedule bad at: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be a UTC hour from 0 to 23"
+      }
+    }
+  },
+  {
+    "call": "schedule bad at: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be a UTC hour from 0 to 23"
+      }
+    }
+  },
+  {
+    "call": "schedule bad at: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be a UTC hour from 0 to 23"
+      }
+    }
+  },
+  {
+    "call": "schedule bad at: PUT /bench/lab/schedule",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "at must be a UTC hour from 0 to 23"
+      }
+    }
+  },
+  {
+    "call": "schedule daily: PUT /bench/lab/schedule",
+    "status": 200,
+    "body": {
+      "schedule": "daily",
+      "at": 3,
+      "since": "2026-11-27T12:00:00.000Z",
+      "nextRunAt": "2026-11-29T03:00:00.000Z",
+      "lastRunAt": null,
+      "lastRunId": null,
+      "lastError": null
+    }
+  },
+  {
+    "call": "schedule off: PUT /bench/lab/schedule",
+    "status": 200,
+    "body": {
+      "schedule": "daily",
+      "at": 3,
+      "since": "2026-11-27T12:00:00.000Z",
+      "nextRunAt": "2026-11-29T03:00:00.000Z",
+      "lastRunAt": null,
+      "lastRunId": null,
+      "lastError": null
+    }
+  },
+  {
+    "call": "schedule write fails: PUT /bench/lab/schedule",
+    "status": 500,
+    "body": {
+      "error": {
+        "code": "internal",
+        "message": "the schedule could not be written: disk full"
+      }
+    }
+  },
+  {
+    "call": "side effects",
+    "status": 0,
+    "body": {
+      "configWrites": [
+        [
+          "setConfigValue",
+          "global",
+          "bench.share",
+          "on"
+        ],
+        [
+          "setConfigValue",
+          "global",
+          "bench.share",
+          "off"
+        ],
+        [
+          "setConfigValues",
+          "global",
+          [
+            {
+              "key": "bench.lab.schedule",
+              "value": "daily"
+            },
+            {
+              "key": "bench.lab.at",
+              "value": 3
+            }
+          ]
+        ],
+        [
+          "setConfigValues",
+          "global",
+          [
+            {
+              "key": "bench.lab.schedule",
+              "value": "off"
+            }
+          ]
+        ]
+      ],
+      "labCalls": [
+        [
+          "plan",
+          {
+            "matrix": "quick",
+            "providers": [
+              "docker",
+              "hetzner"
+            ]
+          }
+        ],
+        [
+          "run",
+          {}
+        ],
+        [
+          "run",
+          {}
+        ],
+        [
+          "run",
+          {}
+        ],
+        [
+          "run",
+          {}
+        ],
+        [
+          "run",
+          {}
+        ],
+        [
+          "run",
+          {}
+        ],
+        [
+          "run",
+          {}
+        ]
+      ],
+      "tokens": [
+        "abcdefghijklmnop",
+        null
+      ]
+    }
+  }
+]

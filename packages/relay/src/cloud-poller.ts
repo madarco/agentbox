@@ -116,6 +116,7 @@ export class CloudBoxPoller {
   private stopped = false;
   private cursor = 0;
   private currentBackoffMs = 0;
+  private backoffWake: (() => void) | null = null;
   private loopPromise: Promise<void> | null = null;
   /**
    * Counts down from {@link FAST_MODE_DECAY_POLLS} after each 504. While > 0
@@ -143,15 +144,34 @@ export class CloudBoxPoller {
    */
   private inFlight: ClientRequest | null = null;
 
-  constructor(private readonly deps: CloudBoxPollerDeps) {
+  constructor(private deps: CloudBoxPollerDeps) {
     this.currentPreviewUrl = deps.previewUrl;
   }
 
   start(): void {
     if (this.loopPromise) return;
     this.loopPromise = this.run().catch((err) => {
+      this.stopped = true;
       this.log(`poller crashed: ${err instanceof Error ? err.message : String(err)}`);
     });
+  }
+
+  /**
+   * Carry on with the handlers of a re-registration, when it names the same
+   * bridge. False when this poller cannot serve it and must be replaced.
+   */
+  adopt(deps: CloudBoxPollerDeps): boolean {
+    const sameBridge =
+      (deps.previewUrl === this.deps.previewUrl || deps.previewUrl === this.currentPreviewUrl) &&
+      deps.bridgeToken === this.deps.bridgeToken &&
+      deps.previewToken === this.deps.previewToken;
+    if (this.stopped || !sameBridge) return false;
+    this.deps = deps;
+    // As for a new poller: from the first event (the box's relay may have restarted
+    // and renumbered them), and at once if it was backing off from a box that was down.
+    this.cursor = 0;
+    this.backoffWake?.();
+    return true;
   }
 
   /**
@@ -354,7 +374,13 @@ export class CloudBoxPoller {
       this.currentBackoffMs === 0
         ? BACKOFF_BASE_MS
         : Math.min(this.currentBackoffMs * 2, BACKOFF_MAX_MS);
-    await delay(this.currentBackoffMs);
+    const wake = new AbortController();
+    this.backoffWake = () => {
+      this.currentBackoffMs = 0;
+      wake.abort();
+    };
+    await delay(this.currentBackoffMs, undefined, { signal: wake.signal }).catch(() => {});
+    this.backoffWake = null;
   }
 
   private async tryRecoverPreviewUrl(): Promise<void> {
@@ -462,9 +488,16 @@ export class CloudBoxPoller {
 export class CloudBoxPollers {
   private readonly map = new Map<string, CloudBoxPoller>();
 
-  /** Idempotent: replacing an existing poller for a box stops the old one first. */
+  /**
+   * Idempotent. Every CLI call on a box re-registers it, so a live poller of the
+   * same bridge is kept: replacing it aborts its poll, and the actions that poll
+   * was about to return are lost (the bridge hands each one out once), leaving
+   * the box to wait for their 15-minute expiry. A changed URL or token replaces
+   * the poller.
+   */
   start(boxId: string, deps: CloudBoxPollerDeps): void {
     const existing = this.map.get(boxId);
+    if (existing?.adopt(deps)) return;
     if (existing) {
       void existing.stop({ cancelApprovals: false });
     }

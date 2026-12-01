@@ -22,7 +22,10 @@ import {
   tryGetMachineId,
   withFileLock,
 } from '@agentbox/config';
-import { createAccountImporter, resolveHubCreateAccounts } from './backend/account-import.js';
+import {
+  createAccountImporter,
+  resolveHubCreateAccounts,
+} from '../app/(subscriptions)/lib/account-import.js';
 import {
   cloneRepoWithLfs,
   drainCreateJobs,
@@ -74,27 +77,29 @@ import {
 } from '@agentbox/sandbox-cloud';
 import {
   ACCOUNTS_CUSTODY_SEGMENT,
+  ALL_ORGANIZATIONS,
   accountIdProblem,
   accountSecretPath,
+  explicitTenant,
   findAccount,
   isDefaultAccount,
   resolveAgentLauncher,
   toQueueKind,
   type ResolvedCarryEntry,
 } from '@agentbox/core';
-import { createGitIdentity } from './backend/git-identity.js';
+import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
 import {
   rememberRepoScope,
   repoScopeInfo,
   repoScopeLabel,
   resolveWorkerCheckpoint,
-} from './backend/checkpoints.js';
+} from '../app/(projects)/lib/checkpoints.js';
 import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
-import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';
-import { createStartsSession, resolveCreateAgentSpec } from './boxes/create-agent.js';
+import { HUB_WORKER_CLONE_PREFIX } from '../app/(projects)/lib/project-key.js';
+import { createStartsSession, resolveCreateAgentSpec } from '../app/(boxes)/lib/create-agent.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
-import type { QueueAgentKind } from '@agentbox/core';
+import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
 
 const execFileAsync = promisify(execFile);
 
@@ -445,7 +450,7 @@ async function applySeedFromCustody(
 }
 
 // `hydratePreparedFromCustody` now lives in ./prepared-hydrate.js so the
-// settings/freshness path (hub-backend.ts) can reuse the exact adoption logic.
+// settings/freshness path (app/(system)/lib/provider-freshness.ts) can reuse the exact adoption logic.
 
 export interface HubWorkerHandle {
   stop: () => Promise<void>;
@@ -554,6 +559,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       projectSubdir,
       carry,
       provider,
+      tenant,
       agent,
       prompt,
       agentArgs,
@@ -702,6 +708,8 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // here; without this the box registers with no selection and gets the
         // whole library.
         ...(createOpts?.skills ? { skills: createOpts.skills } : {}),
+        // The job's organization: the box registers, and its record says so.
+        ...(explicitTenant(tenant) ? { tenant } : {}),
         ...(createOpts?.bundleDepth !== undefined ? { bundleDepth: createOpts.bundleDepth } : {}),
         ...(createOpts?.build ? { allowPull: false } : {}),
         ...(createOpts?.credentialSync !== undefined
@@ -830,14 +838,17 @@ export async function recordCreateJobRowTimeline(
   id: string,
   status: 'done' | 'failed',
   result: CreateJobResult,
+  filter?: TenantFilter,
 ): Promise<void> {
   try {
-    const job = await store.getCreateJob?.(id);
+    const job = await store.getCreateJob?.(id, filter);
     if (!job) return;
     const ws = await timelineSink()
       .workspaceFor({ originUrl: job.request.repoUrl })
       .catch(() => null);
-    const reg = result.boxId ? await store.getBox(result.boxId).catch(() => undefined) : undefined;
+    const reg = result.boxId
+      ? await store.getBox(result.boxId, ALL_ORGANIZATIONS).catch(() => undefined)
+      : undefined;
     // The worker's own record of the box: `provider.create` ran on this machine.
     const record = result.boxId
       ? (await readState().catch(() => null))?.boxes.find((b) => b.id === result.boxId)
@@ -865,6 +876,7 @@ export async function recordCreateJobRowTimeline(
       type: ready ? 'box.ready' : 'box.failed',
       actor: 'hub',
       jobId: id,
+      ...(job.tenant ? { tenant: job.tenant } : {}),
       ...(result.boxId ? { boxId: result.boxId } : {}),
       ...(name ? { boxName: name } : {}),
       ...(job.request.agent && job.request.agent !== 'none' ? { agent: job.request.agent } : {}),
@@ -916,12 +928,13 @@ function storeWithCreateTimeline(store: Store): Store {
         id: string,
         status: 'done' | 'failed',
         result: CreateJobResult,
+        filter?: TenantFilter,
       ): Promise<void> => {
-        await complete.call(target, id, status, result);
+        await complete.call(target, id, status, result, filter);
         if (status === 'done' && result.boxId) {
           await recordBoxReady(result.boxId).catch(() => {});
         }
-        await recordCreateJobRowTimeline(target, id, status, result);
+        await recordCreateJobRowTimeline(target, id, status, result, filter);
       };
     },
   });

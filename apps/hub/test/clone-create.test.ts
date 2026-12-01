@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cloneCreateInput, type StagedClone } from '../lib/boxes/clone-create';
+import { cloneCreateInput, type StagedClone } from '../app/(boxes)/lib/clone-create';
 
 const staged: StagedClone = {
   ok: true,
@@ -78,7 +78,7 @@ describe('a clone commits as the person who cloned it', () => {
   });
 
   it('validates the identity at the route boundary', async () => {
-    const { parseCloneBox } = await import('../app/(dashboard)/api/v1/lib/validate');
+    const { parseCloneBox } = await import('../app/(boxes)/lib/input');
     expect(parseCloneBox({ gitIdentity: ada })).toEqual({ ok: true, value: { gitIdentity: ada } });
     const bad = parseCloneBox({ gitIdentity: { name: 'Ada\nLovelace', email: ada.email } });
     expect(bad.ok).toBe(false);

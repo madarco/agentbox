@@ -5,7 +5,7 @@ import {
   deriveRepoLabel,
   isHubWorkerClone,
   registrationProjectKey,
-} from '../lib/boxes/project-key';
+} from '../app/(projects)/lib/project-key';
 
 const CLONE = `/tmp/${HUB_WORKER_CLONE_PREFIX}f9d4a8ab-e57d-428c-9464-f5eca4bef594`;
 

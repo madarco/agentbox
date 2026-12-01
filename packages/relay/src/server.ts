@@ -27,6 +27,8 @@ import { describeCpCacheEntries, lookupCpCache, serveCpFromCache } from './cp-ca
 import { cpOutboxPrefix, listCpOutbox, parkCpOutbox, removeCpOutboxItem } from './cp-outbox.js';
 import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
+import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
+import { scopedStore } from './store/scoped-store.js';
 import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
@@ -41,6 +43,10 @@ import {
   upstreamRef,
   accountIdProblem,
   namedAccounts,
+  ALL_ORGANIZATIONS,
+  DEFAULT_ORGANIZATION_ID,
+  type TenantFilter,
+  type TenantScope,
 } from '@agentbox/core';
 import {
   checkoutGuards,
@@ -295,7 +301,7 @@ export interface RelayServerOptions {
    * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
    * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
    */
-  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot) => void;
+  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot, tenant: TenantScope) => void;
 }
 
 export interface RelayServerHandle {
@@ -375,6 +381,19 @@ const CHECKPOINT_RPC_TIMEOUT_MS = 600_000; // capturing node_modules/build trees
 const DOWNLOAD_RPC_TIMEOUT_MS = 600_000; // claude/workspace pulls over rsync can take minutes.
 const CP_RPC_TIMEOUT_MS = 300_000; // single-file/dir cp; tar pipe through docker exec.
 const SSE_HEARTBEAT_MS = 15_000; // every 15s; wrapper reconnects if it sees no traffic for ~30s.
+/** The `/admin/*` routes a device of a non-default organization may call. */
+const TENANT_DEVICE_ROUTES: ReadonlySet<string> = new Set([
+  'POST /admin/register-box',
+  'POST /admin/forget-box',
+  'POST /admin/stop-poller',
+  'GET /admin/box-status',
+  'GET /admin/events',
+  'GET /admin/registry',
+  'GET /admin/prompts',
+  'GET /admin/prompts/stream',
+  'POST /admin/prompts/answer',
+]);
+
 /** Default hold for an idle `/admin/hostreach/poll` — under Caddy's 30s idle default. */
 const DEFAULT_HOSTREACH_WAIT_MS = 25_000;
 /** Ceiling for a client-requested hold, for the same proxy reason. */
@@ -492,9 +511,13 @@ function bearerToken(req: IncomingMessage): string {
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const log = opts.logger ?? (() => {});
-  const notifyBoxStatus = (boxId: string, snapshot: BoxStatusSnapshot): void => {
+  const notifyBoxStatus = (
+    boxId: string,
+    snapshot: BoxStatusSnapshot,
+    tenant: TenantScope,
+  ): void => {
     try {
-      opts.onBoxStatus?.(boxId, snapshot);
+      opts.onBoxStatus?.(boxId, snapshot, tenant);
     } catch (e) {
       log(`box-status hook failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -502,7 +525,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const registry = new BoxRegistry();
   const historyRelay =
     opts.history && (opts.mode ?? 'host') !== 'box'
-      ? new HistoryRelay({ sink: opts.history, listBoxes: () => store.listBoxes(), log })
+      ? new HistoryRelay({
+          sink: opts.history,
+          // History ships from every box the relay holds, whichever organization.
+          listBoxes: () => store.listBoxes(ALL_ORGANIZATIONS),
+          tenantOf: (boxId) => tenantOfBox(store, boxId),
+          log,
+        })
       : null;
   historyRelay?.start();
   const memoryRelay =
@@ -510,6 +539,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ? new MemoryRelay({
           ...(opts.memory ? { sink: opts.memory } : {}),
           ...(historyRelay ? { redact: (b: Uint8Array) => historyRelay.redact(b) } : {}),
+          tenantOf: (boxId) => tenantOfBox(store, boxId),
           log,
         })
       : null;
@@ -533,6 +563,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   // `prompts`/`subscribers` are read when a proposal is made, long after setup.
   const mcpScope = (reg: BoxRegistration) => async (): Promise<McpBoxScope> => ({
     kind: 'box',
+    tenant: await tenantOfBox(store, reg.boxId),
     boxId: reg.boxId,
     boxName: reg.name,
     ...mcpIdentity(reg),
@@ -669,7 +700,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const custodyAdminToken = opts.adminToken ?? '';
   const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
   /** The enrolled device this request's Bearer belongs to, if any. */
-  const deviceOf = (req: IncomingMessage): { id: string; label: string } | null => {
+  const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {
     const b = bearerToken(req);
     return b && deviceAuth ? deviceAuth.verify(b) : null;
   };
@@ -680,6 +711,27 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
    */
   const adminBearer = (req: IncomingMessage): string =>
     deviceOf(req) ? custodyAdminToken : bearerToken(req);
+  /** The store behind an admin surface: a device's own organization's, else all of it. */
+  const adminStore = (req: IncomingMessage): Store => {
+    const tenant = deviceOf(req)?.tenant;
+    return tenant ? scopedStore(store, tenant) : store;
+  };
+  /** Which rows an `/admin/*` request may touch: a device's organization's, else every one. */
+  const adminFilter = (req: IncomingMessage): TenantFilter =>
+    deviceOf(req)?.tenant ?? ALL_ORGANIZATIONS;
+  /** Whether a device may act on box `boxId`: a box registered elsewhere is not its. */
+  const adminSeesBox = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
+    const tenant = deviceOf(req)?.tenant;
+    if (!tenant) return true;
+    return (await tenantOfBox(store, boxId)).organizationId === tenant.organizationId;
+  };
+  /** A registration overwrites by id: never another organization's, by a device. */
+  const adminMayRegister = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
+    const tenant = deviceOf(req)?.tenant;
+    if (!tenant) return true;
+    const held = await boxOwner(store, boxId);
+    return !held || held.organizationId === tenant.organizationId;
+  };
   const custodyMaxBodyBytes =
     typeof opts.custodyMaxBodyBytes === 'number' && opts.custodyMaxBodyBytes > 0
       ? opts.custodyMaxBodyBytes
@@ -761,8 +813,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // caller reclaim (kill by `pid`) and respawn instead of reusing it.
       send(res, 200, {
         ok: true,
-        boxes: await store.countBoxes(),
-        events: await store.countEvents(),
+        boxes: await store.countBoxes(ALL_ORGANIZATIONS),
+        events: await store.countEvents(ALL_ORGANIZATIONS),
         pid: process.pid,
         // True when a Next UI is delegated here (the embedded hub) vs a bare relay.
         // Lets `agentbox hub` distinguish "a hub already runs" from "a lean relay
@@ -1217,6 +1269,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     // hosted plane. Runs before the loopback rejection below.
     if (isRemoteBoxesPath(url.pathname)) {
       const bodyText = req.method === 'POST' ? await readRawBody(req) : '';
+      if (req.method === 'DELETE') {
+        const boxId = decodeURIComponent(url.pathname.split('/').pop() ?? '');
+        if (!(await adminSeesBox(req, boxId))) {
+          send(res, 404, { error: 'no such box' });
+          return;
+        }
+      }
       const remoteRes = await handleRemoteBoxesRequest(
         {
           method: req.method ?? 'GET',
@@ -1225,7 +1284,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bodyText,
           query: url.searchParams,
         },
-        { store, adminToken: custodyAdminToken, custody, readJobLog: readCreateJobLog, log },
+        {
+          store: adminStore(req),
+          adminToken: custodyAdminToken,
+          custody,
+          readJobLog: readCreateJobLog,
+          log,
+        },
       );
       if (remoteRes) {
         send(res, remoteRes.status, remoteRes.body ?? null);
@@ -1248,12 +1313,16 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bodyText,
         },
         {
-          store,
+          store: adminStore(req),
           adminToken: custodyAdminToken,
           log,
           // Same gate and normalization as a box's own POST, so a hook sees one shape.
           onSetStatus: (boxId, snapshot) => {
-            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+            if (!isValidBoxStatus(snapshot)) return;
+            const status = normalizeBoxStatus(snapshot);
+            void tenantOfBox(store, boxId)
+              .then((t) => notifyBoxStatus(boxId, status, t))
+              .catch(() => {});
           },
         },
       );
@@ -1283,6 +1352,17 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 403, { error: 'admin endpoints need a local request or the admin bearer' });
         return;
       }
+      // A device of another organization than the hub's own gets the routes that
+      // are about its boxes, scoped; the rest drive the hub itself.
+      const tenant = local ? undefined : deviceOf(req)?.tenant;
+      if (
+        tenant &&
+        tenant.organizationId !== DEFAULT_ORGANIZATION_ID &&
+        !TENANT_DEVICE_ROUTES.has(route)
+      ) {
+        send(res, 403, { error: 'not available to a device of this organization' });
+        return;
+      }
     }
 
     if (route === 'POST /events') {
@@ -1305,8 +1385,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // broadcast below all carry the keyed agent map even when the box's
         // baked ctl still posts the old named blocks.
         const snapshot = normalizeBoxStatus(body.payload);
-        await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
-        notifyBoxStatus(reg.boxId, snapshot);
+        const tenant = await tenantOfBox(store, reg.boxId);
+        await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+        notifyBoxStatus(reg.boxId, snapshot, tenant);
         // Push it to attached wrappers. The durable file only serves a footer on
         // THIS machine; a box owned by a remote hub has no such file on the
         // user's laptop, so the stream is the only way its footer learns the
@@ -1343,12 +1424,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 202, { ok: true, recorded: verdict.recorded });
         return;
       }
-      const ev = await store.appendEvent({
-        boxId: reg.boxId,
-        type: body.type,
-        ts: typeof body.ts === 'string' ? body.ts : undefined,
-        payload: body.payload,
-      });
+      const ev = await store.appendEvent(
+        {
+          boxId: reg.boxId,
+          type: body.type,
+          ts: typeof body.ts === 'string' ? body.ts : undefined,
+          payload: body.payload,
+        },
+        await tenantOfBox(store, reg.boxId),
+      );
       log(`event ${String(ev.id)} box=${reg.boxId} type=${body.type}`);
       send(res, 202, { id: ev.id });
       return;
@@ -2016,7 +2100,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // The box already opened the link in its own browser; this RPC is
         // just a notification. Record the event and answer at once — never
         // block the box on the host user's decision.
-        await store.appendEvent({ boxId: reg.boxId, type: 'browser-open', payload: { url } });
+        await store.appendEvent(
+          { boxId: reg.boxId, type: 'browser-open', payload: { url } },
+          await tenantOfBox(store, reg.boxId),
+        );
         send(res, 200, { exitCode: 0, stdout: '', stderr: '' });
         // Mirror the link to the host browser. Part of the safe host-action
         // subset (`box.autoApproveSafeHostActions`), so it normally just opens
@@ -2055,11 +2142,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         }
         return;
       }
-      await store.appendEvent({
-        boxId: reg.boxId,
-        type: 'rpc-unknown',
-        payload: { method: body.method },
-      });
+      await store.appendEvent(
+        {
+          boxId: reg.boxId,
+          type: 'rpc-unknown',
+          payload: { method: body.method },
+        },
+        await tenantOfBox(store, reg.boxId),
+      );
       send(res, 501, { error: 'rpc method not implemented', method: body.method });
       return;
     }
@@ -2073,7 +2163,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const reg = await authBox(req, res);
       if (!reg) return;
       const promptId = decodeURIComponent(url.pathname.slice('/rpc/status/'.length));
-      const row = await store.getPrompt(promptId);
+      const row = await store.getPrompt(promptId, ALL_ORGANIZATIONS);
       if (!row || row.boxId !== reg.boxId) {
         send(res, 404, { error: 'no such prompt', promptId });
         return;
@@ -2093,7 +2183,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // polls sequentially so there is no concurrent first-execute race here.
       const cached = row.result;
       const result = cached ?? (await dispatchApprovedAction(reg, row.method, row.params));
-      if (!cached) await store.setPromptResult(promptId, result);
+      if (!cached) await store.setPromptResult(promptId, result, ALL_ORGANIZATIONS);
       send(res, 200, { status: 'done', result });
       return;
     }
@@ -2122,7 +2212,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           ? Math.trunc(body.projectIndex)
           : undefined;
       const kind = body.kind === 'cloud' ? 'cloud' : 'docker';
-      const existingReg = await store.getBox(body.boxId).catch(() => undefined);
+      if (!(await adminMayRegister(req, body.boxId))) {
+        send(res, 403, { error: 'the box is registered by another organization' });
+        return;
+      }
+      const existingReg = await store.getBox(body.boxId, ALL_ORGANIZATIONS).catch(() => undefined);
       const skillSelection = parseSkillSelection(body.skills);
       const reg: BoxRegistration = {
         boxId: body.boxId,
@@ -2208,7 +2302,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             : undefined,
         ...mergeRegistrationOrigin(body, existingReg),
       };
-      await store.registerBox(reg);
+      // A PC registers for the organization it was enrolled in, whatever it says.
+      await store.registerBox(reg, deviceOf(req)?.tenant ?? parseTenant(body.tenant));
       log(
         `registered ${kind} box ${reg.boxId} (${reg.name})` +
           (worktrees && worktrees.length > 0
@@ -2221,6 +2316,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       if (kind === 'cloud' && reg.previewUrl && reg.bridgeToken) {
         try {
           const set = await getPollers();
+          let statusWrites = Promise.resolve();
           set.start(reg.boxId, {
             boxId: reg.boxId,
             previewUrl: reg.previewUrl,
@@ -2246,19 +2342,32 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                   );
                   continue;
                 }
-                await store.appendEvent({
-                  boxId: reg.boxId,
-                  type: ev.type,
-                  payload: ev.payload,
-                  ts: ev.ts,
-                });
+                await store.appendEvent(
+                  {
+                    boxId: reg.boxId,
+                    type: ev.type,
+                    payload: ev.payload,
+                    ts: ev.ts,
+                  },
+                  await tenantOfBox(store, reg.boxId),
+                );
               }
             },
             onStatus: (status) => {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
-                void store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
-                notifyBoxStatus(reg.boxId, snapshot);
+                // One after another, so a slow lookup cannot store an old status last.
+                statusWrites = statusWrites
+                  .then(async () => {
+                    const tenant = await tenantOfBox(store, reg.boxId);
+                    notifyBoxStatus(reg.boxId, snapshot, tenant);
+                    await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+                  })
+                  .catch((err: unknown) => {
+                    log(
+                      `box-status box=${reg.boxId} not stored: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                  });
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);
@@ -2287,7 +2396,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       // (`agentbox openclaw <box>`) is a store write, and the
                       // box's next `agents.list` must already see it.
                       boxAgents: registrationAgents(
-                        (await store.getBox(reg.boxId).catch(() => undefined)) ?? reg,
+                        (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
+                          reg,
                       ),
                       history: historyRpc(reg),
                       mcp: mcpRpc(reg),
@@ -2337,8 +2447,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'expected {boxId}' });
         return;
       }
-      const existed = await store.forgetBox(body.boxId);
-      await store.deleteStatus(body.boxId);
+      if (!(await adminSeesBox(req, body.boxId))) {
+        send(res, 204, null);
+        return;
+      }
+      const existed = await store.forgetBox(body.boxId, ALL_ORGANIZATIONS);
+      await store.deleteStatus(body.boxId, ALL_ORGANIZATIONS);
       if (pollers) await pollers.stop(body.boxId);
       log(`forgot box ${body.boxId} (existed=${String(existed)})`);
       send(res, 204, null);
@@ -2355,14 +2469,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // `list`/the hub keep showing the box. This only silences the poller,
       // which has nothing to talk to while the box is paused — and on an
       // auto-resuming backend (e2b) would otherwise wake it right back up.
-      if (pollers) await pollers.stop(body.boxId);
+      if (pollers && (await adminSeesBox(req, body.boxId))) await pollers.stop(body.boxId);
       send(res, 204, null);
       return;
     }
 
     if (route === 'GET /admin/box-status') {
       const box = url.searchParams.get('box') ?? '';
-      const status = box ? await store.getStatus(box) : undefined;
+      const status = box ? await store.getStatus(box, adminFilter(req)) : undefined;
       if (!status) {
         send(res, 404, { error: 'no status for box', box });
         return;
@@ -2374,7 +2488,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (route === 'GET /admin/events') {
       const since = Number.parseInt(url.searchParams.get('since') ?? '0', 10) || 0;
       const box = url.searchParams.get('box') ?? undefined;
-      const list = await store.listEvents(since, box ?? undefined);
+      const list = await store.listEvents(since, box ?? undefined, adminFilter(req));
       send(res, 200, { events: list });
       return;
     }
@@ -2382,7 +2496,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (route === 'GET /admin/registry') {
       // Redact tokens; callers on the admin path don't need them and we don't
       // want them showing up in logs if someone curls this.
-      const redacted = (await store.listBoxes()).map((r) => ({
+      const redacted = (await store.listBoxes(adminFilter(req))).map((r) => ({
         boxId: r.boxId,
         name: r.name,
         registeredAt: r.registeredAt,
@@ -2406,10 +2520,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'missing boxId query param' });
         return;
       }
+      if (!(await adminSeesBox(req, boxId))) {
+        send(res, 404, { error: 'no such box' });
+        return;
+      }
       // Poll mode parks prompts in the store; block mode keeps them in-process.
       const pending =
         promptMode === 'poll'
-          ? (await store.listPendingPrompts(boxId)).map((r) => r.ev)
+          ? (await store.listPendingPrompts(boxId, ALL_ORGANIZATIONS)).map((r) => r.ev)
           : prompts.forBox(boxId);
       send(res, 200, { prompts: pending });
       return;
@@ -2424,6 +2542,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const boxId = url.searchParams.get('boxId') ?? '';
       if (boxId.length === 0) {
         send(res, 400, { error: 'missing boxId query param' });
+        return;
+      }
+      if (!(await adminSeesBox(req, boxId))) {
+        send(res, 404, { error: 'no such box' });
         return;
       }
       res.statusCode = 200;
@@ -2472,8 +2594,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // Poll mode: the answer lands on the store row; the box's /rpc/status
       // poll picks it up and runs (or denies) the parked action.
       if (promptMode === 'poll') {
-        const row = await store.getPrompt(body.id);
-        const hit = await store.answerPrompt(body.id, body.answer, body.cancelled);
+        const row = await store.getPrompt(body.id, adminFilter(req));
+        const hit = await store.answerPrompt(
+          body.id,
+          body.answer,
+          body.cancelled,
+          adminFilter(req),
+        );
         if (!hit) {
           send(res, 404, { error: 'no pending prompt with that id' });
           return;
@@ -2487,6 +2614,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // can target the prompt-resolved broadcast (other wrappers clear their
       // stale footer).
       const targetBox = prompts.boxFor(body.id);
+      if (targetBox && !(await adminSeesBox(req, targetBox))) {
+        send(res, 404, { error: 'no pending prompt with that id' });
+        return;
+      }
       const hit = prompts.resolve(body.id, body.answer, body.cancelled, body.openedByClient);
       if (!hit) {
         // Already answered (idempotent) or never existed.
@@ -2639,7 +2770,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       send(res, 401, { error: 'missing bearer token' });
       return null;
     }
-    const match = await store.authenticateBox(token);
+    const match = await store.authenticateBox(token, ALL_ORGANIZATIONS);
     if (!match) {
       send(res, 401, { error: 'unknown box token' });
       return null;

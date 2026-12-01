@@ -9,7 +9,7 @@ import {
   createContributionPusher,
   FULL_DAYS,
   PERIODIC_DAYS,
-} from '../lib/backend/usage-contrib';
+} from '../app/(usage)/lib/usage-contrib';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 21, 6);

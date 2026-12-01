@@ -1,3 +1,4 @@
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import type { Store } from './store/store.js';
 
 /**
@@ -49,8 +50,8 @@ export function startRetentionLoop(deps: RetentionLoopDeps): RetentionLoopHandle
     ticking = true;
     try {
       const before = new Date(nowFn() - retentionMs).toISOString();
-      const prompts = (await store.prunePrompts?.(before)) ?? 0;
-      const jobs = (await store.pruneCreateJobs?.(before)) ?? 0;
+      const prompts = (await store.prunePrompts?.(before, ALL_ORGANIZATIONS)) ?? 0;
+      const jobs = (await store.pruneCreateJobs?.(before, ALL_ORGANIZATIONS)) ?? 0;
       if (prompts > 0 || jobs > 0) {
         log(`retention: pruned ${String(prompts)} prompt(s), ${String(jobs)} create job(s)`);
       }

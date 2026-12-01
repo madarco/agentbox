@@ -2,6 +2,12 @@
 // throughput and API-error rows the history repo writes into the hub's history
 // database (docs/sandbox-benchmark-plan.md, Phase 3). Own connection, as the
 // Phase 2 perf repo has. Imported only by server.ts, dynamically.
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumns,
+  organizationOf,
+  type TenantFilter,
+} from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
@@ -9,7 +15,7 @@ import type {
   PerfTurnFilter,
   PerfTurnRow,
   PerfTurnsRepo,
-} from './backend/perf-turns';
+} from '../app/(benchmarks)/lib/perf-turns';
 import { PERF_TURNS_SCHEMA } from './perf-turns-schema';
 
 interface Db {
@@ -24,10 +30,19 @@ type Row = Record<string, unknown>;
 
 const s = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
 
-/** The filter as a WHERE clause on a table with `agent, model, provider, location, box_id`. */
+/**
+ * The filter as a WHERE clause on a table with `agent, model, provider,
+ * location, box_id`. The organization comes first, the order of the
+ * `(organization_id, time)` index it is meant to use.
+ */
 function where(f: PerfTurnFilter, timeCol: string): { sql: string; params: unknown[] } {
+  const org = organizationOf(f.tenant ?? DEFAULT_TENANT_SCOPE);
   const parts = [`${timeCol} >= ?`, `${timeCol} < ?`];
   const params: unknown[] = [f.sinceMs, f.untilMs];
+  if (org !== null) {
+    parts.unshift('organization_id = ?');
+    params.unshift(org);
+  }
   for (const [col, v] of [
     ['agent', f.agent],
     ['model', f.model],
@@ -68,20 +83,36 @@ export async function openSqlitePerfTurnsRepo(path: string): Promise<PerfTurnsRe
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 2000');
   db.exec(PERF_TURNS_SCHEMA);
-  const spans = db.prepare(
+  ensureTenantColumns(db, ['perf_turns', 'perf_api_errors'], { index: false });
+  // The windowed reads are one organization's: these serve them.
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS perf_turns_org_start ON perf_turns(organization_id, start_ms);
+     CREATE INDEX IF NOT EXISTS perf_api_errors_org_ts ON perf_api_errors(organization_id, ts_ms);`,
+  );
+  /** `{org}` becomes the organization's equality, or nothing for every organization. */
+  const scoped = (sql: string) => {
+    const one = db.prepare(sql.replaceAll('{org}', 'AND organization_id = $org'));
+    const all = db.prepare(sql.replaceAll('{org}', ''));
+    return (filter: TenantFilter, ...p: unknown[]): Row[] => {
+      const org = organizationOf(filter);
+      return (org === null ? all.all(...p) : one.all({ org }, ...p)) as Row[];
+    };
+  };
+  const spans = scoped(
     `SELECT start_ms, end_ms FROM perf_turns
-     WHERE box_id = ? AND end_ms > ? AND start_ms < ? ORDER BY start_ms`,
+     WHERE box_id = ? AND end_ms > ? AND start_ms < ? {org} ORDER BY start_ms`,
   );
   const pruneTurns = db.prepare('DELETE FROM perf_turns WHERE start_ms < ?');
   const pruneErrors = db.prepare('DELETE FROM perf_api_errors WHERE ts_ms < ?');
-  const recent = db.prepare(
+  const recent = scoped(
     `SELECT * FROM (SELECT ${TURN_COLS} FROM perf_turns
-       WHERE box_id = ? AND start_ms >= ? AND start_ms < ? ORDER BY start_ms DESC LIMIT ?)
+       WHERE box_id = ? AND start_ms >= ? AND start_ms < ? {org}
+       ORDER BY start_ms DESC LIMIT ?)
      ORDER BY start_ms`,
   );
   return {
-    recentBoxTurns(boxId, sinceMs, untilMs, limit) {
-      return (recent.all(boxId, sinceMs, untilMs, limit) as Row[]).map(toTurn);
+    recentBoxTurns(boxId, sinceMs, untilMs, limit, filter = DEFAULT_TENANT_SCOPE) {
+      return recent(filter, boxId, sinceMs, untilMs, limit).map(toTurn);
     },
     listTurns(f) {
       const w = where(f, 'start_ms');
@@ -91,8 +122,8 @@ export async function openSqlitePerfTurnsRepo(path: string): Promise<PerfTurnsRe
           .all(...w.params) as Row[]
       ).map(toTurn);
     },
-    boxSpans(boxId, sinceMs, untilMs) {
-      return (spans.all(boxId, sinceMs, untilMs) as Row[]).map((r) => [
+    boxSpans(boxId, sinceMs, untilMs, filter = DEFAULT_TENANT_SCOPE) {
+      return spans(filter, boxId, sinceMs, untilMs).map((r) => [
         Number(r.start_ms),
         Number(r.end_ms),
       ]);

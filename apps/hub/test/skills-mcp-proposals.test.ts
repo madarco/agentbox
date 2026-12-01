@@ -3,16 +3,16 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { McpApprovalRequest, McpBoxScope } from '@agentbox/core';
 import { treeHash, writeTar, type TarFile } from '@agentbox/sandbox-core';
-import { createMcpServer, type McpHubScope, type McpScope } from '../lib/backend/mcp';
-import { skillsMcpTools } from '../lib/backend/mcp-skills';
-import { getSkillBindings, putSkillBindings } from '../lib/backend/skill-bindings';
-import { createSkillProposals } from '../lib/backend/skill-proposals';
+import { createMcpServer, type McpHubScope, type McpScope } from '../lib/mcp-server';
+import { skillsMcpTools } from '../app/(skills)/lib/mcp-skills';
+import { getSkillBindings, putSkillBindings } from '../app/(skills)/lib/skill-bindings';
+import { createSkillProposals } from '../app/(skills)/lib/skill-proposals';
 import {
   importSkill,
   readSkillMeta,
   type SkillsStore,
   type SkillsStoreEntry,
-} from '../lib/backend/skills';
+} from '../app/(skills)/lib/skills';
 
 function memStore(): SkillsStore {
   const m = new Map<string, Buffer>();
@@ -367,7 +367,7 @@ describe('skill proposals', () => {
   it('applies an approved proposal under manual, keeps the origin, and syncs boxes', async () => {
     const store = memStore();
     await addSkill(store, 'alpha');
-    const { setSkillPolicy } = await import('../lib/backend/skills');
+    const { setSkillPolicy } = await import('../app/(skills)/lib/skills');
     await setSkillPolicy(store, 'alpha', 'manual');
     const changed: string[][] = [];
     const proposals = createSkillProposals({

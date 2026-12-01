@@ -2,9 +2,20 @@
 // connection and tables, as agent memory is): per-box minute buckets and work
 // scores (docs/sandbox-benchmark-plan.md, Phase 2). Imported only by server.ts,
 // dynamically.
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumns,
+  organizationOf,
+  type TenantFilter,
+} from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { bucketView, type PerfBucketData, type PerfBucketRow, type PerfRepo } from './backend/perf';
+import {
+  bucketView,
+  type PerfBucketData,
+  type PerfBucketRow,
+  type PerfRepo,
+} from '../app/(benchmarks)/lib/perf';
 import { bucketFlags, flagBits, PERF_FLAG_THRESHOLDS, PERF_FLAGS } from './perf-flags';
 
 /** What the stored bits were computed with: a change recomputes them. */
@@ -61,10 +72,20 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path) as unknown as Db;
   db.exec('PRAGMA journal_mode = WAL');
+  // A long wait for the schema and the one-time upgrade only: a second process
+  // opening the file at once must queue behind it rather than fail its open.
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(SCHEMA);
+  ensureTenantColumns(db, ['perf_buckets', 'perf_meta', 'perf_scores', 'perf_io'], {
+    index: false,
+  });
+  // The box list and the ranking read one organization's window of minutes.
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS perf_buckets_org_minute ON perf_buckets(organization_id, minute)',
+  );
   // Short: the writer runs on the relay's heartbeat path. A write that loses
   // the lock throws, and the next sample rewrites the whole open minute anyway.
   db.exec('PRAGMA busy_timeout = 250');
-  db.exec(SCHEMA);
   const cols = (db.prepare('PRAGMA table_info(perf_buckets)').all() as Row[]).map((r) =>
     String(r.name),
   );
@@ -77,7 +98,11 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
     | undefined;
   if (stored?.value !== version) {
     db.exec('UPDATE perf_buckets SET flags = NULL');
-    db.prepare("INSERT OR REPLACE INTO perf_meta (key, value) VALUES ('flags', ?)").run(version);
+    // Hub-wide bookkeeping, filed under the default organization.
+    db.prepare(
+      `INSERT OR REPLACE INTO perf_meta (key, value, organization_id, team_id)
+       VALUES ('flags', ?, ?, ?)`,
+    ).run(version, DEFAULT_TENANT_SCOPE.organizationId, DEFAULT_TENANT_SCOPE.teamId);
   }
   const unflaggedBatch = db.prepare(
     `SELECT box_id, minute, data FROM perf_buckets
@@ -117,39 +142,63 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
     }
   };
   backfill(0, Number.MAX_SAFE_INTEGER);
-  const getBucket = db.prepare('SELECT data FROM perf_buckets WHERE box_id = ? AND minute = ?');
+  /**
+   * One statement per filter: `organization_id = ?` for a request's
+   * organization, no condition for the hub's own machinery. The condition goes
+   * where `{org}` stands, so the planner sees a plain equality it can index.
+   */
+  const scoped = (sql: string) => {
+    const one = db.prepare(sql.replaceAll('{org}', 'organization_id = ?'));
+    const all = db.prepare(sql.replaceAll('{org}', '1 = 1'));
+    return (filter: TenantFilter, ...p: unknown[]) => {
+      const org = organizationOf(filter);
+      return org === null ? { stmt: all, p } : { stmt: one, p: [...p, org] };
+    };
+  };
+  const getBucket = scoped(
+    'SELECT data FROM perf_buckets WHERE box_id = ? AND minute = ? AND {org}',
+  );
+  // The tenant columns are named: a conflict keeps the row's own organization,
+  // never the default (box ids are unique across organizations).
   const putBucket = db.prepare(
-    `INSERT INTO perf_buckets (box_id, minute, data, flags) VALUES (?, ?, ?, ?)
+    `INSERT INTO perf_buckets (box_id, minute, data, flags, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (box_id, minute) DO UPDATE SET data = excluded.data, flags = excluded.flags`,
   );
-  const listBuckets = db.prepare(
+  const listBuckets = scoped(
     `SELECT minute, data FROM perf_buckets
-     WHERE box_id = ? AND minute >= ? AND minute < ? ORDER BY minute`,
+     WHERE box_id = ? AND minute >= ? AND minute < ? AND {org} ORDER BY minute`,
   );
   // One statement: per box, the window's minute count and minutes per flag
   // bit (from the stored bits), joined to its newest bucket and newest score.
-  const summaries = db.prepare(
+  const summaries = scoped(
     `WITH agg AS (
        SELECT box_id, COUNT(*) AS n, MAX(minute) AS last,
          SUM(COALESCE(flags, 0) != 0) AS stalled,
          ${PERF_FLAGS.map((_, i) => `SUM((COALESCE(flags, 0) & ${String(1 << i)}) != 0) AS b${String(i)}`).join(',\n         ')}
-       FROM perf_buckets WHERE minute >= ? AND minute < ? GROUP BY box_id)
+       FROM perf_buckets WHERE minute >= ? AND minute < ? AND {org} GROUP BY box_id)
      SELECT agg.*, b.data,
        sc.at AS score_at, sc.score AS score, sc.ms AS score_ms
      FROM agg
      JOIN perf_buckets b ON b.box_id = agg.box_id AND b.minute = agg.last
      LEFT JOIN perf_scores sc ON sc.box_id = agg.box_id
-       AND sc.at = (SELECT MAX(at) FROM perf_scores WHERE box_id = agg.box_id)
+       AND sc.organization_id = b.organization_id
+       AND sc.at = (SELECT MAX(at) FROM perf_scores
+                    WHERE box_id = agg.box_id AND organization_id = b.organization_id)
      ORDER BY agg.last DESC`,
   );
   const putScore = db.prepare(
-    'INSERT OR IGNORE INTO perf_scores (box_id, at, score, ms) VALUES (?, ?, ?, ?)',
+    `INSERT OR IGNORE INTO perf_scores (box_id, at, score, ms, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   );
-  const listScores = db.prepare(
-    'SELECT at, score, ms FROM perf_scores WHERE box_id = ? ORDER BY at',
+  const listScores = scoped(
+    'SELECT at, score, ms FROM perf_scores WHERE box_id = ? AND {org} ORDER BY at',
   );
-  const putIo = db.prepare('INSERT OR IGNORE INTO perf_io (box_id, at, w, r) VALUES (?, ?, ?, ?)');
-  const listIo = db.prepare('SELECT at, w, r FROM perf_io WHERE box_id = ? ORDER BY at');
+  const putIo = db.prepare(
+    `INSERT OR IGNORE INTO perf_io (box_id, at, w, r, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  const listIo = scoped('SELECT at, w, r FROM perf_io WHERE box_id = ? AND {org} ORDER BY at');
   const pruneIo = db.prepare(
     'DELETE FROM perf_io WHERE box_id NOT IN (SELECT DISTINCT box_id FROM perf_buckets)',
   );
@@ -162,23 +211,33 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
   const changes = db.prepare('SELECT changes() AS n');
 
   return {
-    getBucket(boxId, minute) {
-      const row = getBucket.get(boxId, minute) as Row | undefined;
+    getBucket(boxId, minute, filter = DEFAULT_TENANT_SCOPE) {
+      const q = getBucket(filter, boxId, minute);
+      const row = q.stmt.get(...q.p) as Row | undefined;
       return row ? { boxId, minute, data: JSON.parse(String(row.data)) as PerfBucketData } : null;
     },
-    putBucket(row) {
-      putBucket.run(row.boxId, row.minute, JSON.stringify(row.data), bitsOf(row));
+    putBucket(row, scope = DEFAULT_TENANT_SCOPE) {
+      putBucket.run(
+        row.boxId,
+        row.minute,
+        JSON.stringify(row.data),
+        bitsOf(row),
+        scope.organizationId,
+        scope.teamId,
+      );
     },
-    listBuckets(boxId, sinceMs, untilMs) {
-      return (listBuckets.all(boxId, sinceMs, untilMs) as Row[]).map((r) => ({
+    listBuckets(boxId, sinceMs, untilMs, filter = DEFAULT_TENANT_SCOPE) {
+      const q = listBuckets(filter, boxId, sinceMs, untilMs);
+      return (q.stmt.all(...q.p) as Row[]).map((r) => ({
         boxId,
         minute: Number(r.minute),
         data: JSON.parse(String(r.data)) as PerfBucketData,
       }));
     },
-    boxSummaries(sinceMs, untilMs) {
+    boxSummaries(sinceMs, untilMs, filter = DEFAULT_TENANT_SCOPE) {
       backfill(sinceMs, untilMs);
-      return (summaries.all(sinceMs, untilMs) as Row[]).map((r) => {
+      const q = summaries(filter, sinceMs, untilMs);
+      return (q.stmt.all(...q.p) as Row[]).map((r) => {
         const boxId = String(r.box_id);
         return {
           latest: {
@@ -202,22 +261,24 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
         };
       });
     },
-    putScore(row) {
-      putScore.run(row.boxId, row.at, row.score, row.ms);
+    putScore(row, scope = DEFAULT_TENANT_SCOPE) {
+      putScore.run(row.boxId, row.at, row.score, row.ms, scope.organizationId, scope.teamId);
     },
-    listScores(boxId) {
-      return (listScores.all(boxId) as Row[]).map((r) => ({
+    listScores(boxId, filter = DEFAULT_TENANT_SCOPE) {
+      const q = listScores(filter, boxId);
+      return (q.stmt.all(...q.p) as Row[]).map((r) => ({
         boxId,
         at: Number(r.at),
         score: Number(r.score),
         ms: Number(r.ms),
       }));
     },
-    putIo(row) {
-      putIo.run(row.boxId, row.at, row.w, row.r ?? null);
+    putIo(row, scope = DEFAULT_TENANT_SCOPE) {
+      putIo.run(row.boxId, row.at, row.w, row.r ?? null, scope.organizationId, scope.teamId);
     },
-    listIo(boxId) {
-      return (listIo.all(boxId) as Row[]).map((r) => ({
+    listIo(boxId, filter = DEFAULT_TENANT_SCOPE) {
+      const q = listIo(filter, boxId);
+      return (q.stmt.all(...q.p) as Row[]).map((r) => ({
         boxId,
         at: Number(r.at),
         w: Number(r.w),

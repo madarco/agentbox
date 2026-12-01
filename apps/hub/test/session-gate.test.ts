@@ -284,4 +284,18 @@ describe('sign-in returnUrl keeps the query, never leaves the origin', () => {
     }
     expect(safeReturnPath('/boxes/b1?tab=git#x')).toBe('/boxes/b1?tab=git#x');
   });
+
+  it('refuses a path that normalises to a protocol-relative one', () => {
+    for (const evil of [
+      '/.//example.com/x',
+      '/a/..//example.com',
+      '/%2e//example.com',
+      '/.\\/example.com',
+      '/a/..\\\\example.com',
+      '/./\\example.com',
+    ]) {
+      expect(safeReturnPath(evil), evil).toBe('/');
+    }
+    expect(safeReturnPath('/a/../settings')).toBe('/settings');
+  });
 });

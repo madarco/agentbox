@@ -1,3 +1,4 @@
+import type { TenantScope } from '../tenant.js';
 import type { SkillSelection } from '../box-record.js';
 import type { MemoryOrigin } from '../history/types.js';
 
@@ -39,6 +40,8 @@ export interface McpBoxSkills {
  */
 export interface McpBoxScope {
   kind: 'box';
+  /** The box's organization; the default when absent. */
+  tenant?: TenantScope;
   boxId: string;
   boxName: string;
   repoKey: string | null;
