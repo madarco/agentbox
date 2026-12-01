@@ -29,7 +29,7 @@ export const hubApiContract = {
 };
 export type HubApiContract = typeof hubApiContract;
 
-export { asIs, hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
+export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
 export * from './history.js';
 export * from './usage.js';
 export {
@@ -60,7 +60,6 @@ export {
   type ApprovalView,
 } from './approvals.js';
 export * from './skills.js';
-export { opaque, tolerant, unchecked } from './lenient.js';
 export {
   branchListSchema,
   checkoutsContract,
