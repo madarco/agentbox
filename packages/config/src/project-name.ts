@@ -7,7 +7,7 @@
  * (the Postgres source) cannot load sandbox-core's barrel.
  */
 import { basename } from 'node:path';
-import { ownerRepoFromOriginUrl, repoKey, stripRepoUrlCredentials } from './repo-key.js';
+import { ownerRepoFromOriginUrl, repoKey } from './repo-key.js';
 
 /**
  * Prefix of the per-job clone a control box builds every box from
@@ -46,10 +46,27 @@ export function isHubWorkerClone(dir: string): boolean {
   return basename(dir).startsWith(HUB_WORKER_CLONE_PREFIX);
 }
 
-/** `owner/repo` from a clone URL, else the URL unchanged. */
+/**
+ * `originUrl` without its userinfo, query and fragment. A label is shown to every
+ * role, and any of the three can carry a token.
+ */
+export function originForLabel(originUrl: string): string {
+  return originUrl
+    .trim()
+    .replace(/[?#].*$/s, '')
+    .replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, '$1')
+    .replace(/^[^@/\s]+@(?=[^:/\s]+:)/, '');
+}
+
+/** `owner/repo` of an origin, whose userinfo may be all that makes it parse (scp form). */
+function ownerRepoLabel(originUrl: string): string | undefined {
+  const parsed = ownerRepoFromOriginUrl(originUrl.trim().replace(/[?#].*$/s, ''));
+  return parsed ? `${parsed.owner}/${parsed.repo}` : undefined;
+}
+
+/** `owner/repo` from a clone URL, else the URL without anything secret. */
 export function deriveRepoLabel(originUrl: string): string {
-  const parsed = ownerRepoFromOriginUrl(originUrl);
-  return parsed ? `${parsed.owner}/${parsed.repo}` : originUrl;
+  return ownerRepoLabel(originUrl) ?? originForLabel(originUrl);
 }
 
 export interface ProjectNameSource {
@@ -72,12 +89,10 @@ function realFolder(folder: string | null | undefined): string | undefined {
 
 /** `owner/repo`, or the last path segment of a remote that has no owner. */
 function repoLabel(originUrl: string): string | undefined {
-  // A name is shown to every role, and a URL can carry a token.
-  const url = stripRepoUrlCredentials(originUrl.trim());
-  const parsed = ownerRepoFromOriginUrl(url);
-  if (parsed) return `${parsed.owner}/${parsed.repo}`;
+  const label = ownerRepoLabel(originUrl);
+  if (label) return label;
   return (
-    url
+    originForLabel(originUrl)
       .replace(/\/+$/, '')
       .replace(/\.git$/i, '')
       .split(/[/:]/)
@@ -96,7 +111,7 @@ function candidates(src: Omit<ProjectNameSource, 'id'>): string[] {
   if (src.originUrl) {
     const label = repoLabel(src.originUrl);
     if (label) {
-      const key = repoKey(src.originUrl);
+      const key = repoKey(src.originUrl.replace(/[?#].*$/s, ''));
       return key && !key.startsWith('local:') && key !== label ? [label, key] : [label];
     }
   }

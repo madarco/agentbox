@@ -22,6 +22,8 @@ import {
   tryGetMachineId,
   type ResolvedSshHost,
 } from '@agentbox/config';
+import type { BoxRecord } from '@agentbox/core';
+import { BOX_WORKSPACE } from './box-git.js';
 import { resolveSshConfigTarget } from './ssh-config-probe.js';
 
 export {
@@ -103,6 +105,19 @@ export async function registrationOrigin(args: {
     out.originFolder = args.folder;
   }
   return out;
+}
+
+/**
+ * The folder on this machine a box's record names, if any. A cloud box adopted
+ * with no local checkout records `/workspace` and no `projectRoot`: that is its
+ * path INSIDE the box, shared by every such box and possibly an unrelated folder
+ * here (`registrationToBoxRecord`).
+ */
+export function recordHostFolder(
+  b: Pick<BoxRecord, 'projectRoot' | 'workspacePath' | 'cloud'>,
+): string | undefined {
+  if (b.projectRoot) return b.projectRoot;
+  return b.cloud && b.workspacePath === BOX_WORKSPACE ? undefined : b.workspacePath || undefined;
 }
 
 /** Short-lived: the hub is a long-running process and ssh config can change. */

@@ -9,8 +9,10 @@
  * readable and consistent with the local hub, instead of falling straight back
  * to a box name (or worse, the opaque base64url grouping key).
  *
- * Pure and dependency-free so it unit-tests against plain strings.
+ * Pure, so it unit-tests against plain strings.
  */
+
+import { originForLabel } from '@agentbox/config';
 
 export interface RepoNameParts {
   /** The box repo's origin remote URL, any git shape. Absent for boxes without a git origin. */
@@ -30,8 +32,7 @@ export interface RepoNameParts {
  * `ssh://git@host/owner/repo(.git)` by splitting on both `/` and `:`.
  */
 export function repoNameFromOrigin(originUrl: string): string | undefined {
-  const tail = originUrl
-    .trim()
+  const tail = originForLabel(originUrl)
     .replace(/\/+$/, '')
     .replace(/\.git$/i, '')
     .split(/[/:]/)

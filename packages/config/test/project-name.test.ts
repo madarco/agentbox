@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectBaseName, projectNames } from '../src/index.js';
+import { deriveRepoLabel, projectBaseName, projectNames } from '../src/index.js';
 
 const name = (s: { folder?: string; originUrl?: string }) =>
   projectBaseName({ ...s, fallback: 'box-1' });
@@ -28,7 +28,27 @@ describe('projectBaseName', () => {
   it('never shows a credential', () => {
     expect(name({ originUrl: 'https://tok@host.example/r.git' })).toBe('r');
     expect(name({ originUrl: 'https://u:tok@host.example/o/r.git' })).toBe('o/r');
+    expect(name({ originUrl: 'https://tok@host.example/r.git?token=t' })).toBe('r');
+    expect(name({ originUrl: 'https://tok@host.example' })).toBe('host.example');
     expect(name({ originUrl: '/srv/git/r.git' })).toBe('r');
+  });
+});
+
+describe('deriveRepoLabel', () => {
+  it('strips userinfo, query and fragment when there is no owner/repo', () => {
+    expect(deriveRepoLabel('https://tok@host.example/r.git')).toBe('https://host.example/r.git');
+    expect(deriveRepoLabel('https://u:p@host.example/r.git?token=t#x')).toBe(
+      'https://host.example/r.git',
+    );
+    expect(deriveRepoLabel('ssh://u:p@host.example/r.git')).toBe('ssh://host.example/r.git');
+    expect(deriveRepoLabel('tok@host.example:r.git')).toBe('host.example:r.git');
+    expect(deriveRepoLabel('https://u:p@ss@host.example/r.git')).toBe('https://host.example/r.git');
+    expect(deriveRepoLabel('not a url')).toBe('not a url');
+  });
+
+  it('reads owner/repo past them', () => {
+    expect(deriveRepoLabel('https://tok@host.example/o/r.git?token=t')).toBe('o/r');
+    expect(deriveRepoLabel('git@host.example:o/r.git?token=t')).toBe('o/r');
   });
 });
 

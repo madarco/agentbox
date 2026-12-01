@@ -168,6 +168,7 @@ export {
   deriveRepoLabel,
   isEphemeralWorkerClone,
   isHubWorkerClone,
+  originForLabel,
   projectBaseName,
   projectNames,
   type ProjectNameSource,

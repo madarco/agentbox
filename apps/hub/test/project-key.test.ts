@@ -137,12 +137,12 @@ describe('the /workspace a PC sends for a box it adopted with no checkout', () =
     expect(projectBaseName(registrationNameSource(reg))).toBe('o/r');
   });
 
-  it('stays a folder for a docker box, or one made from a folder called that', () => {
-    expect(
-      projectBaseName(
-        registrationNameSource({ ...adopted, backend: 'e2b', originFolder: '/workspace' }),
-      ),
-    ).toBe('workspace');
+  it('groups by repo even when an older CLI stamped it as the origin folder', () => {
+    const stamped = { ...adopted, backend: 'e2b', originFolder: '/workspace' };
+    expect(projectBaseName(registrationNameSource(stamped))).toBe('o/r');
+  });
+
+  it('stays a folder for a docker box', () => {
     expect(projectBaseName(registrationNameSource({ ...adopted, backend: 'docker' }))).toBe(
       'workspace',
     );

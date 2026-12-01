@@ -15,10 +15,10 @@ import {
   type QueueJob,
 } from '@agentbox/relay';
 import {
-  BOX_WORKSPACE,
   detectGitRepos,
   findAgentSpec,
   isHubWorkerClone,
+  recordHostFolder,
 } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { registrationProjectKey } from '../../(projects)/lib/project-key';
@@ -32,15 +32,9 @@ export function projectRootOf(b: ListedBox): string {
   return b.projectRoot ?? b.workspacePath ?? b.id;
 }
 
-/**
- * The box's project folder on this machine, if it was ever given one. Not a
- * worker's throwaway clone, and not the `/workspace` a cloud box adopted without
- * a local checkout records (`registrationToBoxRecord`): that is its path INSIDE
- * the box, shared by every such box and possibly an unrelated folder here.
- */
+/** The box's project folder on this machine, if it has one: never a worker's throwaway clone. */
 export function localFolderOf(b: BoxRecord): string | undefined {
-  const root =
-    b.projectRoot ?? (b.cloud && b.workspacePath === BOX_WORKSPACE ? '' : b.workspacePath);
+  const root = recordHostFolder(b);
   return root && !isHubWorkerClone(root) ? root : undefined;
 }
 

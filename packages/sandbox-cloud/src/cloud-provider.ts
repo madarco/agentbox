@@ -60,6 +60,7 @@ import {
   readCliStamp,
   readState,
   recordBox,
+  recordHostFolder,
   removeBoxRecord,
   CarryCopyError,
   withPerBoxCarry,
@@ -693,11 +694,18 @@ export function createCloudProvider(
     // on the host relay so its CloudBoxPoller picks up the fresh preview
     // URL/token. Both best-effort.
     const fromRecord = registrationFromRecord(box);
+    // None for a box adopted without a checkout (or hydrated by a control box):
+    // its `/workspace` must not be read for an origin, nor stamped as the folder
+    // the box came from.
+    const hostFolder = recordHostFolder(box) ? box.workspacePath : undefined;
+    const boxOrigin = async (): Promise<string | undefined> =>
+      registrationOriginUrl(
+        box.originUrl ??
+          (hostFolder ? await readGitOriginUrl(hostFolder).catch(() => undefined) : undefined),
+      );
     if (box.cloud?.controlPlaneUrl && box.relayToken) {
       const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-      const originUrl = await registrationOriginUrl(
-        box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined)),
-      );
+      const originUrl = await boxOrigin();
       if (adminToken && originUrl) {
         try {
           await registerBoxWithPlane({
@@ -708,7 +716,7 @@ export function createCloudProvider(
             name: box.name,
             originUrl,
             ...(box.repoKey ? { repoKey: box.repoKey } : {}),
-            workspacePath: box.workspacePath,
+            ...(hostFolder ? { workspacePath: hostFolder } : {}),
             backend: backend.name,
             sandboxId: box.cloud.sandboxId,
             worktrees: [
@@ -763,9 +771,7 @@ export function createCloudProvider(
           // by origin (Step 4 adoption), from the record; a box created before
           // the record carried it falls back to the host folder's origin.
           ...fromRecord,
-          originUrl: await registrationOriginUrl(
-            box.originUrl ?? (await readGitOriginUrl(box.workspacePath).catch(() => undefined)),
-          ),
+          originUrl: await boxOrigin(),
         });
       } catch {
         // best-effort

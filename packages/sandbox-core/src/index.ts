@@ -340,6 +340,7 @@ export {
   ownerRepoFromOriginUrl,
   projectSlugAtEdge,
   projectSlugFromOriginUrl,
+  recordHostFolder,
   registrationOrigin,
   remoteAliasOf,
   repoKeyAtEdge,

@@ -26,25 +26,21 @@ export interface ProjectKeyRegistration {
   originUrl?: string | null;
   projectSlug?: string | null;
   backend?: string;
-  originFolder?: string;
   worktrees?: { hostMainRepo?: string }[];
 }
 
 /**
  * The host folder a registration names. A worker's throwaway clone is not one,
  * nor is the `/workspace` a PC sends when it resumes a cloud box it adopted with
- * no local checkout: that is the path inside the box, unless the box says
- * it was made from a folder called that.
+ * no local checkout: that is the path inside the box. Older CLIs also stamped
+ * it as `originFolder`, so that proves nothing, and a cloud box really made from a
+ * folder called `/workspace` groups by its repo too.
  */
 function registrationFolder(reg: ProjectKeyRegistration): string | undefined {
   const folder = reg.worktrees?.[0]?.hostMainRepo;
   if (!folder?.startsWith('/') || isHubWorkerClone(folder)) return undefined;
   const inBox =
-    folder === BOX_WORKSPACE &&
-    reg.originFolder !== BOX_WORKSPACE &&
-    reg.originUrl &&
-    reg.backend &&
-    reg.backend !== 'docker';
+    folder === BOX_WORKSPACE && reg.originUrl && reg.backend && reg.backend !== 'docker';
   return inBox ? undefined : folder;
 }
 
