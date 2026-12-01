@@ -76,9 +76,11 @@ hub (no accounts) as an owner, so none of them changes.
 
 `HEAD` follows the rule of `GET` on the same path.
 
-A member reads boxes without the URLs that carry a credential: `vncUrl` is `null`,
-`previewUrls` is left out, `originUrl` loses any `user:token@`, and `GET /boxes/{id}/web`
-answers `signInUrl: null` (the plain `url` still opens the box's web page). An admin, an owner,
+A member reads without the URLs that carry a credential: a box's `vncUrl` is `null` and its
+`previewUrls` is left out, `GET /boxes/{id}/web` answers `signInUrl: null` (the plain `url`
+still opens the box's web page), and every repo URL loses any `user:token@` (a box's or a
+project's `originUrl`, a workspace project's `repoUrl` in `/workspaces`, and the `repoUrl` of
+`/history/host` and `/activity`). An admin, an owner,
 the API key and device tokens get the full payload.
 
 A role below what a request needs gets `403 forbidden`. An account that belongs to no

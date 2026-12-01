@@ -8,6 +8,7 @@ import { safeMemoryPath, type TenantFilter } from '@agentbox/core';
 import { apiError, type HostSessionsView } from '@agentbox/hub-api';
 import { intParam } from '@/lib/int-param';
 import { hub } from '@/lib/orpc';
+import { redactHostProjectsForRole } from '@/lib/box-redaction';
 import type { HistoryService } from './history';
 import { parseHostSessionsPatch } from './history-host-patch';
 import { memoryFileJson, memoryKeyOf, sessionJson } from './wire';
@@ -217,12 +218,12 @@ export const historyRouter = hub.history.router({
 
   // The watcher and its setting are this machine's (files under ~/.agentbox):
   // not scoped by organization.
-  host: h.host.handler(async () => {
+  host: h.host.handler(async ({ context }) => {
     const backend = globalThis.__AGENTBOX_HUB_BACKEND;
     if (!backend) {
       throw apiError('backend_unavailable', 'host sessions need the in-process hub backend');
     }
-    return hostView(await backend.hostSessionsView());
+    return redactHostProjectsForRole(hostView(await backend.hostSessionsView()), context.role);
   }),
 
   setHost: h.setHost.handler(async ({ context, input }) => {

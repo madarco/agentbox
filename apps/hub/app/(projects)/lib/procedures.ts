@@ -9,6 +9,7 @@
 import { apiError, type CreatePreflight } from '@agentbox/hub-api';
 import { actionErrorCode } from '@/app/(dashboard)/api/v1/lib/envelope';
 import { backendOrNull, readState } from '@/app/(dashboard)/api/v1/lib/backend';
+import { redactProjectsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { restoreCreateInput } from './restore-create';
@@ -44,9 +45,9 @@ async function projectExists(id: string): Promise<boolean> {
 const p = hub.projects;
 
 export const projectsRouter = hub.projects.router({
-  list: p.list.handler(async () => {
+  list: p.list.handler(async ({ context }) => {
     const { projects } = await readState();
-    return { projects };
+    return { projects: redactProjectsForRole(projects, context.role) };
   }),
 
   add: p.add

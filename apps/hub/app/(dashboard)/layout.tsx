@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { HubShell } from '@/components/hub-shell';
 import { headers } from 'next/headers';
-import { redactBoxesForRole } from '@/lib/box-redaction';
+import { redactHubStateForRole } from '@/lib/box-redaction';
 import { getDashboardData } from '@/lib/boxes/source';
 import { scopeFromHeaders } from '@/lib/request-scope';
 
@@ -12,7 +12,5 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const data = await getDashboardData();
   // The state is serialized into the page: a member must not get credentialed URLs.
   const { role } = scopeFromHeaders(new Headers(await headers()));
-  return (
-    <HubShell data={{ ...data, boxes: redactBoxesForRole(data.boxes, role) }}>{children}</HubShell>
-  );
+  return <HubShell data={redactHubStateForRole(data, role)}>{children}</HubShell>;
 }

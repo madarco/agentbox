@@ -7,6 +7,7 @@
 import { apiError, MANAGER_AGENT_NAMES, setManagerAgents } from '@agentbox/hub-api';
 import { timelineMeta } from '@/app/(dashboard)/api/v1/lib/actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
+import { redactWorkspaceForRole, redactWorkspacesForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 
@@ -103,9 +104,10 @@ const m = hub.managers;
 export const workspacesRouter = hub.workspaces.router({
   // Workspaces are host-machine state; the hosted path holds none, and an empty
   // list is the honest answer there rather than a 503.
-  list: w.list.handler(async () => {
+  list: w.list.handler(async ({ context }) => {
     const backend = backendOrNull();
-    return { workspaces: backend ? await backend.listWorkspaces() : [] };
+    const all = backend ? await backend.listWorkspaces() : [];
+    return { workspaces: redactWorkspacesForRole(all, context.role) };
   }),
 
   add: w.add
@@ -131,7 +133,7 @@ export const workspacesRouter = hub.workspaces.router({
   get: w.get.use(backendOr404('workspace')).handler(async ({ context, input: { params } }) => {
     const ws = await context.backend.getWorkspace(params.id);
     if (!ws) throw apiError('not_found', `unknown workspace ${params.id}`);
-    return ws;
+    return redactWorkspaceForRole(ws, context.role);
   }),
 
   // The folder, its projects and their boxes are untouched; only the record and its tasks go.
