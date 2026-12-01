@@ -1,12 +1,10 @@
 // The history routes' wire shapes and the parameters several of them share.
 import { repoKey } from '@agentbox/config';
-import { stripUserinfo } from '@/lib/box-redaction';
-import { isRoleHigherOrEqual, type MemberRole } from '@/lib/permissions';
 import type { HistorySessionRow } from './history';
 import type { MemoryFileView, MemoryKey } from './history-memory';
 
 /** The wire shape: epoch-ms fields as ISO strings. */
-export function sessionJson(s: HistorySessionRow, role: MemberRole) {
+export function sessionJson(s: HistorySessionRow) {
   return {
     id: s.sessionId,
     key: s.key,
@@ -15,11 +13,7 @@ export function sessionJson(s: HistorySessionRow, role: MemberRole) {
     boxName: s.boxName,
     provider: s.provider,
     hostId: s.hostId,
-    // Rows stored before ingest stripped it can hold a credential.
-    projectRepoUrl:
-      s.projectRepoUrl && !isRoleHigherOrEqual(role, 'admin')
-        ? stripUserinfo(s.projectRepoUrl)
-        : s.projectRepoUrl,
+    projectRepoUrl: s.projectRepoUrl,
     account: s.account,
     parentSessionId: s.parentSessionId,
     title: s.title,

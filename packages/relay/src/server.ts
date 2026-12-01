@@ -27,7 +27,7 @@ import { describeCpCacheEntries, lookupCpCache, serveCpFromCache } from './cp-ca
 import { cpOutboxPrefix, listCpOutbox, parkCpOutbox, removeCpOutboxItem } from './cp-outbox.js';
 import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
-import { parseTenant, tenantOfBox } from './box-tenant.js';
+import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
 import { scopedStore } from './store/scoped-store.js';
 import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
@@ -729,7 +729,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const adminMayRegister = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
     const tenant = deviceOf(req)?.tenant;
     if (!tenant) return true;
-    const held = await store.boxTenant?.(boxId);
+    const held = await boxOwner(store, boxId);
     return !held || held.organizationId === tenant.organizationId;
   };
   const custodyMaxBodyBytes =
