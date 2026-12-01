@@ -4,7 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { repoKey } from '@agentbox/config';
-import { ensureTenantColumns, isInjectedPrompt } from '@agentbox/core';
+import { DEFAULT_TENANT_SCOPE, ensureTenantColumns, isInjectedPrompt } from '@agentbox/core';
 import { PERF_TURNS_SCHEMA } from './perf-turns-schema';
 import {
   DEFAULT_IDLE_GAP_MS,
@@ -883,14 +883,15 @@ export async function openSqliteHistoryRepo(
 
   const perfRetentionMs = Math.max(1, options.perfRetentionDays ?? 7) * 86_400_000;
   const sessionPlacement = db.prepare(
-    `SELECT agent, box_id, COALESCE(perf_provider, provider) AS provider, perf_size, perf_location
+    `SELECT agent, box_id, COALESCE(perf_provider, provider) AS provider, perf_size, perf_location,
+       organization_id, team_id
      FROM history_sessions WHERE key = ?`,
   );
   // Merged across a turn's lines: output = max, start = min, end = max.
   const turnUpsert = db.prepare(
     `INSERT INTO perf_turns (session_key, turn_id, file_id, box_id, agent, model, provider, size, location,
-       output_tokens, start_ms, end_ms, ttft_ms, minute)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       output_tokens, start_ms, end_ms, ttft_ms, minute, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(session_key, turn_id) DO UPDATE SET
        output_tokens = MAX(perf_turns.output_tokens, excluded.output_tokens),
        start_ms = MIN(perf_turns.start_ms, excluded.start_ms),
@@ -911,8 +912,8 @@ export async function openSqliteHistoryRepo(
   );
   const errorInsert = db.prepare(
     `INSERT OR REPLACE INTO perf_api_errors (file_id, at, session_key, box_id, agent, model, provider, size, location,
-       category, fatal, status, ts_ms, minute)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       category, fatal, status, ts_ms, minute, organization_id, team_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   /** Writes one session's throughput and API-error records, inside the caller's transaction. */
   const perfWriter = (
@@ -925,6 +926,11 @@ export async function openSqliteHistoryRepo(
     return (r) => {
       place ??= (sessionPlacement.get(sessionKey) as Row | undefined) ?? false;
       if (!place) return;
+      // The session's own organization and team: its perf rows are its.
+      const tenant = [
+        s(place.organization_id) ?? DEFAULT_TENANT_SCOPE.organizationId,
+        s(place.team_id),
+      ];
       const common = [
         s(place.box_id),
         String(place.agent),
@@ -946,6 +952,7 @@ export async function openSqliteHistoryRepo(
           Math.round(r.endMs),
           r.ttftMs !== undefined ? Math.round(r.ttftMs) : null,
           minuteOf(r.startMs),
+          ...tenant,
         );
         return;
       }
@@ -966,6 +973,7 @@ export async function openSqliteHistoryRepo(
         r.status ?? null,
         t,
         minuteOf(t),
+        ...tenant,
       );
     };
   };

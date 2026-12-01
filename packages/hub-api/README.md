@@ -163,6 +163,24 @@ System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
 - **Proxy.** `/api/rpc` is the API surface in `lib/api-surface.ts`: JSON 401,
   Bearer and device tokens accepted, CSRF on cookie writes. Nothing else to do
   per domain except public paths.
+- **Response headers on errors** (`Retry-After`): set `context.resHeaders`
+  (oRPC's `ResponseHeadersPlugin`, on both handlers) before throwing.
+- **Two success statuses on one route** (a run answers 202, its dry-run plan
+  200): `outputStructure: 'detailed'` and return `{ status, body }`. The RPC
+  client then gets the same `{ status, body }`.
+- **Owner-only routes kept out of the document** (the bench lab):
+  `.meta({ unlisted: true })`. Served over REST and RPC, left out of the
+  generated document and of `restRoutes()`.
+- **A query parameter the document must not list** (the lab-only `source` of
+  `/perf/ranking`): a `z.looseObject` input keeps it in the input without a
+  property in the schema.
+- **A bare `{ type: 'object' }` response** in the hand-written document: a
+  `z.record(z.string(), z.any())` output keeps every key, in its order, and
+  compares equal. `z.any()` (not `unknown`) lets a service's interface fit it.
+- **Nested objects the hand-written document left unrequired** get optional
+  fields, or the comparison sees extra `required` keys. The comparison treats
+  `nullable: true` and an absent `required` on a parameter as the hand-written
+  document meant them.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
 - **A backend that validates `unknown` itself** (accounts): its messages and
@@ -175,7 +193,8 @@ System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
 - **`body is not valid JSON`.** `restRoute` drops an unparseable body, so a
   route that answered that message (the hand-written `readJson()`) checks
   `context.invalidJsonBody` in a middleware after its 503 gate (projects:
-  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot.
+  `rejectInvalidJson`). Only `restRoute` sets the flag; a client cannot. An empty body
+  was `{}` to `readJson()` but is `undefined` to a schema.
 - **A DELETE (or any non-GET) with query parameters** needs
   `inputStructure: 'detailed'`: a compact input is read from the query only on
   a GET, from the body otherwise. The input is then `{ params, query }`.

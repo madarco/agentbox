@@ -10,6 +10,11 @@ export interface HubApiMeta {
    * REST document (the exception to "every procedure is REST too").
    */
   access?: 'public' | 'private';
+  /**
+   * Served over REST and RPC like any procedure, but left out of the published
+   * OpenAPI document: an owner-only surface (the bench lab).
+   */
+  unlisted?: boolean;
 }
 
 export const hubContract = oc.$meta<HubApiMeta>({});

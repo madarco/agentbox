@@ -1,6 +1,7 @@
 // The hub API contract. One file per domain (`<domain>.ts`) exports its
 // `<domain>Contract`; this index composes them under the domain's name, which
 // is also its `/api/rpc/<domain>/<procedure>` path segment.
+import { benchmarksContract } from './benchmarks.js';
 import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
@@ -10,6 +11,7 @@ import { systemContract } from './system.js';
 
 export const hubApiContract = {
   devices: devicesContract,
+  benchmarks: benchmarksContract,
   approvals: approvalsContract,
   activity: activityContract,
   accounts: accountsContract,
@@ -71,6 +73,17 @@ export {
   type Project,
 } from './projects.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
+export {
+  benchmarksComponents,
+  benchmarksContract,
+  labRequestProblem,
+  perfBootSchema,
+  perfBoxesSchema,
+  perfThroughputSchema,
+  perfTurnsSchema,
+  type LabScheduleInput,
+  type LabStartInput,
+} from './benchmarks.js';
 export {
   accountsContract,
   accountAgentSchema,
