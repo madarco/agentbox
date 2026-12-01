@@ -24,6 +24,7 @@ import {
 import { ShareDialog } from './share-dialog';
 import { useSubscriptionFilter } from './subscription-filter';
 import { UsageHeader } from './usage-header';
+import { hubRpc } from '@/lib/orpc-client';
 
 const REFRESH_MS = 60_000;
 
@@ -36,12 +37,8 @@ function browserZone(): string {
 }
 
 async function fetchStats(q: URLSearchParams): Promise<UsageStats> {
-  const r = await fetch(`/api/v1/usage/stats?${q.toString()}`, { credentials: 'same-origin' });
-  const body = (await r.json().catch(() => ({}))) as UsageStats & {
-    error?: { message?: string };
-  };
-  if (!r.ok) throw new Error(body.error?.message ?? `request failed (${String(r.status)})`);
-  return body;
+  // The contract's copy of the shape is looser than usage-view's strict one.
+  return (await hubRpc.usage.stats(Object.fromEntries(q))) as unknown as UsageStats;
 }
 
 function downloadCsv(stats: UsageStats): void {

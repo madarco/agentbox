@@ -7,12 +7,11 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscriptionKey, subscriptionLabel, type SubscriptionAccount } from '@/lib/subscriptions';
+import { hubRpc } from '@/lib/orpc-client';
 
 /** Every subscription key with recorded usage, whatever the page's filters. */
 async function fetchUsedSubscriptions(): Promise<string[]> {
-  const r = await fetch('/api/v1/usage?by=account&limit=1000', { credentials: 'same-origin' });
-  if (!r.ok) return [];
-  const body = (await r.json()) as { groups?: Array<{ keys: { account?: string | null } }> };
+  const body = await hubRpc.usage.tokens({ by: 'account', limit: '1000' });
   return (body.groups ?? []).flatMap((g) => (g.keys.account ? [g.keys.account] : []));
 }
 

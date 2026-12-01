@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Tabs } from '@/components/ui/tabs';
 import { Icons } from '@/components/icons';
 import { localDay, usageShareBody, withShareName } from '@/app/(usage)/lib/usage-page';
+import { hubRpc } from '@/lib/orpc-client';
 
 interface Preview {
   share: UsageShare;
@@ -41,17 +42,9 @@ interface Settings {
   lastName: string | null;
 }
 
-async function api<T>(method: 'GET' | 'POST' | 'DELETE', body?: unknown, id?: string): Promise<T> {
-  const r = await fetch(`/api/v1/usage/share${id ? `/${encodeURIComponent(id)}` : ''}`, {
-    method,
-    credentials: 'same-origin',
-    ...(body !== undefined
-      ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-      : {}),
-  });
-  const json = (await r.json().catch(() => ({}))) as T & { error?: { message?: string } };
-  if (!r.ok) throw new Error(json.error?.message ?? `request failed (${String(r.status)})`);
-  return json;
+/** POST /usage/share: the preview's or the posted share's body. */
+async function postShare<T>(input: Parameters<typeof hubRpc.usage.share>[0]): Promise<T> {
+  return (await hubRpc.usage.share(input)).body as T;
 }
 
 const host = (url: string): string => {
@@ -98,7 +91,7 @@ export function ShareDialog({
   const today = useRef(localDay()).current;
 
   const refresh = useCallback(async (): Promise<Settings> => {
-    const s = await api<Settings>('GET');
+    const s = (await hubRpc.usage.shares()) as Settings;
     setSettings(s);
     return s;
   }, []);
@@ -111,8 +104,7 @@ export function ShareDialog({
         if (!live) return;
         setName((n) => n || s.lastName || '');
         // The name is the share's only string: the preview swaps in the one typed.
-        const p = await api<Preview>(
-          'POST',
+        const p = await postShare<Preview>(
           usageShareBody(range, today, tz, subscription, '', true),
         );
         if (live) setPreview(p);
@@ -145,7 +137,7 @@ export function ShareDialog({
     setError(null);
     try {
       setPosted(
-        await api<Posted>('POST', {
+        await postShare<Posted>({
           ...usageShareBody(range, today, tz, subscription, '', false),
           share: shown,
         }),
@@ -168,7 +160,7 @@ export function ShareDialog({
     setDeleting(id);
     setError(null);
     try {
-      await api<{ id: string; deleted: boolean }>('DELETE', undefined, id);
+      await hubRpc.usage.deleteShare({ id });
       if (posted?.id === id) setPosted(null);
       await refresh();
     } catch (e) {

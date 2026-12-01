@@ -17,6 +17,7 @@ import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
 import { usageKeyLabel, type SubscriptionAccount } from '@/lib/subscriptions';
 import { useSubscriptionFilter } from './subscription-filter';
 import { UsageHeader } from './usage-header';
+import { hubRpc } from '@/lib/orpc-client';
 
 type Dim = 'day' | 'agent' | 'account' | 'box' | 'project' | 'host' | 'model' | 'session';
 type FilterDim = Exclude<Dim, 'day' | 'session'>;
@@ -101,12 +102,7 @@ function isoDay(ms: number): string {
 }
 
 async function fetchUsage(params: Record<string, string>): Promise<Report> {
-  const r = await fetch(`/api/v1/usage?${new URLSearchParams(params).toString()}`, {
-    credentials: 'same-origin',
-  });
-  const body = (await r.json().catch(() => ({}))) as Report & { error?: { message?: string } };
-  if (!r.ok) throw new Error(body.error?.message ?? `request failed (${String(r.status)})`);
-  return body;
+  return (await hubRpc.usage.tokens(params)) as Report;
 }
 
 export function TokenUsage() {
