@@ -5,13 +5,18 @@ import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import type { ManagerBackend, WorkspaceBackend } from '../../(workspaces)/lib/backend-types';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
-import { loadEffectiveConfig } from '@agentbox/config';
+import { loadEffectiveConfig, projectNames, type ProjectNameSource } from '@agentbox/config';
 import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import { listApprovals } from '../../(approvals)/lib/approvals';
 import { createProjectCustodySlugs } from '../../(projects)/lib/project-custody';
-import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
+import {
+  isLabRegistration,
+  namingFolder,
+  registrationNameSource,
+  registrationProjectKey,
+} from '../../(projects)/lib/project-key';
 import { listProjects } from '../../(projects)/lib/project-list';
 import { custodyIdentityFromRegistration } from '../../(projects)/lib/seed-slug';
 import { accountsInfoOf, subscriptionsOf } from '../../(subscriptions)/lib/accounts';
@@ -22,11 +27,12 @@ import { providerForBox } from './box-access';
 import { createBoxPrLookup } from './box-prs';
 import {
   boxHasGitResolver,
+  localFolderOf,
   mapBox,
   mapJobToBox,
   mapRegistrationToBox,
   originOfRegistration,
-  projectRootOf,
+  registrationOfRecord,
   type ProjectRegrouping,
   withRegisteredAgent,
 } from './box-view';
@@ -180,9 +186,11 @@ export function createDashboardState(deps: {
       const regByBoxId = new Map(registrations.map((r) => [r.boxId, r]));
       const repoGrouped = new Map<string, ProjectRegrouping>();
       for (const b of listed) {
-        const root = projectRootOf(b);
-        if (!isHubWorkerClone(root) && existsSync(root)) continue;
-        const reg = regByBoxId.get(b.id);
+        const root = localFolderOf(b);
+        if (root && existsSync(root)) continue;
+        // A deleted folder still names its project, so only a box that never had
+        // one is grouped by what its own record says.
+        const reg = regByBoxId.get(b.id) ?? (root ? undefined : registrationOfRecord(b));
         if (!reg) continue;
         const { id, repo } = registrationProjectKey(reg);
         repoGrouped.set(b.id, { projectId: id, repo, reg });
@@ -190,8 +198,9 @@ export function createDashboardState(deps: {
       // Each registered box needs a project to render under (the dashboard groups
       // strictly by projectId). Add a synthetic one per new project key not
       // already produced by listProjects — sharing the box row's id.
+      const local = await listProjects(listed);
       const projects = await Promise.all(
-        (await listProjects(listed)).map(async (p) => ({
+        local.projects.map(async (p) => ({
           ...p,
           custodySlugs: await custodySlugs.local(p),
         })),
@@ -200,7 +209,7 @@ export function createDashboardState(deps: {
       // Repo-identity cards for the regrouped local boxes, before the registered
       // ones (same shape, same dedupe by project id).
       for (const { projectId, repo, reg } of repoGrouped.values()) {
-        if (projectIds.has(projectId)) continue;
+        if (projectIds.has(projectId) || isLabRegistration(reg)) continue;
         projectIds.add(projectId);
         projects.push({
           id: projectId,
@@ -215,7 +224,7 @@ export function createDashboardState(deps: {
       }
       for (const reg of registered) {
         const { id, repo } = registrationProjectKey(reg);
-        if (projectIds.has(id)) continue;
+        if (projectIds.has(id) || isLabRegistration(reg)) continue;
         projectIds.add(id);
         projects.push({
           id,
@@ -262,7 +271,7 @@ export function createDashboardState(deps: {
                 ...mapBox(
                   b,
                   repoGrouped.get(b.id),
-                  regByBoxId.get(b.id)?.originUrl,
+                  regByBoxId.get(b.id)?.originUrl ?? b.originUrl,
                   await hasGitOf(b),
                 ),
                 ...originOfRegistration(regByBoxId.get(b.id)),
@@ -272,19 +281,44 @@ export function createDashboardState(deps: {
           ),
         ),
       );
+      const boxes: Box[] = [
+        ...jobBoxes,
+        ...(await Promise.all(
+          [...listedBoxes, ...registeredBoxes.map(withTasks)].map((b) => liveStatus.apply(b)),
+        )),
+      ];
+      // Named together, once the whole listing is known: a clash between two
+      // projects is what adds a parent folder to both.
+      const nameSources: ProjectNameSource[] = [
+        ...local.projects.map((p) => ({
+          id: p.id,
+          folder: local.folders.get(p.id),
+          fallback: p.name,
+        })),
+        ...[...repoGrouped.values()].map((g) => registrationNameSource(g.reg)),
+        ...registered.map(registrationNameSource),
+        // Boxes under no card: one still being created, or whose folder is gone.
+        ...[...jobBoxes, ...listedBoxes]
+          .filter((b) => !repoGrouped.has(b.id))
+          .map((b) => ({
+            id: b.projectId,
+            folder: namingFolder(b.projectRoot),
+            fallback: b.name ?? b.repo,
+          })),
+      ];
+      const names = projectNames(nameSources);
       return {
         user: currentUser(),
         projects: projects.map((p) => {
           const wsId = wsByProject.get(p.id);
-          return wsId ? { ...p, workspaceId: wsId } : p;
+          const named = { ...p, name: names.get(p.id) ?? p.name };
+          return wsId ? { ...named, workspaceId: wsId } : named;
         }),
         workspaces: workspaceViews,
-        boxes: [
-          ...jobBoxes,
-          ...(await Promise.all(
-            [...listedBoxes, ...registeredBoxes.map(withTasks)].map((b) => liveStatus.apply(b)),
-          )),
-        ],
+        boxes: boxes.map((b) => {
+          const projectName = names.get(b.projectId);
+          return projectName ? { ...b, projectName } : b;
+        }),
         // Block-mode approvals live in-process on the relay handle, not the Store.
         approvals: await listApprovals(handle, tenant),
         providers: await withRemoteProviders(listProviders(jobs)),

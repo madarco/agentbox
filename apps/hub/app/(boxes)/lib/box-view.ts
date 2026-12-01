@@ -2,14 +2,24 @@
 // job, as the `Box` every client reads.
 import path from 'node:path';
 import { hashProjectPath } from '@agentbox/config';
-import { LEGACY_AGENT_STATUS_KEYS, normalizeLastAgent, type BoxRecord } from '@agentbox/core';
+import {
+  LEGACY_AGENT_STATUS_KEYS,
+  normalizeLastAgent,
+  registrationFromRecord,
+  type BoxRecord,
+} from '@agentbox/core';
 import {
   registrationAgents,
   type BoxRegistration,
   type QueueAgentKind,
   type QueueJob,
 } from '@agentbox/relay';
-import { detectGitRepos, findAgentSpec } from '@agentbox/sandbox-core';
+import {
+  detectGitRepos,
+  findAgentSpec,
+  isHubWorkerClone,
+  recordHostFolder,
+} from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { registrationProjectKey } from '../../(projects)/lib/project-key';
 import type { AgentStatusWire, Box, BoxStatus } from '../../../lib/boxes/types';
@@ -20,6 +30,29 @@ import type { AgentStatusWire, Box, BoxStatus } from '../../../lib/boxes/types';
 // resolve a projectId back to its registered path.
 export function projectRootOf(b: ListedBox): string {
   return b.projectRoot ?? b.workspacePath ?? b.id;
+}
+
+/** The box's project folder on this machine, if it has one: never a worker's throwaway clone. */
+export function localFolderOf(b: BoxRecord): string | undefined {
+  const root = recordHostFolder(b);
+  return root && !isHubWorkerClone(root) ? root : undefined;
+}
+
+/**
+ * What a registration of this box would say, for grouping one that has no local
+ * folder and no Store registration (a PC's local hub, for a box adopted from a
+ * control box).
+ */
+export function registrationOfRecord(b: BoxRecord): BoxRegistration {
+  return {
+    boxId: b.id,
+    token: '',
+    name: b.name,
+    registeredAt: b.createdAt,
+    createdAt: b.createdAt,
+    backend: b.provider,
+    ...registrationFromRecord(b),
+  };
 }
 
 /**

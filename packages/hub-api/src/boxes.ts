@@ -175,6 +175,12 @@ export const boxSchema = z.object({
     )
     .optional(),
   projectId: z.string(),
+  projectName: z
+    .string()
+    .describe(
+      "What to call the box's project: the folder's name, or `owner/repo` when the project has no folder (a worker-built box, an adopted one), with a parent folder added where two projects would share a name. Equals the `name` of the project `projectId` in GET /projects. Absent on older hubs.",
+    )
+    .optional(),
   repo: z.string().optional(),
   branch: z.string().optional(),
   task: z.string().optional(),

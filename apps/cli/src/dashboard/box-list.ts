@@ -17,11 +17,16 @@
  * listing (never throws), in which case this is exactly the local boxes and
  * nothing is ever tagged an orphan (a stale listing is no authority for absence).
  */
+import { hashProjectPath } from '@agentbox/config';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import type { BoxRuntimeState, BoxState } from '@agentbox/core';
 
 import { fetchBoxListing } from '../control-plane/hub-list.js';
-import { hubBoxAgentStatus } from '../control-plane/hub-api-client.js';
+import {
+  hubBoxAgentStatus,
+  hubBoxProjectKey,
+  hubBoxProjectName,
+} from '../control-plane/hub-api-client.js';
 import type { HubApiBox } from '../control-plane/hub-api-client.js';
 
 /** Where a row's truth comes from, for the sidebar. */
@@ -40,6 +45,10 @@ export interface DashboardBox extends ListedBox {
   /** The box repo's origin URL, from the hub row — an un-adopted box has no local
    *  `projectRoot`, so this is what project-scoped views can filter on. */
   originUrl?: string;
+  /** The project to group under; its id is the hash of a local folder's path. */
+  projectKey?: string;
+  /** The hub's name for that project; absent when the hub lists no box of it. */
+  projectName?: string;
 }
 
 /**
@@ -79,7 +88,9 @@ export function mergeApiBoxes(
   const rows: DashboardBox[] = local.map((b) => {
     // Docker boxes live on the laptop's loopback relay; a remote hub's listing
     // never contains them, so their absence there means nothing.
-    if ((b.provider ?? 'docker') === 'docker') return { ...b, source: 'local' as const };
+    if ((b.provider ?? 'docker') === 'docker') {
+      return { ...b, source: 'local' as const };
+    }
     const hb =
       (b.cloud?.sandboxId ? bySandboxId.get(b.cloud.sandboxId) : undefined) ?? byId.get(b.id);
     if (!hb) {
@@ -101,7 +112,30 @@ export function mergeApiBoxes(
     if ((hb.provider ?? 'docker') === 'docker') continue;
     rows.push(synthesizeRow(hb));
   }
-  return rows;
+  // Named once the rows are known: a local box the hub does not list still shares
+  // its project, and so its name, with one the hub does.
+  const rowOf = (b: DashboardBox): HubApiBox | undefined =>
+    (b.cloud?.sandboxId ? bySandboxId.get(b.cloud.sandboxId) : undefined) ?? byId.get(b.id);
+  const names = new Map<string, string>();
+  for (const hb of hubBoxes) {
+    const name = hubBoxProjectName(hb);
+    if (name) names.set(hubBoxProjectKey(hb), name);
+  }
+  return rows.map((b) => {
+    const hb = rowOf(b);
+    // This machine's own folder first: a hub-listed box and an unlisted one of
+    // the same folder must land in one group.
+    const key =
+      b.needsAdopt !== true && b.projectRoot
+        ? hashProjectPath(b.projectRoot)
+        : hb && hubBoxProjectKey(hb);
+    const projectName = key ? names.get(key) : undefined;
+    return {
+      ...b,
+      ...(key ? { projectKey: key } : {}),
+      ...(projectName ? { projectName } : {}),
+    };
+  });
 }
 
 /**

@@ -10,9 +10,10 @@ import {
   resolveDefaultCheckpoint,
 } from '@agentbox/config';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
-import { projectRootOf } from '../../(boxes)/lib/box-view';
+import { localFolderOf } from '../../(boxes)/lib/box-view';
 import type { Project } from '../../../lib/boxes/types';
 import { hostBranchOf, hostOriginOf } from '../../../lib/host-git';
+import { isLabProjectDir } from '../../../lib/bench-lab-project';
 import { isHubWorkerClone } from './project-key';
 
 /**
@@ -38,8 +39,13 @@ async function computeNeedsSetup(root: string, provider: string): Promise<boolea
  * self-heals: any box root not yet registered is registered here, so projects
  * created before the registry existed (or via a create path that skips
  * registration) still appear and become resolvable by `create`.
+ *
+ * `folders` maps each project's id to its folder, for naming (`projectNames`);
+ * until then a project's `name` is only its folder's basename.
  */
-export async function listProjects(boxes: ListedBox[]): Promise<Project[]> {
+export async function listProjects(
+  boxes: ListedBox[],
+): Promise<{ projects: Project[]; folders: Map<string, string> }> {
   // Per-root metadata from live boxes: provider + earliest createdAt.
   const boxByRoot = new Map<string, { root: string; provider: string; createdAt: number }>();
   // Newest box per root, for the create-picker defaults of a project registered
@@ -49,7 +55,7 @@ export async function listProjects(boxes: ListedBox[]): Promise<Project[]> {
     { provider: string; agent: string | undefined; createdAt: number }
   >();
   for (const b of boxes) {
-    const root = projectRootOf(b);
+    const root = localFolderOf(b);
     // A box whose recorded root is gone has no project FOLDER — a control box
     // builds every box from a per-job clone it deletes on the way out. Adopting
     // that path would mint a project card named after the clone dir, pointing at
@@ -57,7 +63,7 @@ export async function listProjects(boxes: ListedBox[]): Promise<Project[]> {
     // to a dead path. Such boxes group by repo identity instead (see getData).
     // A per-job worker clone is never a project folder, even during the minute
     // it still exists mid-create — see `isHubWorkerClone`.
-    if (isHubWorkerClone(root) || !existsSync(root)) continue;
+    if (!root || isLabProjectDir(root) || !existsSync(root)) continue;
     const createdAt = Date.parse(b.createdAt) || Date.now();
     const existing = boxByRoot.get(root);
     if (!existing) boxByRoot.set(root, { root, provider: b.provider ?? 'docker', createdAt });
@@ -83,7 +89,10 @@ export async function listProjects(boxes: ListedBox[]): Promise<Project[]> {
   // vanished is skipped for the same reason — including the ghosts an older build
   // wrote before the check above existed.
   for (const e of (await listProjectsConfigured()).filter(
-    (e) => !isHubWorkerClone(e.originalPath) && existsSync(e.originalPath),
+    (e) =>
+      !isHubWorkerClone(e.originalPath) &&
+      !isLabProjectDir(e.originalPath) &&
+      existsSync(e.originalPath),
   )) {
     const box = boxByRoot.get(e.originalPath);
     // The create defaults come from the registry (they outlive every box). A
@@ -147,7 +156,8 @@ export async function listProjects(boxes: ListedBox[]): Promise<Project[]> {
       }
     }),
   );
-  return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  const projects = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  return { projects, folders: pathById };
 }
 
 /**
@@ -162,8 +172,8 @@ export async function resolveProjectPath(projectId: string): Promise<string | nu
   const entry = (await listProjectsConfigured()).find((e) => e.hash === projectId);
   if (entry) return entry.originalPath;
   for (const b of await listBoxes()) {
-    const root = projectRootOf(b);
-    if (hashProjectPath(root) !== projectId) continue;
+    const root = b.projectRoot ?? localFolderOf(b);
+    if (!root || hashProjectPath(root) !== projectId) continue;
     // Only heal a root that is actually there: registering a deleted per-job
     // clone is what minted the ghost project cards in the first place.
     if (isHubWorkerClone(root) || !existsSync(root)) return root;

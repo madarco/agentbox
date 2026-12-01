@@ -31,6 +31,11 @@ export interface BoxScope {
 const sameOrg = (tenant: TenantScope | undefined, org: string): boolean =>
   (tenant?.organizationId ?? DEFAULT_ORGANIZATION_ID) === org;
 
+/** Whether a record's own organization is `scope`'s. */
+export function sameOrganization(tenant: TenantScope | undefined, scope: TenantScope): boolean {
+  return sameOrg(tenant, scope.organizationId);
+}
+
 /** Whether a file-queue job may be seen: a bake is the hub's, a create its requester's. */
 export function ownsQueueJob(
   job: Pick<QueueJob, 'kind' | 'createOpts'>,

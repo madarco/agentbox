@@ -11,7 +11,8 @@
  * fleet operation (list, lifecycle, git, approvals, custody) goes through here.
  */
 import { parseAgentStatusEntry } from '@agentbox/core';
-import { openOnHost } from '@agentbox/sandbox-core';
+import { isEphemeralWorkerClone, projectBaseName } from '@agentbox/config';
+import { BOX_WORKSPACE, openOnHost } from '@agentbox/sandbox-core';
 import type { AgentId, AgentLiveUsageView, AgentMode, AgentStatusMap } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
@@ -53,6 +54,9 @@ export interface HubApiBox {
   /** Normalized lifecycle status (running | paused | stopped | creating | error). */
   status: string;
   branch: string;
+  projectId?: string;
+  /** What to call the box's project; read it through `hubBoxProjectName` (older hubs send none). */
+  projectName?: string;
   /** Absolute host path of the box's project — host topology only. */
   projectRoot?: string;
   projectIndex?: number;
@@ -113,6 +117,41 @@ export interface HubApiBox {
   /** Other agents' logins this box borrows as model auth. */
   borrowedCredentials?: string[];
   topology?: string;
+}
+
+/**
+ * What to call a hub row's project, or undefined when nothing says. A hub that
+ * predates `projectName` gets the same rules minus the tie-break, which needs
+ * the whole project list.
+ */
+export function hubBoxProjectName(b: HubApiBox): string | undefined {
+  if (b.projectName) return b.projectName;
+  const name = projectBaseName({
+    folder: hubBoxFolder(b),
+    originUrl: b.originUrl,
+    fallback: '',
+  });
+  return name || undefined;
+}
+
+/**
+ * The project folder a hub row names, on whichever machine. Not the `/workspace`
+ * of a cloud box adopted with no checkout (its path inside the box), nor a
+ * worker's throwaway clone.
+ */
+export function hubBoxFolder(b: HubApiBox): string | undefined {
+  if (!b.projectRoot || isEphemeralWorkerClone(b.projectRoot)) return undefined;
+  const inBox = b.projectRoot === BOX_WORKSPACE && b.provider !== 'docker' && b.originUrl;
+  return inBox ? undefined : b.projectRoot;
+}
+
+/**
+ * What to group a hub row under. An older hub gives every box adopted with no
+ * checkout one project id, so there the repo tells them apart.
+ */
+export function hubBoxProjectKey(b: HubApiBox): string {
+  if (!b.projectName && !hubBoxFolder(b)) return hubBoxProjectName(b) ?? '';
+  return b.projectId ?? b.projectRoot ?? '';
 }
 
 /**

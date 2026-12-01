@@ -54,6 +54,11 @@ const BORN_ON_CONTRACT = new Set(['iam', 'user']);
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = ['get /folders'];
 
+/** Optional payload fields newer than the frozen document, by its schema. */
+const FIELDS_ADDED_SINCE: Record<string, Json> = {
+  Box: { projectName: { type: 'string' } },
+};
+
 function deref(doc: Json, s: unknown): unknown {
   const ref = (s as Json | undefined)?.$ref;
   if (typeof ref !== 'string') return s;
@@ -106,6 +111,10 @@ describe('generated OpenAPI matches the hand-written description', async () => {
   const hand = JSON.parse(
     readFileSync(new URL('./fixtures/openapi-hand-written.json', import.meta.url), 'utf8'),
   ) as Json;
+  const handSchemas = (hand.components as Json).schemas as Record<string, Json>;
+  for (const [name, fields] of Object.entries(FIELDS_ADDED_SINCE)) {
+    Object.assign(handSchemas[name]!.properties as Json, fields);
+  }
   const gen = await contractOpenApi();
   const served = await servedOpenApi();
 

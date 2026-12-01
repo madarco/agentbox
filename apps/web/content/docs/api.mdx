@@ -652,10 +652,12 @@ Custody holds agent credentials, `.env`/secret files, and **per-box SSH private 
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /system` | "What is running here, and do I need to re-bake?": `{ hub, build, deploy, providers, hostCarried, boxImage }` — the hub version/channel/build source, the deploy record (when this machine is an exposed/deployed control box), each base provider's baked fingerprint + freshness (`baseStatus` `stale` = re-bake, with `baseStaleReason` and a `bakeDiff` naming the files that changed), the agent configs/skills this machine carries into a box, and the box-image registry + exact pull tag. Freshness is populated only on the in-process host topology (like `GET /providers?freshness=1`). Drives the web UI's **Settings → System** page. |
 
-The box view is provider-agnostic: `{ id, projectId, repo, branch, task, agent,
+The box view is provider-agnostic: `{ id, projectId, projectName?, repo, branch, task, agent,
 status, createdAt, lastActivity, host, commits, filesTouched, error, displayName,
 webUrl, vncUrl, readyAt? }` (`readyAt`: epoch ms the create finished, agent start
-included), where `status` is one of
+included; `projectName`: what to call the box's project, equal to the `name` `GET /projects` gives
+`projectId`. It is the folder's name, or `owner/repo` when the project has no folder, with a parent
+folder added where two projects would share a name. Older hubs send none), where `status` is one of
 `running | paused | stopped | creating | error`. Boxes still being created (and
 failed creates) appear as synthetic `creating`/`error` entries with a `job:` id
 until the real box lands. A failed create can be cleared with

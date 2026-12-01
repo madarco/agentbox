@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hashProjectPath } from '@agentbox/config';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import type { HubApiBox } from '../src/control-plane/hub-api-client.js';
 import { mergeApiBoxes } from '../src/dashboard/box-list.js';
@@ -33,6 +34,23 @@ function hub(over: Partial<HubApiBox> & { id: string }): HubApiBox {
 }
 
 describe('mergeApiBoxes', () => {
+  it('puts an unlisted local box in the group of its folder, under the hub name', () => {
+    const projectRoot = '/r/app/src';
+    const projectId = hashProjectPath(projectRoot);
+    const merged = mergeApiBoxes(
+      [local({ id: 'a', name: 'docker-box', projectRoot })],
+      [
+        hub({ id: 'c', projectId, projectName: 'app/src', projectRoot }),
+        hub({ id: 'h', projectId: 'repo', projectName: 'o/r' }),
+      ],
+    );
+    expect(merged.map((b) => [b.projectKey, b.projectName])).toEqual([
+      [projectId, 'app/src'],
+      [projectId, 'app/src'],
+      ['repo', 'o/r'],
+    ]);
+  });
+
   it('leaves every box local when the hub listing is null (unreachable)', () => {
     const boxes = [
       local({ id: 'a', name: 'docker-box' }),

@@ -24,7 +24,7 @@ import {
   type TenantScope,
 } from '@agentbox/core';
 import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@agentbox/relay';
-import { findAgentSpec, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
+import { findAgentSpec, readState, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
@@ -40,6 +40,8 @@ import { SHA_RE, hostOriginOf, verifyFromBranch } from '../../../lib/host-git';
 import { isRuntimeProviderName } from '../../../lib/provider-importers';
 import { resolveRemoteHub } from '../../../lib/remote-hub';
 import type { BoxBackendDeps } from './box-access';
+import { sameOrganization } from './box-scope';
+import { localFolderOf, registrationOfRecord } from './box-view';
 import { controlPlaneCreateRequest } from './control-plane-create';
 import { answerMapAsker, collectAsker } from './create-askers';
 import { runCreateGates } from './create-gates';
@@ -66,6 +68,11 @@ export function createBoxCreateBackend({
     for (const reg of regs) {
       if (!reg.originUrl) continue;
       if (registrationProjectKey(reg).id === projectId) return reg.originUrl;
+    }
+    // A box adopted with no checkout and no registration has its repo on its record.
+    for (const b of (await readState()).boxes) {
+      if (!b.originUrl || localFolderOf(b) || !sameOrganization(b.tenant, scope)) continue;
+      if (registrationProjectKey(registrationOfRecord(b)).id === projectId) return b.originUrl;
     }
     return null;
   }
