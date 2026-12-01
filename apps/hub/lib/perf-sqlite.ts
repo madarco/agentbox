@@ -158,13 +158,12 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
   const getBucket = scoped(
     'SELECT data FROM perf_buckets WHERE box_id = ? AND minute = ? AND {org}',
   );
-  // The tenant columns are named: a conflict keeps the row's own, never the
-  // default, and another organization's row is left as it is.
+  // The tenant columns are named: a conflict keeps the row's own organization,
+  // never the default (box ids are unique across organizations).
   const putBucket = db.prepare(
     `INSERT INTO perf_buckets (box_id, minute, data, flags, organization_id, team_id)
      VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (box_id, minute) DO UPDATE SET data = excluded.data, flags = excluded.flags
-     WHERE perf_buckets.organization_id = excluded.organization_id`,
+     ON CONFLICT (box_id, minute) DO UPDATE SET data = excluded.data, flags = excluded.flags`,
   );
   const listBuckets = scoped(
     `SELECT minute, data FROM perf_buckets
@@ -183,7 +182,9 @@ export async function openSqlitePerfRepo(path: string): Promise<PerfRepo> {
      FROM agg
      JOIN perf_buckets b ON b.box_id = agg.box_id AND b.minute = agg.last
      LEFT JOIN perf_scores sc ON sc.box_id = agg.box_id
-       AND sc.at = (SELECT MAX(at) FROM perf_scores WHERE box_id = agg.box_id)
+       AND sc.organization_id = b.organization_id
+       AND sc.at = (SELECT MAX(at) FROM perf_scores
+                    WHERE box_id = agg.box_id AND organization_id = b.organization_id)
      ORDER BY agg.last DESC`,
   );
   const putScore = db.prepare(

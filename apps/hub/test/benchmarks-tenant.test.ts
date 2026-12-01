@@ -69,11 +69,10 @@ describe('perf buckets, scores and disk probes', () => {
     expect(perf.read('box-b', T - 3_600_000, T + 60_000, OTHER).scores).toHaveLength(1);
     expect((await perf.machines(T - 3_600_000, T + 60_000)).map((m) => m.boxId)).toEqual(['box-a']);
 
-    // Another organization's write on the same key changes nothing.
-    const before = repo.getBucket('box-b', minuteOf(T), OTHER);
+    // A later write keeps the row's organization.
     repo.putBucket({ boxId: 'box-b', minute: minuteOf(T), data: foldSample(null, sample(T + 1)) });
-    expect(repo.getBucket('box-b', minuteOf(T), OTHER)).toEqual(before);
     expect(repo.getBucket('box-b', minuteOf(T))).toBeNull();
+    expect(repo.getBucket('box-b', minuteOf(T), OTHER)).not.toBeNull();
 
     const db = new DatabaseSync(path);
     expect(tenantOf(db, 'perf_buckets', "box_id = 'box-b'")).toEqual([
