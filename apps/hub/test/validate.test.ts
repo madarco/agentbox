@@ -2,16 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  parseCheckoutFilter,
-  parseCheckoutReport,
   parseCheckpointCreate,
   parseCloneBox,
-  parseCheckpointDefault,
-  parseCheckpointRef,
-  parseCheckpointScopeQuery,
   parseCreateBox,
   parseHostUpsert,
-  parseProject,
   parsePrune,
   parseSizeCheck,
   parseManagerDetect,
@@ -24,54 +18,6 @@ import {
   parseTimelineQuery,
   parseWorkspaceAdd,
 } from '../app/(dashboard)/api/v1/lib/validate';
-
-describe('parseProject', () => {
-  it('accepts { path } as a register request', () => {
-    const r = parseProject({ path: '/Users/me/app' });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.value).toEqual({ kind: 'register', path: '/Users/me/app' });
-  });
-
-  it('accepts { parent, name } as a create request, git defaulting to false', () => {
-    const r = parseProject({ parent: '/Users/me', name: 'my-bot' });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.value).toEqual({ kind: 'create', parent: '/Users/me', name: 'my-bot', git: false });
-  });
-
-  it('carries git: true', () => {
-    const r = parseProject({ parent: '/Users/me', name: 'app', git: true });
-    expect(r.ok && r.value.kind === 'create' && r.value.git).toBe(true);
-  });
-
-  it('rejects BOTH path and parent/name (ambiguous)', () => {
-    expect(parseProject({ path: '/a', parent: '/b', name: 'c' }).ok).toBe(false);
-    expect(parseProject({ path: '/a', git: true }).ok).toBe(false);
-  });
-
-  it('rejects neither', () => {
-    expect(parseProject({}).ok).toBe(false);
-    expect(parseProject({ path: '' }).ok).toBe(false);
-  });
-
-  it('rejects a create with no parent', () => {
-    expect(parseProject({ name: 'x' }).ok).toBe(false);
-  });
-
-  it('rejects names that are not a single plain folder name', () => {
-    for (const name of ['', '.', '..', '.hidden', 'a/b', 'a\\b', ' x', 'a'.repeat(101)]) {
-      expect(parseProject({ parent: '/p', name }).ok, JSON.stringify(name)).toBe(false);
-    }
-    for (const name of ['a', 'my-bot', 'v1.2_rc', 'A'.repeat(100)]) {
-      expect(parseProject({ parent: '/p', name }).ok, name).toBe(true);
-    }
-  });
-
-  it('rejects a non-boolean git', () => {
-    expect(parseProject({ parent: '/p', name: 'x', git: 'yes' }).ok).toBe(false);
-  });
-});
 
 describe('parseCreateBox', () => {
   it('accepts a projectId (local file-queue path)', () => {
@@ -682,49 +628,6 @@ describe('parseCreateBox providerOptions', () => {
   });
 });
 
-describe('parseCheckoutReport', () => {
-  const machineId = '0b9d6c3e-5f0a-4c1e-9d2b-7a8e6f4c3b21';
-
-  it('accepts a report keyed by machine id', () => {
-    const r = parseCheckoutReport({
-      machineId,
-      label: 'pc-a',
-      entries: [{ repoKey: 'github.com/acme/web', folder: '/Users/a/web', head: 'main' }],
-      removed: [{ repoKey: 'local:x:/srv/old', folder: '/srv/old' }],
-    });
-    expect(r.ok && r.value).toEqual({
-      machineId,
-      label: 'pc-a',
-      entries: [{ repoKey: 'github.com/acme/web', folder: '/Users/a/web', head: 'main' }],
-      removed: [{ repoKey: 'local:x:/srv/old', folder: '/srv/old' }],
-    });
-  });
-
-  it('refuses a report with no machine id: a hostname vouches for nothing', () => {
-    const r = parseCheckoutReport({ label: 'pc-a', entries: [] });
-    expect(r.ok).toBe(false);
-    expect(!r.ok && r.message).toMatch(/machineId/);
-    expect(parseCheckoutReport({ machineId: 'pc-a', label: 'pc-a', entries: [] }).ok).toBe(false);
-  });
-
-  it('refuses a raw URL as a key and a relative folder', () => {
-    expect(
-      parseCheckoutReport({
-        machineId,
-        label: 'a',
-        entries: [{ repoKey: 'https://github.com/acme/web', folder: '/x' }],
-      }).ok,
-    ).toBe(false);
-    expect(
-      parseCheckoutReport({
-        machineId,
-        label: 'a',
-        entries: [{ repoKey: 'github.com/acme/web', folder: 'x' }],
-      }).ok,
-    ).toBe(false);
-  });
-});
-
 describe('parseCreateBox repoKey', () => {
   it('accepts a repo key beside repoUrl and refuses a malformed one', () => {
     const ok = parseCreateBox({
@@ -781,51 +684,6 @@ describe('parseCreateBox projectSubdir + opts.snapshotSource (hub-checkpoints-pl
   });
 });
 
-describe('checkpoint queries (hub-checkpoints-plan)', () => {
-  const q = (s: string) => new URLSearchParams(s);
-  it('wants exactly one of project, repo or segment', () => {
-    expect(parseCheckpointScopeQuery(q('project=/a'), { allowSegment: false }).ok).toBe(true);
-    expect(
-      parseCheckpointScopeQuery(q('repo=https://github.com/acme/widgets&subdir=api'), {
-        allowSegment: false,
-      }),
-    ).toEqual({ ok: true, value: { repo: 'https://github.com/acme/widgets', subdir: 'api' } });
-    expect(parseCheckpointScopeQuery(q('project=/a&repo=x'), { allowSegment: false }).ok).toBe(
-      false,
-    );
-    expect(
-      parseCheckpointScopeQuery(q('segment=0123456789abcdef-widgets'), { allowSegment: false }).ok,
-    ).toBe(false);
-    expect(
-      parseCheckpointScopeQuery(q('segment=0123456789abcdef-widgets'), { allowSegment: true }).ok,
-    ).toBe(true);
-    expect(parseCheckpointScopeQuery(q('segment=../x'), { allowSegment: true }).ok).toBe(false);
-    expect(parseCheckpointScopeQuery(q('project=/a&subdir=x'), { allowSegment: false }).ok).toBe(
-      false,
-    );
-  });
-  it('refuses a ref that is not a store name', () => {
-    expect(parseCheckpointRef('warm-1').ok).toBe(true);
-    for (const bad of ['', '..', 'a/b', 'a\\b', null])
-      expect(parseCheckpointRef(bad).ok).toBe(false);
-  });
-  it('parses the default body, null clearing it', () => {
-    expect(
-      parseCheckpointDefault({
-        repo: 'git@github.com:acme/widgets.git',
-        provider: 'daytona',
-        ref: null,
-      }),
-    ).toEqual({
-      ok: true,
-      value: { repo: 'git@github.com:acme/widgets.git', provider: 'daytona', ref: null },
-    });
-    expect(parseCheckpointDefault({ repo: 'x', provider: 'docker', ref: 'a' }).ok).toBe(false);
-    expect(parseCheckpointDefault({ repo: 'x', provider: 'daytona' }).ok).toBe(false);
-    expect(parseCheckpointDefault({ repo: 'x', provider: 'daytona', ref: '../a' }).ok).toBe(false);
-  });
-});
-
 describe('parseCreateBox requester', () => {
   const base = { repoUrl: 'https://github.com/acme/web', agent: 'claude', provider: 'hetzner' };
   it('accepts the requesting PC with a repoUrl create', () => {
@@ -851,14 +709,6 @@ describe('parseCreateBox requester', () => {
         requester: { machineId: '0b9d6c3e-5f0a-4c1e-9d2b-7a8e6f4c3b21', folder: 'rel' },
       }).ok,
     ).toBe(false);
-  });
-});
-
-describe('parseCheckoutFilter', () => {
-  it('passes repoKey and machineId through, and refuses junk', () => {
-    expect(parseCheckoutFilter(new URLSearchParams('repoKey=github.com/acme/web')).ok).toBe(true);
-    expect(parseCheckoutFilter(new URLSearchParams('machineId=nope')).ok).toBe(false);
-    expect(parseCheckoutFilter(new URLSearchParams('')).ok && true).toBe(true);
   });
 });
 

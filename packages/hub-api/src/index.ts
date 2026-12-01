@@ -4,12 +4,16 @@
 import { activityContract, approvalsContract } from './approvals.js';
 import { accountsContract } from './accounts.js';
 import { devicesContract } from './devices.js';
+import { projectsContract } from './projects.js';
+import { skillsContract } from './skills.js';
 
 export const hubApiContract = {
   devices: devicesContract,
   approvals: approvalsContract,
   activity: activityContract,
   accounts: accountsContract,
+  skills: skillsContract,
+  projects: projectsContract,
 };
 export type HubApiContract = typeof hubApiContract;
 
@@ -41,6 +45,29 @@ export {
   type ActivityEventView,
   type ApprovalView,
 } from './approvals.js';
+export * from './skills.js';
+export { opaque, tolerant, unchecked } from './lenient.js';
+export {
+  branchListSchema,
+  checkoutsContract,
+  checkoutSchema,
+  checkpointDefaultResultSchema,
+  checkpointItemSchema,
+  checkpointListingSchema,
+  checkpointRemoveResultSchema,
+  checkpointsContract,
+  createPreflightSchema,
+  normalizeProjectSubdirLocal,
+  PROJECT_NAME_RE,
+  projectSchema,
+  projectsCommonSchemas,
+  projectsContract,
+  projectSeedSchema,
+  promptRequestSchema,
+  type Checkout,
+  type CreatePreflight,
+  type Project,
+} from './projects.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
 export {
   accountsContract,

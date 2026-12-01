@@ -26,7 +26,7 @@ import { EmptyBox } from '../components/empty-box';
 import { GitActions } from '../components/git-actions';
 import { SectionLabel } from '../components/section-label';
 import { ServicesPanel } from '../components/services-panel';
-import { SkillsPanel } from '../components/skills-panel';
+import { SkillsPanel } from '@/app/(skills)/components/skills-panel';
 
 export default function BoxDetailPage() {
   // The segment comes back still percent-encoded, so a failed create's

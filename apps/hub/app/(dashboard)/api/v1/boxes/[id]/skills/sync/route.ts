@@ -3,7 +3,7 @@
 // not woken: it answers `not-running` and pulls at its next start.
 import { backendOrNull } from '../../../../lib/backend';
 import { fail, ok } from '../../../../lib/envelope';
-import { failFromSkills } from '../../../../skills/_service';
+import { failFromSkills } from '@/app/(skills)/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

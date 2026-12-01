@@ -7,6 +7,7 @@ import { defineConfig } from 'vitest/config';
 // real builtin at runtime.
 const NODE_SQLITE_SHIM = fileURLToPath(new URL('./test/_node-sqlite-shim.ts', import.meta.url));
 const HUB_ROOT = fileURLToPath(new URL('./', import.meta.url));
+const SERVER_ONLY_SHIM = fileURLToPath(new URL('./test/_server-only-shim.ts', import.meta.url));
 
 // Unit tests here are PURE (no docker, no network, no Next runtime): the pure
 // presentation/logic helpers in `lib/` (project naming, seed/custody + system
@@ -25,6 +26,8 @@ export default defineConfig({
     alias: [
       { find: 'node:sqlite', replacement: NODE_SQLITE_SHIM },
       { find: 'sqlite', replacement: NODE_SQLITE_SHIM },
+      // The contract router reaches `lib/boxes/source.ts`, which imports it.
+      { find: /^server-only$/, replacement: SERVER_ONLY_SHIM },
       // The app's `@/` path alias (tsconfig `paths`), so a test can load a route
       // that imports through it. A regex: a bare `@` key would catch `@agentbox/*`.
       { find: /^@\//, replacement: HUB_ROOT },
