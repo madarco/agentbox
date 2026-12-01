@@ -9,7 +9,7 @@ import { loadEffectiveConfig } from '@agentbox/config';
 import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
-import { mapApproval, listApprovals } from '../../(approvals)/lib/approvals';
+import { listApprovals } from '../../(approvals)/lib/approvals';
 import { createProjectCustodySlugs } from '../../(projects)/lib/project-custody';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
 import { listProjects } from '../../(projects)/lib/project-list';

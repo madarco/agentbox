@@ -1883,7 +1883,17 @@
           "wroteGitignore": {
            "type": "boolean"
           }
-         }
+         },
+         "required": [
+          "ok",
+          "bot",
+          "stamp",
+          "dir",
+          "state",
+          "files",
+          "pruned",
+          "wroteGitignore"
+         ]
         }
        }
       }

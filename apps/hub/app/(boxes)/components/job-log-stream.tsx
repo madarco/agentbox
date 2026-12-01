@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { hubRpc } from '@/lib/orpc-client';
 
 // Claude re-login sub-state surfaced on the create job (see JobLoginView / QueueJobLogin).
 export interface JobLoginState {
@@ -107,18 +108,7 @@ function LoginBanner({ jobId, login }: { jobId: string; login: JobLoginState }) 
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const res = await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}/login-code`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code: trimmed }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          error?: { message?: string };
-        } | null;
-        setSubmitError(body?.error?.message ?? `request failed (${res.status})`);
-        return;
-      }
+      await hubRpc.jobs.loginCode({ params: { id: jobId }, body: { code: trimmed } });
       setCode('');
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : String(err));

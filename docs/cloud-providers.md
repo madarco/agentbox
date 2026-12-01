@@ -381,7 +381,7 @@ Two mechanisms do that, and both key off the same `base.contextSha256`:
 
 The PC's hub UI follows the same principle: with a control box configured
 it **mirrors** that box's provider rows (`lib/remote-hub.ts` +
-`lib/boxes/provider-origin.ts`) instead of reporting local bakes nothing
+`app/(system)/lib/provider-origin.ts`) instead of reporting local bakes nothing
 will boot. An unreachable box renders as `unknown`, never as local state
 under a control-box label.
 

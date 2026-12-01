@@ -16,21 +16,13 @@ import {
 import type { Box } from '@/lib/boxes/types';
 import { DRow } from '@/components/d-row';
 import { useToasts, ToastStack } from '@/components/toasts';
+import { hubRpc } from '@/lib/orpc-client';
 
 const KIND_TEXT: Record<Account['kind'], string> = {
   login: 'login',
   'setup-token': 'setup token',
   'api-key': 'API key',
 };
-
-async function errorOf(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: { message?: string } };
-    return body.error?.message ?? `HTTP ${String(res.status)}`;
-  } catch {
-    return `HTTP ${String(res.status)}`;
-  }
-}
 
 function optionText(a: Account): string {
   const pct = topPct(a);
@@ -60,17 +52,10 @@ function AgentAccountRow({
   const run = async () => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/v1/boxes/${encodeURIComponent(box.id)}/account`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ agent, account: target }),
+      const r = await hubRpc.boxes.account({
+        params: { id: box.id },
+        body: { agent, account: target },
       });
-      if (!res.ok) {
-        onToast({ variant: 'error', title: 'Switch failed', detail: await errorOf(res) });
-        return;
-      }
-      const r = (await res.json()) as { to: string; how: string; restarted: boolean };
       onToast({
         title: `${agent} now runs on ${r.to}`,
         detail: r.restarted

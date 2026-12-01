@@ -1286,19 +1286,18 @@ export const boxesContract = {
     .output(
       asReturned(
         z.object({
-          ok: z.boolean().optional(),
-          bot: z.string().optional(),
-          stamp: z.string().optional(),
-          dir: z.string().describe("Absolute bundle dir on the HUB's machine.").optional(),
+          ok: z.boolean(),
+          bot: z.string(),
+          stamp: z.string(),
+          dir: z.string().describe("Absolute bundle dir on the HUB's machine."),
           agent: z.string().optional(),
           state: z
             .boolean()
-            .describe('False when only the workspace was captured — no identity in this bundle.')
-            .optional(),
+            .describe('False when only the workspace was captured — no identity in this bundle.'),
           databases: z.array(z.string()).optional(),
-          files: z.number().optional(),
-          pruned: z.array(z.string()).optional(),
-          wroteGitignore: z.boolean().optional(),
+          files: z.number(),
+          pruned: z.array(z.string()),
+          wroteGitignore: z.boolean(),
         }),
       ),
     ),
@@ -1432,7 +1431,9 @@ export const boxesContract = {
       asReturned(
         z.object({
           params: z.object({ id: z.string() }),
-          body: z.object({ app: z.enum(['codex', 'herdr', 'cmux', 'vscode', 'iterm2']) }),
+          body: z.object({
+            app: z.enum(['claude', 'codex', 'herdr', 'cmux', 'vscode', 'iterm2', 'finder']),
+          }),
         }),
         { check: z.object({ params: z.object({ id: z.string() }) }) },
       ),

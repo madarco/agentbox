@@ -38,25 +38,7 @@ import { preferredBackup, readableStamp, type BotBackups } from './bots';
 import { JobLogStream } from './job-log-stream';
 import { SectionLabel } from '@/components/section-label';
 import { useToasts, ToastStack, type OnToast } from '@/components/toasts';
-
-interface BackupAnswer {
-  bot: string;
-  stamp: string;
-  dir: string;
-  state: boolean;
-  files: number;
-  pruned: string[];
-}
-
-/** Read the `{ error: { message } }` envelope, or fall back to the status. */
-async function errorOf(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: { message?: string } };
-    return body.error?.message ?? `HTTP ${String(res.status)}`;
-  } catch {
-    return `HTTP ${String(res.status)}`;
-  }
-}
+import { hubRpc } from '@/lib/orpc-client';
 
 function BotRow({
   label,
@@ -145,14 +127,9 @@ export function BotPanel({ box }: { box: Box }) {
   if (synthetic) return null;
 
   const runBackup = async () => {
-    let res: Response;
+    let b: Awaited<ReturnType<typeof hubRpc.boxes.backup>>;
     try {
-      res = await fetch(`/api/v1/boxes/${encodeURIComponent(box.id)}/backup`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      });
+      b = await hubRpc.boxes.backup({ params: { id: box.id }, body: {} });
     } catch (err) {
       // A hub restart mid-backup rejects the fetch. Without this the rejection
       // went unhandled and the user saw only the spinner stop — no toast, no
@@ -164,11 +141,6 @@ export function BotPanel({ box }: { box: Box }) {
       });
       return;
     }
-    if (!res.ok) {
-      push({ variant: 'error', title: 'Backup failed', detail: await errorOf(res) });
-      return;
-    }
-    const b = (await res.json()) as BackupAnswer;
     push({
       title: `Backed up ${b.bot}`,
       // Named rather than implied: the difference between a bundle you can
@@ -251,17 +223,10 @@ function CloneModal({ box, onClose, onDone }: { box: Box; onClose: () => void; o
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/boxes/${encodeURIComponent(box.id)}/clone`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: name.trim() || undefined }),
+      const body = await hubRpc.boxes.clone({
+        params: { id: box.id },
+        body: { name: name.trim() || undefined },
       });
-      if (!res.ok) {
-        setError(await errorOf(res));
-        return false;
-      }
-      const body = (await res.json()) as { jobId: string };
       setJobId(body.jobId);
       router.refresh();
       return true;

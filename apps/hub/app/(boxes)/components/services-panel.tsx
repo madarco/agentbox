@@ -8,6 +8,7 @@ import { restartServiceAction } from '@/app/(boxes)/lib/actions';
 import type { ServicesResult, ServiceView } from '@/lib/boxes/backend-types';
 import { cn } from '@/lib/utils';
 import { SectionLabel } from '@/components/section-label';
+import { hubRpc } from '@/lib/orpc-client';
 
 // Service states that mean "up", "warming/idle", and "broken" — drives the colour.
 const UP = new Set(['ready', 'running', 'done']);
@@ -70,14 +71,7 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/v1/boxes/${encodeURIComponent(id)}/services`, {
-        credentials: 'same-origin',
-      });
-      if (!res.ok) {
-        setError(`status ${String(res.status)}`);
-        return;
-      }
-      setData((await res.json()) as ServicesResult);
+      setData((await hubRpc.boxes.services.list({ params: { id } })) as ServicesResult);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

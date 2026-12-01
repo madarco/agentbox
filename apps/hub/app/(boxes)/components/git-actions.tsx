@@ -28,6 +28,7 @@ import type { BoxOpResult, GitInfo } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
 import { cn } from '@/lib/utils';
 import { useToasts, ToastStack, type Toast } from '@/components/toasts';
+import { hubRpc } from '@/lib/orpc-client';
 
 function GitOpRow({
   label,
@@ -94,10 +95,7 @@ export function GitActions({ box }: { box: Box }) {
 
   const loadGit = useCallback(async () => {
     try {
-      const r = await fetch(`/api/v1/boxes/${encodeURIComponent(box.id)}/git`, {
-        credentials: 'same-origin',
-      });
-      setGit(r.ok ? ((await r.json()) as GitInfo) : null);
+      setGit(await hubRpc.boxes.git.status({ params: { id: box.id } }));
     } catch {
       setGit(null);
     }
@@ -229,14 +227,9 @@ function BranchField({
     let cancelled = false;
     void (async () => {
       try {
-        const r = await fetch(`/api/v1/boxes/${encodeURIComponent(boxId)}/branches`, {
-          credentials: 'same-origin',
-        });
-        const j = r.ok
-          ? ((await r.json()) as { current?: string | null; branches?: string[] })
-          : null;
+        const j = await hubRpc.boxes.branches({ params: { id: boxId } });
         if (cancelled) return;
-        if (j && Array.isArray(j.branches) && j.branches.length > 0) {
+        if (j.branches.length > 0) {
           setBranches(j.branches);
           // The caller's notion of "current" wins (the box's own branch for a
           // checkout); only fall back to the repo HEAD the endpoint reports.

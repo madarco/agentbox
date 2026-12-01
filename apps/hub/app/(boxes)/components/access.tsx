@@ -9,6 +9,7 @@ import type { OpenInApp, OpenTargets } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
 import { webOpenTarget } from '@/app/(boxes)/lib/web-open';
 import { SectionLabel } from '@/components/section-label';
+import { hubRpc } from '@/lib/orpc-client';
 
 // Display order + labels for the host "open in" apps (mirrors the tray's Open In
 // menu and the CLI's OPEN_IN_APPS). Codex gets its glyph; the terminal
@@ -95,18 +96,7 @@ function useOpenIn(box: Box) {
     async (app: OpenInApp) => {
       setPending(app);
       try {
-        const r = await fetch(`/api/v1/boxes/${encodeURIComponent(box.id)}/open`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ app }),
-        });
-        if (!r.ok) {
-          const detail = (await r.json().catch(() => null)) as {
-            error?: { message?: string };
-          } | null;
-          window.alert(`Open in ${app} failed: ${detail?.error?.message ?? `HTTP ${r.status}`}`);
-        }
+        await hubRpc.boxes.open({ params: { id: box.id }, body: { app } });
       } catch (err) {
         window.alert(`Open in ${app} failed: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
