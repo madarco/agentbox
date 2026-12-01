@@ -35,38 +35,35 @@ type ApprovalsHandle = Pick<RelayServerHandle, 'prompts' | 'store' | 'subscriber
 /**
  * The mailbox holds no organization: an approval belongs to its box's. A box
  * the store does not know (already forgotten, or a prompt mirrored from a PC
- * relay) is the hub's own, so the default organization's.
+ * relay) is the hub's own, so the default organization's. A store that cannot
+ * answer hides the approval rather than guessing.
  */
-function boxVisibility(
+async function visibleBoxes(
   handle: ApprovalsHandle,
+  boxIds: readonly string[],
   filter: TenantFilter,
-): (boxId: string) => Promise<boolean> {
+): Promise<Set<string>> {
   const org = organizationOf(filter);
-  const seen = new Map<string, Promise<boolean>>();
-  const check = async (boxId: string): Promise<boolean> => {
-    if (org === null) return true;
-    if (await handle.store.getBox(boxId, filter).catch(() => undefined)) return true;
-    if (org !== DEFAULT_ORGANIZATION_ID) return false;
-    return !(await handle.store.getBox(boxId, ALL_ORGANIZATIONS).catch(() => undefined));
-  };
-  return (boxId) => {
-    let v = seen.get(boxId);
-    if (!v) {
-      v = check(boxId);
-      seen.set(boxId, v);
-    }
-    return v;
-  };
+  if (org === null || boxIds.length === 0) return new Set(boxIds);
+  try {
+    const own = new Set((await handle.store.listBoxes(filter)).map((b) => b.boxId));
+    const rest = boxIds.filter((id) => !own.has(id));
+    if (org !== DEFAULT_ORGANIZATION_ID || rest.length === 0) return own;
+    const known = new Set((await handle.store.listBoxes(ALL_ORGANIZATIONS)).map((b) => b.boxId));
+    for (const id of rest) if (!known.has(id)) own.add(id);
+    return own;
+  } catch {
+    return new Set();
+  }
 }
 
 export async function listApprovals(
   handle: ApprovalsHandle,
   filter: TenantFilter,
 ): Promise<Approval[]> {
-  const visible = boxVisibility(handle, filter);
   const all = handle.prompts.all();
-  const keep = await Promise.all(all.map((p) => visible(p.boxId)));
-  return all.filter((_, i) => keep[i]).map(mapApproval);
+  const visible = await visibleBoxes(handle, [...new Set(all.map((p) => p.boxId))], filter);
+  return all.filter((p) => visible.has(p.boxId)).map(mapApproval);
 }
 
 /**
@@ -84,7 +81,7 @@ export async function answerApproval(
   filter: TenantFilter = DEFAULT_TENANT_SCOPE,
 ): Promise<ActionResult> {
   const boxId = handle.prompts.boxFor(id);
-  if (!boxId || !(await boxVisibility(handle, filter)(boxId))) {
+  if (!boxId || !(await visibleBoxes(handle, [boxId], filter)).has(boxId)) {
     return { ok: false, error: 'no pending approval' };
   }
   // The bool is the claim: several surfaces may race to open the same

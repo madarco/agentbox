@@ -509,7 +509,12 @@ export class PostgresActivityStore implements ActivityStore {
       await withPgClient(pool, (client) =>
         ensureTenantColumnsPg(client, TENANT_TABLES, { index: false }),
       );
-      await pool.query(ORG_AT_INDEX);
+      // CONCURRENTLY: a large ledger must not hold every writer while it
+      // builds. Best effort, as the reads work without it: a build that loses
+      // a race with another process's is that one's to finish.
+      await pool
+        .query(ORG_AT_INDEX.replace('CREATE INDEX', 'CREATE INDEX CONCURRENTLY'))
+        .catch(() => {});
       await pool.query(
         'INSERT INTO activity_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
         [CREATED_AT, String(Date.now())],

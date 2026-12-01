@@ -11,22 +11,24 @@ import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
 
 // Key order is the backend's own (mapApproval): zod emits keys in schema order,
-// and the wire kept that order before the contract.
+// and the wire kept that order before the contract. `kind` and `defaultAnswer`
+// come from the box as is, so they stay strings: one prompt from a newer ctl
+// must not fail the whole list's output check.
 export const approvalSchema = z.object({
   id: z.string(),
   boxId: z.string(),
   kind: z
-    .enum(['confirm', 'select', 'text', 'open-link'])
+    .string()
     .optional()
     .describe(
-      'Which widget to draw; absent means `confirm`. `open-link` is not a question: it carries a `url` the client is asked to open on ITS OWN machine, answering with `openedByClient: true` so the host does not open a second copy (on a control box that would be a tab nobody can see). A client that cannot open URLs may answer a plain `y` and let the host try.',
+      'Which widget to draw (`confirm`, `select`, `text` or `open-link`); absent means `confirm`. `open-link` is not a question: it carries a `url` the client is asked to open on ITS OWN machine, answering with `openedByClient: true` so the host does not open a second copy (on a control box that would be a tab nobody can see). A client that cannot open URLs may answer a plain `y` and let the host try.',
     ),
   message: z.string(),
   detail: z.string().optional(),
   command: z.string().optional(),
   cwd: z.string().optional(),
   argv: z.array(z.string()).optional(),
-  defaultAnswer: z.enum(['y', 'n']),
+  defaultAnswer: z.string().describe('`y` or `n`'),
   createdAt: z.number().describe('Epoch ms'),
   url: z.string().optional().describe('`open-link` only: the http(s) URL to open.'),
   autoOpen: z

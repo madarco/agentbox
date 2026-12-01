@@ -72,6 +72,19 @@ describe('approvals of another organization', () => {
     expect(listed.approvals.map((a) => a.id).sort()).toEqual(['p-mine', 'p-unknown']);
   });
 
+  it('hides every approval when the store cannot say whose box it is', async () => {
+    const failing = {
+      ...handle,
+      store: { listBoxes: () => Promise.reject(new Error('store down')) },
+    } as unknown as RelayServerHandle;
+    expect(await listApprovals(failing, DEFAULT_TENANT_SCOPE)).toEqual([]);
+    expect(await answerApproval(failing, 'p-mine', 'y')).toEqual({
+      ok: false,
+      error: 'no pending approval',
+    });
+    expect(prompts.all()).toHaveLength(3);
+  });
+
   it("cannot answer another organization's approval, which stays pending", async () => {
     const res = await dispatchApprovals(
       new Request('http://hub.test/api/v1/approvals/p-theirs/answer', {
