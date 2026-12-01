@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { renderCloneIdentity } from '../lib/boxes/clone-render';
+import { renderCloneIdentity } from '../app/(boxes)/lib/clone-render';
 
 /** What the `/agentbox-identity` skill writes into the workspace's yaml. */
 const YAML_WITH_RULES = `openclaw:

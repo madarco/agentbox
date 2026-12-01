@@ -4,7 +4,14 @@
 // go to the store itself (`ActivityStore.list`), as `GET /api/v1/activity` does. The store and the relay-side writers (box
 // pushes, the `gh` shim, create jobs, autopause) live in `@agentbox/relay`.
 import { repoKey } from '@agentbox/config';
-import { classifyLifecycleError, DEFAULT_TENANT_SCOPE } from '@agentbox/core';
+import {
+  ALL_ORGANIZATIONS,
+  classifyLifecycleError,
+  DEFAULT_ORGANIZATION_ID,
+  DEFAULT_TENANT_SCOPE,
+  type TenantFilter,
+  type TenantScope,
+} from '@agentbox/core';
 import {
   activityLedger,
   activityPlacement,
@@ -31,13 +38,9 @@ import type {
   HubBackend,
   TimelineMeta,
 } from '../../../lib/boxes/backend-types';
-import { inBackground } from '../../../lib/backend/background';
-import type { BackendDeps, GhExec, TimelineBoxFact } from '../../../lib/backend/deps';
-import {
-  measurePushResult,
-  pushedBranch,
-  type PushTarget,
-} from '../../../lib/backend/push-measure';
+import { inBackground } from '../../../lib/background';
+import type { BackendDeps, GhExec, TimelineBoxFact } from '../../../lib/backend-deps';
+import { measurePushResult, pushedBranch, type PushTarget } from '../../(boxes)/lib/push-measure';
 
 // ── box context ──
 
@@ -65,13 +68,14 @@ export function contextOfFact(fact: TimelineBoxFact): ActivityBoxContext {
  * Installed over the relay's default with `configureActivityBoxContext`.
  */
 export function activityBoxContext(
-  deps: Pick<BackendDeps, 'boxFact'>,
+  deps: Pick<BackendDeps, 'boxFact' | 'boxTenant'>,
   registration?: (boxId: string) => Promise<RegisteredBoxLite | undefined>,
 ): (boxId: string) => Promise<ActivityBoxContext | undefined> {
   return async (boxId) => {
-    const [fact, managerId] = await Promise.all([
+    const [fact, managerId, tenant] = await Promise.all([
       deps.boxFact?.(boxId).catch(() => undefined),
       managerIdForTarget({ boxId }).catch(() => undefined),
+      deps.boxTenant?.(boxId).catch(() => undefined),
     ]);
     let ctx: ActivityBoxContext | undefined = fact ? contextOfFact(fact) : undefined;
     if (!ctx && registration) {
@@ -85,6 +89,7 @@ export function activityBoxContext(
       }
     }
     if (managerId) ctx = { ...ctx, managerId };
+    if (tenant) ctx = { ...ctx, tenant };
     return ctx;
   };
 }
@@ -93,6 +98,7 @@ export function activityBoxContext(
 export interface RegistrationStore {
   getBox(
     boxId: string,
+    filter?: TenantFilter,
   ): Promise<
     { name: string; originUrl?: string; kind?: string; backend?: string } | null | undefined
   >;
@@ -100,12 +106,12 @@ export interface RegistrationStore {
 
 /** Fill every ledger row a box id names from this hub's record of it, else its Store registration. */
 export function installActivityBoxContext(
-  deps: Pick<BackendDeps, 'boxFact'>,
+  deps: Pick<BackendDeps, 'boxFact' | 'boxTenant'>,
   store: RegistrationStore,
 ): void {
   configureActivityBoxContext(
     activityBoxContext(deps, async (boxId) => {
-      const reg = await store.getBox(boxId);
+      const reg = await store.getBox(boxId, ALL_ORGANIZATIONS);
       if (!reg) return undefined;
       return {
         name: reg.name,
@@ -225,8 +231,8 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
   const gitPushHost = hub.gitPushHost.bind(hub);
   const createCheckpoint = hub.createCheckpoint.bind(hub);
 
-  hub.create = async (input, meta) => {
-    const res = await create(input, meta);
+  hub.create = async (input, meta, scope) => {
+    const res = await create(input, meta, scope);
     if (!res.ok) return res;
     const name = input.name?.trim();
     const provider = canonicalActivityProvider(input.provider, input.opts?.remoteHost);
@@ -236,6 +242,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
       type: 'box.created',
       actor: input.managerId ? 'manager' : actorOf(meta),
       jobId: res.jobId,
+      ...(scope ? { tenant: scope } : {}),
       provider,
       ...(name ? { boxName: name } : {}),
       ...(input.agent !== 'none' ? { agent: input.agent } : {}),
@@ -262,8 +269,13 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
   };
   hub.destroy = async (id, o, meta) => {
     // Read first: a destroyed box has no record left to name it by.
-    const fact =
-      activityLedger() && real(id) ? await deps.boxFact?.(id).catch(() => undefined) : undefined;
+    const [fact, tenant] =
+      activityLedger() && real(id)
+        ? await Promise.all([
+            deps.boxFact?.(id).catch(() => undefined),
+            deps.boxTenant?.(id).catch(() => undefined),
+          ])
+        : [];
     const res = await destroy(id, o, meta);
     if (res.ok && real(id)) {
       record({
@@ -271,6 +283,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
         boxId: id,
         actor: actorOf(meta),
         ...(fact ? contextOfFact(fact) : {}),
+        ...(tenant ? { tenant } : {}),
       });
     }
     return res;
@@ -321,20 +334,35 @@ export async function workspaceRepoKeys(): Promise<Set<string>> {
  * open (repo, branch) pairs the ledger holds for boxes and pushes. The keys are
  * the sync's (`pr:<repo>#<n>:<kind>`), so a PR both see lands once.
  */
-export async function sweepActivityPrs(opts: {
+export async function sweepActivityPrs(opts: PrSweepOptions): Promise<number> {
+  // Each organization's branches, its PR rows filed back under it.
+  const orgs = (await opts.ledger.organizations?.()) ?? [DEFAULT_ORGANIZATION_ID];
+  let recorded = 0;
+  for (const organizationId of orgs) {
+    recorded += await sweepOrganizationPrs(
+      opts,
+      organizationId === DEFAULT_ORGANIZATION_ID
+        ? DEFAULT_TENANT_SCOPE
+        : { organizationId, teamId: null },
+    );
+  }
+  return recorded;
+}
+
+interface PrSweepOptions {
   ledger: ActivityStore;
   gh: GhExec;
   now?: number;
   /** Repo keys (`repoKey`) to leave to the workspace sync. */
   skipRepos?: ReadonlySet<string>;
-}): Promise<number> {
+}
+
+async function sweepOrganizationPrs(opts: PrSweepOptions, tenant: TenantScope): Promise<number> {
   const now = opts.now ?? Date.now();
   const since = now - PR_SWEEP_WINDOW_MS;
   // A branch whose PR was merged or closed after its last work is not open;
   // work after that (a new PR from the same branch) opens it again.
-  // A background job: the PR rows it records land in the default organization
-  // (recordActivity), so it reads that organization's branches.
-  const rows = await opts.ledger.openBranches(since, PR_SWEEP_BRANCH_LIMIT, DEFAULT_TENANT_SCOPE);
+  const rows = await opts.ledger.openBranches(since, PR_SWEEP_BRANCH_LIMIT, tenant);
   /** projectKey -> repoUrl, branch -> its newest box. */
   const repos = new Map<string, { repoUrl: string; branches: Map<string, SweepBranch> }>();
   for (const r of rows) {
@@ -400,6 +428,7 @@ export async function sweepActivityPrs(opts: {
           repoUrl: repo.repoUrl,
           pr: { repo: parsed.repo, number: pr.number, url: pr.url },
           ...who,
+          tenant,
         });
       }
     }

@@ -29,8 +29,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { hubRpc } from '@/lib/orpc-client';
 import type { Device, PendingCode as Pending } from '@agentbox/hub-api';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 
 function normalizeCode(raw: string): string {
   const s = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');

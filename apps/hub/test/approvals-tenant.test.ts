@@ -1,6 +1,6 @@
 // Approvals and the activity ledger are read for the caller's organization: a
 // second organization's rows are invisible, and answering cannot touch them.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALL_ORGANIZATIONS, DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import {
   MemoryStore,
@@ -12,6 +12,13 @@ import {
 import { answerApproval, listApprovals } from '../app/(approvals)/lib/approvals';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { dispatchApprovals } from './_approvals-dispatch';
+
+// This machine's box records, which the state file would hold.
+const records = vi.hoisted(() => ({ boxes: [] as unknown[] }));
+vi.mock('@agentbox/sandbox-core', async (actual) => ({
+  ...(await actual<typeof import('@agentbox/sandbox-core')>()),
+  readState: async () => ({ version: 1, boxes: records.boxes }),
+}));
 
 const OTHER: TenantScope = { organizationId: 'org_other', teamId: null };
 
@@ -28,6 +35,7 @@ describe('approvals of another organization', () => {
   const settled = new Map<string, PromptResolution>();
 
   beforeEach(async () => {
+    records.boxes = [];
     prompts = new PendingPrompts();
     const store = new MemoryStore();
     const reg = (boxId: string) => ({
@@ -70,6 +78,14 @@ describe('approvals of another organization', () => {
     // The route reads with the caller's organization (the default one today).
     const listed = (await get('/approvals')) as { approvals: Array<{ id: string }> };
     expect(listed.approvals.map((a) => a.id).sort()).toEqual(['p-mine', 'p-unknown']);
+  });
+
+  it('reads a box the store forgot from its record', async () => {
+    records.boxes = [{ id: 'gone', tenant: OTHER }];
+    const ids = async (filter: Parameters<typeof listApprovals>[1]) =>
+      (await listApprovals(handle, filter)).map((a) => a.id).sort();
+    expect(await ids(DEFAULT_TENANT_SCOPE)).toEqual(['p-mine']);
+    expect(await ids(OTHER)).toEqual(['p-theirs', 'p-unknown']);
   });
 
   it('hides every approval when the store cannot say whose box it is', async () => {

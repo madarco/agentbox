@@ -425,6 +425,7 @@ async function runDockerJob(
     agents: plan.agents,
     ...(opts.borrowCredentials?.length ? { borrowCredentials: [...opts.borrowCredentials] } : {}),
     ...(opts.skills ? { skills: opts.skills } : {}),
+    ...(opts.tenant ? { tenant: opts.tenant } : {}),
     ...(opts.accounts && Object.keys(opts.accounts).length > 0
       ? { accounts: { ...opts.accounts } }
       : {}),
@@ -734,6 +735,7 @@ async function runCloudJob(
     agents: plan.agents,
     ...(opts.borrowCredentials?.length ? { borrowCredentials: [...opts.borrowCredentials] } : {}),
     ...(opts.skills ? { skills: opts.skills } : {}),
+    ...(opts.tenant ? { tenant: opts.tenant } : {}),
     ...(opts.accounts && Object.keys(opts.accounts).length > 0
       ? { accounts: { ...opts.accounts } }
       : {}),

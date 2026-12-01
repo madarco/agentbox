@@ -3,6 +3,7 @@
  * parser facet the hub calls. See docs/agent-history-plan.md.
  */
 
+import type { TenantScope } from '../tenant.js';
 import type { ApiErrorCategory } from './api-errors.js';
 
 /** One transcript location an agent declares on its registry row. */
@@ -151,7 +152,8 @@ export type HistoryIngestResult =
 
 /** What an edge hands frames to: the hub service in-process, or an RPC. */
 export interface HistoryIngestSink {
-  ingest(frame: HistoryFrame): Promise<HistoryIngestResult>;
+  /** `scope`: whose session it is (the box's); the default organization's when omitted. */
+  ingest(frame: HistoryFrame, scope?: TenantScope): Promise<HistoryIngestResult>;
   /**
    * A box's agent login file turned into its signed-out shape (claude wipes
    * its tokens after a failed refresh): auth evidence with no turn needed
@@ -471,6 +473,8 @@ export interface HistoryMemorySink {
     scope: 'project' | 'global';
     hostFiles: Array<{ path: string; bytes: Uint8Array }>;
     origin: MemoryOrigin;
+    /** The box's organization; the default when absent. */
+    tenant?: TenantScope;
   }): Promise<MemorySeedFile[]>;
   memoryPut(input: {
     repoKey: string;
@@ -479,5 +483,7 @@ export interface HistoryMemorySink {
     path: string;
     bytes: Uint8Array | null;
     origin: MemoryOrigin;
+    /** The organization the version is filed under; the default when absent. */
+    tenant?: TenantScope;
   }): Promise<{ version: number; changed: boolean }>;
 }

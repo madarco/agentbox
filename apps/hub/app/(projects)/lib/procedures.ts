@@ -6,9 +6,10 @@
 // Everything here is host state in files under ~/.agentbox (the project and
 // checkouts registries, checkpoint manifests): hub-wide by design, so nothing
 // reads `context.tenant`.
+import type { TenantScope } from '@agentbox/core';
 import { apiError, type CreatePreflight } from '@agentbox/hub-api';
-import { actionErrorCode } from '@/app/(dashboard)/api/v1/lib/envelope';
-import { backendOrNull, readState } from '@/app/(dashboard)/api/v1/lib/backend';
+import { actionErrorCode } from '@/lib/envelope';
+import { backendOrNull, readState } from '@/lib/api-state';
 import { redactProjectsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
@@ -37,8 +38,8 @@ function actionError(error: string) {
   return apiError(actionErrorCode(error), error);
 }
 
-async function projectExists(id: string): Promise<boolean> {
-  const { projects } = await readState();
+async function projectExists(id: string, tenant: TenantScope): Promise<boolean> {
+  const { projects } = await readState({ tenant });
   return projects.some((p) => p.id === id);
 }
 
@@ -46,7 +47,7 @@ const p = hub.projects;
 
 export const projectsRouter = hub.projects.router({
   list: p.list.handler(async ({ context }) => {
-    const { projects } = await readState();
+    const { projects } = await readState({ tenant: context.tenant });
     return { projects: redactProjectsForRole(projects, context.role) };
   }),
 
@@ -65,10 +66,10 @@ export const projectsRouter = hub.projects.router({
       return { ok: true as const, id: res.id, path: res.path };
     }),
 
-  remove: p.remove.use(withBackend).handler(async ({ context: { backend }, input }) => {
+  remove: p.remove.use(withBackend).handler(async ({ context: { backend, tenant }, input }) => {
     // The backend's remove is idempotent (ok even when nothing was registered),
     // so an unknown id is answered 404 here.
-    if (!(await projectExists(input.id))) {
+    if (!(await projectExists(input.id, tenant))) {
       throw apiError('not_found', `unknown project ${input.id}`);
     }
     const res = await backend.removeProject(input.id);
@@ -85,10 +86,10 @@ export const projectsRouter = hub.projects.router({
   restore: p.restore
     .use(withBackend)
     .use(rejectInvalidJson)
-    .handler(async ({ context: { backend }, input }) => {
+    .handler(async ({ context: { backend, tenant }, input }) => {
       const prepared = await backend.prepareRestore(input.params.id, input.body);
       if (!prepared.ok) throw actionError(prepared.error);
-      const created = await backend.create(restoreCreateInput(prepared));
+      const created = await backend.create(restoreCreateInput(prepared), undefined, tenant);
       if (!created.ok) throw actionError(created.error);
       return {
         jobId: created.jobId,
@@ -103,8 +104,8 @@ export const projectsRouter = hub.projects.router({
       };
     }),
 
-  branches: p.branches.use(withBackend).handler(async ({ context: { backend }, input }) => {
-    if (!(await projectExists(input.id))) {
+  branches: p.branches.use(withBackend).handler(async ({ context: { backend, tenant }, input }) => {
+    if (!(await projectExists(input.id, tenant))) {
       throw apiError('not_found', `unknown project ${input.id}`);
     }
     const res = await backend.listBranches(input.id);
@@ -124,8 +125,8 @@ export const projectsRouter = hub.projects.router({
 
   // Reads only, so it answers on every topology; a hub that is not a control
   // box (no custody store) says `custodyAvailable: false`.
-  seed: p.seed.handler(async ({ input }) => {
-    const { projects } = await readState();
+  seed: p.seed.handler(async ({ context, input }) => {
+    const { projects } = await readState({ tenant: context.tenant });
     const project = projects.find((x) => x.id === input.id);
     if (!project) throw apiError('not_found', `unknown project ${input.id}`);
     return getProjectSeedStatus(project.custodySlugs ?? seedSlugsFor(project));

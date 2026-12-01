@@ -1,6 +1,6 @@
 // Which role each request needs, decided once in proxy.ts for every route the
 // gate covers: `/api/v1`, `/api/rpc`, `/api/events`, `/api/jobs`, `/api/mcp`, and
-// the pages (whose only writes are the server actions in `lib/boxes/actions.ts`).
+// the pages (whose only writes are the server actions in `app/(boxes)/lib/actions.ts`).
 //
 // The rule is the method: a read (GET, HEAD, OPTIONS) needs a member, a write
 // an admin. ACCESS_EXCEPTIONS lists every route that differs, with why.

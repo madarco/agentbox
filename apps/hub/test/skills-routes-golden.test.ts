@@ -28,7 +28,7 @@ import { memStore } from './_skills-mem-store';
 import { dispatchSkills } from './_skills-dispatch';
 
 // The real accessor reaches lib/boxes/source.ts (server-only); the routes only need the global.
-vi.mock('../app/(dashboard)/api/v1/lib/backend', () => ({
+vi.mock('../lib/api-state', () => ({
   backendOrNull: () => globalThis.__AGENTBOX_HUB_BACKEND ?? null,
 }));
 

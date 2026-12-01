@@ -6,6 +6,7 @@
 // Two seams keep the storage swappable: `HistoryRepo` (rows: sqlite here, the
 // control box's postgres later) and `HistoryArchive` (chunk bytes: a directory
 // here, object storage later). This file holds no SQL and no paths.
+import { stripUserinfo } from '../../../lib/box-redaction';
 import { zstdCompressSync, zstdDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { repoKey } from '@agentbox/config';
 import type { ZoneSegment } from '@agentbox/usage-view';
@@ -565,9 +566,8 @@ export type ResolvedSession =
   | { ok: false; code: 'not_found' | 'ambiguous'; candidates: string[] };
 
 /**
- * The ingest sink (`HistoryIngestSink`) the relay calls in-process takes no
- * organization: its frames come from this hub's own boxes and PC, the default
- * organization's. `POST /history/chunks` passes the caller's.
+ * Frames carry their organization next to them: a box's (the relay passes it),
+ * or the caller's (`POST /history/chunks`); this hub's own PC is the default's.
  */
 export interface HistoryService extends HistoryIngestSink {
   ingest(frame: HistoryFrame, scope?: TenantScope): Promise<HistoryIngestResult>;
@@ -847,7 +847,10 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
             boxName: existing?.boxName ?? (host ? null : (o.boxName ?? null)),
             provider: existing?.provider ?? (host ? 'host' : (o.provider ?? null)),
             hostId: existing?.hostId ?? o.hostId ?? null,
-            projectRepoUrl: existing?.projectRepoUrl ?? o.projectRepoUrl ?? null,
+            // Never a credential: the URL only names the repo here.
+            projectRepoUrl:
+              existing?.projectRepoUrl ??
+              (o.projectRepoUrl ? stripUserinfo(o.projectRepoUrl) : null),
             account,
             parentSessionId: existing?.parentSessionId ?? id.parentSessionId ?? null,
             firstTs: existing?.firstTs ?? null,

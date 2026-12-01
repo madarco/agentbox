@@ -273,6 +273,14 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
         expect((await store.getBox('b1', OTHER_ORG))?.token).toBe('tok-1b');
       });
 
+      it('names the organization a box is registered under', async () => {
+        await store.registerBox(makeBox('b1', 'tok-1'));
+        await store.registerBox(makeBox('b2', 'tok-2'), OTHER_ORG);
+        expect(await store.boxTenant?.('b1')).toEqual(DEFAULT_TENANT_SCOPE);
+        expect(await store.boxTenant?.('b2')).toEqual(OTHER_ORG);
+        expect(await store.boxTenant?.('missing')).toBeUndefined();
+      });
+
       it('scopes events and statuses', async () => {
         await store.appendEvent({ boxId: 'b1', type: 'a' });
         await store.appendEvent({ boxId: 'b2', type: 'b' }, OTHER_ORG);
@@ -327,6 +335,8 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
         expect(await store.claimNextCreateJob('w', DEFAULT_TENANT_SCOPE)).toBeNull();
         const claimed = await store.claimNextCreateJob('w', ALL_ORGANIZATIONS);
         expect(claimed?.id).toBe('jx');
+        // The worker registers the box where the job was asked for.
+        expect(claimed?.tenant).toEqual(OTHER_ORG);
         await store.completeCreateJob('jx', 'done', { boxId: 'b' }, ALL_ORGANIZATIONS);
         expect((await store.getCreateJob?.('jx', OTHER_ORG))?.status).toBe('done');
       });

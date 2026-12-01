@@ -9,7 +9,7 @@ import { CONTRIBUTION_LIMITS, parseContributionBody } from '@agentbox/usage-view
 import { ContributionLimitError } from '@/app/(usage)/lib/usage-contrib';
 import { restRoute } from '@/lib/orpc-handlers';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
-import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail, ok } from '@/lib/envelope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

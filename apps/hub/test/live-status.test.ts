@@ -12,7 +12,7 @@ import {
 } from '@agentbox/core';
 import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
-import { createLiveStatus, currentSessionKey, liveUsage } from '../lib/backend/live-status';
+import { createLiveStatus, currentSessionKey, liveUsage } from '../app/(boxes)/lib/live-status';
 import type { Box } from '../lib/boxes/types';
 
 // A stand-in agent whose lines ARE records: the real parsers have their own tests.

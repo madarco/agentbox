@@ -20,7 +20,7 @@ const API_RPC = '/api/rpc';
 // Endpoints that never require auth: liveness + the spec + its docs page (no state),
 // and the two halves of device enrollment a not-yet-enrolled PC must reach. Those
 // two hand out nothing without an owner's approval in the UI (see
-// lib/backend/devices.ts), and the set of open codes is bounded. Enrollment is
+// app/(devices)/lib/devices.ts), and the set of open codes is bounded. Enrollment is
 // public under both encodings; test/proxy-public-paths.test.ts keeps this set
 // equal to the procedures the contract marks `access: 'public'`.
 export const API_PUBLIC = new Set([

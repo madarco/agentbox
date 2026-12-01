@@ -1,5 +1,6 @@
 import {
   DEFAULT_TENANT_SCOPE,
+  explicitTenant,
   organizationOf,
   type TenantFilter,
   type TenantScope,
@@ -33,12 +34,12 @@ export class MemoryStore implements Store {
   private readonly prompts = new Map<string, PromptRow>();
   private readonly createJobs = new Map<string, CreateJobRow>();
   /**
-   * The organization of each row, keyed by table and row id. The wrapped
+   * The organization and team of each row, keyed by table and row id. The wrapped
    * registry, ring and status store are shared with the relay's loops and stay
    * tenant-blind; a row with no entry belongs to the default organization
    * (it was written straight into one of them).
    */
-  private readonly orgs = new Map<string, string>();
+  private readonly orgs = new Map<string, TenantScope>();
   /** Events of a non-default organization, by event id. */
   private readonly eventOrgs = new Map<number, string>();
 
@@ -56,8 +57,8 @@ export class MemoryStore implements Store {
   private stamp(table: string, id: string | number, scope: TenantScope): void {
     const key = `${table}:${String(id)}`;
     if (this.orgs.has(key) || this.has(table, id)) return;
-    if (scope.organizationId !== DEFAULT_TENANT_SCOPE.organizationId) {
-      this.orgs.set(key, scope.organizationId);
+    if (explicitTenant(scope)) {
+      this.orgs.set(key, scope);
     }
   }
 
@@ -74,7 +75,8 @@ export class MemoryStore implements Store {
   private sees(table: string, id: string | number, filter: TenantFilter): boolean {
     const org = organizationOf(filter);
     if (org === null) return true;
-    return (this.orgs.get(`${table}:${String(id)}`) ?? DEFAULT_TENANT_SCOPE.organizationId) === org;
+    const scope = this.orgs.get(`${table}:${String(id)}`) ?? DEFAULT_TENANT_SCOPE;
+    return scope.organizationId === org;
   }
 
   private unstamp(table: string, id: string | number): void {
@@ -112,6 +114,11 @@ export class MemoryStore implements Store {
     if (!this.sees('boxes', boxId, filter)) return Promise.resolve(false);
     this.unstamp('boxes', boxId);
     return Promise.resolve(this.registry.forget(boxId));
+  }
+
+  boxTenant(boxId: string): Promise<TenantScope | undefined> {
+    if (!this.registry.get(boxId)) return Promise.resolve(undefined);
+    return Promise.resolve(this.orgs.get(`boxes:${boxId}`) ?? DEFAULT_TENANT_SCOPE);
   }
 
   countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
@@ -250,7 +257,7 @@ export class MemoryStore implements Store {
 
   enqueueCreateJob(job: CreateJobRow, scope: TenantScope = DEFAULT_TENANT_SCOPE): Promise<void> {
     this.stamp('create_jobs', job.id, scope);
-    this.createJobs.set(job.id, { ...job });
+    this.createJobs.set(job.id, { ...job, tenant: scope });
     return Promise.resolve();
   }
 

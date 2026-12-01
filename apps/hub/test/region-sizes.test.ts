@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sizeAfterLocationChange, sizeChoicesFor } from '../lib/boxes/region-sizes';
+import { sizeAfterLocationChange, sizeChoicesFor } from '../app/(system)/lib/region-sizes';
 
 // The shape GET /api/v1/providers serves for hetzner.
 const HETZNER = {

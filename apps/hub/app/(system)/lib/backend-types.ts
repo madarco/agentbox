@@ -3,6 +3,7 @@
 // answer: provider setup and bakes, fleet prune, host-app open targets,
 // remote-docker host aliases, and the git settings (committer identity, GitHub
 // access and accounts). Pure types: the Next bundle and the custom server share it.
+import type { TenantFilter } from '@agentbox/core';
 import type { GitAccountView } from '@agentbox/relay';
 import type {
   AccountResult,
@@ -268,7 +269,11 @@ export interface SystemBackend extends GitIdentityBackend, GitAccessBackend, Git
   // resources (`pruneBoxes`) + orphan project configs. With a cloud provider:
   // enumerate untracked sandboxes, and (when !dryRun) delete them + reap their
   // control-box registrations.
-  pruneFleet(opts: { all?: boolean; dryRun?: boolean; provider?: string }): Promise<PruneView>;
+  // `filter`: whose caller asks; a sandbox another organization registered is not an orphan.
+  pruneFleet(
+    opts: { all?: boolean; dryRun?: boolean; provider?: string },
+    filter?: TenantFilter,
+  ): Promise<PruneView>;
 
   // ── host "open in" launchers ──
   // Which host apps are installed + provider-eligible, for the detail-page menu.

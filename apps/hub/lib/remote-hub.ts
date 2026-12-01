@@ -26,7 +26,7 @@ const FETCH_MS = 2500;
  * How long a fetched answer is reused. The remote's bake state changes on the
  * scale of minutes (a bake takes longer than this), so a short memo keeps the
  * frequently-polled settings page off the network without going stale in
- * practice. Mirrors the local `freshnessCache` discipline in hub-backend.
+ * practice. Mirrors the local `freshnessCache` in app/(system)/lib/provider-freshness.ts.
  */
 const CACHE_MS = 30_000;
 

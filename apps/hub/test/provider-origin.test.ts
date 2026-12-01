@@ -3,7 +3,7 @@ import {
   mergeRemoteProviders,
   withDefaultProvider,
   withoutLocalDocker,
-} from '../lib/boxes/provider-origin';
+} from '../app/(system)/lib/provider-origin';
 import type { ProviderOption } from '../lib/boxes/types';
 
 function local(): ProviderOption[] {

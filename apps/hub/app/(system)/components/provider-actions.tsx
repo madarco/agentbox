@@ -26,7 +26,7 @@ import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/lib/boxes/store';
 import type { ProviderOption } from '@/lib/boxes/types';
-import { JobLogStream } from '@/app/(dashboard)/boxes/components/job-log-stream';
+import { JobLogStream } from '@/app/(boxes)/components/job-log-stream';
 import { RemoteDockerHosts } from './remote-docker-hosts';
 
 interface CredField {

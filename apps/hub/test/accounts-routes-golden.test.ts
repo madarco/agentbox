@@ -26,7 +26,7 @@ afterAll(() => rmSync(HOME, { recursive: true, force: true }));
 
 // The hand-written routes reach the backend through this module, whose real
 // one pulls in the Next-only `@/lib/boxes/source`.
-vi.mock('../app/(dashboard)/api/v1/lib/backend', () => ({
+vi.mock('../lib/api-state', () => ({
   backendOrNull: () => globalThis.__AGENTBOX_HUB_BACKEND ?? null,
 }));
 

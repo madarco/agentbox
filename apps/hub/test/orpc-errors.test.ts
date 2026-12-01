@@ -6,8 +6,8 @@ import { createORPCClient, ORPCError } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
 import type { HubApiContract } from '@agentbox/hub-api';
-import type { DeviceService } from '../lib/backend/devices';
-import { createDeviceService, createMemoryDeviceRepo } from '../lib/backend/devices';
+import type { DeviceService } from '../app/(devices)/lib/devices';
+import { createDeviceService, createMemoryDeviceRepo } from '../app/(devices)/lib/devices';
 import { handleRest, handleRpc } from '../lib/orpc-handlers';
 
 const rpc: ContractRouterClient<HubApiContract> = createORPCClient(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxRecord } from '@agentbox/core';
 import type { BoxRegistration } from '@agentbox/relay';
-import { addBoxAgent, type BoxAgentDeps } from '../lib/backend/box-agents';
+import { addBoxAgent, type BoxAgentDeps } from '../app/(boxes)/lib/box-agents';
 
 /**
  * `agentbox openclaw <existing box>` (sign-off of #429, B1): the hub that owns

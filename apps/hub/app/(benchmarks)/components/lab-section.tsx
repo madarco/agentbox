@@ -19,8 +19,8 @@ import {
 } from '@/components/ui/dialog';
 import { Icons } from '@/components/icons';
 import { Select } from '@/components/ui/select';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 import { hubRpc } from '@/lib/orpc-client';
 
 type CellState =

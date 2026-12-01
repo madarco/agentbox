@@ -4,7 +4,7 @@
 // (`repoKeyAtEdge`), so a project folder on THIS machine gets the same
 // expansion; a registration carries the key its PC computed.
 import { repoKeyAtEdge } from '@agentbox/sandbox-core';
-import { seedSlugsFor } from '../../../lib/boxes/seed-slug';
+import { seedSlugsFor } from './seed-slug';
 
 export interface ProjectCustodyDeps {
   /** Alias-expanded repo key of an origin on this machine. Default: `repoKeyAtEdge`. */

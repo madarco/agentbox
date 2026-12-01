@@ -6,6 +6,7 @@
  * `provider` discriminator (or, for `create`, from config/flags) and calls it.
  */
 
+import type { TenantScope } from './tenant.js';
 import type { LlmProxyRecord } from './box-record.js';
 import type { BoxRecord, ProviderName, SkillSelection, SshTargetRecord } from './box-record.js';
 import type { InboundPolicy } from './cloud-backend.js';
@@ -220,6 +221,11 @@ export interface CreateBoxRequest {
    * `--no-skills`). Absent = all. Recorded on the box and its registration.
    */
   skills?: SkillSelection;
+  /**
+   * The organization and team the box registers under, when it is not the
+   * default one. A box never moves: only the first registration reads it.
+   */
+  tenant?: TenantScope;
   withPlaywright?: boolean;
   withEnv?: boolean;
   /** Workspace-relative host file paths to seed into /workspace at create. */

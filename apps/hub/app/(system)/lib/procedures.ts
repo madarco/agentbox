@@ -7,7 +7,7 @@
 // machine's own files under ~/.agentbox (config, secrets.env, prepared state,
 // host aliases, custody, git accounts), which stay hub-wide.
 import { apiError, type ApiErrorCode } from '@agentbox/hub-api';
-import { actionErrorCode } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { actionErrorCode } from '@/lib/envelope';
 import { hubProfile } from '@/lib/auth-config';
 import type { HubBackend } from '@/lib/boxes/backend-types';
 import { hub } from '@/lib/orpc';
@@ -122,6 +122,7 @@ export const systemRouter = hub.system.router({
     .handler(async ({ context, input }) => {
       const view = await context.backend.pruneFleet(
         input ? { all: input.all, dryRun: input.dryRun, provider: input.provider } : {},
+        context.tenant,
       );
       if (view.kind === 'error') throw apiError('conflict', view.error);
       return view;

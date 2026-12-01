@@ -1,3 +1,4 @@
+import type { TenantScope } from '@agentbox/core';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -83,6 +84,8 @@ export interface MemoryRelayDeps {
   /** Exact-value redaction of a file before it is stored (the history redactor). */
   redact?: (bytes: Uint8Array) => Promise<Uint8Array>;
   log(line: string): void;
+  /** The box's organization (`tenantOfBox`); absent = the default. */
+  tenantOf?: (boxId: string) => Promise<TenantScope>;
   /** Tests. */
   agents?: () => MemoryAgent[];
   captureEnabled?: (reg: BoxRegistration) => Promise<boolean>;
@@ -149,6 +152,7 @@ export class MemoryRelay {
 
   async seed(reg: BoxRegistration): Promise<MemorySeedReply> {
     const { key, root } = await this.keyOf(reg);
+    const tenant = await this.deps.tenantOf?.(reg.boxId);
     const capture = await (this.deps.captureEnabled ?? projectCaptureEnabled)(reg);
     const store = this.deps.sink && capture && key ? this.deps.sink : null;
     const hostId = tryGetMachineId();
@@ -164,6 +168,7 @@ export class MemoryRelay {
             scope: a.mem.scope,
             hostFiles: host,
             origin: { boxId: null, provider: 'host', ...(hostId ? { hostId } : {}) },
+            ...(tenant ? { tenant } : {}),
           });
         } catch (e) {
           this.deps.log(`memory: seed ${reg.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -228,6 +233,7 @@ export class MemoryRelay {
       bytes = this.deps.redact ? await this.deps.redact(raw) : raw;
     }
     try {
+      const tenant = await this.deps.tenantOf?.(reg.boxId);
       const r = await this.deps.sink.memoryPut({
         repoKey: key,
         agent,
@@ -235,6 +241,7 @@ export class MemoryRelay {
         path,
         bytes,
         origin: this.origin(reg),
+        ...(tenant ? { tenant } : {}),
       });
       return { ok: true, ...r };
     } catch (e) {

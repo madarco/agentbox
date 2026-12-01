@@ -5,6 +5,7 @@
  * live flat (Docker, for historical reasons) or under `cloud` (cloud backends).
  */
 
+import type { TenantScope } from './tenant.js';
 import type { InboundPolicy } from './cloud-backend.js';
 import type { BoxRuntimeState } from './provider.js';
 import type { SyncTopology } from './sync/types.js';
@@ -429,6 +430,11 @@ export interface BoxRecord {
    */
   skills?: SkillSelection;
   /**
+   * The organization and team the box is registered under, when it is not the
+   * default one. A box never moves: this is what a registry rebuilt from the records restores.
+   */
+  tenant?: TenantScope;
+  /**
    * Resolved `box.persistent` at create time (`--persistent`). A persistent box
    * is always-on: autopause never pauses it, the cloud keepalive never lets it
    * lapse, `prune` skips it, `destroy` asks even under `-y`, and the relay's
@@ -697,6 +703,7 @@ export function registrationFromRecord(
     | 'originMachineLabel'
     | 'originFolder'
     | 'skills'
+    | 'tenant'
     | 'accounts'
     | 'llmProxy'
   >,
@@ -709,6 +716,7 @@ export function registrationFromRecord(
   originMachineLabel?: string;
   originFolder?: string;
   skills?: BoxRecord['skills'];
+  tenant?: TenantScope;
   accounts?: Record<string, string>;
   llmProxy?: BoxRecord['llmProxy'];
 } {
@@ -727,6 +735,7 @@ export function registrationFromRecord(
         }
       : {}),
     ...(box.skills ? { skills: box.skills } : {}),
+    ...(box.tenant ? { tenant: box.tenant } : {}),
     ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),
     ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
   };

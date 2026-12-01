@@ -9,8 +9,8 @@
 // PATCH and DELETE: served by the skills contract (packages/hub-api/src/skills.ts).
 // PUT stays a plain handler: its body is a tarball stream, not JSON.
 import { Readable } from 'node:stream';
-import { backendOrNull } from '@/app/(dashboard)/api/v1/lib/backend';
-import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { backendOrNull } from '@/lib/api-state';
+import { fail, ok } from '@/lib/envelope';
 import { CUSTODY_UNAVAILABLE, failFromSkills } from '@/app/(skills)/lib/http';
 import { importSkill, parseImportMeta } from '@/app/(skills)/lib/skills';
 import { assertNotSkipped } from '@/app/(skills)/lib/skill-skips';

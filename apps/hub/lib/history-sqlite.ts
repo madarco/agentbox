@@ -38,6 +38,7 @@ import type {
 } from '../app/(history)/lib/history';
 import type { MemoryRepo, MemoryVersionRow } from '../app/(history)/lib/history-memory';
 import type { HistoryRecord } from '@agentbox/core';
+import { stripUserinfo } from './box-redaction';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS history_sessions (
@@ -326,7 +327,7 @@ function toSession(r: Row): HistorySessionRow {
     boxName: s(r.box_name),
     provider: s(r.provider),
     hostId: s(r.host_id),
-    projectRepoUrl: s(r.project_repo_url),
+    projectRepoUrl: repoName(r.project_repo_url),
     account: s(r.account),
     parentSessionId: s(r.parent_session_id),
     firstTs: s(r.first_ts),
@@ -601,6 +602,16 @@ const DIMENSION_SQL: Record<Exclude<UsageDimension, 'day'>, string> = {
   session: 's.key',
 };
 
+/**
+ * A stored repo URL or key as it leaves this file. Rows written before ingest
+ * stripped it can hold a credential in the URL; only `projectUrls`, whose values
+ * go back into a WHERE, reads the column as stored.
+ */
+function repoName(v: unknown): string | null {
+  const url = s(v);
+  return url === null ? null : stripUserinfo(url);
+}
+
 const LABEL_SQL: Partial<Record<UsageDimension, string>> = {
   box: 'MAX(s.box_name)',
   project: 'MAX(s.project_repo_url)',
@@ -719,8 +730,9 @@ function usageReport(db: Db, q: UsageQuery): UsageReport {
     const keys: Partial<Record<UsageDimension, string | null>> = {};
     const labels: Partial<Record<UsageDimension, string | null>> = {};
     q.by.forEach((d, i) => {
-      keys[d] = s(r[`k${String(i)}`]);
-      if (LABEL_SQL[d]) labels[d] = s(r[`l${String(i)}`]);
+      const out = d === 'project' ? repoName : s;
+      keys[d] = out(r[`k${String(i)}`]);
+      if (LABEL_SQL[d]) labels[d] = out(r[`l${String(i)}`]);
     });
     return { keys, labels, ...totalsOf(r) };
   });
@@ -1609,7 +1621,7 @@ export async function openSqliteHistoryRepo(
             boxName: str(r.box_name),
             provider: str(r.provider),
             hostId: str(r.host_id),
-            projectKey: str(r.project),
+            projectKey: repoName(r.project),
             account: str(r.account),
           });
         }

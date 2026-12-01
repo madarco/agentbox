@@ -4,17 +4,13 @@
 //
 // The backend validates every body itself (it predates the contract, and the
 // CLI shows its messages as they are), so the input schemas here describe and
-// type the wire without refusing anything: {@link asIs} hands the raw value on
+// type the wire without refusing anything: {@link asReturned} hands the raw value on
 // when it does not match. Outputs go through it too, so a row the schema did
 // not foresee (a hand-edited accounts.json) still answers as it always did.
 import { z } from 'zod';
+import { asReturned } from './as-returned.js';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
-
-/** The schema documents and types the value; a value it does not match passes unchanged. */
-function asIs<T extends z.ZodType>(schema: T) {
-  return schema.catch((ctx) => ctx.input as z.output<T>);
-}
 
 const isoDate = z.iso.datetime();
 
@@ -173,19 +169,6 @@ export const accountLoginSchema = z.object({
 });
 export type AccountLogin = z.infer<typeof accountLoginSchema>;
 
-/**
- * The name a NEW account gets for a typed one (`normalizeAccountName` in
- * `@agentbox/core`, restated for the browser): lowercased, runs of spaces or
- * `-` turned into `_`; null when it still isn't a name.
- */
-export function newAccountName(typed: string): string | null {
-  const name = typed
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_');
-  return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
-}
-
 const accountPath = { agent: z.string(), id: z.string() };
 
 const LOGIN_DESCRIPTION =
@@ -204,7 +187,7 @@ export const accountsContract = {
     })
     .errors(apiErrors('unauthorized', 'internal'))
     .input(
-      asIs(
+      asReturned(
         z.object({
           project: z
             .string()
@@ -216,7 +199,7 @@ export const accountsContract = {
       ),
     )
     .output(
-      asIs(
+      asReturned(
         z.object({
           accounts: z.array(accountSchema),
           agents: z.array(accountAgentSchema),
@@ -264,7 +247,7 @@ export const accountsContract = {
       ),
     )
     .input(
-      asIs(
+      asReturned(
         z.object({
           agent: z.string(),
           id: z
@@ -283,7 +266,7 @@ export const accountsContract = {
         }),
       ),
     )
-    .output(asIs(z.object({ account: accountSchema }))),
+    .output(asReturned(z.object({ account: accountSchema }))),
 
   import: hubContract
     .route({
@@ -299,7 +282,7 @@ export const accountsContract = {
       apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable', 'internal'),
     )
     .input(
-      asIs(
+      asReturned(
         z.object({
           items: z
             .array(
@@ -320,7 +303,7 @@ export const accountsContract = {
         }),
       ),
     )
-    .output(asIs(z.object({ results: z.array(accountImportResultSchema) }))),
+    .output(asReturned(z.object({ results: z.array(accountImportResultSchema) }))),
 
   defaults: hubContract
     .route({
@@ -334,13 +317,13 @@ export const accountsContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'conflict', 'internal'))
     .input(
-      asIs(
+      asReturned(
         z.object({
           project: z.string().optional().describe('An absolute project folder on this machine.'),
         }),
       ),
     )
-    .output(asIs(z.object({ defaults: accountDefaultsSchema }))),
+    .output(asReturned(z.object({ defaults: accountDefaultsSchema }))),
 
   setDefault: hubContract
     .route({
@@ -363,7 +346,7 @@ export const accountsContract = {
       ),
     )
     .input(
-      asIs(
+      asReturned(
         z.object({
           agent: z.string(),
           account: z.string().nullable(),
@@ -372,7 +355,7 @@ export const accountsContract = {
         }),
       ),
     )
-    .output(asIs(z.object({ defaults: accountDefaultsSchema }))),
+    .output(asReturned(z.object({ defaults: accountDefaultsSchema }))),
 
   policy: hubContract
     .route({
@@ -385,7 +368,7 @@ export const accountsContract = {
       successDescription: 'The policy',
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable', 'internal'))
-    .output(asIs(accountPolicySchema)),
+    .output(asReturned(accountPolicySchema)),
 
   setPolicy: hubContract
     .route({
@@ -396,8 +379,8 @@ export const accountsContract = {
       successDescription: 'The policy',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable', 'internal'))
-    .input(asIs(accountPolicySchema))
-    .output(asIs(accountPolicySchema)),
+    .input(asReturned(accountPolicySchema))
+    .output(asReturned(accountPolicySchema)),
 
   remove: hubContract
     .route({
@@ -422,7 +405,7 @@ export const accountsContract = {
     )
     .input(z.object(accountPath))
     .output(
-      asIs(
+      asReturned(
         z.object({
           ok: z.boolean(),
           volumeRemoved: z.boolean(),
@@ -454,7 +437,7 @@ export const accountsContract = {
       ),
     )
     .input(z.object(accountPath))
-    .output(asIs(accountRenewSchema)),
+    .output(asReturned(accountRenewSchema)),
 
   startLogin: hubContract
     .route({
@@ -477,7 +460,7 @@ export const accountsContract = {
       ),
     )
     .input(
-      asIs(
+      asReturned(
         z.object({
           ...accountPath,
           mode: z.enum(['add', 'renew']).optional(),
@@ -490,7 +473,7 @@ export const accountsContract = {
         }),
       ),
     )
-    .output(asIs(accountLoginSchema)),
+    .output(asReturned(accountLoginSchema)),
 
   getLogin: hubContract
     .route({
@@ -503,8 +486,8 @@ export const accountsContract = {
     .errors(
       apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable', 'internal'),
     )
-    .input(asIs(z.object({ ...accountPath, session: z.string().optional() })))
-    .output(asIs(accountLoginSchema)),
+    .input(asReturned(z.object({ ...accountPath, session: z.string().optional() })))
+    .output(asReturned(accountLoginSchema)),
 
   // Detailed input: a DELETE's compact input is read from the body, and the
   // session of this one has always been a query parameter.
@@ -521,7 +504,7 @@ export const accountsContract = {
       apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable', 'internal'),
     )
     .input(
-      asIs(
+      asReturned(
         z.object({
           params: z.object(accountPath),
           query: z.object({
@@ -530,7 +513,7 @@ export const accountsContract = {
         }),
       ),
     )
-    .output(asIs(accountLoginSchema)),
+    .output(asReturned(accountLoginSchema)),
 
   submitLoginCode: hubContract
     .route({
@@ -552,6 +535,8 @@ export const accountsContract = {
         'internal',
       ),
     )
-    .input(asIs(z.object({ ...accountPath, code: z.string(), session: z.string().optional() })))
-    .output(asIs(accountLoginSchema)),
+    .input(
+      asReturned(z.object({ ...accountPath, code: z.string(), session: z.string().optional() })),
+    )
+    .output(asReturned(accountLoginSchema)),
 };

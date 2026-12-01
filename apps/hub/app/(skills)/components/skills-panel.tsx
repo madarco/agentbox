@@ -25,7 +25,7 @@ import {
   type SkillsListing,
   type SyncOutcome,
 } from './api';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { SectionLabel } from '@/components/section-label';
 
 type Choice = 'inherit' | BindingMode;
 

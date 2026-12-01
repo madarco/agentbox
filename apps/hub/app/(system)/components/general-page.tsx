@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { SectionLabel } from '@/components/section-label';
 import { GitAccessCard } from './git-access';
 import { GitIdentityCard } from './git-identity';
 import { LimitPolicyCard } from '@/app/(subscriptions)/components/limit-policy';

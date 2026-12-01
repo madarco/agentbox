@@ -6,7 +6,7 @@
 // session the way the contract's procedures do.
 import { ORPCError } from '@orpc/server';
 import { toApiError } from '@agentbox/hub-api';
-import { fail } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail } from '@/lib/envelope';
 import { resolveSessionRef } from '@/app/(history)/lib/procedures';
 import { requireOrg } from '@/lib/request-scope';
 

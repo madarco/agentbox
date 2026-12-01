@@ -1,7 +1,7 @@
 // The hub's configured default provider, marked on the catalog rows it serves.
 import os from 'node:os';
 import { loadEffectiveConfig } from '@agentbox/config';
-import { withDefaultProvider } from '../../../lib/boxes/provider-origin';
+import { withDefaultProvider } from './provider-origin';
 import type { ProviderOption } from '../../../lib/boxes/types';
 
 /** Best-effort: an unreadable config marks nothing, it never fails the listing. */

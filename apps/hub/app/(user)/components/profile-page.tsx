@@ -13,8 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { changePassword, signOut } from '@/lib/auth.client';
 import { hubRpc } from '@/lib/orpc-client';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
-import { SectionLabel } from '@/app/(dashboard)/boxes/components/section-label';
+import { EmptyBox } from '@/components/empty-box';
+import { SectionLabel } from '@/components/section-label';
 import { loginOf } from '@/app/(iam)/components/identity';
 import { errorMessage, FormDialog, RoleBadge, SettingsPage } from '@/app/(iam)/components/ui';
 

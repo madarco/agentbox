@@ -7,7 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import { createHistoryService } from '../app/(history)/lib/history';
+import { historyMcpTools } from '../app/(history)/lib/mcp-history';
 import { createMemoryService } from '../app/(history)/lib/history-memory';
+import { stripUserinfo } from '../lib/box-redaction';
 import { openSqliteHistoryRepo, openSqliteMemoryRepo } from '../lib/history-sqlite';
 import { memArchive, registerTestClaude, transcriptFrames } from './_history-fixture';
 
@@ -234,5 +236,107 @@ describe('history scoped by organization', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('what the relay hands over for a box of another organization', () => {
+  it('is filed there: the session without the URL credential, the memory, and MCP reads it', async () => {
+    const path = join(dir, 'box.db');
+    const repo = await openSqliteHistoryRepo(path);
+    const svc = createHistoryService({ repo, archive: memArchive(), retentionDays: 90 });
+    const origin = {
+      boxId: 'box-b',
+      boxName: 'b',
+      projectRepoUrl: 'https://user:ghp_SECRET@github.com/o/r.git',
+    };
+    for (const f of transcriptFrames(origin, SB, '2026-11-21')) await svc.ingest(f, B);
+    expect(await svc.listSessions({ limit: 10 }, A)).toEqual([]);
+    expect((await svc.listSessions({ limit: 10 }, B)).map((s) => s.projectRepoUrl)).toEqual([
+      'https://github.com/o/r.git',
+    ]);
+
+    const memory = createMemoryService({ repo: await openSqliteMemoryRepo(path) });
+    const key = { repoKey: 'github.com/o/r', agent: 'claude', scope: 'project' as const };
+    await memory.memoryPut({
+      ...key,
+      path: 'MEMORY.md',
+      bytes: Buffer.from('theirs'),
+      origin: { boxId: 'box-b' },
+      tenant: B,
+    });
+    expect(await memory.list(key, A)).toEqual([]);
+    expect((await memory.list(key, B)).map((f) => f.path)).toEqual(['MEMORY.md']);
+    const seed = (tenant?: TenantScope) =>
+      memory.memorySeed({
+        ...key,
+        hostFiles: [],
+        origin: { boxId: null },
+        ...(tenant ? { tenant } : {}),
+      });
+    expect(await seed()).toEqual([]);
+    expect((await seed(B)).map((f) => f.path)).toEqual(['MEMORY.md']);
+
+    const list = historyMcpTools({ history: () => svc, memory: () => memory }).find(
+      (t) => t.name === 'memory_list',
+    );
+    const box = {
+      kind: 'box' as const,
+      boxId: 'box-b',
+      boxName: 'b',
+      repoKey: key.repoKey,
+      origin: { boxId: 'box-b' },
+      approve: async () => false,
+      redact: async (x: Uint8Array) => x,
+    };
+    const listed = async (tenant: TenantScope) =>
+      JSON.stringify(await list!.run({}, { ...box, tenant }));
+    expect(await listed(B)).toContain('MEMORY.md');
+    expect(await listed(A)).not.toContain('MEMORY.md');
+  });
+});
+
+describe('a repo URL stored with a credential before ingest stripped it', () => {
+  it('leaves the hub without it: sessions, usage labels and keys, MCP', async () => {
+    const path = join(dir, 'legacy.db');
+    const repo = await openSqliteHistoryRepo(path);
+    const svc = createHistoryService({ repo, archive: memArchive(), retentionDays: 90 });
+    const origin = { boxId: 'b', boxName: 'b', projectRepoUrl: 'https://github.com/o/r.git' };
+    for (const f of transcriptFrames(origin, SA, '2026-11-21')) await svc.ingest(f, A);
+    const raw = new DatabaseSync(path);
+    raw.exec(
+      `UPDATE history_sessions SET project_repo_url = 'https://user:ghp_SECRET@github.com/o/r.git'`,
+    );
+    raw.close();
+
+    const memory = createMemoryService({ repo: await openSqliteMemoryRepo(path) });
+    const tool = historyMcpTools({ history: () => svc, memory: () => memory }).find(
+      (t) => t.name === 'sessions_list',
+    );
+    const sessions = await svc.listSessions({ limit: 10 }, A);
+    const out = {
+      sessions,
+      detail: await svc.sessionDetail(sessions[0]!.key, A),
+      usage: await svc.usage({ by: ['project'], limit: 10, tzOffsetMin: 0, scope: A } as never),
+      stats: await repo.usageSessions([sessions[0]!.key], A),
+      mcp: await tool!.run({}, { kind: 'hub', tenant: A } as never),
+    };
+    for (const [name, v] of Object.entries(out)) {
+      expect(JSON.stringify(v), name).not.toContain('ghp_SECRET');
+      expect(JSON.stringify(v), name).toContain('github.com/o/r');
+    }
+    // The stored spelling still finds the repo's sessions.
+    expect(await svc.projectUrlsFor('github.com/o/r', A)).toHaveLength(1);
+    expect(
+      await svc.listSessions(
+        { limit: 10, projectUrls: await svc.projectUrlsFor('github.com/o/r', A) },
+        A,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('keeps the login of an ssh URL, which is no secret', () => {
+    expect(stripUserinfo('ssh://git@github.com/o/r.git')).toBe('ssh://git@github.com/o/r.git');
+    expect(stripUserinfo('ssh://git:pw@host/o/r.git')).toBe('ssh://host/o/r.git');
+    expect(stripUserinfo('https://tok@github.com/o/r')).toBe('https://github.com/o/r');
   });
 });

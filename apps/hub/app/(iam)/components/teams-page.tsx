@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { hubRpc } from '@/lib/orpc-client';
-import { EmptyBox } from '@/app/(dashboard)/boxes/components/empty-box';
+import { EmptyBox } from '@/components/empty-box';
 import { loginOf, useCan } from './identity';
 import { errorMessage, FormDialog, SettingsPage } from './ui';
 

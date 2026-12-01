@@ -3,7 +3,7 @@
 // and /api/rpc/{approvals,activity}/* (lib/orpc-handlers.ts).
 import { ACTIVITY_EVENT_TYPE_VALUES, apiError } from '@agentbox/hub-api';
 import type { ActivityType } from '@agentbox/relay';
-import { timeParam } from '@/app/(dashboard)/api/v1/lib/time-param';
+import { timeParam } from '@/lib/time-param';
 import { redactRepoUrlsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { readApprovals } from './approvals-source';

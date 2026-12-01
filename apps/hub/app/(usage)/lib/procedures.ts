@@ -2,7 +2,7 @@
 // contributions and public usage shares. Served at /api/v1/usage/* and
 // /api/rpc/usage/* (lib/orpc-handlers.ts).
 //
-// Inputs reach the handlers as sent (the contract's `asIs`): every check below
+// Inputs reach the handlers as sent (the contract's `asReturned`): every check below
 // is the old route's, in its order and with its message. Contributions, the
 // pusher and the shares are files of this machine: not scoped by organization.
 import { homedir } from 'node:os';

@@ -6,7 +6,7 @@ import {
 } from '../app/(subscriptions)/lib/accounts';
 import { accountIdProblem, normalizeAccountName } from '@agentbox/core';
 import { newAccountName } from '@agentbox/hub-api';
-import { ACCOUNT_ID_RE, parseCreateBox } from '../app/(dashboard)/api/v1/lib/validate';
+import { ACCOUNT_ID_RE, parseCreateBox } from '../app/(boxes)/lib/input';
 
 describe('setDefaultCheckpointRefusal (#437-7)', () => {
   it('refuses a box on a named account, naming it', () => {

@@ -6,7 +6,7 @@
 // API key alone. A skipped skill (`/skill-skips`) answers 409: this is how a PC
 // downloads one, and a skipped skill is never sent to a PC.
 import { Readable } from 'node:stream';
-import { fail } from '@/app/(dashboard)/api/v1/lib/envelope';
+import { fail } from '@/lib/envelope';
 import {
   CUSTODY_UNAVAILABLE,
   failFromSkills,

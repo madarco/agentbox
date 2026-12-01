@@ -232,3 +232,81 @@ describe('hosted control-plane handler', () => {
     expect(allowed.status).toBe(202);
   });
 });
+
+describe('a box of another organization', () => {
+  const OTHER = { organizationId: 'org_other', teamId: 'team_x' };
+  const status = { schema: 1, agents: {} };
+
+  it('registers there, keeps it, and its token still authenticates', async () => {
+    const store = new MemoryStore();
+    const body = { boxId: 'b9', token: 't9', name: 'nine', tenant: OTHER };
+    const post = (b: object) =>
+      handleRelayRequest(req('POST', '/admin/register-box', { bearer: ADMIN, body: b }), deps(store));
+    expect((await post(body)).status).toBe(204);
+    // A re-register that does not say (an older client) moves nothing.
+    expect((await post({ ...body, tenant: undefined, token: 't9b' })).status).toBe(204);
+    expect(await store.getBox('b9')).toBeUndefined();
+    expect((await store.getBox('b9', OTHER))?.token).toBe('t9b');
+    expect(await store.boxTenant('b9')).toEqual(OTHER);
+
+    const r = await handleRelayRequest(
+      req('POST', '/events', { bearer: 't9b', body: { type: 'x', payload: 1 } }),
+      deps(store),
+    );
+    expect(r.status).toBe(202);
+    expect(await store.listEvents(0)).toEqual([]);
+    expect((await store.listEvents(0, 'b9', OTHER)).map((e) => e.type)).toEqual(['x']);
+  });
+
+  it('parks its approvals under its organization; the admin answers them', async () => {
+    const store = new MemoryStore();
+    await store.registerBox(
+      {
+        boxId: 'b9',
+        token: 't9',
+        name: 'nine',
+        registeredAt: new Date().toISOString(),
+        originUrl: 'https://github.com/acme/widgets.git',
+      },
+      OTHER,
+    );
+    const d = deps(store, fakeLeaser());
+    const asked = await handleRelayRequest(
+      req('POST', '/rpc', {
+        bearer: 't9',
+        body: { method: 'git.lease-token', params: { branch: 'main' } },
+      }),
+      d,
+    );
+    expect(asked.status).toBe(202);
+    const { promptId } = asked.body as { promptId: string };
+    expect(await store.getPrompt(promptId)).toBeNull();
+    expect((await store.getPrompt(promptId, OTHER))?.boxId).toBe('b9');
+
+    const answered = await handleRelayRequest(
+      req('POST', '/admin/prompts/answer', { bearer: ADMIN, body: { id: promptId, answer: 'y' } }),
+      d,
+    );
+    expect(answered.status).toBe(204);
+    const done = await handleRelayRequest(
+      req('GET', `/rpc/status/${promptId}`, { bearer: 't9' }),
+      d,
+    );
+    expect(done.body).toMatchObject({ status: 'done', result: { exitCode: 0 } });
+  });
+
+  it('is forgotten, with its status, by the admin', async () => {
+    const store = new MemoryStore();
+    await store.registerBox(
+      { boxId: 'b9', token: 't9', name: 'nine', registeredAt: new Date().toISOString() },
+      OTHER,
+    );
+    await store.setStatus('b9', 'nine', undefined, status as never, OTHER);
+    await handleRelayRequest(
+      req('POST', '/admin/forget-box', { bearer: ADMIN, body: { boxId: 'b9' } }),
+      deps(store),
+    );
+    expect(await store.getBox('b9', OTHER)).toBeUndefined();
+    expect(await store.getStatus('b9', OTHER)).toBeUndefined();
+  });
+});

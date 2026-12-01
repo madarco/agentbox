@@ -9,6 +9,7 @@ import {
   organizationOf,
   type TenantFilter,
 } from '@agentbox/core';
+import { readState } from '@agentbox/sandbox-core';
 import type { PendingApproval, RelayServerHandle } from '@agentbox/relay';
 import type { ActionResult } from '../../../lib/boxes/backend-types';
 import type { Approval } from '../../../lib/boxes/types';
@@ -33,9 +34,10 @@ export function mapApproval(p: PendingApproval): Approval {
 type ApprovalsHandle = Pick<RelayServerHandle, 'prompts' | 'store' | 'subscribers'>;
 
 /**
- * The mailbox holds no organization: an approval belongs to its box's. A box
- * the store does not know (already forgotten, or a prompt mirrored from a PC
- * relay) is the hub's own, so the default organization's. A store that cannot
+ * The mailbox holds no organization: an approval belongs to its box's, by the
+ * rule of `app/(boxes)/lib/box-scope.ts`. A box the store does not know (already
+ * forgotten, or a prompt mirrored from a PC relay) is whose its record says,
+ * else the hub's own: the default organization's. A store that cannot
  * answer hides the approval rather than guessing.
  */
 async function visibleBoxes(
@@ -48,9 +50,13 @@ async function visibleBoxes(
   try {
     const own = new Set((await handle.store.listBoxes(filter)).map((b) => b.boxId));
     const rest = boxIds.filter((id) => !own.has(id));
-    if (org !== DEFAULT_ORGANIZATION_ID || rest.length === 0) return own;
+    if (rest.length === 0) return own;
     const known = new Set((await handle.store.listBoxes(ALL_ORGANIZATIONS)).map((b) => b.boxId));
-    for (const id of rest) if (!known.has(id)) own.add(id);
+    const records = new Map((await readState()).boxes.map((b) => [b.id, b.tenant]));
+    for (const id of rest) {
+      if (known.has(id)) continue;
+      if ((records.get(id)?.organizationId ?? DEFAULT_ORGANIZATION_ID) === org) own.add(id);
+    }
     return own;
   } catch {
     return new Set();

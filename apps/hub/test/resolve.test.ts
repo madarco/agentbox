@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Box } from '../lib/boxes/types';
-import { resolveBoxRefView } from '../lib/boxes/resolve';
+import { resolveBoxRefView } from '../app/(boxes)/lib/resolve';
 
 /** A minimal Box view row; only the fields the resolver reads are set. */
 function box(p: Partial<Box> & { id: string }): Box {

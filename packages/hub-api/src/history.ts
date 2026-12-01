@@ -4,15 +4,16 @@
 //
 // Every check (and its message and order) is the handler's, as it was the
 // route's: query parameters are documented as their types but handed on as
-// sent (`asIs`). Two routes stay plain route handlers, outside the contract:
+// sent (`asReturned`). Two routes stay plain route handlers, outside the contract:
 // `POST /history/chunks` (a raw frame with a byte cap read before parsing)
 // and `GET /history/sessions/{ref}/raw` (a byte stream).
 import { z } from 'zod';
-import { asIs, hubContract } from './base.js';
+import { asReturned } from './as-returned.js';
+import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
 
 const isoDate = z.iso.datetime();
-const optionalQuery = asIs(z.string().optional());
+const optionalQuery = asReturned(z.string().optional());
 
 const ACCOUNT =
   "The subscription the session ran on, as `<agent>/<account>` (`claude/default`); a session of an agent running on another agent's login (`--model-auth`) names the lender's. Null when the box was unknown (host sessions, a box this hub never recorded).";
@@ -70,18 +71,22 @@ export type MemoryFile = z.infer<typeof memoryFileSchema>;
 const memoryKeyOut = { repoKey: z.string(), agent: z.string(), scope: z.string() };
 
 const memoryKeyQuery = {
-  repo: asIs(z.string()).describe(
-    'A git remote URL in any spelling (ssh, https, scp form) or its repo key (`github.com/owner/repo`, `local:<machine>:<path>`).',
+  repo: asReturned(
+    z
+      .string()
+      .describe(
+        'A git remote URL in any spelling (ssh, https, scp form) or its repo key (`github.com/owner/repo`, `local:<machine>:<path>`).',
+      ),
   ),
-  agent: asIs(z.string().optional()).describe('Default `claude`.'),
-  scope: asIs(z.enum(['project', 'global']).optional()).describe('Default `project`.'),
+  agent: asReturned(z.string().optional().describe('Default `claude`.')),
+  scope: asReturned(z.enum(['project', 'global']).optional().describe('Default `project`.')),
 };
-const memoryPathQuery = asIs(z.string()).describe(
-  'Memory file path relative to the agent memory dir (e.g. `MEMORY.md`).',
+const memoryPathQuery = asReturned(
+  z.string().describe('Memory file path relative to the agent memory dir (e.g. `MEMORY.md`).'),
 );
 
 /** The host-session watcher's view; its rows come from this machine's config and status file. */
-export const hostSessionsViewSchema = asIs(
+export const hostSessionsViewSchema = asReturned(
   z.object({
     enabled: z.boolean().optional().describe('The global `history.hostSessions`.'),
     projects: z
@@ -133,8 +138,8 @@ const MEMORY_ERRORS = apiErrors(
   'not_found',
   'backend_unavailable',
 );
-const REF = asIs(z.string()).describe(
-  'Session id, an id prefix of 8+ characters, or `<agent>:<id>`.',
+const REF = asReturned(
+  z.string().describe('Session id, an id prefix of 8+ characters, or `<agent>:<id>`.'),
 );
 
 export const historyContract = {
@@ -218,7 +223,7 @@ export const historyContract = {
     .errors(READ_ERRORS)
     .input(
       z.object({
-        q: asIs(z.string()).describe('Plain words; no query syntax.'),
+        q: asReturned(z.string().describe('Plain words; no query syntax.')),
         limit: optionalQuery.describe('Default 20, max 200.'),
       }),
     )
@@ -251,8 +256,11 @@ export const historyContract = {
     .input(
       z.object({
         ...memoryKeyQuery,
-        deleted: asIs(z.enum(['1', 'true']).optional()).describe(
-          'Also list tombstoned paths (`deleted: true`).',
+        deleted: asReturned(
+          z
+            .enum(['1', 'true'])
+            .optional()
+            .describe('Also list tombstoned paths (`deleted: true`).'),
         ),
       }),
     )
@@ -347,7 +355,7 @@ export const historyContract = {
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden'))
     .input(
-      asIs(
+      asReturned(
         z.object({
           enabled: z.boolean().optional(),
           project: z
