@@ -25,7 +25,6 @@
   --agb-tile: #16181c;
   --agb-tile-fg: #ffffff;
   --agb-warn-ink: #b07d12;
-  --agb-field-ink: 22, 24, 28;
 }
 .dark {
   --agb-px-ink: var(--color-fd-foreground);
@@ -44,7 +43,6 @@
   --agb-tile: var(--color-fd-foreground);
   --agb-tile-fg: var(--color-fd-background);
   --agb-warn-ink: #e0b657;
-  --agb-field-ink: 235, 235, 230;
 }
 
 /* ── sprites (components/pixel) ─────────────────────────────────────────── */
@@ -406,7 +404,11 @@
 #nd-page .agb-hero-text h1 + p {
   margin-bottom: 0;
 }
-/* Its right edge sits on the page's own padding, so it never widens the page. */
+/* Its right edge sits on the page's own padding; the page clips sideways too,
+ * so a change in that padding can never widen the page. */
+#nd-page {
+  overflow-x: clip;
+}
 #nd-page .agb-hero-fx {
   position: absolute;
   top: -24px;
@@ -494,6 +496,7 @@
   color: var(--agb-tile-fg);
   background: var(--agb-tile);
   padding: 5px 7px 6px;
+  margin-top: 2px;
   clip-path: polygon(
     0 var(--n),
     var(--n) var(--n),
@@ -509,13 +512,13 @@
     0 calc(100% - var(--n))
   );
 }
-#nd-page .prose ul {
+#nd-page .prose ul:not(.contains-task-list) {
   list-style: none;
 }
-#nd-page .prose ul > li {
+#nd-page .prose ul:not(.contains-task-list) > li {
   position: relative;
 }
-#nd-page .prose ul > li::before {
+#nd-page .prose ul:not(.contains-task-list) > li::before {
   content: '';
   position: absolute;
   left: -1.15em;
@@ -532,13 +535,17 @@
 #nd-page .agb-callout-warn {
   box-shadow: inset 5px 0 0 var(--agb-px-amber);
 }
+#nd-page .agb-callout-error {
+  box-shadow: inset 5px 0 0 var(--color-fd-error);
+}
 #nd-page .agb-callout > div[role='none'] {
   display: none;
 }
 #nd-page .agb-callout-ico {
   --u: 4px;
 }
-#nd-page .agb-callout-warn .agb-callout-ico {
+#nd-page .agb-callout-warn .agb-callout-ico,
+#nd-page .agb-callout-error .agb-callout-ico {
   --u: 3px;
 }
 #nd-page .agb-callout p.font-medium:first-child {
@@ -549,6 +556,9 @@
 }
 #nd-page .agb-callout-warn p.font-medium:first-child {
   color: var(--agb-warn-ink);
+}
+#nd-page .agb-callout-error p.font-medium:first-child {
+  color: var(--color-fd-error);
 }
 #nd-page .agb-figure-frame {
   display: block;

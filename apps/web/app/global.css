@@ -344,7 +344,8 @@ kbd {
   letter-spacing: -0.02em;
   margin: 46px 0 16px;
   display: flex;
-  align-items: center;
+  /* the number tile stays beside the first line when a heading wraps */
+  align-items: flex-start;
   gap: 12px;
 }
 

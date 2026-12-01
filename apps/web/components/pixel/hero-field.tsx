@@ -4,8 +4,15 @@ import { useEffect, useRef } from 'react';
 
 const CELL = 12;
 const LEVEL = [0, 0.05, 0.09, 0.14, 0.2, 0.28];
-// Ink comes from the theme (`--agb-field-ink`); the tints are the design's.
-const TINTS = ['18,138,79', '47,106,208', '98,80,214', '208,150,22'];
+// The ink, then the tints, as theme tokens (app/docs/pixel.css), so the field
+// follows light and dark like the sprites do.
+const TOKENS = [
+  '--agb-px-ink',
+  '--agb-px-green',
+  '--agb-px-blue',
+  '--agb-px-violet',
+  '--agb-px-amber',
+];
 
 function rnd(i: number, j: number, s: number): number {
   const n = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453;
@@ -29,19 +36,20 @@ export function HeroField() {
     let w = 0;
     let h = 0;
     let dpr = 1;
-    let ink = '22,24,28';
+    let colors = ['#16181c', '#128a4f', '#2f6ad0', '#6250d6', '#e0a526'];
     let seen = false;
     let raf = 0;
     let last = 0;
     let t = 2.4;
 
-    const readInk = () => {
-      const v = getComputedStyle(cv).getPropertyValue('--agb-field-ink').trim();
-      if (v) ink = v;
+    const readColors = () => {
+      const cs = getComputedStyle(cv);
+      colors = TOKENS.map((t, i) => cs.getPropertyValue(t).trim() || colors[i]!);
     };
 
     const draw = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, w, h);
       for (let j = 0; j * CELL < h; j++) {
         for (let i = 0; i * CELL < w; i++) {
@@ -66,8 +74,8 @@ export function HeroField() {
           if (lv < 1) continue;
           const hue =
             lv < 2 ? 0 : h2 > 0.985 ? 4 : h2 > 0.97 ? 3 : h2 > 0.955 ? 2 : h2 > 0.8 ? 1 : 0;
-          const rgb = hue ? TINTS[hue - 1]! : ink;
-          ctx.fillStyle = `rgba(${rgb},${String(hue ? LEVEL[lv]! * 2.4 : LEVEL[lv]!)})`;
+          ctx.fillStyle = colors[hue]!;
+          ctx.globalAlpha = hue ? LEVEL[lv]! * 2.4 : LEVEL[lv]!;
           ctx.fillRect(x, y, CELL - 1, CELL - 1);
         }
       }
@@ -100,7 +108,7 @@ export function HeroField() {
       }
     };
 
-    readInk();
+    readColors();
     size();
 
     const resize = new ResizeObserver(size);
@@ -112,7 +120,7 @@ export function HeroField() {
     io.observe(cv);
     // next-themes flips the `dark` class on <html>.
     const theme = new MutationObserver(() => {
-      readInk();
+      readColors();
       draw();
     });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
