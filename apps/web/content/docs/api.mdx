@@ -74,8 +74,16 @@ hub (no accounts) as an owner, so none of them changes.
   `POST /providers/{id}/size-check`, `POST /settings/git-accounts/check` (they change nothing) and
   the MCP endpoint.
 
+`HEAD` follows the rule of `GET` on the same path.
+
+A member reads boxes without the URLs that carry a credential: `vncUrl` is `null`,
+`previewUrls` is left out, `originUrl` loses any `user:token@`, and `GET /boxes/{id}/web`
+answers `signInUrl: null` (the plain `url` still opens the box's web page). An admin, an owner,
+the API key and device tokens get the full payload.
+
 A role below what a request needs gets `403 forbidden`. An account that belongs to no
-organization gets `403` on every request.
+organization gets `403` on every request. If the hub cannot read a signed-in user's membership in
+time, the request gets `503 backend_unavailable`: retry it.
 
 ## Response shape
 

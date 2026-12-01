@@ -27,12 +27,13 @@ export function stripUserinfo(url: string): string {
 
 export function redactBoxForRole<T extends Box>(box: T, role: MemberRole): T {
   if (isRoleHigherOrEqual(role, 'admin')) return box;
-  const { previewUrls: _previewUrls, ...rest } = box;
-  return {
-    ...rest,
+  const out: T = {
+    ...box,
     vncUrl: box.vncUrl === undefined ? undefined : null,
     ...(typeof box.originUrl === 'string' ? { originUrl: stripUserinfo(box.originUrl) } : {}),
-  } as T;
+  };
+  delete out.previewUrls;
+  return out;
 }
 
 export function redactBoxesForRole<T extends Box>(boxes: T[], role: MemberRole): T[] {
