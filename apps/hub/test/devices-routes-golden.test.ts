@@ -62,7 +62,10 @@ function normalizer() {
     }
     return v;
   };
-  return { walk, rawOf: (placeholder: string) => [...seen].find(([, n]) => n === placeholder)?.[0] };
+  return {
+    walk,
+    rawOf: (placeholder: string) => [...seen].find(([, n]) => n === placeholder)?.[0],
+  };
 }
 
 async function scenario(): Promise<Recorded[]> {
@@ -396,5 +399,7 @@ describe('/api/v1/devices golden responses', () => {
     }
     const want = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Recorded[];
     expect(got).toEqual(want);
+    // Key order too: clients compare raw bodies, and zod emits keys in schema order.
+    expect(JSON.stringify(got)).toBe(JSON.stringify(want));
   });
 });
