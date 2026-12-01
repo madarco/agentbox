@@ -121,6 +121,11 @@ describe('the shipped docker-compose.yml still drives the deploy', () => {
     expect(body).not.toMatch(/AGENTBOX_CLI_VERSION=.*AGENTBOX_SPEC/);
   });
 
+  it.each(['Dockerfile', 'Dockerfile.package'])('%s installs rsync', async (file) => {
+    const body = await readFile(resolve(REPO_ROOT, 'apps', 'hub', file), 'utf8');
+    expect(body).toMatch(/apt-get install [^\n]*\brsync\b/);
+  });
+
   it('the source image reports its version the same way', async () => {
     const body = await readFile(resolve(REPO_ROOT, 'apps', 'hub', 'Dockerfile'), 'utf8');
     expect(body).toMatch(/AGENTBOX_CLI_VERSION=[^\n]*package\.json/);

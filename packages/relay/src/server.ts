@@ -163,6 +163,7 @@ import type {
   GitRpcParams,
   GitRpcResult,
   HostAction,
+  HostActionResult,
   PostEventBody,
   PostRpcBody,
   PromptAnswerBody,
@@ -1551,6 +1552,16 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             skills: (method, params) =>
               runSkillsRpc(custody, reg.skills, method, params, skillContextForRegistration(reg)),
             log,
+            // The poller answers an executor failure with its message; this path
+            // must too, or the box sees a bare 500.
+          }).catch((err: unknown): HostActionResult => {
+            const msg = err instanceof Error ? err.message : String(err);
+            log(`${body.method} for box ${reg.boxId} failed: ${msg}`);
+            return {
+              exitCode: 1,
+              stdout: '',
+              stderr: `host action handler crashed: ${msg}\n`,
+            };
           });
           send(res, result.exitCode === 0 ? 200 : 500, result);
           return;

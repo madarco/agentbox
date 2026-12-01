@@ -661,6 +661,21 @@ export async function runAgentCreate(
         `control box configured but ${iRouting.fellBackReason}; running this -i job locally.`,
       );
     }
+    // Same selection as the foreground path; the worker only forwards it.
+    let branches: { fromBranch?: string; useBranch?: string };
+    try {
+      branches = await resolveBranchSelection({
+        useBranch: opts.useBranch,
+        fromBranch: opts.fromBranch,
+        repo: opts.workspace,
+        providerName,
+        cloudUseCurrentBranch: cfg.cloud.useCurrentBranch,
+        log: (m) => cmdLog.write(m),
+      });
+    } catch (err) {
+      if (err instanceof FromBranchError || err instanceof UseBranchError) fail(err.message);
+      throw err;
+    }
     try {
       await assertAgentCredsAvailable({
         agent: a.spec.wireId ?? a.id,
@@ -701,6 +716,7 @@ export async function runAgentCreate(
       // agent-surface default is not one of them.
       createOpts: {
         ...pickQueueCreateOpts(a, opts),
+        ...branches,
         // `providerName` is the bare name (`remote-docker`), so the engine host
         // from `docker:<host>` has to ride alongside it or the worker has none.
         ...(remoteHost ? { remoteHost } : {}),

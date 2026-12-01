@@ -47,6 +47,7 @@ export {
   EXPOSED_HUB_ENV,
   EXPOSED_HUB_PROFILE,
   buildExposedHubEnv,
+  isDeployedHubProcess,
   parseEnvFileBody,
   scrubControlPlaneHubEnv,
 } from './hub-expose.js';
