@@ -214,7 +214,7 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
   gitPushMode?: string;
   remoteHost?: string;
   dangerouslySkipPermissions?: boolean;
-  promptAnswers?: Record<string, unknown>;
+  promptAnswers?: { id: string; value: string; cancelled?: boolean }[];
 }
 
 /** Body for `POST /api/v1/boxes` — mirrors the hub's `CreateBoxInput`. */
@@ -1448,25 +1448,6 @@ export class HubApiClient {
     return fn(api);
   }
 
-  /** A route the contract does not serve yet (boxes and jobs). */
-  private async request<T>(
-    method: string,
-    path: string,
-    body?: unknown,
-    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
-  ): Promise<T> {
-    const res = await this.fetchImpl(`${this.base}/api/v1${path}`, {
-      method,
-      headers: {
-        ...(await this.requestHeaders()),
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      ...callSignal(opts),
-    });
-    return (await readAnswer(res)) as T;
-  }
-
   /**
    * Liveness + API-version probe. Unauthenticated on the hub (the Bearer we send
    * is harmless), so it also confirms the hub is reachable before an authed call.
@@ -1483,13 +1464,13 @@ export class HubApiClient {
    * default serves the fast persisted state.
    */
   async listBoxes(opts: { live?: boolean } = {}): Promise<HubApiBox[]> {
-    const q = opts.live ? '?live=1' : '';
-    return (await this.request<{ boxes: HubApiBox[] }>('GET', `/boxes${q}`)).boxes;
+    const query = opts.live ? ({ live: '1' } as const) : {};
+    return (await this.call((api) => api.boxes.list({ query }))).boxes as HubApiBox[];
   }
 
   /** One box by id (throws HubApiError 'not_found' when absent). */
   getBox(id: string): Promise<HubApiBox> {
-    return this.request<HubApiBox>('GET', `/boxes/${encodeURIComponent(id)}`);
+    return this.call((api) => api.boxes.get({ params: { id } }) as Promise<HubApiBox>);
   }
 
   /**
@@ -1501,10 +1482,7 @@ export class HubApiClient {
    * re-established. Throws HubApiError 'conflict' when the box is not running.
    */
   webUrl(id: string): Promise<{ url: string; signInUrl: string | null }> {
-    return this.request<{ url: string; signInUrl: string | null }>(
-      'GET',
-      `/boxes/${encodeURIComponent(id)}/web`,
-    );
+    return this.call((api) => api.boxes.web({ params: { id } }));
   }
 
   /**
@@ -1514,11 +1492,8 @@ export class HubApiClient {
    * HubApiError 'conflict' when the box isn't running or has VNC disabled.
    */
   vncUrl(id: string, opts: { ttl?: number } = {}): Promise<{ url: string; ttl?: number }> {
-    const q = opts.ttl === undefined ? '' : `?ttl=${String(opts.ttl)}`;
-    return this.request<{ url: string; ttl?: number }>(
-      'GET',
-      `/boxes/${encodeURIComponent(id)}/vnc${q}`,
-    );
+    const query = opts.ttl === undefined ? {} : { ttl: opts.ttl };
+    return this.call((api) => api.boxes.vnc({ params: { id }, query }));
   }
 
   /**
@@ -1528,38 +1503,35 @@ export class HubApiClient {
    * absolute host project root) enables numeric project-index resolution.
    */
   async resolveBox(ref: string, project?: string): Promise<HubApiBox[]> {
-    const q = new URLSearchParams({ ref });
-    if (project !== undefined) q.set('project', project);
-    return (await this.request<{ boxes: HubApiBox[] }>('GET', `/boxes?${q.toString()}`)).boxes;
+    const query = { ref, ...(project !== undefined ? { project } : {}) };
+    return (await this.call((api) => api.boxes.list({ query }))).boxes as HubApiBox[];
   }
 
   /**
    * Add an agent to an existing box: the owning hub records it and re-registers
    * the box with its own token (`agentbox openclaw <box>`).
    */
-  async addBoxAgent(id: string, agent: string): Promise<{ boxId: string; agents: string[] }> {
-    return this.request<{ boxId: string; agents: string[] }>(
-      'POST',
-      `/boxes/${encodeURIComponent(id)}/agent`,
-      { agent },
+  addBoxAgent(id: string, agent: string): Promise<{ boxId: string; agents: string[] }> {
+    return this.call(
+      (api) =>
+        api.boxes.agent.add({ params: { id }, body: { agent } }) as Promise<{
+          boxId: string;
+          agents: string[];
+        }>,
     );
   }
 
   /** Switch the box's agent to another LLM account (hub settings 3c). */
-  async switchBoxAccount(
+  switchBoxAccount(
     id: string,
     body: { account: string; agent?: string },
   ): Promise<BoxAccountSwitchView> {
-    return this.request<BoxAccountSwitchView>(
-      'POST',
-      `/boxes/${encodeURIComponent(id)}/account`,
-      body,
-    );
+    return this.call((api) => api.boxes.account({ params: { id }, body }));
   }
 
   /** Lifecycle action on a box. Reverse-adoption lets the hub drive registered-only boxes. */
   async lifecycle(id: string, action: HubLifecycleAction): Promise<void> {
-    await this.request<{ ok: true }>('POST', `/boxes/${encodeURIComponent(id)}/${action}`);
+    await this.call((api) => api.boxes.action({ params: { id, action } }));
   }
 
   /**
@@ -1568,12 +1540,14 @@ export class HubApiClient {
    * dir (mirrors the CLI's `--keep-snapshot`), so it travels on the request body.
    */
   async destroy(id: string, opts: { keepSnapshot?: boolean } = {}): Promise<void> {
-    await this.request<{ ok: true }>('POST', `/boxes/${encodeURIComponent(id)}/destroy`, opts);
+    // The contract's action documents no body; destroy is the one that takes it.
+    const input = { params: { id, action: 'destroy' as const }, body: opts };
+    await this.call((api) => api.boxes.action(input));
   }
 
   /** A git op against the box's branch. */
   git(id: string, op: HubGitOp, body: Record<string, unknown> = {}): Promise<HubApiOpResult> {
-    return this.request<HubApiOpResult>('POST', `/boxes/${encodeURIComponent(id)}/git/${op}`, body);
+    return this.call((api) => api.boxes.git.run({ params: { id, op }, body }));
   }
 
   /**
@@ -1582,18 +1556,20 @@ export class HubApiClient {
    * control-plane clone queue. Returns the background job id; progress streams
    * over {@link streamJobLog} and the verdict comes from {@link getJob}.
    */
-  async createBox(body: HubApiCreateBoxInput): Promise<{ jobId: string }> {
-    return this.request<{ jobId: string }>('POST', '/boxes', body);
+  createBox(body: HubApiCreateBoxInput): Promise<{ jobId: string }> {
+    // Spread: an interface has no index signature, the contract's open `opts` does.
+    const opts = body.opts && { ...body.opts };
+    return this.call((api) => api.boxes.create({ body: { ...body, opts } }));
   }
 
   /** Create-job status (poll until done/failed). */
   getJob(id: string): Promise<HubApiJob> {
-    return this.request<HubApiJob>('GET', `/jobs/${encodeURIComponent(id)}`);
+    return this.call((api) => api.jobs.get({ params: { id } }));
   }
 
   /** The unified background-job listing (`queue list` / `hub jobs`). Newest first. */
   async listJobs(): Promise<HubApiJob[]> {
-    return (await this.request<{ jobs: HubApiJob[] }>('GET', '/jobs')).jobs;
+    return (await this.call((api) => api.jobs.list())).jobs;
   }
 
   /**
@@ -1601,9 +1577,7 @@ export class HubApiClient {
    * one interactive create affordance). The worker consumes it from the manifest.
    */
   async submitLoginCode(id: string, code: string): Promise<void> {
-    await this.request<{ ok: true }>('POST', `/jobs/${encodeURIComponent(id)}/login-code`, {
-      code,
-    });
+    await this.call((api) => api.jobs.loginCode({ params: { id }, body: { code } }));
   }
 
   /**
@@ -1776,15 +1750,15 @@ export class HubApiClient {
    * matching what `agentbox status` shows.
    */
   getServices(id: string): Promise<HubApiServices> {
-    return this.request<HubApiServices>('GET', `/boxes/${encodeURIComponent(id)}/services`);
+    return this.call(
+      (api) => api.boxes.services.list({ params: { id } }) as Promise<HubApiServices>,
+    );
   }
 
   /** Restart one service by name, or every service when `name` is omitted. */
   restartService(id: string, name?: string): Promise<HubApiOpResult> {
-    return this.request<HubApiOpResult>(
-      'POST',
-      `/boxes/${encodeURIComponent(id)}/services/restart`,
-      name ? { name } : {},
+    return this.call((api) =>
+      api.boxes.services.restart({ params: { id }, body: name ? { name } : {} }),
     );
   }
 
@@ -1793,9 +1767,7 @@ export class HubApiClient {
    * state — the container / git branch / URL are untouched.
    */
   async rename(id: string, displayName: string): Promise<void> {
-    await this.request<{ ok: true }>('POST', `/boxes/${encodeURIComponent(id)}/rename`, {
-      displayName,
-    });
+    await this.call((api) => api.boxes.rename({ params: { id }, body: { displayName } }));
   }
 
   // ── skills library (custody `skills` scope) ──
@@ -1938,17 +1910,21 @@ export class HubApiClient {
   }
 
   boxSkills(boxId: string): Promise<HubApiBoxSkills> {
-    return this.request('GET', `/boxes/${encodeURIComponent(boxId)}/skills`);
+    return this.call(
+      (api) =>
+        api.boxes.skills.status({
+          params: { id: boxId },
+        }) as Promise<unknown> as Promise<HubApiBoxSkills>,
+    );
   }
 
   syncBoxSkills(boxId: string): Promise<HubApiSkillSync> {
-    return this.request(
-      'POST',
-      `/boxes/${encodeURIComponent(boxId)}/skills/sync`,
-      {},
-      {
-        timeoutMs: 180_000,
-      },
+    return this.call(
+      (api) =>
+        api.boxes.skills.sync(
+          { params: { id: boxId } },
+          callSignal({ timeoutMs: 180_000 }),
+        ) as Promise<unknown> as Promise<HubApiSkillSync>,
     );
   }
 
@@ -2096,9 +2072,8 @@ export class HubApiClient {
   }
 
   /** One box's resource timeline; shapes are documented in the hub's OpenAPI. */
-  perfBox<T>(id: string, q: { since?: string } = {}): Promise<T> {
-    const qs = new URLSearchParams(filled(q)).toString();
-    return this.request<T>('GET', `/boxes/${encodeURIComponent(id)}/perf${qs ? `?${qs}` : ''}`);
+  async perfBox<T>(id: string, q: { since?: string } = {}): Promise<T> {
+    return (await this.call((api) => api.boxes.perf({ params: { id }, query: filled(q) }))) as T;
   }
 
   // ── lab benchmark runs (docs/bench-lab-plan.md): the contract leaves their
@@ -2191,11 +2166,7 @@ export class HubApiClient {
    * workspace instead of yours.
    */
   uploadBox(id: string, body: { all?: boolean } = {}): Promise<HubApiUploadResult> {
-    return this.request<HubApiUploadResult>(
-      'POST',
-      `/boxes/${encodeURIComponent(id)}/upload`,
-      body,
-    );
+    return this.call((api) => api.boxes.upload({ params: { id }, body }));
   }
 
   /**
@@ -2206,7 +2177,7 @@ export class HubApiClient {
    * {@link streamJobLog} like any other create.
    */
   cloneBox(id: string, body: HubApiCloneInput = {}): Promise<HubApiCloneResult> {
-    return this.request<HubApiCloneResult>('POST', `/boxes/${encodeURIComponent(id)}/clone`, body);
+    return this.call((api) => api.boxes.clone({ params: { id }, body }));
   }
 
   // ── checkpoints (durable project assets) ──
@@ -2216,11 +2187,7 @@ export class HubApiClient {
     id: string,
     body: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean } = {},
   ): Promise<HubApiCheckpointCreate> {
-    return this.request<HubApiCheckpointCreate>(
-      'POST',
-      `/boxes/${encodeURIComponent(id)}/checkpoint`,
-      body,
-    );
+    return this.call((api) => api.boxes.checkpoint({ params: { id }, body }));
   }
 
   /**
@@ -2294,12 +2261,7 @@ export class HubApiClient {
    * reads, which a hung socket would otherwise prevent it from ever doing.
    */
   getAgentState(id: string, opts: { timeoutMs?: number } = {}): Promise<HubApiAgentState> {
-    return this.request<HubApiAgentState>(
-      'GET',
-      `/boxes/${encodeURIComponent(id)}/agent`,
-      undefined,
-      opts,
-    );
+    return this.call((api) => api.boxes.agent.get({ params: { id } }, callSignal(opts)));
   }
 
   // ── box service logs ──
@@ -2309,10 +2271,12 @@ export class HubApiClient {
     id: string,
     params: { service?: string; tail: number; daemon?: boolean },
   ): Promise<{ output: string }> {
-    return this.request<{ output: string }>(
-      'GET',
-      `/boxes/${encodeURIComponent(id)}/logs?${logQuery(params).toString()}`,
+    // The same route streams, so it stays outside the contract.
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/boxes/${encodeURIComponent(id)}/logs?${logQuery(params).toString()}`,
+      { headers: await this.requestHeaders() },
     );
+    return (await readAnswer(res)) as { output: string };
   }
 
   /**
