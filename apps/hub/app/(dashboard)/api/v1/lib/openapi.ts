@@ -8374,7 +8374,7 @@ export function buildOpenApi(): Record<string, unknown> {
         TimelineEventInput: {
           type: 'object',
           description:
-            'An event another hub forwards into this workspace. Same fields as `TimelineEvent` minus `id` (minted here) and with `actor` limited to the three a forwarder may claim.',
+            'An event another hub forwards into this workspace. Same fields as `TimelineEvent` minus `id` (minted here) and with `actor` limited to the ones a forwarder may claim.',
           properties: {
             ...timelineEventInputProperties,
             pr: {

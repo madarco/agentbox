@@ -1156,7 +1156,14 @@ export const workspacesContract = {
       successDescription: 'Manager',
     })
     .errors(
-      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'not_found',
+        'conflict',
+        'wrong_host',
+        'backend_unavailable',
+      ),
     )
     .input(
       z.object({
@@ -1189,7 +1196,9 @@ export const workspacesContract = {
         "A manager runs where its folder is: a hub with a control box configured starts the tmux session on ITS machine and registers the record here, where the workspace, its tasks and its timeline live. Sending an `id` moves that manager onto the new session (a resume, logged as `manager.resumed`); without one a manager is minted (`manager.started`). This and POST /managers/{id}/heartbeat are the only manager writes accepted from another host — start, resume, attach, stop and message all need the session's own machine and answer 409 `wrong_host` elsewhere. `argv` is recorded, never executed here.",
       successDescription: 'Manager',
     })
-    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict'))
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
     .input(
       z.object({
         params: workspaceIdParams,
@@ -1247,7 +1256,7 @@ export const workspacesContract = {
         'Read from the agent\'s own on-disk store, for the "resume a session" picker, newest first. Only claude and codex are readable today; for anything else `supported: false` means that agent\'s session format is not one we can resume — not an error.',
       successDescription: 'Sessions',
     })
-    .errors(apiErrors('unauthorized', 'not_found', 'conflict'))
+    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host'))
     .input(
       z.object({
         params: workspaceIdParams,
@@ -1421,7 +1430,7 @@ export const managersContract = {
       successDescription:
         "Manager, plus `notice` (string) when the agent session was left running in Claude's background daemon.",
     })
-    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host', 'backend_unavailable'))
     .input(z.object({ params: managerIdParams }))
     .output(wire(managerSchema)),
 
@@ -1435,7 +1444,9 @@ export const managersContract = {
         "Without a pin, a session a client holds a lease on is stopped once that client stays away past the grace window (`manager.leaseGraceSeconds`) — so quitting the app that opened it ends its terminals, while a relaunch inside the window keeps them. A pin overrides that: only an explicit stop ends the session. Written to the record and pushed to the live host, so it takes effect at once. 409 for an external manager: the hub never keeps someone else's terminal process alive.",
       successDescription: 'Manager',
     })
-    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict'))
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
     .input(
       z.object({
         params: managerIdParams,
@@ -1460,7 +1471,7 @@ export const managersContract = {
         "Reopens the session in a tmux session the hub owns (`claude --resume <id>` / `codex resume <id>`, run in the manager's `cwd`), and the manager becomes `hub`-run. 409 while the session still runs anywhere (two processes writing one transcript corrupt it), for a manager with no session id, for an agent whose sessions cannot be resumed, and for an external session reported from another host (its transcript is not on this machine); 503 when the hub host has no tmux.",
       successDescription: 'Manager',
     })
-    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host', 'backend_unavailable'))
     .input(z.object({ params: managerIdParams }))
     .output(wire(managerSchema)),
 
@@ -1474,7 +1485,7 @@ export const managersContract = {
         "For a claude manager whose session is a detached Claude Code background session (`background` on the manager): starts, or reuses, the tmux session `agentbox-manager-<managerId>` on the hub user's default tmux server running `claude attach <background.id>` in the manager's `cwd`, and answers the manager with `attachCommand` for it. The record keeps its kind, session id and pid. The session keeps running in Claude's daemon when that tmux session ends, and the manager stays `running`. 409 when the manager has no running background session, or when something the hub can see may already show it (an AgentBox tmux session starting in its folder, or a `claude attach` client); 503 when the hub host has no tmux.",
       successDescription: 'Manager',
     })
-    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'wrong_host', 'backend_unavailable'))
     .input(z.object({ params: managerIdParams }))
     .output(wire(managerSchema)),
 
@@ -1515,7 +1526,16 @@ export const managersContract = {
         "A hub that only HOLDS the record cannot probe a pid, a tmux server or a transcript on another machine, so the machine that runs the manager reports instead — every 30 s, and right after a start, resume, stop or attach. The reported values drive that manager's row (status, title, turn, background session) until three intervals pass with no heartbeat, after which the record falls back to its last-seen window. 409 `wrong_host` for a record whose `host` is this hub's own: there the process is readable, and a report nothing can check must not override it.",
       successDescription: 'Manager',
     })
-    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict'))
+    .errors(
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'not_found',
+        'conflict',
+        'wrong_host',
+        'backend_unavailable',
+      ),
+    )
     .input(
       z.object({
         params: managerIdParams,
@@ -1571,7 +1591,7 @@ export const managersContract = {
         "The hub that BUILT a box says which manager it belongs to. Usually that is this hub and nothing travels; with a control box configured and `hub.mode=local` the box is built on the user's own machine while the record lives here, and the id is a fact only the builder has. Send `boxJobId` while the create is still a queued job (it is promoted to the box id when the worker writes it back) or `boxId` for a box that exists. Appends one id to the manager's list and can neither move nor remove anything, which is why — unlike every other patch — it is accepted from another host.",
       successDescription: 'Attached',
     })
-    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found'))
+    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
     .input(
       z.object({
         params: managerIdParams,
@@ -1597,6 +1617,7 @@ export const managersContract = {
         'not_found',
         'conflict',
         'manager_unreachable',
+        'wrong_host',
         'backend_unavailable',
       ),
     )

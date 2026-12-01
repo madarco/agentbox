@@ -15,6 +15,11 @@ type Json = Record<string, unknown>;
  * out, each one a status the route always answered.
  */
 const DOCUMENTED_NOW: Record<string, string[]> = {
+  // The workspaces writes below answered 503 without a backend, like every sibling.
+  'post /workspaces/{id}/managers/register': ['503'],
+  'post /managers/{id}/pin': ['503'],
+  'post /managers/{id}/heartbeat': ['503'],
+  'post /managers/{id}/attach-box': ['503'],
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
   'get /accounts': ['500'],

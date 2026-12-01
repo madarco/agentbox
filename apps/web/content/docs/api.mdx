@@ -768,8 +768,8 @@ credentials; its base self-heals, so a bake there is optional (a `force` rebuild
 `GET /api/v1/openapi.json` returns the raw OpenAPI 3.1 document you can feed to a
 client generator or an IDE's HTTP client.
 
-Some groups of endpoints are described by a typed contract instead of by hand (`Devices`
-and `Accounts` so far). For those, the document is generated from the same schemas the hub
+Some groups of endpoints are described by a typed contract instead of by hand (`Devices`,
+`Accounts`, `Workspaces`, `Tasks`, `Managers` and `Timeline` so far). For those, the document is generated from the same schemas the hub
 serves them with, so it cannot drift from what the hub accepts. URLs, bodies, status
 codes and the error envelope are unchanged.
 
