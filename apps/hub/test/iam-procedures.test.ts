@@ -249,16 +249,15 @@ describe('roles', () => {
     expect(((await api(bob, 'GET', '/me')).body as { role: string }).role).toBe('admin');
 
     expect((await api(owner, 'DELETE', `/members/${bobId}`)).status).toBe(200);
-    // The gate reads the membership on every request: refused at once, with no
-    // 5-minute cookie-cache window, and a page goes back to sign-in.
+    // The gate reads the session and the membership from the store on every
+    // request: the ended session is refused at once, with no cookie-cache window.
     const after = await api(bob, 'GET', '/me');
-    expect(after.status).toBe(403);
-    expect((after.body.error as { message: string }).message).toMatch(/not a member/);
+    expect(after.status).toBe(401);
     const page = await proxy(
       new NextRequest(`${ORIGIN}/settings/members`, { headers: { cookie: bob } }),
     );
     expect(page.status).toBe(307);
-    expect(page.headers.get('location')).toContain('/signin?reason=signed-out');
+    expect(page.headers.get('location')).toContain('/signin');
     const { db, t } = await getAuthDb();
     const { eq } = await import('drizzle-orm');
     const users = await db.select().from(t.user).where(eq(t.user.email, 'bob@example.com'));
@@ -884,5 +883,148 @@ describe('the gate (phase 3 follow-up)', () => {
     expect(matcher.test('/settings/invitations')).toBe(true);
     expect(matcher.test('/inviteX')).toBe(true);
     expect(matcher.test('/api/v1/invitations')).toBe(true);
+  });
+});
+
+describe('third review', () => {
+  async function through(cookie: string, method: string, path: string) {
+    const res = await proxy(
+      new NextRequest(`${ORIGIN}${path}`, {
+        method,
+        headers: {
+          cookie,
+          origin: ORIGIN,
+          'sec-fetch-site': 'same-origin',
+          host: new URL(ORIGIN).host,
+        },
+      }),
+    );
+    return {
+      passed: Boolean(res.headers.get('x-middleware-next')),
+      status: res.status,
+      role: res.headers.get('x-middleware-request-x-agentbox-role'),
+    };
+  }
+
+  it('acts as a member, no more, while a second factor is owed', async () => {
+    const pat = await onboard(owner, 'pat@example.com', 'admin');
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: true })).status).toBe(
+      200,
+    );
+    try {
+      // Reads above a member's level are refused.
+      for (const p of ['/api/v1/custody', '/api/v1/boxes/b1/vnc', '/api/v1/devices/pending']) {
+        const r = await through(pat, 'GET', p);
+        expect([r.passed, r.status], p).toEqual([false, 403]);
+      }
+      // A member's reads go through as a member, so redaction follows.
+      const boxes = await through(pat, 'GET', '/api/v1/boxes');
+      expect(boxes).toMatchObject({ passed: true, role: 'member' });
+      const page = await through(pat, 'GET', '/settings/security');
+      expect(page).toMatchObject({ passed: true, role: 'member' });
+      // Before the requirement the same admin reads custody.
+    } finally {
+      await api(owner, 'PATCH', '/organization', { requireTwoFactor: false });
+    }
+    expect(await through(pat, 'GET', '/api/v1/custody')).toMatchObject({
+      passed: true,
+      role: 'admin',
+    });
+  });
+
+  it('budgets the password checks behind passkey authorization', async () => {
+    const quinn = await onboard(owner, 'quinn@example.com', 'member');
+    const answers = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        api(quinn, 'POST', '/me/passkeys/authorize', { password: 'wrong-password' }),
+      ),
+    );
+    const evaluated = answers.filter((a) => a.status === 400).length;
+    expect(evaluated).toBeLessThanOrEqual(10);
+    expect(answers.filter((a) => a.status === 429).length).toBe(25 - evaluated);
+    expect(
+      (await api(quinn, 'POST', '/me/passkeys/authorize', { password: 'member-password-123' }))
+        .status,
+    ).toBe(429);
+  });
+
+  it('budgets the password checks behind accepting an invitation, per invitation', async () => {
+    await onboard(owner, 'rae@example.com', 'member');
+    await api(owner, 'DELETE', `/members/${await memberId(owner, 'rae@example.com')}`);
+    const inv = await api(owner, 'POST', '/invitations', {
+      email: 'rae@example.com',
+      role: 'member',
+    });
+    const token = tokenOf(inv);
+    const answers = await Promise.all(
+      Array.from({ length: 30 }, () =>
+        api(null, 'POST', '/invitations/accept', { token, password: 'wrong-password' }),
+      ),
+    );
+    const evaluated = answers.filter((a) => a.status === 401).length;
+    expect(evaluated).toBeLessThanOrEqual(10);
+    expect(answers.filter((a) => a.status === 429).length).toBe(30 - evaluated);
+    expect(
+      (await api(null, 'POST', '/invitations/accept', { token, password: 'member-password-123' }))
+        .status,
+    ).toBe(429);
+  });
+
+  it("ends a passkey-only member's sessions when the requirement goes on, not the owner's", async () => {
+    const sam = await onboard(owner, 'sam@example.com', 'member');
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    const [u] = await db.select().from(t.user).where(eq(t.user.email, 'sam@example.com'));
+    await db.insert(t.passkey).values({
+      id: 'pk-sam',
+      name: 'key',
+      publicKey: 'x',
+      userId: u!.id,
+      credentialID: 'cred-sam',
+      counter: 0,
+      deviceType: 'singleDevice',
+      backedUp: false,
+      createdAt: new Date(),
+    });
+    expect((await through(sam, 'GET', '/api/v1/me')).passed).toBe(true);
+    expect((await api(owner, 'PATCH', '/organization', { requireTwoFactor: true })).status).toBe(
+      200,
+    );
+    try {
+      // The session is gone on its very next request; the owner's stays.
+      expect((await through(sam, 'GET', '/api/v1/me')).passed).toBe(false);
+      expect((await through(owner, 'GET', '/api/v1/me')).passed).toBe(true);
+    } finally {
+      await api(owner, 'PATCH', '/organization', { requireTwoFactor: false });
+    }
+  });
+
+  it('refuses a live session whose membership is gone, on the API and on a page', async () => {
+    const tia = await onboard(owner, 'tia@example.com', 'member');
+    const { db, t } = await getAuthDb();
+    const { eq } = await import('drizzle-orm');
+    const [u] = await db.select().from(t.user).where(eq(t.user.email, 'tia@example.com'));
+    await db.delete(t.member).where(eq(t.member.userId, u!.id));
+    const res = await api(tia, 'GET', '/me');
+    expect(res.status).toBe(403);
+    expect((res.body.error as { message: string }).message).toMatch(/not a member/);
+    const page = await proxy(
+      new NextRequest(`${ORIGIN}/settings/members`, { headers: { cookie: tia } }),
+    );
+    expect(page.headers.get('location')).toContain('/signin?reason=signed-out');
+  });
+
+  it('does not fail on `Origin: null`', async () => {
+    const { trustedOrigins } = await import('../lib/auth');
+    process.env.BETTER_AUTH_URL = 'https://hub.example.com';
+    try {
+      const req = new Request(`${ORIGIN}/api/auth/update-user`, {
+        method: 'POST',
+        headers: { origin: 'null', 'x-agentbox-peer-loopback': '1' },
+      });
+      expect(trustedOrigins(req)).toEqual(['https://hub.example.com']);
+    } finally {
+      delete process.env.BETTER_AUTH_URL;
+    }
   });
 });

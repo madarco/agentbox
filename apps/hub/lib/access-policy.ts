@@ -239,16 +239,28 @@ const OPEN_WHILE_TWO_FACTOR_OWED: readonly { method: string; path: string }[] = 
 ];
 
 /**
- * Whether a request of someone owing a second factor may go through: every
- * read, and the writes above, over REST or RPC. Pages' server actions and every
- * other write (plain routes included) are refused.
+ * What happens to a request of someone owing a second factor:
+ * - `refuse`: every write but the ones above, and every read above a member's
+ *   level (custody, VNC, logins in progress): until they enrol they act as a
+ *   member, the least they could be;
+ * - `as-member`: everything else goes through with the role lowered to member,
+ *   so payload redaction and links follow that role too;
+ * - `as-is`: the writes above keep the real role (an owner lifting the
+ *   requirement needs to be an owner).
+ * RPC calls are decided by their REST twin.
  */
-export function allowedWhileTwoFactorOwed(method: string, pathname: string): boolean {
+export function twoFactorOwedDecision(
+  method: string,
+  pathname: string,
+): 'refuse' | 'as-member' | 'as-is' {
   if (pathname === '/api/rpc' || pathname.startsWith('/api/rpc/')) {
     const rest = restOfRpc(pathname);
-    return rest ? allowedWhileTwoFactorOwed(rest.method, rest.path) : false;
+    return rest ? twoFactorOwedDecision(rest.method, rest.path) : 'refuse';
   }
   const m = method.toUpperCase();
-  if (READ_METHODS.has(m)) return true;
-  return OPEN_WHILE_TWO_FACTOR_OWED.some((r) => r.method === m && pathMatches(r.path, pathname));
+  if (OPEN_WHILE_TWO_FACTOR_OWED.some((r) => r.method === m && pathMatches(r.path, pathname))) {
+    return 'as-is';
+  }
+  if (!READ_METHODS.has(m)) return 'refuse';
+  return requiredLevel(m, pathname) === 'member' ? 'as-member' : 'refuse';
 }

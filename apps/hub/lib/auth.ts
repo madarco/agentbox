@@ -59,9 +59,21 @@ export function trustedOrigins(request?: Request): string[] {
   const origin = request?.headers.get('origin');
   const pinned = process.env.BETTER_AUTH_URL;
   if (!pinned) return origin ? [origin] : [];
-  const trusted = [new URL(pinned).origin];
+  let trusted: string[];
+  try {
+    trusted = [new URL(pinned).origin];
+  } catch {
+    // A malformed BETTER_AUTH_URL fails better-auth's own start-up; trust nothing here.
+    return [];
+  }
   if (origin && request?.headers.get(PEER_LOOPBACK_HEADER) === '1') {
-    const host = new URL(origin).hostname;
+    // A browser sends `Origin: null` from an opaque origin; that is no origin to trust.
+    let host = '';
+    try {
+      host = new URL(origin).hostname;
+    } catch {
+      host = '';
+    }
     if (host === '127.0.0.1' || host === 'localhost' || host === '[::1]') trusted.push(origin);
   }
   return trusted;

@@ -11,6 +11,7 @@ import {
   PASSKEY_PROOF_TTL_MS,
 } from '@/lib/auth-guards';
 import { passkeysAvailable } from '@/lib/auth-config';
+import { AttemptsLockedError, withAttemptBudget } from '@/lib/attempt-budget';
 import type { AuthDb } from '@/lib/db/index';
 import {
   anyOrganizationRequiresTwoFactor,
@@ -261,7 +262,11 @@ export async function authorizePasskey(
   input: { password: string; code?: string; headers: Headers },
 ): Promise<{ expiresAt: string }> {
   const userId = session.user.id;
-  if (!(await passwordMatches(authDb, userId, input.password))) {
+  if (
+    !(await budgeted(authDb, `passkey-authorize:${userId}`, () =>
+      passwordMatches(authDb, userId, input.password),
+    ))
+  ) {
     throw apiError('invalid_request', "That password isn't right.");
   }
   const { db, t } = authDb;
@@ -288,4 +293,18 @@ export async function authorizePasskey(
     updatedAt: now,
   });
   return { expiresAt: expiresAt.toISOString() };
+}
+
+/** {@link withAttemptBudget}, with a spent budget as the API's `429`. */
+export async function budgeted(
+  authDb: AuthDb,
+  key: string,
+  check: () => Promise<boolean>,
+): Promise<boolean> {
+  try {
+    return await withAttemptBudget(authDb, key, check);
+  } catch (e) {
+    if (e instanceof AttemptsLockedError) throw apiError('rate_limited', e.message);
+    throw e;
+  }
 }

@@ -1,6 +1,6 @@
 // The caller's organizations: read the active one, list them, switch, rename,
 // and the two-factor requirement.
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { apiError, type Organization } from '@agentbox/hub-api';
 import type { AuthDb } from '@/lib/db/index';
 import { hasPermission, toMemberRole } from '@/lib/permissions';
@@ -47,8 +47,10 @@ export async function updateOrganization(
   authDb: AuthDb,
   session: SignedInSession,
   input: { name?: string; requireTwoFactor?: boolean },
+  headers?: Headers,
 ): Promise<Organization> {
   const { db, t } = authDb;
+  const before = await activeOrganization(authDb, session);
   const set: { name?: string; requireTwoFactor?: boolean } = {};
   if (input.name !== undefined) {
     if (!hasPermission(session.memberRole, 'renameOrganization')) {
@@ -72,7 +74,57 @@ export async function updateOrganization(
   if (Object.keys(set).length > 0) {
     await db.update(t.organization).set(set).where(eq(t.organization.id, session.organizationId));
   }
+  if (set.requireTwoFactor && !before.requireTwoFactor) {
+    await endPasskeyOnlySessions(authDb, session.organizationId, headers);
+  }
   return activeOrganization(authDb, session);
+}
+
+/**
+ * When the requirement goes on, someone whose only second factor is a passkey
+ * may hold a session made with the password alone, and the hub cannot tell how
+ * a session was made. End every session of those members (they sign in again
+ * with the passkey, the only way left to them: lib/auth-guards.ts), except the
+ * one turning the requirement on, which is the owner deciding.
+ */
+async function endPasskeyOnlySessions(
+  authDb: AuthDb,
+  organizationId: string,
+  headers: Headers | undefined,
+): Promise<void> {
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ userId: t.member.userId })
+    .from(t.member)
+    .innerJoin(t.user, eq(t.user.id, t.member.userId))
+    .where(
+      and(
+        eq(t.member.organizationId, organizationId),
+        sql`coalesce(${t.user.twoFactorEnabled}, false) = false`,
+        sql`exists (select 1 from ${t.passkey} where ${t.passkey.userId} = ${t.member.userId})`,
+      ),
+    );
+  if (rows.length === 0) return;
+  let keep: string | null = null;
+  if (headers) {
+    const { getAuth } = await import('@/lib/auth');
+    const current = await (
+      await getAuth()
+    ).api.getSession({
+      headers,
+      query: { disableCookieCache: true },
+    });
+    keep = current?.session.id ?? null;
+  }
+  await db.delete(t.session).where(
+    and(
+      inArray(
+        t.session.userId,
+        rows.map((r) => r.userId),
+      ),
+      keep ? ne(t.session.id, keep) : sql`1 = 1`,
+    ),
+  );
 }
 
 /** `sent`'s cookies with every cookie `issued` set laid over them. */

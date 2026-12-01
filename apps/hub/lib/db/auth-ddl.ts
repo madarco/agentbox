@@ -8,7 +8,8 @@
  * existing 1.6 database gains the new columns and tables in place and keeps its
  * rows. A drizzle-kit migrations folder would not survive the standalone bundle.
  *
- * The one table that is not better-auth's (`agentbox_auth_meta`) is literal SQL,
+ * The tables that are not better-auth's (`agentbox_auth_meta`,
+ * `agentbox_auth_attempts`) are literal SQL,
  * valid in both dialects.
  */
 import type { BetterAuthOptions } from 'better-auth';
@@ -18,6 +19,8 @@ import type { AuthDb } from './index';
 
 const AUTH_META_SQL =
   'CREATE TABLE IF NOT EXISTS agentbox_auth_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
+const AUTH_ATTEMPTS_SQL =
+  'CREATE TABLE IF NOT EXISTS agentbox_auth_attempts (key TEXT PRIMARY KEY, failures INTEGER NOT NULL, "lockedUntil" BIGINT)';
 
 /** Arbitrary but fixed: the key every hub process locks the auth bootstrap on. */
 const PG_BOOT_LOCK_KEY = '6177843249181960568';
@@ -28,8 +31,10 @@ export async function migrateAuthSchema(options: BetterAuthOptions, authDb: Auth
     database: authDb.raw as BetterAuthOptions['database'],
   });
   await runMigrations();
-  if (authDb.dialect === 'pg') await (authDb.raw as Pool).query(AUTH_META_SQL);
-  else (authDb.raw as { exec(sql: string): void }).exec(AUTH_META_SQL);
+  for (const ddl of [AUTH_META_SQL, AUTH_ATTEMPTS_SQL]) {
+    if (authDb.dialect === 'pg') await (authDb.raw as Pool).query(ddl);
+    else (authDb.raw as { exec(sql: string): void }).exec(ddl);
+  }
 }
 
 /** How long a boot waits for another hub's bootstrap before giving up. */

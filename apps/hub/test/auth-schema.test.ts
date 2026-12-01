@@ -12,8 +12,14 @@ delete process.env.AGENTBOX_HUB_ADMIN_EMAIL;
 
 const { AUTH_DB_PATH } = await import('../lib/auth-config');
 const { ensureAuthReady } = await import('../lib/auth');
-const { pgAuthMeta, pgAuthSchema, sqliteAuthMeta, sqliteAuthSchema } =
-  await import('../lib/db/schema/auth');
+const {
+  pgAuthAttempts,
+  pgAuthMeta,
+  pgAuthSchema,
+  sqliteAuthAttempts,
+  sqliteAuthMeta,
+  sqliteAuthSchema,
+} = await import('../lib/db/schema/auth');
 
 describe('auth schema', () => {
   it('matches, column for column, what the migrator created', async () => {
@@ -22,7 +28,7 @@ describe('auth schema', () => {
       'node:sqlite',
     ) as typeof import('node:sqlite');
     const raw = new DatabaseSync(AUTH_DB_PATH);
-    const tables = [...Object.values(sqliteAuthSchema), sqliteAuthMeta];
+    const tables = [...Object.values(sqliteAuthSchema), sqliteAuthMeta, sqliteAuthAttempts];
     for (const table of tables) {
       const live = (
         raw.prepare(`pragma table_info("${getTableName(table)}")`).all() as {
@@ -50,8 +56,8 @@ describe('auth schema', () => {
           [getTableName(t), Object.values(getTableColumns(t)).map((c) => c.name)],
         ]),
       );
-    expect(shape({ ...pgAuthSchema, meta: pgAuthMeta })).toEqual(
-      shape({ ...sqliteAuthSchema, meta: sqliteAuthMeta }),
+    expect(shape({ ...pgAuthSchema, meta: pgAuthMeta, attempts: pgAuthAttempts })).toEqual(
+      shape({ ...sqliteAuthSchema, meta: sqliteAuthMeta, attempts: sqliteAuthAttempts }),
     );
   });
 });

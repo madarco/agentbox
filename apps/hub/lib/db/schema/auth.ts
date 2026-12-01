@@ -319,3 +319,21 @@ export const pgAuthMeta = pg.pgTable('agentbox_auth_meta', {
   key: pg.text('key').primaryKey(),
   value: pg.text('value').notNull(),
 });
+
+/**
+ * Failed-attempt budgets for the hub's own password checks (authorizing a
+ * passkey, accepting an invitation with a password), keyed by what is being
+ * guessed at. `lockedUntil` is epoch milliseconds, so one type serves both
+ * dialects. DDL in `../auth-ddl.ts`.
+ */
+export const sqliteAuthAttempts = sq.sqliteTable('agentbox_auth_attempts', {
+  key: sq.text('key').primaryKey(),
+  failures: sq.integer('failures').notNull(),
+  lockedUntil: sq.integer('lockedUntil'),
+});
+
+export const pgAuthAttempts = pg.pgTable('agentbox_auth_attempts', {
+  key: pg.text('key').primaryKey(),
+  failures: pg.integer('failures').notNull(),
+  lockedUntil: pg.bigint('lockedUntil', { mode: 'number' }),
+});

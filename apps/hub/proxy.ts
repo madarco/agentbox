@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { DEFAULT_ORGANIZATION_ID, DEFAULT_TEAM_ID } from '@agentbox/core';
 import { NextResponse, type NextRequest } from 'next/server';
 import { authMode, cookieSecure, hubProfile, HUB_TOKEN_COOKIE } from '@/lib/auth-config';
-import { requiredLevel, roleAllows, allowedWhileTwoFactorOwed } from '@/lib/access-policy';
+import { requiredLevel, roleAllows, twoFactorOwedDecision } from '@/lib/access-policy';
 import { API_PUBLIC, isApiSurface } from '@/lib/api-surface';
 import { getRoleDisplayName, LEAST_PRIVILEGED_ROLE, toMemberRole } from '@/lib/permissions';
 import { DEVICE_ID_HEADER, DEVICE_ORGANIZATION_HEADER, DEVICE_TEAM_HEADER } from '@/lib/peer';
@@ -309,14 +309,15 @@ async function forward(
       }
       return forbidden(request, 'Your account is not a member of any organization on this hub.');
     }
-    if (
-      m.membership?.twoFactorOwed &&
-      !allowedWhileTwoFactorOwed(request.method, request.nextUrl.pathname)
-    ) {
-      return forbidden(
-        request,
-        'Your organization requires two-step sign-in. Set it up in Settings > Security first.',
-      );
+    if (m.membership?.twoFactorOwed) {
+      const decision = twoFactorOwedDecision(request.method, request.nextUrl.pathname);
+      if (decision === 'refuse') {
+        return forbidden(
+          request,
+          'Your organization requires two-step sign-in. Set it up in Settings > Security first.',
+        );
+      }
+      if (decision === 'as-member') scope = { ...scope, role: 'member' };
     }
   } else {
     scope = gateScope({ actor, device: deviceTenant }) ?? {

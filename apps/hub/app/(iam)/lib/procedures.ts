@@ -56,7 +56,14 @@ export const iamRouter = hub.iam.router({
       if (input.name !== undefined || input.requireTwoFactor === true) {
         await assertWritable(context.authDb, context.session);
       }
-      return { organization: await updateOrganization(context.authDb, context.session, input) };
+      return {
+        organization: await updateOrganization(
+          context.authDb,
+          context.session,
+          input,
+          context.headers,
+        ),
+      };
     }),
 
   organizations: p.organizations.use(member()).handler(async ({ context }) => ({

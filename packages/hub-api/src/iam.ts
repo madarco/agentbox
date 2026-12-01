@@ -473,7 +473,16 @@ export const iamContract = {
       successDescription: 'Joined',
       spec: NO_SECURITY,
     })
-    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
+    .errors(
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'rate_limited',
+      ),
+    )
     .input(
       z.object(
         { token: tokenInput, password: z.string().min(1).optional() },

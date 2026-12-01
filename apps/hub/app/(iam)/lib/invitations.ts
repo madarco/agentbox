@@ -16,6 +16,7 @@ import {
 } from '@/lib/permissions';
 import type { SignedInSession } from './context';
 import { addToTeam } from './teams';
+import { budgeted } from './two-factor';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -417,9 +418,14 @@ export async function acceptInvitation(
   const account = rows[0];
   const { getAuth } = await import('@/lib/auth');
   const ctx = await (await getAuth()).$context;
-  const ok =
-    account?.hash != null &&
-    (await ctx.password.verify({ hash: account.hash, password: who.password }));
+  // Budgeted per invitation: the token is the only thing a guesser holds.
+  const ok = await budgeted(
+    authDb,
+    `invitation-accept:${row.id}`,
+    async () =>
+      account?.hash != null &&
+      (await ctx.password.verify({ hash: account.hash, password: who.password })),
+  );
   if (!account || !ok) throw apiError('unauthorized', "That password isn't right.");
   return claim(authDb, row, account.userId);
 }

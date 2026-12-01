@@ -156,7 +156,8 @@ An owner can **require two-step sign-in** for everyone from **Team > Organizatio
 have it themselves. Members without an authenticator app or a passkey are then sent to Security
 and can read but not change anything until they set one up (the hub refuses their writes on every
 route, the API included); nobody is signed out. Someone whose only
-second step is a passkey must then sign in with it, not with the password. A local hub has
+second step is a passkey must then sign in with it, not with the password: turning the requirement
+on signs them out everywhere, so they do. A local hub has
 no accounts and shows none of these pages.
 
 The deploy also mints a headless **API key** (`AGENTBOX_HUB_API_KEY`) and records it alongside the other deploy secrets in `~/.agentbox/control-plane/control-plane.env` (mode `0600`). It's the `Authorization: Bearer` credential for the hub's public [REST API](/docs/api) on the control box — so scripts and the menu-bar app can call `/api/v1` on the deployed hub without a browser login. It gates only `/api/v1`, never the web UI (that still needs your admin password).
