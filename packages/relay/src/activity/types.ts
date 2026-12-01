@@ -2,6 +2,7 @@
 // lifecycle step, push and PR state, for every box this hub owns, in a
 // workspace or not. The usage dashboard counts box-hours, commits, lines and
 // PRs off it; the workspace timeline stays the per-workspace story.
+import type { TenantFilter, TenantScope } from '@agentbox/core';
 import type { LifecycleErrorCategory, StepTiming } from '@agentbox/core';
 
 export const ACTIVITY_TYPES = [
@@ -123,18 +124,25 @@ export interface ActivityStore {
   readonly kind: 'sqlite' | 'postgres';
   /** Create the tables if absent and stamp `created_at` once. Idempotent. */
   migrate(): Promise<void>;
-  /** Insert the rows whose id is new; returns how many were. One transaction. */
-  append(events: readonly ActivityEvent[]): Promise<number>;
-  /** Oldest first. */
-  list(query?: ActivityQuery): Promise<ActivityEvent[]>;
-  /** Which of these ids the ledger already holds. */
+  /**
+   * Insert the rows whose id is new; returns how many were. One transaction.
+   * Rows are stamped with `scope` (default: the default organization).
+   */
+  append(events: readonly ActivityEvent[], scope?: TenantScope): Promise<number>;
+  /** Oldest first, of `filter`'s organization (default: the default one). */
+  list(query?: ActivityQuery, filter?: TenantFilter): Promise<ActivityEvent[]>;
+  /**
+   * Which of these ids the ledger already holds, in any organization: ids are
+   * globally unique, so this answers what `append` would skip.
+   */
   has(ids: readonly string[]): Promise<Set<string>>;
   /**
    * The newest box/push row of each (project, branch) with work since
    * `sinceMs` and no merge or close after that work: the branches whose PR is
    * still worth asking about. Newest first, at most `limit`.
    */
-  openBranches(sinceMs: number, limit: number): Promise<ActivityEvent[]>;
+  openBranches(sinceMs: number, limit: number, filter?: TenantFilter): Promise<ActivityEvent[]>;
+  /** Hub-wide bookkeeping (creation time, backfill marks), not per organization. */
   getMeta(key: string): Promise<string | undefined>;
   setMeta(key: string, value: string): Promise<void>;
   close(): Promise<void>;

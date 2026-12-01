@@ -1,3 +1,9 @@
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumnsPg,
+  type TenantFilter,
+  type TenantScope,
+} from '@agentbox/core';
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, or } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -6,6 +12,7 @@ import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
 import { RELAY_EVENT_RING_SIZE } from '../types.js';
 import {
   PG_SCHEMA_SQL,
+  STORE_TENANT_TABLES,
   pgBoxStatus,
   pgBoxes,
   pgCreateJobs,
@@ -16,6 +23,8 @@ import {
   rowToPrompt,
 } from './schema.js';
 import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import { withPgClient } from './pg-client.js';
+import { tenantWhere } from './tenant.js';
 
 /**
  * Postgres-backed {@link Store} for the hosted control plane (Vercel-managed
@@ -78,6 +87,7 @@ export class PostgresStore implements Store {
   async migrate(): Promise<void> {
     const pool = await this.pool();
     await pool.query(PG_SCHEMA_SQL);
+    await withPgClient(pool, (client) => ensureTenantColumnsPg(client, STORE_TENANT_TABLES));
   }
 
   /** Release the pool (tests / graceful shutdown). No-op for an injected pool. */
@@ -93,11 +103,17 @@ export class PostgresStore implements Store {
 
   // --- boxes ---
 
-  async registerBox(reg: BoxRegistration): Promise<void> {
+  async registerBox(
+    reg: BoxRegistration,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<void> {
     const db = await this.db();
+    // A re-registration keeps the box's organization: a box never moves.
     await db
       .insert(pgBoxes)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         boxId: reg.boxId,
         token: reg.token,
         originUrl: reg.originUrl ?? null,
@@ -110,56 +126,68 @@ export class PostgresStore implements Store {
       });
   }
 
-  async getBox(boxId: string): Promise<BoxRegistration | undefined> {
+  async getBox(
+    boxId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<BoxRegistration | undefined> {
     const db = await this.db();
     const rows = await db
       .select({ data: pgBoxes.data })
       .from(pgBoxes)
-      .where(eq(pgBoxes.boxId, boxId));
+      .where(and(eq(pgBoxes.boxId, boxId), tenantWhere(pgBoxes.organizationId, filter)));
     return rows[0]?.data;
   }
 
-  async authenticateBox(token: string): Promise<BoxRegistration | null> {
+  async authenticateBox(
+    token: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<BoxRegistration | null> {
     if (token.length === 0) return null;
     const db = await this.db();
     const rows = await db
       .select({ data: pgBoxes.data })
       .from(pgBoxes)
-      .where(eq(pgBoxes.token, token))
+      .where(and(eq(pgBoxes.token, token), tenantWhere(pgBoxes.organizationId, filter)))
       .limit(1);
     return rows[0]?.data ?? null;
   }
 
-  async listBoxes(): Promise<BoxRegistration[]> {
+  async listBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<BoxRegistration[]> {
     const db = await this.db();
     const rows = await db
       .select({ data: pgBoxes.data })
       .from(pgBoxes)
+      .where(tenantWhere(pgBoxes.organizationId, filter))
       .orderBy(asc(pgBoxes.registeredAt));
     return rows.map((r) => r.data);
   }
 
-  async forgetBox(boxId: string): Promise<boolean> {
+  async forgetBox(boxId: string, filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<boolean> {
     const db = await this.db();
     const rows = await db
       .delete(pgBoxes)
-      .where(eq(pgBoxes.boxId, boxId))
+      .where(and(eq(pgBoxes.boxId, boxId), tenantWhere(pgBoxes.organizationId, filter)))
       .returning({ boxId: pgBoxes.boxId });
     return rows.length > 0;
   }
 
-  async countBoxes(): Promise<number> {
+  async countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
-    return db.$count(pgBoxes);
+    return db.$count(pgBoxes, tenantWhere(pgBoxes.organizationId, filter));
   }
 
   // --- events ---
 
-  async appendEvent(input: Omit<RelayEvent, 'id' | 'receivedAt'>): Promise<RelayEvent> {
+  async appendEvent(
+    input: Omit<RelayEvent, 'id' | 'receivedAt'>,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<RelayEvent> {
     const db = await this.db();
     const rows = await db
       .insert(pgEvents)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         boxId: input.boxId,
         type: input.type,
         ts: input.ts ?? null,
@@ -182,19 +210,24 @@ export class PostgresStore implements Store {
     };
   }
 
-  async listEvents(since: number, boxId?: string): Promise<RelayEvent[]> {
+  async listEvents(
+    since: number,
+    boxId?: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<RelayEvent[]> {
     const db = await this.db();
-    const where =
-      boxId === undefined
-        ? gt(pgEvents.id, since)
-        : and(gt(pgEvents.id, since), eq(pgEvents.boxId, boxId));
+    const where = and(
+      gt(pgEvents.id, since),
+      boxId === undefined ? undefined : eq(pgEvents.boxId, boxId),
+      tenantWhere(pgEvents.organizationId, filter),
+    );
     const rows = await db.select().from(pgEvents).where(where).orderBy(asc(pgEvents.id));
     return rows.map(rowToEvent);
   }
 
-  async countEvents(): Promise<number> {
+  async countEvents(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
-    return db.$count(pgEvents);
+    return db.$count(pgEvents, tenantWhere(pgEvents.organizationId, filter));
   }
 
   // --- status ---
@@ -204,30 +237,44 @@ export class PostgresStore implements Store {
     name: string,
     projectIndex: number | undefined,
     status: BoxStatusSnapshot,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
   ): Promise<void> {
     const db = await this.db();
     const updatedAt = new Date();
     await db
       .insert(pgBoxStatus)
-      .values({ boxId, name, projectIndex: projectIndex ?? null, status, updatedAt })
+      .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
+        boxId,
+        name,
+        projectIndex: projectIndex ?? null,
+        status,
+        updatedAt,
+      })
       .onConflictDoUpdate({
         target: pgBoxStatus.boxId,
         set: { name, projectIndex: projectIndex ?? null, status, updatedAt },
       });
   }
 
-  async getStatus(boxId: string): Promise<BoxStatusSnapshot | undefined> {
+  async getStatus(
+    boxId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<BoxStatusSnapshot | undefined> {
     const db = await this.db();
     const rows = await db
       .select({ status: pgBoxStatus.status })
       .from(pgBoxStatus)
-      .where(eq(pgBoxStatus.boxId, boxId));
+      .where(and(eq(pgBoxStatus.boxId, boxId), tenantWhere(pgBoxStatus.organizationId, filter)));
     return rows[0]?.status;
   }
 
-  async deleteStatus(boxId: string): Promise<void> {
+  async deleteStatus(boxId: string, filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<void> {
     const db = await this.db();
-    await db.delete(pgBoxStatus).where(eq(pgBoxStatus.boxId, boxId));
+    await db
+      .delete(pgBoxStatus)
+      .where(and(eq(pgBoxStatus.boxId, boxId), tenantWhere(pgBoxStatus.organizationId, filter)));
   }
 
   /**
@@ -235,18 +282,25 @@ export class PostgresStore implements Store {
    * per-box getStatus). Used by the hosted hub UI to render every box's live
    * status. Not on the Store interface — only the hosted stores need it.
    */
-  async listStatuses(): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
+  async listStatuses(
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
     const db = await this.db();
-    return db.select({ boxId: pgBoxStatus.boxId, status: pgBoxStatus.status }).from(pgBoxStatus);
+    return db
+      .select({ boxId: pgBoxStatus.boxId, status: pgBoxStatus.status })
+      .from(pgBoxStatus)
+      .where(tenantWhere(pgBoxStatus.organizationId, filter));
   }
 
   // --- prompt mailbox ---
 
-  async createPrompt(row: PromptRow): Promise<void> {
+  async createPrompt(row: PromptRow, scope: TenantScope = DEFAULT_TENANT_SCOPE): Promise<void> {
     const db = await this.db();
     await db
       .insert(pgPrompts)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         id: row.id,
         boxId: row.boxId,
         ev: row.ev,
@@ -262,44 +316,82 @@ export class PostgresStore implements Store {
       .onConflictDoNothing({ target: pgPrompts.id });
   }
 
-  async getPrompt(promptId: string): Promise<PromptRow | null> {
-    const db = await this.db();
-    const rows = await db.select().from(pgPrompts).where(eq(pgPrompts.id, promptId));
-    return rows[0] ? rowToPrompt(rows[0]) : null;
-  }
-
-  async answerPrompt(promptId: string, answer: 'y' | 'n', cancelled?: boolean): Promise<boolean> {
-    const db = await this.db();
-    const rows = await db
-      .update(pgPrompts)
-      .set({ status: 'answered', answer, cancelled: cancelled ?? null })
-      .where(and(eq(pgPrompts.id, promptId), eq(pgPrompts.status, 'pending')))
-      .returning({ id: pgPrompts.id });
-    return rows.length > 0;
-  }
-
-  async listPendingPrompts(boxId: string): Promise<PromptRow[]> {
+  async getPrompt(
+    promptId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<PromptRow | null> {
     const db = await this.db();
     const rows = await db
       .select()
       .from(pgPrompts)
-      .where(and(eq(pgPrompts.boxId, boxId), eq(pgPrompts.status, 'pending')))
+      .where(and(eq(pgPrompts.id, promptId), tenantWhere(pgPrompts.organizationId, filter)));
+    return rows[0] ? rowToPrompt(rows[0]) : null;
+  }
+
+  async answerPrompt(
+    promptId: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<boolean> {
+    const db = await this.db();
+    const rows = await db
+      .update(pgPrompts)
+      .set({ status: 'answered', answer, cancelled: cancelled ?? null })
+      .where(
+        and(
+          eq(pgPrompts.id, promptId),
+          eq(pgPrompts.status, 'pending'),
+          tenantWhere(pgPrompts.organizationId, filter),
+        ),
+      )
+      .returning({ id: pgPrompts.id });
+    return rows.length > 0;
+  }
+
+  async listPendingPrompts(
+    boxId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<PromptRow[]> {
+    const db = await this.db();
+    const rows = await db
+      .select()
+      .from(pgPrompts)
+      .where(
+        and(
+          eq(pgPrompts.boxId, boxId),
+          eq(pgPrompts.status, 'pending'),
+          tenantWhere(pgPrompts.organizationId, filter),
+        ),
+      )
       .orderBy(asc(pgPrompts.createdAt));
     return rows.map(rowToPrompt);
   }
 
-  async setPromptResult(promptId: string, result: GitRpcResult): Promise<void> {
+  async setPromptResult(
+    promptId: string,
+    result: GitRpcResult,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<void> {
     const db = await this.db();
-    await db.update(pgPrompts).set({ result }).where(eq(pgPrompts.id, promptId));
+    await db
+      .update(pgPrompts)
+      .set({ result })
+      .where(and(eq(pgPrompts.id, promptId), tenantWhere(pgPrompts.organizationId, filter)));
   }
 
   // --- box-create job queue ---
 
-  async enqueueCreateJob(job: CreateJobRow): Promise<void> {
+  async enqueueCreateJob(
+    job: CreateJobRow,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<void> {
     const db = await this.db();
     await db
       .insert(pgCreateJobs)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         id: job.id,
         status: job.status,
         request: job.request,
@@ -312,32 +404,52 @@ export class PostgresStore implements Store {
       .onConflictDoNothing({ target: pgCreateJobs.id });
   }
 
-  async getCreateJob(id: string): Promise<CreateJobRow | null> {
+  async getCreateJob(
+    id: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<CreateJobRow | null> {
     const db = await this.db();
-    const rows = await db.select().from(pgCreateJobs).where(eq(pgCreateJobs.id, id));
+    const rows = await db
+      .select()
+      .from(pgCreateJobs)
+      .where(and(eq(pgCreateJobs.id, id), tenantWhere(pgCreateJobs.organizationId, filter)));
     return rows[0] ? rowToJob(rows[0]) : null;
   }
 
-  async listCreateJobs(opts?: {
-    limit?: number;
-    status?: Array<CreateJobRow['status']>;
-  }): Promise<CreateJobRow[]> {
+  async listCreateJobs(
+    opts?: {
+      limit?: number;
+      status?: Array<CreateJobRow['status']>;
+    },
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<CreateJobRow[]> {
     const db = await this.db();
-    const base = db.select().from(pgCreateJobs);
-    const filtered = opts?.status?.length
-      ? base.where(inArray(pgCreateJobs.status, opts.status))
-      : base;
-    const rows = await filtered.orderBy(desc(pgCreateJobs.createdAt)).limit(opts?.limit ?? 100);
+    const rows = await db
+      .select()
+      .from(pgCreateJobs)
+      .where(
+        and(
+          opts?.status?.length ? inArray(pgCreateJobs.status, opts.status) : undefined,
+          tenantWhere(pgCreateJobs.organizationId, filter),
+        ),
+      )
+      .orderBy(desc(pgCreateJobs.createdAt))
+      .limit(opts?.limit ?? 100);
     return rows.map(rowToJob);
   }
 
-  async claimNextCreateJob(workerId: string): Promise<CreateJobRow | null> {
+  async claimNextCreateJob(
+    workerId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<CreateJobRow | null> {
     const db = await this.db();
     // Atomic claim: lock the oldest queued row, skip ones a sibling worker holds.
     const oldestQueued = db
       .select({ id: pgCreateJobs.id })
       .from(pgCreateJobs)
-      .where(eq(pgCreateJobs.status, 'queued'))
+      .where(
+        and(eq(pgCreateJobs.status, 'queued'), tenantWhere(pgCreateJobs.organizationId, filter)),
+      )
       .orderBy(asc(pgCreateJobs.createdAt))
       .limit(1)
       .for('update', { skipLocked: true });
@@ -353,38 +465,49 @@ export class PostgresStore implements Store {
     id: string,
     status: 'done' | 'failed',
     result: CreateJobResult,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
   ): Promise<void> {
     const db = await this.db();
     await db
       .update(pgCreateJobs)
       .set({ status, result, finishedAt: new Date() })
-      .where(eq(pgCreateJobs.id, id));
+      .where(and(eq(pgCreateJobs.id, id), tenantWhere(pgCreateJobs.organizationId, filter)));
   }
 
   // --- retention (timestamptz columns compare against a Date) ---
 
-  async prunePrompts(beforeIso: string): Promise<number> {
+  async prunePrompts(
+    beforeIso: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<number> {
     const db = await this.db();
     const before = new Date(beforeIso);
     const rows = await db
       .delete(pgPrompts)
       .where(
-        or(
-          and(eq(pgPrompts.status, 'answered'), lt(pgPrompts.createdAt, before)),
-          and(isNotNull(pgPrompts.expiresAt), lt(pgPrompts.expiresAt, before)),
+        and(
+          or(
+            and(eq(pgPrompts.status, 'answered'), lt(pgPrompts.createdAt, before)),
+            and(isNotNull(pgPrompts.expiresAt), lt(pgPrompts.expiresAt, before)),
+          ),
+          tenantWhere(pgPrompts.organizationId, filter),
         ),
       )
       .returning({ id: pgPrompts.id });
     return rows.length;
   }
 
-  async pruneCreateJobs(beforeIso: string): Promise<number> {
+  async pruneCreateJobs(
+    beforeIso: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<number> {
     const db = await this.db();
     const before = new Date(beforeIso);
     const rows = await db
       .delete(pgCreateJobs)
       .where(
         and(
+          tenantWhere(pgCreateJobs.organizationId, filter),
           inArray(pgCreateJobs.status, ['done', 'failed']),
           isNotNull(pgCreateJobs.finishedAt),
           lt(pgCreateJobs.finishedAt, before),

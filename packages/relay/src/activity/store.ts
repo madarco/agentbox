@@ -8,7 +8,19 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
 import type { Pool } from 'pg';
-import { isLifecycleErrorCategory, isLifecycleStep, type StepTiming } from '@agentbox/core';
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumns,
+  ensureTenantColumnsPg,
+  isLifecycleErrorCategory,
+  isLifecycleStep,
+  organizationOf,
+  type SqliteTenantDb,
+  type StepTiming,
+  type TenantFilter,
+  type TenantScope,
+} from '@agentbox/core';
+import { withPgClient } from '../store/pg-client.js';
 import {
   ACTIVITY_OPS,
   ACTIVITY_QUERY_MAX,
@@ -69,6 +81,15 @@ const ADDED_COLUMNS: ReadonlyArray<readonly [string, 'TEXT' | 'INTEGER']> = [
   ['op', 'TEXT'],
   ['steps', 'TEXT'],
 ];
+
+const TENANT_TABLES = ['activity_events', 'activity_meta'] as const;
+
+/** The insert's column list: the event's columns, then its tenant. */
+const INSERT_COLUMNS = [...COLUMNS, 'organization_id', 'team_id'] as const;
+
+function insertRow(ev: ActivityEvent, scope: TenantScope): Cell[] {
+  return [...toRow(ev), scope.organizationId, scope.teamId];
+}
 
 function schemaSql(dialect: 'sqlite' | 'postgres'): string {
   const ms = dialect === 'postgres' ? 'BIGINT' : 'INTEGER';
@@ -212,13 +233,19 @@ function fromRow(r: Record<string, unknown>): ActivityEvent | null {
 }
 
 /** The WHERE clause and its params, with the dialect's placeholder. */
-function whereOf(q: ActivityQuery, ph: (i: number) => string): { sql: string; params: Cell[] } {
+function whereOf(
+  q: ActivityQuery,
+  ph: (i: number) => string,
+  filter: TenantFilter,
+): { sql: string; params: Cell[] } {
   const parts: string[] = [];
   const params: Cell[] = [];
   const add = (clause: (p: string) => string, value: Cell): void => {
     params.push(value);
     parts.push(clause(ph(params.length)));
   };
+  const org = organizationOf(filter);
+  if (org !== null) add((p) => `organization_id = ${p}`, org);
   if (q.sinceMs !== undefined) add((p) => `at >= ${p}`, q.sinceMs);
   if (q.untilMs !== undefined) add((p) => `at < ${p}`, q.untilMs);
   if (q.boxId) add((p) => `box_id = ${p}`, q.boxId);
@@ -255,18 +282,25 @@ const CLOSED_TYPES = "('pr.merged', 'pr.closed')";
  * at or after it. A tie on `at` can return two rows for one branch; the caller
  * keeps the first.
  */
-function openBranchesSql(ph: (i: number) => string): string {
+function openBranchesSql(ph: (i: number) => string, scoped: boolean): string {
+  // One organization's branches: its work rows, closed only by its own merges.
+  const org = (alias: string): string => (scoped ? `AND ${alias}organization_id = ${ph(3)}` : '');
   return `SELECT e.* FROM activity_events e
     JOIN (SELECT project_key, branch, MAX(at) AS last_work FROM activity_events
           WHERE type IN ${WORK_TYPES} AND at >= ${ph(1)}
-            AND project_key IS NOT NULL AND branch IS NOT NULL
+            AND project_key IS NOT NULL AND branch IS NOT NULL ${org('')}
           GROUP BY project_key, branch) w
       ON e.project_key = w.project_key AND e.branch = w.branch AND e.at = w.last_work
-    WHERE e.type IN ${WORK_TYPES}
+    WHERE e.type IN ${WORK_TYPES} ${org('e.')}
       AND NOT EXISTS (SELECT 1 FROM activity_events c
         WHERE c.project_key = e.project_key AND c.branch = e.branch
-          AND c.type IN ${CLOSED_TYPES} AND c.at >= w.last_work)
+          AND c.type IN ${CLOSED_TYPES} AND c.at >= w.last_work ${org('c.')})
     ORDER BY e.at DESC, e.id DESC LIMIT ${ph(2)}`;
+}
+
+function openBranchesParams(sinceMs: number, limit: number, filter: TenantFilter): Cell[] {
+  const org = organizationOf(filter);
+  return org === null ? [sinceMs, limit] : [sinceMs, limit, org];
 }
 
 function firstPerBranch(rows: Record<string, unknown>[]): ActivityEvent[] {
@@ -331,6 +365,9 @@ export class SqliteActivityStore implements ActivityStore {
         if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
       }
     }
+    // No organization index: nothing reads the ledger by organization yet, and
+    // building one on a large ledger would hold the open (and, on Postgres, writers).
+    ensureTenantColumns(db as unknown as SqliteTenantDb, TENANT_TABLES, { index: false });
     db.prepare('INSERT OR IGNORE INTO activity_meta (key, value) VALUES (?, ?)').run(
       CREATED_AT,
       String(Date.now()),
@@ -344,16 +381,19 @@ export class SqliteActivityStore implements ActivityStore {
     return Promise.resolve();
   }
 
-  append(events: readonly ActivityEvent[]): Promise<number> {
+  append(
+    events: readonly ActivityEvent[],
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<number> {
     if (events.length === 0) return Promise.resolve(0);
     const db = this.open();
     const stmt = db.prepare(
-      `INSERT OR IGNORE INTO activity_events (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(() => '?').join(', ')})`,
+      `INSERT OR IGNORE INTO activity_events (${INSERT_COLUMNS.join(', ')}) VALUES (${INSERT_COLUMNS.map(() => '?').join(', ')})`,
     );
     let inserted = 0;
     db.exec('BEGIN');
     try {
-      for (const ev of events) inserted += Number(stmt.run(...toRow(ev)).changes);
+      for (const ev of events) inserted += Number(stmt.run(...insertRow(ev, scope)).changes);
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
@@ -362,9 +402,12 @@ export class SqliteActivityStore implements ActivityStore {
     return Promise.resolve(inserted);
   }
 
-  list(query: ActivityQuery = {}): Promise<ActivityEvent[]> {
+  list(
+    query: ActivityQuery = {},
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<ActivityEvent[]> {
     const db = this.open();
-    const { sql, params } = whereOf(query, () => '?');
+    const { sql, params } = whereOf(query, () => '?', filter);
     const rows = db
       .prepare(`SELECT * FROM activity_events ${sql} ${orderOf(query)} LIMIT ?`)
       .all(...params, limitOf(query)) as Record<string, unknown>[];
@@ -384,10 +427,15 @@ export class SqliteActivityStore implements ActivityStore {
     return Promise.resolve(out);
   }
 
-  openBranches(sinceMs: number, limit: number): Promise<ActivityEvent[]> {
+  openBranches(
+    sinceMs: number,
+    limit: number,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<ActivityEvent[]> {
+    const params = openBranchesParams(sinceMs, limit, filter);
     const rows = this.open()
-      .prepare(openBranchesSql(() => '?'))
-      .all(sinceMs, limit) as Record<string, unknown>[];
+      .prepare(openBranchesSql((i) => `?${String(i)}`, params.length > 2))
+      .all(...params) as Record<string, unknown>[];
     return Promise.resolve(firstPerBranch(rows));
   }
 
@@ -416,7 +464,7 @@ export class SqliteActivityStore implements ActivityStore {
 
 // ── postgres ──
 
-/** Rows per INSERT: 31 columns, well under pg's 65 535-parameter cap. */
+/** Rows per INSERT: 33 columns, well under pg's 65 535-parameter cap. */
 const PG_INSERT_CHUNK = 500;
 
 export class PostgresActivityStore implements ActivityStore {
@@ -453,6 +501,9 @@ export class PostgresActivityStore implements ActivityStore {
         const pgType = type === 'INTEGER' ? 'BIGINT' : 'TEXT';
         await pool.query(`ALTER TABLE activity_events ADD COLUMN IF NOT EXISTS ${col} ${pgType}`);
       }
+      await withPgClient(pool, (client) =>
+        ensureTenantColumnsPg(client, TENANT_TABLES, { index: false }),
+      );
       await pool.query(
         'INSERT INTO activity_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING',
         [CREATED_AT, String(Date.now())],
@@ -465,43 +516,48 @@ export class PostgresActivityStore implements ActivityStore {
     await this.ready();
   }
 
-  async append(events: readonly ActivityEvent[]): Promise<number> {
+  async append(
+    events: readonly ActivityEvent[],
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<number> {
     if (events.length === 0) return 0;
     const pool = await this.ready();
-    const client = await pool.connect();
     let inserted = 0;
-    try {
-      await client.query('BEGIN');
-      for (let i = 0; i < events.length; i += PG_INSERT_CHUNK) {
-        const chunk = events.slice(i, i + PG_INSERT_CHUNK);
-        const params: Cell[] = [];
-        const tuples = chunk.map((ev) => {
-          const row = toRow(ev);
-          const marks = row.map((cell) => {
-            params.push(cell);
-            return `$${String(params.length)}`;
+    await withPgClient(pool, async (client) => {
+      try {
+        await client.query('BEGIN');
+        for (let i = 0; i < events.length; i += PG_INSERT_CHUNK) {
+          const chunk = events.slice(i, i + PG_INSERT_CHUNK);
+          const params: Cell[] = [];
+          const tuples = chunk.map((ev) => {
+            const row = insertRow(ev, scope);
+            const marks = row.map((cell) => {
+              params.push(cell);
+              return `$${String(params.length)}`;
+            });
+            return `(${marks.join(', ')})`;
           });
-          return `(${marks.join(', ')})`;
-        });
-        const r = await client.query(
-          `INSERT INTO activity_events (${COLUMNS.join(', ')}) VALUES ${tuples.join(', ')} ON CONFLICT (id) DO NOTHING`,
-          params,
-        );
-        inserted += r.rowCount ?? 0;
+          const r = await client.query(
+            `INSERT INTO activity_events (${INSERT_COLUMNS.join(', ')}) VALUES ${tuples.join(', ')} ON CONFLICT (id) DO NOTHING`,
+            params,
+          );
+          inserted += r.rowCount ?? 0;
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
       }
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
     return inserted;
   }
 
-  async list(query: ActivityQuery = {}): Promise<ActivityEvent[]> {
+  async list(
+    query: ActivityQuery = {},
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<ActivityEvent[]> {
     const pool = await this.ready();
-    const { sql, params } = whereOf(query, (i) => `$${String(i)}`);
+    const { sql, params } = whereOf(query, (i) => `$${String(i)}`, filter);
     const r = await pool.query(
       `SELECT * FROM activity_events ${sql} ${orderOf(query)} LIMIT $${String(params.length + 1)}`,
       [...params, limitOf(query)],
@@ -518,11 +574,16 @@ export class PostgresActivityStore implements ActivityStore {
     return out;
   }
 
-  async openBranches(sinceMs: number, limit: number): Promise<ActivityEvent[]> {
+  async openBranches(
+    sinceMs: number,
+    limit: number,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<ActivityEvent[]> {
     const pool = await this.ready();
+    const params = openBranchesParams(sinceMs, limit, filter);
     const r = await pool.query(
-      openBranchesSql((i) => `$${String(i)}`),
-      [sinceMs, limit],
+      openBranchesSql((i) => `$${String(i)}`, params.length > 2),
+      params,
     );
     return firstPerBranch(r.rows as Record<string, unknown>[]);
   }

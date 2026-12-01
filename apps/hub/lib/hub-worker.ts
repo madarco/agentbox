@@ -94,7 +94,7 @@ import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';
 import { createStartsSession, resolveCreateAgentSpec } from './boxes/create-agent.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
-import type { QueueAgentKind } from '@agentbox/core';
+import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
 
 const execFileAsync = promisify(execFile);
 
@@ -830,14 +830,17 @@ export async function recordCreateJobRowTimeline(
   id: string,
   status: 'done' | 'failed',
   result: CreateJobResult,
+  filter?: TenantFilter,
 ): Promise<void> {
   try {
-    const job = await store.getCreateJob?.(id);
+    const job = await store.getCreateJob?.(id, filter);
     if (!job) return;
     const ws = await timelineSink()
       .workspaceFor({ originUrl: job.request.repoUrl })
       .catch(() => null);
-    const reg = result.boxId ? await store.getBox(result.boxId).catch(() => undefined) : undefined;
+    const reg = result.boxId
+      ? await store.getBox(result.boxId, filter).catch(() => undefined)
+      : undefined;
     // The worker's own record of the box: `provider.create` ran on this machine.
     const record = result.boxId
       ? (await readState().catch(() => null))?.boxes.find((b) => b.id === result.boxId)
@@ -916,12 +919,13 @@ function storeWithCreateTimeline(store: Store): Store {
         id: string,
         status: 'done' | 'failed',
         result: CreateJobResult,
+        filter?: TenantFilter,
       ): Promise<void> => {
-        await complete.call(target, id, status, result);
+        await complete.call(target, id, status, result, filter);
         if (status === 'done' && result.boxId) {
           await recordBoxReady(result.boxId).catch(() => {});
         }
-        await recordCreateJobRowTimeline(target, id, status, result);
+        await recordCreateJobRowTimeline(target, id, status, result, filter);
       };
     },
   });

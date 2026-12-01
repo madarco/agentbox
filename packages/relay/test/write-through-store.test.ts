@@ -70,6 +70,47 @@ describe('WriteThroughStore mirroring', () => {
     expect(statusStore.get('b1')).toBeUndefined();
   });
 
+  it('drops a box and status another process already deleted from the durable file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agentbox-wt-shared-'));
+    const path = join(dir, 'store.db');
+    const inner = new SqliteStore({ path });
+    // The other process: the hub and the relay share the file.
+    const other = new SqliteStore({ path });
+    try {
+      const registry = new BoxRegistry();
+      const statusStore = new BoxStatusStore();
+      const store = new WriteThroughStore(inner, {
+        registry,
+        events: new EventBuffer(),
+        statusStore,
+      });
+      await store.registerBox(makeBox('b1', 'tok-1'));
+      await store.setStatus('b1', 'b1', undefined, status);
+      await other.forgetBox('b1');
+      await other.deleteStatus('b1');
+
+      expect(await store.forgetBox('b1')).toBe(false);
+      expect(registry.get('b1')).toBeUndefined();
+      await store.deleteStatus('b1');
+      expect(statusStore.get('b1')).toBeUndefined();
+    } finally {
+      await inner.close();
+      await other.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a box and status in the mirror while another organization holds them', async () => {
+    const { store, registry, statusStore } = fresh();
+    const scope = { organizationId: 'org_other', teamId: null };
+    await store.registerBox(makeBox('b1', 'tok-1'), scope);
+    await store.setStatus('b1', 'b1', undefined, status, scope);
+    expect(await store.forgetBox('b1')).toBe(false);
+    await store.deleteStatus('b1');
+    expect(registry.get('b1')?.boxId).toBe('b1');
+    expect(statusStore.get('b1')).toEqual(status);
+  });
+
   it('hydrate() re-populates the in-memory instances from a restarted store', async () => {
     // Seed a durable store, then simulate a relay restart: a brand-new
     // WriteThroughStore over the same DB with EMPTY in-memory instances.

@@ -2,6 +2,7 @@
 // throughput and API-error rows the history repo writes into the hub's history
 // database (docs/sandbox-benchmark-plan.md, Phase 3). Own connection, as the
 // Phase 2 perf repo has. Imported only by server.ts, dynamically.
+import { ensureTenantColumns } from '@agentbox/core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type {
@@ -68,6 +69,7 @@ export async function openSqlitePerfTurnsRepo(path: string): Promise<PerfTurnsRe
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 2000');
   db.exec(PERF_TURNS_SCHEMA);
+  ensureTenantColumns(db, ['perf_turns', 'perf_api_errors'], { index: false });
   const spans = db.prepare(
     `SELECT start_ms, end_ms FROM perf_turns
      WHERE box_id = ? AND end_ms > ? AND start_ms < ? ORDER BY start_ms`,
