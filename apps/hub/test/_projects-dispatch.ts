@@ -1,16 +1,16 @@
 // Routes a /api/v1/{projects,checkouts,checkpoints} request to its App-Router
 // handler the way Next would, so a test exercises the real route modules
 // without a Next runtime.
-import * as projects from '../app/(dashboard)/api/v1/projects/route';
-import * as project from '../app/(dashboard)/api/v1/projects/[id]/route';
-import * as bots from '../app/(dashboard)/api/v1/projects/[id]/bots/route';
-import * as branches from '../app/(dashboard)/api/v1/projects/[id]/branches/route';
-import * as preflight from '../app/(dashboard)/api/v1/projects/[id]/create-preflight/route';
-import * as restore from '../app/(dashboard)/api/v1/projects/[id]/restore/route';
-import * as seed from '../app/(dashboard)/api/v1/projects/[id]/seed/route';
-import * as checkouts from '../app/(dashboard)/api/v1/checkouts/route';
-import * as checkpoints from '../app/(dashboard)/api/v1/checkpoints/route';
-import * as checkpointDefault from '../app/(dashboard)/api/v1/checkpoints/default/route';
+import * as projects from '../app/(projects)/api/v1/projects/route';
+import * as project from '../app/(projects)/api/v1/projects/[id]/route';
+import * as bots from '../app/(projects)/api/v1/projects/[id]/bots/route';
+import * as branches from '../app/(projects)/api/v1/projects/[id]/branches/route';
+import * as preflight from '../app/(projects)/api/v1/projects/[id]/create-preflight/route';
+import * as restore from '../app/(projects)/api/v1/projects/[id]/restore/route';
+import * as seed from '../app/(projects)/api/v1/projects/[id]/seed/route';
+import * as checkouts from '../app/(projects)/api/v1/checkouts/route';
+import * as checkpoints from '../app/(projects)/api/v1/checkpoints/route';
+import * as checkpointDefault from '../app/(projects)/api/v1/checkpoints/default/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 

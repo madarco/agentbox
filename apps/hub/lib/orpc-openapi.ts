@@ -9,6 +9,7 @@ import {
   contractRoutes,
   deviceSchema,
   hubApiContract,
+  projectsCommonSchemas,
   type HubApiMeta,
 } from '@agentbox/hub-api';
 import { buildOpenApi } from '@/app/(dashboard)/api/v1/lib/openapi';
@@ -28,7 +29,7 @@ export function contractOpenApi(): Promise<Json> {
     .generate(hubApiContract, {
       filter: ({ contract }) => (contract['~orpc'].meta as HubApiMeta).access !== 'private',
       // Named the way the hand-written document names them, so a `$ref` reads the same.
-      commonSchemas: { Device: { schema: deviceSchema } },
+      commonSchemas: { Device: { schema: deviceSchema }, ...projectsCommonSchemas },
       customErrorResponseBodySchema: () => ({ $ref: '#/components/schemas/Error' }),
     })
     .then((doc) => {

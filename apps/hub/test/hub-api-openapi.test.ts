@@ -17,6 +17,11 @@ type Json = Record<string, unknown>;
 const DOCUMENTED_NOW: Record<string, string[]> = {
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  'get /checkouts': ['500'],
+  'put /checkouts': ['403', '500'],
+  'get /checkpoints': ['404', '409'],
+  'delete /checkpoints': ['409'],
+  'put /checkpoints/default': ['409'],
 };
 
 function deref(doc: Json, s: unknown): unknown {
@@ -30,8 +35,10 @@ function deref(doc: Json, s: unknown): unknown {
 function shape(doc: Json, raw: unknown): unknown {
   const s = deref(doc, raw) as Json | undefined;
   if (!s) return undefined;
-  if (Array.isArray(s.anyOf)) {
-    const branches = (s.anyOf as Json[]).map((b) => shape(doc, b) as Json);
+  // `oneOf` and `anyOf` accept the same bodies here (the branches never overlap).
+  const union = (s.anyOf ?? s.oneOf) as Json[] | undefined;
+  if (Array.isArray(union)) {
+    const branches = union.map((b) => shape(doc, b) as Json);
     const nonNull = branches.filter((b) => b.type !== 'null');
     if (nonNull.length === 1 && branches.length === 2) {
       return { ...nonNull[0], nullable: true };
@@ -39,7 +46,8 @@ function shape(doc: Json, raw: unknown): unknown {
     return { anyOf: branches };
   }
   let type = s.type;
-  let nullable = false;
+  // OpenAPI 3.0's `nullable: true` spells the same as a `'null'` type.
+  let nullable = s.nullable === true;
   if (Array.isArray(type)) {
     nullable = type.includes('null');
     const rest = type.filter((t) => t !== 'null');
@@ -85,7 +93,7 @@ describe('generated OpenAPI matches the hand-written description', async () => {
 
     const params = (o: Json) =>
       ((o.parameters as Json[] | undefined) ?? [])
-        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required)}`)
+        .map((p) => `${String(p.in)}:${String(p.name)}:${String(p.required ?? false)}`)
         .sort();
     expect(params(g)).toEqual(params(h));
 

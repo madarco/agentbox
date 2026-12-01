@@ -150,3 +150,24 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   per domain except public paths.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
+- **`body is not valid JSON`.** Routes that used `readJson()` answered an
+  unparseable body with that message, after the 503 and before the body's own
+  checks. `restRoute` reads such a body as absent, so a domain that keeps the
+  message marks the request in its route files and answers it in a middleware
+  (projects: `app/(projects)/lib/rest.ts` and `rejectInvalidJson`).
+- **`inputStructure: 'detailed'`** where compact loses the wire: a path with
+  params drops a body that is not an object (the old "body must be a JSON
+  object" never answers), and a `DELETE` reads its compact input from the body,
+  not the query. The input is then `{ params, query, body }`.
+- **Cross-field checks keep their order and messages** when the input is
+  `z.preprocess(parse, schema)`: `parse` is the old validator (first message
+  wins, value normalized), `schema` documents the wire (projects: `checked()`).
+- **Outputs keep unknown keys** with `z.looseObject`, and zod emits known keys
+  in schema order: list them in the order the backend builds them, or the key
+  order on the wire changes. Typing a loose object as `z.ZodObject` lets a
+  backend interface without an index signature satisfy it (projects: `open()`).
+- **Middleware short-circuit.** A route that answered before reading its input
+  (`GET /checkouts` with no backend answers `[]`) uses the middleware's third
+  argument: `(opts, input, output) => output(value)`.
+- **`server-only`.** A procedure that reaches `lib/boxes/source.ts` imports it;
+  vitest resolves it to `test/_server-only-shim.ts`.
