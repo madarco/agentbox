@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { CustodyEntry } from '../lib/custody-view';
+import type { CustodyEntry } from '../app/(system)/lib/custody-view';
 import {
   FILES_GROUP_ORDER,
   buildFilesView,
   matchProjects,
   readProjectSlug,
   type FilesGroup,
-} from '../lib/files-view';
+} from '../app/(system)/lib/files-view';
 
 function entry(path: string, size = 100, updatedAt = '2026-11-01T00:00:00.000Z'): CustodyEntry {
   return { path, size, sha256: 'a'.repeat(64), mode: 0o600, updatedAt };

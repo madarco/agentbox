@@ -8,7 +8,7 @@ import type { ListedBox } from '@agentbox/sandbox-docker';
 import { boxPushLineStat, type HostArg, type PushLineStat } from '@agentbox/relay';
 import { subscriptionOf } from '../../app/(subscriptions)/lib/accounts';
 import { hubMachine, type DiffStat, type TimelineBoxFact } from './deps';
-import { parseShortstat } from './timeline';
+import { parseShortstat } from '../../app/(workspaces)/lib/timeline';
 
 export interface BoxFactSources {
   listBoxes(): Promise<ListedBox[]>;

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { parseAnswer } from '../app/(dashboard)/api/v1/lib/validate';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { HubBackend } from '../lib/boxes/backend-types';
+import { dispatchApprovals } from './_approvals-dispatch';
 
 /**
  * `openedByClient` is the flag that keeps a link from opening twice — once on
@@ -7,29 +8,58 @@ import { parseAnswer } from '../app/(dashboard)/api/v1/lib/validate';
  * The tray has shipped it since before the hub emitted `open-link`, so the
  * route must accept it rather than silently dropping it into the ether.
  */
-describe('parseAnswer: openedByClient', () => {
-  it('passes the flag through when true', () => {
-    const r = parseAnswer({ answer: 'y', openedByClient: true });
-    expect(r).toEqual({ ok: true, value: { answer: 'y', openedByClient: true } });
+describe('POST /approvals/{id}/answer: openedByClient', () => {
+  let calls: unknown[][] = [];
+  const answer = async (body: unknown): Promise<{ status: number; args: unknown[] }> => {
+    calls = [];
+    globalThis.__AGENTBOX_HUB_BACKEND = {
+      answerApproval: (...args: unknown[]) => {
+        calls.push(args);
+        return Promise.resolve({ ok: true });
+      },
+    } as unknown as HubBackend;
+    const res = await dispatchApprovals(
+      new Request('http://hub.test/api/v1/approvals/p1/answer', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-agentbox-actor': 'session' },
+        body: JSON.stringify(body),
+      }),
+    );
+    // id, answer, cancelled, openedByClient (the organization filter is the caller's).
+    return { status: res.status, args: calls[0]?.slice(0, 4) ?? [] };
+  };
+
+  afterEach(() => {
+    globalThis.__AGENTBOX_HUB_BACKEND = undefined;
   });
 
-  it('omits it when false or absent, so a plain answer stays a plain answer', () => {
-    expect(parseAnswer({ answer: 'y', openedByClient: false })).toEqual({
-      ok: true,
-      value: { answer: 'y' },
+  it('passes the flag through when true', async () => {
+    expect(await answer({ answer: 'y', openedByClient: true })).toEqual({
+      status: 200,
+      args: ['p1', 'y', undefined, true],
     });
-    expect(parseAnswer({ answer: 'n' })).toEqual({ ok: true, value: { answer: 'n' } });
   });
 
-  it('rejects a non-boolean rather than coercing it', () => {
-    const r = parseAnswer({ answer: 'y', openedByClient: 'yes' });
-    expect(r.ok).toBe(false);
+  it('omits it when false or absent, so a plain answer stays a plain answer', async () => {
+    expect((await answer({ answer: 'y', openedByClient: false })).args).toEqual([
+      'p1',
+      'y',
+      undefined,
+      undefined,
+    ]);
+    expect((await answer({ answer: 'n' })).args).toEqual(['p1', 'n', undefined, undefined]);
   });
 
-  it('still carries cancelled alongside it', () => {
-    expect(parseAnswer({ answer: 'n', cancelled: true, openedByClient: true })).toEqual({
-      ok: true,
-      value: { answer: 'n', cancelled: true, openedByClient: true },
-    });
+  it('rejects a non-boolean rather than coercing it', async () => {
+    expect(await answer({ answer: 'y', openedByClient: 'yes' })).toEqual({ status: 400, args: [] });
+  });
+
+  it('still carries cancelled alongside it', async () => {
+    expect((await answer({ answer: 'n', cancelled: true, openedByClient: true })).args).toEqual([
+      'p1',
+      'n',
+      true,
+      true,
+    ]);
   });
 });

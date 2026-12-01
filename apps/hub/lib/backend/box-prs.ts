@@ -13,7 +13,7 @@ import {
   type TimelineEvent,
   type WorkspaceRecord,
 } from '@agentbox/relay';
-import type { GithubPrSync } from './github-prs';
+import type { GithubPrSync } from '../../app/(workspaces)/lib/github-prs';
 import type { Box, BoxPr } from '../boxes/types';
 
 interface PrCandidate extends BoxPr {

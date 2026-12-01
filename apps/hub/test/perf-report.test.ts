@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxResources } from '@agentbox/core';
 import type { ActivityEvent } from '@agentbox/relay';
-import type { PerfBucketView } from '../lib/backend/perf';
+import type { PerfBucketView } from '../app/(benchmarks)/lib/perf';
 import {
   aggregateBoot,
   aggregateFailures,
@@ -11,11 +11,11 @@ import {
   summarizeBox,
   throughputSeries,
   type PerfErrorRow,
-} from '../lib/backend/perf-report';
-import type { PerfTurnRow } from '../lib/backend/perf-turns';
+} from '../app/(benchmarks)/lib/perf-report';
+import type { PerfTurnRow } from '../app/(benchmarks)/lib/perf-turns';
 import { bucketFlags, bucketState, throttledShare } from '../lib/perf-flags';
 import { openSqlitePerfRepo } from '../lib/perf-sqlite';
-import { createPerfService } from '../lib/backend/perf';
+import { createPerfService } from '../app/(benchmarks)/lib/perf';
 
 const T0 = Date.parse('2026-11-29T10:00:00.000Z');
 

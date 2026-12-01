@@ -2,8 +2,12 @@
 // Phase 5): the Phase 2 and 3 perf tables of the hub's history database, read
 // across every box for one day. Its own connection; writes nothing. A table
 // that does not exist yet (the history store never opened) reads as empty.
-import type { PerfBucketData } from './backend/perf';
-import type { BenchSource, BenchTurnInput, BenchErrorInput } from './backend/bench-share';
+import type { PerfBucketData } from '../app/(benchmarks)/lib/perf';
+import type {
+  BenchSource,
+  BenchTurnInput,
+  BenchErrorInput,
+} from '../app/(benchmarks)/lib/bench-share';
 
 interface Db {
   exec(sql: string): void;

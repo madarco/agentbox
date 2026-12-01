@@ -3,35 +3,66 @@ import type { AddBoxAgentResult } from '../backend/box-agents';
 import type { SwitchRequest, SwitchResult } from '../../app/(subscriptions)/lib/account-switch';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
-import type {
-  HubState,
-  ManagerView,
-  ProviderOption,
-  ProviderSizeCheck,
-  WorkspaceView,
-} from './types';
+import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
+import type { HubState } from './types';
 import type { AgentId } from '@agentbox/core';
 import type { CheckoutBackend, ProjectsBackend } from '../../app/(projects)/lib/backend-types';
-import type { GitAccountView } from '@agentbox/relay';
 import type {
-  AddWorkspaceInput,
-  BoxTaskSummary,
-  HostSession,
-  ManagerBoxTarget,
-  ManagerHeartbeat,
-  ManagerRegistration,
-  ManagerStatus,
-  TimelineEvent,
-  TimelineEventInput,
-  TimelineEventType,
-  TimelineNoteKind,
-  TimelinePr,
-  TimelineStamp,
-  WorkspaceProjectInput,
-  WorkTask,
-  WorkTaskExternalRef,
-  WorkTaskStatus,
-} from '@agentbox/relay';
+  ManagerBackend,
+  TimelineBackend,
+  TimelineMeta,
+  WorkspaceBackend,
+} from '../../app/(workspaces)/lib/backend-types';
+
+export type * from '../../app/(workspaces)/lib/backend-types';
+// The system domain's types live with it (app/(system)/lib/backend-types.ts).
+import type {
+  OpenTargetInfo,
+  OpenTargetsReport,
+  OpenTargets,
+  PruneResultView,
+  PruneGeneralView,
+  CloudOrphanView,
+  PruneCloudView,
+  PruneView,
+  RemoteDockerHostView,
+  GitIdentityView,
+  GitIdentityBackend,
+  GitAccessInstallation,
+  GitAccessApp,
+  GitAccessView,
+  GitAccessBackend,
+  GitAccountsListView,
+  GitAccountCheckView,
+  GitAccountAddView,
+  GitAccountRemoveView,
+  GitAccountLoginView,
+  GitAccountsBackend,
+  SystemBackend,
+} from '../../app/(system)/lib/backend-types';
+export type {
+  OpenTargetInfo,
+  OpenTargetsReport,
+  OpenTargets,
+  PruneResultView,
+  PruneGeneralView,
+  CloudOrphanView,
+  PruneCloudView,
+  PruneView,
+  RemoteDockerHostView,
+  GitIdentityView,
+  GitIdentityBackend,
+  GitAccessInstallation,
+  GitAccessApp,
+  GitAccessView,
+  GitAccessBackend,
+  GitAccountsListView,
+  GitAccountCheckView,
+  GitAccountAddView,
+  GitAccountRemoveView,
+  GitAccountLoginView,
+  GitAccountsBackend,
+};
 
 // Result of a lifecycle server action.
 // `refused`: the hub said no before trying (an unknown box, a box mid account
@@ -67,26 +98,6 @@ export type BoxOpResult =
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
 // @agentbox/* packages out of the Next bundle, like AGENTS/PROVIDERS in validate.ts.
 export type OpenInApp = 'claude' | 'codex' | 'herdr' | 'cmux' | 'vscode' | 'iterm2' | 'finder';
-
-// One app's install/eligibility, as reported by the CLI's `open --targets --json`.
-// `providers` (when present) limits the app to boxes on those providers (e.g.
-// codex -> ['hetzner']); omitted means any provider.
-export interface OpenTargetInfo {
-  available: boolean;
-  /** Why the app is unavailable (install hint); present only when !available. */
-  reason?: string;
-  providers?: string[];
-}
-
-export type OpenTargetsReport = Record<OpenInApp, OpenTargetInfo>;
-
-// `supported` is false when the hub can't launch host GUI apps at all (a remote
-// hub profile, or a non-macOS host) — the UI then shows no Open-in controls.
-// `targets` is null in that case, or when the host probe failed.
-export interface OpenTargets {
-  supported: boolean;
-  targets: OpenTargetsReport | null;
-}
 
 // One supervised service, normalized from either a live `agentbox-ctl status`
 // pull or the persisted box-status snapshot. Fields absent in the persisted
@@ -495,48 +506,6 @@ export type CheckpointCreateResult =
     }
   | { ok: false; error: string; refused?: true };
 
-// ── prune (fleet cleanup) ──
-
-// Local (docker) prune outcome — mirrors sandbox-docker's PruneResult (duplicated
-// to keep @agentbox/* out of the Next bundle, like OPEN_IN_APPS above) plus the
-// orphan per-project config dirs the --all tier removes.
-export interface PruneResultView {
-  removedRecords: string[];
-  removedContainers: string[];
-  removedVolumes: string[];
-  removedSnapshotDirs: string[];
-  removedBoxDirs: string[];
-  removedCheckpointImages: string[];
-  dryRun: boolean;
-}
-
-export interface PruneGeneralView {
-  kind: 'general';
-  result: PruneResultView;
-  projectConfigs: string[];
-}
-
-// One untracked cloud sandbox the credentials can see but this fleet doesn't track.
-export interface CloudOrphanView {
-  sandboxId: string;
-  name?: string;
-  state?: string;
-  createdAt?: string;
-}
-
-export interface PruneCloudView {
-  kind: 'cloud';
-  provider: string;
-  dryRun: boolean;
-  orphans: CloudOrphanView[];
-  deleted: number;
-  failed: number;
-  // Control-box registrations reaped for the deleted sandboxes (0 on a dry run).
-  reaped: number;
-}
-
-export type PruneView = PruneGeneralView | PruneCloudView | { kind: 'error'; error: string };
-
 // ── agent state ──
 
 // The box's in-box coding-agent status snapshot. Bodies are typed `unknown` here
@@ -575,10 +544,9 @@ export interface HubBackend
     ProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
-    GitIdentityBackend,
-    GitAccessBackend,
-    GitAccountsBackend,
+    SystemBackend,
     HubSkillsBackend,
+    ApprovalsBackend,
     HostSessionsBackend {
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
@@ -621,65 +589,12 @@ export interface HubBackend
   // token is an exec into the box, and it is a live credential that has no
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
-  // Answer a pending host-action approval; resolves the parked in-box RPC.
-  // `cancelled` marks a dismissal distinctly from a plain deny in the audit
-  // trail (the `agent approve --cancel` capability); both resolve as not-approved.
-  // `openedByClient` is for `open-link` only: the caller already opened the URL
-  // on its own machine, so the host must not open it again. Answering is also
-  // the CLAIM — `ok: false` means another surface got there first.
-  answerApproval(
-    id: string,
-    answer: 'y' | 'n',
-    cancelled?: boolean,
-    openedByClient?: boolean,
-  ): Promise<ActionResult>;
-  // Provider list enriched with base-image freshness (`baseStatus`/
-  // `baseStaleReason`). Off the getData() hot path — computing it loads provider
-  // code + hashes the runtime build context (memoized with a short TTL). Backs
-  // GET /api/v1/providers?freshness=1 so the default endpoint stays fast.
-  // `expandRemoteDockerHosts` (create pickers only) replaces the single
-  // remote-docker entry with one `docker:<alias>` option per registered host.
-  providersWithFreshness(opts?: { expandRemoteDockerHosts?: boolean }): Promise<ProviderOption[]>;
   // Enqueue a background create job for a registered project; returns the jobId.
   create(input: CreateBoxInput, meta?: TimelineMeta): Promise<CreateBoxResult>;
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
   createPreflight(input: CreatePreflightInput): Promise<CreatePreflightResult>;
-  // Persist a provider's credentials (validated against the cloud, then written
-  // to ~/.agentbox/secrets.env). `fields` is provider-specific (e.g. { apiKey },
-  // { token }, { token, teamId?, projectId? }). Never returns secret values.
-  setProviderCredentials(id: string, fields: Record<string, string>): Promise<ActionResult>;
-  // Would creating a box at `size` on this provider actually get that size?
-  // Most backends honour a size per create and answer `false`. Daytona and e2b
-  // fix resources when the base is baked and discard anything else, so they
-  // answer `true` with the sentence to show the user — which is what lets a
-  // create form re-bake only when it has to, instead of on every size change.
-  // A provider with no `sizeIgnoredReason` hook answers `false`.
-  // With `location`, also asks the provider's live catalog (`checkPlacement`)
-  // whether that size (empty = the configured default) exists there.
-  checkProviderSize(
-    id: string,
-    size: string,
-    where?: { location?: string; agent?: string; projectId?: string },
-  ): Promise<ProviderSizeCheck>;
-  // Enqueue a background image-bake (prepare) job for a provider; returns the
-  // jobId (progress streams over the per-job log SSE, like create). Reuses an
-  // in-flight bake for the same provider if one exists.
-  prepareProvider(
-    id: string,
-    opts?: {
-      force?: boolean;
-      /** Each agent's declared settings, keyed by agent id. */
-      agentSettings?: Readonly<Record<string, Readonly<Record<string, string | boolean>>>>;
-      /** Agents to bake into the base. Omitted/empty = agentless. */
-      agents?: string[];
-      build?: boolean;
-      size?: string;
-      location?: string;
-      name?: string;
-    },
-  ): Promise<CreateBoxResult>;
   // List a directory on the hub host for the folder picker. `dir` defaults to the
   // user's home; entries are the immediate subdirectories.
   browseDir(dir?: string): Promise<BrowseDirResult>;
@@ -745,13 +660,6 @@ export interface HubBackend
     opts: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean },
   ): Promise<CheckpointCreateResult>;
 
-  // ── prune (fleet cleanup) ──
-  // Without `provider` (or provider === 'docker'): remove orphan docker records/
-  // resources (`pruneBoxes`) + orphan project configs. With a cloud provider:
-  // enumerate untracked sandboxes, and (when !dryRun) delete them + reap their
-  // control-box registrations.
-  pruneFleet(opts: { all?: boolean; dryRun?: boolean; provider?: string }): Promise<PruneView>;
-
   // ── agent state ──
   // The box's in-box coding-agent status snapshot (from the persisted status
   // store). null when the hub doesn't know the box; `{ claude: null }` when it
@@ -779,45 +687,10 @@ export interface HubBackend
   ): Promise<BoxLogAttachSpec>;
 
   // ── host "open in" launchers (localhost hub on macOS only) ──
-  // Which host apps are installed + provider-eligible, for the detail-page menu.
-  // `supported: false` when the hub can't launch host GUIs (remote/non-macOS).
-  openTargets(): Promise<OpenTargets>;
   // Launch the box in a host app by re-shelling the installed `agentbox open
   // <id> --in <app>` (which owns all the SSH-alias / deep-link / terminal-spawn
   // logic). Refuses when openTargets() would report unsupported.
   openIn(id: string, app: OpenInApp): Promise<ActionResult>;
-
-  // ── remote-docker host aliases (~/.agentbox/remote-docker-hosts.json) ──
-  // List the registered remote-docker host aliases with their baked/default state.
-  listRemoteDockerHosts(): Promise<RemoteDockerHostView[]>;
-  // Register an alias -> SSH connection: validates + probes the host (ssh + docker)
-  // before saving. Does NOT bake the image (would block for minutes). `default`
-  // also pins it as box.remoteDockerHost (global).
-  //
-  // `connection` + `identity` arrive when another machine SHARES one of its
-  // engines with this hub: the ssh string may be an alias only that machine can
-  // resolve, so the sender includes the `ssh -G` expansion and a private key
-  // minted for us. The key is written to this hub's own key dir (0600) and the
-  // probe runs with it, so success means WE can reach the engine.
-  addRemoteDockerHost(
-    alias: string,
-    ssh: string,
-    opts?: {
-      default?: boolean;
-      connection?: { host: string; user?: string; port?: number };
-      identity?: string;
-    },
-  ): Promise<ActionResult>;
-  // Forget an alias: drops it from the registry + baked-image record, clears the
-  // global default if it pointed here. Returns the box names created against the
-  // alias (now unreachable) so the caller can warn. Local record only.
-  removeRemoteDockerHost(
-    alias: string,
-  ): Promise<{ ok: true; boxesAffected: string[] } | { ok: false; error: string }>;
-  // Enqueue a background bake of the box image on one host (async; returns the
-  // jobId — progress streams over GET /jobs/{id}/logs, like prepareProvider).
-  // Reuses an in-flight bake for the same host if one exists.
-  bakeRemoteDockerHost(alias: string): Promise<CreateBoxResult>;
 
   // ── workspace sync / clone (host <-> live box) ──
 
@@ -1032,589 +905,6 @@ export type PrepareCloneResult =
     }
   | { ok: false; error: string };
 
-// One remote-docker host alias, as surfaced by the hub API.
-export interface RemoteDockerHostView {
-  alias: string;
-  /** The SSH connection string the alias resolves to. */
-  ssh: string;
-  /** Whether the box image is baked on this host (from the prepared-state record). */
-  baked: boolean;
-  bakedImageRef?: string;
-  /** Whether this alias is the configured default (box.remoteDockerHost). */
-  default: boolean;
-  /**
-   * True when this hub holds its own key for the host — i.e. the entry was
-   * shared with it rather than registered from its own `~/.ssh/config`.
-   */
-  managedKey?: boolean;
-}
-
-// ── workspaces / tasks / manager ──
-
-/**
- * A host agent session as the CLI names it (`X-AgentBox-Session`), plus the turn
- * that caller read from its own transcript (`X-AgentBox-Session-Turn`).
- *
- * The turn is client-asserted and only usable for a manager whose transcript is
- * NOT on this hub: where the hub can read it, it does, and ignores this.
- */
-export interface TimelineSessionRef {
-  agent: string;
-  sessionId: string;
-  turn?: number;
-  prompt?: string;
-}
-
-/** Who made a mutation (for the timeline), and the note explaining it, if any. */
-export interface TimelineMeta {
-  stamp?: TimelineStamp;
-  /**
-   * The caller's `X-AgentBox-Session`, not yet resolved: set instead of `stamp`
-   * when the route does not know the workspace, which the backend resolves it in.
-   */
-  session?: TimelineSessionRef;
-  note?: string;
-}
-
-/**
- * Where a row sits when the timeline is drawn as a branch graph. Added at read
- * time over the whole log, so a lane keeps its id and fork on every page.
- */
-export interface TimelineLane {
-  /** `trunk`, `box:<boxId>`, or `branch:<head>` for a pull request no box is known to own. */
-  id: string;
-  kind: 'trunk' | 'box' | 'branch';
-  /** On the lane's oldest row: the lane it forked from. */
-  from?: string;
-  /** `pr.merged`: the lane it merged into. The row itself stays on its own lane. */
-  into?: string;
-  /** The lane's branch, on its first row and on every row where it changes. */
-  branch?: string;
-  /** On the lane's newest item and on its live rows: the lane goes on past that row. */
-  open?: boolean;
-}
-
-/** A timeline row: an event, or a `plan` that several `task.created` events collapsed into. */
-export interface TimelineItem extends Omit<TimelineEvent, 'type'> {
-  type: TimelineEventType | 'plan';
-  /** `plan`: how many tasks it created. */
-  count?: number;
-  /** `pr.merged`: a message about this PR was sent to the manager before it merged. */
-  approvedByYou?: boolean;
-  /** The branch on the web (`…/tree/<branch>`); added at read time, only when its GitHub repo is known. */
-  branchUrl?: string;
-  lane?: TimelineLane;
-}
-
-/** A row that is true now, built at read time and never stored. */
-export interface TimelineLiveItem {
-  id: string;
-  type: 'task.in_progress' | 'pr.ready';
-  at: string;
-  boxId?: string;
-  boxName?: string;
-  agent?: string;
-  branch?: string;
-  /** As on {@link TimelineItem}. */
-  branchUrl?: string;
-  managerId?: string;
-  task?: { id: string; title: string };
-  taskIds?: string[];
-  /** `task.in_progress` on a running box: its uncommitted diff. */
-  filesChanged?: number;
-  additions?: number;
-  deletions?: number;
-  pr?: TimelinePr;
-  /** `pr.ready`: waiting for someone to approve the merge. */
-  awaiting?: boolean;
-  /** `pr.ready`: a message about it was already sent to the manager. */
-  approved?: boolean;
-  /** As on {@link TimelineItem}; always `open`. */
-  lane?: TimelineLane;
-}
-
-export interface TimelineSummary {
-  since: string;
-  merged: number;
-  additions: number;
-  deletions: number;
-  tasksDone: number;
-  /** Ready PRs nobody approved yet, plus pending approvals on the workspace's boxes. */
-  awaiting: number;
-}
-
-export interface TimelineResponse {
-  items: TimelineItem[];
-  live: TimelineLiveItem[];
-  summary?: TimelineSummary;
-  github: 'ok' | 'syncing' | 'unavailable';
-}
-
-export interface TimelineQuery {
-  before?: string;
-  since?: string;
-  limit?: number;
-  /** `false`: report the GitHub sync's last status without starting one (a frequent, cheap read). */
-  sync?: boolean;
-  /**
-   * Only one manager session's rows: the ones it stamped, and the ones on a box it owns.
-   * An id no manager in the workspace has yields an empty timeline, not an error.
-   */
-  managerId?: string;
-}
-
-export type ManagerNoteResult = { ok: true; event: TimelineEvent } | { ok: false; error: string };
-
-/** How a message reached the manager: its hub tmux session, its terminal's pane, or a resume. */
-export type ManagerMessageDelivery = 'session' | 'pane' | 'resumed';
-
-export type ManagerMessageResult =
-  | {
-      ok: true;
-      delivered: ManagerMessageDelivery;
-      manager: ManagerView;
-      event: TimelineEvent | null;
-    }
-  | {
-      ok: false;
-      error: string;
-      code?: 'manager_unreachable';
-      /** The machine the manager runs on: where the client retries. */
-      details?: { host: string; machineId?: string };
-    };
-
-/**
- * A manager op refused because this hub is not the machine the manager runs on.
- * `details.host` is where it does run — its own hostname, for a client whose
- * local hub holds the process while a control box holds the record.
- */
-export interface ManagerWrongHost {
-  ok: false;
-  error: string;
-  code: 'wrong_host';
-  details: { host: string; machineId?: string; hosts?: string[]; machineIds?: (string | null)[] };
-}
-
-/** The timeline domain slice (`lib/backend/timeline.ts`). */
-/**
- * The result of appending one forwarded event: the event when it landed, nothing
- * when its `key` was already in the log (a retried report lands once).
- */
-export type TimelineRecordResult =
-  | { ok: true; event?: TimelineEvent }
-  | { ok: false; error: string };
-
-export interface TimelineBackend {
-  /** `null` = unknown workspace. */
-  getTimeline(wsId: string, q?: TimelineQuery): Promise<TimelineResponse | null>;
-  /**
-   * Append one event a hub that does NOT hold the store produced (a PC's docker
-   * box, its queue worker). `null` = unknown workspace. The caller is
-   * authenticated by the same `/api/v1` Bearer as every other route.
-   */
-  recordTimelineEvent(
-    wsId: string,
-    input: TimelineEventInput,
-  ): Promise<TimelineRecordResult | null>;
-  /**
-   * Title and line counts of every PR any workspace timeline has seen, keyed
-   * `owner/name#number` lowercased. The activity ledger keeps only a PR's repo and number,
-   * so the usage page's "Recently merged" names a PR from here.
-   */
-  prDetails(): Promise<Map<string, PrDetail>>;
-}
-
-export interface PrDetail {
-  title: string;
-  additions?: number;
-  deletions?: number;
-}
-
-export type WorkspaceResult = { ok: true; workspace: WorkspaceView } | { ok: false; error: string };
-/** `invalid`: the request itself is wrong (400), not the resource's state (409). */
-export type TaskResult =
-  | { ok: true; task: WorkTask }
-  | { ok: false; error: string; invalid?: true };
-export type TasksResult = { ok: true; tasks: WorkTask[] } | { ok: false; error: string };
-export type ManagerResult =
-  | {
-      ok: true;
-      manager: ManagerView;
-      /** Said with a stop that left the agent's session running (Claude's background daemon). */
-      notice?: string;
-    }
-  | { ok: false; error: string }
-  | ManagerWrongHost;
-export type DetectManagerResult =
-  | { ok: true; manager: ManagerView; workspace: WorkspaceView; created: boolean }
-  | { ok: false; error: string; invalid?: true };
-
-/** What `listResumableHostSessions` answers: the picker's rows, plus whether this agent has any. */
-export interface ManagerSessionsResult {
-  agent: string;
-  /** False when this agent's on-disk session format is not one we can resume. */
-  supported: boolean;
-  sessions: HostSession[];
-}
-
-/**
- * The sessions listing, or a refusal — an agent's sessions are files in the
- * folder, so only the machine that has the folder can list them.
- */
-export type ManagerSessionsAnswer =
-  | { ok: true; sessions: ManagerSessionsResult }
-  | { ok: false; error: string }
-  | ManagerWrongHost;
-
-export interface TaskFilter {
-  projectId?: string;
-  boxId?: string;
-  status?: WorkTaskStatus;
-  managerId?: string;
-}
-
-export interface AddTaskInput {
-  title: string;
-  description?: string;
-  projectId?: string;
-  dependsOn?: string[];
-  createdBy?: WorkTask['createdBy'];
-  externalRef?: WorkTaskExternalRef;
-  boxId?: string;
-  boxJobId?: string;
-  managerId?: string;
-}
-
-export interface UpdateTaskInput {
-  title?: string;
-  description?: string;
-  status?: WorkTaskStatus;
-  /** `null` clears the project scope; `undefined` leaves it as it was. */
-  projectId?: string | null;
-  dependsOn?: string[];
-  externalRef?: WorkTaskExternalRef;
-  /** `null` clears the manager; `undefined` leaves it as it was. */
-  managerId?: string | null;
-}
-
-/** A box that exists, or the create job that will become one. */
-export type AssignTarget = { boxId: string } | { boxJobId: string };
-
-export interface StartManagerInput {
-  /** An agent the hub's registry knows. There is no free-form command: the
-   *  manager runs on the HUB'S machine, not inside a box. */
-  agent: string;
-  /** Resume this session. One an existing manager already holds resumes THAT manager. */
-  sessionId?: string;
-  /** With a `sessionId` whose hub-run manager is running: restart it instead of refusing. */
-  restart?: boolean;
-}
-
-/** What the CLI sends from inside a host agent session. */
-export interface DetectManagerInput {
-  agent: string;
-  sessionId: string;
-  /** Absolute folder the session runs in, on the caller's machine. */
-  cwd: string;
-  pid?: number;
-  /** Hostname of the caller's machine: its label. */
-  host?: string;
-  /** `getMachineId()` of the caller's machine; absent from a client that predates machine ids. */
-  machineId?: string;
-  /** `$AGENTBOX_MANAGER`: set inside a hub-run manager's own session. */
-  managerId?: string;
-  /** `$TMUX_PANE` of the session's terminal, so a message can be typed into it. */
-  tmuxPane?: string;
-  /**
-   * The AgentBox tmux session (`agentbox-manager-*`) the caller runs in. The hub
-   * checks it exists here and starts in `cwd`, then records the manager as run
-   * from it.
-   */
-  tmuxSession?: string;
-  /**
-   * `$AGENTBOX_MANAGER_RUN`: the run id the caller's pty host minted. It is what
-   * makes `managerId` believable for a pty manager — the env var alone is not,
-   * since Claude's daemon leaks it into unrelated sessions.
-   */
-  runId?: string;
-  /** A box (or create job) this session just made, attached in the same call. */
-  boxId?: string;
-  boxJobId?: string;
-  /**
-   * The caller's scan of `cwd`, used only when no workspace contains it and one
-   * is created here. The folders are on the caller's machine, so the hub cannot
-   * scan them itself.
-   */
-  projects?: WorkspaceProjectInput[];
-  /** The caller's `$HOME`: the folder rules refuse a workspace at (or above) it. */
-  home?: string;
-}
-
-export interface ManagerFilter {
-  workspaceId?: string;
-  status?: ManagerStatus;
-}
-
-/**
- * The manager domain slice (`lib/backend/managers.ts`): host agent sessions
- * that orchestrate boxes, many per workspace.
- */
-export interface ManagerBackend {
-  /** Register (or refresh) the session a CLI call came from, creating its workspace if none contains it. */
-  detectManager(input: DetectManagerInput): Promise<DetectManagerResult>;
-  /** Keep a hub-run session alive with no client attached, or stop doing so. */
-  pinManager(id: string, pinned: boolean): Promise<ManagerResult>;
-  listManagers(filter?: ManagerFilter): Promise<ManagerView[]>;
-  getManager(id: string): Promise<ManagerView | null>;
-  /** `null` = unknown workspace. */
-  listWorkspaceManagers(wsId: string): Promise<ManagerView[] | null>;
-  startManager(wsId: string, input: StartManagerInput, meta?: TimelineMeta): Promise<ManagerResult>;
-  /**
-   * Record a manager session another machine opened in tmux (its hub started the
-   * process; this hub owns the workspace). One of the only two manager writes a
-   * control box takes from another host — the other is `reportManager`.
-   */
-  registerManager(
-    wsId: string,
-    input: ManagerRegistration,
-    meta?: TimelineMeta,
-  ): Promise<ManagerResult>;
-  /** Store what the machine a manager runs on reports about it. */
-  reportManager(id: string, beat: ManagerHeartbeat): Promise<ManagerResult>;
-  resumeManager(id: string, meta?: TimelineMeta): Promise<ManagerResult>;
-  stopManager(id: string, meta?: TimelineMeta): Promise<ManagerResult>;
-  /**
-   * Open a claude manager's detached Claude background session in a hub tmux
-   * session (`claude attach`). The record's kind and session are unchanged.
-   */
-  attachManager(id: string): Promise<ManagerResult>;
-  /**
-   * The timeline stamp for a session (the CLI's `X-AgentBox-Session`) or a
-   * manager id: its manager, turn and that turn's prompt. With `wsId`, only a
-   * manager of that workspace. Never writes.
-   */
-  timelineStamp(
-    ref: TimelineSessionRef | { managerId: string },
-    wsId?: string,
-  ): Promise<TimelineStamp | undefined>;
-  /**
-   * Record a manager note, stamped with the manager's current turn — read from
-   * the transcript here, or asserted by `meta` when the caller is that manager
-   * on the machine that can read it.
-   */
-  addManagerNote(
-    id: string,
-    input: { text: string; kind?: TimelineNoteKind },
-    meta?: TimelineMeta,
-  ): Promise<ManagerNoteResult>;
-  /** Type a message into the manager's session (resuming a stopped one with it). */
-  sendManagerMessage(
-    id: string,
-    input: { text: string; prNumber?: number; repo?: string },
-    meta?: TimelineMeta,
-  ): Promise<ManagerMessageResult>;
-  /** Forget a manager record. Refused while it runs, unless `force`. */
-  removeManager(id: string, opts?: { force?: boolean }): Promise<ActionResult>;
-  /**
-   * Report every manager THIS machine runs to the hub that holds its record, so
-   * a control box can show a live status for a session it cannot probe. A no-op
-   * (0) when the records are on this disk. Driven by the hub daemon's heartbeat
-   * loop and after every manager mutation.
-   */
-  reportManagers(): Promise<number>;
-  listManagerSessions(wsId: string, agent?: string): Promise<ManagerSessionsAnswer | null>;
-  /**
-   * Record that a manager's create produced this box, or the job building one.
-   * Best-effort from `create()`, and from the `attach-box` route the hub that
-   * built the box posts when the record lives on another hub.
-   */
-  attachManagerBox(managerId: string, target: ManagerBoxTarget): Promise<ActionResult>;
-  /** boxId | create-job id -> managerId, for `Box.managerId` in getData(). */
-  managerByBox(): Promise<Map<string, string>>;
-}
-
-/**
- * The workspace domain slice (`lib/backend/workspaces.ts`). Split out of the
- * monolithic backend so new domains land in their own file; `HubBackend`
- * extends it, so callers still see one object.
- */
-export interface WorkspaceBackend {
-  listWorkspaces(): Promise<WorkspaceView[]>;
-  getWorkspace(id: string): Promise<WorkspaceView | null>;
-  /**
-   * Register (or refresh) a workspace from a scan the CLIENT ran: the folders
-   * are on `input.host`, which need not be this hub's machine. Idempotent.
-   */
-  addWorkspace(input: AddWorkspaceInput): Promise<WorkspaceResult>;
-  renameWorkspace(id: string, name: string): Promise<WorkspaceResult>;
-  /** Unregister. The folder, its projects and their boxes are untouched. Refused while a manager runs, unless `force`. */
-  removeWorkspace(id: string, opts?: { force?: boolean }): Promise<ActionResult>;
-
-  /** `null` = unknown workspace (so a route can answer 404 rather than an empty list). */
-  listTasks(wsId: string, filter?: TaskFilter): Promise<WorkTask[] | null>;
-  listAllTasks(filter?: TaskFilter & { workspaceId?: string }): Promise<WorkTask[]>;
-  getTask(wsId: string, taskId: string): Promise<WorkTask | null>;
-  addTask(wsId: string, input: AddTaskInput, meta?: TimelineMeta): Promise<TaskResult>;
-  updateTask(
-    wsId: string,
-    taskId: string,
-    patch: UpdateTaskInput,
-    meta?: TimelineMeta,
-  ): Promise<TaskResult>;
-  completeTask(wsId: string, taskId: string, meta?: TimelineMeta): Promise<TaskResult>;
-  removeTask(wsId: string, taskId: string, meta?: TimelineMeta): Promise<ActionResult>;
-  assignTasks(
-    wsId: string,
-    ids: string[],
-    target: AssignTarget,
-    meta?: TimelineMeta,
-  ): Promise<TasksResult>;
-  unassignTasks(wsId: string, ids: string[], meta?: TimelineMeta): Promise<TasksResult>;
-  /**
-   * The box is gone (destroyed, or pruned): every task on it goes back to the
-   * backlog and every manager drops it.
-   */
-  boxGone(boxId: string): Promise<void>;
-  /** `ids` must be an exact permutation of the workspace's tasks. */
-  reorderTasks(wsId: string, ids: string[], meta?: TimelineMeta): Promise<TasksResult>;
-
-  /** projectId -> workspaceId, for `Project.workspaceId` in getData(). */
-  workspaceIdByProject(): Promise<Map<string, string>>;
-  /** Task roll-ups for `Box.tasks`, keyed by box id and by pending create-job id. */
-  taskSummaries(): Promise<{
-    byBox: Map<string, BoxTaskSummary>;
-    byJob: Map<string, BoxTaskSummary>;
-  }>;
-}
-
 export type AccountResult<T> =
   | { ok: true; value: T }
   | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict'; error: string };
-
-/** `GET/PUT /api/v1/settings/git-identity`: the hub's default committer identity. */
-export interface GitIdentityView {
-  identity: { name: string; email: string } | null;
-  /** Set on an `ifUnset` write that found an identity already in force. */
-  unchanged?: true;
-}
-
-export interface GitIdentityBackend {
-  getHubGitIdentity(): Promise<GitIdentityView>;
-  /** `{ identity: {name, email} | null, ifUnset? }`. */
-  setHubGitIdentity(input: unknown): Promise<AccountResult<GitIdentityView>>;
-}
-
-/** Where a GitHub App is installed (`GET /app/installations`). */
-export interface GitAccessInstallation {
-  account: string;
-  repositories: 'all' | 'selected';
-}
-
-export interface GitAccessApp {
-  id: string;
-  name?: string;
-  slug?: string;
-  url?: string;
-  owner?: string;
-  installations?: GitAccessInstallation[];
-}
-
-/**
- * `GET /api/v1/settings/git-access`: how this hub reaches GitHub. `local` = the
- * PC's own git and `gh`; `gh` = a token `hub setup` copied to the control box;
- * `app` = a GitHub App leasing 1-hour single-repo tokens. Never carries a token.
- */
-export interface GitAccessView {
-  mode: 'local' | 'gh' | 'app';
-  /** The GitHub host the credential is for (`github.com` unless `GH_HOST`). */
-  host: string;
-  /** `local`: the PC's `gh` login; `gh`: the account the hub's token resolves to. */
-  login?: string;
-  /** `gh` only: whether the hub holds a token at all. */
-  tokenPresent?: boolean;
-  /** `gh` only: GitHub answered 401 for the token. */
-  tokenRejected?: true;
-  /**
-   * `app`: the App boxes lease from. `gh`: present (id only) when an App is
-   * configured too, because the create worker clones through it.
-   */
-  app?: GitAccessApp;
-  /** Why `login` / `app` details are missing, when a lookup failed. */
-  error?: string;
-}
-
-export interface GitAccessBackend {
-  getGitAccess(): Promise<GitAccessView>;
-}
-
-/** `GET /api/v1/settings/git-accounts` (docs/hub-git-accounts-plan.md). Never a token. */
-export interface GitAccountsListView {
-  /** False off a control box in `hub.gitAuth=gh` mode; `reason` says why. */
-  available: boolean;
-  reason?: string;
-  accounts: GitAccountView[];
-}
-
-/** What GitHub said about a token, before anything is stored. */
-export interface GitAccountCheckView {
-  host: string;
-  login: string;
-  /** Classic token scopes (`X-OAuth-Scopes`); empty for fine-grained tokens. */
-  scopes: string[];
-  /** The scopes far beyond what the hub needs. */
-  overbroad: string[];
-  /** Read access to the known repos of the named owners. */
-  access: { repo: string; ok: boolean; status: number }[];
-  warnings: string[];
-}
-
-export interface GitAccountAddView {
-  account: GitAccountView;
-  check: GitAccountCheckView;
-  warnings: string[];
-  /** Owners `replace` moved off another login. */
-  moved: { owner: string; from: string }[];
-}
-
-export interface GitAccountRemoveView {
-  host: string;
-  login: string;
-  owners: string[];
-  /** The whole account went (not just one owner). */
-  accountRemoved: boolean;
-}
-
-/** A hub-run `gh auth login` device sign-in. Never carries the token. */
-export interface GitAccountLoginView {
-  session: string;
-  host: string;
-  owners: string[];
-  /**
-   * `starting` until gh prints the code; `waiting` for the user to approve it;
-   * `saving` while the token is checked and stored; then `done`, `error` or
-   * `cancelled`.
-   */
-  state: 'starting' | 'waiting' | 'saving' | 'done' | 'error' | 'cancelled';
-  userCode?: string;
-  url?: string;
-  /** Set on `done`. */
-  result?: GitAccountAddView;
-  error?: string;
-  startedAt: string;
-  updatedAt: string;
-  expiresAt: string;
-}
-
-export interface GitAccountsBackend {
-  listGitAccounts(): Promise<GitAccountsListView>;
-  checkGitAccountToken(input: unknown): Promise<AccountResult<GitAccountCheckView>>;
-  addGitAccount(input: unknown): Promise<AccountResult<GitAccountAddView>>;
-  removeGitAccount(
-    host: string,
-    login: string,
-    owner?: string,
-  ): Promise<AccountResult<GitAccountRemoveView>>;
-  startGitAccountLogin(input: unknown): Promise<AccountResult<GitAccountLoginView>>;
-  getGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
-  cancelGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
-}

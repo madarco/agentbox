@@ -156,4 +156,83 @@ describe('history scoped by organization', () => {
       failedAt: null,
     });
   });
+
+  it("stamps the perf rows an ingest writes with the session's organization", async () => {
+    const path = join(dir, 'perf.db');
+    const repo = await openSqliteHistoryRepo(path);
+    const now = Date.now();
+    const file = await repo.createFile(
+      {
+        originKey: 'box:box-b',
+        agent: 'claude',
+        path: `projects/-workspace/${SB}.jsonl`,
+        sessionKey: `claude:${SB}`,
+        generation: 0,
+        offset: 0,
+        sha256: '',
+        parseState: null,
+        child: false,
+        updatedAt: now,
+      },
+      B,
+    );
+    await repo.upsertSession(
+      {
+        key: `claude:${SB}`,
+        agent: 'claude',
+        sessionId: SB,
+        boxId: 'box-b',
+        boxName: 'b',
+        provider: 'docker',
+        hostId: null,
+        projectRepoUrl: null,
+        account: null,
+        parentSessionId: null,
+        firstTs: null,
+        lastTs: null,
+        title: null,
+        turns: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        parserVersion: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      B,
+    );
+    await repo.insertRecords(
+      `claude:${SB}`,
+      file.id,
+      [
+        {
+          kind: 'throughput',
+          turnId: 't1',
+          model: 'claude-opus-5-5',
+          outputTokens: 50,
+          startMs: now - 10_000,
+          endMs: now - 5_000,
+          at: 0,
+        },
+        {
+          kind: 'api-error',
+          category: 'overloaded',
+          fatal: false,
+          status: 529,
+          ts: new Date(now - 8_000).toISOString(),
+          at: 10,
+        },
+      ],
+      B,
+    );
+    const db = new DatabaseSync(path);
+    try {
+      for (const t of ['perf_turns', 'perf_api_errors']) {
+        expect(db.prepare(`SELECT organization_id, team_id FROM ${t}`).all()).toEqual([
+          { organization_id: B.organizationId, team_id: B.teamId },
+        ]);
+      }
+    } finally {
+      db.close();
+    }
+  });
 });
