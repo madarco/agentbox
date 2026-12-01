@@ -4,8 +4,8 @@
 // ranking from this hub's own boxes (the chart agent-box.sh/bench leads with),
 // boot time and failure rates by placement, agent throughput and model API
 // errors, and one box's resource timeline; the header holds the opt-in
-// anonymous benchmark's switch. Calls the benchmarks contract through the typed
-// RPC client, and /api/v1/boxes/{id}/perf over REST. `?box=<id>` picks the timeline's box, so a box page
+// anonymous benchmark's switch. Calls the contract through the typed RPC
+// client. `?box=<id>` picks the timeline's box, so a box page
 // can link here.
 
 import type { RankMetric, Rankings } from '@agentbox/usage-view';
@@ -150,13 +150,6 @@ interface Bucket extends FlaggableBucket {
 interface BoxPerf {
   buckets: Bucket[];
   scores: Array<{ at: string; score: number; ms: number }>;
-}
-
-async function getJson<T>(path: string): Promise<T> {
-  const r = await fetch(path, { credentials: 'same-origin' });
-  const body = (await r.json().catch(() => ({}))) as T & { error?: { message?: string } };
-  if (!r.ok) throw new Error(body.error?.message ?? `request failed (${String(r.status)})`);
-  return body;
 }
 
 /**
@@ -935,9 +928,9 @@ function BoxSection({ boxId, onBox }: { boxId: string | null; onBox: (id: string
   // shown: the timeline route reads it by id until retention drops it.
   const id = boxId ?? boxes[0]?.id ?? null;
   const listed = id !== null && boxes.some((b) => b.id === id);
-  // The box timeline is the boxes module's route, still plain REST.
-  const perfPath = id ? `/api/v1/boxes/${encodeURIComponent(id)}/perf?since=${range}` : null;
-  const perf = usePoll<BoxPerf>(perfPath, () => getJson<BoxPerf>(perfPath!));
+  const perf = usePoll<BoxPerf>(id ? `perf:${id}:${range}` : null, () =>
+    hubRpc.boxes.perf({ params: { id: id! }, query: { since: range } }),
+  );
   const row = boxes.find((b) => b.id === id);
   return (
     <>

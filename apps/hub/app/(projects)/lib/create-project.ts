@@ -12,7 +12,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { findProjectRoot } from '@agentbox/config';
-import { PROJECT_NAME_RE } from './project-name-re';
+import { PROJECT_NAME_RE } from '@agentbox/hub-api/forms';
 
 const execFileAsync = promisify(execFile);
 

@@ -1,14 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { DisabledTip } from '@/components/disabled-tip';
 import type { OpenInApp, OpenTargets } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
 import { webOpenTarget } from '@/app/(boxes)/lib/web-open';
 import { SectionLabel } from '@/components/section-label';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 // Display order + labels for the host "open in" apps (mirrors the tray's Open In
@@ -53,21 +54,6 @@ function CopyButton({ url }: { url: string }) {
   );
 }
 
-// Wraps a disabled control so the reason surfaces on hover, instantly (the
-// Tooltip defaults to 0 delay). The trigger is a span because Button's
-// `disabled:pointer-events-none` would swallow the hover on the button itself.
-function DisabledTip({ reason, children }: { reason: string | null; children: ReactNode }) {
-  if (!reason) return <>{children}</>;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className="cursor-not-allowed">{children}</span>
-      </TooltipTrigger>
-      <TooltipContent>{reason}</TooltipContent>
-    </Tooltip>
-  );
-}
-
 // Launch the box in a host app by POSTing to the open endpoint (which re-shells
 // `agentbox open --in <app>`). Availability comes from the host probe
 // (`/api/v1/open-targets`); every app is always listed, but disabled — with the
@@ -81,8 +67,8 @@ function useOpenIn(box: Box) {
     let alive = true;
     void (async () => {
       try {
-        const r = await fetch('/api/v1/open-targets', { credentials: 'same-origin' });
-        if (alive) setTargets(r.ok ? ((await r.json()) as OpenTargets) : null);
+        const t = await hubRpc.system.openTargets();
+        if (alive) setTargets(t as OpenTargets);
       } catch {
         if (alive) setTargets(null);
       }
@@ -128,6 +114,8 @@ function useOpenIn(box: Box) {
 
 export function Access({ box }: { box: Box }) {
   const { webUrl, vncUrl } = box;
+  // VNC is keyboard and mouse control, opening an app runs it on the hub's machine.
+  const denied = useDenied('manageBoxes') ?? null;
   const { apps, supported, pending, launch } = useOpenIn(box);
 
   // Missing-URL reasons for the disabled Open web / Open VNC buttons.
@@ -150,19 +138,22 @@ export function Access({ box }: { box: Box }) {
   // URL at click time (a cloud box's signed preview URL expires) and checks that
   // the Portless proxy really routes the box's VNC alias, falling back to
   // loopback when it does not. It also points the in-box browser at the web app.
-  const vncHref =
-    vncUrl || (box.vncEnabled && box.status === 'running')
+  const vncHref = denied
+    ? null
+    : vncUrl || (box.vncEnabled && box.status === 'running')
       ? `/boxes/${encodeURIComponent(box.id)}/vnc`
       : null;
   const vncReason = vncHref
     ? null
-    : box.vncEnabled === false
-      ? 'VNC is not enabled for this box'
-      : (unreachableReason ?? 'VNC is not available');
+    : denied
+      ? denied
+      : box.vncEnabled === false
+        ? 'VNC is not enabled for this box'
+        : (unreachableReason ?? 'VNC is not available');
 
   // Hosted/remote profile with no reachable endpoint: everything would render
   // permanently disabled — hide the card instead.
-  if (!supported && !webUrl && !vncHref) return null;
+  if (!supported && !webUrl && !vncHref && !(denied && box.vncEnabled)) return null;
 
   return (
     <>
@@ -217,11 +208,11 @@ export function Access({ box }: { box: Box }) {
               {apps.map(({ app, label, icon, disabledReason }) => {
                 const Icon = Icons[icon];
                 return (
-                  <DisabledTip key={app} reason={disabledReason}>
+                  <DisabledTip key={app} reason={denied ?? disabledReason}>
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={disabledReason !== null || pending !== null}
+                      disabled={denied !== null || disabledReason !== null || pending !== null}
                       onClick={() => void launch(app)}
                     >
                       <Icon />

@@ -113,6 +113,12 @@ export const projectsRouter = hub.projects.router({
     return { current: res.current, branches: res.branches };
   }),
 
+  browse: p.browse.use(withBackend).handler(async ({ context: { backend }, input }) => {
+    const res = await backend.browseDir(input.path);
+    if (!res.ok) throw apiError('invalid_request', res.error);
+    return { path: res.path, parent: res.parent, entries: res.entries };
+  }),
+
   createPreflight: p.createPreflight
     .use(withBackend)
     .use(rejectInvalidJson)

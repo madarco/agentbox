@@ -9,6 +9,7 @@ import {
 } from '@/app/(projects)/lib/project-defaults';
 import { sizeAfterLocationChange, sizeChoicesFor } from '@/app/(system)/lib/region-sizes';
 import { Icons, type Icon } from '@/components/icons';
+import { DisabledTip } from '@/components/disabled-tip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,7 +24,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { createBoxAction, listBranchesAction } from '@/app/(boxes)/lib/actions';
+import { useDenied } from '@/app/(iam)/components/identity';
+import { hubRpc } from '@/lib/orpc-client';
 import {
   parseRestoreKey,
   readableStamp,
@@ -113,6 +115,17 @@ export function CreateBoxButton({
   initialRestore?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const denied = useDenied('manageBoxes');
+  if (denied) {
+    return (
+      <DisabledTip reason={denied}>
+        <Button variant={variant} size={size} className={className} disabled>
+          {Ic ? <Ic /> : <Icons.plus />}
+          {label ?? 'Create box'}
+        </Button>
+      </DisabledTip>
+    );
+  }
   return (
     <>
       <Button variant={variant} size={size} className={className} onClick={() => setOpen(true)}>
@@ -256,13 +269,9 @@ function CreateBoxModal({
       try {
         // `hosts=expand` lists each remote-docker host as a `docker:<alias>` option;
         // `freshness=1` carries base-image staleness for the two-phase bake logic.
-        const res = await fetch('/api/v1/providers?freshness=1&hosts=expand', {
-          credentials: 'same-origin',
-        });
-        if (!res.ok) return;
-        const j = (await res.json()) as { providers?: ProviderOption[] };
+        const j = await hubRpc.system.providers.list({ freshness: '1', hosts: 'expand' });
         if (cancelled) return;
-        const list = j.providers ?? [];
+        const list = j.providers as ProviderOption[];
         setFetchedProviders(list);
         const map: Record<
           string,
@@ -306,13 +315,9 @@ function CreateBoxModal({
     if (!projectId) return;
     void (async () => {
       try {
-        const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/bots`, {
-          credentials: 'same-origin',
-        });
-        if (!res.ok) return;
-        const j = (await res.json()) as { bots?: BotBackups[] };
+        const { bots: found } = await hubRpc.projects.bots({ id: projectId });
         if (cancelled) return;
-        setBots((j.bots ?? []).filter((b) => b.backups.some((x) => x.state)));
+        setBots(((found ?? []) as BotBackups[]).filter((b) => b.backups.some((x) => x.state)));
       } catch {
         // Best-effort — the create is unaffected.
       }
@@ -329,10 +334,8 @@ function CreateBoxModal({
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch('/api/v1/agents', { credentials: 'same-origin' });
-        if (!res.ok) return;
-        const j = (await res.json()) as { agents?: AgentOption[] };
-        if (cancelled || !j.agents?.length) return;
+        const j = await hubRpc.system.agents();
+        if (cancelled || j.agents.length === 0) return;
         // The selection is clamped against this catalog by the defaults effect
         // below — 'claude' is only a guess until the catalog arrives, and a host
         // can run a build that doesn't ship it.
@@ -350,10 +353,8 @@ function CreateBoxModal({
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
-        if (!res.ok) return;
-        const j = (await res.json()) as { accounts?: typeof namedAccounts };
-        if (!cancelled) setNamedAccounts((j.accounts ?? []).filter((a) => a.id !== 'default'));
+        const { accounts } = await hubRpc.accounts.list({});
+        if (!cancelled) setNamedAccounts(accounts.filter((a) => a.id !== 'default'));
       } catch {
         // Best-effort: without it the box runs on the configured account.
       }
@@ -381,15 +382,13 @@ function CreateBoxModal({
     setSkillPicks(null);
     void (async () => {
       try {
-        const q = new URLSearchParams();
-        if (skillRepo) q.set('repo', skillRepo);
-        if (skillWorkspace) q.set('workspaceId', skillWorkspace);
-        const res = await fetch(`/api/v1/skill-bindings/resolve?${q.toString()}`, {
-          credentials: 'same-origin',
+        const j = await hubRpc.skills.resolve({
+          ...(skillRepo ? { repo: skillRepo } : {}),
+          ...(skillWorkspace ? { workspaceId: skillWorkspace } : {}),
         });
-        if (!res.ok) return;
-        const j = (await res.json()) as { library?: boolean; skills?: SkillPreviewRow[] };
-        if (!cancelled && j.library && j.skills?.length) setSkillPreview(j.skills);
+        if (!cancelled && j.library && j.skills.length > 0) {
+          setSkillPreview(j.skills.map((r) => ({ ...r, description: r.description ?? '' })));
+        }
       } catch {
         // Best-effort: without it the box gets what the bindings resolve to.
       }
@@ -513,22 +512,15 @@ function CreateBoxModal({
     const t = setTimeout(() => {
       void (async () => {
         try {
-          const res = await fetch(
-            `/api/v1/providers/${encodeURIComponent(providerId)}/size-check`,
-            {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              credentials: 'same-origin',
-              body: JSON.stringify({
-                size: sizeForPlacement,
-                location: chosenLocation,
-                ...(agent !== 'none' ? { agent } : {}),
-                ...(projectId ? { projectId } : {}),
-              }),
+          const j = await hubRpc.system.providers.sizeCheck({
+            params: { id: providerId },
+            body: {
+              size: sizeForPlacement,
+              location: chosenLocation,
+              ...(agent !== 'none' ? { agent } : {}),
+              ...(projectId ? { projectId } : {}),
             },
-          );
-          if (!res.ok || cancelled) return;
-          const j = (await res.json()) as { offered?: boolean; offeredReason?: string };
+          });
           if (cancelled) return;
           setPlacement(
             typeof j.offered === 'boolean' ? { offered: j.offered, reason: j.offeredReason } : null,
@@ -556,17 +548,10 @@ function CreateBoxModal({
     const t = setTimeout(() => {
       void (async () => {
         try {
-          const res = await fetch(
-            `/api/v1/providers/${encodeURIComponent(providerId)}/size-check`,
-            {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              credentials: 'same-origin',
-              body: JSON.stringify({ size: chosenSize }),
-            },
-          );
-          if (!res.ok || cancelled) return;
-          const j = (await res.json()) as { rebakeRequired?: boolean; reason?: string };
+          const j = await hubRpc.system.providers.sizeCheck({
+            params: { id: providerId },
+            body: { size: chosenSize },
+          });
           if (cancelled) return;
           setSizeRebake({ required: !!j.rebakeRequired, reason: j.reason });
         } catch {
@@ -595,15 +580,17 @@ function CreateBoxModal({
     let cancelled = false;
     setBranches(null);
     setFromBranch(selected?.currentBranch ?? '');
-    void listBranchesAction(projectId).then((res) => {
-      if (cancelled || !res.ok) {
-        if (!cancelled && !res.ok) setBranches([]);
-        return;
-      }
-      setBranches(res.branches);
-      // Default to the repo's current HEAD when it's in the list.
-      if (res.current && res.branches.includes(res.current)) setFromBranch(res.current);
-    });
+    void hubRpc.projects.branches({ id: projectId }).then(
+      (res) => {
+        if (cancelled) return;
+        setBranches(res.branches);
+        // Default to the repo's current HEAD when it's in the list.
+        if (res.current && res.branches.includes(res.current)) setFromBranch(res.current);
+      },
+      () => {
+        if (!cancelled) setBranches([]);
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -652,27 +639,17 @@ function CreateBoxModal({
    */
   const submitRestore = async (target: { bot: string; stamp: string }) => {
     try {
-      const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/restore`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
+      const { jobId: restoreJob } = await hubRpc.projects.restore({
+        params: { id: projectId },
+        body: {
           bot: target.bot,
           stamp: target.stamp,
           name: name.trim() || undefined,
           provider,
           ...(restoreForce ? { force: true } : {}),
-        }),
+        },
       });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          error?: { message?: string };
-        } | null;
-        setError(body?.error?.message ?? `restore failed (HTTP ${String(res.status)})`);
-        return;
-      }
-      const body = (await res.json()) as { jobId: string };
-      setJobId(body.jobId);
+      if (restoreJob) setJobId(restoreJob);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -686,21 +663,13 @@ function CreateBoxModal({
    */
   const askPreflight = async (): Promise<boolean> => {
     try {
-      const res = await fetch(
-        `/api/v1/projects/${encodeURIComponent(projectId)}/create-preflight`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ agent, provider }),
-        },
-      );
-      const j = (await res.json()) as {
-        prompts?: PromptRequest[];
-        unavailable?: { topic: string; reason: string }[];
-      } | null;
-      setUnavailable(j?.unavailable ?? []);
-      if (res.ok && j?.prompts?.length) {
-        setPrompts(j.prompts);
+      const j = await hubRpc.projects.createPreflight({
+        params: { id: projectId },
+        body: { agent, provider },
+      });
+      setUnavailable(j.unavailable);
+      if (j.prompts.length > 0) {
+        setPrompts(j.prompts as PromptRequest[]);
         setAnswers([]);
         return true;
       }
@@ -759,10 +728,8 @@ function CreateBoxModal({
     }
     startTransition(async () => {
       try {
-        const res = await fetch(`/api/v1/providers/${encodeURIComponent(providerId)}/prepare`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          credentials: 'same-origin',
+        const { jobId: bakeJob } = await hubRpc.system.providers.prepare({
+          params: { id: providerId },
           // No force by default: a fresh-again base becomes a fast no-op job; a
           // stale fingerprint still triggers the rebuild.
           //
@@ -770,20 +737,12 @@ function CreateBoxModal({
           // build-context fingerprint, so the base still reads as fresh and the
           // bake would no-op — leaving the box at the old size with nothing to
           // show for the wait.
-          body: JSON.stringify({
+          body: {
             ...(chosenSize.length > 0 ? { size: chosenSize } : {}),
             ...(sizeRebake?.required ? { force: true } : {}),
-          }),
+          },
         });
-        const j = (await res.json().catch(() => null)) as {
-          jobId?: string;
-          error?: { message?: string };
-        } | null;
-        if (!res.ok || !j?.jobId) {
-          setError(j?.error?.message ?? `base image build request failed (${res.status})`);
-          return;
-        }
-        setBakeJobId(j.jobId);
+        setBakeJobId(bakeJob);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -804,7 +763,7 @@ function CreateBoxModal({
 
   /** Post the create with whatever answers were collected. */
   const submitCreate = async (promptAnswers: PromptAnswer[]) => {
-    const res = await createBoxAction({
+    const body: Parameters<typeof hubRpc.boxes.create>[0]['body'] = {
       projectId,
       agent,
       provider,
@@ -883,12 +842,13 @@ function CreateBoxModal({
         }
         return Object.keys(opts).length > 0 ? { opts } : {};
       })(),
-    });
-    if (!res.ok) {
-      setError(res.error);
+    };
+    try {
+      setJobId((await hubRpc.boxes.create({ body })).jobId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
       return;
     }
-    setJobId(res.jobId);
     setPrompts([]);
     router.refresh(); // surface the box as `creating`
   };

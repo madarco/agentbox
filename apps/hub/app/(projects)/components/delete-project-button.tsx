@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useTransition, type MouseEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Icons } from '@/components/icons';
-import { removeProjectAction } from '@/app/(boxes)/lib/actions';
+import { useDenied } from '@/app/(iam)/components/identity';
+import { hubRpc } from '@/lib/orpc-client';
 import type { Project } from '@/lib/boxes/types';
 
 // Destructive: unregister an EMPTY project (zero boxes). Callers render this only
@@ -24,6 +25,7 @@ export function DeleteProjectButton({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const denied = useDenied('manageProjects');
 
   const onClick = (e: MouseEvent) => {
     e.stopPropagation();
@@ -34,18 +36,27 @@ export function DeleteProjectButton({
     );
     if (!ok) return;
     startTransition(async () => {
-      const res = await removeProjectAction(project.id);
-      if (!res.ok) {
-        window.alert(`Delete failed: ${res.error}`);
+      try {
+        await hubRpc.projects.remove({ id: project.id });
+      } catch (err) {
+        window.alert(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
         return;
       }
       if (redirectHome) router.push('/');
-      else router.refresh();
+      router.refresh();
     });
   };
 
+  if (denied) return null;
   return (
-    <Button variant="destructive" size={size} className={className} title="Delete project" disabled={pending} onClick={onClick}>
+    <Button
+      variant="destructive"
+      size={size}
+      className={className}
+      title="Delete project"
+      disabled={pending}
+      onClick={onClick}
+    >
       <Icons.trash />
       Delete
     </Button>

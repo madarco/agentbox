@@ -89,6 +89,10 @@ export function newAccountName(typed: string): string | null {
   return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
 }
 
+const DISPLAY_NAME = 'displayName too long (max 60 chars)';
+/** A box's label; empty clears it. */
+export const boxDisplayNameInput = z.string().check(z.maxLength(60, DISPLAY_NAME));
+
 /** One path segment: letters, digits, `.`, `_`, `-`; no leading dot; max 100 chars. */
 export const PROJECT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const PROJECT_NAME_MESSAGE =

@@ -42,6 +42,20 @@ const CONTROLS: Partial<Record<Permission, readonly string[]>> = {
   ],
   manageDevices: ['POST /devices/approve', 'POST /devices/deny', 'DELETE /devices/pending'],
   readPendingDevices: ['GET /devices/pending'],
+  manageBoxes: [
+    'POST /boxes',
+    'POST /boxes/b/stop',
+    'POST /boxes/b/rename',
+    'POST /boxes/b/git/push',
+    'POST /boxes/b/services/restart',
+    'POST /boxes/b/account',
+    'POST /boxes/b/backup',
+    'POST /boxes/b/clone',
+    'POST /boxes/b/open',
+    'GET /boxes/b/vnc',
+    'POST /projects/p/restore',
+  ],
+  manageProjects: ['POST /projects', 'DELETE /projects/p', 'GET /folders'],
   manageSkills: [
     'POST /skills',
     'PATCH /skills/x',
@@ -52,6 +66,7 @@ const CONTROLS: Partial<Record<Permission, readonly string[]>> = {
     'PUT /skill-skips/x',
     'DELETE /skill-skips/x',
     'PUT /skill-bindings',
+    'POST /boxes/b/skills/sync',
   ],
 };
 /** Held to a stricter rule by the procedure itself than by the gate. */
@@ -111,16 +126,31 @@ describe('the controls a role sees', () => {
   });
 });
 
-describe('client bundles', () => {
-  it('take only types from the contract: its values come from @agentbox/hub-api/forms', () => {
-    const bad: string[] = [];
-    for (const root of ['app', 'components']) {
-      for (const f of uiFiles(join(import.meta.dirname, '..', root))) {
-        if (/^import (?!type\b)[^;]*from '@agentbox\/hub-api'/m.test(readFileSync(f, 'utf8'))) {
-          bad.push(f);
-        }
-      }
+/** The pages' own source: not routes, handlers or backends. */
+function* pageSource(): Generator<[string, string]> {
+  for (const root of ['app', 'components', 'lib']) {
+    const dir = join(import.meta.dirname, '..', root);
+    for (const e of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+      if (!e.isFile() || !/\.tsx?$/.test(e.name)) continue;
+      const f = join(e.parentPath, e.name);
+      const text = readFileSync(f, 'utf8');
+      if (/^['"]use (client|server)['"]/.test(text) || f.endsWith('.tsx')) yield [f, text];
     }
-    expect(bad).toEqual([]);
+  }
+}
+
+describe('client code', () => {
+  it('takes only types from the contract: its values come from @agentbox/hub-api/forms', () => {
+    const bad = [...pageSource()].filter(([, t]) =>
+      /^import (?!type\b)[^;]*from '@agentbox\/hub-api'/m.test(t),
+    );
+    expect(bad.map(([f]) => f)).toEqual([]);
+  });
+
+  it('calls the API through hubRpc: no plain fetch, no server action', () => {
+    const bad = [...pageSource()].filter(
+      ([, t]) => /\bfetch\(/.test(t) || /^\s*['"]use server['"]/m.test(t),
+    );
+    expect(bad.map(([f]) => f)).toEqual([]);
   });
 });

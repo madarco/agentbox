@@ -5,25 +5,27 @@ import { useTransition } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
-import {
-  destroyBoxAction,
-  pauseBoxAction,
-  renameBoxAction,
-  resumeBoxAction,
-  stopBoxAction,
-} from '@/app/(boxes)/lib/actions';
-import type { ActionResult } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
+import { useDenied } from '@/app/(iam)/components/identity';
+import { boxDisplayNameInput, parseForm } from '@agentbox/hub-api/forms';
+import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
+
+type LifecycleAction = 'pause' | 'resume' | 'stop' | 'destroy';
+
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function useBoxOps(box: Box) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const run = (action: (id: string) => Promise<ActionResult>, confirmMsg?: string) => {
+  const run = (action: LifecycleAction, confirmMsg?: string) => {
     if (confirmMsg && !window.confirm(confirmMsg)) return;
     startTransition(async () => {
-      const res = await action(box.id);
-      if (!res.ok) window.alert(`Action failed: ${res.error}`);
+      try {
+        await hubRpc.boxes.action({ params: { id: box.id, action } });
+      } catch (e) {
+        window.alert(`Action failed: ${errText(e)}`);
+      }
       router.refresh();
     });
   };
@@ -35,8 +37,14 @@ function useBoxOps(box: Box) {
     );
     if (next === null) return;
     startTransition(async () => {
-      const res = await renameBoxAction(box.id, next.trim());
-      if (!res.ok) window.alert(`Rename failed: ${res.error}`);
+      try {
+        await hubRpc.boxes.rename({
+          params: { id: box.id },
+          body: { displayName: parseForm(boxDisplayNameInput, next.trim()) },
+        });
+      } catch (e) {
+        window.alert(`Rename failed: ${errText(e)}`);
+      }
       router.refresh();
     });
   };
@@ -50,6 +58,7 @@ function useBoxOps(box: Box) {
  */
 export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   const { pending, run, rename, destroyMsg, router } = useBoxOps(box);
+  const denied = useDenied('manageBoxes');
   const running = box.status === 'running';
   const paused = box.status === 'paused';
   const stopped = box.status === 'stopped';
@@ -59,6 +68,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   const synthetic = box.id.startsWith('job:');
 
   if (synthetic) {
+    if (denied) return null;
     return (
       <div className={cn('flex', lg ? '' : 'justify-end')} onClick={(e) => e.stopPropagation()}>
         <Button
@@ -70,7 +80,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
           // Only errored creates can be dismissed; a `creating` job has nothing to clear yet.
           disabled={pending || box.status !== 'error'}
           onClick={() =>
-            run(destroyBoxAction, `Dismiss failed box ${box.id}? This clears the failed create.`)
+            run('destroy', `Dismiss failed box ${box.id}? This clears the failed create.`)
           }
         >
           <Icons.trash />
@@ -117,47 +127,55 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
             >
               Copy box id
             </MenuItem>
-            <MenuItem icon={Icons.pencil} disabled={pending} onClick={pick(rename)}>
-              Rename
-            </MenuItem>
-            {lg ? null : (
+            {denied ? (
+              <div className="max-w-52 px-2 py-1.5 text-xs text-muted-foreground">
+                {denied} to change it
+              </div>
+            ) : (
               <>
-                <MenuSeparator />
-                {paused ? (
-                  <MenuItem
-                    icon={Icons.play}
-                    disabled={pending}
-                    onClick={pick(() => run(resumeBoxAction))}
-                  >
-                    Resume
-                  </MenuItem>
-                ) : (
-                  <MenuItem
-                    icon={Icons.pause}
-                    disabled={pending || !running}
-                    onClick={pick(() => run(pauseBoxAction))}
-                  >
-                    Pause
-                  </MenuItem>
+                <MenuItem icon={Icons.pencil} disabled={pending} onClick={pick(rename)}>
+                  Rename
+                </MenuItem>
+                {lg ? null : (
+                  <>
+                    <MenuSeparator />
+                    {paused ? (
+                      <MenuItem
+                        icon={Icons.play}
+                        disabled={pending}
+                        onClick={pick(() => run('resume'))}
+                      >
+                        Resume
+                      </MenuItem>
+                    ) : (
+                      <MenuItem
+                        icon={Icons.pause}
+                        disabled={pending || !running}
+                        onClick={pick(() => run('pause'))}
+                      >
+                        Pause
+                      </MenuItem>
+                    )}
+                    <MenuItem
+                      icon={Icons.stop}
+                      disabled={pending || stopped}
+                      onClick={pick(() => run('stop'))}
+                    >
+                      Stop
+                    </MenuItem>
+                  </>
                 )}
+                <MenuSeparator />
                 <MenuItem
-                  icon={Icons.stop}
-                  disabled={pending || stopped}
-                  onClick={pick(() => run(stopBoxAction))}
+                  icon={Icons.trash}
+                  destructive
+                  disabled={pending}
+                  onClick={pick(() => run('destroy', destroyMsg))}
                 >
-                  Stop
+                  Destroy
                 </MenuItem>
               </>
             )}
-            <MenuSeparator />
-            <MenuItem
-              icon={Icons.trash}
-              destructive
-              disabled={pending}
-              onClick={pick(() => run(destroyBoxAction, destroyMsg))}
-            >
-              Destroy
-            </MenuItem>
           </div>
         );
       }}
@@ -173,25 +191,23 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   }
   return (
     <div className="flex flex-wrap gap-2">
-      {paused ? (
-        <Button disabled={pending} onClick={() => run(resumeBoxAction)}>
+      {denied ? null : paused ? (
+        <Button disabled={pending} onClick={() => run('resume')}>
           <Icons.play />
           Resume
         </Button>
       ) : (
-        <Button
-          variant="outline"
-          disabled={pending || !running}
-          onClick={() => run(pauseBoxAction)}
-        >
+        <Button variant="outline" disabled={pending || !running} onClick={() => run('pause')}>
           <Icons.pause />
           Pause
         </Button>
       )}
-      <Button variant="outline" disabled={pending || stopped} onClick={() => run(stopBoxAction)}>
-        <Icons.stop />
-        Stop
-      </Button>
+      {denied ? null : (
+        <Button variant="outline" disabled={pending || stopped} onClick={() => run('stop')}>
+          <Icons.stop />
+          Stop
+        </Button>
+      )}
       {menu}
     </div>
   );

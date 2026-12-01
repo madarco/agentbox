@@ -12,8 +12,8 @@
  * gateway token has restored nothing), a CLONE deliberately discards it so the
  * new box onboards as a second, separate bot.
  *
- * A pure REST client, like every new hub UI: `fetch` against `/api/v1`, no server
- * actions, so it works unchanged against a remote control box.
+ * A pure API client: the contract's typed client, so it works unchanged against
+ * a remote control box.
  */
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -38,6 +38,7 @@ import { preferredBackup, readableStamp, type BotBackups } from './bots';
 import { JobLogStream } from './job-log-stream';
 import { SectionLabel } from '@/components/section-label';
 import { useToasts, ToastStack, type OnToast } from '@/components/toasts';
+import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 function BotRow({
@@ -93,6 +94,7 @@ export function BotPanel({ box }: { box: Box }) {
   const { toasts, push, dismiss } = useToasts();
   const [cloneOpen, setCloneOpen] = useState(false);
   const [latest, setLatest] = useState<{ stamp: string; state: boolean } | null>(null);
+  const denied = useDenied('manageBoxes');
   // A synthetic create-job row has no container: neither action can work on it.
   const synthetic = box.id.startsWith('job:');
   const offline = box.status !== 'running';
@@ -101,11 +103,8 @@ export function BotPanel({ box }: { box: Box }) {
   const loadLatest = useCallback(async () => {
     if (!canBackup) return;
     try {
-      const r = await fetch(`/api/v1/projects/${encodeURIComponent(box.projectId)}/bots`, {
-        credentials: 'same-origin',
-      });
-      if (!r.ok) return;
-      const { bots } = (await r.json()) as { bots: BotBackups[] };
+      const { bots: found } = await hubRpc.projects.bots({ id: box.projectId });
+      const bots = (found ?? []) as BotBackups[];
       // Match on the box's own name, which is what `backup` files a bundle under
       // by default. A bundle the user named something else is the project page's
       // business, not this box's.
@@ -113,8 +112,8 @@ export function BotPanel({ box }: { box: Box }) {
       // `preferredBackup` answers with a RESTORABLE one; fall back to the newest
       // of any kind, so a bot whose only backups are workspace-only still shows
       // when it was last captured rather than reading as never backed up.
-      const found = mine ? (preferredBackup(mine) ?? mine.backups[0]) : undefined;
-      setLatest(found ? { stamp: found.stamp, state: found.state } : null);
+      const newest = mine ? (preferredBackup(mine) ?? mine.backups[0]) : undefined;
+      setLatest(newest ? { stamp: newest.stamp, state: newest.state } : null);
     } catch {
       setLatest(null);
     }
@@ -159,7 +158,9 @@ export function BotPanel({ box }: { box: Box }) {
     <>
       <SectionLabel>Bot</SectionLabel>
       <Card className="divide-y divide-border/60 overflow-hidden">
-        {offline ? (
+        {denied ? (
+          <DeniedNote permission="manageBoxes" className="px-4.5 p-2.5" />
+        ) : offline ? (
           <div className="flex items-center gap-2.5 bg-[var(--amber-soft)] px-4.5 p-2.5 text-[12.5px] text-[var(--amber)]">
             <Icons.warn className="size-3.5 flex-none" />
             Box is {box.status} — backing up and cloning both read the live box.
@@ -179,7 +180,7 @@ export function BotPanel({ box }: { box: Box }) {
               )
             }
           >
-            <BusyButton icon={Icons.shield} disabled={offline} onRun={runBackup}>
+            <BusyButton icon={Icons.shield} disabled={offline || Boolean(denied)} onRun={runBackup}>
               Back up now
             </BusyButton>
           </BotRow>
@@ -188,7 +189,12 @@ export function BotPanel({ box }: { box: Box }) {
           label="Clone"
           desc="A second box from these files, with a fresh identity of its own. Not a backup."
         >
-          <Button variant="outline" size="sm" disabled={offline} onClick={() => setCloneOpen(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={offline || Boolean(denied)}
+            onClick={() => setCloneOpen(true)}
+          >
             <Icons.copy />
             Clone&hellip;
           </Button>

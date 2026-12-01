@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState, useTransition } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { restartServiceAction } from '@/app/(boxes)/lib/actions';
 import type { ServicesResult, ServiceView } from '@/lib/boxes/backend-types';
 import { cn } from '@/lib/utils';
 import { SectionLabel } from '@/components/section-label';
+import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 
 // Service states that mean "up", "warming/idle", and "broken" — drives the colour.
@@ -68,6 +68,7 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
   const [data, setData] = useState<ServicesResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const denied = useDenied('manageBoxes');
 
   const load = useCallback(async () => {
     try {
@@ -88,8 +89,11 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
 
   const restart = (name?: string) => {
     startTransition(async () => {
-      const res = await restartServiceAction(id, name);
-      if (!res.ok) window.alert(`Restart failed: ${res.error}`);
+      try {
+        await hubRpc.boxes.services.restart({ params: { id }, body: name ? { name } : {} });
+      } catch (e) {
+        window.alert(`Restart failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
       await load();
     });
   };
@@ -101,7 +105,11 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
     <>
       <SectionLabel
         right={
-          hasServices ? (
+          hasServices && denied ? (
+            <span className="text-[12px] normal-case tracking-normal text-muted-foreground">
+              {denied} to restart
+            </span>
+          ) : hasServices ? (
             <Button
               variant="outline"
               size="sm"
@@ -140,7 +148,7 @@ export function ServicesPanel({ id, running }: { id: string; running: boolean })
               <ServiceRow
                 key={svc.name}
                 svc={svc}
-                disabled={!running || pending}
+                disabled={!running || pending || Boolean(denied)}
                 onRestart={(n) => restart(n)}
               />
             ))}

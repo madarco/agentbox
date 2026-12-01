@@ -1044,6 +1044,32 @@ export const projectsContract = {
     .input(idParams)
     .output(asReturned(branchListSchema)),
 
+  browse: hubContract
+    .route({
+      method: 'GET',
+      path: '/folders',
+      tags: ['Projects'],
+      summary: "List a folder on the hub's machine",
+      description:
+        "The immediate subfolders of `path` (default: the hub user's home), for the folder picker that registers a project. Hidden folders are left out. Names only, never file contents. Admins and owners.",
+      successDescription: 'The folder and its subfolders',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable'))
+    .input(z.object({ path: z.string().optional().describe('Absolute path.') }))
+    .output(
+      z.object({
+        path: z.string().describe('The folder listed, absolute.'),
+        parent: z.string().nullable().describe('Null at the filesystem root.'),
+        entries: z.array(
+          z.object({
+            name: z.string(),
+            path: z.string(),
+            isProject: z.boolean().describe('It holds a `.git` or an `agentbox.yaml`.'),
+          }),
+        ),
+      }),
+    ),
+
   createPreflight: hubContract
     .route({
       method: 'POST',

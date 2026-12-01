@@ -118,7 +118,7 @@ export function requireOrg(req: Request): RequestScope & { actor: RequestActor }
   return scopeFromHeaders(req.headers);
 }
 
-/** {@link requireOrg} for code that has the headers and no `Request` (a server action). */
+/** {@link requireOrg} for code that has the headers and no `Request` (a server component). */
 export function scopeFromHeaders(h: Headers): RequestScope & { actor: RequestActor } {
   const actor = parseActor(h.get(ACTOR_HEADER));
   const org = h.get(ORGANIZATION_HEADER)?.trim();
