@@ -48,9 +48,14 @@ export function failFromManager(
 // "unknown flag" / "unknown: not found" daemon message) must NOT be mistaken for
 // a 404, or an operational failure would masquerade as a missing resource.
 export function failFromAction(error: string, details?: unknown): Response {
+  return fail(actionErrorCode(error), error, details);
+}
+
+/** The envelope code of a backend ActionResult error (see failFromAction). */
+export function actionErrorCode(error: string): 'not_found' | 'conflict' {
   const notFound =
     /\b(not found|no such|does not exist)\b/i.test(error) ||
     /\bunknown (project|box|workspace|task|job|manager)\b/i.test(error) ||
     /no pending approval/i.test(error);
-  return fail(notFound ? 'not_found' : 'conflict', error, details);
+  return notFound ? 'not_found' : 'conflict';
 }

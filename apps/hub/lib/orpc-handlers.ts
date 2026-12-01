@@ -5,7 +5,7 @@ import { ORPCError } from '@orpc/server';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { RPCHandler } from '@orpc/server/fetch';
 import { apiError, toApiError } from '@agentbox/hub-api';
-import { contextFromRequest } from './orpc';
+import { contextFromRequest, UNPARSEABLE_BODY_HEADER } from './orpc';
 import { hubRouter } from './orpc-router';
 
 /**
@@ -50,14 +50,6 @@ const rpcHandler = new RPCHandler(hubRouter, {
 function notFound(message: string): Response {
   return Response.json({ error: { code: 'not_found', message } }, { status: 404 });
 }
-
-/**
- * Set on the request a procedure sees (`context.headers`) when the body was
- * there but not JSON. The body itself reaches the procedure as absent, which is
- * what most routes answered; the ones that told the two apart
- * (`body is not valid JSON`) read this.
- */
-export const UNPARSEABLE_BODY_HEADER = 'x-agentbox-unparseable-body';
 
 /**
  * The hand-written routes read the body as JSON whatever its content type, and

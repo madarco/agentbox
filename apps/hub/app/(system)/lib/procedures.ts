@@ -7,10 +7,10 @@
 // machine's own files under ~/.agentbox (config, secrets.env, prepared state,
 // host aliases, custody, git accounts), which stay hub-wide.
 import { apiError, type ApiErrorCode } from '@agentbox/hub-api';
+import { actionErrorCode } from '@/app/(dashboard)/api/v1/lib/envelope';
 import { hubProfile } from '@/lib/auth-config';
 import type { HubBackend } from '@/lib/boxes/backend-types';
-import { hub } from '@/lib/orpc';
-import { UNPARSEABLE_BODY_HEADER } from '@/lib/orpc-handlers';
+import { hub, UNPARSEABLE_BODY_HEADER } from '@/lib/orpc';
 import { markDefaultProvider } from './provider-default';
 import { systemView } from './system-view';
 
@@ -44,19 +44,8 @@ const providerId = hub.middleware(async ({ next }, input: unknown) => {
   return next();
 });
 
-/**
- * A backend action's error string as an envelope code. Genuine missing-resource
- * errors are 404; anything else is a 409 (the provider or state refused the op,
- * not the client's input). Narrow on purpose, like `failFromAction`: a docker
- * "unknown flag" must not read as a missing resource.
- */
-function actionError(error: string) {
-  const notFound =
-    /\b(not found|no such|does not exist)\b/i.test(error) ||
-    /\bunknown (project|box|workspace|task|job|manager)\b/i.test(error) ||
-    /no pending approval/i.test(error);
-  return apiError(notFound ? 'not_found' : 'conflict', error);
-}
+/** A backend action's error: 404 for a missing resource, else 409 (as failFromAction). */
+const actionError = (error: string) => apiError(actionErrorCode(error), error);
 
 type Settled<T> = { ok: true; value: T } | { ok: false; code: ApiErrorCode; error: string };
 

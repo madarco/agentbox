@@ -70,7 +70,8 @@ System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
      zod strips unknown keys, so a missing key silently disappears from the wire.
    - Shared shapes that the hand-written document names (`Device`) go in
      `commonSchemas` in `lib/orpc-openapi.ts`, so `$ref`s keep their names.
-     Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
+
+   Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
 
 3. **Write `app/(<domain>)/lib/procedures.ts`.** Build on `hub.<domain>.<proc>`:
    - Gates are middlewares: `.use(withBackend).use(ownerOnly(...))`. They run
@@ -81,7 +82,8 @@ System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
      `Response`, never call `fail()`.
    - Read the caller from `context.actor` / `context.adminToken`, never from
      headers. Use `context.tenant` for anything organization-scoped.
-     Add the router to `lib/orpc-router.ts`.
+
+   Add the router to `lib/orpc-router.ts`.
 
 4. **Replace the route files.** Delete `app/(dashboard)/api/v1/<domain>/`, and
    create one `route.ts` per path under `app/(<domain>)/api/v1/<domain>/`:

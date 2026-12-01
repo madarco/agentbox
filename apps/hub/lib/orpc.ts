@@ -6,6 +6,14 @@ import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import { adminTokenPresented } from './admin-token';
 import { requestActor, type RequestActor } from './request-actor';
 
+/**
+ * Set on the request a procedure sees (`context.headers`) when the body was
+ * there but not JSON. The body itself reaches the procedure as absent, which is
+ * what most routes answered; the ones that told the two apart
+ * (`body is not valid JSON`) read this.
+ */
+export const UNPARSEABLE_BODY_HEADER = 'x-agentbox-unparseable-body';
+
 /** What every procedure knows about its caller. Built from the request by {@link contextFromRequest}. */
 export interface HubRpcContext {
   /** Who the gate (proxy.ts) let through. */
