@@ -167,9 +167,40 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   use `z.boolean()` where the hand-written document says `type: boolean`.
 - **Path-level `parameters`** in the hand-written document apply to each
   operation; the comparison test merges them.
+- **Record the wire as text.** zod emits an object's keys in schema order, so
+  an output schema must list them in the order the backend builds them. Compare
+  the golden fixture as text (`JSON.stringify`), not with `toEqual`, or a
+  reordered key passes (`apps/hub/test/skills-routes-golden.test.ts`).
+- **`opaque<T>()` for an answer documented as `{type: object}`.** It passes the
+  object through untouched (keys and order) and types it for clients, and the
+  document still says `{type: object}`. Use a full schema only where the
+  hand-written document lists properties, and then list every key the route
+  sends (add the ones the document forgot to both).
+- **`unchecked(schema)` when the old route's checks can't be a schema.** The
+  document shows `schema`; the handler gets the raw value and runs the old code
+  (a list it filtered before "needs names", a query error that must beat a body
+  error). `.catch` is transparent to the OpenAPI converter.
+- **A path param plus a non-object body.** oRPC's compact input then drops the
+  body and passes the params alone, so a field's "missing" message must equal
+  the route's "body must be ..." message (it usually is the same check).
+- **Query and body on one non-GET route** (`PUT /skill-bindings?scope=`): compact
+  input ignores the query there; use `inputStructure: 'detailed'` and read
+  `input.query` / `input.body`.
+- **Hand-written parameters.** The comparison test reads an operation's own
+  `parameters`, not the path item's, and oRPC writes an optional query param
+  without `required`. Give each converted operation its params, with
+  `required: true` on path params only.
+- **Moved backend files that `server.ts` imports** (directly or through
+  `lib/hub-backend.ts`) keep relative imports: the custom server is bundled by
+  esbuild outside Next.
+- **Gates that need more than `context.adminToken`.** Custody's elevated read
+  (skills' diff, SKILL.md, the machine gates) also accepts an enrolled device's
+  token in the admin-token header and the server's loopback stamp. Those come
+  from `context.headers` through the same helper the plain routes use
+  (`app/(skills)/lib/http.ts`), so both paths decide alike.
 - **Outputs whose key order is data** (workspaces): a record spread from a
   file and patched over time has no fixed key order, and a zod output schema
-  (or `asIs`, whose matching values are rebuilt too) re-emits keys in schema
+  (or `asIs`, whose matching values are rebuilt too; `opaque<T>()` keeps the bytes but documents only `{type: object}`) re-emits keys in schema
   order and drops unknown ones. `wire(schema)` (`src/wire.ts`) serves the
   handler's value untouched and only documents it: the hub's generator reads
   `schema` through a converter in `lib/orpc-openapi.ts`. Nothing checks it at

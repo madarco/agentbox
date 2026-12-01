@@ -2,9 +2,9 @@
 // each with the library's current version, a pending one, and `behind` (the box
 // holds something other than current: it slept through an update or its sync
 // failed). Empty `skills` and no `recordedAt` = the box never pulled from this hub.
-import { boxSkillsStatus } from '@/lib/backend/skill-boxes';
+import { boxSkillsStatus } from '@/app/(skills)/lib/skill-boxes';
 import { ok } from '../../../lib/envelope';
-import { failFromSkills, skillsStoreOrFail } from '../../../skills/_service';
+import { failFromSkills, skillsStoreOrFail } from '@/app/(skills)/lib/http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
