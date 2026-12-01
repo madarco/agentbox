@@ -2265,6 +2265,10 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      // History and usage are served by the contract (packages/hub-api/src/history.ts,
+      // usage.ts) except /history/chunks, /history/sessions/{ref}/raw and POST
+      // /usage/contributions; the generated description replaces these entries in the
+      // served document. They stay as the reference test/hub-api-openapi.test.ts checks.
       '/history/sessions': {
         get: {
           tags: ['History'],
@@ -2327,6 +2331,26 @@ export function buildOpenApi(): Record<string, unknown> {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: [
+                            'id',
+                            'key',
+                            'agent',
+                            'boxId',
+                            'boxName',
+                            'provider',
+                            'hostId',
+                            'projectRepoUrl',
+                            'account',
+                            'parentSessionId',
+                            'title',
+                            'firstTs',
+                            'lastTs',
+                            'turns',
+                            'inputTokens',
+                            'outputTokens',
+                            'createdAt',
+                            'updatedAt',
+                          ],
                           properties: {
                             id: { type: 'string' },
                             key: { type: 'string' },
@@ -2390,9 +2414,30 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['session', 'files', 'turns', 'tools', 'firstPrompt', 'lastReply'],
                     properties: {
                       session: {
                         type: 'object',
+                        required: [
+                          'id',
+                          'key',
+                          'agent',
+                          'boxId',
+                          'boxName',
+                          'provider',
+                          'hostId',
+                          'projectRepoUrl',
+                          'account',
+                          'parentSessionId',
+                          'title',
+                          'firstTs',
+                          'lastTs',
+                          'turns',
+                          'inputTokens',
+                          'outputTokens',
+                          'createdAt',
+                          'updatedAt',
+                        ],
                         properties: {
                           id: { type: 'string' },
                           key: { type: 'string' },
@@ -2423,6 +2468,7 @@ export function buildOpenApi(): Record<string, unknown> {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: ['path', 'child', 'bytes'],
                           properties: {
                             path: { type: 'string' },
                             child: { type: 'boolean' },
@@ -2435,6 +2481,7 @@ export function buildOpenApi(): Record<string, unknown> {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: ['name', 'count'],
                           properties: { name: { type: 'string' }, count: { type: 'integer' } },
                         },
                       },
@@ -2487,11 +2534,13 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['turns'],
                     properties: {
                       turns: {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: ['index', 'kind', 'role', 'name', 'text', 'ts', 'path', 'at'],
                           properties: {
                             index: { type: 'integer' },
                             kind: { type: 'string', enum: ['turn', 'tool'] },
@@ -2578,11 +2627,13 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['hits'],
                     properties: {
                       hits: {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: ['session', 'role', 'ts', 'snippet'],
                           properties: {
                             session: { type: 'object' },
                             role: { type: 'string', nullable: true },
@@ -2763,6 +2814,14 @@ export function buildOpenApi(): Record<string, unknown> {
           summary: "Push this PC's usage contribution now",
           description:
             "On a PC's hub: send this PC's contribution to its configured control box now: the last 35 days (the year on a first push, or after a time-zone change), skipped when unchanged; `?full=1` sends the year whatever changed. A device token may only send its own machine id. `agentbox usage` calls it before reading a remote hub. `status`: `pushed` (with `target`, `days`, `intervals`, `bytes`), `unchanged`, `disabled` (`history.contributeUsage` is false), `no-remote` or `no-machine-id`.",
+          parameters: [
+            {
+              name: 'full',
+              in: 'query',
+              schema: { type: 'string', enum: ['1'] },
+              description: '`1`: send the year whatever changed.',
+            },
+          ],
           responses: {
             '200': {
               description: 'What happened.',
@@ -2820,11 +2879,31 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: [
+                      'version',
+                      'generatedAt',
+                      'range',
+                      'hero',
+                      'kpis',
+                      'daily',
+                      'wall',
+                      'streaks',
+                      'gantt',
+                      'sessions',
+                      'punchcard',
+                      'providers',
+                      'feed',
+                      'feedTotal',
+                      'boxes',
+                      'projects',
+                      'subscriptions',
+                    ],
                     properties: {
                       version: { type: 'integer' },
                       generatedAt: { type: 'string' },
                       range: {
                         type: 'object',
+                        required: ['id', 'since', 'until', 'today', 'tz'],
                         properties: {
                           id: { type: 'string', enum: ['7d', '30d', 'month', '90d', 'year'] },
                           since: { type: 'string' },
@@ -2835,18 +2914,45 @@ export function buildOpenApi(): Record<string, unknown> {
                       },
                       hero: {
                         type: 'object',
+                        required: [
+                          'agentHours',
+                          'wallHours',
+                          'speedup',
+                          'peakAtOnce',
+                          'peakDate',
+                          'parallelHours',
+                          'maxPrsInSession',
+                          'sessionsWith3Plus',
+                          'streakDays',
+                          'prsMerged',
+                          'commits',
+                          'additions',
+                          'deletions',
+                          'files',
+                          'boxes',
+                          'bestDayPrs',
+                          'bestDayCommits',
+                          'biggestPrAdditions',
+                        ],
                         properties: {
                           agentHours: { type: 'number' },
                           wallHours: { type: 'number' },
                           speedup: { type: 'number' },
                           peakAtOnce: { type: 'integer' },
                           peakDate: { type: 'string', nullable: true },
+                          parallelHours: { type: 'number' },
+                          maxPrsInSession: { type: 'integer' },
+                          sessionsWith3Plus: { type: 'integer' },
+                          streakDays: { type: 'integer' },
                           prsMerged: { type: 'integer' },
                           commits: { type: 'integer' },
                           additions: { type: 'integer' },
                           deletions: { type: 'integer' },
                           files: { type: 'integer' },
                           boxes: { type: 'integer' },
+                          bestDayPrs: { type: 'integer' },
+                          bestDayCommits: { type: 'integer' },
+                          biggestPrAdditions: { type: 'integer' },
                         },
                       },
                       kpis: { type: 'object' },
@@ -2861,6 +2967,10 @@ export function buildOpenApi(): Record<string, unknown> {
                       },
                       providers: { type: 'array', items: { type: 'object' } },
                       feed: { type: 'array', items: { type: 'object' } },
+                      feedTotal: {
+                        type: 'integer',
+                        description: 'Merged PRs behind `feed` in all.',
+                      },
                       boxes: { type: 'array', items: { type: 'object' } },
                       projects: { type: 'array', items: { type: 'object' } },
                       subscriptions: { type: 'array', items: { type: 'object' } },
@@ -2887,6 +2997,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['endpoint', 'shares', 'lastName'],
                     properties: {
                       endpoint: { type: 'string', nullable: true },
                       endpointError: { type: 'string' },
@@ -2894,6 +3005,7 @@ export function buildOpenApi(): Record<string, unknown> {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: ['id', 'url', 'endpoint', 'origin', 'createdAt'],
                           properties: {
                             id: { type: 'string' },
                             url: { type: 'string' },
@@ -2953,6 +3065,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['url', 'id', 'createdAt'],
                     properties: {
                       url: { type: 'string' },
                       id: { type: 'string' },
@@ -2984,6 +3097,7 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['id', 'deleted'],
                     properties: { id: { type: 'string' }, deleted: { type: 'boolean' } },
                   },
                 },
@@ -3370,16 +3484,40 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['by', 'since', 'until', 'tzOffset', 'totals', 'groups', 'truncated'],
                     properties: {
                       by: { type: 'array', items: { type: 'string' } },
                       since: { type: 'string', nullable: true },
                       until: { type: 'string', nullable: true },
                       tzOffset: { type: 'integer' },
-                      totals: { type: 'object', properties: USAGE_TOTALS },
+                      totals: {
+                        type: 'object',
+                        required: [
+                          'inputTokens',
+                          'outputTokens',
+                          'cacheReadTokens',
+                          'cacheWriteTokens',
+                          'totalTokens',
+                          'messages',
+                          'sessions',
+                        ],
+                        properties: USAGE_TOTALS,
+                      },
                       groups: {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: [
+                            'keys',
+                            'labels',
+                            'inputTokens',
+                            'outputTokens',
+                            'cacheReadTokens',
+                            'cacheWriteTokens',
+                            'totalTokens',
+                            'messages',
+                            'sessions',
+                          ],
                           properties: {
                             keys: {
                               type: 'object',
@@ -3434,7 +3572,6 @@ export function buildOpenApi(): Record<string, unknown> {
               schema: { type: 'string', enum: ['project', 'global'] },
               description: 'Default `project`.',
             },
-            ,
             {
               name: 'deleted',
               in: 'query',
@@ -3449,11 +3586,24 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['repoKey', 'agent', 'scope', 'files'],
                     properties: {
+                      repoKey: { type: 'string' },
+                      agent: { type: 'string' },
+                      scope: { type: 'string' },
                       files: {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: [
+                            'path',
+                            'version',
+                            'sha256',
+                            'size',
+                            'deleted',
+                            'updatedAt',
+                            'origin',
+                          ],
                           properties: {
                             path: { type: 'string' },
                             version: { type: 'integer' },
@@ -3463,6 +3613,7 @@ export function buildOpenApi(): Record<string, unknown> {
                             updatedAt: { type: 'string' },
                             origin: {
                               type: 'object',
+                              required: ['boxId', 'boxName', 'provider', 'hostId'],
                               properties: {
                                 boxId: { type: 'string', nullable: true },
                                 boxName: { type: 'string', nullable: true },
@@ -3497,11 +3648,13 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['sets'],
                     properties: {
                       sets: {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: ['repoKey', 'agent', 'scope', 'files', 'versions', 'updatedAt'],
                           properties: {
                             repoKey: { type: 'string' },
                             agent: { type: 'string' },
@@ -3568,11 +3721,25 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['repoKey', 'agent', 'scope', 'path', 'versions'],
                     properties: {
+                      repoKey: { type: 'string' },
+                      agent: { type: 'string' },
+                      scope: { type: 'string' },
+                      path: { type: 'string' },
                       versions: {
                         type: 'array',
                         items: {
                           type: 'object',
+                          required: [
+                            'path',
+                            'version',
+                            'sha256',
+                            'size',
+                            'deleted',
+                            'updatedAt',
+                            'origin',
+                          ],
                           properties: {
                             path: { type: 'string' },
                             version: { type: 'integer' },
@@ -3582,6 +3749,7 @@ export function buildOpenApi(): Record<string, unknown> {
                             updatedAt: { type: 'string' },
                             origin: {
                               type: 'object',
+                              required: ['boxId', 'boxName', 'provider', 'hostId'],
                               properties: {
                                 boxId: { type: 'string', nullable: true },
                                 boxName: { type: 'string', nullable: true },
@@ -3654,9 +3822,22 @@ export function buildOpenApi(): Record<string, unknown> {
                 'application/json': {
                   schema: {
                     type: 'object',
+                    required: ['repoKey', 'agent', 'scope', 'file', 'content'],
                     properties: {
+                      repoKey: { type: 'string' },
+                      agent: { type: 'string' },
+                      scope: { type: 'string' },
                       file: {
                         type: 'object',
+                        required: [
+                          'path',
+                          'version',
+                          'sha256',
+                          'size',
+                          'deleted',
+                          'updatedAt',
+                          'origin',
+                        ],
                         properties: {
                           path: { type: 'string' },
                           version: { type: 'integer' },
@@ -3666,6 +3847,7 @@ export function buildOpenApi(): Record<string, unknown> {
                           updatedAt: { type: 'string' },
                           origin: {
                             type: 'object',
+                            required: ['boxId', 'boxName', 'provider', 'hostId'],
                             properties: {
                               boxId: { type: 'string', nullable: true },
                               boxName: { type: 'string', nullable: true },

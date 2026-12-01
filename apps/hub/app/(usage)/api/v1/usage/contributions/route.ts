@@ -3,9 +3,11 @@
 // from `@agentbox/usage-view`: ids, enums, dates and numbers, no transcript text.
 // It is size-capped and parsed strict; a push replaces what that machine sent
 // for the same days. Same auth gate as the rest of `/api/v1`.
-// GET lists what each machine sent (counts only).
+// GET lists what each machine sent (counts only); it is a contract procedure.
+// POST stays a plain handler: its byte cap is read before the body is parsed.
 import { CONTRIBUTION_LIMITS, parseContributionBody } from '@agentbox/usage-view';
 import { ContributionLimitError } from '@/app/(usage)/lib/usage-contrib';
+import { restRoute } from '@/lib/orpc-handlers';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
 
@@ -43,11 +45,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 }
 
-export async function GET(): Promise<Response> {
-  const store = globalThis.__AGENTBOX_HUB_USAGE_CONTRIBUTIONS;
-  if (!store) return fail('backend_unavailable', 'this hub takes no usage contributions');
-  return ok({ machines: await store.info() });
-}
+export const GET = restRoute('/usage/contributions');
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 

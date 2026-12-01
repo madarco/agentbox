@@ -2,8 +2,13 @@
 // session, streamed and byte-identical to what the edge shipped (redactions keep
 // the length). Default: the session's main file; `path` picks a subagent file by
 // the agent-relative path the detail route lists. Headers name the file.
+// A byte stream, so a plain route handler outside the contract; it resolves the
+// session the way the contract's procedures do.
+import { ORPCError } from '@orpc/server';
+import { toApiError } from '@agentbox/hub-api';
 import { fail } from '@/app/(dashboard)/api/v1/lib/envelope';
-import { historyOrFail, resolveOrFail } from '@/app/(history)/api/v1/history/_service';
+import { resolveSessionRef } from '@/app/(history)/lib/procedures';
+import { contextFromRequest } from '@/lib/orpc';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -12,12 +17,19 @@ export async function GET(
   req: Request,
   ctx: { params: Promise<{ ref: string }> },
 ): Promise<Response> {
-  const history = historyOrFail();
-  if (history instanceof Response) return history;
-  const key = await resolveOrFail(history, (await ctx.params).ref);
-  if (key instanceof Response) return key;
+  const history = globalThis.__AGENTBOX_HUB_HISTORY;
+  if (!history) return fail('backend_unavailable', 'session history is not enabled on this hub');
+  const { tenant } = contextFromRequest(req);
+  let key: string;
+  try {
+    key = await resolveSessionRef(history, (await ctx.params).ref, tenant);
+  } catch (e) {
+    if (!(e instanceof ORPCError)) throw e;
+    const { status, body } = toApiError(e);
+    return Response.json(body, { status });
+  }
   const path = new URL(req.url).searchParams.get('path') ?? undefined;
-  const file = await history.sessionFile(key, path || undefined);
+  const file = await history.sessionFile(key, path || undefined, tenant);
   if (!file)
     return fail('not_found', path ? `the session has no file ${path}` : 'the session has no files');
   // One fixed length for the header and the body: the file may still grow.

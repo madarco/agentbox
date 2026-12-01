@@ -10,6 +10,7 @@
 // (`origin.kind: "host"`, agent-history Phase 5) is a PC's own: a device-token
 // caller's `hostId` is replaced with its verified device id.
 import { parseHistoryFrame } from '@agentbox/core';
+import { contextFromRequest } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { fail, ok } from '@/app/(dashboard)/api/v1/lib/envelope';
 
@@ -45,6 +46,7 @@ export async function POST(req: Request): Promise<Response> {
   // the verified device, whatever the frame says.
   const device = deviceOf(req);
   if (host && device) frame.origin.hostId = device;
-  const res = await history.ingest(frame);
+  // The frame's file and session belong to the caller's organization.
+  const res = await history.ingest(frame, contextFromRequest(req).tenant);
   return ok(res);
 }
