@@ -768,10 +768,11 @@ credentials; its base self-heals, so a bake there is optional (a `force` rebuild
 `GET /api/v1/openapi.json` returns the raw OpenAPI 3.1 document you can feed to a
 client generator or an IDE's HTTP client.
 
-Some groups of endpoints are described by a typed contract instead of by hand (the
-`Devices` group first). For those, the document is generated from the same schemas the hub
-validates requests with, so it cannot drift from what the hub accepts. URLs, bodies, status
-codes and the error envelope are unchanged.
+Some groups of endpoints are described by a typed contract instead of by hand: `Devices`,
+and the system endpoints (`System`, `Agents`, `Providers`, `Hosts`, `Fleet`, `Custody`, the
+`/settings/git-*` routes and `GET /open-targets`). For those, the document is generated from
+the same schemas the hub validates requests with, so it cannot drift from what the hub
+accepts. URLs, bodies, status codes and the error envelope are unchanged.
 
 The hub's own web pages call the same procedures at `/api/rpc` in oRPC's RPC encoding. That
 path is gated exactly like `/api/v1`, but it is not a public contract: use `/api/v1`.

@@ -16,6 +16,7 @@ packages/hub-api/src/
   base.ts        hubContract (oc with HubApiMeta), NO_SECURITY
   errors.ts      the envelope: API_ERROR_STATUS, apiError, apiErrors, toApiError, fromApiErrorBody
   routes.ts      contractRoutes(): every procedure with its REST and RPC path
+  as-returned.ts asReturned(): a schema that documents without reshaping
   <domain>.ts    <domain>Contract + the domain's schemas
   index.ts       hubApiContract = { <domain>: <domain>Contract, ... }
 
@@ -35,6 +36,8 @@ apps/cli/src/control-plane/hub-contract-client.ts   hubApiClient + hubCall
 ```
 
 Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
+System (`src/system.ts`, `apps/hub/app/(system)/`) shows nested routers, the
+`detailed` input structure and pass-through outputs.
 
 ## Converting a domain
 
@@ -67,7 +70,7 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
      zod strips unknown keys, so a missing key silently disappears from the wire.
    - Shared shapes that the hand-written document names (`Device`) go in
      `commonSchemas` in `lib/orpc-openapi.ts`, so `$ref`s keep their names.
-   Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
+     Add the domain to `hubApiContract` in `src/index.ts` and export its schemas.
 
 3. **Write `app/(<domain>)/lib/procedures.ts`.** Build on `hub.<domain>.<proc>`:
    - Gates are middlewares: `.use(withBackend).use(ownerOnly(...))`. They run
@@ -78,7 +81,7 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
      `Response`, never call `fail()`.
    - Read the caller from `context.actor` / `context.adminToken`, never from
      headers. Use `context.tenant` for anything organization-scoped.
-   Add the router to `lib/orpc-router.ts`.
+     Add the router to `lib/orpc-router.ts`.
 
 4. **Replace the route files.** Delete `app/(dashboard)/api/v1/<domain>/`, and
    create one `route.ts` per path under `app/(<domain>)/api/v1/<domain>/`:
@@ -150,3 +153,34 @@ Devices is the worked example: `src/devices.ts`, `apps/hub/app/(devices)/`.
   per domain except public paths.
 - **Bundle.** The CLI inlines `@agentbox/hub-api` and `@orpc/*` (devDependencies,
   tsup bundles them). Do not add them to the CLI's `dependencies`.
+- **Pass-through payloads: `asReturned(schema)`.** A zod output rebuilds the
+  value in schema key order and drops keys it does not list. For a payload
+  the contract does not own (a provider row read from a control box, a
+  descriptor another package builds, records whose key order varies row to
+  row) wrap the top-level schema: the document and the client types follow
+  the schema, the value goes out as the handler returned it, unvalidated.
+  The same wrapper on an input documents a body the backend parses (and
+  words the errors for) itself. Only the top level is affected. `system.ts`
+  uses it for every output.
+- **Compact input loses the body on a path with params.** oRPC merges
+  `{...body, ...params}` and drops a body that is absent, `null` or not an
+  object, so the schema cannot answer "body must be valid JSON" vs "body must
+  be a JSON object", and a body key named like a param is overwritten. Those
+  routes use `inputStructure: 'detailed'` (`{ params, query, body }`); a
+  DELETE with a query string needs it too, since compact reads only the body
+  on a non-GET. The RPC client then passes `{ params, body }`.
+- **`body is not valid JSON`.** `restRoute` drops an unparseable body (so most
+  routes answer their schema's message) and sets `UNPARSEABLE_BODY_HEADER` on
+  the request the procedure sees. A route that used `readJson()` answers its
+  own message from a middleware placed after its 503/403 gates (see
+  `jsonBody` in `app/(system)/lib/procedures.ts`).
+- **The hand-written section may need completing.** It is the reference, but
+  it forgot keys some routes always sent (`version` on `/health`, `deploy`'s
+  fields on `/system`). Add them there rather than leave them out of the
+  contract; the comparison test treats `oneOf` like `anyOf`, a bare `const`
+  as its type, and `required: false` like an absent `required`.
+- **`server-only` modules.** `lib/boxes/source.ts` is marked server-only, and
+  every module that loads the router (tests, the proxy-public-paths check)
+  would load it. Import such a module inside the handler that needs it.
+- **Only files, no tables?** A domain whose state is files under
+  `~/.agentbox` (system) has nothing to scope: files stay hub-wide.
