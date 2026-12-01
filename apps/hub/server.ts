@@ -46,7 +46,8 @@ import {
   readSecretsEnvValue,
   writeManagedSecrets,
 } from '@agentbox/sandbox-core';
-import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
+import { createHubBackend } from './lib/hub-backend';
+import { listProviderSandboxes } from './app/(system)/lib/prune';
 import type { HubBackend } from './lib/boxes/backend-types';
 import { HEARTBEAT_INTERVAL_MS } from './app/(workspaces)/lib/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';

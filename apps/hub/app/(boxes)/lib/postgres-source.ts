@@ -4,7 +4,10 @@ import type { PostgresStore } from '@agentbox/relay/control-plane';
 import { LEGACY_AGENT_STATUS_KEYS, normalizeAgentStatus } from '@agentbox/core';
 import type { AgentStatusEntry, AgentStatusMap, TenantFilter } from '@agentbox/core';
 import { repoNameFromRegistration } from '../../(projects)/lib/project-name';
-import { lastUsedFromRegistrations, type LastUsedRegistration } from '../../(projects)/lib/project-defaults';
+import {
+  lastUsedFromRegistrations,
+  type LastUsedRegistration,
+} from '../../(projects)/lib/project-defaults';
 import { seedSlugsFor } from '../../(projects)/lib/seed-slug';
 import type { Approval, Box, BoxStatus, HubState, Project } from '../../../lib/boxes/types';
 

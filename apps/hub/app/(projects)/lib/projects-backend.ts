@@ -45,6 +45,8 @@ import type {
 } from './backend-types';
 import type { createRepoCheckpoints } from './checkpoints';
 import { createProjectDir } from './create-project';
+import { botRestoreBackend } from './bot-restore';
+import { browseDirHost } from './browse-dir';
 
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -289,6 +291,8 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
   }
 
   return {
+    ...botRestoreBackend,
+    browseDir: (dir) => browseDirHost(dir),
     async listBranches(projectId: string): Promise<BranchList> {
       const repo = await resolveProjectPath(projectId);
       if (!repo) return { ok: false, error: `unknown project ${projectId}` };
