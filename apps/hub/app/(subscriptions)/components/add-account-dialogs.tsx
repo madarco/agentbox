@@ -22,7 +22,7 @@ import { Select } from '@/components/ui/select';
 import type { Account, AgentKinds } from '@/app/(subscriptions)/lib/accounts-client';
 import { hubRpc } from '@/lib/orpc-client';
 import type { AccountKind } from '@/lib/subscriptions';
-import { newAccountName } from '@agentbox/hub-api/forms';
+import { newAccountName } from '@agentbox/hub-api/helpers';
 
 const KIND_LABEL: Record<AccountKind, string> = {
   login: 'login',

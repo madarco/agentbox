@@ -76,19 +76,6 @@ export const deviceUserCodeInput = z
 /** The name a usage share shows. */
 export const shareNameInput = z.string().check(z.regex(/^[a-z0-9-]{1,39}$/));
 
-/**
- * The id a new account name is stored under (`normalizeAccountName` in
- * `@agentbox/core`, restated for the browser): lowercased, runs of spaces or
- * `-` turned into `_`; null when it still isn't a name.
- */
-export function newAccountName(typed: string): string | null {
-  const name = typed
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_');
-  return /^[a-z0-9](?:[a-z0-9_]{0,30}[a-z0-9])?$/.test(name) ? name : null;
-}
-
 const DISPLAY_NAME = 'displayName too long (max 60 chars)';
 /** A box's label; empty clears it. */
 export const boxDisplayNameInput = z.string().check(z.maxLength(60, DISPLAY_NAME));

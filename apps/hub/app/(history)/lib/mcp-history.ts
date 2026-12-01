@@ -28,16 +28,11 @@ const PROPOSAL_PREVIEW_CHARS = 1_500;
 const SESSIONS_LIST_MAX = 500;
 
 /**
- * The organization the tools read in. Boxes and the hub's own callers are the
- * default organization's until the MCP endpoint carries the caller's.
- */
-/**
  * The organization a call reads and writes in: the hub caller's (stamped by the
- * gate on `POST /api/mcp`), the default for a box (boxes act in the default
- * organization) and for a hub caller that carries none.
+ * gate on `POST /api/mcp`), or the box's; the default where neither says.
  */
 function tenantOf(scope: McpScope): TenantScope {
-  return scope.kind === 'hub' && scope.tenant ? scope.tenant : DEFAULT_TENANT_SCOPE;
+  return scope.tenant ?? DEFAULT_TENANT_SCOPE;
 }
 
 const str = (v: unknown): string | undefined =>
@@ -459,6 +454,7 @@ export function historyMcpTools(deps: HistoryMcpDeps): McpTool[] {
             path,
             bytes: await scope.redact(bytes),
             origin: scope.origin,
+            tenant: tenantOf(scope),
           });
           deps.log?.(`mcp: memory_propose ${path} approved (v${String(r.version)})`);
         })

@@ -19,6 +19,8 @@ export interface BoxScope {
   visible(
     boxes: ReadonlyArray<{ id: string; tenant?: TenantScope }>,
     filter: TenantFilter,
+    /** The registrations of `filter`, when the caller read them already. */
+    own?: ReadonlyArray<{ boxId: string }>,
   ): Promise<Set<string>>;
   /** Whether the box (or the synthetic `job:` row) `id` belongs to `filter`'s organization. */
   owns(id: string, filter: TenantFilter): Promise<boolean>;
@@ -53,12 +55,9 @@ export function createBoxScope(deps: {
       const found = findBox(ref, await readState());
       return found.kind === 'ok' ? found.box : undefined;
     });
-  const registered = async (id: string): Promise<TenantScope | undefined> =>
-    store.boxTenant?.(id).catch(() => undefined);
+  const registered = async (id: string): Promise<TenantScope | undefined> => store.boxTenant?.(id);
 
   async function tenantOf(id: string): Promise<TenantScope | undefined> {
-    // A store that cannot answer leaves the record, which names any other
-    // organization a box was created for here.
     const tenant = await registered(id);
     if (tenant) return tenant;
     const rec = await record(id).catch(() => undefined);
@@ -69,11 +68,11 @@ export function createBoxScope(deps: {
   return {
     tenantOf,
 
-    async visible(boxes, filter) {
+    async visible(boxes, filter, registrations) {
       const org = organizationOf(filter);
       if (org === null) return new Set(boxes.map((b) => b.id));
       const [own, all] = await Promise.all([
-        store.listBoxes(filter).catch(() => []),
+        registrations ?? store.listBoxes(filter).catch(() => []),
         store.listBoxes(ALL_ORGANIZATIONS).catch(() => []),
       ]);
       const ownIds = new Set(own.map((r) => r.boxId));
@@ -90,9 +89,17 @@ export function createBoxScope(deps: {
       if (org === null) return true;
       if (id.startsWith('job:')) {
         const job = await readJob(id.slice('job:'.length)).catch(() => null);
-        return job ? ownsQueueJob(job, filter) : org === DEFAULT_ORGANIZATION_ID;
+        // Already dismissed: nothing is left to keep from anyone.
+        return job ? ownsQueueJob(job, filter) : true;
       }
-      return sameOrg(await tenantOf(id), org);
+      try {
+        return sameOrg(await tenantOf(id), org);
+      } catch {
+        // The store cannot answer. A record here names any other organization
+        // it was created for; a box known only by its registration is nobody's.
+        const rec = await record(id).catch(() => undefined);
+        return rec ? sameOrg(rec.tenant, org) : false;
+      }
     },
   };
 }

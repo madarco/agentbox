@@ -24,6 +24,8 @@ export class RemoteStore implements Store {
   private readonly url: string;
   private readonly token: string;
   private readonly fetchImpl: typeof fetch;
+  /** The plane answered that it does not know `boxTenant`. */
+  private noBoxTenant = false;
 
   constructor(opts: RemoteStoreOptions) {
     this.url = `${opts.baseUrl.replace(/\/$/, '')}/admin/store`;
@@ -63,7 +65,16 @@ export class RemoteStore implements Store {
     return this.call('forgetBox', [boxId, filter]);
   }
   boxTenant(boxId: string): Promise<TenantScope | undefined> {
-    return this.call<TenantScope | null>('boxTenant', [boxId]).then((r) => r ?? undefined);
+    if (this.noBoxTenant) return Promise.resolve(undefined);
+    return this.call<TenantScope | null>('boxTenant', [boxId]).then(
+      (r) => r ?? undefined,
+      (err: unknown) => {
+        // 400 = an op this plane does not know: one from before organizations.
+        if (!(err instanceof Error) || !err.message.endsWith('→ 400')) throw err;
+        this.noBoxTenant = true;
+        return undefined;
+      },
+    );
   }
   countBoxes(filter?: TenantFilter): Promise<number> {
     return this.call('countBoxes', [filter]);

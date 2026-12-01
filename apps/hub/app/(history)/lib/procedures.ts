@@ -99,7 +99,7 @@ export const historyRouter = hub.history.router({
       },
       context.tenant,
     );
-    return { sessions: sessions.map(sessionJson) };
+    return { sessions: sessions.map((s) => sessionJson(s, context.role)) };
   }),
 
   session: h.session.use(withHistory).handler(async ({ context, input }) => {
@@ -111,7 +111,7 @@ export const historyRouter = hub.history.router({
     const d = await context.history.sessionDetail(key, context.tenant);
     if (!d) throw apiError('not_found', 'session not found');
     return {
-      session: sessionJson(d.session),
+      session: sessionJson(d.session, context.role),
       files: d.files,
       turns: d.turns,
       tools: d.tools,

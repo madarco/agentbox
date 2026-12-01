@@ -455,7 +455,8 @@ export const createBoxSchema = z.object({
     .string()
     .describe(
       'Canonical agent id, or "none" for a plain box with no agent. Open-ended: the built-ins are claude | codex | opencode | pi | openclaw, plus anything registered by `agentbox agent add` — GET /agents is the live list this route validates against.',
-    ),
+    )
+    .meta({ examples: ['claude'] }),
   agentArgs: z.array(z.string()).describe("Extra argv passed to the agent's launcher.").optional(),
   startAgent: z
     .boolean()
@@ -564,6 +565,10 @@ export const createBoxSchema = z.object({
     .describe(
       'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a `docker:<host>` spec.',
     )
+    .meta({
+      default: 'docker',
+      examples: ['docker', 'daytona', 'hetzner', 'vercel', 'e2b', 'digitalocean', 'remote-docker'],
+    })
     .optional(),
   name: z.string().optional(),
   prompt: z.string().optional(),
@@ -1003,6 +1008,8 @@ export const boxesContract = {
             .object({
               ttl: z
                 .int()
+                .min(1)
+                .max(86_400)
                 .describe('Cloud only: signed-URL lifetime in seconds (provider default 3600).')
                 .optional(),
               loopback: z
@@ -1269,6 +1276,7 @@ export const boxesContract = {
                 .optional(),
               keep: z
                 .int()
+                .min(1)
                 .describe('Backups to keep for this bot; older ones are pruned. Default 3.')
                 .optional(),
               agent: z

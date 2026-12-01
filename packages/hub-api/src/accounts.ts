@@ -169,8 +169,6 @@ export const accountLoginSchema = z.object({
 });
 export type AccountLogin = z.infer<typeof accountLoginSchema>;
 
-export { newAccountName } from './forms.js';
-
 const accountPath = { agent: z.string(), id: z.string() };
 
 const LOGIN_DESCRIPTION =

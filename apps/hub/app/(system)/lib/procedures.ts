@@ -122,6 +122,7 @@ export const systemRouter = hub.system.router({
     .handler(async ({ context, input }) => {
       const view = await context.backend.pruneFleet(
         input ? { all: input.all, dryRun: input.dryRun, provider: input.provider } : {},
+        context.tenant,
       );
       if (view.kind === 'error') throw apiError('conflict', view.error);
       return view;

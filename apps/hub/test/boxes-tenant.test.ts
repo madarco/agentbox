@@ -94,6 +94,9 @@ describe('box ownership', () => {
     });
     expect([...(await down.visible(records, OTHER))]).toEqual(['their-record']);
     expect(await down.owns('their-record', DEFAULT_TENANT_SCOPE)).toBe(false);
+    expect(await down.owns('unregistered', DEFAULT_TENANT_SCOPE)).toBe(true);
+    // Known only by its registration: nobody's until the store answers.
+    expect(await down.owns('registered-only', DEFAULT_TENANT_SCOPE)).toBe(false);
   });
 });
 
@@ -274,6 +277,29 @@ describe('every route of a box', () => {
       expect(res.status).toBe(404);
     }
     expect(called).toEqual([]);
+  });
+
+  it('an RPC call with no input, or with numbers where a URL has digits, answers as REST', async () => {
+    const rpc = (procedure: string, body?: string) =>
+      handleRpc(
+        new Request(`http://hub.test/api/rpc/boxes/${procedure}`, {
+          method: 'POST',
+          headers: headers(DEFAULT_TENANT_SCOPE),
+          ...(body === undefined ? {} : { body }),
+        }),
+      );
+    expect((await rpc('list')).status).toBe(200);
+    expect((await rpc('create')).status).toBe(400);
+    expect((await rpc('get', '{"json":{}}')).status).toBe(400);
+    const ttl = JSON.stringify({ json: { params: { id: 'mine' }, query: { ttl: 999999 } } });
+    expect((await rpc('vnc', ttl)).status).toBe(400);
+    expect((await send('/boxes/mine/vnc?ttl=999999', DEFAULT_TENANT_SCOPE)).status).toBe(400);
+  });
+
+  it('a bracketed query key is another key, not part of the plain one', async () => {
+    const res = await send('/boxes?ref=zz&ref[]=b', DEFAULT_TENANT_SCOPE);
+    expect(await res.json()).toEqual({ boxes: [] });
+    expect((await send('/boxes?live[]=1', DEFAULT_TENANT_SCOPE)).status).toBe(200);
   });
 
   it("passes the caller's scope to every list, job read and create", async () => {

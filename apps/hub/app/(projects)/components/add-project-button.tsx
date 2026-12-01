@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useState, type ReactNode } from 'react';
 import { useDenied } from '@/app/(iam)/components/identity';
+import { DisabledTip } from '@/components/disabled-tip';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 
@@ -23,7 +24,17 @@ export function AddProjectButton({
 } = {}) {
   const [open, setOpen] = useState(false);
   const denied = useDenied('manageProjects');
-  if (denied) return null;
+  if (denied) {
+    // The sidebar's "+" is just left out.
+    return trigger ? null : (
+      <DisabledTip reason={denied}>
+        <Button variant={variant} disabled>
+          {variant === 'outline' ? <Icons.folder /> : <Icons.plus />}
+          New project
+        </Button>
+      </DisabledTip>
+    );
+  }
   return (
     <>
       {trigger ? (

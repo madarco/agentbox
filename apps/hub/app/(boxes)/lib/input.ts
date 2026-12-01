@@ -1,8 +1,9 @@
 // What a boxes or jobs body must look like, in the words (and with the `details`)
 // clients have always been answered. The contract documents these shapes
-// (packages/hub-api/src/boxes.ts); the handlers check them here. No `@agentbox/*`
-// import but the contract's: the create modal bundles this file for the browser.
-import { normalizeProjectSubdirLocal } from '@agentbox/hub-api';
+// (packages/hub-api/src/boxes.ts); the handlers check them here. No
+// `@agentbox/*` import but the contract's pure helpers: the create modal bundles
+// this file for the browser.
+import { normalizeProjectSubdirLocal } from '@agentbox/hub-api/helpers';
 import type { CloneBoxInput, CreateBoxInput, CreateBoxOpts } from '@/lib/boxes/backend-types';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; details?: unknown };
