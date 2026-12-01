@@ -113,7 +113,7 @@ export function LiveStrip() {
   if (live.length === 0) return null;
   const label = boxesRunning(live.length);
   return (
-    <Link href="/" title={label} aria-label={label} className="pxl-strip max-lg:hidden">
+    <Link href="/" title={label} aria-label={label} className="pxl-strip max-xl:hidden">
       {live.slice(0, STRIP_MAX).map((b, i) => (
         <Px key={b.id} name="mini" u={3} style={{ '--i': i }} />
       ))}
