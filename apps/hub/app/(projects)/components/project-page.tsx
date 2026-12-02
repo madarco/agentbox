@@ -14,6 +14,7 @@ import { SectionLabel } from '@/components/section-label';
 import { Stat, StatGrid } from '@/components/stat-grid';
 import { ProjectBots } from './project-bots';
 import { ProjectSeed } from './project-seed';
+import { WorkspaceConfigButton } from '@/app/(workspaces)/components/workspace-config-button';
 
 /** An https(s) origin is clickable; an scp/ssh remote is shown as plain text. */
 function originHref(url: string): string | null {
@@ -70,6 +71,8 @@ export default function ProjectDetailPage() {
               Repo
             </Button>
           ) : null}
+          {/* No workspace page yet: the workspace's own file is reached from its projects. */}
+          {proj.workspaceId ? <WorkspaceConfigButton workspaceId={proj.workspaceId} /> : null}
           {boxes.length === 0 ? <DeleteProjectButton project={proj} redirectHome /> : null}
           <CreateBoxButton project={proj} />
         </div>

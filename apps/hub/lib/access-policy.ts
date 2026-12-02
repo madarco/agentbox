@@ -78,6 +78,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
   },
   {
     methods: ['GET'],
+    path: '/api/v1/workspaces/:id/config',
+    level: 'admin',
+    why: "a workspace's agentbox.yaml can carry environment values",
+  },
+  {
+    methods: ['GET'],
     path: '/api/v1/boxes/:id/vnc',
     level: 'admin',
     why: 'VNC is keyboard and mouse control of the box',

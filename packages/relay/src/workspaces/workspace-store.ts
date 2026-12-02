@@ -728,6 +728,9 @@ async function addLocked(
         projects: [...projects, ...kept],
         hosts,
         taskCounter: current?.taskCounter ?? 0,
+        // A rescan speaks for folders only; the stored agentbox.yaml is not its to drop.
+        ...(current?.config !== undefined ? { config: current.config } : {}),
+        ...(current?.configUpdatedAt ? { configUpdatedAt: current.configUpdatedAt } : {}),
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
       };
@@ -835,6 +838,22 @@ export async function restampWorkspaceHost(id: string, me: MachineRef): Promise<
 
 export async function renameWorkspace(id: string, name: string): Promise<WorkspaceRecord | null> {
   return updateWorkspace(id, (rec) => ({ ...rec, name }));
+}
+
+/**
+ * Store (or, with an empty string, clear) the workspace's `agentbox.yaml`.
+ * Raw text: validation is the caller's, the store never parses it.
+ */
+export async function setWorkspaceConfig(
+  id: string,
+  config: string,
+): Promise<WorkspaceRecord | null> {
+  return updateWorkspace(id, (rec) => {
+    const next: WorkspaceRecord = { ...rec };
+    delete next.config;
+    delete next.configUpdatedAt;
+    return config === '' ? next : { ...next, config, configUpdatedAt: new Date().toISOString() };
+  });
 }
 
 /**

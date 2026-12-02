@@ -60,6 +60,7 @@ import { refreshUsageAfterFlush } from '../app/(usage)/lib/usage-stats';
 import { createGithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
+import { createWorkspaceConfigBackend } from '../app/(workspaces)/lib/workspace-config';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { BackendDeps } from './backend-deps';
 import type { HubBackend } from './boxes/backend-types';
@@ -197,6 +198,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...gitAccounts,
     ...gitAccountLogin,
     ...workspaces,
+    ...createWorkspaceConfigBackend(backendDeps),
     ...managers,
     ...timeline,
     ...createDashboardState({

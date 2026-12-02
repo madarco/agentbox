@@ -15,6 +15,7 @@ import {
   repoProjectKey,
   renameWorkspace,
   scanWorkspaceProjects,
+  setWorkspaceConfig,
   toWorkspaceView,
   upgradeWorkspaceRecord,
   workspaceDir,
@@ -316,6 +317,28 @@ describe('workspace registry', () => {
     expect(await removeWorkspace(ws.id)).toBe(true);
     expect(await readWorkspace(ws.id)).toBeNull();
     expect(await removeWorkspace(ws.id)).toBe(false);
+  });
+
+  it('stores, keeps across a rescan, and clears the agentbox.yaml', async () => {
+    const root = await makeTree();
+    const ws = await add(root, scanOf(root, ['a']));
+    expect(ws.config).toBeUndefined();
+    const yaml = 'services:\n  web:\n    command: pnpm dev\n';
+    const saved = await setWorkspaceConfig(ws.id, yaml);
+    expect(saved?.config).toBe(yaml);
+    expect(saved?.configUpdatedAt).toEqual(expect.any(String));
+    expect((await readWorkspace(ws.id))?.config).toBe(yaml);
+    // A rescan rebuilds the record from the folder: the config is not the scan's.
+    await add(root, scanOf(root, ['a', 'b']), { id: ws.id });
+    const rescanned = await readWorkspace(ws.id);
+    expect(rescanned?.projects).toHaveLength(2);
+    expect(rescanned?.config).toBe(yaml);
+    // Never part of the listing view.
+    expect(toWorkspaceView(rescanned!, ME)).not.toHaveProperty('config');
+    const cleared = await setWorkspaceConfig(ws.id, '');
+    expect(cleared).not.toHaveProperty('config');
+    expect(cleared).not.toHaveProperty('configUpdatedAt');
+    expect(await setWorkspaceConfig('0123456789abcdef', yaml)).toBeNull();
   });
 
   it('skips a malformed record instead of throwing', async () => {

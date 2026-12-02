@@ -269,6 +269,17 @@ export const workspaceSchema = z
   );
 export type Workspace = z.infer<typeof workspaceSchema>;
 
+/** Byte cap of a workspace's stored agentbox.yaml. */
+export const WORKSPACE_CONFIG_MAX_BYTES = 64 * 1024;
+
+export const workspaceConfigSchema = z
+  .object({
+    config: z.string().nullable().describe('The raw YAML; `null` when none is stored.'),
+    updatedAt: z.string().optional().describe('When it was last saved.'),
+  })
+  .describe("A workspace's own agentbox.yaml, as stored on the hub.");
+export type WorkspaceConfig = z.infer<typeof workspaceConfigSchema>;
+
 export const workTaskExternalRefSchema = z
   .object({ kind: z.string(), id: z.string(), url: z.string().optional() })
   .describe('Back-reference to an external tracker. One ticket routinely becomes several tasks.');
@@ -798,6 +809,44 @@ export const workspacesContract = {
       }),
     )
     .output(asReturned(workspaceSchema)),
+
+  getConfig: ws
+    .route({
+      method: 'GET',
+      path: '/workspaces/{id}/config',
+      tags: WS,
+      summary: "Get a workspace's agentbox.yaml",
+      description:
+        "The workspace's own `agentbox.yaml`, kept on the hub for boxes created for this workspace from the web UI or the tray (a control box has no folder to read one from). `config` is `null` when none is stored. Admin only: the file can carry environment values.",
+      successDescription: 'The stored file',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found'))
+    .input(z.object({ params: workspaceIdParams }))
+    .output(workspaceConfigSchema),
+
+  putConfig: ws
+    .route({
+      method: 'PUT',
+      path: '/workspaces/{id}/config',
+      tags: WS,
+      summary: "Store a workspace's agentbox.yaml",
+      description: `Replaces the stored file; an empty string clears it. Refused (400) unless it is valid YAML with a mapping at the top, and at most ${String(WORKSPACE_CONFIG_MAX_BYTES / 1024)} KiB. Unknown top-level keys are accepted and listed in \`warnings\`. The text is stored as sent: nothing is executed or interpolated.`,
+      successDescription: 'The stored file, with warnings',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(
+      z.object({
+        params: workspaceIdParams,
+        body: body({
+          config: z
+            .string({ error: 'config is required (a string; empty clears it)' })
+            .describe('The raw YAML. An empty string clears the stored file.'),
+        }),
+      }),
+    )
+    .output(workspaceConfigSchema.extend({ warnings: z.array(z.string()) })),
 
   listTasks: ws
     .route({

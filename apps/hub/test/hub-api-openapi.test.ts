@@ -52,7 +52,11 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
 const BORN_ON_CONTRACT = new Set(['iam', 'user']);
 
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
-const ADDED_SINCE: readonly string[] = ['get /folders'];
+const ADDED_SINCE: readonly string[] = [
+  'get /folders',
+  'get /workspaces/{id}/config',
+  'put /workspaces/{id}/config',
+];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
 const FIELDS_ADDED_SINCE: Record<string, Json> = {

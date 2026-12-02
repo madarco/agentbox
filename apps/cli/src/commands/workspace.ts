@@ -9,8 +9,10 @@
  */
 import { machineKeyIn, thisMachine } from '@agentbox/config';
 import { workspaceRootOn } from '@agentbox/relay';
-import { resolve } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { confirm, isCancel, log } from '@agentbox/cli-kit';
+import { WORKSPACE_CONFIG_MAX_BYTES } from '@agentbox/hub-api';
 import { Command } from 'commander';
 import { withHubClient } from '../control-plane/with-hub.js';
 import { scanWorkspace } from '../lib/workspace-scan.js';
@@ -18,6 +20,7 @@ import { reportCheckouts } from '../lib/checkouts-report.js';
 import { resolveWorkspace, workspaceHub, WorkspaceRefError } from '../lib/workspace-ref.js';
 import type { HubApiClient, HubApiWorkspace } from '../control-plane/hub-api-client.js';
 import { renderTable } from '../lib/text-table.js';
+import { unifiedLineDiff } from '../lib/line-diff.js';
 
 interface GlobalOpts {
   json?: boolean;
@@ -196,6 +199,129 @@ const removeCommand = new Command('remove')
     });
   });
 
+/** `<workspace folder on this machine>/agentbox.yaml`, or null when this machine has none. */
+function defaultConfigPath(ws: HubApiWorkspace): string | null {
+  const root = workspaceRootOn(ws, thisMachine());
+  return root ? join(root, 'agentbox.yaml') : null;
+}
+
+const configPullCommand = new Command('pull')
+  .description("Download the workspace's agentbox.yaml from the hub")
+  .option('-w, --workspace <ref>', 'workspace id or path (default: the one containing the cwd)')
+  .option(
+    '--out <file>',
+    "where to write it, '-' for stdout (default: agentbox.yaml in the workspace folder)",
+  )
+  .option('-y, --yes', 'overwrite a different local file without the diff and the confirmation')
+  .action(async (opts: { workspace?: string; out?: string; yes?: boolean }) => {
+    await withHubClient(workspaceHub(), async (client) => {
+      const ws = await mustResolve(client, opts.workspace);
+      const { config } = await client.getWorkspaceConfig(ws.id);
+      if (config === null) {
+        log.error(
+          `${ws.name} has no agentbox.yaml on the hub. Store one with \`agentbox workspace config push\`.`,
+        );
+        process.exit(1);
+      }
+      if (opts.out === '-') {
+        process.stdout.write(config);
+        return;
+      }
+      const out = opts.out ?? defaultConfigPath(ws);
+      if (out === null) {
+        log.error(
+          `${ws.name} has no folder on ${thisMachine().label}; pass --out <file> (or --out - for stdout).`,
+        );
+        process.exit(2);
+      }
+      const target = resolve(out);
+      const local = await readFile(target, 'utf8').catch(() => null);
+      if (local === config) {
+        log.info(`${target} already matches the hub.`);
+        return;
+      }
+      if (local !== null && !opts.yes) {
+        process.stdout.write(
+          unifiedLineDiff(local, config, { from: target, to: `hub:${ws.name}/agentbox.yaml` }),
+        );
+        const answer = await confirm({
+          message: `Overwrite ${target} with the hub's copy?`,
+          initialValue: false,
+        });
+        if (isCancel(answer) || !answer) {
+          log.info('cancelled.');
+          return;
+        }
+      }
+      await writeFile(target, config, 'utf8');
+      log.success(`wrote ${target}`);
+    });
+  });
+
+const configPushCommand = new Command('push')
+  .description("Store a file as the workspace's agentbox.yaml on the hub")
+  .argument('[file]', 'the file to send (default: agentbox.yaml in the workspace folder)')
+  .option('-w, --workspace <ref>', 'workspace id or path (default: the one containing the cwd)')
+  .option('-y, --yes', 'skip the diff and the confirmation')
+  .action(async (file: string | undefined, opts: { workspace?: string; yes?: boolean }) => {
+    await withHubClient(workspaceHub(), async (client) => {
+      const ws = await mustResolve(client, opts.workspace);
+      const path = file ?? defaultConfigPath(ws);
+      if (!path) {
+        log.error(`${ws.name} has no folder on ${thisMachine().label}; name the file to push.`);
+        process.exit(2);
+      }
+      let text: string;
+      try {
+        text = await readFile(resolve(path), 'utf8');
+      } catch (err) {
+        log.error(
+          `cannot read ${resolve(path)}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        process.exit(2);
+      }
+      // The hub refuses it anyway; checked here so the diff never runs on a huge file.
+      if (Buffer.byteLength(text, 'utf8') > WORKSPACE_CONFIG_MAX_BYTES) {
+        log.error(
+          `${resolve(path)} is over ${String(WORKSPACE_CONFIG_MAX_BYTES / 1024)} KiB, the most the hub stores.`,
+        );
+        process.exit(2);
+      }
+      const current = (await client.getWorkspaceConfig(ws.id)).config ?? '';
+      if (current === text) {
+        log.info(`${ws.name}: the hub already has this agentbox.yaml.`);
+        return;
+      }
+      if (!opts.yes) {
+        process.stdout.write(
+          unifiedLineDiff(current, text, { from: `hub:${ws.name}/agentbox.yaml`, to: path }),
+        );
+        const answer = await confirm({
+          message: `Store this as ${ws.name}'s agentbox.yaml on the hub?`,
+          initialValue: false,
+        });
+        if (isCancel(answer) || !answer) {
+          log.info('cancelled.');
+          return;
+        }
+      }
+      const res = await client.putWorkspaceConfig(ws.id, text);
+      for (const w of res.warnings) log.warn(w);
+      log.success(
+        res.config === null
+          ? `cleared ${ws.name}'s agentbox.yaml`
+          : `stored ${ws.name}'s agentbox.yaml`,
+      );
+    });
+  });
+
+const configCommand = new Command('config')
+  .description(
+    "The workspace's agentbox.yaml kept on the hub (sets up boxes created from the web UI or the tray)",
+  )
+  .addCommand(configPullCommand)
+  .addCommand(configPushCommand);
+
 export const workspaceCommand = new Command('workspace')
   .alias('ws')
   .description('Workspaces: a folder grouping projects, with its own task list and manager')
@@ -204,4 +330,5 @@ export const workspaceCommand = new Command('workspace')
   .addCommand(showCommand)
   .addCommand(rescanCommand)
   .addCommand(renameCommand)
-  .addCommand(removeCommand);
+  .addCommand(removeCommand)
+  .addCommand(configCommand);

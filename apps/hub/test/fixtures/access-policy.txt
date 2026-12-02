@@ -117,6 +117,7 @@ GET    /api/v1/usage/share                                        member
 GET    /api/v1/usage/stats                                        member
 GET    /api/v1/workspaces                                         member
 GET    /api/v1/workspaces/:id                                     member
+GET    /api/v1/workspaces/:id/config                              admin
 GET    /api/v1/workspaces/:id/managers                            member
 GET    /api/v1/workspaces/:id/managers/sessions                   member
 GET    /api/v1/workspaces/:id/tasks                               member
@@ -234,3 +235,4 @@ PUT    /api/v1/skill-bindings                                     admin
 PUT    /api/v1/skill-skips/:name                                  admin
 PUT    /api/v1/skills/:name                                       admin
 PUT    /api/v1/skills/:name/skill-md                              admin
+PUT    /api/v1/workspaces/:id/config                              admin

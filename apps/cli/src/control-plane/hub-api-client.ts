@@ -2558,6 +2558,19 @@ export class HubApiClient {
     );
   }
 
+  /** The workspace's stored agentbox.yaml; `config` is null when none is stored. */
+  getWorkspaceConfig(id: string): Promise<{ config: string | null; updatedAt?: string }> {
+    return this.call((api) => api.workspaces.getConfig({ params: { id } }));
+  }
+
+  /** Store (empty clears) the workspace's agentbox.yaml; unknown top-level keys come back as warnings. */
+  putWorkspaceConfig(
+    id: string,
+    config: string,
+  ): Promise<{ config: string | null; updatedAt?: string; warnings: string[] }> {
+    return this.call((api) => api.workspaces.putConfig({ params: { id }, body: { config } }));
+  }
+
   async listTasks(wsId: string, filter: HubApiTaskFilter = {}): Promise<HubApiTask[]> {
     const query = filled(filter);
     return (await this.call((api) => api.workspaces.listTasks({ params: { id: wsId }, query })))
