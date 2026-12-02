@@ -87,11 +87,28 @@ export function prCall(
   return { cwd, argv: [...argv, ...ghArgs], tokenAt: argv.length, method: 'gh.exec', predicted };
 }
 
-/** The root worktree's branch: the `--head` a single-repo box's PR is for. */
-export function rootBranchOf(box: {
-  gitWorktrees?: { kind: string; branch: string }[];
-}): string | undefined {
-  return (box.gitWorktrees ?? []).find((w) => w.kind === 'root')?.branch;
+interface HeadWorktree {
+  kind: string;
+  branch: string;
+  sanctionedBranch?: string;
+}
+
+/**
+ * The `--head` a box's `pr create` is for: the repo's host-sanctioned branch
+ * (what a host `checkout` or `branch` last put it on), else its create-time
+ * branch. `worktree` is the repo a per-repo call targets; without it, the
+ * primary (the root repo, else the first). None for a cloud box: the relay
+ * injects each repo's sanctioned branch from the record, which a host `checkout`
+ * keeps current, while the local copy of the record may be stale.
+ */
+export function prHeadFor(
+  box: { gitWorktrees?: HeadWorktree[]; cloud?: unknown },
+  worktree?: HeadWorktree,
+): string | undefined {
+  if (box.cloud) return undefined;
+  const list = box.gitWorktrees ?? [];
+  const w = worktree ?? list.find((x) => x.kind === 'root') ?? list[0];
+  return w ? (w.sanctionedBranch ?? w.branch) : undefined;
 }
 
 /** `--base <b>` / `--base=<b>` / `-B <b>` from `gh pr create` args. */

@@ -163,7 +163,8 @@ export default function BoxDetailPage() {
                 v={proj?.name ?? box.projectName ?? '—'}
                 link={proj ? '/projects/' + box.projectId : null}
               />
-              <DRow k="Repository" v={box.repo} mono />
+              {/* `repo` is the project's name; a box with several repos lists each below. */}
+              {box.repos ? null : <DRow k="Repository" v={box.repo} mono />}
               {/* A cloud box is minted an `agentbox/<name>` branch name whether or not
                   its workspace is a repo, so on a repo-less box this row named a branch
                   that does not exist anywhere. */}

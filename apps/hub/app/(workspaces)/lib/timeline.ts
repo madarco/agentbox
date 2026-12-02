@@ -37,7 +37,12 @@ import {
   type TimelineBoxFact,
 } from '../../../lib/backend-deps';
 import { createGithubPrSync, type GithubPrSync } from './github-prs';
-import { measurePushResult, type PushTarget } from '../../(boxes)/lib/push-measure';
+import {
+  actsOnPrimaryOnly,
+  measurePushResult,
+  pushLegs,
+  type PushTarget,
+} from '../../(boxes)/lib/push-measure';
 import { assignLanes, jobIdOfKey } from './timeline-lanes';
 import type {
   HubBackend,
@@ -710,8 +715,13 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
     {
       push,
       branchSwitch = false,
-      skip,
-    }: { push?: PushTarget; branchSwitch?: boolean; skip?: (res: R) => boolean } = {},
+      repo,
+    }: {
+      push?: PushTarget;
+      branchSwitch?: boolean;
+      /** The git op's `repo` on a box with several (multi-repo-plan §5). */
+      repo?: string;
+    } = {},
   ): Promise<R> {
     // A destroyed box has no record left to name it by, and a branch switch
     // replaces the branch it switches away from, so both are read first. A push
@@ -729,8 +739,11 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
       const release = seams.boxGone;
       inBackground(() => release(id));
     }
-    if (!res.ok || skip?.(res)) return res;
+    if (!res.ok) return res;
     inBackground(async () => {
+      // A box.branch row is the PRIMARY repo's branch lane: a switch in another
+      // repo of a box with several, or in all of them at once, has no row here.
+      if (branchSwitch && !actsOnPrimaryOnly(before, repo)) return;
       // A switch is the branch the hub sanctioned after the op: a checkout that
       // left HEAD detached sanctions nothing, and is not one.
       const after = branchSwitch ? await factOf(id) : undefined;
@@ -739,22 +752,24 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
       if (!fact) return;
       const ws = await timelineSink().workspaceFor(fact, localHost());
       if (!ws) return;
-      const [stamp, base, diff] = await Promise.all([
-        stampInWorkspace(meta, ws.id, seams.stampFor),
-        boxEventBase(fact, ws.id),
-        push
-          ? measurePushResult(deps, fact, push, res as { stdout?: string; stderr?: string }).then(
-              (m) => m.diff,
-            )
-          : undefined,
-      ]);
-      await timelineSink().record(ws.id, {
-        type,
-        ...stampFields(stamp),
-        ...base,
-        ...(pushLinesOnly(diff) ?? {}),
-        ...(after && previous ? { base: previous } : {}),
-      });
+      const stamp = await stampInWorkspace(meta, ws.id, seams.stampFor);
+      // A push is one row per repo it moved, each naming that repo's branch; a
+      // box with one repo has exactly the one row it always had.
+      const out = res as { stdout?: string; stderr?: string };
+      const legs = push ? pushLegs(fact, repo, out) : [{ fact, res: out }];
+      for (const leg of legs) {
+        const [base, diff] = await Promise.all([
+          boxEventBase(leg.fact, ws.id),
+          push ? measurePushResult(deps, leg.fact, push, leg.res).then((m) => m.diff) : undefined,
+        ]);
+        await timelineSink().record(ws.id, {
+          type,
+          ...stampFields(stamp),
+          ...base,
+          ...(pushLinesOnly(diff) ?? {}),
+          ...(after && previous ? { base: previous } : {}),
+        });
+      }
       deps.notify();
     });
     return res;
@@ -770,14 +785,6 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
   const gitNewBranch = hub.gitNewBranch.bind(hub);
   // Optional on a partial hub (tests): an unwrapped pull is then left alone.
   const gitPull = hub.gitPull?.bind(hub);
-
-  // A row names the box's PRIMARY repo (its branch, project and push counts).
-  // An op on another repo of a box with several, or one that ran on several
-  // repos (its output is `==> repo <==` blocks), would be credited to the
-  // primary, so it records no row here; per-repo rows are multi-repo Phase 3.
-  const otherRepo = (repo: string | undefined): boolean => repo !== undefined && repo !== '.';
-  const ranOnSeveral = (res: { ok: boolean; stdout?: string }): boolean =>
-    res.ok && (res.stdout ?? '').startsWith('==> ');
 
   hub.create = async (input, meta, scope) => {
     const res = await create(input, meta, scope);
@@ -850,40 +857,37 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
   hub.destroy = (id, o, meta) =>
     recordAround(id, 'box.destroyed', meta, () => destroy(id, o, meta));
   hub.gitPush = (id, input, meta) =>
-    otherRepo(input?.repo)
-      ? gitPush(id, input, meta)
-      : recordAround(id, 'git.push', meta, () => gitPush(id, input, meta), {
-          push: { ...(input?.remote ? { remote: input.remote } : {}) },
-          skip: ranOnSeveral,
-        });
+    recordAround(id, 'git.push', meta, () => gitPush(id, input, meta), {
+      push: { ...(input?.remote ? { remote: input.remote } : {}) },
+      ...(input?.repo !== undefined ? { repo: input.repo } : {}),
+    });
   hub.gitPushHost = (id, input, meta) =>
-    otherRepo(input?.repo)
-      ? gitPushHost(id, input, meta)
-      : recordAround(id, 'git.push', meta, () => gitPushHost(id, input, meta), {
-          push: { hostOnly: true, ...(input?.as ? { as: input.as } : {}) },
-          skip: ranOnSeveral,
-        });
+    recordAround(id, 'git.push', meta, () => gitPushHost(id, input, meta), {
+      push: { hostOnly: true, ...(input?.as ? { as: input.as } : {}) },
+      ...(input?.repo !== undefined ? { repo: input.repo } : {}),
+    });
   // `pull <branch>` switches the box's branch first: the same row a checkout makes.
   if (gitPull) {
     hub.gitPull = (id, input) =>
-      input?.branch && !otherRepo(input.repo)
+      input?.branch
         ? recordAround(id, 'box.branch', undefined, () => gitPull(id, input), {
             branchSwitch: true,
+            ...(input.repo !== undefined ? { repo: input.repo } : {}),
           })
         : gitPull(id, input);
   }
   // A checkout with args restores paths and switches no branch.
   hub.gitCheckout = (id, branch, args, meta, repo) =>
-    args?.length || otherRepo(repo)
+    args?.length
       ? gitCheckout(id, branch, args, meta, repo)
       : recordAround(id, 'box.branch', meta, () => gitCheckout(id, branch, args, meta, repo), {
           branchSwitch: true,
+          ...(repo !== undefined ? { repo } : {}),
         });
   hub.gitNewBranch = (id, input, meta) =>
-    otherRepo(input.repo)
-      ? gitNewBranch(id, input, meta)
-      : recordAround(id, 'box.branch', meta, () => gitNewBranch(id, input, meta), {
-          branchSwitch: true,
-        });
+    recordAround(id, 'box.branch', meta, () => gitNewBranch(id, input, meta), {
+      branchSwitch: true,
+      ...(input.repo !== undefined ? { repo: input.repo } : {}),
+    });
   return hub;
 }

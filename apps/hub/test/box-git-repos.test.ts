@@ -171,3 +171,37 @@ describe('review fixes', () => {
     expect(calls.map((c) => c.cwd)).toEqual(['/workspace', '/workspace/web']);
   });
 });
+
+describe('PR #607 review fixes', () => {
+  const lone = {
+    id: 'b1',
+    name: 'b1',
+    gitWorktrees: [{ ...wt('web'), kind: 'nested' as const }],
+  } as BoxRecord;
+
+  it('a single-clone folder box: push runs in the clone, the token bound to it', async () => {
+    current = lone;
+    await git.gitPush('b1', {});
+    expect(calls).toEqual([{ argv: ['agentbox-ctl', 'git', 'push'], cwd: '/workspace/web' }]);
+  });
+
+  it('push --host-only lands every repo, already pushed or not', async () => {
+    current = multi;
+    answer = (argv) => (argv[1] === 'rev-list' ? ok('0\n') : ok('landed\n'));
+    const r = await git.gitPushHost('b1', {});
+    expect(calls.map((c) => [c.argv.join(' '), c.cwd])).toEqual([
+      ['agentbox-ctl git push --host-only', '/workspace'],
+      ['agentbox-ctl git push --host-only', '/workspace/web'],
+    ]);
+    expect(r.ok).toBe(true);
+  });
+
+  it('pull <branch> that no repo has fails, naming the branch', async () => {
+    current = multi;
+    answer = (argv) => (argv[1] === 'rev-parse' ? { exitCode: 1, stdout: '', stderr: '' } : ok(''));
+    const r = await git.gitPull('b1', { branch: 'nope' });
+    expect(r).toMatchObject({ ok: false, exitCode: 1 });
+    expect(r.ok ? '' : r.error).toMatch(/^no repo of this box has branch nope/);
+    expect(calls.some((c) => c.argv[0] === 'agentbox-ctl')).toBe(false);
+  });
+});

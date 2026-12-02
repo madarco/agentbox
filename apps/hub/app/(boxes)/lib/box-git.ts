@@ -354,7 +354,16 @@ export function createBoxGitBackend({
             }
             runs.push({ repo, result: await switchAndPull(repo) });
           }
-          return combineRepoRuns(runs);
+          const combined = combineRepoRuns(runs);
+          // Every repo skipped: nothing was switched or pulled, which is a failure.
+          if (branch && runs.every((r) => r.skipped !== undefined)) {
+            return {
+              ...combined,
+              exitCode: 1,
+              stdout: `no repo of this box has branch ${branch}\n\n${combined.stdout}`,
+            };
+          }
+          return combined;
         },
         hydrate,
       ),
@@ -381,7 +390,10 @@ export function createBoxGitBackend({
                 { ...opts, repoPath: repo.containerPath },
                 hubGitDeps(id),
               ),
-            Boolean(opts.force) || (opts.args?.length ?? 0) > 0,
+            // A landing is measured against the HOST repo, not the remote: a repo
+            // already pushed may still need landing, so every repo goes (git says
+            // `Everything up-to-date` for one that has nothing new).
+            true,
           );
         },
         hydrate,

@@ -558,19 +558,20 @@ Useful flags: `download` takes `--dry-run`, `--no-respect-gitignore` (force excl
 
 **A box with several repos** (a primary at `/workspace` or the first clone, plus extras under it) takes `--repo <name>` on every `git` subcommand and on `download`. A repo is named by its folder under `/workspace` (`web`), by its origin's repo name when only one repo has it (`web`, `acme/web`), or `.` for the primary. Without `--repo`:
 
-| Command                             | On a box with several repos                                                                                      |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `git push` / `git push --host-only` | Every repo with commits its remote does not have; the others print `nothing to push`.                            |
-| `git fetch`                         | Every repo.                                                                                                      |
-| `git pull [branch]`                 | Every repo. With `branch`, only the repos that have it switch and pull; the others are named and left alone.     |
-| `git checkout`                      | Refused (exit 64): name the repo with `--repo`.                                                                  |
-| `git branch`                        | `agentbox/<name>` in every repo.                                                                                 |
-| `git status`                        | Every repo, one block each.                                                                                      |
-| `git pr create`                     | The one repo with commits ahead of its base. With several, `--repo` is required, or `--all` for one PR per repo. |
-| `git pr view/list/merge/…`          | The primary.                                                                                                     |
-| `download`                          | Every repo, each selected by its own `.gitignore`, plus the loose top files of a folder of clones.               |
+| Command                    | On a box with several repos                                                                                                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git push`                 | Every repo with commits its remote does not have; the others print `nothing to push`. `--force` or extra flags push every repo.                                                                                            |
+| `git push --host-only`     | Every repo, each into its own host checkout (a repo with nothing new says so).                                                                                                                                             |
+| `git fetch`                | Every repo.                                                                                                                                                                                                                |
+| `git pull [branch]`        | Every repo. With `branch`, only the repos that have it switch and pull; the others are named and left alone, and the command fails when no repo has it.                                                                    |
+| `git checkout`             | Refused (exit 64): name the repo with `--repo`.                                                                                                                                                                            |
+| `git branch`               | `agentbox/<name>` in every repo.                                                                                                                                                                                           |
+| `git status`               | Every repo, one block each.                                                                                                                                                                                                |
+| `git pr create`            | The one repo with commits ahead of its base. With several, `--repo` is required, or `--all` for one PR per repo. The head is that repo's current box branch (the one a host `checkout --repo` or `branch` last put it on). |
+| `git pr view/list/merge/…` | The primary.                                                                                                                                                                                                               |
+| `download`                 | Every repo, each selected by its own `.gitignore`, plus the loose top files of a folder of clones.                                                                                                                         |
 
-An op that ran on several repos prints one block per repo, headed `==> web (/workspace/web) <==`, and exits with the first failing repo's code after running the others. An unknown repo name is refused with exit 64 and the list of names. A box with one repo ignores all of this: no headers, the same output and exit codes as before, and `--repo .` is accepted.
+An op that ran on several repos prints one block per repo, headed `==> web (/workspace/web) <==`, and exits with the first failing repo's code after running the others. An unknown repo name is refused with exit 64 and the list of names. This applies to docker and cloud boxes alike. A box with one repo ignores all of this: no headers, the same output and exit codes as before, and `--repo .` is accepted.
 
 `git branch <box> <name>` forks a fresh `agentbox/<name>` branch (an `agentbox/` prefix is added when missing) from the box's current HEAD — or from `--from <ref>` — and switches the box onto it, handy for reusing a box on a new task. `services <box>` lists the [services](/docs/services-and-tasks) from the box's `agentbox.yaml` with their live state (running / ready / crashed / …); `services restart <box> [name]` restarts one service, or all of them when no name is given. All of these operations are also available on the [hub](/docs/hub) box-detail page and the [REST API](/docs/api).
 

@@ -156,12 +156,14 @@ export async function boxGitPush(
   // tail, so it must be part of the predicted params hash (force last, matching
   // the host CLI).
   const extraArgs = [...(opts.args ?? []), ...(opts.force ? ['--force'] : [])];
-  const params = gitRpcParams(opts.remote, extraArgs, opts.repoPath);
+  // ctl hashes the dir it runs in, so the token is bound to that same dir.
+  const cwd = opts.repoPath ?? boxPrimaryRepoPath(box);
+  const params = gitRpcParams(opts.remote, extraArgs, cwd);
   const tokenArgs = deps.hostInitiatedArgs ? await deps.hostInitiatedArgs('git.push', params) : [];
   const argv = ['agentbox-ctl', 'git', 'push', ...tokenArgs];
   if (opts.remote) argv.push('--remote', opts.remote);
   argv.push(...extraArgs);
-  return run(provider, box, argv, opts.repoPath);
+  return run(provider, box, argv, cwd);
 }
 
 /**
@@ -177,13 +179,14 @@ export async function boxGitPull(
   deps: BoxGitDeps = {},
 ): Promise<ExecResult> {
   const extraArgs = opts.args ?? [];
-  const params = gitRpcParams(opts.remote, extraArgs, opts.repoPath);
+  const cwd = opts.repoPath ?? boxPrimaryRepoPath(box);
+  const params = gitRpcParams(opts.remote, extraArgs, cwd);
   const tokenArgs = deps.hostInitiatedArgs ? await deps.hostInitiatedArgs('git.fetch', params) : [];
   const argv = ['agentbox-ctl', 'git', 'pull', ...tokenArgs];
   if (opts.remote) argv.push('--remote', opts.remote);
   if (opts.ffOnly) argv.push('--ff-only');
   argv.push(...extraArgs);
-  return run(provider, box, argv, opts.repoPath);
+  return run(provider, box, argv, cwd);
 }
 
 /** The params ctl sends for `git push --host-only` (its `buildParams`). */
@@ -212,14 +215,15 @@ export async function boxGitPushHost(
   opts: { as?: string; force?: boolean; args?: string[]; repoPath?: string } = {},
   deps: BoxGitDeps = {},
 ): Promise<ExecResult> {
+  const cwd = opts.repoPath ?? boxPrimaryRepoPath(box);
   const tokenArgs = deps.hostInitiatedArgs
-    ? await deps.hostInitiatedArgs('git.push', hostOnlyRpcParams(opts))
+    ? await deps.hostInitiatedArgs('git.push', hostOnlyRpcParams({ ...opts, repoPath: cwd }))
     : [];
   const argv = ['agentbox-ctl', 'git', 'push', '--host-only', ...tokenArgs];
   if (opts.as) argv.push('--as', opts.as);
   if (opts.force) argv.push('--force');
   argv.push(...(opts.args ?? []));
-  return run(provider, box, argv, opts.repoPath);
+  return run(provider, box, argv, cwd);
 }
 
 // ── service control (in-box supervisor) ──

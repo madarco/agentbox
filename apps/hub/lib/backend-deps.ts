@@ -30,6 +30,29 @@ export interface TimelineBoxFact {
   originUrl?: string;
   /** The machine `projectRoot` is on — this hub's own machine for a local record. */
   host?: HostArg;
+  /**
+   * The box's repos, ONLY when it has two or more (multi-repo-plan §5). A git
+   * row names one repo: `branches`, `originUrl` and `projectRoot` above are the
+   * primary's, and a row about another repo uses that repo's (see
+   * `narrowFactToRepo`).
+   */
+  repos?: TimelineRepoFact[];
+  /** Set on a fact narrowed to a repo other than the primary: that repo's name. */
+  repo?: string;
+}
+
+/** One repo of a box with several, as a timeline or activity row names it. */
+export interface TimelineRepoFact {
+  /** `.` for the repo at /workspace, else its folder: what `repo` on a git route takes. */
+  name: string;
+  containerPath: string;
+  primary: boolean;
+  /** Its host-sanctioned branch, else its create-time one. */
+  branch: string;
+  originUrl?: string;
+  repoKey?: string;
+  /** Its checkout on the machine that created the box. */
+  hostRepo?: string;
 }
 
 export interface DiffStat {

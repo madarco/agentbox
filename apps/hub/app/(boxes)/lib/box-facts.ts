@@ -3,12 +3,17 @@
 // `lib/hub-backend.ts`, which only hands in the functions it owns.
 import { hashProjectPath, type MachineRef } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { boxPrimaryRepoPath } from '@agentbox/sandbox-core';
+import { boxPrimaryRepoPath, boxRepos, isMultiRepoBox } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { boxPushLineStat, type HostArg, type PushLineStat } from '@agentbox/relay';
 import { subscriptionOf } from '../../(subscriptions)/lib/accounts';
 import { registrationProjectKey } from '../../(projects)/lib/project-key';
-import { hubMachine, type DiffStat, type TimelineBoxFact } from '../../../lib/backend-deps';
+import {
+  hubMachine,
+  type DiffStat,
+  type TimelineBoxFact,
+  type TimelineRepoFact,
+} from '../../../lib/backend-deps';
 import { localFolderOf, registrationOfRecord } from './box-view';
 import { parseShortstat } from '../../(workspaces)/lib/timeline';
 
@@ -63,7 +68,26 @@ export function boxFactOf(
     projectId,
     ...(extra.originUrl ? { originUrl: extra.originUrl } : {}),
     ...(extra.host ? { host: extra.host } : {}),
+    ...(isMultiRepoBox(b) ? { repos: repoFactsOf(b, extra.originUrl) } : {}),
   };
+}
+
+/** A box's repos for its fact; the primary falls back to the box's origin, as push does. */
+function repoFactsOf(b: BoxRecord, boxOrigin: string | undefined): TimelineRepoFact[] {
+  return boxRepos(b).map((r) => {
+    const w = r.worktree;
+    const origin = w?.originUrl ?? (r.primary ? boxOrigin : undefined);
+    const fact: TimelineRepoFact = {
+      name: r.name,
+      containerPath: r.containerPath,
+      primary: r.primary,
+      branch: w?.sanctionedBranch ?? w?.branch ?? '',
+    };
+    if (origin) fact.originUrl = origin;
+    if (w?.repoKey) fact.repoKey = w.repoKey;
+    if (w?.hostMainRepo) fact.hostRepo = w.hostMainRepo;
+    return fact;
+  });
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | undefined> {

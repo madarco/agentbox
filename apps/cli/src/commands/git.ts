@@ -2,6 +2,7 @@ import type { BoxRecord, ExecResult } from '@agentbox/core';
 import { hashRpcParams } from '@agentbox/relay';
 import {
   BoxRepoError,
+  boxPrimaryRepoPath,
   boxRepoTargets,
   isMultiRepoBox,
   needsRepoError,
@@ -21,7 +22,7 @@ import {
   fetchCall,
   pickPrCreateRepos,
   prCall,
-  rootBranchOf,
+  prHeadFor,
   WORKSPACE,
   withToken,
   type BoxCall,
@@ -245,7 +246,8 @@ const fetchCommand = new Command('fetch')
       const t = boxRepoTargets(box, opts.repo);
       const run = (repo: BoxRepo) =>
         runCall(box, fetchCall(opts.remote, args, repo.containerPath), true);
-      if ('legacy' in t) await exitWith(await runCall(box, fetchCall(opts.remote, args)));
+      if ('legacy' in t)
+        await exitWith(await runCall(box, fetchCall(opts.remote, args, boxPrimaryRepoPath(box))));
       else if ('one' in t) await exitWith(await run(t.one));
       else await exitWith(await eachRepo(t.all, run));
     } catch (err) {
@@ -371,7 +373,7 @@ const statusCommand = new Command('status')
       const box = await resolveBoxOrExit(boxRef);
       const argv = ['git', 'status', ...args];
       const t = boxRepoTargets(box, opts.repo);
-      if ('legacy' in t) await exitWith(await runAndStream(box, argv));
+      if ('legacy' in t) await exitWith(await runAndStream(box, argv, boxPrimaryRepoPath(box)));
       else if ('one' in t) await exitWith(await runAndStream(box, argv, t.one.containerPath));
       else {
         await exitWith(
@@ -408,6 +410,20 @@ const PR_OP_DESCRIPTIONS: Record<GhPrOp, string> = {
 };
 
 const GH_PR_OPS = Object.keys(PR_OP_DESCRIPTIONS) as GhPrOp[];
+
+/**
+ * `gh pr <op>` args with `--head` defaulted to the box's branch (see
+ * {@link prHeadFor}), so a PR is for the box's branch and not whatever the host
+ * checkout is on. Only for `create`, and never over a user's own `--head`.
+ */
+export function injectPrCreateHead(
+  op: GhPrOp,
+  box: Parameters<typeof prHeadFor>[0],
+  args: string[],
+  worktree?: Parameters<typeof prHeadFor>[1],
+): string[] {
+  return prCall(op, prHeadFor(box, worktree), args).predicted.args!.slice(2);
+}
 
 /** Which of `repos` have commits ahead of their PR base (probed in the box). */
 async function reposAheadOfBase(
@@ -448,10 +464,16 @@ function buildPrSubcommand(op: GhPrOp): Command {
       try {
         const box = await resolveBoxOrExit(boxRef);
         const forRepo = (repo: BoxRepo, ownLines = false) =>
-          runCall(box, prCall(op, repo.worktree?.branch, args, repo.containerPath), ownLines);
+          runCall(
+            box,
+            prCall(op, prHeadFor(box, repo.worktree), args, repo.containerPath),
+            ownLines,
+          );
         const t = boxRepoTargets(box, opts.repo);
         if ('legacy' in t) {
-          await exitWith(await runCall(box, prCall(op, rootBranchOf(box), args)));
+          await exitWith(
+            await runCall(box, prCall(op, prHeadFor(box), args, boxPrimaryRepoPath(box))),
+          );
           return;
         }
         if ('one' in t) {

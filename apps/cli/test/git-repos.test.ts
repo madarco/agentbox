@@ -6,7 +6,7 @@ import {
   pickPrCreateRepos,
   prBaseOf,
   prCall,
-  rootBranchOf,
+  prHeadFor,
   withToken,
 } from '../src/commands/_git-repos.js';
 
@@ -65,7 +65,7 @@ describe('single-repo calls (unchanged)', () => {
         { kind: 'root', branch: 'agentbox/x' },
       ],
     };
-    const create = prCall('create', rootBranchOf(box), ['--title', 't']);
+    const create = prCall('create', prHeadFor(box), ['--title', 't']);
     expect({ ...create, argv: withToken(create, TOK) }).toMatchInlineSnapshot(`
       {
         "argv": [
@@ -96,7 +96,7 @@ describe('single-repo calls (unchanged)', () => {
         "tokenAt": 4,
       }
     `);
-    const view = prCall('view', rootBranchOf(box), ['12']);
+    const view = prCall('view', prHeadFor(box), ['12']);
     expect(withToken(view, [])).toEqual(['agentbox-ctl', 'gh', 'pr', 'view', '12']);
     expect(view.predicted).toEqual({ path: '/workspace', args: ['pr', 'view', '12'] });
     // A user-given --head is kept.
@@ -106,7 +106,7 @@ describe('single-repo calls (unchanged)', () => {
       '--head',
       'mine',
     ]);
-    expect(rootBranchOf({})).toBeUndefined();
+    expect(prHeadFor({})).toBeUndefined();
   });
 });
 
@@ -157,5 +157,40 @@ describe('pr create on several repos', () => {
     expect(prBaseOf(['-B', 'x', '--title', 't'])).toBe('x');
     expect(prBaseOf(['--title', 't'])).toBeUndefined();
     expect(aheadOfBaseCall(['--base', 'dev'])[2]).toContain(`'refs/remotes/origin/dev'`);
+  });
+});
+
+describe('pr create --head', () => {
+  const web = {
+    kind: 'nested',
+    branch: 'agentbox/b1',
+    sanctionedBranch: 'feat-x',
+  };
+  const box = { gitWorktrees: [{ kind: 'root', branch: 'agentbox/b1' }, web] };
+
+  it('checkout --repo web feat-x, then pr create --repo web: head is feat-x', () => {
+    const call = prCall('create', prHeadFor(box, web), ['--fill'], '/workspace/web');
+    expect(call.argv).toEqual(['agentbox-ctl', 'gh', 'pr', 'create', '--head', 'feat-x', '--fill']);
+    expect(call.predicted).toEqual({
+      path: '/workspace/web',
+      args: ['pr', 'create', '--head', 'feat-x', '--fill'],
+    });
+  });
+
+  it('the primary of a folder of clones when there is no root repo', () => {
+    expect(prHeadFor({ gitWorktrees: [{ kind: 'nested', branch: 'agentbox/a' }, web] })).toBe(
+      'agentbox/a',
+    );
+  });
+
+  it('none on a cloud box, per repo too: the relay injects the sanctioned branch', () => {
+    const cloud = { ...box, cloud: { sandboxId: 's' } };
+    expect(prHeadFor(cloud)).toBeUndefined();
+    expect(prHeadFor(cloud, web)).toBeUndefined();
+    expect(prCall('create', prHeadFor(cloud, web), ['--fill']).predicted.args).toEqual([
+      'pr',
+      'create',
+      '--fill',
+    ]);
   });
 });

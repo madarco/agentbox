@@ -241,7 +241,7 @@ describe('per-repo helpers', () => {
     expect(seen).toEqual([{ path: '/workspace/web' }, { path: '/workspace/web', hostOnly: true }]);
   });
 
-  it('keeps the primary path and /workspace params without a repo', async () => {
+  it('without a repo, runs in the primary and binds the token to that same path', async () => {
     const { provider, calls } = recorder();
     const seen: GitRpcParams[] = [];
     await boxGitPush(
@@ -255,8 +255,9 @@ describe('per-repo helpers', () => {
         },
       },
     );
+    // ctl hashes its real cwd: a token bound to /workspace was refused (exit 10).
     expect(calls[0]?.cwd).toBe('/workspace/api');
-    expect(seen).toEqual([{ path: '/workspace' }]);
+    expect(seen).toEqual([{ path: '/workspace/api' }]);
   });
 
   it('boxGitHasBranch looks for the local branch, then the remote one', async () => {

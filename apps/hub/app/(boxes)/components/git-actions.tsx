@@ -253,6 +253,19 @@ export function GitActions({ box }: { box: Box }) {
           >
             Push to host
           </OpButton>
+          {/* A box with several repos switches each repo from its own row; the
+              one box-wide branch op left is a new branch, in every repo. */}
+          {repos ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offline || Boolean(denied)}
+              onClick={() => setModal('new')}
+            >
+              <Icons.plus />
+              New branch
+            </Button>
+          ) : null}
         </GitOpRow>
         {repos?.map((repo) => (
           <RepoRow
@@ -268,32 +281,31 @@ export function GitActions({ box }: { box: Box }) {
             }}
           />
         ))}
-        <GitOpRow
-          label="Branch"
-          desc={repos ? 'change one repo, or branch them all' : `currently on ${branch}`}
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={offline || Boolean(denied)}
-            onClick={() => {
-              setModalRepo(undefined);
-              setModal('change');
-            }}
-          >
-            <Icons.branch />
-            Change branch
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={offline || Boolean(denied)}
-            onClick={() => setModal('new')}
-          >
-            <Icons.plus />
-            New branch
-          </Button>
-        </GitOpRow>
+        {repos ? null : (
+          <GitOpRow label="Branch" desc={`currently on ${branch}`}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offline || Boolean(denied)}
+              onClick={() => {
+                setModalRepo(undefined);
+                setModal('change');
+              }}
+            >
+              <Icons.branch />
+              Change branch
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={offline || Boolean(denied)}
+              onClick={() => setModal('new')}
+            >
+              <Icons.plus />
+              New branch
+            </Button>
+          </GitOpRow>
+        )}
       </Card>
 
       {modal === 'change' ? (
