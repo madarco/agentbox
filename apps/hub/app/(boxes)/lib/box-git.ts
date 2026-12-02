@@ -108,10 +108,13 @@ async function pushEachAhead(
   repos: readonly BoxRepo[],
   remote: string | undefined,
   push: (repo: BoxRepo) => Promise<ExecResult>,
+  everyRepo = false,
 ): Promise<ExecResult> {
   const runs: RepoRun[] = [];
   for (const repo of repos) {
-    if (!(await aheadOfRemote(provider, box, repo, remote))) {
+    // A forced push (or one with extra flags) may move a branch back: "nothing
+    // new" is not "nothing to push", so every repo goes.
+    if (!everyRepo && !(await aheadOfRemote(provider, box, repo, remote))) {
       runs.push({ repo, skipped: 'nothing to push' });
       continue;
     }
@@ -142,6 +145,10 @@ async function sanctionBranch(box: BoxRecord, branch: string, repo?: BoxRepo): P
     list: readonly T[] | undefined,
   ): boolean => (repo ? w.containerPath === repo.containerPath : w === primaryGitWorktree(list));
   const isPrimary = !repo || repo.primary;
+  // The list as just written: a multi-repo op sanctions repo after repo, and a
+  // registration built from the record read before the op would undo the
+  // repos sanctioned before this one.
+  let written: BoxRecord['gitWorktrees'];
   try {
     await mutateState((state) => {
       const b = state.boxes.find((x) => x.id === box.id);
@@ -149,6 +156,7 @@ async function sanctionBranch(box: BoxRecord, branch: string, repo?: BoxRepo): P
       const target = b.gitWorktrees?.find((w) => isTarget(w, b.gitWorktrees));
       if (target) target.sanctionedBranch = branch;
       if (b.cloud && isPrimary) b.cloud.sanctionedBranch = branch;
+      written = b.gitWorktrees?.map((w) => ({ ...w }));
       return state;
     });
   } catch {
@@ -159,9 +167,11 @@ async function sanctionBranch(box: BoxRecord, branch: string, repo?: BoxRepo): P
   // so the persist above is enough — no cloud re-register needed.
   const isDocker = box.provider === 'docker' || box.provider === undefined;
   if (isDocker && box.relayToken) {
-    const worktrees = (box.gitWorktrees ?? []).map((w) =>
-      isTarget(w, box.gitWorktrees) ? { ...w, sanctionedBranch: branch } : w,
-    );
+    const worktrees =
+      written ??
+      (box.gitWorktrees ?? []).map((w) =>
+        isTarget(w, box.gitWorktrees) ? { ...w, sanctionedBranch: branch } : w,
+      );
     try {
       await registerBoxWithRelay({
         boxId: box.id,
@@ -293,8 +303,14 @@ export function createBoxGitBackend({
             const repoPath = t.one.containerPath;
             return boxGitPush(provider, box, { ...opts, repoPath }, hubGitDeps(id));
           }
-          return pushEachAhead(provider, box, t.all, opts.remote, (repo) =>
-            boxGitPush(provider, box, { ...opts, repoPath: repo.containerPath }, hubGitDeps(id)),
+          return pushEachAhead(
+            provider,
+            box,
+            t.all,
+            opts.remote,
+            (repo) =>
+              boxGitPush(provider, box, { ...opts, repoPath: repo.containerPath }, hubGitDeps(id)),
+            Boolean(opts.force) || (opts.args?.length ?? 0) > 0,
           );
         },
         hydrate,
@@ -352,13 +368,19 @@ export function createBoxGitBackend({
             const repoPath = t.one.containerPath;
             return boxGitPushHost(provider, box, { ...opts, repoPath }, hubGitDeps(id));
           }
-          return pushEachAhead(provider, box, t.all, undefined, (repo) =>
-            boxGitPushHost(
-              provider,
-              box,
-              { ...opts, repoPath: repo.containerPath },
-              hubGitDeps(id),
-            ),
+          return pushEachAhead(
+            provider,
+            box,
+            t.all,
+            undefined,
+            (repo) =>
+              boxGitPushHost(
+                provider,
+                box,
+                { ...opts, repoPath: repo.containerPath },
+                hubGitDeps(id),
+              ),
+            Boolean(opts.force) || (opts.args?.length ?? 0) > 0,
           );
         },
         hydrate,

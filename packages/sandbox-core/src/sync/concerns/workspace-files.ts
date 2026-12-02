@@ -485,14 +485,24 @@ export async function listRepoWorkspace(
   return { mode, paths, fileList: paths.join('\0') };
 }
 
-/** Keep the paths under `only`'s folder (all of them for a repo at the root). */
+/**
+ * Keep the paths of `only`: under its folder, or for the repo at the root,
+ * everything outside the other repos' folders. No `only`: all of them.
+ */
 export function pathsInRepo(
   paths: Iterable<string>,
   only: ListedRepo | undefined,
   dir = '/workspace',
+  repos: readonly ListedRepo[] = [],
 ): string[] {
   const list = [...paths];
-  if (!only || only.containerPath === dir || only.name === '.') return list;
+  if (!only) return list;
+  if (only.containerPath === dir || only.name === '.') {
+    const others = repos
+      .filter((r) => r.containerPath !== dir && r.name !== '.')
+      .map((r) => `${r.name}/`);
+    return list.filter((p) => !others.some((o) => p.startsWith(o)));
+  }
   const prefix = `${only.name}/`;
   return list.filter((p) => p.startsWith(prefix));
 }

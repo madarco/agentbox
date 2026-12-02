@@ -84,3 +84,11 @@ describe('pathsInRepo', () => {
     expect(pathsInRepo(['a'], undefined)).toEqual(['a']);
   });
 });
+
+describe('pathsInRepo with the root repo', () => {
+  it('drops the other repos folders', () => {
+    expect(pathsInRepo(['.env', 'web/.env', 'webx/.env'], root, '/workspace', [root, web])).toEqual(
+      ['.env', 'webx/.env'],
+    );
+  });
+});

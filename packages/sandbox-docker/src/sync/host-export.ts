@@ -583,7 +583,7 @@ export async function pullToHost(
       throw new ExportError('find env files in box failed', found.stdout, found.stderr);
     }
     const env = found.stdout.split('\0').filter((p) => p.length > 0);
-    for (const p of pathsInRepo(env, opts.only)) selected.add(p);
+    for (const p of pathsInRepo(env, opts.only, undefined, opts.repos)) selected.add(p);
   }
   const fileList = selected.size > 0 ? [...selected].join('\0') : null;
 

@@ -160,7 +160,7 @@ export async function stageBoxWorkspace(args: StageWorkspaceArgs): Promise<Stage
         .split('\0')
         .filter((p) => p.length > 0)
         .map((p) => (p.startsWith('./') ? p.slice(2) : p));
-      for (const p of pathsInRepo(found, args.only, boxDir)) paths.add(p);
+      for (const p of pathsInRepo(found, args.only, boxDir, args.repos)) paths.add(p);
     }
   }
 

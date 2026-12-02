@@ -162,3 +162,12 @@ describe('checkout / branch / pull', () => {
     ]);
   });
 });
+
+describe('review fixes', () => {
+  it('a forced push goes to every repo, ahead or not', async () => {
+    current = multi;
+    await git.gitPush('b1', { force: true });
+    expect(calls.map((c) => c.argv[1])).toEqual(['git', 'git']);
+    expect(calls.map((c) => c.cwd)).toEqual(['/workspace', '/workspace/web']);
+  });
+});

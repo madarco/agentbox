@@ -126,7 +126,11 @@ export function boxRepoTargets(
   const multi = isMultiRepoBox(box);
   if (repo !== undefined) {
     const one = resolveBoxRepo(box, repo);
-    return !multi && one.primary ? { legacy: true } : { one };
+    // A single repo named explicitly keeps the old path only where that path
+    // already runs in it (`/workspace`); a lone clone at /workspace/web is `one`.
+    return !multi && one.primary && one.containerPath === BOX_WORKSPACE
+      ? { legacy: true }
+      : { one };
   }
   return multi ? { all: boxRepos(box) } : { legacy: true };
 }

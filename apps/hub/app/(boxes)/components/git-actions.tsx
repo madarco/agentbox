@@ -106,12 +106,15 @@ function RepoRow({
   disabled,
   runOp,
   onChangeBranch,
+  refreshKey,
 }: {
   box: Box;
   repo: BoxRepoView;
   disabled: boolean;
   runOp: RunOp;
   onChangeBranch: () => void;
+  /** Bumped after every git op, so the row re-reads its live branch. */
+  refreshKey: number;
 }) {
   const [live, setLive] = useState<string | null>(null);
   useEffect(() => {
@@ -125,7 +128,7 @@ function RepoRow({
     return () => {
       cancelled = true;
     };
-  }, [box.id, repo.path]);
+  }, [box.id, repo.path, refreshKey]);
   const branch = live ?? repo.branch;
   return (
     <GitOpRow
@@ -192,8 +195,10 @@ export function GitActions({ box }: { box: Box }) {
   // Live branch (box.branch from the dashboard snapshot goes stale after a checkout).
   const branch = git?.ok && git.branch ? git.branch : box.branch || '—';
 
+  const [refreshKey, setRefreshKey] = useState(0);
   const refresh = () => {
     void loadGit();
+    setRefreshKey((k) => k + 1);
     router.refresh();
   };
 
@@ -256,6 +261,7 @@ export function GitActions({ box }: { box: Box }) {
             repo={repo}
             disabled={offline || Boolean(denied)}
             runOp={runOp}
+            refreshKey={refreshKey}
             onChangeBranch={() => {
               setModalRepo(repo.path);
               setModal('change');
@@ -686,19 +692,29 @@ function NewBranchModal({
             An <span className="font-mono">agentbox/</span> prefix is added when missing.
           </p>
         </div>
-        <Label htmlFor="nb-from">
-          Base ref <span className="font-normal text-[var(--faint)]">(optional)</span>
-        </Label>
-        <BranchField
-          key={repo || '.'}
-          boxId={box.id}
-          id="nb-from"
-          value={from}
-          onChange={setFrom}
-          headLabel="Current HEAD (default)"
-          {...(repo ? { repo } : {})}
-        />
-        <p className="mt-1.5 text-xs text-muted-foreground">Defaults to the box's current HEAD.</p>
+        {repos && !repo ? (
+          // A base ref picked from one repo's list may not exist in the others.
+          <p className="text-xs text-muted-foreground">
+            Every repo branches from its own HEAD. Pick one repo to fork from another base.
+          </p>
+        ) : (
+          <>
+            <Label htmlFor="nb-from">
+              Base ref <span className="font-normal text-[var(--faint)]">(optional)</span>
+            </Label>
+            <BranchField
+              boxId={box.id}
+              id="nb-from"
+              value={from}
+              onChange={setFrom}
+              headLabel="Current HEAD (default)"
+              {...(repo ? { repo } : {})}
+            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Defaults to the box's current HEAD.
+            </p>
+          </>
+        )}
         {error ? (
           <p className="mt-2 break-words font-mono text-xs text-destructive">{error}</p>
         ) : null}

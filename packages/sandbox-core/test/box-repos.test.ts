@@ -270,3 +270,12 @@ describe('per-repo helpers', () => {
     expect(yes.calls).toHaveLength(1);
   });
 });
+
+describe('a lone clone named explicitly', () => {
+  it('runs in the clone, not on the /workspace legacy path', () => {
+    const lone = { gitWorktrees: [wt('web', { kind: 'nested' })] } as BoxRecord;
+    expect(boxRepoTargets(lone, undefined)).toEqual({ legacy: true });
+    const t = boxRepoTargets(lone, 'web');
+    expect('one' in t && t.one.containerPath).toBe('/workspace/web');
+  });
+});

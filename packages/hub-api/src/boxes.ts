@@ -987,7 +987,7 @@ export const boxesContract = {
       tags: ['Box git'],
       summary: "List the box project's branches",
       description:
-        "Local + remote branches and the current HEAD, for the box git-panel branch picker. With `?repo=` (a box with several repos), that repo's host checkout's; 400 when it has none on this machine.",
+        "Local + remote branches and the current HEAD, for the box git-panel branch picker. With `?repo=` (a box with several repos), that repo's branches, read in the box.",
       successDescription: 'Branches',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
