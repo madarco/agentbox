@@ -67,6 +67,13 @@ export interface WorkspaceRecord {
    * transcript or a PR body must not silently resolve to different work.
    */
   taskCounter: number;
+  /**
+   * The workspace's own `agentbox.yaml`, raw. A control box has no container
+   * folder to read it from, so the hub keeps it here; validated on save, never
+   * interpreted by the store.
+   */
+  config?: string;
+  configUpdatedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -76,7 +83,10 @@ export interface WorkspaceRecord {
  * version, plus what a client joins on — the project ids visible from the
  * reading hub, and that hub's own folder when it has one.
  */
-export type Workspace = Omit<WorkspaceRecord, 'taskCounter' | 'version'> & {
+export type Workspace = Omit<
+  WorkspaceRecord,
+  'taskCounter' | 'version' | 'config' | 'configUpdatedAt'
+> & {
   /**
    * The ids a client may hold for these projects: each `WorkspaceProject.id`,
    * plus `hashProjectPath(folder)` of every folder the reading hub has locally

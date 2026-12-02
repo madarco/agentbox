@@ -696,6 +696,24 @@ agentbox workspace rm -y              # unregisters only; the folder and its box
 agentbox workspace rm -y --force      # even while one of its managers reads as running
 ```
 
+A workspace can also keep its own `agentbox.yaml` **on the hub**. It sets up the boxes created for the
+workspace from the web UI or the tray, where there is no folder to read one from (a
+[control box](/docs/deployed-hub) has none). A box created from a folder on your computer still uses
+that folder's own file. Nothing syncs the two automatically; move it explicitly:
+
+```bash
+agentbox workspace config push                 # send <workspace folder>/agentbox.yaml; shows a diff and asks
+agentbox workspace config push ./ws.yaml -y    # another file, no prompt
+agentbox workspace config pull                 # write it to <workspace folder>/agentbox.yaml
+agentbox workspace config pull --out -         # print it
+```
+
+The hub refuses a file that is not valid YAML with a mapping at the top, or is over 64 KiB, and
+lists unknown top-level keys as warnings. Pushing an empty file clears it. Both commands take
+`-w, --workspace <id|path>`, and talk to the hub `agentbox hub target` names, local or remote. In the
+web UI the same file is the **agentbox.yaml** button on a project page of the workspace (admins
+only: the file can hold environment values).
+
 Every command below finds its workspace the same way: `--workspace <id|path>` if you pass one, else
 `$AGENTBOX_WORKSPACE` (which a hub-run manager's session has set), else the registered workspace
 containing your current directory — and, inside a Claude Code or Codex session with none of those,

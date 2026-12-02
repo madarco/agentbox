@@ -458,3 +458,21 @@ export interface WorkspaceBackend {
     byJob: Map<string, BoxTaskSummary>;
   }>;
 }
+
+/** A workspace's stored agentbox.yaml, as the API serves it. */
+export interface WorkspaceConfigView {
+  config: string | null;
+  updatedAt?: string;
+}
+
+export type WorkspaceConfigResult =
+  | ({ ok: true; warnings: string[] } & WorkspaceConfigView)
+  | { ok: false; code: 'invalid_request' | 'not_found'; error: string };
+
+/** The workspace agentbox.yaml slice (`workspace-config.ts`). */
+export interface WorkspaceConfigBackend {
+  /** `null` = unknown workspace. */
+  getWorkspaceConfig(id: string): Promise<WorkspaceConfigView | null>;
+  /** Validate and store; an empty (or blank) text clears it. */
+  setWorkspaceConfig(id: string, text: string): Promise<WorkspaceConfigResult>;
+}

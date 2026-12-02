@@ -18,6 +18,7 @@ import type { BackendDeps } from '../lib/backend-deps';
 import type { GithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend } from '../app/(workspaces)/lib/timeline';
+import { createWorkspaceConfigBackend } from '../app/(workspaces)/lib/workspace-config';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { dispatchWorkspaces } from './_workspaces-dispatch';
@@ -151,7 +152,12 @@ function makeBackend(machineId: string): HubBackend {
   const managers = createManagerBackend(deps, {
     workspaceView: (id) => workspaces.getWorkspace(id),
   });
-  return { ...workspaces, ...managers, ...timeline } as unknown as HubBackend;
+  return {
+    ...workspaces,
+    ...createWorkspaceConfigBackend(deps),
+    ...managers,
+    ...timeline,
+  } as unknown as HubBackend;
 }
 
 async function makeFolder(): Promise<string> {
@@ -212,6 +218,8 @@ async function scenario(): Promise<Recorded[]> {
     ['GET', `/workspaces/${W}`],
     ['DELETE', `/workspaces/${W}`],
     ['POST', `/workspaces/${W}/rename`],
+    ['GET', `/workspaces/${W}/config`],
+    ['PUT', `/workspaces/${W}/config`],
     ['GET', `/workspaces/${W}/managers`],
     ['POST', `/workspaces/${W}/managers/register`],
     ['POST', `/workspaces/${W}/managers/start`],
@@ -338,6 +346,42 @@ async function scenario(): Promise<Recorded[]> {
     path: `/workspaces/${W}/rename`,
     body: { name: 'x' },
   });
+  // ── config (the workspace's agentbox.yaml) ──
+  const cfg = `/workspaces/${wsId}/config`;
+  await send('ws config get empty', { method: 'GET', path: cfg });
+  await send('ws config get unknown', { method: 'GET', path: `/workspaces/${W}/config` });
+  await badBodies('ws config put', 'PUT', cfg);
+  await send('ws config put missing', { method: 'PUT', path: cfg, body: {} });
+  await send('ws config put not a string', { method: 'PUT', path: cfg, body: { config: 5 } });
+  await send('ws config put bad yaml', {
+    method: 'PUT',
+    path: cfg,
+    body: { config: 'services: [\n' },
+  });
+  await send('ws config put not a mapping', {
+    method: 'PUT',
+    path: cfg,
+    body: { config: '- a\n- b\n' },
+  });
+  await send('ws config put too big', {
+    method: 'PUT',
+    path: cfg,
+    body: { config: `# ${'x'.repeat(64 * 1024)}\n` },
+  });
+  await send('ws config put unknown', {
+    method: 'PUT',
+    path: `/workspaces/${W}/config`,
+    body: { config: 'services: {}\n' },
+  });
+  await send('ws config put ok', {
+    method: 'PUT',
+    path: cfg,
+    body: { config: 'services:\n  web:\n    command: pnpm dev\nrepos: []\nservice: {}\n' },
+  });
+  await send('ws config get stored', { method: 'GET', path: cfg });
+  await send('ws config put clear', { method: 'PUT', path: cfg, body: { config: '' } });
+  await send('ws config get cleared', { method: 'GET', path: cfg });
+
   await send('ws rename ok', {
     method: 'POST',
     path: `/workspaces/${wsId}/rename`,

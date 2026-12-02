@@ -47,6 +47,26 @@
     }
   },
   {
+    "call": "unavailable: GET /workspaces/ffffffffffffffff/config",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "unavailable: PUT /workspaces/ffffffffffffffff/config",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
     "call": "unavailable: GET /workspaces/ffffffffffffffff/managers",
     "status": 404,
     "body": {
@@ -912,6 +932,167 @@
         "code": "not_found",
         "message": "unknown workspace ffffffffffffffff"
       }
+    }
+  },
+  {
+    "call": "ws config get empty: GET /workspaces/<hex16#1>/config",
+    "status": 200,
+    "body": {
+      "config": null
+    }
+  },
+  {
+    "call": "ws config get unknown: GET /workspaces/ffffffffffffffff/config",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "ws config put no body: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "config is required (a string; empty clears it)"
+      }
+    }
+  },
+  {
+    "call": "ws config put empty body: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "config is required (a string; empty clears it)"
+      }
+    }
+  },
+  {
+    "call": "ws config put bad json: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "ws config put array body: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "ws config put number body: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "ws config put missing: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "config is required (a string; empty clears it)"
+      }
+    }
+  },
+  {
+    "call": "ws config put not a string: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "config is required (a string; empty clears it)"
+      }
+    }
+  },
+  {
+    "call": "ws config put bad yaml: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\n\nservices: [\n\n^\n"
+      }
+    }
+  },
+  {
+    "call": "ws config put not a mapping: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agentbox.yaml must be a mapping at the top (services:, tasks:, ...)"
+      }
+    }
+  },
+  {
+    "call": "ws config put too big: PUT /workspaces/<hex16#1>/config",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "agentbox.yaml is too large (65539 bytes, max 65536)"
+      }
+    }
+  },
+  {
+    "call": "ws config put unknown: PUT /workspaces/ffffffffffffffff/config",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "unknown workspace ffffffffffffffff"
+      }
+    }
+  },
+  {
+    "call": "ws config put ok: PUT /workspaces/<hex16#1>/config",
+    "status": 200,
+    "body": {
+      "config": "services:\n  web:\n    command: pnpm dev\nrepos: []\nservice: {}\n",
+      "updatedAt": "<iso>",
+      "warnings": [
+        "unknown top-level key \"service\" (typo, or written by a newer agentbox)"
+      ]
+    }
+  },
+  {
+    "call": "ws config get stored: GET /workspaces/<hex16#1>/config",
+    "status": 200,
+    "body": {
+      "config": "services:\n  web:\n    command: pnpm dev\nrepos: []\nservice: {}\n",
+      "updatedAt": "<iso>"
+    }
+  },
+  {
+    "call": "ws config put clear: PUT /workspaces/<hex16#1>/config",
+    "status": 200,
+    "body": {
+      "config": null,
+      "warnings": []
+    }
+  },
+  {
+    "call": "ws config get cleared: GET /workspaces/<hex16#1>/config",
+    "status": 200,
+    "body": {
+      "config": null
     }
   },
   {

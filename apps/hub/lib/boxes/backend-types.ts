@@ -8,6 +8,7 @@ import type {
   ManagerBackend,
   TimelineBackend,
   WorkspaceBackend,
+  WorkspaceConfigBackend,
 } from '../../app/(workspaces)/lib/backend-types';
 
 export type * from '../../app/(workspaces)/lib/backend-types';
@@ -73,6 +74,7 @@ export interface HubBackend
   extends
     BoxesBackend,
     WorkspaceBackend,
+    WorkspaceConfigBackend,
     ManagerBackend,
     TimelineBackend,
     CheckoutBackend,
