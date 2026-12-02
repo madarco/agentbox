@@ -25,6 +25,7 @@ export {
   detectGitRepos,
   GitWorktreeError,
   pickFreshBranch,
+  pickFreshBranchAcross,
   type DetectedGitRepo,
 } from './git-detect.js';
 export { hostOpenCommand, openOnHost } from './host-open.js';
@@ -149,6 +150,7 @@ export {
 } from './claude-app-config.js';
 export {
   BOX_WORKSPACE,
+  boxPrimaryRepoPath,
   boxGitCheckout,
   boxGitCurrentBranch,
   boxGitNewBranch,

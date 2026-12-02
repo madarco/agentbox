@@ -22,10 +22,11 @@ import {
   resolveCarryAll,
   GIT_MODE_EXCLUDE_DIRS,
   STATE_DIR,
+  repoKeyAtEdge,
   type RegistrationOrigin,
 } from '@agentbox/sandbox-core';
 import { DEFAULT_BOX_RELAY_PORT } from '@agentbox/relay';
-import { loadEffectiveConfig } from '@agentbox/config';
+import { loadEffectiveConfig, stripRepoUrlCredentials } from '@agentbox/config';
 import { BOX_GITCONFIG_PATH } from './sync/box-gitconfig.js';
 import { makeDockerSync } from './sync/docker-sync.js';
 import {
@@ -46,7 +47,7 @@ import { dockerVolumeName, launchDockerdDaemon } from './dockerd.js';
 import { generateVncPassword, launchVncDaemon, VNC_CONTAINER_PORT } from './vnc.js';
 import { setUpBoxSshd, SSH_CONTAINER_PORT } from './ssh.js';
 import { WEB_CONTAINER_PORT } from './web.js';
-import { detectGitRepos, pickFreshBranch } from './git-worktree.js';
+import { detectGitRepos, pickFreshBranchAcross } from './git-worktree.js';
 import {
   bindWorktrees,
   chownGitBindParents,
@@ -99,6 +100,7 @@ import {
   accountSecretPath,
   isDefaultAccount,
   namedAccounts,
+  primaryGitWorktree,
   type LifecycleStep,
   type LlmProxyRecord,
   type ResolvedGitIdentity,
@@ -638,13 +640,14 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   // regenerate the in-box worktree over the baked content after run.
   const restoreWorktreePlans: RestoreWorktreePlan[] = [];
   if (checkpointImage && restoredWorktrees && restoredWorktrees.length > 0) {
+    // `agentbox/<box>` in every repo, free in all of them; the worktree path
+    // keeps the repos apart.
+    const freshBranch = await pickFreshBranchAcross(
+      restoredWorktrees.map((w) => w.hostMainRepo),
+      `agentbox/${name}`,
+    );
     for (const w of restoredWorktrees) {
-      const branchBase =
-        w.kind === 'root'
-          ? `agentbox/${name}`
-          : `agentbox/${name}--${w.relPathFromWorkspace.replace(/[^A-Za-z0-9._-]+/g, '_')}`;
-      const freshBranch = await pickFreshBranch(w.hostMainRepo, branchBase);
-      const freshGitWorktreePath = gitWorktreePathFor(freshBranch);
+      const freshGitWorktreePath = gitWorktreePathFor(freshBranch, w.relPathFromWorkspace);
       restoreWorktreePlans.push({
         hostMainRepo: w.hostMainRepo,
         kind: w.kind,
@@ -660,6 +663,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         branch: freshBranch,
         sanctionedBranch: freshBranch,
         relPathFromWorkspace: w.relPathFromWorkspace,
+        ...(await repoIdentity(w.hostMainRepo)),
       });
     }
   }
@@ -675,6 +679,13 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
             .join(', '),
       );
     }
+    // One `agentbox/<box>` for every forked repo, free in all of them.
+    const boxBranch = await pickFreshBranchAcross(
+      repos
+        .filter((r) => !(r.kind === 'root' && opts.useBranch !== undefined))
+        .map((r) => r.hostMainRepo),
+      `agentbox/${name}`,
+    );
     for (const r of repos) {
       const containerPath =
         r.kind === 'root' ? '/workspace' : `/workspace/${r.relPathFromWorkspace}`;
@@ -686,7 +697,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
       const reuseBranch = r.kind === 'root' && opts.useBranch !== undefined;
       if (reuseBranch) {
         const branch = opts.useBranch as string;
-        const gitWorktreePath = gitWorktreePathFor(branch);
+        const gitWorktreePath = gitWorktreePathFor(branch, r.relPathFromWorkspace);
         repoCarryOvers.push({
           repo: r,
           containerPath,
@@ -705,15 +716,14 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
           branch,
           sanctionedBranch: branch,
           relPathFromWorkspace: r.relPathFromWorkspace,
+          ...(await repoIdentity(r.hostMainRepo)),
         });
         continue;
       }
-      const branchBase =
-        r.kind === 'root'
-          ? `agentbox/${name}`
-          : `agentbox/${name}--${r.relPathFromWorkspace.replace(/[^A-Za-z0-9._-]+/g, '_')}`;
-      const branch = await pickFreshBranch(r.hostMainRepo, branchBase);
-      const gitWorktreePath = gitWorktreePathFor(branch);
+      // `agentbox/<box>` in every repo (bumped per repo when taken there); the
+      // worktree path carries the repo's folder so two repos never collide.
+      const branch = boxBranch;
+      const gitWorktreePath = gitWorktreePathFor(branch, r.relPathFromWorkspace);
       const carry = await collectRepoCarryOver(r, branch, containerPath, gitWorktreePath, {
         all: carryAll,
       });
@@ -726,6 +736,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         branch,
         sanctionedBranch: branch,
         relPathFromWorkspace: r.relPathFromWorkspace,
+        ...(await repoIdentity(r.hostMainRepo)),
       });
     }
   }
@@ -980,12 +991,18 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   // origin URL (cross-machine), not just by folder path — the registration-side
   // half of Step 4's box resolution. Best-effort: a box without a git origin
   // simply registers none.
-  const originRepo = gitWorktreeRecords[0]?.hostMainRepo ?? opts.projectRoot ?? workspace;
-  const originUrl = await execa('git', ['-C', originRepo, 'remote', 'get-url', 'origin'], {
-    reject: false,
-  })
-    .then((r) => (r.exitCode === 0 ? r.stdout.trim() || undefined : undefined))
-    .catch(() => undefined);
+  // The box's repo is its PRIMARY's (§3.1 of the multi-repo plan): the root
+  // repo, else the first recorded clone of a folder of clones. Not whichever
+  // repo `readdir` listed first.
+  const primaryTree = primaryGitWorktree(gitWorktreeRecords);
+  const originRepo = primaryTree?.hostMainRepo ?? opts.projectRoot ?? workspace;
+  const originUrl = primaryTree
+    ? primaryTree.originUrl
+    : await execa('git', ['-C', originRepo, 'remote', 'get-url', 'origin'], {
+        reject: false,
+      })
+        .then((r) => (r.exitCode === 0 ? r.stdout.trim() || undefined : undefined))
+        .catch(() => undefined);
   let registered: RegistrationOrigin = {};
   if (relayUp) {
     try {
@@ -1229,6 +1246,18 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   if (!checkpointImage) {
     if (repoCarryOvers.length > 0) {
       try {
+        // A folder of clones: `/workspace` is not a repo, so its loose files
+        // and the top `agentbox.yaml` reach the box only as plain files. Copied
+        // first; each clone is bind-mounted over its own folder after.
+        if (!repoCarryOvers.some((r) => r.repo.kind === 'root')) {
+          await seedWorkspaceFromDir({
+            container: containerName,
+            hostSource: workspace,
+            carryAll,
+            skipTopLevel: repoCarryOvers.map((r) => r.repo.relPathFromWorkspace),
+            onLog: log,
+          });
+        }
         await seedWorkspace({
           container: containerName,
           repos: repoCarryOvers,
@@ -1551,4 +1580,22 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   }
 
   return { record, imageBuilt: built, resync: resyncResult };
+}
+
+/**
+ * One repo's identity for its worktree record: its `origin` (credential-free)
+ * and the repo key of it, computed here with this machine's ssh aliases. Empty
+ * for a repo with no `origin`.
+ */
+async function repoIdentity(
+  hostMainRepo: string,
+): Promise<{ originUrl?: string; repoKey?: string }> {
+  const r = await execa('git', ['-C', hostMainRepo, 'remote', 'get-url', 'origin'], {
+    reject: false,
+  }).catch(() => null);
+  const raw = r && r.exitCode === 0 ? r.stdout.trim() : '';
+  if (!raw) return {};
+  const originUrl = stripRepoUrlCredentials(raw);
+  const repoKey = await repoKeyAtEdge(raw).catch(() => undefined);
+  return { originUrl, ...(repoKey ? { repoKey } : {}) };
 }

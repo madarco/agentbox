@@ -206,6 +206,15 @@ export interface BoxWorktree {
    * `branch`.
    */
   sanctionedBranch?: string;
+  /**
+   * This repo's `origin` (credential-free), registered by the host. The relay
+   * pushes, leases, pins the git account and targets gh from it, never from a
+   * URL the box sends. Absent on older registrations: the primary then uses
+   * the registration's `originUrl`.
+   */
+  originUrl?: string;
+  /** `repoKey` of `originUrl`, computed on the registering machine. */
+  repoKey?: string;
 }
 
 export interface RelayEvent {

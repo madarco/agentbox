@@ -1,5 +1,6 @@
 // Git on a box's branch, through the shared provider-agnostic helpers.
 import {
+  primaryGitWorktree,
   registrationFromRecord,
   type BoxRecord,
   type ExecResult,
@@ -7,7 +8,7 @@ import {
 } from '@agentbox/core';
 import { hashRpcParams } from '@agentbox/relay';
 import {
-  BOX_WORKSPACE,
+  boxPrimaryRepoPath,
   boxGitCheckout,
   boxGitCurrentBranch,
   boxGitNewBranch,
@@ -91,11 +92,10 @@ async function sanctionBranch(box: BoxRecord, branch: string): Promise<void> {
     await mutateState((state) => {
       const b = state.boxes.find((x) => x.id === box.id);
       if (!b) return state;
-      if (b.gitWorktrees) {
-        for (const w of b.gitWorktrees) {
-          if (w.kind === 'root') w.sanctionedBranch = branch;
-        }
-      }
+      // The host's checkout/branch acts on the PRIMARY repo, which is the
+      // first clone when `/workspace` itself is not a repo.
+      const primary = primaryGitWorktree(b.gitWorktrees);
+      if (primary) primary.sanctionedBranch = branch;
       if (b.cloud) b.cloud.sanctionedBranch = branch;
       return state;
     });
@@ -107,8 +107,9 @@ async function sanctionBranch(box: BoxRecord, branch: string): Promise<void> {
   // so the persist above is enough — no cloud re-register needed.
   const isDocker = box.provider === 'docker' || box.provider === undefined;
   if (isDocker && box.relayToken) {
+    const primary = primaryGitWorktree(box.gitWorktrees);
     const worktrees = (box.gitWorktrees ?? []).map((w) =>
-      w.kind === 'root' ? { ...w, sanctionedBranch: branch } : w,
+      w === primary ? { ...w, sanctionedBranch: branch } : w,
     );
     try {
       await registerBoxWithRelay({
@@ -208,7 +209,7 @@ export function createBoxGitBackend({
         const rp = await resolveBoxProvider(id, hydrate);
         if (!rp) return { ok: false, error: `box ${id} not found` };
         const r = await rp.provider.exec(rp.box, ['git', 'status', '--porcelain=v2', '--branch'], {
-          cwd: BOX_WORKSPACE,
+          cwd: boxPrimaryRepoPath(rp.box),
         });
         if (r.exitCode !== 0)
           return {

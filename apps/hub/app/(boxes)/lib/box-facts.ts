@@ -3,7 +3,7 @@
 // `lib/hub-backend.ts`, which only hands in the functions it owns.
 import { hashProjectPath, type MachineRef } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { BOX_WORKSPACE } from '@agentbox/sandbox-core';
+import { boxPrimaryRepoPath } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { boxPushLineStat, type HostArg, type PushLineStat } from '@agentbox/relay';
 import { subscriptionOf } from '../../(subscriptions)/lib/accounts';
@@ -151,7 +151,9 @@ export function createBoxFactSeams(src: BoxFactSources): {
       const box = recordOf.get(fact) ?? (await src.readBoxRecord(fact.id));
       if (!box) return null;
       const provider = await src.providerForBox(box);
-      const r = await provider.exec(box, ['git', 'diff', '--shortstat'], { cwd: BOX_WORKSPACE });
+      const r = await provider.exec(box, ['git', 'diff', '--shortstat'], {
+        cwd: boxPrimaryRepoPath(box),
+      });
       return r.exitCode === 0 ? parseShortstat(r.stdout) : null;
     },
     // The +/- lines of a push this hub has no checkout to measure: a control box
@@ -162,7 +164,7 @@ export function createBoxFactSeams(src: BoxFactSources): {
       if (!box) return undefined;
       const provider = await src.providerForBox(box);
       return boxPushLineStat(
-        (args) => provider.exec(box, ['git', ...args], { cwd: BOX_WORKSPACE }),
+        (args) => provider.exec(box, ['git', ...args], { cwd: boxPrimaryRepoPath(box) }),
         opts ?? {},
       );
     },
@@ -172,7 +174,7 @@ export function createBoxFactSeams(src: BoxFactSources): {
       const provider = await src.providerForBox(box);
       const r = await withTimeout(
         provider.exec(box, ['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
-          cwd: BOX_WORKSPACE,
+          cwd: boxPrimaryRepoPath(box),
         }),
         STATE_PROBE_TIMEOUT_MS,
       );

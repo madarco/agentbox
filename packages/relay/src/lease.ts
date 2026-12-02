@@ -14,6 +14,12 @@ import type { BoxRegistration, GitRpcResult } from './types.js';
 export async function leaseTokenResult(
   leaser: GitHubAppLeaser | null,
   reg: BoxRegistration,
+  /**
+   * The repo to lease for (`entryOriginUrl` / the relay's host lookup).
+   * Required, with no default: `undefined` means the box's repo has no
+   * registered origin, and that must fail, not lease the primary's.
+   */
+  originUrl: string | undefined,
 ): Promise<GitRpcResult> {
   if (!leaser) {
     return {
@@ -22,7 +28,7 @@ export async function leaseTokenResult(
       stderr: 'git.lease-token: no GitHub App configured on this relay\n',
     };
   }
-  const origin = reg.originUrl;
+  const origin = originUrl;
   if (!origin) {
     return {
       exitCode: 64,

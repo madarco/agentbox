@@ -45,6 +45,7 @@ export {
   agentConfigVolume,
   primaryAgent,
   registrationFromRecord,
+  primaryGitWorktree,
 } from './box-record.js';
 export {
   PERSISTENT_UNSUPPORTED,

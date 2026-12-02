@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { tmpdir } from 'node:os';
 import type { BoxWorktree } from '../src/types.js';
 import {
+  entryOriginUrl,
   hostRepoUnavailableReason,
+  isMultiRepo,
+  primaryWorktree,
+  registeredOriginUrl,
+  sanitizeWorktrees,
+  worktreeLabel,
   foreignRepoRefusal,
   resolveGitTarget,
   resolveProjectWorktree,
@@ -142,5 +148,87 @@ describe('hostRepoUnavailableReason', () => {
     );
     expect(reason).toContain('host-side git.fetch is unavailable for box wispy-fox');
     expect(reason).toContain('/tmp/agentbox-hub-worker-deleted-123');
+  });
+});
+
+describe('per-repo identity', () => {
+  const root = tree({ originUrl: 'git@github.com:acme/app.git' });
+  const web = tree({ containerPath: '/workspace/web', hostMainRepo: '/repo/web' });
+  const reg = {
+    boxId: 'b1',
+    token: 't',
+    name: 'b1',
+    registeredAt: '',
+    originUrl: 'git@github.com:acme/app.git',
+    worktrees: [root, web],
+  };
+
+  it('the primary is /workspace, else the first entry of a folder of clones', () => {
+    expect(primaryWorktree(reg)).toBe(root);
+    const folder = { ...reg, worktrees: [tree({ containerPath: '/workspace/api' }), web] };
+    expect(primaryWorktree(folder)?.containerPath).toBe('/workspace/api');
+  });
+
+  it('an entry uses its own origin; the primary falls back to the registration', () => {
+    const withOwn = tree({
+      containerPath: '/workspace/web',
+      originUrl: 'git@github.com:acme/web.git',
+    });
+    expect(registeredOriginUrl(reg, withOwn)).toBe('git@github.com:acme/web.git');
+    expect(registeredOriginUrl({ ...reg, worktrees: [tree(), web] }, reg.worktrees[0]!)).toBe(
+      'git@github.com:acme/app.git',
+    );
+    // A nested entry never borrows the primary's URL (bug 4: it pushed there).
+    expect(registeredOriginUrl(reg, web)).toBeUndefined();
+    expect(entryOriginUrl(reg, web)).toBeUndefined();
+    expect(entryOriginUrl(reg, null)).toBe('git@github.com:acme/app.git');
+  });
+
+  it('sanitizes registered entries and strips credentials from their origin', () => {
+    expect(
+      sanitizeWorktrees([
+        {
+          containerPath: '/workspace/web',
+          hostMainRepo: '/repo/web',
+          branch: 'agentbox/b1',
+          originUrl: 'https://x-access-token:secret@github.com/acme/web.git',
+          repoKey: 'github.com/acme/web',
+        },
+        { containerPath: 3 },
+        null,
+      ]),
+    ).toEqual([
+      {
+        containerPath: '/workspace/web',
+        hostMainRepo: '/repo/web',
+        branch: 'agentbox/b1',
+        originUrl: 'https://github.com/acme/web.git',
+        repoKey: 'github.com/acme/web',
+      },
+    ]);
+  });
+
+  it('labels a repo by its folder only on a box with several', () => {
+    expect(isMultiRepo(reg)).toBe(true);
+    expect(isMultiRepo({ ...reg, worktrees: [root] })).toBe(false);
+    expect(worktreeLabel(web)).toBe('web');
+    expect(worktreeLabel(root)).toBe('/workspace');
+  });
+});
+
+describe('leaseTokenResult with no origin for the repo', () => {
+  it('fails instead of leasing the primary repo', async () => {
+    const { leaseTokenResult } = await import('../src/lease.js');
+    const leaser = {} as unknown as Parameters<typeof leaseTokenResult>[0];
+    const reg = {
+      boxId: 'b1',
+      token: 't',
+      name: 'b1',
+      registeredAt: '',
+      originUrl: 'git@github.com:acme/app.git',
+    };
+    const r = await leaseTokenResult(leaser, reg, undefined);
+    expect(r.exitCode).toBe(64);
+    expect(r.stderr).toContain('has no registered origin URL');
   });
 });
