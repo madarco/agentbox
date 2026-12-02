@@ -284,3 +284,21 @@ describe('watchJobApprovals', () => {
     expect(lines).toEqual(['approval a1 was answered elsewhere']);
   });
 });
+
+describe('projectIdOfFolder', () => {
+  it('finds the multi-repo project this machine linked the folder to, and nothing else', async () => {
+    const { projectIdOfFolder } = await import('../src/control-plane/hub-repos.js');
+    const projects: {
+      id: string;
+      kind?: string;
+      hosts: Record<string, { folder: string }>;
+    }[] = [
+      { id: 'github.com/acme/api', hosts: { m1: { folder: '/w/shop' } } },
+      { id: 'mr-00000000000000aa', kind: 'multi-repo', hosts: { m2: { folder: '/w/shop' } } },
+      { id: 'mr-00000000000000bb', kind: 'multi-repo', hosts: { m1: { folder: '/w/shop' } } },
+    ];
+    expect(projectIdOfFolder(projects, 'm1', '/w/shop')).toBe('mr-00000000000000bb');
+    expect(projectIdOfFolder(projects, 'm1', '/w/other')).toBeUndefined();
+    expect(projectIdOfFolder(projects, 'm3', '/w/shop')).toBeUndefined();
+  });
+});

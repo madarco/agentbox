@@ -13963,7 +13963,7 @@
      "Checkpoints"
     ],
     "summary": "List a project's (or every project's) checkpoints",
-    "description": "The project checkpoint store lives on the hub machine. Pass `?project=<abs root>` for one project (keyed by its absolute path), `?repo=<url>[&subdir=<folder>]` for the cloud checkpoints of the boxes this hub's worker built from that repo (keyed by the repo, since the worker builds from throwaway clones; every spelling of one repo is one key), or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.",
+    "description": "The project checkpoint store lives on the hub machine. Pass `?project=<abs root>` for one project (keyed by its absolute path), `?projectId=<mr-…>` for a multi-repo project's (one group per repo set its boxes were built from), `?repo=<url>[&subdir=<folder>]` for the cloud checkpoints of the boxes this hub's worker built from that repo (keyed by the repo, since the worker builds from throwaway clones; every spelling of one repo is one key), or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.",
     "parameters": [
      {
       "name": "project",
@@ -13993,6 +13993,15 @@
        "maxLength": 512
       },
       "description": "With repo: the project's folder inside the repo (no `..`). Omit for the repo root."
+     },
+     {
+      "name": "projectId",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "A multi-repo project id (`mr-…`): its boxes' cloud checkpoints, one group per repo set."
      },
      {
       "name": "global",

@@ -311,6 +311,37 @@ describe('adoptHubBox', () => {
     expect(state.boxes).toHaveLength(1);
   });
 
+  it("keeps the hub's checkpoint scope and organization when it refreshes the hub's own record", async () => {
+    // A PC sharing the hub's HOME (`hub expose`) adopts over the record the hub
+    // wrote at create. The payload has neither field; losing the scope filed a
+    // project box's checkpoint under its primary repo, where no create looks.
+    const { recordBox } = await import('@agentbox/sandbox-core');
+    const scope = 'project:mr-00000000000000aa/0123456789abcdef';
+    const tenant = { organizationId: 'org_a', teamId: null };
+    await recordBox({
+      id: 'b-mr',
+      name: 'shop-1',
+      provider: 'hetzner',
+      container: 'cloud:sb-mr',
+      image: '',
+      workspacePath: '/tmp/agentbox-hub-worker-1',
+      projectRoot: '/tmp/agentbox-hub-worker-1',
+      checkpointScope: scope,
+      tenant,
+      relayToken: 't',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      cloud: { backend: 'hetzner', sandboxId: 'sb-mr' },
+    });
+    const { record } = await adoptHubBox({
+      box: hubBox({ id: 'b-mr', name: 'shop-1', provider: 'hetzner', sandboxId: 'sb-mr' }),
+      controlPlaneUrl: 'http://cb.test',
+      cwd: TEST_HOME,
+    });
+    expect(record.checkpointScope).toBe(scope);
+    expect(record.tenant).toEqual(tenant);
+    expect((await readState()).boxes.find((b) => b.id === 'b-mr')?.checkpointScope).toBe(scope);
+  });
+
   it('lands keys at the path identityFile points to (provider-namespaced dir)', async () => {
     // Regression: the key download used to re-resolve a raw ref, matching only
     // id/name — so a sandbox-id ref lost `provider` and wrote to the default

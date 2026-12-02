@@ -146,7 +146,9 @@ with the project's name; remove one with `agentbox checkpoint rm <name> --hub --
 which also clears the default that names it.
 
 - `agentbox checkpoint ls` lists both stores: this machine's, and the control box's for this repo.
-  Every row ends with where it lives (`[local]` or `[hub <host>]`).
+  Every row ends with where it lives (`[local]` or `[hub <host>]`). Run in a folder of clones, it
+  lists the checkpoints of the folder's multi-repo project, labelled with the project (and the
+  repos, for a box built from some of them).
 - `checkpoint create --set-default` on a box the control box built stores the default **on the
   control box**, per repo and provider. `checkpoint set-default <name>` does the same when the
   checkpoint lives there. A new box from the repo starts from, in order: `--snapshot`, your

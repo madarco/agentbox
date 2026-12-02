@@ -737,14 +737,29 @@ function parseCheckpointScope(
   };
 }
 
-function parseCheckpointList(raw: unknown): Parsed<CheckpointScope & { global?: '1' }> {
+/** A multi-repo project id (`mr-<16 hex>`), as the hub mints them. */
+const MULTI_REPO_PROJECT_ID_RE = /^mr-[0-9a-f]{16}$/;
+
+function parseCheckpointList(
+  raw: unknown,
+): Parsed<CheckpointScope & { global?: '1'; projectId?: string }> {
   const query = isObject(raw) ? raw : {};
   if (queryValue(query.global) === '1') return { ok: true, value: { global: '1' } };
+  const projectId = queryValue(query.projectId);
+  if (projectId) {
+    if (queryValue(query.project) || queryValue(query.repo)) {
+      return { ok: false, message: 'send exactly one of project, repo or projectId' };
+    }
+    if (!MULTI_REPO_PROJECT_ID_RE.test(projectId)) {
+      return { ok: false, message: 'projectId must be a multi-repo project id (mr-…)' };
+    }
+    return { ok: true, value: { projectId } };
+  }
   if (!queryValue(query.project) && !queryValue(query.repo)) {
     return {
       ok: false,
       message:
-        'project is required (an absolute project root), or repo (a repo URL), or pass global=1',
+        'project is required (an absolute project root), or repo (a repo URL), or projectId (a multi-repo project), or pass global=1',
     };
   }
   return parseCheckpointScope(query, { allowSegment: false });
@@ -878,7 +893,7 @@ export const checkpointsContract = {
       tags: ['Checkpoints'],
       summary: "List a project's (or every project's) checkpoints",
       description:
-        "The project checkpoint store lives on the hub machine. Pass `?project=<abs root>` for one project (keyed by its absolute path), `?repo=<url>[&subdir=<folder>]` for the cloud checkpoints of the boxes this hub's worker built from that repo (keyed by the repo, since the worker builds from throwaway clones; every spelling of one repo is one key), or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.",
+        "The project checkpoint store lives on the hub machine. Pass `?project=<abs root>` for one project (keyed by its absolute path), `?projectId=<mr-…>` for a multi-repo project's (one group per repo set its boxes were built from), `?repo=<url>[&subdir=<folder>]` for the cloud checkpoints of the boxes this hub's worker built from that repo (keyed by the repo, since the worker builds from throwaway clones; every spelling of one repo is one key), or `?global=1` for every project. Backs `agentbox checkpoint ls` / `ls -g`.",
       successDescription: 'Checkpoints',
     })
     .errors(
@@ -894,6 +909,12 @@ export const checkpointsContract = {
             .describe('Absolute project root (one of project, repo or global=1).'),
           repo: repoParam,
           subdir: subdirParam,
+          projectId: z
+            .string()
+            .optional()
+            .describe(
+              "A multi-repo project id (`mr-…`): its boxes' cloud checkpoints, one group per repo set.",
+            ),
           global: z.literal('1').optional().describe('List checkpoints for every project.'),
         }),
       ),

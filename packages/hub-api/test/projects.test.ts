@@ -145,6 +145,15 @@ describe('checkpoint queries (hub-checkpoints-plan)', () => {
     expect(list({ project: '/a', subdir: 'x' }).ok).toBe(false);
   });
 
+  it("lists a multi-repo project's checkpoints by its id, alone", () => {
+    expect(list({ projectId: 'mr-00000000000000aa' })).toEqual({
+      ok: true,
+      value: { projectId: 'mr-00000000000000aa' },
+    });
+    expect(list({ projectId: 'mr-00000000000000aa', project: '/a' }).ok).toBe(false);
+    expect(list({ projectId: 'github.com/acme/api' }).ok).toBe(false);
+  });
+
   it('lets global=1 win over any scope', () => {
     expect(list({ global: '1', project: 'x', repo: 'y' })).toEqual({
       ok: true,

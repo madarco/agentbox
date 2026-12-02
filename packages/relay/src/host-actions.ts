@@ -73,6 +73,7 @@ import {
   ghVerbArgv,
   injectPrCreateHead,
   PR_CREATE_NO_HEAD_REFUSAL,
+  refusePrFillWithoutCheckout,
   prCreateNeedsHead,
   refuseBlockedGhCall,
   refuseForeignGhHost,
@@ -984,6 +985,8 @@ async function runGhExecRpc(
     const head = args.slice(0, args.length - verb.length);
     const rest = injectPrCreateHead(op, headBranch, verb.slice(2));
     if (prCreateNeedsHead(op, rest)) return PR_CREATE_NO_HEAD_REFUSAL;
+    const noFill = refusePrFillWithoutCheckout(op, rest, repoDir);
+    if (noFill) return noFill;
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(repoDir, ghOrigin, finalArgs);

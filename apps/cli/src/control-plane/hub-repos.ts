@@ -450,3 +450,33 @@ export async function hubRepoDrift(projectRoot: string): Promise<string | null> 
   if (listOf(local) === listOf(pushed)) return null;
   return "this repo's agentbox.yaml lists other repos (repos:) than the version a control box clones (your pushed branch): commit and push it, or create this box on your PC with --local";
 }
+
+/** The multi-repo project linked to `folder` on `machineId`, among `projects`. */
+export function projectIdOfFolder(
+  projects: readonly {
+    id: string;
+    kind?: string;
+    hosts?: Record<string, { folder: string }>;
+  }[],
+  machineId: string,
+  folder: string,
+): string | undefined {
+  return projects.find((p) => p.kind === 'multi-repo' && p.hosts?.[machineId]?.folder === folder)
+    ?.id;
+}
+
+/**
+ * The multi-repo project this machine linked `dir` (a folder of clones) to on
+ * the hub, as a create from it did. Undefined for a repo, a folder never linked,
+ * or a machine with no id: such a folder's boxes and checkpoints are by path.
+ */
+export async function folderProjectId(
+  client: HubApiClient,
+  dir: string,
+): Promise<string | undefined> {
+  const machineId = tryGetMachineId();
+  if (!machineId) return undefined;
+  const folder = await canonicalWorkspaceRoot(resolve(dir));
+  if (await repoTopLevel(folder)) return undefined;
+  return projectIdOfFolder(await client.listProjects(), machineId, folder);
+}

@@ -230,6 +230,13 @@ export function registrationToBoxRecord(
     ...((existing ? existing.projectId : reg.projectId)
       ? { projectId: existing ? existing.projectId : reg.projectId }
       : {}),
+    // Fixed at create and never in a registration: the scope the creating hub
+    // filed the box's checkpoints under, and the organization it was built for.
+    // A refresh over the hub's own record (a PC sharing the hub's HOME, as under
+    // `hub expose`) must keep them, or a capture falls back to the primary
+    // repo's scope and a project box's checkpoint is never found again.
+    ...(existing?.checkpointScope ? { checkpointScope: existing.checkpointScope } : {}),
+    ...(existing?.tenant ? { tenant: existing.tenant } : {}),
     gitWorktrees,
     createdAt: reg.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     ssh: buildSshTarget(provider, sandboxId, reg.publicHost) ?? existing?.ssh,

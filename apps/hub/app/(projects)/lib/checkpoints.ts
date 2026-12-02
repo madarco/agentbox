@@ -709,6 +709,32 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
   }
 
   /**
+   * A multi-repo project's cloud checkpoints: one group per repo set its boxes
+   * were built from (`project:<id>/<set>`), as the registry remembered them at
+   * create. Another organization's project lists nothing.
+   */
+  async function listProject(
+    projectId: string,
+    tenant?: TenantFilter,
+  ): Promise<{ segment: string; label: string; repo: string; items: RepoCheckpointItem[] }[]> {
+    await adopt();
+    const prefix = `${PROJECT_CHECKPOINT_SCOPE_PREFIX}${projectId}/`;
+    const backends = await deps.backends();
+    const groups = [];
+    for (const s of await knownRepoScopes()) {
+      if (!s.scope.startsWith(prefix) || !scopeVisibleTo(s, tenant)) continue;
+      const rows = await listRepoCheckpoints(s.scope, backends);
+      groups.push({
+        segment: cloudCheckpointSegment(s.scope),
+        label: repoScopeLabel(s),
+        repo: s.repo,
+        items: rows.map((r) => itemOf(r.info, r.backend, r.isDefault)),
+      });
+    }
+    return groups.sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /**
    * Delete one cloud checkpoint of a repo scope, or of a bare store segment (a
    * path-keyed group nobody can name any more), then clear the hub defaults that
    * pointed at it. Deletes the provider snapshot best-effort, like every
@@ -883,7 +909,16 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
     };
   }
 
-  return { adopt, workerBoxScope, list, remove, setDefault, captureWorkerBox, repoGroups };
+  return {
+    adopt,
+    workerBoxScope,
+    list,
+    listProject,
+    remove,
+    setDefault,
+    captureWorkerBox,
+    repoGroups,
+  };
 }
 
 function itemOf(c: CloudCheckpointInfo, backend: string, isDefault: boolean): RepoCheckpointItem {
