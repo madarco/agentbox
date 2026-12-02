@@ -132,8 +132,10 @@ async function notifyPushed(
   tips: { before: string; after: string },
 ): Promise<void> {
   if (!tips.after) return;
+  const path = opts.cwd ?? process.cwd();
   const params = {
-    path: opts.cwd ?? process.cwd(),
+    path,
+    toplevel: await repoToplevel(path),
     branch,
     ...(tips.before ? { before: tips.before } : {}),
     after: tips.after,
@@ -216,6 +218,22 @@ function captureGit(args: string[], cwd: string): Promise<string> {
 }
 
 /**
+ * The repo `path` is in, as the box sees it: `git rev-parse --show-toplevel`,
+ * or `''` when `path` is not inside a repo. The relay refuses a toplevel that
+ * is not one of the box's registered repos (see `GitRpcParams.toplevel`).
+ */
+export function repoToplevel(path: string): Promise<string> {
+  return captureGit(['rev-parse', '--show-toplevel'], path);
+}
+
+/** {@link buildParams} plus the box's toplevel for the params' path. */
+export async function buildRepoParams(opts: PushOptions, extra: string[]): Promise<GitRpcParams> {
+  const params = buildParams(opts, extra);
+  params.toplevel = await repoToplevel(params.path ?? process.cwd());
+  return params;
+}
+
+/**
  * What `pull` merges: the remote-tracking ref for the branch the box is on.
  *
  * The upstream if the branch has one, else `<remote>/<branch>`, else
@@ -260,7 +278,7 @@ export async function resolveMergeTarget(
 async function leaseAndPush(opts: CommonOptions, extra: string[]): Promise<number> {
   const prefix = 'agentbox-ctl git';
   const cwd = opts.cwd ?? process.cwd();
-  const lease = await postRpcAwait('git.lease-token', buildParams(opts, []), {
+  const lease = await postRpcAwait('git.lease-token', await buildRepoParams(opts, []), {
     errorPrefix: prefix,
   });
   if (lease.exitCode !== 0) {
@@ -371,7 +389,7 @@ export const gitCommand = new Command('git')
         const code =
           process.env.AGENTBOX_GIT_LEASE === '1'
             ? await leaseAndPush(opts, args)
-            : await postRpcAndExit('git.push', buildParams(opts, args), {
+            : await postRpcAndExit('git.push', await buildRepoParams(opts, args), {
                 errorPrefix: 'agentbox-ctl git',
               });
         process.exit(code);
@@ -393,7 +411,7 @@ export const gitCommand = new Command('git')
         if (isDirectMode()) {
           process.exit(await runDirectNetworkOp('fetch', opts, args));
         }
-        const code = await postRpcAndExit('git.fetch', buildParams(opts, args), {
+        const code = await postRpcAndExit('git.fetch', await buildRepoParams(opts, args), {
           errorPrefix: 'agentbox-ctl git',
         });
         process.exit(code);
@@ -420,7 +438,7 @@ export const gitCommand = new Command('git')
         // merge below is a local op either way.
         const fetchCode = isDirectMode()
           ? await runDirectNetworkOp('fetch', opts, fetchArgs)
-          : await postRpcAndExit('git.fetch', buildParams(opts, fetchArgs), {
+          : await postRpcAndExit('git.fetch', await buildRepoParams(opts, fetchArgs), {
               errorPrefix: 'agentbox-ctl git',
             });
         if (fetchCode !== 0) process.exit(fetchCode);

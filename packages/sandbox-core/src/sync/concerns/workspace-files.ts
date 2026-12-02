@@ -170,6 +170,44 @@ export function dropHostOnlyPaths(nulList: string, opts: WorkspaceExcludeOptions
 }
 
 /**
+ * Drop the paths that belong to another repo of the box from a repo's
+ * untracked list. On the host, `git ls-files --others` lists a nested clone
+ * the root does not ignore as one entry (`web/`), and tarring that entry
+ * carries the host's whole `web/.git` directory. Extracted into the box root
+ * it lands THROUGH the nested repo's bind mount and replaces its worktree
+ * gitlink, cutting the nested repo off from the host. `nested` are the other
+ * repos' paths relative to this one (`web`).
+ */
+export function dropNestedRepoPaths(paths: readonly string[], nested: readonly string[]): string[] {
+  if (nested.length === 0) return [...paths];
+  return paths.filter((p) => !nested.some((n) => p === n || p.startsWith(`${n}/`)));
+}
+
+/** {@link dropNestedRepoPaths} over a NUL-terminated `ls-files -z` list. */
+export function dropNestedRepoPathsNul(nulList: string, nested: readonly string[]): string {
+  if (nested.length === 0) return nulList;
+  const kept = dropNestedRepoPaths(
+    nulList.split('\0').filter((p) => p.length > 0),
+    nested,
+  );
+  return kept.length > 0 ? `${kept.join('\0')}\0` : '';
+}
+
+/**
+ * The other repos of a box that live inside the repo at `containerPath`, as
+ * paths relative to it: `/workspace` with `/workspace/web` gives `['web']`.
+ */
+export function nestedRepoRelPaths(
+  containerPath: string,
+  all: readonly { containerPath: string }[],
+): string[] {
+  const prefix = `${containerPath}/`;
+  return all
+    .filter((w) => w.containerPath.startsWith(prefix))
+    .map((w) => w.containerPath.slice(prefix.length));
+}
+
+/**
  * The pathspecs for the UNTRACKED leg of the git-mode selection (`git ls-files
  * --others --exclude-standard -- . <these>`). The tracked leg only drops
  * {@link GIT_MODE_EXCLUDE_DIRS}.

@@ -1,5 +1,6 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { execa } from 'execa';
 import type { GitWorktreeRecord } from '@agentbox/core';
 import { execInBox } from '../docker.js';
@@ -14,7 +15,9 @@ import { GitWorktreeError } from '../git-worktree.js';
 import {
   classifyUntrackedOverlay,
   dropHostOnlyPaths,
+  dropNestedRepoPathsNul,
   makeHostGitPorts,
+  nestedRepoRelPaths,
   resyncWorkspace,
   seedExcludeTarArgs,
 } from '@agentbox/sandbox-core';
@@ -348,6 +351,95 @@ export async function bindWorktrees(
     await dexec(container, ['mount', '--bind', b.gitWorktreePath, b.containerPath], 'root');
     log(`bind-mounted ${b.containerPath} <- ${b.gitWorktreePath}`);
   }
+  await hideNestedRepos(container, binds, log);
+}
+
+/**
+ * The text of the exclude file that hides a box's nested repos from the root
+ * repo: the user's global excludes first (the root worktree's own
+ * `core.excludesFile` replaces the global one), then one anchored `/<dir>/`
+ * per nested repo.
+ */
+export function nestedReposExcludeFile(globalExcludes: string, nested: readonly string[]): string {
+  const head =
+    globalExcludes.length > 0 && !globalExcludes.endsWith('\n')
+      ? `${globalExcludes}\n`
+      : globalExcludes;
+  return (
+    head +
+    "# agentbox: the box's other repos, each its own worktree\n" +
+    nested.map((n) => `/${n}/\n`).join('')
+  );
+}
+
+/** The user's global git excludes, read on the host ('' when there are none). */
+async function readGlobalExcludes(): Promise<string> {
+  const cfg = await execa('git', ['config', '--global', '--path', '--get', 'core.excludesFile'], {
+    reject: false,
+  });
+  const configured = cfg.exitCode === 0 ? cfg.stdout.trim() : '';
+  const file =
+    configured || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'git', 'ignore');
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Hide a box's nested repos from its root repo, so `git status` in
+ * `/workspace` does not list `web/` and `git add -A` does not record it as an
+ * embedded repo. A per-worktree `core.excludesFile` on the ROOT worktree only:
+ * the host's `.git/info/exclude` is shared with the user's own checkout, so it
+ * is not touched. The file lives in the container next to the worktree dirs.
+ *
+ * Runs from `bindWorktrees` (create, checkpoint restore, every start), so a
+ * box created before this heals on its next start. Single-repo boxes: nothing.
+ * Best-effort: a failure leaves `web/` visible as untracked, nothing worse.
+ */
+async function hideNestedRepos(
+  container: string,
+  binds: WorktreeBindSpec[],
+  log: (line: string) => void,
+): Promise<void> {
+  const root = binds.find((b) => b.kind === 'root');
+  if (!root) return;
+  const nested = nestedRepoRelPaths(root.containerPath, binds);
+  if (nested.length === 0) return;
+  const file = `${WORKTREE_ROOT}/${basename(root.gitWorktreePath)}.exclude`;
+  const write = await execa(
+    'docker',
+    ['exec', '-i', '--user', 'vscode', container, 'sh', '-c', 'cat > "$1"', 'sh', file],
+    { input: nestedReposExcludeFile(await readGlobalExcludes(), nested), reject: false },
+  );
+  const set =
+    write.exitCode === 0
+      ? await execa(
+          'docker',
+          [
+            'exec',
+            '--user',
+            'vscode',
+            container,
+            'git',
+            '-C',
+            root.gitWorktreePath,
+            'config',
+            '--worktree',
+            'core.excludesFile',
+            file,
+          ],
+          { reject: false },
+        )
+      : write;
+  if (set.exitCode === 0) {
+    log(`hid nested repo(s) ${nested.join(', ')} from the root repo (${file})`);
+  } else {
+    log(
+      `could not hide nested repos from the root (best-effort): ${(set.stderr || set.stdout).trim()}`,
+    );
+  }
 }
 
 /**
@@ -520,6 +612,10 @@ export async function seedWorkspace(opts: SeedWorkspaceOptions): Promise<void> {
   // paths it expects).
   for (const r of opts.repos) {
     const ct = r.containerPath;
+    // A nested repo the root does not ignore is listed as one untracked entry
+    // (`web/`) carrying the host's whole `web/.git`; extracted here it would
+    // land through the nested bind and replace that worktree's gitlink.
+    const untrackedNul = dropNestedRepoPathsNul(r.untrackedNul, nestedRepoRelPaths(ct, opts.repos));
     if (r.stashSha) {
       const withIndex = await execa(
         'docker',
@@ -566,9 +662,9 @@ export async function seedWorkspace(opts: SeedWorkspaceOptions): Promise<void> {
         log(`applied tracked changes from host main into ${ct}`);
       }
     }
-    if (r.untrackedNul.length > 0) {
+    if (untrackedNul.length > 0) {
       const tarOut = await execa('tar', ['-C', r.hostSource, '--null', '-T', '-', '-cf', '-'], {
-        input: r.untrackedNul.replace(/\0$/, ''),
+        input: untrackedNul.replace(/\0$/, ''),
         encoding: 'buffer',
         reject: false,
         // COPYFILE_DISABLE: no macOS `._*` AppleDouble stubs in the box.
@@ -586,7 +682,7 @@ export async function seedWorkspace(opts: SeedWorkspaceOptions): Promise<void> {
       if (tarIn.exitCode !== 0) {
         log(`warning: untracked-file copy into ${ct} failed: ${tarIn.stderr}`);
       } else {
-        const count = r.untrackedNul.split('\0').filter((s) => s.length > 0).length;
+        const count = untrackedNul.split('\0').filter((s) => s.length > 0).length;
         log(`copied ${String(count)} untracked file(s) into ${ct}`);
       }
     }

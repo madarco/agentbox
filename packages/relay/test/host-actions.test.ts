@@ -209,10 +209,17 @@ describe('executeCloudAction routing', () => {
 describe('resolveCloudGitTarget (box-sources A10)', () => {
   const ws = '/Users/me/app';
   const ok = (top: string, hostNested: string[] = ['web']) =>
-    resolveCloudGitTarget({ probe: { exitCode: 0, top }, workspacePath: ws, hostNested });
+    resolveCloudGitTarget({
+      probe: { exitCode: 0, top },
+      workspacePath: ws,
+      hostNested,
+      boxName: 'b1',
+    });
 
   it('uses the root repo for /workspace and for a path that is not a repo', () => {
-    expect(resolveCloudGitTarget({ probe: null, workspacePath: ws, hostNested: [] })).toEqual({
+    expect(
+      resolveCloudGitTarget({ probe: null, workspacePath: ws, hostNested: [], boxName: 'b1' }),
+    ).toEqual({
       ok: true,
       containerPath: '/workspace',
       hostRepoDir: ws,
@@ -222,6 +229,7 @@ describe('resolveCloudGitTarget (box-sources A10)', () => {
         probe: { exitCode: 128, top: '' },
         workspacePath: ws,
         hostNested: [],
+        boxName: 'b1',
       }),
     ).toMatchObject({ ok: true, containerPath: '/workspace' });
     expect(ok('/workspace')).toMatchObject({ ok: true, containerPath: '/workspace' });
@@ -240,12 +248,23 @@ describe('resolveCloudGitTarget (box-sources A10)', () => {
     expect(ok('/workspace/web/deep', ['web']).ok).toBe(false);
   });
 
+  it('words the refusal like the docker relay', () => {
+    const r = ok('/workspace/a/b');
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toContain(
+        '/workspace/a/b is a git repo that is not part of box b1 (its repos: /workspace, /workspace/web)',
+      );
+    }
+  });
+
   it('refuses any nested repo when the host has no checkout', () => {
     expect(
       resolveCloudGitTarget({
         probe: { exitCode: 0, top: '/workspace/web' },
         workspacePath: '',
         hostNested: [],
+        boxName: 'b1',
       }).ok,
     ).toBe(false);
   });

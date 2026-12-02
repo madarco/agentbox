@@ -92,3 +92,26 @@ describe('host-only params the hub mints a token for', () => {
     }
   });
 });
+
+describe('git buildRepoParams (toplevel for the relay)', () => {
+  it('sends the repo toplevel of a subdir, and "" outside a repo', async () => {
+    const { mkdtempSync, mkdirSync, realpathSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { spawnSync } = await import('node:child_process');
+    const { buildRepoParams } = await import('../src/commands/git.js');
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'agentbox-top-out-')));
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'agentbox-top-')));
+    try {
+      spawnSync('git', ['init', '-q', repo]);
+      mkdirSync(join(repo, 'src'));
+      const inRepo = await buildRepoParams({ cwd: join(repo, 'src') }, ['--tags']);
+      expect(inRepo).toEqual({ path: join(repo, 'src'), toplevel: repo, args: ['--tags'] });
+      const out = await buildRepoParams({ cwd: outside }, []);
+      expect(out).toEqual({ path: outside, toplevel: '' });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});

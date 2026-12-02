@@ -14,6 +14,7 @@
  * of hanging. Filling each in is localized to this file.
  */
 
+import { repoNotInBoxMessage } from './worktree.js';
 import { execa } from 'execa';
 import { toHttpsUrl } from './git-pat.js';
 import {
@@ -1751,6 +1752,8 @@ export function resolveCloudGitTarget(args: {
   probe: { exitCode: number; top: string } | null;
   workspacePath: string;
   hostNested: readonly string[];
+  /** For the refusal text, which reads the same as the docker relay's. */
+  boxName: string;
 }): { ok: true; containerPath: string; hostRepoDir: string } | { ok: false; error: string } {
   const root = { ok: true as const, containerPath: '/workspace', hostRepoDir: args.workspacePath };
   if (!args.probe || args.probe.exitCode !== 0) return root;
@@ -1767,10 +1770,12 @@ export function resolveCloudGitTarget(args: {
     return {
       ok: false,
       error:
-        `${top} is not a repo this box was seeded with from a host checkout` +
-        (args.workspacePath ? ` (${args.workspacePath})` : '') +
-        `, so its branch has nowhere safe to go. Push it from inside the box with its own credentials, ` +
-        `or run it from the machine that created the box.`,
+        repoNotInBoxMessage(top, args.boxName, [
+          '/workspace',
+          ...args.hostNested.map((n) => `/workspace/${n}`),
+        ]) +
+        (args.workspacePath ? '' : ' This host has no checkout of the project.') +
+        ` Push it from inside the box with its own credentials, or run it from the machine that created the box.`,
     };
   }
   return { ok: true, containerPath: top, hostRepoDir: join(args.workspacePath, rel) };
@@ -1816,6 +1821,7 @@ async function runGitRpc(
     probe,
     workspacePath: lookup.workspacePath,
     hostNested,
+    boxName: deps.boxName ?? deps.boxId,
   });
   if (!target.ok) return { exitCode: 64, stdout: '', stderr: `${target.error}\n` };
   const { containerPath, hostRepoDir } = target;

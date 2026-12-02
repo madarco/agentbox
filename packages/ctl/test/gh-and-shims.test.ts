@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -882,6 +882,88 @@ describe('git-shim arg whitelist + passthrough', () => {
     } finally {
       env.cleanup();
     }
+  });
+
+  describe('git -C <dir>', () => {
+    /** A ctl stub that also prints the directory it was started in. */
+    function cwdStub(env: StubShellEnv): string {
+      const p = join(env.tmpDir, 'ctl-cwd-stub');
+      writeFileSync(
+        p,
+        `#!/usr/bin/env bash\nprintf 'STUB: %s\\nCWD: %s\\n' "$*" "$PWD"\nexit 0\n`,
+        {
+          mode: 0o755,
+        },
+      );
+      chmodSync(p, 0o755);
+      return p;
+    }
+
+    it('push runs ctl inside <dir>, with the usual argv', () => {
+      const env = makeStubShell();
+      try {
+        mkdirSync(join(env.tmpDir, 'web'));
+        const out = runShim(GIT_SHIM, ['-C', 'web', 'push', '--tags'], env, {
+          AGENTBOX_CTL_PATH: cwdStub(env),
+        });
+        expect(out.code).toBe(0);
+        expect(out.stdout).toContain('STUB: git push -- --tags');
+        expect(out.stdout).toContain(`CWD: ${join(env.tmpDir, 'web')}`);
+      } finally {
+        env.cleanup();
+      }
+    });
+
+    it('repeated -C is cumulative, like git', () => {
+      const env = makeStubShell();
+      try {
+        mkdirSync(join(env.tmpDir, 'a', 'b'), { recursive: true });
+        const out = runShim(GIT_SHIM, ['-C', 'a', '-C', 'b', 'fetch'], env, {
+          AGENTBOX_CTL_PATH: cwdStub(env),
+        });
+        expect(out.code).toBe(0);
+        expect(out.stdout).toContain(`CWD: ${join(env.tmpDir, 'a', 'b')}`);
+      } finally {
+        env.cleanup();
+      }
+    });
+
+    it('still applies the flag whitelist after -C', () => {
+      const env = makeStubShell();
+      try {
+        mkdirSync(join(env.tmpDir, 'web'));
+        const out = runShim(GIT_SHIM, ['-C', 'web', 'push', 'origin', 'main'], env);
+        expect(out.code).toBe(2);
+        expect(out.stderr).toMatch(/positional 'origin' not allowed/);
+      } finally {
+        env.cleanup();
+      }
+    });
+
+    it('a missing dir fails like git does', () => {
+      const env = makeStubShell();
+      try {
+        const out = runShim(GIT_SHIM, ['-C', 'nope', 'pull'], env);
+        expect(out.code).toBe(128);
+        expect(out.stderr).toBe("fatal: cannot change to 'nope': No such file or directory\n");
+      } finally {
+        env.cleanup();
+      }
+    });
+
+    it('any other subcommand reaches the real git with the argv untouched', () => {
+      const env = makeStubShell();
+      try {
+        const realGit = makeRealGitStub(env);
+        const out = runShim(GIT_SHIM, ['-C', 'web', 'status', '-s'], env, {
+          AGENTBOX_REAL_GIT_PATH: realGit,
+        });
+        expect(out.code).toBe(0);
+        expect(out.stdout).toBe('REAL_GIT: -C web status -s\n');
+      } finally {
+        env.cleanup();
+      }
+    });
   });
 
   it('status falls through to real /usr/bin/git', () => {

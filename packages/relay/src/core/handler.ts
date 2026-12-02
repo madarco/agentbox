@@ -7,7 +7,7 @@ import { gateApproval } from '../permission.js';
 import { isValidBoxStatus, normalizeBoxStatus } from '../status-store.js';
 import type { Store } from '../store/store.js';
 import { handleStoreRpcRequest } from '../store/store-rpc-routes.js';
-import { resolveWorktree } from '../worktree.js';
+import { foreignRepoRefusal, resolveWorktree } from '../worktree.js';
 import { handleCustodyRequest, type CustodyRouteDeps } from '../custody/routes.js';
 import { handleRemoteBoxesRequest } from '../remote-boxes.js';
 import type { CustodyStore } from '../custody/store.js';
@@ -346,6 +346,8 @@ async function dispatchRpc(
 ): Promise<RelayResponse> {
   if (method === 'git.lease-token') {
     const p = params as GitRpcParams | undefined;
+    const refusal = foreignRepoRefusal(reg, p);
+    if (refusal) return ok({ exitCode: 64, stdout: '', stderr: `${refusal}\n` }, 500);
     const worktree = resolveWorktree(reg, p?.path ?? '/workspace');
     // Lease-token grants a *repo-scoped* push token — the box can then push any
     // branch with it, so (unlike the relay-driven git.push, where the relay
