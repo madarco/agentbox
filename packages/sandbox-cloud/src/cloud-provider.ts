@@ -138,6 +138,7 @@ import { bashScript, quoteShellArgv } from './shell.js';
 import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
+import { cloudGitWorktrees, cloudRegistrationWorktrees } from './repo-records.js';
 
 /**
  * The origin a box registers with: alias-expanded, because the hub it lands on
@@ -147,6 +148,33 @@ import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
  */
 async function registrationOriginUrl(url: string | undefined): Promise<string | undefined> {
   return url ? expandRemoteUrlAtEdge(url) : undefined;
+}
+
+/** `{ worktrees }` for a registration, or nothing when there is no list to send. */
+function withWorktrees(list: GitWorktreeRecord[] | undefined): { worktrees?: GitWorktreeRecord[] } {
+  return list && list.length > 0 ? { worktrees: list } : {};
+}
+
+/**
+ * The repos of a box whose record predates the per-repo list, re-derived from
+ * its host folder (what every resync did before cloud records listed them).
+ */
+async function detectedCloudWorktrees(box: BoxRecord): Promise<GitWorktreeRecord[]> {
+  const branch = box.cloud?.workspaceBranch ?? `agentbox/${box.name}`;
+  return (await detectGitRepos(box.workspacePath)).map((r) => {
+    const containerPath = r.relPathFromWorkspace
+      ? `${CLOUD_WORKSPACE_DIR}/${r.relPathFromWorkspace}`
+      : CLOUD_WORKSPACE_DIR;
+    return {
+      kind: r.kind,
+      hostMainRepo: r.hostMainRepo,
+      containerPath,
+      // Cloud boxes clone in place, so the worktree lives at its mount path.
+      gitWorktreePath: containerPath,
+      branch,
+      relPathFromWorkspace: r.relPathFromWorkspace,
+    };
+  });
 }
 
 /** Workspace mount path inside every cloud sandbox. Matches the Docker model. */
@@ -473,6 +501,7 @@ export function createCloudProvider(
       autoApproveHostActions: box.autoApproveHostActions,
       autoApproveSafeHostActions: box.autoApproveSafeHostActions,
       ...registrationFromRecord(box),
+      ...withWorktrees(cloudRegistrationWorktrees(box)),
     });
   }
 
@@ -719,7 +748,7 @@ export function createCloudProvider(
             ...(hostFolder ? { workspacePath: hostFolder } : {}),
             backend: backend.name,
             sandboxId: box.cloud.sandboxId,
-            worktrees: [
+            worktrees: cloudRegistrationWorktrees(box) ?? [
               {
                 containerPath: '/workspace',
                 hostMainRepo: box.workspacePath,
@@ -772,6 +801,7 @@ export function createCloudProvider(
           // the record carried it falls back to the host folder's origin.
           ...fromRecord,
           originUrl: await boxOrigin(),
+          ...withWorktrees(cloudRegistrationWorktrees(box)),
         });
       } catch {
         // best-effort
@@ -1129,6 +1159,8 @@ export function createCloudProvider(
           }
         : undefined;
 
+      // The repos the host seed cloned; undefined for an in-box clone.
+      let seededWorktrees: GitWorktreeRecord[] | undefined;
       try {
         // Checkpoint-restore conflicts (overlay): surface to the CLI so it
         // injects the same "conflicting host changes SKIPPED … agentbox-ctl
@@ -1166,6 +1198,9 @@ export function createCloudProvider(
           });
           resync =
             seedResult.resync && seedResult.resync.hadConflicts ? seedResult.resync : undefined;
+          // Every repo the seed put in the box, each with its own origin, so
+          // push, lease, gh and resync act on the repo they run in.
+          seededWorktrees = await cloudGitWorktrees(seedResult.repos, branch);
         }
 
         // Walk the cloud ProviderSync facade (see sync/cloud-sync.ts for the full
@@ -1509,14 +1544,17 @@ export function createCloudProvider(
                 // host-side git RPCs won't work against it — but the lease
                 // gate's sanctioned-branch auto-allow reads `branch` from this
                 // registration, which is what a control-plane box pushes with.
-                worktrees: [
-                  {
-                    containerPath: '/workspace',
-                    hostMainRepo: req.workspacePath,
-                    branch,
-                    sanctionedBranch: branch,
-                  },
-                ],
+                worktrees:
+                  seededWorktrees && seededWorktrees.length > 0
+                    ? seededWorktrees
+                    : [
+                        {
+                          containerPath: '/workspace',
+                          hostMainRepo: req.workspacePath,
+                          branch,
+                          sanctionedBranch: branch,
+                        },
+                      ],
                 bridgeToken,
                 previewUrl: relayPreview?.url,
                 previewToken: relayPreview?.token,
@@ -1634,6 +1672,7 @@ export function createCloudProvider(
               ...(req.inBoxClone ? {} : { workspacePath: req.workspacePath }),
               ...(req.repoKey ? { repoKey: req.repoKey } : {}),
               ...(req.requester ? { requester: req.requester } : {}),
+              ...withWorktrees(seededWorktrees),
               agent: primaryAgent({ agents: req.agents, lastAgent: req.agent }),
               ...(req.agents && req.agents.length > 1 ? { agents: [...req.agents] } : {}),
               ...(namedAccounts(req.accounts) ? { accounts: namedAccounts(req.accounts) } : {}),
@@ -1681,6 +1720,9 @@ export function createCloudProvider(
           // re-registration (start, resume, rehydrate) sends the same repo.
           ...(registeredOriginUrl ? { originUrl: registeredOriginUrl } : {}),
           ...registered,
+          ...(seededWorktrees && seededWorktrees.length > 0
+            ? { gitWorktrees: seededWorktrees }
+            : {}),
           relayToken,
           withPlaywright: req.withPlaywright,
           withEnv: req.withEnv,
@@ -2149,27 +2191,18 @@ export function createCloudProvider(
 
     // Session-start live-box resync (Phase 7.5): merge the host's current state
     // back into the box, box-wins on conflict. Gated on `hostSeeded` so
-    // inBoxClone / plane boxes (no host fork base) are left untouched. The box
-    // layout is re-derived host-side (`detectGitRepos`) rather than recorded.
+    // inBoxClone / plane boxes (no host fork base) are left untouched. The
+    // repos are the box's recorded ones: a clone added to the host folder later
+    // is not part of the box. A record from before cloud boxes listed their
+    // repos re-derives the layout host-side, as it always did.
     async resyncWorkspace(box: BoxRecord, onLog?: (line: string) => void): Promise<ResyncResult> {
       if (box.cloud?.hostSeeded !== true) return { repos: [], hadConflicts: false };
-      const repos = await detectGitRepos(box.workspacePath);
-      if (repos.length === 0) return { repos: [], hadConflicts: false };
-      const branch = box.cloud.workspaceBranch ?? `agentbox/${box.name}`;
-      const worktrees: GitWorktreeRecord[] = repos.map((r) => {
-        const containerPath = r.relPathFromWorkspace
-          ? `${CLOUD_WORKSPACE_DIR}/${r.relPathFromWorkspace}`
-          : CLOUD_WORKSPACE_DIR;
-        return {
-          kind: r.kind,
-          hostMainRepo: r.hostMainRepo,
-          containerPath,
-          // Cloud boxes clone in place, so the worktree lives at its mount path.
-          gitWorktreePath: containerPath,
-          branch,
-          relPathFromWorkspace: r.relPathFromWorkspace,
-        };
-      });
+      // A recorded clone removed from the host since has nothing to resync from.
+      const worktrees =
+        box.gitWorktrees && box.gitWorktrees.length > 0
+          ? box.gitWorktrees.filter((w) => w.hostMainRepo && existsSync(w.hostMainRepo))
+          : await detectedCloudWorktrees(box);
+      if (worktrees.length === 0) return { repos: [], hadConflicts: false };
       const ctx = makeSyncContext({
         boxName: box.name,
         boxId: box.id,

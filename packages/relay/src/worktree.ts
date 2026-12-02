@@ -12,7 +12,10 @@ import type { BoxRegistration, BoxWorktree } from './types.js';
  * Pure, shared by the node relay (server.ts) and the hosted-plane handler
  * (core/handler.ts).
  */
-export function resolveWorktree(reg: BoxRegistration, containerPath: string): BoxWorktree | null {
+export function resolveWorktree(
+  reg: Pick<BoxRegistration, 'worktrees'>,
+  containerPath: string,
+): BoxWorktree | null {
   const trees = reg.worktrees ?? [];
   const exact = trees.find((w) => w.containerPath === containerPath);
   if (exact) return exact;
@@ -27,13 +30,13 @@ export function resolveWorktree(reg: BoxRegistration, containerPath: string): Bo
  * where `/workspace` is not a repo) the first registered entry. The host
  * registers repos in a stable order, so this never changes by itself.
  */
-export function primaryWorktree(reg: BoxRegistration): BoxWorktree | null {
+export function primaryWorktree(reg: Pick<BoxRegistration, 'worktrees'>): BoxWorktree | null {
   const trees = reg.worktrees ?? [];
   return trees.find((w) => w.containerPath === '/workspace') ?? trees[0] ?? null;
 }
 
 /** True when the box holds more than one repo (approval text names the repo then). */
-export function isMultiRepo(reg: BoxRegistration): boolean {
+export function isMultiRepo(reg: Pick<BoxRegistration, 'worktrees'>): boolean {
   return (reg.worktrees ?? []).length > 1;
 }
 
@@ -53,7 +56,10 @@ export function worktreeLabel(w: BoxWorktree): string {
  * before entries carried one). `undefined` for a non-primary entry without
  * one: the caller reads its host repo, or fails closed.
  */
-export function registeredOriginUrl(reg: BoxRegistration, w: BoxWorktree): string | undefined {
+export function registeredOriginUrl(
+  reg: Pick<BoxRegistration, 'worktrees' | 'originUrl'>,
+  w: BoxWorktree,
+): string | undefined {
   if (w.originUrl) return w.originUrl;
   return primaryWorktree(reg) === w ? reg.originUrl : undefined;
 }
@@ -103,7 +109,7 @@ export function sanitizeWorktrees(input: unknown): BoxWorktree[] | undefined {
  * from `/tmp` is fine; it is the project's grants and host cwd that matter.
  */
 export function resolveProjectWorktree(
-  reg: BoxRegistration,
+  reg: Pick<BoxRegistration, 'worktrees'>,
   containerPath: string,
 ): BoxWorktree | null {
   return resolveWorktree(reg, containerPath) ?? primaryWorktree(reg);

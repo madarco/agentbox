@@ -1,5 +1,5 @@
 import { execa } from 'execa';
-import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { CloudBackend, CloudHandle, ResyncResult } from '@agentbox/core';
@@ -7,6 +7,7 @@ import {
   gitAccountPinEnvForRepo,
   detectGitRepos,
   dropHostOnlyPaths,
+  dropNestedRepoPathsNul,
   resolveCarryAll,
   seedExcludeTarArgs,
 } from '@agentbox/sandbox-core';
@@ -101,6 +102,21 @@ export interface SeedCloudWorkspaceResult {
    * CLI's `buildResyncWarning` consumes. Absent on a fresh (non-overlay) seed.
    */
   resync?: ResyncResult;
+  /**
+   * Every repo the seed put in the box, in record order (root first, then the
+   * clones by name). Empty for a workspace with no repo.
+   */
+  repos: SeededRepo[];
+}
+
+/** One repo the cloud seed cloned into the box, for the box record. */
+export interface SeededRepo {
+  kind: 'root' | 'nested';
+  hostMainRepo: string;
+  /** `/workspace` for the root, `/workspace/<rel>` for a clone. */
+  containerPath: string;
+  /** Empty for the root. */
+  relPathFromWorkspace: string;
 }
 
 const WORKSPACE_DIR_DEFAULT = '/workspace';
@@ -115,14 +131,36 @@ export async function seedCloudWorkspace(
   const nested = repos.filter((r) => r.kind === 'nested');
   const carryAll = args.carryAll ?? (await resolveCarryAll(args.workspacePath));
 
-  if (!root && args.overlay) {
-    // Checkpoint restore of a non-git workspace: there's no branch to fork and
-    // no git carry-over to apply, and overlaying a tar would clobber the warm
-    // snapshot tree. Keep /workspace exactly as the snapshot baked it.
-    log('checkpoint restore: non-git workspace — keeping snapshot /workspace as-is');
-    return { fromGit: false, branch: args.branch };
+  const nestedRels = nested.map((r) => r.relPathFromWorkspace);
+  const seeded: SeededRepo[] = repos.map((r) => ({
+    kind: r.kind,
+    hostMainRepo: r.hostMainRepo,
+    containerPath: r.relPathFromWorkspace
+      ? `${workspaceDir}/${r.relPathFromWorkspace}`
+      : workspaceDir,
+    relPathFromWorkspace: r.relPathFromWorkspace,
+  }));
+
+  if (repos.length === 0) {
+    if (args.overlay) {
+      // Checkpoint restore of a non-git workspace: there's no branch to fork and
+      // no git carry-over to apply, and overlaying a tar would clobber the warm
+      // snapshot tree. Keep /workspace exactly as the snapshot baked it.
+      log('checkpoint restore: non-git workspace — keeping snapshot /workspace as-is');
+      return { fromGit: false, branch: args.branch, repos: [] };
+    }
+    log('seeding /workspace from workspace tarball (no git detected)');
+    await seedFromTar({
+      backend: args.backend,
+      handle: args.handle,
+      hostDir: args.workspacePath,
+      workspaceDir,
+      carryAll,
+    });
+    return { fromGit: false, branch: args.branch, repos: [] };
   }
 
+  const plural = (n: number): string => `${String(n)} repo${n === 1 ? '' : 's'}`;
   if (root) {
     log(
       args.overlay
@@ -133,7 +171,27 @@ export async function seedCloudWorkspace(
           ? `seeding /workspace from shallow git clone (+${String(nested.length)} nested repo${nested.length === 1 ? '' : 's'})`
           : 'seeding /workspace from shallow git clone',
     );
-    const resyncRepos: ResyncResult['repos'] = [];
+  } else if (args.overlay) {
+    // A folder of clones: the snapshot's loose files stay as they were, like a
+    // non-git overlay; every clone moves onto this box's branch.
+    log(`checkpoint restore: re-branching ${plural(nested.length)} (warm artifacts kept)`);
+  } else {
+    // A folder of clones: `/workspace` is not a repo. Its loose files and the
+    // top `agentbox.yaml` go as plain files, WITHOUT the clones, whose host
+    // `.git` would otherwise land in the box and keep the host's branch.
+    log(`seeding /workspace from the folder's own files + ${plural(nested.length)}`);
+    await seedFromTar({
+      backend: args.backend,
+      handle: args.handle,
+      hostDir: args.workspacePath,
+      workspaceDir,
+      carryAll,
+      skipTopLevel: nestedRels,
+    });
+  }
+
+  const resyncRepos: ResyncResult['repos'] = [];
+  if (root) {
     const rootConflicts = await reseedRepo({
       backend: args.backend,
       handle: args.handle,
@@ -146,50 +204,68 @@ export async function seedCloudWorkspace(
       overlay: args.overlay,
       skipCarryOver: args.skipCarryOver,
       carryAll,
+      nestedRepos: nestedRels,
       onLog: log,
     });
     if (args.overlay) resyncRepos.push({ containerPath: workspaceDir, ...rootConflicts });
-    // Each nested repo gets its own clone at /workspace/<rel>. We do these
-    // after the root clone because the root extract wipes /workspace; a
-    // nested dir created during the root checkout (if tracked) would be
-    // replaced when we extract over it.
-    for (const r of nested) {
-      const sub = `${workspaceDir}/${r.relPathFromWorkspace}`;
-      log(`seeding nested repo ${r.relPathFromWorkspace} from shallow git clone`);
-      const nestedConflicts = await reseedRepo({
-        backend: args.backend,
-        handle: args.handle,
-        hostRepo: r.hostMainRepo,
-        branch: args.branch,
-        workspaceDir: sub,
-        bundleDepth: args.bundleDepth,
-        overlay: args.overlay,
-        skipCarryOver: args.skipCarryOver,
-        carryAll,
-        onLog: log,
-      });
-      if (args.overlay) resyncRepos.push({ containerPath: sub, ...nestedConflicts });
-    }
-    const resync: ResyncResult | undefined = args.overlay
-      ? {
-          repos: resyncRepos,
-          hadConflicts: resyncRepos.some(
-            (r) => r.mergeConflicts.length > 0 || r.overlaySkipped.length > 0,
-          ),
-        }
-      : undefined;
-    return { fromGit: true, branch: args.branch, resync };
   }
+  // Each nested repo gets its own clone at /workspace/<rel>. We do these
+  // after the root clone because the root extract wipes /workspace; a
+  // nested dir created during the root checkout (if tracked) would be
+  // replaced when we extract over it.
+  for (const r of nested) {
+    const sub = `${workspaceDir}/${r.relPathFromWorkspace}`;
+    log(`seeding nested repo ${r.relPathFromWorkspace} from shallow git clone`);
+    const nestedConflicts = await reseedRepo({
+      backend: args.backend,
+      handle: args.handle,
+      hostRepo: r.hostMainRepo,
+      branch: args.branch,
+      workspaceDir: sub,
+      bundleDepth: args.bundleDepth,
+      overlay: args.overlay,
+      skipCarryOver: args.skipCarryOver,
+      carryAll,
+      onLog: log,
+    });
+    if (args.overlay) resyncRepos.push({ containerPath: sub, ...nestedConflicts });
+  }
+  if (root && nestedRels.length > 0) {
+    // The box's root `.git` is its own (a clone, not the host's), so its
+    // `info/exclude` is the place to keep the clones out of the root's status.
+    // Re-run on every seed: an overlay swaps that `.git` for a fresh one.
+    const r = await args.backend.exec(
+      args.handle,
+      bashScript(hideNestedReposScript(workspaceDir, nestedRels)),
+    );
+    if (r.exitCode !== 0) log(`could not hide nested repos from /workspace: ${r.stderr}`);
+  }
+  const resync: ResyncResult | undefined = args.overlay
+    ? {
+        repos: resyncRepos,
+        hadConflicts: resyncRepos.some(
+          (r) => r.mergeConflicts.length > 0 || r.overlaySkipped.length > 0,
+        ),
+      }
+    : undefined;
+  return { fromGit: true, branch: args.branch, resync, repos: seeded };
+}
 
-  log('seeding /workspace from workspace tarball (no git detected)');
-  await seedFromTar({
-    backend: args.backend,
-    handle: args.handle,
-    hostDir: args.workspacePath,
-    workspaceDir,
-    carryAll,
+/**
+ * Append `/<rel>/` for each nested repo to the root repo's `.git/info/exclude`
+ * in the box, once per line. Pure, for tests.
+ */
+export function hideNestedReposScript(workspaceDir: string, nestedRels: readonly string[]): string {
+  const file = quoteShellArgv([`${workspaceDir}/.git/info/exclude`]);
+  const lines = nestedRels.map((rel) => {
+    const line = quoteShellArgv([`/${rel}/`]);
+    return `grep -qxF ${line} ${file} 2>/dev/null || printf '%s\\n' ${line} >> ${file}`;
   });
-  return { fromGit: false, branch: args.branch };
+  return [
+    `set -euo pipefail`,
+    `mkdir -p ${quoteShellArgv([`${workspaceDir}/.git/info`])}`,
+    ...lines,
+  ].join('\n');
 }
 
 interface SeedFromGitCloneArgs {
@@ -210,6 +286,11 @@ interface SeedFromGitCloneArgs {
   skipCarryOver?: boolean;
   /** See `SeedCloudWorkspaceArgs.carryAll`. */
   carryAll?: boolean;
+  /**
+   * The box's other repos inside this one (`web` for `/workspace/web`), left out
+   * of this repo's untracked carry-over: they are seeded as repos of their own.
+   */
+  nestedRepos?: readonly string[];
   onLog?: (line: string) => void;
 }
 
@@ -364,7 +445,12 @@ async function seedFromGitClone(args: SeedFromGitCloneArgs): Promise<RepoSeedCon
   const untrackedSize =
     args.useBranch || args.skipCarryOver
       ? 0
-      : await maybeBuildUntrackedTar(args.hostRepo, untrackedTarPath, args.carryAll);
+      : await maybeBuildUntrackedTar(
+          args.hostRepo,
+          untrackedTarPath,
+          args.carryAll,
+          args.nestedRepos,
+        );
   let stashRefCreated = false;
   try {
     if (stashSha) {
@@ -594,7 +680,12 @@ async function tryReseedRepoDelta(args: SeedFromGitCloneArgs): Promise<RepoSeedC
   const untrackedSize =
     args.useBranch || args.skipCarryOver
       ? 0
-      : await maybeBuildUntrackedTar(args.hostRepo, untrackedTarPath, args.carryAll);
+      : await maybeBuildUntrackedTar(
+          args.hostRepo,
+          untrackedTarPath,
+          args.carryAll,
+          args.nestedRepos,
+        );
   let stashRefCreated = false;
   try {
     if (stashSha) {
@@ -928,6 +1019,7 @@ async function maybeBuildUntrackedTar(
   hostRepo: string,
   outPath: string,
   carryAll?: boolean,
+  nestedRepos: readonly string[] = [],
 ): Promise<number> {
   const list = await execa(
     'git',
@@ -935,7 +1027,12 @@ async function maybeBuildUntrackedTar(
     { reject: false },
   );
   if (list.exitCode !== 0 || list.stdout.length === 0) return 0;
-  const paths = dropHostOnlyPaths(list.stdout, { all: carryAll });
+  // A nested clone the root does not ignore is listed whole (`web/`), its
+  // host `.git` included; it is seeded as a repo of its own.
+  const paths = dropNestedRepoPathsNul(
+    dropHostOnlyPaths(list.stdout, { all: carryAll }),
+    nestedRepos,
+  );
   if (paths.length === 0) return 0;
   // Feed NUL-delimited paths to `tar --null -T -` so spaces / quotes /
   // newlines in filenames survive. Use COPYFILE_DISABLE=1 to suppress
@@ -980,6 +1077,22 @@ interface SeedFromTarArgs {
   hostDir: string;
   workspaceDir: string;
   carryAll?: boolean;
+  /** Top-level entries of `hostDir` to leave out (a folder of clones' repos). */
+  skipTopLevel?: readonly string[];
+}
+
+/**
+ * What the tar of `hostDir` names: `.` for the whole folder, else every
+ * top-level entry except `skip`, as `./<name>` so a name starting with `-` is
+ * never an option. Naming members instead of `--exclude` patterns behaves the
+ * same on GNU tar and the macOS bsdtar. Pure, for tests.
+ */
+export function seedTarMembers(entries: readonly string[], skip: readonly string[]): string[] {
+  if (skip.length === 0) return ['.'];
+  return entries
+    .filter((e) => !skip.includes(e))
+    .sort()
+    .map((e) => `./${e}`);
 }
 
 async function seedFromTar(args: SeedFromTarArgs): Promise<void> {
@@ -987,13 +1100,29 @@ async function seedFromTar(args: SeedFromTarArgs): Promise<void> {
   const tarPath = join(stage, 'workspace.tar.gz');
   try {
     const excludes = seedExcludeTarArgs({ all: args.carryAll });
-    await execa('tar', ['-C', args.hostDir, ...excludes, '-czf', tarPath, '.'], {
-      // COPYFILE_DISABLE stops macOS BSD tar emitting `._*` AppleDouble stubs,
-      // which extract on Linux as literal junk in the box's /workspace. Every
-      // other tar in this file already sets it; this one was the last that
-      // did not.
-      env: { ...process.env, COPYFILE_DISABLE: '1' },
-    });
+    const members = seedTarMembers(
+      args.skipTopLevel && args.skipTopLevel.length > 0 ? await readdir(args.hostDir) : [],
+      args.skipTopLevel ?? [],
+    );
+    // `tar` refuses an empty member list; an empty archive extracts to nothing.
+    await execa(
+      'tar',
+      [
+        '-C',
+        args.hostDir,
+        ...excludes,
+        '-czf',
+        tarPath,
+        ...(members.length > 0 ? members : ['--files-from', '/dev/null']),
+      ],
+      {
+        // COPYFILE_DISABLE stops macOS BSD tar emitting `._*` AppleDouble stubs,
+        // which extract on Linux as literal junk in the box's /workspace. Every
+        // other tar in this file already sets it; this one was the last that
+        // did not.
+        env: { ...process.env, COPYFILE_DISABLE: '1' },
+      },
+    );
     const remoteTar = '/tmp/agentbox-workspace.tar.gz';
     await args.backend.uploadFile(args.handle, tarPath, remoteTar);
     const SUDO = `if command -v sudo >/dev/null 2>&1; then SUDO='sudo -n'; else SUDO=''; fi`;

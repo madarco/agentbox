@@ -270,9 +270,9 @@ export function mapBox(
  * "Does this box have a git repo at all?", resolved per project root and cached
  * for the life of one `getData()`.
  *
- * The recorded worktree list is the fast path but not a sufficient one: only the
- * docker provider writes `gitWorktrees`, so every cloud box would read as
- * repo-less. Falling through to the same `detectGitRepos` probe the create paths
+ * The recorded worktree list is the fast path but not a sufficient one: cloud
+ * boxes created before cloud records listed their repos have no
+ * `gitWorktrees`, so they would read as repo-less. Falling through to the same `detectGitRepos` probe the create paths
  * use is what keeps the answer honest across providers — and, being a read-time
  * probe rather than a persisted bit, it needs no migration for boxes that
  * already exist and follows a project that gains a repo later.
