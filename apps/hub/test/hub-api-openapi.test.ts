@@ -54,14 +54,32 @@ const BORN_ON_CONTRACT = new Set(['iam', 'user']);
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = [
   'get /folders',
-  'get /workspaces/{id}/config',
-  'put /workspaces/{id}/config',
+  'get /projects/{id}',
+  'post /projects/multi-repo',
+  'put /projects/{id}/repos',
+  'get /projects/{id}/config',
+  'put /projects/{id}/config',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
 const FIELDS_ADDED_SINCE: Record<string, Json> = {
   Box: { projectName: { type: 'string' } },
 };
+
+/**
+ * Optional fields newer than the frozen document whose shape is the generated
+ * one (copied from it): the multi-repo project fields.
+ */
+const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
+  Project: ['kind', 'repos', 'hosts'],
+  WorkspaceProject: ['projectId'],
+};
+
+/** Same, for a request body's inline item schema: `[method path, json path to its properties, fields]`. */
+const BODY_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
+  ['post /workspaces', ['properties', 'projects', 'items', 'properties'], ['repos']],
+  ['post /managers/detect', ['properties', 'projects', 'items', 'properties'], ['repos']],
+];
 
 function deref(doc: Json, s: unknown): unknown {
   const ref = (s as Json | undefined)?.$ref;
@@ -121,6 +139,27 @@ describe('generated OpenAPI matches the hand-written description', async () => {
   }
   const gen = await contractOpenApi();
   const served = await servedOpenApi();
+  const genSchemas = (gen.components as Json).schemas as Record<string, Json>;
+  // Components the copied fields reference (`ProjectRepo`) are new as well.
+  for (const [name, schema] of Object.entries(genSchemas)) handSchemas[name] ??= schema;
+  for (const [name, fields] of Object.entries(GENERATED_FIELDS_ADDED_SINCE)) {
+    const from = genSchemas[name]!.properties as Json;
+    for (const f of fields) (handSchemas[name]!.properties as Json)[f] = from[f];
+  }
+  const bodyAt = (doc: Json, key: string, at: string[]): Json => {
+    const [method, path] = key.split(' ') as [string, string];
+    let cur = jsonSchemaOf(
+      (((doc.paths as Json)[path] as Json)[method] as Json & { requestBody: Json }).requestBody
+        .content,
+    ) as Json;
+    for (const k of at) cur = cur[k] as Json;
+    return cur;
+  };
+  for (const [key, at, fields] of BODY_FIELDS_ADDED_SINCE) {
+    const from = bodyAt(gen, key, at);
+    const to = bodyAt(hand, key, at);
+    for (const f of fields) to[f] = from[f];
+  }
 
   const all = restRoutes().map((r) => ({ key: `${r.method.toLowerCase()} ${r.path}`, r }));
   // Domains born on the contract have no hand-written description to match.

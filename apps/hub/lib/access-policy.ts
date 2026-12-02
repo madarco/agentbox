@@ -78,9 +78,9 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
   },
   {
     methods: ['GET'],
-    path: '/api/v1/workspaces/:id/config',
+    path: '/api/v1/projects/:id/config',
     level: 'admin',
-    why: "a workspace's agentbox.yaml can carry environment values",
+    why: "a project's agentbox.yaml can carry environment values",
   },
   {
     methods: ['GET'],

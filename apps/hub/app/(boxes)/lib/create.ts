@@ -26,6 +26,7 @@ import {
 import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@agentbox/relay';
 import { findAgentSpec, readState, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
+import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
 import { createGitIdentity } from '../../(system)/lib/git-identity';
@@ -55,7 +56,7 @@ export function createBoxCreateBackend({
    * registration rather than from `git remote` in a folder that isn't there.
    */
   async function projectRepoUrl(projectId: string, scope: TenantScope): Promise<string | null> {
-    const path = await resolveProjectPath(projectId);
+    const path = await resolveProjectPath(projectId, scope);
     if (path && existsSync(path)) {
       const origin = await hostOriginOf(path);
       if (origin) return origin;
@@ -155,7 +156,7 @@ export function createBoxCreateBackend({
         // that leases a token, clones the repo and applies the custody seed. A
         // resolvable local workspace goes to the file queue. Same 202 {jobId}.
         // Resolve the project by id server-side — never trust a client path.
-        const workspace = input.projectId ? await resolveProjectPath(input.projectId) : null;
+        const workspace = input.projectId ? await resolveProjectPath(input.projectId, scope) : null;
         const noAgent = input.agent === 'none';
         // A SERVICE agent's box hosts a daemon: an autopause or an idle lapse is
         // an outage, so it defaults to always-on. Derived from the registry row's
@@ -175,6 +176,16 @@ export function createBoxCreateBackend({
         if (persistent) {
           const refusal = persistentRefusal((input.provider ?? 'docker').trim());
           if (refusal) return { ok: false, error: refusal };
+        }
+        // TODO(multi-repo Phase 6): the worker clones a multi-repo project's repos.
+        if (!input.repoUrl && input.projectId && isMultiRepoProjectId(input.projectId)) {
+          if (!workspace || !existsSync(workspace)) {
+            return {
+              ok: false,
+              error:
+                "this multi-repo project has no folder on the hub's machine yet: create its boxes from a folder linked to it (`agentbox project link`, then `agentbox create` there)",
+            };
+          }
         }
         if (input.repoUrl || !workspace || !existsSync(workspace)) {
           // Carry the derived value on the request: the control-plane mapping
@@ -436,9 +447,9 @@ export function createBoxCreateBackend({
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     },
-    async createPreflight(input): Promise<CreatePreflightResult> {
+    async createPreflight(input, tenant): Promise<CreatePreflightResult> {
       const empty: CreatePreflightResult = { prompts: [], unavailable: [] };
-      const workspace = input.projectId ? await resolveProjectPath(input.projectId) : null;
+      const workspace = input.projectId ? await resolveProjectPath(input.projectId, tenant) : null;
       // A control box's projects are repos, not folders: its worker clones them
       // on the VPS and can read neither the caller's `agentbox.yaml` nor their
       // host logins. Say so — a client that is told carry is unavailable can

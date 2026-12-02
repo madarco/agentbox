@@ -24,26 +24,18 @@ services:
 `;
 
 /**
- * The workspace's own agentbox.yaml, kept on the hub. Admin only: reading it
- * is too (it can carry environment values), so a member sees no button.
+ * A multi-repo project's own agentbox.yaml, kept on the hub. Admin only: reading
+ * it is too (it can carry environment values), so a member sees no button.
  */
-export function WorkspaceConfigButton({ workspaceId }: { workspaceId: string }) {
+export function ProjectConfigButton({
+  projectId,
+  projectName,
+}: {
+  projectId: string;
+  projectName: string;
+}) {
   const denied = useDenied('manageProjects');
-  const [name, setName] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    hubRpc.workspaces
-      .get({ params: { id: workspaceId } })
-      .then((ws) => {
-        if (live) setName(ws.name);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [workspaceId]);
 
   if (denied) return null;
   return (
@@ -51,15 +43,15 @@ export function WorkspaceConfigButton({ workspaceId }: { workspaceId: string }) 
       <Button
         variant="outline"
         onClick={() => setOpen(true)}
-        title={name ? `The agentbox.yaml of workspace ${name}` : 'The workspace agentbox.yaml'}
+        title={`The agentbox.yaml of ${projectName}`}
       >
         <Icons.file />
         agentbox.yaml
       </Button>
       {open ? (
-        <WorkspaceConfigModal
-          workspaceId={workspaceId}
-          workspaceName={name}
+        <ProjectConfigModal
+          projectId={projectId}
+          projectName={projectName}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -67,13 +59,13 @@ export function WorkspaceConfigButton({ workspaceId }: { workspaceId: string }) 
   );
 }
 
-export function WorkspaceConfigModal({
-  workspaceId,
-  workspaceName,
+export function ProjectConfigModal({
+  projectId,
+  projectName,
   onClose,
 }: {
-  workspaceId: string;
-  workspaceName: string | null;
+  projectId: string;
+  projectName: string;
   onClose: () => void;
 }) {
   const [loading, setLoading] = useState(true);
@@ -88,8 +80,8 @@ export function WorkspaceConfigModal({
 
   useEffect(() => {
     let live = true;
-    hubRpc.workspaces
-      .getConfig({ params: { id: workspaceId } })
+    hubRpc.projects
+      .getConfig({ id: projectId })
       .then((res) => {
         if (!live) return;
         setStored(res.config);
@@ -106,7 +98,7 @@ export function WorkspaceConfigModal({
     return () => {
       live = false;
     };
-  }, [workspaceId]);
+  }, [projectId]);
 
   const dirty = text !== (stored ?? '');
 
@@ -115,8 +107,8 @@ export function WorkspaceConfigModal({
     setError(null);
     setWarnings([]);
     try {
-      const res = await hubRpc.workspaces.putConfig({
-        params: { id: workspaceId },
+      const res = await hubRpc.projects.putConfig({
+        params: { id: projectId },
         body: { config: text },
       });
       setStored(res.config);
@@ -139,9 +131,7 @@ export function WorkspaceConfigModal({
         </DialogIcon>
         <div className="min-w-0">
           <DialogTitle>agentbox.yaml</DialogTitle>
-          <DialogDescription className="[overflow-wrap:anywhere]">
-            workspace {workspaceName ?? workspaceId}
-          </DialogDescription>
+          <DialogDescription className="[overflow-wrap:anywhere]">{projectName}</DialogDescription>
         </div>
       </DialogHeader>
       <DialogBody className="flex flex-col gap-3">
@@ -149,11 +139,13 @@ export function WorkspaceConfigModal({
           <div className="rounded-lg border border-dashed border-border bg-background px-3.5 py-3 text-sm text-muted-foreground">
             <div className="font-medium text-foreground">No agentbox.yaml stored yet</div>
             <div className="mt-1">
-              Sets up boxes created for this workspace from the web UI or the tray: the services and
-              tasks they run, and the repos they hold. A box created from a folder on your computer
-              uses that folder&apos;s own file instead. From the CLI:{' '}
+              Sets up boxes created for this project from the web UI or the tray: the services and
+              tasks they run across its repos. A box created from the project&apos;s folder on your
+              computer uses that folder&apos;s own file instead. A{' '}
+              <span className="font-mono text-secondary-foreground">repos:</span> list here replaces
+              the project&apos;s repos. From the CLI:{' '}
               <span className="font-mono text-secondary-foreground">
-                agentbox workspace config push
+                agentbox project config push
               </span>
               .
             </div>

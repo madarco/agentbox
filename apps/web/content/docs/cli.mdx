@@ -663,6 +663,48 @@ agentbox tools rm terraform
 
 See [Configuration](/docs/configuration), [agentbox.yaml](/docs/agentbox-yaml), and [Environment](/docs/environment).
 
+## Multi-repo projects
+
+A **project** is what a box is created from. Usually it is one repo. A **multi-repo project** holds
+several repos and owns none of them: on your computer it is a folder of clones (a folder that is not
+a repo itself, holding the clones); on the hub it
+is a record with its own id (`mr-…`), linked to that folder. One repo may belong to several projects
+(`api` on its own, and `shop` = `api` + `web`): each keeps its own boxes.
+
+```bash
+agentbox project link                 # link the current folder of clones (created on first use)
+agentbox project link ~/src/shop --name shop
+agentbox project list                 # every project on the hub, with its kind and repos
+```
+
+`link` takes any folder that is not a repo and holds two or more clones (or whose `agentbox.yaml`
+lists `repos:`). It reads each clone's `origin` (or the folder's `repos:` list), sends them with this machine's
+id and the folder, and prints the project. Running it again, after a hub restart too, finds the same
+project; the same folder of clones on another computer, or a project with the same repos made in the
+web UI, is joined rather than duplicated. Without a hub configured nothing changes: the folder is a project of its own, as before.
+In the web UI, **New project → Several repos** creates one from repo URLs, and the project page lists
+its repos and edits them.
+
+A multi-repo project can keep its own `agentbox.yaml` **on the hub**. It sets up the boxes created for
+the project from the web UI or the tray, where there is no folder to read one from (a
+[control box](/docs/deployed-hub) has none). A box created from the folder on your computer still
+uses that folder's own file. Nothing syncs the two automatically; move it explicitly:
+
+```bash
+agentbox project config push                  # send <project folder>/agentbox.yaml; shows a diff and asks
+agentbox project config push ./shop.yaml -y   # another file, no prompt
+agentbox project config pull                  # write it to <project folder>/agentbox.yaml
+agentbox project config pull --out -          # print it
+```
+
+The hub refuses a file that is not valid YAML with a mapping at the top, or is over 64 KiB, and lists
+unknown top-level keys as warnings. A `repos:` list in the file replaces the project's repos. Pushing
+an empty file clears it. Both commands take `-p, --project <id|name>` (default: the project linked to
+the current folder; `push` links the folder first when it is not linked yet), and talk to the hub
+`agentbox hub target` names, local or remote. In the web UI the same file is the **agentbox.yaml**
+button on the project's page (admins only: the file can hold environment values). A repo project has
+no stored file: the one committed in its repo is the one.
+
 ## Workspaces & tasks
 
 A **workspace** groups one or more projects — the unit you plan across when a feature spans several
@@ -696,23 +738,11 @@ agentbox workspace rm -y              # unregisters only; the folder and its box
 agentbox workspace rm -y --force      # even while one of its managers reads as running
 ```
 
-A workspace can also keep its own `agentbox.yaml` **on the hub**. It sets up the boxes created for the
-workspace from the web UI or the tray, where there is no folder to read one from (a
-[control box](/docs/deployed-hub) has none). A box created from a folder on your computer still uses
-that folder's own file. Nothing syncs the two automatically; move it explicitly:
-
-```bash
-agentbox workspace config push                 # send <workspace folder>/agentbox.yaml; shows a diff and asks
-agentbox workspace config push ./ws.yaml -y    # another file, no prompt
-agentbox workspace config pull                 # write it to <workspace folder>/agentbox.yaml
-agentbox workspace config pull --out -         # print it
-```
-
-The hub refuses a file that is not valid YAML with a mapping at the top, or is over 64 KiB, and
-lists unknown top-level keys as warnings. Pushing an empty file clears it. Both commands take
-`-w, --workspace <id|path>`, and talk to the hub `agentbox hub target` names, local or remote. In the
-web UI the same file is the **agentbox.yaml** button on a project page of the workspace (admins
-only: the file can hold environment values).
+A folder inside the workspace (or the workspace folder itself) whose `agentbox.yaml` lists `repos:`
+or `include:` is listed as **one** project, a [multi-repo project](#multi-repo-projects), not one per
+clone. Clones alone, or a shared `agentbox.yaml` without those keys, never make one: a folder of
+unrelated repos stays a group of projects. Link any other folder of clones explicitly with
+`agentbox project link`.
 
 Every command below finds its workspace the same way: `--workspace <id|path>` if you pass one, else
 `$AGENTBOX_WORKSPACE` (which a hub-run manager's session has set), else the registered workspace

@@ -58,6 +58,12 @@ function registrationFolder(reg: ProjectKeyRegistration): string | undefined {
  * A control box's per-job clone is NOT such a folder, so it falls through to the
  * repo. That identity outlives every box built from it, which is the point: the
  * card stops vanishing when its last box is destroyed.
+ *
+ * A multi-repo project (docs/plans/multi-repo-plan.md §3.5) is joined AFTER this,
+ * by the registration's origin folder (`multi-repo-join.ts`): one repo may belong
+ * to several projects, so the repo fallback here never names one of those.
+ * TODO(multi-repo Phase 6): a hub-built box of a multi-repo project has no origin
+ * folder; its create job must stamp the project id on the registration.
  */
 export function registrationProjectKey(reg: ProjectKeyRegistration): { id: string; repo: string } {
   const hostFolder = registrationFolder(reg);

@@ -607,7 +607,10 @@ export interface BoxesBackend {
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
-  createPreflight(input: CreatePreflightInput): Promise<CreatePreflightResult>;
+  createPreflight(
+    input: CreatePreflightInput,
+    tenant: TenantFilter,
+  ): Promise<CreatePreflightResult>;
   // Read a background job (log path + status + login sub-state + failure reason)
   // for the per-job log SSE and the create-path verdict poll. null when gone.
   // Another organization's create job does not exist for `filter`; a bake is hub-wide.

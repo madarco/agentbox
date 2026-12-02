@@ -210,6 +210,7 @@ export function createBoxPrLookup(opts: BoxPrLookupOptions = {}): BoxPrLookup {
             workspaceForBox(
               records,
               {
+                projectId: box.projectId,
                 ...(box.projectRoot ? { projectRoot: box.projectRoot } : {}),
                 ...(box.originUrl ? { originUrl: box.originUrl } : {}),
               },

@@ -99,7 +99,11 @@ export {
   checkpointRemoveResultSchema,
   checkpointsContract,
   createPreflightSchema,
+  multiRepoProjectSchema,
+  PROJECT_CONFIG_MAX_BYTES,
   PROJECT_NAME_RE,
+  projectConfigSchema,
+  projectRepoSchema,
   projectSchema,
   projectsCommonSchemas,
   projectsContract,
@@ -107,7 +111,10 @@ export {
   promptRequestSchema,
   type Checkout,
   type CreatePreflight,
+  type MultiRepoProject,
   type Project,
+  type ProjectConfig,
+  type ProjectRepo,
 } from './projects.js';
 export { contractRoutes, type ContractRoute } from './routes.js';
 export {

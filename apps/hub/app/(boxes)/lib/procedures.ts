@@ -248,7 +248,7 @@ export const boxesRouter = hub.boxes.router({
     const { boxes } = await stateFor(context);
     const box = boxes.find((b) => b.id === id);
     if (!box) throw apiError('not_found', `unknown box ${id}`);
-    const res = await backend.listBranches(box.projectId);
+    const res = await backend.listBranches(box.projectId, context.tenant);
     if (!res.ok) throw apiError('invalid_request', res.error);
     return { current: res.current, branches: res.branches };
   }),

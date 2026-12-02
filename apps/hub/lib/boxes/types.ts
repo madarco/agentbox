@@ -293,6 +293,15 @@ export interface Project {
    */
   workspaceId?: string;
   /**
+   * `multi-repo`: a hub record holding several repos (`mr-` id,
+   * docs/plans/multi-repo-plan.md §3.5). Absent on a repo project.
+   */
+  kind?: 'multi-repo';
+  /** A multi-repo project's repos; `repo` and `originUrl` are the primary's. */
+  repos?: { url: string; path: string; primary?: true }[];
+  /** A multi-repo project's container folder per machine id. */
+  hosts?: Record<string, { folder: string; label?: string; seenAt: string }>;
+  /**
    * The host repo's currently checked-out branch (`git rev-parse --abbrev-ref HEAD`),
    * i.e. the base a new box would fork from. `null` when detached, unavailable, or on
    * the hosted/Postgres path (no local host repo). Only the localhost hub populates it.

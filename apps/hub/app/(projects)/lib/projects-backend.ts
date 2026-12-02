@@ -15,7 +15,7 @@ import {
   unsetConfigValue,
   type ProviderKind,
 } from '@agentbox/config';
-import type { Provider } from '@agentbox/core';
+import type { Provider, TenantFilter } from '@agentbox/core';
 import { loadQueue } from '@agentbox/relay';
 import {
   listAllCloudCheckpoints,
@@ -52,7 +52,7 @@ const errMsg = (err: unknown): string => (err instanceof Error ? err.message : S
 
 export interface ProjectsBackendDeps {
   /** A project id to its folder on this hub (`project-list.ts`). */
-  resolveProjectPath(projectId: string): Promise<string | null>;
+  resolveProjectPath(projectId: string, tenant: TenantFilter): Promise<string | null>;
   /** A repo's branches and current HEAD. */
   branchListHost(repo: string): Promise<BranchList>;
   localFolderOf(b: ListedBox): string | undefined;
@@ -293,8 +293,8 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
   return {
     ...botRestoreBackend,
     browseDir: (dir, scope) => browseDirHost(dir, { outsideHome: scope.outsideHome }),
-    async listBranches(projectId: string): Promise<BranchList> {
-      const repo = await resolveProjectPath(projectId);
+    async listBranches(projectId, tenant): Promise<BranchList> {
+      const repo = await resolveProjectPath(projectId, tenant);
       if (!repo) return { ok: false, error: `unknown project ${projectId}` };
       return branchListHost(repo);
     },

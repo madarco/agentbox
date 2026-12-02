@@ -11,11 +11,14 @@ import { basename } from 'node:path';
 import { canonicalWorkspaceRoot, scanWorkspaceProjects } from '@agentbox/relay';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
 import { expandRemoteUrlAtEdge } from '@agentbox/sandbox-core';
+import { scanContainerFolder } from './container-folder.js';
 
 export interface ScannedProject {
   path: string;
   name: string;
   repoUrl?: string;
+  /** A container folder's repos: the hub links it to its multi-repo project. */
+  repos?: { url: string; path?: string; primary?: boolean }[];
 }
 
 export interface WorkspaceScan {
@@ -54,6 +57,11 @@ export async function scanWorkspace(root: string): Promise<WorkspaceScan> {
     paths,
     ORIGIN_CONCURRENCY,
     async (path): Promise<ScannedProject> => {
+      const container = await scanContainerFolder(path).catch(() => null);
+      if (container?.repos.length) {
+        // The canonical folder: `project link` keys the same folder by it.
+        return { path: container.folder, name: basename(path), repos: container.repos };
+      }
       const origin = await readGitOriginUrl(path).catch(() => undefined);
       // Expanded: a workspace project's id hashes its URL, and the hub joins a
       // box it built (registered with the real host) to the project by it. An
