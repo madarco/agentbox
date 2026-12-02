@@ -177,6 +177,24 @@ export async function seedCloudWorkspace(
     // A folder of clones: the snapshot's loose files stay as they were, like a
     // non-git overlay; every clone moves onto this box's branch.
     log(`checkpoint restore: re-branching ${plural(nested.length)} (warm artifacts kept)`);
+    // Except the top agentbox.yaml: it sets the box up, and the folder's (or a
+    // hub project's stored one) is newer than the snapshot's copy. With none in
+    // the folder (cleared on the project, deleted on the PC) the snapshot's old
+    // copy must not keep driving the box either.
+    const topConfig = join(args.workspacePath, 'agentbox.yaml');
+    const boxConfig = `${workspaceDir}/agentbox.yaml`;
+    if (await isFile(topConfig)) {
+      await args.backend.uploadFile(args.handle, topConfig, boxConfig);
+      log('checkpoint restore: refreshed the top agentbox.yaml');
+    } else {
+      const r = await args.backend.exec(
+        args.handle,
+        bashScript(`rm -f ${quoteShellArgv([boxConfig])}`),
+      );
+      if (r.exitCode !== 0) log(`could not remove the snapshot's agentbox.yaml: ${r.stderr}`);
+      else
+        log("checkpoint restore: removed the snapshot's top agentbox.yaml (the folder has none)");
+    }
   } else {
     // A folder of clones: `/workspace` is not a repo. Its loose files and the
     // top `agentbox.yaml` go as plain files, WITHOUT the clones, whose host
@@ -1153,5 +1171,13 @@ async function seedFromTar(args: SeedFromTarArgs): Promise<void> {
     }
   } finally {
     await rm(stage, { recursive: true, force: true });
+  }
+}
+
+async function isFile(p: string): Promise<boolean> {
+  try {
+    return (await stat(p)).isFile();
+  } catch {
+    return false;
   }
 }

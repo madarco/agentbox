@@ -18,6 +18,7 @@ import {
   namedAccounts,
   persistentRefusal,
   primaryAgent,
+  primaryGitWorktree,
   registrationFromRecord,
   resolveSyncTopology,
   RefusalError,
@@ -138,7 +139,7 @@ import { bashScript, quoteShellArgv } from './shell.js';
 import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
-import { cloudGitWorktrees, cloudRegistrationWorktrees } from './repo-records.js';
+import { cloudGitWorktrees, cloudRegistrationWorktrees, primaryRepoFirst } from './repo-records.js';
 
 /**
  * The origin a box registers with: alias-expanded, because the hub it lands on
@@ -775,6 +776,7 @@ export function createCloudProvider(
             ...(fromRecord.agents ? { agents: fromRecord.agents } : {}),
             ...(box.accounts ? { accounts: box.accounts } : {}),
             ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
+            ...(box.projectId ? { projectId: box.projectId } : {}),
             projectSlug: (await projectSlugAtEdge(originUrl)) ?? undefined,
           });
         } catch {
@@ -1200,7 +1202,12 @@ export function createCloudProvider(
             seedResult.resync && seedResult.resync.hadConflicts ? seedResult.resync : undefined;
           // Every repo the seed put in the box, each with its own origin, so
           // push, lease, gh and resync act on the repo they run in.
-          seededWorktrees = await cloudGitWorktrees(seedResult.repos, branch);
+          // A folder of clones built for a project names its primary; else the
+          // first by name is.
+          seededWorktrees = primaryRepoFirst(
+            await cloudGitWorktrees(seedResult.repos, branch),
+            req.primaryRepo,
+          );
         }
 
         // Walk the cloud ProviderSync facade (see sync/cloud-sync.ts for the full
@@ -1506,12 +1513,15 @@ export function createCloudProvider(
         // best-effort: a failed register doesn't break create.
         let registeredOriginUrl: string | undefined;
         let registered: RegistrationOrigin = {};
+        // The workspace's own origin; a folder of clones has none, so its
+        // primary repo's stands for the box (docs/plans/multi-repo-plan.md §3.1).
+        const seededOriginUrl = async (): Promise<string | undefined> =>
+          (await readGitOriginUrl(req.workspacePath).catch(() => undefined)) ??
+          (seededWorktrees ? primaryGitWorktree(seededWorktrees)?.originUrl : undefined);
         if (req.controlPlaneUrl) {
           const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
           const originUrl = await registrationOriginUrl(
-            req.inBoxClone
-              ? req.inBoxClone.originUrl
-              : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
+            req.inBoxClone ? req.inBoxClone.originUrl : await seededOriginUrl(),
           );
           registeredOriginUrl = originUrl;
           if (req.repoKey) registered = { repoKey: req.repoKey };
@@ -1537,6 +1547,7 @@ export function createCloudProvider(
                 ...(req.inBoxClone ? {} : { workspacePath: req.workspacePath }),
                 ...(req.repoKey ? { repoKey: req.repoKey } : {}),
                 ...(req.requester ? { requester: req.requester } : {}),
+                ...(req.projectId ? { projectId: req.projectId } : {}),
                 backend: backend.name,
                 sandboxId: handle.sandboxId,
                 // hostMainRepo is the create-time seed checkout; on a hub
@@ -1646,9 +1657,7 @@ export function createCloudProvider(
         } else if (relayPreview) {
           try {
             registeredOriginUrl = await registrationOriginUrl(
-              req.inBoxClone
-                ? req.inBoxClone.originUrl
-                : await readGitOriginUrl(req.workspacePath).catch(() => undefined),
+              req.inBoxClone ? req.inBoxClone.originUrl : await seededOriginUrl(),
             );
             registered = await registerBoxWithRelay({
               boxId: id,
@@ -1672,6 +1681,7 @@ export function createCloudProvider(
               ...(req.inBoxClone ? {} : { workspacePath: req.workspacePath }),
               ...(req.repoKey ? { repoKey: req.repoKey } : {}),
               ...(req.requester ? { requester: req.requester } : {}),
+              ...(req.projectId ? { projectId: req.projectId } : {}),
               ...withWorktrees(seededWorktrees),
               agent: primaryAgent({ agents: req.agents, lastAgent: req.agent }),
               ...(req.agents && req.agents.length > 1 ? { agents: [...req.agents] } : {}),
@@ -1720,6 +1730,7 @@ export function createCloudProvider(
           // re-registration (start, resume, rehydrate) sends the same repo.
           ...(registeredOriginUrl ? { originUrl: registeredOriginUrl } : {}),
           ...registered,
+          ...(req.projectId ? { projectId: req.projectId } : {}),
           ...(seededWorktrees && seededWorktrees.length > 0
             ? { gitWorktrees: seededWorktrees }
             : {}),

@@ -6,6 +6,9 @@
 // map. Never through a repo: one repo may belong to several projects ("api"
 // alone, and "shop" = api + web), so a repo names no single project.
 //
+// A box a hub built for the project carries the record id already (its create
+// job stamped it on the registration); its card is the record's.
+//
 // A box that matches keeps everything but its `projectId`/`projectName`. The
 // card it used to sit under (its folder hash, or the card minted for its
 // registration) goes away once no box is left on it, unless it is a folder this
@@ -94,11 +97,13 @@ export function joinMultiRepoProjects(input: MultiRepoJoinInput): {
     }
   }
 
+  const byId = new Map(records.map((r) => [r.id, r]));
   const vacated = new Set<string>();
   const providerOf = new Map<string, string>();
   const boxes = input.boxes.map((b) => {
     const key = boxKeys.get(b.id);
     const rec =
+      byId.get(b.projectId) ??
       (key ? byHost.get(hostKey(key.machineId, key.folder)) : undefined) ??
       replaced.get(b.projectId);
     if (!rec) return b;
@@ -109,7 +114,9 @@ export function joinMultiRepoProjects(input: MultiRepoJoinInput): {
 
   const stillUsed = new Set(boxes.map((b) => b.projectId));
   const projects = input.projects.filter((p) => {
-    if (replaced.has(p.id)) return false;
+    // A card minted for a stamped box's registration carries the record's id
+    // but not its name or repos: the record's own card is pushed below.
+    if (replaced.has(p.id) || byId.has(p.id)) return false;
     if (!vacated.has(p.id) || stillUsed.has(p.id)) return true;
     // A folder this hub registered stays, even with no box left on it.
     return localFolders.has(p.id);

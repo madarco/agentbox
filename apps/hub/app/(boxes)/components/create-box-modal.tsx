@@ -368,6 +368,16 @@ function CreateBoxModal({
   const agentAccounts = namedAccounts.filter((a) => a.agent === agent && a.hasSecret);
 
   const selected = projects.find((p) => p.id === projectId) ?? project;
+  // A multi-repo project's repos, all ticked; unticking sends the rest as
+  // `repos`, and the box stays in the project (multi-repo plan §4.3).
+  const projectRepos = selected?.kind === 'multi-repo' ? (selected.repos ?? []) : [];
+  const [untickedRepos, setUntickedRepos] = useState<{ project: string; urls: string[] }>({
+    project: '',
+    urls: [],
+  });
+  const unticked = untickedRepos.project === projectId ? untickedRepos.urls : [];
+  const tickedRepos = projectRepos.filter((r) => !unticked.includes(r.url));
+  const noRepoTicked = projectRepos.length > 0 && tickedRepos.length === 0;
 
   // The library skills a box of this project gets from the hub's skill bindings
   // (GET /api/v1/skill-bindings/resolve). `skillPicks` stays null until the user
@@ -766,6 +776,9 @@ function CreateBoxModal({
   const submitCreate = async (promptAnswers: PromptAnswer[]) => {
     const body: Parameters<typeof hubRpc.boxes.create>[0]['body'] = {
       projectId,
+      ...(unticked.length > 0 && tickedRepos.length > 0
+        ? { repos: tickedRepos.map((r) => ({ url: r.url, path: r.path })) }
+        : {}),
       agent,
       provider,
       name: name.trim() || undefined,
@@ -1005,6 +1018,48 @@ function CreateBoxModal({
                   </>
                 ) : null}
               </Field>
+            ) : null}
+            {projectRepos.length > 1 && !restoring ? (
+              // A group, not <Field>: that is a <label>, and the checkboxes
+              // have their own.
+              <div role="group" aria-label="Repos" className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-secondary-foreground">Repos</span>
+                <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                  {projectRepos.map((r) => (
+                    <label key={r.url} className="flex items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={!unticked.includes(r.url)}
+                        onChange={(e) =>
+                          setUntickedRepos({
+                            project: projectId,
+                            urls: e.target.checked
+                              ? unticked.filter((u) => u !== r.url)
+                              : [...unticked, r.url],
+                          })
+                        }
+                        className="mt-0.5 h-4 w-4 flex-none accent-primary"
+                      />
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-xs font-medium text-secondary-foreground">
+                          /workspace/{r.path}
+                          {r.primary ? (
+                            <span className="ml-1.5 font-mono text-muted-foreground">
+                              (primary)
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="truncate font-mono text-xs text-muted-foreground">
+                          {r.url}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                {noRepoTicked ? (
+                  <p className="text-xs text-destructive">Pick at least one repo.</p>
+                ) : null}
+              </div>
             ) : null}
             <Field label="Provider">
               <Select
@@ -1409,7 +1464,10 @@ function CreateBoxModal({
             <Button variant="outline" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button onClick={submit} disabled={pending || !projectId}>
+            <Button
+              onClick={submit}
+              disabled={pending || !projectId || (noRepoTicked && !restoring)}
+            >
               {pending ? 'Starting…' : restoring ? 'Restore' : 'Create box'}
             </Button>
           </>

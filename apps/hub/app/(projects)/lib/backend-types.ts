@@ -104,23 +104,29 @@ export interface ProjectsBackend {
   // when `global`. `project` is an absolute project root on the hub's machine.
   // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
   // built from that repo instead (docs/hub-checkpoints-plan.md).
-  listCheckpoints(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    global?: boolean;
-  }): Promise<CheckpointListing>;
+  listCheckpoints(
+    opts: {
+      project?: string;
+      repo?: string;
+      subdir?: string;
+      global?: boolean;
+    },
+    tenant?: TenantFilter,
+  ): Promise<CheckpointListing>;
   // Delete a checkpoint from every store that has it (or just `provider`'s store),
   // clearing any dangling default-checkpoint config pointer. Exactly one of
   // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
-  removeCheckpoint(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    segment?: string;
-    ref: string;
-    provider?: string;
-  }): Promise<CheckpointRemoveResult>;
+  removeCheckpoint(
+    opts: {
+      project?: string;
+      repo?: string;
+      subdir?: string;
+      segment?: string;
+      ref: string;
+      provider?: string;
+    },
+    tenant?: TenantFilter,
+  ): Promise<CheckpointRemoveResult>;
   // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
   // (+ folder) and provider: what a worker create from that repo starts from
   // when the requester sends no snapshot.

@@ -604,6 +604,12 @@ export interface BoxRecord {
   originMachineLabel?: string;
   originFolder?: string;
   /**
+   * The multi-repo project a hub built the box for (`mr-…`;
+   * docs/plans/multi-repo-plan.md §3.5). Registered with the box, so the hub
+   * groups it there although it has no origin folder.
+   */
+  projectId?: string;
+  /**
    * The NAMED LLM account each agent runs on, chosen at create
    * (docs/llm-accounts-plan.md, Phase 3). An agent absent here runs on its
    * `default` account. Every later seam — mounts, the launch env, the
@@ -728,6 +734,7 @@ export function registrationFromRecord(
     | 'originMachineId'
     | 'originMachineLabel'
     | 'originFolder'
+    | 'projectId'
     | 'skills'
     | 'tenant'
     | 'accounts'
@@ -741,6 +748,7 @@ export function registrationFromRecord(
   originMachineId?: string;
   originMachineLabel?: string;
   originFolder?: string;
+  projectId?: string;
   skills?: BoxRecord['skills'];
   tenant?: TenantScope;
   accounts?: Record<string, string>;
@@ -760,6 +768,7 @@ export function registrationFromRecord(
           ...(box.originFolder ? { originFolder: box.originFolder } : {}),
         }
       : {}),
+    ...(box.projectId ? { projectId: box.projectId } : {}),
     ...(box.skills ? { skills: box.skills } : {}),
     ...(box.tenant ? { tenant: box.tenant } : {}),
     ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),

@@ -302,23 +302,22 @@ export const projectsRouter = hub.projects.router({
   },
 
   checkpoints: {
-    list: p.checkpoints.list.use(withBackend).handler(async ({ context: { backend }, input }) => {
+    list: p.checkpoints.list.use(withBackend).handler(async ({ context, input }) => {
+      const { backend } = context;
       const { global, ...scope } = input;
-      if (global === '1') return backend.listCheckpoints({ global: true });
+      if (global === '1') return backend.listCheckpoints({ global: true }, context.tenant);
       try {
-        return await backend.listCheckpoints(scope);
+        return await backend.listCheckpoints(scope, context.tenant);
       } catch (err) {
         throw actionError(err instanceof Error ? err.message : String(err));
       }
     }),
 
-    remove: p.checkpoints.remove
-      .use(withBackend)
-      .handler(async ({ context: { backend }, input }) => {
-        const res = await backend.removeCheckpoint(input.query);
-        if (!res.ok) throw actionError(res.error);
-        return res;
-      }),
+    remove: p.checkpoints.remove.use(withBackend).handler(async ({ context, input }) => {
+      const res = await context.backend.removeCheckpoint(input.query, context.tenant);
+      if (!res.ok) throw actionError(res.error);
+      return res;
+    }),
 
     setDefault: p.checkpoints.setDefault
       .use(withBackend)

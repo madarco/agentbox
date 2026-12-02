@@ -117,7 +117,9 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
    * config); `listProjectsConfigured` only supplies the human root for labeling +
    * per-project default resolution.
    */
-  async function buildGlobalCheckpointListing(): Promise<CheckpointProjectView[]> {
+  async function buildGlobalCheckpointListing(
+    tenant?: TenantFilter,
+  ): Promise<CheckpointProjectView[]> {
     const projects = await listProjectsConfigured();
     const rootByHash = new Map(projects.map((p) => [p.hash, p.originalPath]));
 
@@ -148,12 +150,13 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
       for (const g of groups) ensure(g.segment).cloud.push({ backend, items: g.items });
     }
 
-    const repoGroupOf = await repoCheckpoints.repoGroups();
+    const repoGroupOf = await repoCheckpoints.repoGroups(tenant);
     const out: CheckpointProjectView[] = [];
     for (const [segment, m] of bySegment) {
       let defDocker = '';
       const defCloud = new Map<string, string>();
       const repoGroup = repoGroupOf(segment, m.cloud);
+      if (repoGroup === 'hidden') continue;
       if (repoGroup) {
         out.push(repoGroup);
         continue;
@@ -357,10 +360,10 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
     },
 
     // ── checkpoints (durable project assets) ──
-    async listCheckpoints(opts): Promise<CheckpointListing> {
+    async listCheckpoints(opts, tenant): Promise<CheckpointListing> {
       if (opts.repo) return { projects: [await repoCheckpoints.list(opts.repo, opts.subdir)] };
       await repoCheckpoints.adopt();
-      if (opts.global) return { projects: await buildGlobalCheckpointListing() };
+      if (opts.global) return { projects: await buildGlobalCheckpointListing(tenant) };
       // The route requires `?project=` for the scoped listing (the hub's cwd is
       // not the user's project), so `project` is present here.
       const projectRoot = opts.project ?? (await findProjectRoot(process.cwd())).root;
@@ -376,13 +379,13 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
         ],
       };
     },
-    async removeCheckpoint(opts): Promise<CheckpointRemoveResult> {
+    async removeCheckpoint(opts, tenant): Promise<CheckpointRemoveResult> {
       try {
         if (opts.repo || opts.segment) {
           const where = opts.repo
             ? { repo: opts.repo, ...(opts.subdir ? { subdir: opts.subdir } : {}) }
             : { segment: opts.segment as string };
-          return await repoCheckpoints.remove(where, opts.ref, opts.provider);
+          return await repoCheckpoints.remove(where, opts.ref, opts.provider, tenant);
         }
         await repoCheckpoints.adopt();
         if (!opts.project) return { ok: false, error: 'project, repo or segment is required' };

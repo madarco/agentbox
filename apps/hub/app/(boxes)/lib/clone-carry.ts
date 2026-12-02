@@ -85,6 +85,10 @@ export const CLONE_RECORD_POLICY = {
   originMachineId: 'n/a',
   originMachineLabel: 'n/a',
   originFolder: 'n/a',
+  // The multi-repo project a hub built the source for. A clone is built from an
+  // export of the source's workspace, not from the project's repos, so it does
+  // not claim the project.
+  projectId: 'drop',
   tenant: 'n/a', // the organization of whoever asks for the clone
   projectIndex: 'n/a',
   checkpointImage: 'drop',
