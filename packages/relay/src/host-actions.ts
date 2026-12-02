@@ -14,7 +14,14 @@
  * of hanging. Filling each in is localized to this file.
  */
 
-import { repoNotInBoxMessage } from './worktree.js';
+import {
+  isMultiRepo,
+  primaryWorktree,
+  registeredOriginUrl,
+  repoNotInBoxMessage,
+  resolveProjectWorktree,
+  worktreeLabel,
+} from './worktree.js';
 import { execa } from 'execa';
 import { toHttpsUrl } from './git-pat.js';
 import {
@@ -91,7 +98,7 @@ import {
 } from './prompts.js';
 import { DEFAULT_HOST_ACTION_MAX_AGE_MS } from './host-action-queue.js';
 import { usesLane } from './action-lane.js';
-import type { PromptAskEvent } from './types.js';
+import type { BoxWorktree, PromptAskEvent } from './types.js';
 import {
   isValidToolName,
   loadGrantedTools,
@@ -216,6 +223,15 @@ export interface CloudActionExecutorDeps {
    * invariant the lease path states in `lease.ts`.
    */
   originUrl?: string;
+  /**
+   * The box's REGISTERED repos (`BoxRegistration.worktrees`), each with its own
+   * origin. When present they alone decide which repo a git or gh RPC acts on
+   * and which remote, account and timeline repo it uses. Absent (a box
+   * registered before cloud registrations listed every repo, or a host-reach
+   * action): the root is `/workspace` and the nested repos are re-read from the
+   * host folder, as before.
+   */
+  worktrees?: readonly BoxWorktree[];
   /** Best-effort logger. */
   log?: (line: string) => void;
 }
@@ -747,7 +763,7 @@ async function executeCloudActionOnce(
         const hostOnly = Boolean((action.params as GitRpcParams | undefined)?.hostOnly);
         // A landing that moved nothing landed nothing; one that did is on its
         // destination branch, as on docker.
-        void cloudTimelineContext(deps).then((ctx) =>
+        void cloudTimelineContext(deps, push.repo).then((ctx) =>
           ctx && !(hostOnly && push.unmoved)
             ? recordBoxGitPush(
                 hostOnly && push.stat ? { ...ctx, branch: push.stat.branch } : ctx,
@@ -769,13 +785,17 @@ async function executeCloudActionOnce(
     // A push the box made with its own credentials, reported so the timeline
     // gets its row. It executes nothing here (see `recordBoxPushed`), so it is
     // ungated and always answers 0.
-    const ctx = (await cloudTimelineContext(deps)) ?? {
+    const notice = action.params as (GitRpcParams & BoxPushNotice) | undefined;
+    const repo = await cloudRepoOfPath(deps, notice?.path, notice?.toplevel);
+    const ctx = (await cloudTimelineContext(deps, repo)) ?? {
       boxId: deps.boxId,
       ...(deps.boxName ? { boxName: deps.boxName } : {}),
       hostPath: '',
-      ...(deps.originUrl ? { originUrl: deps.originUrl } : {}),
+      ...((repo ? repo.originUrl : deps.originUrl)
+        ? { originUrl: repo ? repo.originUrl : deps.originUrl }
+        : {}),
     };
-    await recordBoxPushed(ctx, (action.params as BoxPushNotice | undefined) ?? {});
+    await recordBoxPushed(ctx, notice ?? {});
     return { exitCode: 0, stdout: '', stderr: '' };
   }
   if (action.method === 'cp.toHost' || action.method === 'cp.fromHost') {
@@ -802,9 +822,10 @@ async function executeCloudActionOnce(
         const args = Array.isArray(raw)
           ? raw.filter((a): a is string => typeof a === 'string')
           : [];
-        void cloudTimelineContext(deps).then((ctx) =>
-          ctx ? recordBoxGhResult(ctx, args, result) : undefined,
-        );
+        const path = (action.params as GhExecRpcParams | undefined)?.path;
+        void cloudRepoOfPath(deps, path)
+          .then((repo) => cloudTimelineContext(deps, repo))
+          .then((ctx) => (ctx ? recordBoxGhResult(ctx, args, result) : undefined));
       }
       return result;
     });
@@ -883,7 +904,20 @@ async function runGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
-  const foreign = refuseForeignGhHost(args, deps.originUrl);
+  // The repo `gh` acts on is the one the box runs it in (bug 5): its origin
+  // picks the host and account, its folder is the cwd, its branch the head.
+  const repo = await cloudRepoOfPath(deps, params.path);
+  // An extra repo with no recorded remote has nothing to point gh (and its
+  // account) at: refuse, as a push of it does, rather than run on the default.
+  if (repo && repo.branch !== undefined && !repo.originUrl) {
+    return {
+      exitCode: 64,
+      stdout: '',
+      stderr: `gh: no remote is recorded for the repo at ${params.path ?? '/workspace'} in this box, so the host will not run gh for it\n`,
+    };
+  }
+  const ghOrigin = repo ? repo.originUrl : deps.originUrl;
+  const foreign = refuseForeignGhHost(args, ghOrigin);
   if (foreign) return foreign;
 
   const verb = ghVerbArgv(args);
@@ -898,9 +932,11 @@ async function runGhExecRpc(
     if (inputRefusal) return inputRefusal;
   }
 
-  const ghTarget = await resolveGhTarget(deps.originUrl);
+  const ghTarget = await resolveGhTarget(ghOrigin);
   if (ghTarget.error) return ghTarget.error;
   const lookup = await lookupCloudBox(deps.boxId);
+  const repoDir = repo?.hostPath || lookup.workspacePath;
+  const headBranch = repo?.branch ?? lookup.sanctionedBranch;
 
   const ghRevoked = await refuseIfGhDisabled(lookup.workspacePath);
   if (ghRevoked) return ghRevoked;
@@ -908,8 +944,8 @@ async function runGhExecRpc(
   if (family === 'pr' && op === 'checkout') {
     // Same guard the docker path applies: never check the host repo out onto
     // a branch a box occupies, and never over a dirty tree.
-    const branches = lookup.sanctionedBranch ? [lookup.sanctionedBranch] : [];
-    const guard = await checkoutGuards(lookup.workspacePath, branches);
+    const branches = headBranch ? [headBranch] : [];
+    const guard = await checkoutGuards(repoDir, branches);
     if (guard) return guard;
   }
 
@@ -946,12 +982,12 @@ async function runGhExecRpc(
   let finalArgs = args;
   if (family === 'pr') {
     const head = args.slice(0, args.length - verb.length);
-    const rest = injectPrCreateHead(op, lookup.sanctionedBranch, verb.slice(2));
+    const rest = injectPrCreateHead(op, headBranch, verb.slice(2));
     if (prCreateNeedsHead(op, rest)) return PR_CREATE_NO_HEAD_REFUSAL;
     finalArgs = [...head, family, op, ...rest];
   }
-  const run = ghRunContext(lookup.workspacePath, deps.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: deps.originUrl ?? '' });
+  const run = ghRunContext(repoDir, ghOrigin, finalArgs);
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
 }
 
 /**
@@ -1125,19 +1161,80 @@ export function cloudHandleOf(
 /** What the timeline hooks need about a cloud box; null when its record is unreadable. */
 async function cloudTimelineContext(
   deps: CloudActionExecutorDeps,
+  repo?: CloudRepo,
 ): Promise<BoxTimelineContext | null> {
   try {
     const lookup = await lookupCloudBox(deps.boxId);
+    const branch = repo?.branch ?? lookup.sanctionedBranch;
+    const originUrl = repo ? repo.originUrl : deps.originUrl;
     return {
       boxId: deps.boxId,
       ...(deps.boxName ? { boxName: deps.boxName } : {}),
-      hostPath: lookup.workspacePath,
-      ...(lookup.sanctionedBranch ? { branch: lookup.sanctionedBranch } : {}),
-      ...(deps.originUrl ? { originUrl: deps.originUrl } : {}),
+      hostPath: repo?.hostPath ?? lookup.workspacePath,
+      ...(branch ? { branch } : {}),
+      ...(originUrl ? { originUrl } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether a cloud registration lists the box's repos: every entry carries the
+ * `listed` mark new records set. Anything else (the single `/workspace` entry
+ * every older registration sends) keeps the old rule, nested repos re-read
+ * from the host folder, or a box registered then could not push its nested
+ * repos. Explicit rather than inferred: a new root repo with no `origin` looks
+ * exactly like the old shape.
+ */
+export function listsEveryRepo(
+  trees: readonly BoxWorktree[] | undefined,
+): trees is readonly BoxWorktree[] {
+  return !!trees && trees.length > 0 && trees.every((w) => w.listed === true);
+}
+
+/** One of a cloud box's repos as the timeline and gh see it; see `GitPushTrace.repo`. */
+interface CloudRepo {
+  hostPath: string;
+  originUrl?: string;
+  /** Set for a repo other than the primary, whose branch is the box's. */
+  branch?: string;
+}
+
+/**
+ * The registered repo a gh call or a push report from `path` belongs to: the
+ * entry `toplevel` names when it is registered, else the one `path` is in,
+ * else the primary. `undefined` when the registration lists no repos (the box
+ * then means its root, as before). gh is project-scoped like on docker, so a
+ * path in no repo is the primary, never a refusal.
+ */
+async function cloudRepoOfPath(
+  deps: CloudActionExecutorDeps,
+  path: string | undefined,
+  toplevel?: string,
+): Promise<CloudRepo | undefined> {
+  const trees = deps.worktrees;
+  if (!listsEveryRepo(trees)) return undefined;
+  const reg = { worktrees: [...trees], originUrl: deps.originUrl };
+  const byTop = toplevel ? trees.find((w) => w.containerPath === toplevel) : undefined;
+  const w = byTop ?? resolveProjectWorktree(reg, path ?? '/workspace');
+  if (!w) return undefined;
+  let workspacePath = '';
+  try {
+    workspacePath = (await lookupCloudBox(deps.boxId)).workspacePath;
+  } catch {
+    /* the entry's own host path is used */
+  }
+  const primary = primaryWorktree(reg);
+  const originUrl = registeredOriginUrl(reg, w);
+  return {
+    hostPath:
+      w.containerPath === '/workspace'
+        ? workspacePath
+        : w.hostMainRepo || join(workspacePath, w.containerPath.slice('/workspace/'.length)),
+    ...(originUrl ? { originUrl } : {}),
+    ...(w !== primary ? { branch: w.sanctionedBranch ?? w.branch } : {}),
+  };
 }
 
 async function lookupCloudBox(boxId: string): Promise<BoxLookup> {
@@ -1730,6 +1827,12 @@ interface GitPushTrace {
   tips?: PushedTips;
   /** Git printed no ref update, so the push moved nothing. */
   unmoved?: boolean;
+  /**
+   * The repo the push acted on, for its timeline row: host folder, origin and,
+   * for a repo other than the primary, its branch (the box-level sanctioned
+   * branch is the primary's).
+   */
+  repo?: { hostPath: string; originUrl?: string; branch?: string };
 }
 
 /**
@@ -1748,17 +1851,61 @@ interface GitPushTrace {
  * always has; a repo OUTSIDE `/workspace` is refused rather than quietly pushing
  * the root branch in its place.
  */
+export type CloudGitTarget =
+  | {
+      ok: true;
+      containerPath: string;
+      hostRepoDir: string;
+      /** The registered entry, when the registration lists the box's repos. */
+      worktree?: BoxWorktree;
+    }
+  | { ok: false; error: string };
+
 export function resolveCloudGitTarget(args: {
   probe: { exitCode: number; top: string } | null;
   workspacePath: string;
   hostNested: readonly string[];
   /** For the refusal text, which reads the same as the docker relay's. */
   boxName: string;
-}): { ok: true; containerPath: string; hostRepoDir: string } | { ok: false; error: string } {
+  /**
+   * The box's registered repos. When set they replace `hostNested` and the
+   * `/workspace` root: a repo is the box's only when it is registered, and a
+   * path in no repo means the primary (the first clone in a folder of clones).
+   */
+  registered?: readonly BoxWorktree[];
+}): CloudGitTarget {
+  const top =
+    args.probe && args.probe.exitCode === 0
+      ? posix.normalize(args.probe.top).replace(/(.)\/+$/, '$1')
+      : null;
+  if (args.registered && args.registered.length > 0) {
+    const trees = args.registered;
+    const hostDirOf = (w: BoxWorktree): string => {
+      if (w.containerPath === '/workspace') return args.workspacePath;
+      const rel = w.containerPath.slice('/workspace/'.length);
+      return w.hostMainRepo || join(args.workspacePath, rel);
+    };
+    const pick = (w: BoxWorktree): CloudGitTarget => ({
+      ok: true,
+      containerPath: w.containerPath,
+      hostRepoDir: hostDirOf(w),
+      worktree: w,
+    });
+    if (top === null) return pick(primaryWorktree({ worktrees: [...trees] }) ?? trees[0]!);
+    const match = trees.find((w) => w.containerPath === top);
+    if (match) return pick(match);
+    return {
+      ok: false,
+      error:
+        repoNotInBoxMessage(
+          top || 'this path',
+          args.boxName,
+          trees.map((w) => w.containerPath),
+        ) + ` Push it from inside the box with its own credentials.`,
+    };
+  }
   const root = { ok: true as const, containerPath: '/workspace', hostRepoDir: args.workspacePath };
-  if (!args.probe || args.probe.exitCode !== 0) return root;
-  const top = posix.normalize(args.probe.top).replace(/\/+$/, '');
-  if (top === '/workspace') return root;
+  if (top === null || top === '/workspace') return root;
   if (!top.startsWith('/workspace/')) {
     return {
       ok: false,
@@ -1803,8 +1950,12 @@ async function runGitRpc(
   // path and the toplevel are the BOX's answers, so a nested repo is accepted
   // only when the host has it as a seeded repo (see resolveCloudGitTarget).
   const requestedPath = params.path ?? '/workspace';
+  const registered = listsEveryRepo(deps.worktrees) ? deps.worktrees : undefined;
   let probe: { exitCode: number; top: string } | null = null;
-  if (requestedPath !== '/workspace') {
+  // `/workspace` is the root repo, unless the box has none there (a folder of
+  // clones), where the box's own answer decides.
+  const rootRegistered = !registered || registered.some((w) => w.containerPath === '/workspace');
+  if (requestedPath !== '/workspace' || !rootRegistered) {
     const r = await backend.exec(
       handle,
       `git -C ${shellQuote(requestedPath)} rev-parse --show-toplevel`,
@@ -1812,7 +1963,7 @@ async function runGitRpc(
     probe = { exitCode: r.exitCode, top: (r.stdout ?? '').trim() };
   }
   const hostNested =
-    probe && lookup.workspacePath.length > 0 && existsSync(lookup.workspacePath)
+    !registered && probe && lookup.workspacePath.length > 0 && existsSync(lookup.workspacePath)
       ? (await detectGitRepos(lookup.workspacePath))
           .filter((r) => r.kind === 'nested')
           .map((r) => r.relPathFromWorkspace)
@@ -1822,9 +1973,33 @@ async function runGitRpc(
     workspacePath: lookup.workspacePath,
     hostNested,
     boxName: deps.boxName ?? deps.boxId,
+    ...(registered ? { registered } : {}),
   });
   if (!target.ok) return { exitCode: 64, stdout: '', stderr: `${target.error}\n` };
   const { containerPath, hostRepoDir } = target;
+  // The remote, account and timeline repo of THIS repo: its registered origin,
+  // the box's for the primary. An extra with none recorded gets none, so a
+  // checkout-less push of it fails closed instead of pushing the primary's.
+  const repoOrigin = target.worktree
+    ? registeredOriginUrl(
+        { worktrees: registered ? [...registered] : undefined, originUrl: deps.originUrl },
+        target.worktree,
+      )
+    : deps.originUrl;
+  const repoDeps: CloudActionExecutorDeps = { ...deps, originUrl: repoOrigin };
+  trace.repo = {
+    hostPath: hostRepoDir,
+    ...(repoOrigin ? { originUrl: repoOrigin } : {}),
+    ...(target.worktree &&
+    target.worktree !== primaryWorktree({ worktrees: registered ? [...registered] : undefined })
+      ? { branch: target.worktree.sanctionedBranch ?? target.worktree.branch }
+      : {}),
+  };
+  // Approvals name the repo only on a box with several.
+  const repoSuffix =
+    target.worktree && registered && isMultiRepo({ worktrees: [...registered] })
+      ? ` in ${worktreeLabel(target.worktree)}`
+      : '';
 
   // 1. Resolve the box's current branch (the per-box `agentbox/<name>`).
   const branchProbe = await backend.exec(
@@ -1943,7 +2118,7 @@ async function runGitRpc(
       deps.boxId,
       {
         kind: 'confirm',
-        message: `git push to ${branch} on ${deps.boxName ?? deps.boxId}`,
+        message: `git push to ${branch}${repoSuffix} on ${deps.boxName ?? deps.boxId}`,
         context: { command: 'git push', cwd: containerPath, argv: params.args },
       },
       'safe: ordinary push',
@@ -2009,7 +2184,7 @@ async function runGitRpc(
         { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
         {
           kind: 'confirm',
-          message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
+          message: `Allow git push${repoSuffix} from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
           detail:
             `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
           defaultAnswer: 'n',
@@ -2023,7 +2198,7 @@ async function runGitRpc(
   const remoteName = resolveRemote(params.remote);
   let repo: HostGitRepo;
   try {
-    repo = await resolveHostGitRepo(hostRepoDir, deps, remoteName);
+    repo = await resolveHostGitRepo(hostRepoDir, repoDeps, remoteName);
   } catch (err) {
     return {
       exitCode: 64,
@@ -2090,7 +2265,7 @@ async function runGitRpc(
       // (docs/hub-git-accounts-plan.md).
       const push = await execa('git', argv, {
         reject: false,
-        env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+        env: gitAccountEnv(process.env, repoOrigin ?? ''),
       });
       let pushStderr = push.stderr ?? '';
       // A scratch repo has no old tip to read, but git says what it moved; the
@@ -2148,7 +2323,7 @@ async function runGitRpc(
       : ['-C', repo.dir, 'fetch', repo.remote];
     const hostFetch = await execa('git', fetchArgs, {
       reject: false,
-      env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+      env: gitAccountEnv(process.env, repoOrigin ?? ''),
     });
     if (hostFetch.exitCode !== 0) {
       return {

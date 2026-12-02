@@ -1566,6 +1566,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
             controlPlane: opts.controlPlane === true,
             originUrl: reg.originUrl,
+            ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
             boxAgents: registrationAgents(reg),
             history: historyRpc(reg),
             mcp: mcpRpc(reg),
@@ -2441,6 +2442,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
                       controlPlane: opts.controlPlane === true,
                       originUrl: reg.originUrl,
+                      ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
                       // The CURRENT registration, not the one this poller was
                       // started with: an agent added to a running box
                       // (`agentbox openclaw <box>`) is a store write, and the

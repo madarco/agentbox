@@ -131,6 +131,7 @@ function worktreeRecordOf(
     relPathFromWorkspace: rel,
     ...(w.originUrl ? { originUrl: w.originUrl } : {}),
     ...(w.repoKey ? { repoKey: w.repoKey } : {}),
+    ...(w.listed ? { listed: true } : {}),
   };
 }
 

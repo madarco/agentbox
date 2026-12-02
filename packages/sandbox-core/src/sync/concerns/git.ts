@@ -16,6 +16,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -233,6 +234,23 @@ export async function resyncWorkspace(
 }
 
 /**
+ * Drop every untracked entry that is a git repo of its own on the host. `git
+ * ls-files --others` lists such a repo as one `dir/` entry, and copying it
+ * would carry its `.git` (history, remote config, maybe a credential URL) into
+ * the box. The box's own repos are dropped by the caller from the record; this
+ * catches the ones that are not part of the box, such as a clone made in the
+ * host folder after create. Pure apart from `isRepo`, for tests.
+ */
+export function dropEmbeddedRepos(
+  paths: readonly string[],
+  isRepo: (dir: string) => boolean,
+): string[] {
+  const repos = paths.filter((p) => p.endsWith('/') && isRepo(p.slice(0, -1)));
+  if (repos.length === 0) return [...paths];
+  return paths.filter((p) => !repos.some((r) => p === r || p.startsWith(r)));
+}
+
+/**
  * The host-side half of {@link WorkspaceResyncPorts} — read-only git probes on
  * the host's own repo (checked-out ref, an uncommitted-changes stash sha, the
  * gitignore-respecting untracked list, a file content hash, and a tar pack of
@@ -279,7 +297,9 @@ export function makeHostGitPorts(): Pick<
       // Same drop as the create-time carry-over: `.agentbox/`, and the
       // generated dirs unless `box.carryAll` keeps them.
       const all = await resolveCarryAll(hostMain);
-      return splitNul(dropHostOnlyPaths(untracked.stdout, { all }));
+      return dropEmbeddedRepos(splitNul(dropHostOnlyPaths(untracked.stdout, { all })), (dir) =>
+        existsSync(join(hostMain, dir, '.git')),
+      );
     },
     async hashHostFile(hostMain, relPath) {
       return createHash('sha256')

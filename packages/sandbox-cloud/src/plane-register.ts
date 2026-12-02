@@ -39,6 +39,11 @@ export interface RegisterBoxWithPlaneArgs {
     hostMainRepo: string;
     branch: string;
     sanctionedBranch?: string;
+    /** This repo's own remote (credential-free) and its key; see `BoxWorktree`. */
+    originUrl?: string;
+    repoKey?: string;
+    /** See `GitWorktreeRecord.listed`. */
+    listed?: boolean;
   }>;
   bridgeToken?: string;
   previewUrl?: string;

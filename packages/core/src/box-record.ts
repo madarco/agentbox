@@ -321,6 +321,13 @@ export interface GitWorktreeRecord {
   originUrl?: string;
   /** `repoKey` of `originUrl`, computed on the machine that recorded it. */
   repoKey?: string;
+  /**
+   * Set on every entry of a list that names ALL the box's repos (a cloud box
+   * recorded since multi-repo Phase 3). A cloud registration without it is the
+   * old single `/workspace` entry, whose nested repos are re-read from the
+   * host folder.
+   */
+  listed?: boolean;
 }
 
 /**

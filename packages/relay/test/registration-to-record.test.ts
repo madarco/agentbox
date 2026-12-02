@@ -214,6 +214,19 @@ describe('agents.list for a box adopted on another PC', () => {
     ]);
   });
 
+  it('an adopted record keeps the listed mark, so its re-registration still lists every repo', () => {
+    const rec = registrationToBoxRecord(
+      reg({
+        worktrees: [
+          { containerPath: '/workspace', hostMainRepo: '/x', branch: 'agentbox/b', listed: true },
+          { containerPath: '/workspace/web', hostMainRepo: '/x/web', branch: 'agentbox/b' },
+        ],
+      }),
+      { controlPlaneUrl: 'https://hub.example', freshToken, projectRoot: '/p' },
+    );
+    expect(rec.gitWorktrees?.map((w) => w.listed)).toEqual([true, undefined]);
+  });
+
   it("treats 'none' as agentless in both helpers", () => {
     expect(registrationAgents({ agent: 'none' })).toBeUndefined();
   });
