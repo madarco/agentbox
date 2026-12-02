@@ -115,4 +115,12 @@ describe('Box payload repos', () => {
     expect(reposOfRecord({ gitWorktrees: [wt('')] })).toBeUndefined();
     expect(reposOfRecord({})).toBeUndefined();
   });
+
+  it("a repo's branch is where the host last put it (checkout --repo), else its create-time one", () => {
+    expect(
+      reposOfRecord({
+        gitWorktrees: [wt(''), wt('web', { branch: 'agentbox/b1', sanctionedBranch: 'feat-x' })],
+      })?.map((r) => r.branch),
+    ).toEqual(['agentbox/b1', 'feat-x']);
+  });
 });

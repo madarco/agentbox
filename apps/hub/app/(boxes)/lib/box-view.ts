@@ -173,7 +173,8 @@ export function reposOfRecord(
     return {
       path: r.name,
       ...(key ? { repoKey: key } : {}),
-      branch: w?.branch ?? '',
+      // Where the host last put this repo (`checkout --repo`), else its create-time branch.
+      branch: w?.sanctionedBranch ?? w?.branch ?? '',
       ...(r.primary ? { primary: true as const } : {}),
     };
   });

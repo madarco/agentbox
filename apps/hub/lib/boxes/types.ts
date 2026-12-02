@@ -48,6 +48,7 @@ export interface BoxRepoView {
   /** `.` for the repo at /workspace, else its folder under it. */
   path: string;
   repoKey?: string;
+  /** Its host-sanctioned branch, else its create-time one. */
   branch: string;
   primary?: true;
   pr?: BoxPr;

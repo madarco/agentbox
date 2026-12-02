@@ -282,7 +282,11 @@ export const boxSchema = z.object({
           .string()
           .describe("The repo's identity (`github.com/owner/name`). Absent on old records.")
           .optional(),
-        branch: z.string().describe("The repo's recorded box branch."),
+        branch: z
+          .string()
+          .describe(
+            "The repo's branch: the one the host last put it on (`checkout`/`branch` with `repo`), else its create-time box branch.",
+          ),
         primary: z
           .boolean()
           .describe(
