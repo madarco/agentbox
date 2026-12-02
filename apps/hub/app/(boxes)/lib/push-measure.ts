@@ -125,7 +125,8 @@ export function factRepo(fact: TimelineBoxFact, ref: string): TimelineRepoFact |
  */
 export function narrowFactToRepo(fact: TimelineBoxFact, repo: TimelineRepoFact): TimelineBoxFact {
   if (repo.primary) return fact;
-  const { originUrl: _origin, ...rest } = fact;
+  const rest: TimelineBoxFact = { ...fact };
+  delete rest.originUrl;
   return {
     ...rest,
     branches: repo.branch ? [repo.branch] : [],
