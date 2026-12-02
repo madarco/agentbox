@@ -119,6 +119,16 @@ describe('hubRepoRefusal', () => {
     expect(await hubRepoRefusal(await folderOfClones(), ['./web'])).toBeNull();
   });
 
+  it('a monorepo subfolder (no .git of its own) is inside the repo', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'hub-repos-'));
+    await clone(repo, 'https://github.com/acme/api.git');
+    const sub = join(repo, 'packages', 'app');
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, 'agentbox.yaml'), 'services: {}\n');
+    expect(await hubRepoRefusal(sub, ['https://github.com/acme/web.git'])).toMatch(/--local/);
+    expect(await hubRepoSetOf(sub, ['https://github.com/acme/web.git'])).toBeNull();
+  });
+
   it('refuses a repo whose local repos: is not the committed one the hub clones', async () => {
     const repo = mkdtempSync(join(tmpdir(), 'hub-repos-'));
     await clone(repo, 'https://github.com/acme/api.git');
@@ -245,5 +255,32 @@ describe('watchJobApprovals', () => {
     stop2();
     expect(two.answered).toEqual([]);
     expect(lines[0]).toMatch(/agentbox agent approve a1/);
+  });
+
+  it('withdraws the question once another surface answers it', async () => {
+    const approvals: Partial<HubApiApproval>[] = [{ id: 'a1', boxId: 'job-1', message: 'Clone?' }];
+    const { c, answered } = fake(approvals);
+    const lines: string[] = [];
+    let withdrawn = false;
+    const stop = watchJobApprovals(c, 'job-1', {
+      carryYes: false,
+      ask: (_m, signal) =>
+        new Promise((r) =>
+          signal.addEventListener('abort', () => {
+            withdrawn = true;
+            r(null);
+          }),
+        ),
+      onStatus: (l) => lines.push(l),
+      intervalMs: 5,
+    });
+    await wait();
+    expect(withdrawn).toBe(false);
+    approvals.length = 0; // answered in the web UI
+    await wait();
+    stop();
+    expect(withdrawn).toBe(true);
+    expect(answered).toEqual([]);
+    expect(lines).toEqual(['approval a1 was answered elsewhere']);
   });
 });

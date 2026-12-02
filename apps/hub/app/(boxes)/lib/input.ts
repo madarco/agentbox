@@ -209,7 +209,9 @@ export function parseCreateBox(
   return {
     ok: true,
     value: {
-      ...(req.value && hasRepo ? { requester: req.value } : {}),
+      // The PC a repo (or a several-repo set) is built for: the worker maps its
+      // account names (--account) through this machine's imported accounts.
+      ...(req.value && (hasRepo || hasRepos) ? { requester: req.value } : {}),
       // Part of the box's checkpoint key (docs/hub-checkpoints-plan.md).
       ...(sub.value && hasRepo ? { projectSubdir: sub.value } : {}),
       // The origin as the PC spells it, when `repoUrl` is its ssh-alias

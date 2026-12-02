@@ -3,10 +3,19 @@
 // worker raises for the rest, which only the job's organization sees.
 import { describe, expect, it } from 'vitest';
 import { ALL_ORGANIZATIONS, DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
-import { MemoryStore, PendingPrompts, type RelayServerHandle } from '@agentbox/relay';
-import { checkCommittedRepos, isKnownRepo } from '../app/(projects)/lib/committed-repos';
+import {
+  makeControlPlaneCreateBox,
+  MemoryStore,
+  PendingPrompts,
+  type RelayServerHandle,
+} from '@agentbox/relay';
+import {
+  checkCommittedRepos,
+  cloneRepoKey,
+  isKnownRepo,
+} from '../app/(projects)/lib/committed-repos';
 import { answerApproval, listApprovals } from '../app/(approvals)/lib/approvals';
-import { askRepoApproval, parkingDrainer } from '../lib/hub-worker';
+import { askRepoApproval, denyOpenApprovals, parkingDrainer } from '../lib/hub-worker';
 
 const API = 'https://github.com/acme/api.git';
 const OTHER: TenantScope = { organizationId: 'org_other', teamId: null };
@@ -79,6 +88,45 @@ describe('isKnownRepo', () => {
     expect(await isKnownRepo('git@github.com:acme/api.git', sources)).toBe(true);
     expect(await isKnownRepo('git@github.com:acme/lib', sources)).toBe(true);
     expect(await isKnownRepo('https://github.com/evil/web.git', sources)).toBe(false);
+  });
+
+  it('keys on the host git dials, so an @ in the path is not a known repo', async () => {
+    // repoMatchKey reads this as github.com/acme/web; git clones evil.example.
+    expect(await isKnownRepo('https://evil.example/x@github.com/acme/web.git', sources)).toBe(
+      false,
+    );
+    expect(await isKnownRepo('git@evil.example:x@github.com/acme/web.git', sources)).toBe(false);
+    expect(cloneRepoKey('https://evil.example/x@github.com/acme/web.git')).toBe(
+      'evil.example/x@github.com/acme/web',
+    );
+  });
+});
+
+describe('a committed URL with an @ after the host', () => {
+  it('raises the approval even when the organization knows the repo it spells', async () => {
+    const trick = 'https://evil.example/x@github.com/acme/web.git';
+    const sources = {
+      projects: () => Promise.resolve([{ repos: [{ url: 'https://github.com/acme/web' }] }]),
+      boxes: () => Promise.resolve([]),
+    };
+    const asked: string[][] = [];
+    const checked = checkCommittedRepos([{ url: trick, path: 'web' }], API, () => false);
+    expect(checked.ok).toBe(true);
+    await makeControlPlaneCreateBox({
+      leaseRemoteUrl: (u) => Promise.resolve(u),
+      cloneRepo: () => Promise.resolve(),
+      fetchSeedMaterial: () => Promise.resolve(null),
+      committedRepos: () => Promise.resolve(checked.ok ? checked.value : []),
+      knownRepo: (url) => isKnownRepo(url, sources),
+      approveRepos: ({ urls }) => {
+        asked.push(urls);
+        return Promise.resolve(true);
+      },
+      createBox: () => Promise.resolve({ id: 'box-1' }),
+      tmpDir: () => '/nonexistent-cw-test',
+      cleanup: () => Promise.resolve(),
+    })({ repoUrl: API, provider: 'hetzner' }, 'job-at');
+    expect(asked).toEqual([[trick]]);
   });
 });
 
@@ -175,5 +223,40 @@ describe('a job waiting for an approval does not hold the queue', () => {
     await Promise.all([...drainer.parked]);
     expect(order).toEqual(['j2', 'j1']);
     expect((await store.getCreateJob('j1', ALL_ORGANIZATIONS))?.status).toBe('done');
+  });
+});
+
+describe('a stopping hub fails a parked job instead of stranding it', () => {
+  it('denies its open approval, so the job ends failed', async () => {
+    const store = new MemoryStore();
+    const prompts = new PendingPrompts();
+    await store.enqueueCreateJob({
+      id: 'j1',
+      status: 'queued',
+      request: { repoUrl: API, provider: 'hetzner' },
+      createdAt: new Date().toISOString(),
+    });
+    const drainer = parkingDrainer(store, 'w', () => {});
+    const open = new Set<string>();
+    const createBox = async (_req: unknown, jobId: string) => {
+      const ok = await askRepoApproval(prompts, {
+        jobId,
+        repoUrl: API,
+        urls: ['https://github.com/x/a'],
+        log: () => {},
+        onWait: drainer.onApprovalWait,
+        open,
+      });
+      if (!ok) throw new Error('not approved');
+      return { boxId: `box-${jobId}` };
+    };
+    expect(await drainer.drain(createBox)).toBe(1);
+    expect(open.size).toBe(1);
+    const lines: string[] = [];
+    denyOpenApprovals(prompts, open, (l) => lines.push(l));
+    await Promise.all([...drainer.parked]);
+    expect(lines.join('\n')).toMatch(/the hub is stopping/);
+    expect(open.size).toBe(0);
+    expect((await store.getCreateJob('j1', ALL_ORGANIZATIONS))?.status).toBe('failed');
   });
 });

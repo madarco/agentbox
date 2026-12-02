@@ -60,6 +60,19 @@ function hasGitDir(dir: string): boolean {
   }
 }
 
+/**
+ * The work tree `dir` is in, or null outside any. A project root can be a
+ * monorepo subfolder with its own agentbox.yaml, which has no `.git` of its own.
+ */
+async function repoTopLevel(dir: string): Promise<string | null> {
+  if (hasGitDir(dir)) return dir;
+  const r = await execa('git', ['-C', dir, 'rev-parse', '--show-toplevel'], {
+    reject: false,
+  }).catch(() => null);
+  const top = r && r.exitCode === 0 ? String(r.stdout ?? '').trim() : '';
+  return top || null;
+}
+
 function isCloneDir(dir: string): boolean {
   try {
     return statSync(join(dir, '.git')).isDirectory();
@@ -84,7 +97,7 @@ export async function hubRepoSetOf(
   flags: readonly string[] | undefined,
 ): Promise<HubRepoSet | null> {
   const folder = await canonicalWorkspaceRoot(resolve(workspace));
-  if (hasGitDir(folder)) return null;
+  if (await repoTopLevel(folder)) return null;
   const scan = await scanContainerFolder(folder, { explicit: true });
   const wanted: (HubRepoEntry & { localFolder?: string })[] = [];
   if (flags && flags.length > 0) {
@@ -204,11 +217,12 @@ export async function hubRepoRefusal(
   workspace: string,
   flags: readonly string[] | undefined,
 ): Promise<string | null> {
-  if (!hasGitDir(resolve(workspace))) return null;
+  const top = await repoTopLevel(resolve(workspace));
+  if (!top) return null;
   if (flags && flags.length > 0) {
     return '--repo from inside a repo cannot be built on a control box yet: list the extras in its agentbox.yaml (repos:), or create this box on your PC with --local';
   }
-  return hubRepoDrift(resolve(workspace));
+  return hubRepoDrift(top);
 }
 
 /**
@@ -295,6 +309,32 @@ export function watchJobApprovals(
   const aborter = new AbortController();
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const isOpen = async (id: string): Promise<boolean> =>
+    (await client.listApprovals().catch(() => null))?.some((a) => a.id === id) ?? true;
+  // The question, withdrawn when the job ends or the approval leaves the list
+  // (answered from the web UI, the tray or another terminal).
+  const askWhileOpen = async (id: string, what: string): Promise<boolean | null> => {
+    const question = new AbortController();
+    const onStop = (): void => question.abort();
+    aborter.signal.addEventListener('abort', onStop);
+    let watch: ReturnType<typeof setTimeout> | undefined;
+    const poll = (): void => {
+      watch = setTimeout(() => {
+        void isOpen(id).then((open) => {
+          if (!open) question.abort();
+          else if (!question.signal.aborted) poll();
+        });
+      }, opts.intervalMs ?? 2000);
+    };
+    poll();
+    try {
+      return await opts.ask!(what, question.signal);
+    } finally {
+      if (watch) clearTimeout(watch);
+      question.abort();
+      aborter.signal.removeEventListener('abort', onStop);
+    }
+  };
   const tick = async (): Promise<void> => {
     const mine = (await client.listApprovals().catch(() => [])).filter(
       (a) => a.boxId === jobId && !seen.has(a.id),
@@ -308,8 +348,12 @@ export function watchJobApprovals(
         opts.onStatus(`approved by --carry-yes: ${a.detail ?? a.message}`);
         answer = true;
       } else if (opts.ask) {
-        answer = await opts.ask(what, aborter.signal);
+        answer = await askWhileOpen(a.id, what);
         if (stopped) return;
+        if (answer === null && !(await isOpen(a.id))) {
+          opts.onStatus(`approval ${a.id} was answered elsewhere`);
+          continue;
+        }
       }
       if (answer === null) {
         opts.onStatus(

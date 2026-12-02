@@ -196,6 +196,22 @@ export class PendingPrompts {
     return out;
   }
 
+  /** The organization a pending prompt was tagged with (a create job's), if any. */
+  organizationFor(id: string): string | undefined {
+    return this.entries.get(id)?.organizationId;
+  }
+
+  /**
+   * The organization the prompts under `boxId` were tagged with: set for a
+   * create job's approval, whose "box id" is a job id no box record carries.
+   */
+  organizationOfBox(boxId: string): string | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.boxId === boxId && entry.organizationId) return entry.organizationId;
+    }
+    return undefined;
+  }
+
   /** boxId that owns a pending prompt id, or null when unknown. */
   boxFor(id: string): string | null {
     const entry = this.entries.get(id);

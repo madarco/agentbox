@@ -56,6 +56,14 @@ describe('parseCreateBox: projectId / repoUrl / repos', () => {
     });
   });
 
+  it('keeps the requester on a repos body (its PC maps --account)', () => {
+    const requester = { machineId: '0b6b1a52-6f0e-4d7a-9a51-0c1f2e3d4c5b', folder: '/home/u/shop' };
+    expect(ok({ repos: [{ url: API }], requester })).toMatchObject({
+      ok: true,
+      value: { requester },
+    });
+  });
+
   it('takes config only as a string, with repos', () => {
     expect(ok({ repos: [{ url: API }], config: 'services: {}\n' })).toMatchObject({
       ok: true,
@@ -201,6 +209,24 @@ describe('create backend: a multi-repo project goes to the clone queue', () => {
         { url: WEB, path: 'web', primary: true },
       ],
     });
+  });
+
+  it('carries the requester to the worker on a repos create', async () => {
+    const { backend, rec, jobs } = await setup();
+    const requester = { machineId: '0b6b1a52-6f0e-4d7a-9a51-0c1f2e3d4c5b' };
+    const res = await backend.create(
+      {
+        projectId: rec.id,
+        repos: [{ url: API }, { url: WEB }],
+        requester,
+        agent: 'none',
+        provider: 'hetzner',
+      },
+      undefined as never,
+      ORG_A,
+    );
+    expect(res.ok).toBe(true);
+    expect(jobs[0]?.request).toMatchObject({ requester });
   });
 
   it("carries the folder's agentbox.yaml (config), checked like a stored file", async () => {

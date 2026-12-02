@@ -140,3 +140,37 @@ it("an admin's delete reaps another organization's registration", async () => {
   expect((await call('DELETE', '/remote/boxes/theirs', ADMIN)).status).toBe(200);
   expect(await handle.store.boxTenant?.('theirs')).toBeUndefined();
 });
+
+it("sees and answers a create job's approval by the organization it is tagged with", async () => {
+  const ev = {
+    id: 'p-job',
+    kind: 'confirm' as const,
+    message: 'Clone?',
+    defaultAnswer: 'n' as const,
+  };
+  const settled = handle.prompts.add('job-1', ev, { organizationId: OTHER.organizationId });
+  // No box record has the job id; the tag decides, not the default organization.
+  const listed = await call('GET', '/admin/prompts?boxId=job-1', DEVICE);
+  expect(listed.status).toBe(200);
+  expect((listed.body as { prompts: Array<{ id: string }> }).prompts.map((p) => p.id)).toEqual([
+    'p-job',
+  ]);
+  const ans = await call('POST', '/admin/prompts/answer', DEVICE, { id: 'p-job', answer: 'y' });
+  expect(ans.status).toBe(204);
+  expect((await settled).answer).toBe('y');
+});
+
+it("does not see another organization's job approval", async () => {
+  const ev = {
+    id: 'p-def',
+    kind: 'confirm' as const,
+    message: 'Clone?',
+    defaultAnswer: 'n' as const,
+  };
+  void handle.prompts.add('job-2', ev, { organizationId: 'org_default' });
+  expect((await call('GET', '/admin/prompts?boxId=job-2', DEVICE)).status).toBe(404);
+  expect(
+    (await call('POST', '/admin/prompts/answer', DEVICE, { id: 'p-def', answer: 'y' })).status,
+  ).toBe(404);
+  handle.prompts.resolve('p-def', 'n', true);
+});

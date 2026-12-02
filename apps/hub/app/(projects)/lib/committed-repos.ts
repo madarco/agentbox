@@ -6,11 +6,43 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isNetworkRepoUrl, loadReposSpec, type RepoDecl } from '@agentbox/ctl';
-import { repoMatchKey } from '@agentbox/relay';
+import { parseGitRemote, repoMatchKey } from '@agentbox/relay';
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { checkRepoUrl } from './multi-repo-store';
 
 type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/**
+ * The repo a URL actually clones, as `host/path` (lowercased, no `.git`):
+ * read with the parser the clone URL is built from, so an `@` in the path
+ * (`https://evil.example/x@github.com/o/r`) keys on the host git dials, not on
+ * what `repoMatchKey` reads after the last `@`.
+ */
+export function cloneRepoKey(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const { host, path } = parseGitRemote(url);
+    let p = path;
+    while (p.endsWith('/')) p = p.slice(0, -1);
+    if (p.toLowerCase().endsWith('.git')) p = p.slice(0, -'.git'.length);
+    return p ? `${host}/${p}`.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * An `@` after the host: a userinfo-looking path that `repoMatchKey` misreads.
+ * Such a URL is never a known repo, so it always reaches the approval, which
+ * shows it whole.
+ */
+function hasAtAfterHost(url: string): boolean {
+  try {
+    return parseGitRemote(url).path.includes('@');
+  } catch {
+    return true;
+  }
+}
 
 /**
  * A committed list as clone entries. Refused: a non-network URL, the primary
@@ -23,7 +55,7 @@ export function checkCommittedRepos(
   exists: (path: string) => boolean,
 ): Checked<CreateJobRepo[]> {
   const where = (url: string) => `${primaryUrl}'s agentbox.yaml: ${url}`;
-  const primaryKey = repoMatchKey(primaryUrl);
+  const primaryKey = cloneRepoKey(primaryUrl) ?? repoMatchKey(primaryUrl);
   const keys = new Set<string>();
   const out: CreateJobRepo[] = [];
   for (const d of decls) {
@@ -38,7 +70,7 @@ export function checkCommittedRepos(
     }
     const url = checkRepoUrl(d.url);
     if (!url.ok) return { ok: false, error: `${primaryUrl}'s agentbox.yaml: ${url.error}` };
-    const key = repoMatchKey(url.value) ?? url.value;
+    const key = cloneRepoKey(url.value) ?? url.value;
     if (key === primaryKey) return { ok: false, error: `${where(d.url)} is the repo itself` };
     if (keys.has(key)) return { ok: false, error: `${where(d.url)} is listed twice` };
     keys.add(key);
@@ -80,9 +112,10 @@ export async function isKnownRepo(
     >;
   },
 ): Promise<boolean> {
-  const key = repoMatchKey(url);
+  if (hasAtAfterHost(url)) return false;
+  const key = cloneRepoKey(url);
   if (!key) return false;
-  const same = (u: string | undefined) => Boolean(u) && repoMatchKey(u) === key;
+  const same = (u: string | undefined) => cloneRepoKey(u) === key;
   if ((await sources.projects()).some((p) => p.repos.some((r) => same(r.url)))) return true;
   return (await sources.boxes()).some(
     (b) => same(b.originUrl) || (b.worktrees ?? []).some((w) => same(w.originUrl)),

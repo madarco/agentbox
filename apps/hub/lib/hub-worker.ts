@@ -431,6 +431,8 @@ export interface HubWorkerOptions {
    * worker loop parks it and goes on with the queue (startHubWorker).
    */
   onApprovalWait?: () => void;
+  /** The approval ids jobs are waiting on, so a stopping worker can deny them. */
+  openApprovals?: Set<string>;
 }
 
 const REPO_APPROVAL_TIMEOUT_MS = 15 * 60_000;
@@ -452,9 +454,12 @@ export async function askRepoApproval(
     log: (line: string) => void;
     /** Called once the approval is up and the job starts waiting on it. */
     onWait?: () => void;
+    /** Holds the id while it is open (see denyOpenApprovals). */
+    open?: Set<string>;
   },
 ): Promise<boolean> {
   const id = randomUUID();
+  args.open?.add(id);
   const list = args.urls.join(', ');
   const settled = prompts.add(
     args.jobId,
@@ -482,6 +487,23 @@ export async function askRepoApproval(
     return r.answer === 'y' && r.cancelled !== true;
   } finally {
     clearTimeout(timer);
+    args.open?.delete(id);
+  }
+}
+
+/**
+ * Deny every approval a job of this worker still waits on. The approval lives
+ * only in this process, so a job parked on one would otherwise stay `running`
+ * after a restart; denied, it fails now, naming its URLs.
+ */
+export function denyOpenApprovals(
+  prompts: PendingPrompts | undefined,
+  open: Set<string>,
+  log: (line: string) => void,
+): void {
+  if (!prompts) return;
+  for (const id of [...open]) {
+    if (prompts.resolve(id, 'n', true)) log(`worker: approval ${id} denied: the hub is stopping`);
   }
 }
 
@@ -962,6 +984,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
               log: jobLog,
               // Releases the queue while this job waits for a human.
               ...(opts.onApprovalWait ? { onWait: opts.onApprovalWait } : {}),
+              ...(opts.openApprovals ? { open: opts.openApprovals } : {}),
             }),
         }
       : {}),
@@ -1101,8 +1124,8 @@ function storeWithCreateTimeline(store: Store): Store {
  * human (a committed `repos:` approval, up to 15 minutes) must not hold every
  * other create behind it: when the running job signals that wait
  * (`onApprovalWait`), it is parked and the next one is claimed. A parked job
- * finishes on its own once answered; shutdown does not wait for it (the
- * answer it waits on would die with the process anyway).
+ * finishes on its own once answered; shutdown denies its approval and waits
+ * for it to fail (startHubWorker's stop).
  */
 export function parkingDrainer(store: Store, workerId: string, log: (line: string) => void) {
   let release: (() => void) | null = null;
@@ -1150,7 +1173,12 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
   }
   const workerId = `hub-${hostname()}`;
   const drainer = parkingDrainer(store, workerId, log);
-  const createBox = makeHubCreateBox({ ...opts, onApprovalWait: drainer.onApprovalWait });
+  const openApprovals = new Set<string>();
+  const createBox = makeHubCreateBox({
+    ...opts,
+    onApprovalWait: drainer.onApprovalWait,
+    openApprovals,
+  });
   const intervalMs = opts.intervalMs ?? 5000;
   let ticking = false;
   let stopped = false;
@@ -1180,7 +1208,11 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     stop: async () => {
       stopped = true;
       clearInterval(timer);
+      denyOpenApprovals(opts.prompts, openApprovals, log);
       await inFlight.catch(() => {});
+      // Again: a job of that last tick may have asked since.
+      denyOpenApprovals(opts.prompts, openApprovals, log);
+      await Promise.all([...drainer.parked]);
     },
   };
 }
