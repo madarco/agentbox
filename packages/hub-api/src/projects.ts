@@ -1225,7 +1225,9 @@ export const projectsContract = {
         "The project's own `agentbox.yaml`, kept on the hub for boxes created from the web UI or the tray (a control box has no container folder to read one from). `config` is `null` when none is stored. A repo project has none here: its committed file is the one. Admin only: the file can carry environment values.",
       successDescription: 'The stored file',
     })
-    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'backend_unavailable'))
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
     .input(idParams)
     .output(projectConfigSchema),
 

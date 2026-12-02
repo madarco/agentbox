@@ -54,13 +54,20 @@ function stripField<T, K extends keyof T>(row: T, key: K): T {
   return typeof v === 'string' ? { ...row, [key]: stripUserinfo(v) } : row;
 }
 
-/** Projects (`HubState.projects`, `GET /projects`): `originUrl` without userinfo. */
-export function redactProjectsForRole<T extends { originUrl?: string | null }>(
-  projects: T[],
-  role: MemberRole,
-): T[] {
+/**
+ * Projects (`HubState.projects`, `GET /projects`): `originUrl`, and each repo URL
+ * of a multi-repo project, without userinfo.
+ */
+export function redactProjectsForRole<
+  T extends { originUrl?: string | null; repos?: ReadonlyArray<{ url: string }> },
+>(projects: T[], role: MemberRole): T[] {
   if (isRoleHigherOrEqual(role, 'admin')) return projects;
-  return projects.map((p) => stripField(p, 'originUrl'));
+  return projects.map((p) => {
+    const out = stripField(p, 'originUrl');
+    return p.repos
+      ? { ...out, repos: p.repos.map((r) => ({ ...r, url: stripUserinfo(r.url) })) }
+      : out;
+  });
 }
 
 /** A workspace (`GET /workspaces[/:id]`, `HubState.workspaces`): each project's `repoUrl`. */

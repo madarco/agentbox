@@ -111,7 +111,11 @@ export async function canonicalWorkspaceRoot(absPath: string): Promise<string> {
   return stripTrailingSlash(resolved);
 }
 
-/** Immediate subfolders that hold a `.git` (a clone, a worktree or a submodule). */
+/**
+ * Immediate subfolders that are clones: a `.git` DIRECTORY. A worktree or a
+ * submodule (a `.git` file) shares another clone's repo and is not a repo of
+ * its own here.
+ */
 async function firstLevelClones(dir: string): Promise<string[]> {
   let entries: { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
   try {
@@ -123,7 +127,8 @@ async function firstLevelClones(dir: string): Promise<string[]> {
   for (const e of entries) {
     if (!e.isDirectory() && !e.isSymbolicLink()) continue;
     if (e.name.startsWith('.') || SCAN_SKIP.has(e.name)) continue;
-    if (await stat(join(dir, e.name, '.git')).catch(() => null)) out.push(join(dir, e.name));
+    const git = await stat(join(dir, e.name, '.git')).catch(() => null);
+    if (git?.isDirectory()) out.push(join(dir, e.name));
   }
   return out.sort((a, b) => a.localeCompare(b));
 }

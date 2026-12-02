@@ -62,7 +62,7 @@ import type { WorkspaceView } from '../../../lib/boxes/types';
 /** A workspace scan as a client posts it: a container folder carries its repos. */
 export type AddWorkspaceScanInput = Omit<AddWorkspaceInput, 'projects'> & {
   projects: (AddWorkspaceInput['projects'][number] & {
-    repos?: { url: string; path?: string }[];
+    repos?: { url: string; path?: string; primary?: boolean }[];
   })[];
 };
 

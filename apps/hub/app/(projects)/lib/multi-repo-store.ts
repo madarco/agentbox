@@ -296,7 +296,9 @@ export function createMultiRepoStore(
             const next = await withFileLock(
               fileOf(found.id),
               async () => {
-                const current = (await read(found.id)) ?? found;
+                const current = await read(found.id);
+                // Deleted since the listing: the folder is unlinked, and a link must not revive it.
+                if (!current) return null;
                 const host = current.hosts[input.machineId] ?? found.hosts[input.machineId]!;
                 const rec: MultiRepoProjectRecord = {
                   ...current,
@@ -314,7 +316,7 @@ export function createMultiRepoStore(
               },
               LOCK,
             );
-            return { record: next, created: false };
+            if (next) return { record: next, created: false };
           }
           const made = input.make();
           const rec = fresh({
@@ -345,10 +347,17 @@ export function createMultiRepoStore(
     },
 
     async remove(id, tenant) {
-      const rec = await read(id);
-      if (!rec || !sameTenant(rec, tenant)) return false;
-      await rm(fileOf(id), { force: true });
-      return true;
+      if (!isMultiRepoProjectId(id)) return false;
+      return withFileLock(
+        fileOf(id),
+        async () => {
+          const rec = await read(id);
+          if (!rec || !sameTenant(rec, tenant)) return false;
+          await rm(fileOf(id), { force: true });
+          return true;
+        },
+        LOCK,
+      );
     },
   };
 }

@@ -425,7 +425,7 @@ export interface WorkspaceBackend {
   addWorkspace(
     input: Omit<AddWorkspaceInput, 'projects'> & {
       projects: (AddWorkspaceInput['projects'][number] & {
-        repos?: { url: string; path?: string }[];
+        repos?: { url: string; path?: string; primary?: boolean }[];
       })[];
     },
     tenant?: TenantScope,

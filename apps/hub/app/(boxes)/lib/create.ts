@@ -156,7 +156,7 @@ export function createBoxCreateBackend({
         // that leases a token, clones the repo and applies the custody seed. A
         // resolvable local workspace goes to the file queue. Same 202 {jobId}.
         // Resolve the project by id server-side — never trust a client path.
-        const workspace = input.projectId ? await resolveProjectPath(input.projectId) : null;
+        const workspace = input.projectId ? await resolveProjectPath(input.projectId, scope) : null;
         const noAgent = input.agent === 'none';
         // A SERVICE agent's box hosts a daemon: an autopause or an idle lapse is
         // an outage, so it defaults to always-on. Derived from the registry row's

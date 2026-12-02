@@ -18,7 +18,7 @@ export interface ScannedProject {
   name: string;
   repoUrl?: string;
   /** A container folder's repos: the hub links it to its multi-repo project. */
-  repos?: { url: string; path?: string }[];
+  repos?: { url: string; path?: string; primary?: boolean }[];
 }
 
 export interface WorkspaceScan {
@@ -59,11 +59,8 @@ export async function scanWorkspace(root: string): Promise<WorkspaceScan> {
     async (path): Promise<ScannedProject> => {
       const container = await scanContainerFolder(path).catch(() => null);
       if (container?.repos.length) {
-        return {
-          path,
-          name: basename(path),
-          repos: container.repos.map((r) => ({ url: r.url, ...(r.path ? { path: r.path } : {}) })),
-        };
+        // The canonical folder: `project link` keys the same folder by it.
+        return { path: container.folder, name: basename(path), repos: container.repos };
       }
       const origin = await readGitOriginUrl(path).catch(() => undefined);
       // Expanded: a workspace project's id hashes its URL, and the hub joins a

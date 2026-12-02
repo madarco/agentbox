@@ -643,7 +643,7 @@ export interface HubApiWorkspaceAdd {
     path: string;
     name?: string;
     repoUrl?: string;
-    repos?: { url: string; path?: string }[];
+    repos?: { url: string; path?: string; primary?: boolean }[];
   }[];
   /** Refresh this record instead of matching by (host, root) then by repo. */
   id?: string;

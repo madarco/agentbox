@@ -15,6 +15,7 @@ import { localFolderOf } from '../../(boxes)/lib/box-view';
 import type { Project } from '../../../lib/boxes/types';
 import { hostBranchOf, hostOriginOf } from '../../../lib/host-git';
 import { isLabProjectDir } from '../../../lib/bench-lab-project';
+import type { TenantScope } from '@agentbox/core';
 import { createMultiRepoStore, isMultiRepoProjectId } from './multi-repo-store';
 import { isHubWorkerClone } from './project-key';
 
@@ -170,12 +171,16 @@ export async function listProjects(
  * when no project the UI could display matches — so `create` never rejects a
  * project the user can actually see on the dashboard.
  */
-export async function resolveProjectPath(projectId: string): Promise<string | null> {
-  // A multi-repo project is its container folder on THIS machine, when it has one.
+export async function resolveProjectPath(
+  projectId: string,
+  tenant?: TenantScope,
+): Promise<string | null> {
+  // A multi-repo project is its container folder on THIS machine, when it has
+  // one, and only for its own organization when the caller names one.
   // TODO(multi-repo Phase 6): a record with no folder here is built by the worker from its repos.
   if (isMultiRepoProjectId(projectId)) {
     const me = tryGetMachineId();
-    const rec = await createMultiRepoStore().get(projectId);
+    const rec = await createMultiRepoStore().get(projectId, tenant);
     return (me && rec?.hosts[me]?.folder) || null;
   }
   const entry = (await listProjectsConfigured()).find((e) => e.hash === projectId);

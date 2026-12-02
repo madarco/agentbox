@@ -89,6 +89,11 @@ describe('container folders (multi-repo projects)', () => {
     expect(await isContainerFolder(join(root, 'shop'))).toBe(true);
     expect(await isContainerFolder(join(root, 'one'))).toBe(false);
     expect(await isContainerFolder(join(root, 'b'))).toBe(false);
+    // A clone and its worktree (a `.git` FILE) are one repo, not a folder of clones.
+    await mkdir(join(root, 'wt', 'api', '.git'), { recursive: true });
+    await mkdir(join(root, 'wt', 'api-wt'), { recursive: true });
+    await writeFile(join(root, 'wt', 'api-wt', '.git'), 'gitdir: ../api/.git/worktrees/x\n');
+    expect(await isContainerFolder(join(root, 'wt'))).toBe(false);
     expect(await containerClones(join(root, 'shop'))).toEqual([
       join(root, 'shop', 'api'),
       join(root, 'shop', 'web'),

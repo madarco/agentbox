@@ -176,10 +176,11 @@ const workspaceProjects = z
               {
                 url: z.string({ error: 'project.repos[].url is required' }).max(2048),
                 path: z.string().max(100).optional(),
+                primary: z.boolean().optional(),
               },
-              { error: 'project.repos must be a list of { url, path? }' },
+              { error: 'project.repos must be a list of { url, path?, primary? }' },
             ),
-            { error: 'project.repos must be a list of { url, path? }' },
+            { error: 'project.repos must be a list of { url, path?, primary? }' },
           )
           .max(32, 'too many repos (max 32)')
           .optional()

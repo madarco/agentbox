@@ -158,6 +158,19 @@ describe('multi-repo store', () => {
     expect(la.record.id).not.toBe(lb.record.id);
   });
 
+  it('a delete wins over a later link: the folder gets a new record, the old one stays gone', async () => {
+    const s = store();
+    const repos = [{ url: API, path: 'api', primary: true as const }];
+    const make = () => ({ name: 'f', repos });
+    const first = await s.link({ machineId: M1, folder: '/f', tenant: ORG_A, make });
+    expect(await s.remove(first.record.id, ORG_A)).toBe(true);
+    expect(await s.update(first.record.id, ORG_A, (r) => r)).toBeNull();
+    const again = await s.link({ machineId: M1, folder: '/f', tenant: ORG_A, make });
+    expect(again.created).toBe(true);
+    expect(again.record.id).not.toBe(first.record.id);
+    expect(await s.get(first.record.id)).toBeNull();
+  });
+
   it('ignores files that are not records', async () => {
     const s = store();
     expect(await s.get('../../etc/passwd')).toBeNull();

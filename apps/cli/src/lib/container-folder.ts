@@ -7,7 +7,12 @@
  */
 import { basename, join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { canonicalWorkspaceRoot, containerClones, isContainerFolder } from '@agentbox/relay';
+import {
+  canonicalWorkspaceRoot,
+  containerClones,
+  isContainerFolder,
+  repoMatchKey,
+} from '@agentbox/relay';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
 import { expandRemoteUrlAtEdge } from '@agentbox/sandbox-core';
 import { parse } from 'yaml';
@@ -58,6 +63,7 @@ export async function scanContainerFolder(dir: string): Promise<ContainerScan | 
   if (declared?.length) return { folder, name, repos: declared, skipped: [] };
   const repos: ContainerRepo[] = [];
   const skipped: string[] = [];
+  const seen = new Set<string>();
   for (const clone of await containerClones(folder)) {
     const origin = await readGitOriginUrl(clone).catch(() => undefined);
     if (!origin) {
@@ -65,7 +71,14 @@ export async function scanContainerFolder(dir: string): Promise<ContainerScan | 
       continue;
     }
     // Expanded: an `~/.ssh/config` alias means nothing on the hub.
-    repos.push({ url: await expandRemoteUrlAtEdge(origin), path: basename(clone) });
+    const url = await expandRemoteUrlAtEdge(origin);
+    const key = repoMatchKey(url) ?? url;
+    if (seen.has(key)) {
+      skipped.push(`${basename(clone)} (a second clone of ${url})`);
+      continue;
+    }
+    seen.add(key);
+    repos.push({ url, path: basename(clone) });
   }
   return { folder, name, repos, skipped };
 }
