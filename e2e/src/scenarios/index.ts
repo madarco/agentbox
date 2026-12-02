@@ -7,6 +7,7 @@ import { s5 } from './s5-host-tools.js';
 import { s6 } from './s6-openclaw.js';
 import { s7 } from './s7-workspace.js';
 import { s8 } from './s8-surfaces.js';
+import { s9 } from './s9-multi-repo.js';
 
 /** In report order. S1 runs first on every target; the rest run in parallel after it. */
-export const SCENARIOS: ScenarioDef[] = [s1, s2, s3, s4, s5, s6, s7, s8];
+export const SCENARIOS: ScenarioDef[] = [s1, s2, s3, s4, s5, s6, s7, s8, s9];
