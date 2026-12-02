@@ -301,6 +301,9 @@ export interface CreateBoxInput {
   // Several repos, each cloned into /workspace/<path> (multi-repo plan §4.3).
   // Alone, or narrowing a multi-repo projectId to a subset of its repos.
   repos?: CreateRepoInput[];
+  // The box's top agentbox.yaml from the sender's folder of clones (with
+  // `repos` only); it wins over a multi-repo project's stored file.
+  config?: string;
   // `repoUrl`'s key as the sender computed it (ssh aliases expanded on its
   // machine). With repoUrl only; the hub uses it to find the seed the PC pushed.
   repoKey?: string;

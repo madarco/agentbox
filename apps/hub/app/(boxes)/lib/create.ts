@@ -28,6 +28,7 @@ import { findAgentSpec, readState, resolveLlmProxyRecord, toFileRow } from '@age
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
 import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 import { resolveCreateRepos, sameRepoSet } from '../../(projects)/lib/multi-repo-create';
+import { checkProjectConfig, overlayKeys } from '../../(projects)/lib/project-config';
 import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
@@ -174,8 +175,13 @@ export function createBoxCreateBackend({
     }
     const mapped = controlPlaneCreateRequest(input, repoUrl);
     if (!mapped.ok) return { ok: false, error: mapped.error };
+    if (input.config !== undefined) {
+      const check = checkProjectConfig(input.config, overlayKeys());
+      if (!check.ok) return { ok: false, error: check.error };
+    }
     if (several?.ok) {
       mapped.request.repos = several.repos;
+      if (input.config !== undefined) mapped.request.config = input.config;
       if (several.projectId) mapped.request.projectId = several.projectId;
       if (several.projectSubset) mapped.request.projectSubset = true;
     }
@@ -216,6 +222,14 @@ export function createBoxCreateBackend({
     return { ok: true, jobId: id };
   }
 
+  /** `input.repos` leaves out some of its multi-repo project's repos (or is not the project's). */
+  async function pickedSubset(input: CreateBoxInput, scope: TenantScope): Promise<boolean> {
+    const record = await projects().get(input.projectId!, scope);
+    if (!record) return true;
+    const r = resolveCreateRepos({ record, repos: input.repos! });
+    return !r.ok || !sameRepoSet(record.repos, r.value);
+  }
+
   return {
     async create(input, _meta, scope = DEFAULT_TENANT_SCOPE): Promise<CreateBoxResult> {
       try {
@@ -247,13 +261,16 @@ export function createBoxCreateBackend({
           if (refusal) return { ok: false, error: refusal };
         }
         // A box built from the project's folder on this machine takes the
-        // folder as it is: there is no subset of it to build.
+        // folder as it is: there is no subset of it to build. Every repo of
+        // the project (a CLI routed to a hub on its own machine, `hub expose`)
+        // is not a subset: the worker clones them.
         if (
           input.repos &&
           input.projectId &&
           isMultiRepoProjectId(input.projectId) &&
           workspace &&
-          existsSync(workspace)
+          existsSync(workspace) &&
+          (await pickedSubset(input, scope))
         ) {
           return {
             ok: false,

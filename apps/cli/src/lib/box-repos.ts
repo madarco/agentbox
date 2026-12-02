@@ -17,6 +17,7 @@ import { tryGetMachineId } from '@agentbox/config';
 import {
   REPO_PATH_RE,
   defaultRepoPath,
+  isNetworkRepoUrl,
   isValidRepoBase,
   loadReposSpec,
   type RepoDecl,
@@ -439,20 +440,7 @@ export async function resolveCreateRepos(args: {
   return committed ? repos.map((r) => (r.path === '' ? r : { ...r, untrusted: true })) : repos;
 }
 
-/**
- * A URL a committed file may name: https, ssh, or scp-style `[user@]host:path`.
- * Never a local path, `file:`, or a `<transport>::` remote helper: a file in
- * a cloned repo must not be able to copy another repo on this disk into a box.
- */
-export function isNetworkRepoUrl(url: string): boolean {
-  const u = url.trim();
-  if (u.includes('::') || /[\s\0]/.test(u)) return false;
-  // Any `scheme://` but these two (`file://`, `http://`, `git://`, ...) is out.
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) return /^(https|ssh):\/\/[^/\s]+\/./i.test(u);
-  // scp form: a host of two or more characters (`C:` is a Windows drive), no `/`
-  // before the `:`, and a path after it.
-  return /^([^@/:]+@)?[A-Za-z0-9][A-Za-z0-9.-]+:[^:]+$/.test(u);
-}
+export { isNetworkRepoUrl };
 
 async function approveCommittedRepos(
   requests: readonly RepoRequest[],

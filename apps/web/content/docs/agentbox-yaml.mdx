@@ -368,9 +368,10 @@ A repo's committed `agentbox.yaml` comes from whoever wrote the repo, and its `r
 
 - Every entry must be a network URL: `https://`, `ssh://` or `user@host:path`. A local path, a `file://` URL or a `<transport>::` URL is refused (to add a folder on this machine, pass it with `--repo` yourself). The clone itself allows only https and ssh.
 - `create` and the agent commands ask before using them, listing each URL. `--carry-yes` (or `AGENTBOX_CARRY_YES=1`) answers yes, as it does for [`carry:`](#carry); `-y` alone does not. A run with no terminal and no `--carry-yes` is refused. Answering no stops the create.
-- A create from the web UI or the tray cannot ask, so it is refused with a message that points to the CLI.
+- A create from the web UI or the tray that your PC's hub builds from your folder cannot ask, so it is refused with a message that points to the CLI.
+- A box a **control box** builds reads the file from its own clone of the repo, on the hub. An extra whose URL is already a repo of one of your projects there (a multi-repo project lists it, or a box was built from it) is cloned as is. Any other URL needs an approval, which the hub puts in its approvals queue listing every new URL: answer it in the web UI, the tray, `agentbox agent approve <id>`, or the terminal of the `create` / agent command that asked for the box (which asks you there, or approves it with `--carry-yes`). That is the only question: the CLI does not also ask before sending the create. A denied approval, or one left unanswered for 15 minutes, fails the create with a message naming the URLs. The control box reads the file of your **pushed** branch, so a create whose local `repos:` differs from it (an uncommitted or unpushed edit) is refused: commit and push it, or use `--local`.
 
-The top file of a folder of clones is not part of any repo (you wrote it), so its `repos:` is used without a question.
+The top file of a folder of clones is not part of any repo (you wrote it), so its `repos:` is used without a question. A multi-repo project's file stored on the hub is written by an admin, so its repos are not asked about either.
 
 `create` lists every repo and where it comes from before it builds the box:
 
@@ -381,7 +382,7 @@ repos:
   /workspace/lib  cloned from git@github.com:acme/lib.git
 ```
 
-A box with several repos cannot be built on a control box yet; create it with `--local`.
+On a control box, a create from a folder of clones sends the folder's repos (its `repos:`, else the clones it holds, or `--repo`), its multi-repo project (linked on first use, as `agentbox project link` does) and its top `agentbox.yaml`, which wins over the project's stored file for that box. The hub clones each repo, and each checkout's untracked and `.env` files travel as for one repo; the folder's own `carry:` is not applied there (the CLI warns). `--repo` from inside a repo cannot be built on a control box yet; list the extras in its `repos:` instead, or create the box with `--local`.
 
 ## defaults
 

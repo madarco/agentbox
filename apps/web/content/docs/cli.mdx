@@ -88,6 +88,8 @@ agentbox claude --repo ../web
 
 A URL is resolved like a `repos:` entry: the folder at its path, then your checkout of it elsewhere on this machine, then a clone on your machine for a cloud box; a docker box with no checkout is refused. `create` prints the list before it builds the box.
 
+On a [control box](/docs/deployed-hub), a create from a folder of clones goes to the hub with its repos instead of building on this machine: `--repo` (else the folder's `repos:`, else its clones) becomes the repo list the hub clones, a folder source by its `origin`. Each repo with a checkout here starts from that checkout's current branch (`--from-branch` sets the primary's), and the folder's `agentbox.yaml` goes with it. `--repo` from inside a repo has no such route yet: use `--local`, or list the extras in the repo's `repos:`.
+
 <Callout type="warn" title="HEADS UP">
   `-i` / `--initial-prompt` is AgentBox's background-queue prompt, not the agent's own `-p` print
   mode. To run the agent headless, pass it after `--` (e.g. `agentbox claude -- -p "..."`). Note

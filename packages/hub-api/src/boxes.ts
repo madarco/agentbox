@@ -18,7 +18,7 @@ import { perfTurnGroupSchema } from './benchmarks.js';
 import { describe as describeMini } from 'zod/mini';
 import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
-import { branchListSchema } from './projects.js';
+import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
 
 const isoDate = z.iso.datetime();
@@ -518,6 +518,13 @@ export const createBoxSchema = z.object({
     .max(32)
     .describe(
       "Several repos, each cloned into `/workspace/<path>` (no repo at `/workspace`). Alone: a one-off set with no multi-repo project (the box groups under its primary repo). With a multi-repo `projectId`: a subset of that project's repos (matched by URL, any spelling); the box stays in the project and gets its stored agentbox.yaml. Every URL gets the same checks as `repoUrl`. Not with `repoUrl`, nor with a repo project's id.",
+    )
+    .optional(),
+  config: z
+    .string()
+    .max(PROJECT_CONFIG_MAX_BYTES)
+    .describe(
+      "The box's top `agentbox.yaml` (raw YAML, at most 64 KiB), with `repos` only: a PC creating from its folder of clones sends the folder's own file, which wins over a multi-repo project's stored one for this box. Checked like a stored file (`PUT /projects/{id}/config`). The worker writes it to `/workspace/agentbox.yaml` after the clones.",
     )
     .optional(),
   repoUrlAsWritten: z

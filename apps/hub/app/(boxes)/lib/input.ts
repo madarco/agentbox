@@ -109,7 +109,7 @@ export function parseCreateBox(
   const { projectId, repoUrl, repos, agent, provider, name, prompt, fromBranch, setupWizard } =
     body;
   const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
-  const { repoUrlAsWritten, projectSubdir } = body;
+  const { repoUrlAsWritten, projectSubdir, config } = body;
   // Exactly one of projectId / repoUrl / repos: projectId → a registered project
   // on the hub's machine (local file queue) or a multi-repo project; repoUrl →
   // the origin the control-plane worker clones (no local checkout); repos →
@@ -124,6 +124,9 @@ export function parseCreateBox(
   }
   if (hasRepo && hasRepos) {
     return { ok: false, message: 'send exactly one of repoUrl or repos, not both' };
+  }
+  if (config !== undefined && (typeof config !== 'string' || !hasRepos)) {
+    return { ok: false, message: 'config is a string, sent with repos' };
   }
   // With a project, `repos` picks some of ITS repos; a repo project has one.
   if (hasProject && hasRepos && !isMultiRepoProjectId(projectId as string)) {
@@ -219,6 +222,7 @@ export function parseCreateBox(
       projectId: hasProject ? (projectId as string) : undefined,
       repoUrl: hasRepo ? (repoUrl as string) : undefined,
       ...(rp.value ? { repos: rp.value } : {}),
+      ...(typeof config === 'string' ? { config } : {}),
       agent: agent as CreateBoxInput['agent'],
       provider: provider as CreateBoxInput['provider'],
       name,

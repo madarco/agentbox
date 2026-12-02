@@ -72,6 +72,12 @@ export interface CreateJobRequest {
    */
   projectSubset?: true;
   /**
+   * The box's top `agentbox.yaml`, sent by a PC creating from its folder of
+   * clones (multi-repo plan §4.4): written instead of the project's stored
+   * file. Only with `repos`.
+   */
+  config?: string;
+  /**
    * `repoUrl`'s repo key as the REQUESTING machine computed it, its
    * `~/.ssh/config` aliases expanded. The PC filed the seed under this key's
    * slug and the box registers with it; the worker cannot recompute it.

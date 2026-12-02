@@ -101,7 +101,8 @@ import { detectHostSession, registerHostManager } from '../../lib/host-session.j
 import { workspaceHub } from '../../lib/workspace-ref.js';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
 import { reportCheckoutInBackground } from '../../lib/checkouts-report.js';
-import { declaresRepos, resolveReposOrExit } from '../../lib/box-repos-cli.js';
+import { resolveReposOrExit } from '../../lib/box-repos-cli.js';
+import { hubRepoRefusal } from '../../control-plane/hub-repos.js';
 import type { BoxRepoSource } from '@agentbox/core';
 import { skillSelectionFromFlags } from '../../lib/skills/selection.js';
 import { autoSeedSkills } from '../../lib/skills/auto-seed.js';
@@ -325,10 +326,12 @@ export async function runAgentCreate(
       forceHub: opts.viaHub,
       forceLocal: opts.local,
       urlFlag: opts.url,
+      containerFolders: { ...(opts.repo ? { repoFlags: opts.repo } : {}) },
     }));
 
   // The box's repos (`--repo`, else `repos:`), resolved once on the first local
-  // route that builds a box; a control-box route refuses them (Phase 6).
+  // route that builds a box. A control-box route sends a folder of clones'
+  // repos and lets the hub read (and approve) a repo's committed `repos:`.
   let reposPromise: Promise<BoxRepoSource[] | undefined> | undefined;
   const boxRepos = (): Promise<BoxRepoSource[] | undefined> =>
     (reposPromise ??= resolveReposOrExit({
@@ -339,13 +342,8 @@ export async function runAgentCreate(
       onClose: () => cmdLog.close(),
     }));
   const refuseReposOnHub = async (): Promise<void> => {
-    const declared = await declaresRepos(opts.workspace, opts.repo);
-    if (declared) {
-      fail(
-        `${declared} cannot be built on a control box yet; create this box on your PC with --local`,
-        1,
-      );
-    }
+    const refusal = await hubRepoRefusal(projectRoot, opts.repo);
+    if (refusal) fail(refusal, 1);
   };
 
   // Read through getters, not values: the body resolves both AFTER this bag is
@@ -639,8 +637,11 @@ export async function runAgentCreate(
         onClose: () => cmdLog.close(),
       });
       const res = await withHubJobLine(
-        (onStatus) =>
+        (onStatus, ask) =>
           enqueueAgentJobViaHub({
+            ...(opts.repo ? { repoFlags: opts.repo } : {}),
+            ...(opts.carryYes ? { carryYes: true } : {}),
+            ask,
             providerName,
             remoteHost,
             projectRoot,
@@ -966,8 +967,11 @@ export async function runAgentCreate(
       });
       for (const w of hubOpts.warnings) log.warn(w);
       const adopted = await withHubJobLine(
-        (onStatus) =>
+        (onStatus, ask) =>
           createCloudBoxViaHubAndAdopt({
+            ...(opts.repo ? { repoFlags: opts.repo } : {}),
+            ...(opts.carryYes ? { carryYes: true } : {}),
+            ask,
             providerName,
             remoteHost,
             projectRoot,
