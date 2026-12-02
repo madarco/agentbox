@@ -49,6 +49,7 @@ export {
 export { renderPortsTable, renderStatusTable, renderTaskTable } from './render.js';
 export {
   parseConfig,
+  parseConfigFiles,
   loadConfig,
   validateUnitGraph,
   ConfigError,
@@ -67,6 +68,14 @@ export {
   type TaskSpec,
   type RunOnceSpec,
 } from './config.js';
+export {
+  parseIncludeList,
+  readIncludedFiles,
+  readConfigTexts,
+  IncludeError,
+  type IncludeEntry,
+  type IncludedFile,
+} from './include.js';
 export {
   parseCarryRaw,
   parseCarrySection,
@@ -98,6 +107,7 @@ export {
   parseToolsRaw,
   parseToolsSection,
   loadToolsSection,
+  loadToolsSpec,
   ToolsConfigError,
   type ToolRequest,
 } from './tools-spec.js';

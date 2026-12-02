@@ -1,5 +1,7 @@
 import { readFile } from 'node:fs/promises';
+import { basename, dirname } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { IncludeError, parseIncludeList, readIncludedFiles, type IncludedFile } from './include.js';
 import { parseReplacements, type ReplaceRule } from './replace.js';
 
 export type RestartPolicy = 'always' | 'on-failure' | 'never';
@@ -263,8 +265,11 @@ function parseNeeds(raw: unknown, where: string): string[] {
     if (typeof item !== 'string') {
       throw new ConfigError(`${where}[${String(i)}] must be a string`);
     }
-    if (!/^[A-Za-z0-9_-]+$/.test(item)) {
-      throw new ConfigError(`${where}[${String(i)}] "${item}" must match [A-Za-z0-9_-]+`);
+    // `folder:name` names a unit of an included file (see `include:`).
+    if (!/^(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_-]+$/.test(item)) {
+      throw new ConfigError(
+        `${where}[${String(i)}] "${item}" must match [A-Za-z0-9_-]+ (or <folder>:<name>)`,
+      );
     }
     if (seen.has(item)) continue;
     seen.add(item);
@@ -554,7 +559,7 @@ function parsePortNumber(raw: unknown, where: string): number {
   return raw;
 }
 
-function parseService(name: string, raw: unknown): ServiceSpec {
+function parseService(name: string, raw: unknown, containerDefault = name): ServiceSpec {
   const where = `services.${name}`;
   if (!isPlainObject(raw)) {
     throw new ConfigError(`${where} must be a mapping`);
@@ -583,7 +588,7 @@ function parseService(name: string, raw: unknown): ServiceSpec {
     if (raw.env !== undefined) {
       throw new ConfigError(`${where}.env is not valid for an image service — use image.env`);
     }
-    const img = parseImage(raw.image, where, name);
+    const img = parseImage(raw.image, where, containerDefault);
     const command = synthesizeImageCommand({
       image: img.name,
       name: img.containerName,
@@ -687,6 +692,9 @@ const TOP_LEVEL_KEYS = new Set([
   'carry',
   'replacements',
   'tools',
+  'include',
+  // Host-side (multi-repo `repos:`): read by the host before the box exists.
+  'repos',
 ]);
 
 /** Options both parsers take. */
@@ -768,26 +776,24 @@ export function validateUnitGraph(tasks: TaskSpec[], services: ServiceSpec[]): v
   }
 }
 
-export function parseConfig(text: string, opts: ParseConfigOptions = {}): CtlConfig {
-  unknownKeyWarnings = [];
-  let doc: unknown;
-  try {
-    doc = parseYaml(text);
-  } catch (err) {
-    throw new ConfigError(`yaml parse error: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  if (doc === null || doc === undefined) {
-    return { services: [], tasks: [], replacements: {}, warnings: [] };
-  }
-  if (!isPlainObject(doc)) {
-    throw new ConfigError('top-level config must be a mapping');
-  }
-  const topLevel =
-    opts.extraTopLevelKeys && opts.extraTopLevelKeys.length > 0
-      ? new Set([...TOP_LEVEL_KEYS, ...opts.extraTopLevelKeys])
-      : TOP_LEVEL_KEYS;
-  warnUnknownKeys(doc, topLevel, '(root)');
+/** Top-level keys an included file may set; everything else is box-wide. */
+const INCLUDED_FILE_KEYS = new Set(['services', 'tasks', 'carry', 'tools']);
 
+function parseDoc(text: string, where: string): unknown {
+  try {
+    return parseYaml(text);
+  } catch (err) {
+    throw new ConfigError(
+      `${where}yaml parse error: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+/** Services and tasks of one file, names as written (no prefix yet). */
+function parseUnits(
+  doc: Record<string, unknown>,
+  containerName: (name: string) => string = (n) => n,
+): { services: ServiceSpec[]; tasks: TaskSpec[] } {
   const services: ServiceSpec[] = [];
   const servicesRaw = doc.services;
   if (servicesRaw !== undefined && servicesRaw !== null) {
@@ -798,7 +804,7 @@ export function parseConfig(text: string, opts: ParseConfigOptions = {}): CtlCon
       if (!/^[A-Za-z0-9_-]+$/.test(name)) {
         throw new ConfigError(`service name "${name}" must match [A-Za-z0-9_-]+`);
       }
-      services.push(parseService(name, raw));
+      services.push(parseService(name, raw, containerName(name)));
     }
   }
 
@@ -815,6 +821,130 @@ export function parseConfig(text: string, opts: ParseConfigOptions = {}): CtlCon
       tasks.push(parseTask(name, raw));
     }
   }
+  return { services, tasks };
+}
+
+/**
+ * One included file's units, renamed into the box namespace: `dev` in `web/`
+ * becomes `web:dev`, a bare `needs:` names this file's unit when it declares
+ * one (else a top-file unit), and a relative or default `cwd` resolves against
+ * the file's folder, so a repo's own file behaves as when that repo is the
+ * primary.
+ */
+function parseIncludedUnits(
+  inc: IncludedFile,
+  doc: Record<string, unknown>,
+  boxWideKeys: ReadonlySet<string>,
+): { services: ServiceSpec[]; tasks: TaskSpec[] } {
+  for (const key of Object.keys(doc)) {
+    if (INCLUDED_FILE_KEYS.has(key)) continue;
+    if (boxWideKeys.has(key)) {
+      unknownKeyWarnings.push(
+        `"${key}" is box-wide and only read from the top agentbox.yaml — ignored here`,
+      );
+    } else {
+      unknownKeyWarnings.push(
+        `(root) has unknown key "${key}" — ignored (typo, or written by a newer agentbox)`,
+      );
+    }
+  }
+  const { prefix, folder } = inc;
+  const { services, tasks } = parseUnits(doc, (n) => (prefix ? `${prefix}-${n}` : n));
+  if (!prefix) return { services, tasks };
+
+  const own = new Set([...services.map((s) => s.name), ...tasks.map((t) => t.name)]);
+  const rename = (n: string): string => `${prefix}:${n}`;
+  const mapNeeds = (needs: string[]): string[] =>
+    needs.map((n) => (!n.includes(':') && own.has(n) ? rename(n) : n));
+  const mapCwd = (cwd: string | undefined): string =>
+    cwd === undefined ? folder : cwd.startsWith('/') ? cwd : `${folder}/${cwd}`;
+  return {
+    services: services.map((s) => ({
+      ...s,
+      name: rename(s.name),
+      cwd: mapCwd(s.cwd),
+      needs: mapNeeds(s.needs),
+    })),
+    tasks: tasks.map((t) => ({
+      ...t,
+      name: rename(t.name),
+      cwd: mapCwd(t.cwd),
+      needs: mapNeeds(t.needs),
+    })),
+  };
+}
+
+/** Ports a service claims: its `expose.port`, its image `ports` (host side), its port probe. */
+function claimedPorts(s: ServiceSpec): number[] {
+  const out = new Set<number>();
+  if (s.expose) out.add(s.expose.port);
+  for (const p of s.ports ?? []) out.add(Number(p.split(':')[0]));
+  if (s.readyWhen?.kind === 'port') out.add(s.readyWhen.port);
+  return [...out];
+}
+
+/**
+ * Clashes that only exist once several files share one box: two services on
+ * one port, or two claiming the box web URL. Both refuse the start, naming both
+ * files. Checks inside a single file are left as they were before `include:`.
+ */
+function checkCrossFileClashes(services: ServiceSpec[], fileOf: Map<string, string>): void {
+  const label = (s: ServiceSpec): string => `"${s.name}" (${fileOf.get(s.name) ?? '?'})`;
+  const byPort = new Map<number, ServiceSpec>();
+  for (const s of services) {
+    for (const port of claimedPorts(s)) {
+      const other = byPort.get(port);
+      if (!other) {
+        byPort.set(port, s);
+        continue;
+      }
+      if (other !== s && fileOf.get(other.name) !== fileOf.get(s.name)) {
+        throw new ConfigError(
+          `port ${String(port)} is used by service ${label(other)} and service ${label(s)}; ` +
+            'change one of them',
+        );
+      }
+    }
+  }
+}
+
+export function parseConfig(text: string, opts: ParseConfigOptions = {}): CtlConfig {
+  return parseConfigFiles(text, [], opts);
+}
+
+/**
+ * The top `agentbox.yaml` plus the files its `include:` pulls in (already read,
+ * see `readIncludedFiles`). With no `include:` this is exactly `parseConfig`.
+ * `topFile` only names the top file in messages.
+ */
+export function parseConfigFiles(
+  text: string,
+  included: readonly IncludedFile[],
+  opts: ParseConfigOptions = {},
+  topFile = 'agentbox.yaml',
+): CtlConfig {
+  unknownKeyWarnings = [];
+  const doc = parseDoc(text, '');
+  if (doc === null || doc === undefined) {
+    return { services: [], tasks: [], replacements: {}, warnings: [] };
+  }
+  if (!isPlainObject(doc)) {
+    throw new ConfigError('top-level config must be a mapping');
+  }
+  const topLevel =
+    opts.extraTopLevelKeys && opts.extraTopLevelKeys.length > 0
+      ? new Set([...TOP_LEVEL_KEYS, ...opts.extraTopLevelKeys])
+      : TOP_LEVEL_KEYS;
+  warnUnknownKeys(doc, topLevel, '(root)');
+
+  try {
+    parseIncludeList(doc.include, []);
+  } catch (err) {
+    if (err instanceof IncludeError) throw new ConfigError(err.message);
+    throw err;
+  }
+
+  const { services, tasks } = parseUnits(doc);
 
   // ide: parsed only enough to confirm it's an object; contents are host-side
   // and the supervisor doesn't touch them. Schema is permissive here too.
@@ -830,14 +960,48 @@ export function parseConfig(text: string, opts: ParseConfigOptions = {}): CtlCon
     throw new ConfigError('defaults must be a mapping');
   }
 
+  const fileOf = new Map<string, string>();
+  if (included.length > 0) {
+    for (const u of [...services, ...tasks]) fileOf.set(u.name, topFile);
+    const boxWide = new Set([...topLevel, 'include'].filter((k) => !INCLUDED_FILE_KEYS.has(k)));
+    for (const inc of included) {
+      const mark = unknownKeyWarnings.length;
+      try {
+        const incDoc = parseDoc(inc.text, '');
+        if (incDoc === null || incDoc === undefined) continue;
+        if (!isPlainObject(incDoc)) throw new ConfigError('top-level config must be a mapping');
+        const units = parseIncludedUnits(inc, incDoc, boxWide);
+        for (const u of [...units.services, ...units.tasks]) {
+          const prev = fileOf.get(u.name);
+          if (prev !== undefined) {
+            throw new ConfigError(`unit name "${u.name}" is also declared in ${prev}`);
+          }
+          fileOf.set(u.name, inc.file);
+        }
+        services.push(...units.services);
+        tasks.push(...units.tasks);
+      } catch (err) {
+        if (err instanceof ConfigError) throw new ConfigError(`${inc.file}: ${err.message}`);
+        throw err;
+      } finally {
+        for (let i = mark; i < unknownKeyWarnings.length; i++) {
+          unknownKeyWarnings[i] = `${inc.file}: ${unknownKeyWarnings[i]!}`;
+        }
+      }
+    }
+  }
+
   validateUnitGraph(tasks, services);
 
   const exposed = services.filter((s) => s.expose);
   if (exposed.length > 1) {
-    throw new ConfigError(
-      `at most one service may set expose: (got: ${exposed.map((s) => s.name).join(', ')})`,
-    );
+    const names =
+      included.length > 0
+        ? exposed.map((s) => `${s.name} (${fileOf.get(s.name) ?? topFile})`)
+        : exposed.map((s) => s.name);
+    throw new ConfigError(`at most one service may set expose: (got: ${names.join(', ')})`);
   }
+  if (included.length > 0) checkCrossFileClashes(services, fileOf);
 
   let replacements: Record<string, ReplaceRule[]>;
   try {
@@ -849,6 +1013,10 @@ export function parseConfig(text: string, opts: ParseConfigOptions = {}): CtlCon
   return { services, tasks, replacements, warnings: unknownKeyWarnings };
 }
 
+/**
+ * Read `path` and every file its `include:` names (relative to its folder).
+ * `reload` comes through here, so an edit to an included file is picked up.
+ */
 export async function loadConfig(path: string, opts: ParseConfigOptions = {}): Promise<CtlConfig> {
   let text: string;
   try {
@@ -859,7 +1027,17 @@ export async function loadConfig(path: string, opts: ParseConfigOptions = {}): P
     }
     throw err;
   }
-  return parseConfig(text, opts);
+  const doc = parseDoc(text, '');
+  const includeWarnings: string[] = [];
+  let included: IncludedFile[];
+  try {
+    included = await readIncludedFiles(doc, dirname(path), includeWarnings, basename(path));
+  } catch (err) {
+    if (err instanceof IncludeError) throw new ConfigError(err.message);
+    throw err;
+  }
+  const cfg = parseConfigFiles(text, included, opts, basename(path));
+  return { ...cfg, warnings: [...includeWarnings, ...cfg.warnings] };
 }
 
 export function describeCommand(cmd: string | string[]): string {

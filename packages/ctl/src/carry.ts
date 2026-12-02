@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { CarryItem } from '@agentbox/core';
+import { readConfigTexts, type IncludedFile } from './include.js';
 import { parseReplacementsSection, parseReplaceRules, type ReplaceRule } from './replace.js';
 
 // Re-exported so `@agentbox/ctl`'s existing importers are unchanged; the type
@@ -273,11 +274,42 @@ export async function loadCarrySection(path: string): Promise<CarryItem[]> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
   }
-  return parseCarrySection(text);
+  const items = parseCarrySection(text);
+  const { included } = await readConfigTexts(dirname(path));
+  return [...items, ...includedCarry(included)];
 }
 
 /**
- * Both halves the carry gate needs, from one read of `<projectRoot>/agentbox.yaml`.
+ * `carry:` of the files `include:` pulls in. A `./src` is relative to the
+ * included file's folder, so it is rebased onto the project root; `dest` is a
+ * box path and stays as written. A malformed included block names its file.
+ */
+function includedCarry(included: readonly IncludedFile[]): CarryItem[] {
+  const out: CarryItem[] = [];
+  for (const inc of included) {
+    let items: CarryItem[];
+    try {
+      items = parseCarrySection(inc.text);
+    } catch (err) {
+      throw new CarryConfigError(
+        `${inc.file}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    for (const item of items) {
+      out.push(
+        inc.folder && item.src.startsWith('./')
+          ? { ...item, src: `./${inc.folder}/${item.src.slice(2)}` }
+          : item,
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * Both halves the carry gate needs, from one read of `<projectRoot>/agentbox.yaml`
+ * (plus the files it includes: their `carry:` merges, `replacements:` is box-wide
+ * and comes from the top file only).
  *
  * The gate itself lives in `@agentbox/sandbox-core`, which cannot import this
  * package (ctl -> relay -> sandbox-core would cycle), so parsing stays here and
@@ -286,11 +318,9 @@ export async function loadCarrySection(path: string): Promise<CarryItem[]> {
 export async function loadCarrySpec(
   projectRoot: string,
 ): Promise<{ items: CarryItem[]; replacements: Record<string, ReplaceRule[]> }> {
-  let text = '';
-  try {
-    text = await readFile(join(projectRoot, 'agentbox.yaml'), 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-  return { items: parseCarrySection(text), replacements: parseReplacementsSection(text) };
+  const { top, included } = await readConfigTexts(projectRoot);
+  return {
+    items: [...parseCarrySection(top), ...includedCarry(included)],
+    replacements: parseReplacementsSection(top),
+  };
 }

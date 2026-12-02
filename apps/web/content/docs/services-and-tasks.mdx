@@ -32,6 +32,17 @@ services:
 
 For the full set of service and task fields, see the [agentbox.yaml reference](/docs/agentbox-yaml).
 
+### Several repos in one box
+
+When `/workspace` holds several repos, the top `agentbox.yaml` can pull in each repo's own file instead of repeating it:
+
+```yaml
+# agentbox.yaml — in the folder that holds api/ and web/
+include: [api/agentbox.yaml, web/agentbox.yaml]
+```
+
+Each included file's units run from its own folder and are named after it: `dev` in `web/agentbox.yaml` becomes `web:dev`, and `needs: [api:migrate]` waits on a task of the api file. Two services of different files on one port, or both claiming the box web URL, stop the box from starting with an error that names both files. The full rules are in the [include reference](/docs/agentbox-yaml#include).
+
 <Callout title="TIP">
   The setup wizard writes a starter `agentbox.yaml` for you on first create — see [teleport a
   project](/docs/teleport-a-project). Hand-edit it afterward.

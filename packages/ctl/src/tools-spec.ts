@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { parse as parseYaml } from 'yaml';
+import { readConfigTexts } from './include.js';
 
 /**
  * The host-side `tools:` block in `agentbox.yaml` — a project's *request*
@@ -142,6 +143,35 @@ export async function loadToolsSection(path: string): Promise<ToolRequest[]> {
     throw err;
   }
   return parseToolsSection(text);
+}
+
+/**
+ * The `tools:` requests of `<projectRoot>/agentbox.yaml` plus the files its
+ * `include:` pulls in. One request per name: the top file wins, then include
+ * order.
+ */
+export async function loadToolsSpec(projectRoot: string): Promise<ToolRequest[]> {
+  const { top, included } = await readConfigTexts(projectRoot);
+  const out: ToolRequest[] = [];
+  const seen = new Set<string>();
+  const add = (reqs: ToolRequest[]): void => {
+    for (const r of reqs) {
+      if (seen.has(r.name)) continue;
+      seen.add(r.name);
+      out.push(r);
+    }
+  };
+  add(parseToolsSection(top));
+  for (const inc of included) {
+    try {
+      add(parseToolsSection(inc.text));
+    } catch (err) {
+      throw new ToolsConfigError(
+        `${inc.file}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return out;
 }
 
 // Patterns are compiled here so a typo in agentbox.yaml fails at parse time

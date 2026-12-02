@@ -54,6 +54,23 @@
     },
     "tools": {
       "$ref": "#/$defs/tools"
+    },
+    "include": {
+      "type": "array",
+      "description": "Other agentbox.yaml files to merge into this one, relative to this file's folder (e.g. the repos' own files: [api/agentbox.yaml, web/agentbox.yaml]). Their services and tasks are named <folder>:<name>, their relative cwd resolves against their folder, their carry: and tools: merge; box-wide keys (ide, defaults, replacements, repos, include) are only read from this top file. One level, no '..', a missing file is a warning.",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9_./-]+$"
+      },
+      "uniqueItems": true
+    },
+    "repos": {
+      "type": "array",
+      "description": "Host-side list of the repos this box holds (multi-repo). Read by the host before the box exists; the supervisor ignores it, and an included file's repos: is ignored with a warning.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
     }
   },
   "$defs": {
@@ -205,10 +222,10 @@
     },
     "needs": {
       "type": "array",
-      "description": "Names of tasks or services that must reach their terminal-good state before this unit starts.",
+      "description": "Names of tasks or services that must reach their terminal-good state before this unit starts. A unit of an included file is named <folder>:<name>.",
       "items": {
         "type": "string",
-        "pattern": "^[A-Za-z0-9_-]+$"
+        "pattern": "^(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_-]+$"
       },
       "uniqueItems": true
     },
