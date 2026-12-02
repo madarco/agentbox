@@ -147,6 +147,17 @@ export function repoHeader(repo: Pick<BoxRepo, 'name' | 'containerPath'>): strin
   return `==> ${repo.name} (${repo.containerPath}) <==`;
 }
 
+/**
+ * Two captured outputs as one text, each ending on its own line: exec results
+ * come with their final newline stripped, so a plain concat glues them.
+ */
+export function joinOutput(...parts: string[]): string {
+  return parts
+    .filter((p) => p.length > 0)
+    .map((p) => (p.endsWith('\n') ? p : `${p}\n`))
+    .join('');
+}
+
 /** One repo's leg of a multi-repo command: its result, or why it was skipped. */
 export interface RepoRun {
   repo: Pick<BoxRepo, 'name' | 'containerPath'>;
@@ -166,7 +177,7 @@ export function combineRepoRuns(runs: readonly RepoRun[]): ExecResult {
   for (const run of runs) {
     let body = '';
     if (run.result) {
-      body = `${run.result.stdout}${run.result.stderr}`;
+      body = joinOutput(run.result.stdout, run.result.stderr);
       if (run.result.exitCode !== 0) {
         if (exitCode === 0) exitCode = run.result.exitCode;
         if (!body.trim()) body = `exited ${String(run.result.exitCode)}\n`;

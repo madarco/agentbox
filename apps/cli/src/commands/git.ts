@@ -66,10 +66,21 @@ async function runInBox(box: BoxRecord, argv: string[], cwd = WORKSPACE): Promis
   return provider.exec(box, argv, { cwd });
 }
 
-async function runAndStream(box: BoxRecord, argv: string[], cwd = WORKSPACE): Promise<number> {
+/**
+ * `ownLines`: end each stream on a newline, for a per-repo block (exec output
+ * comes with its final newline stripped, so the next header would glue on).
+ * Off for the single-repo path, whose bytes stay as they were.
+ */
+async function runAndStream(
+  box: BoxRecord,
+  argv: string[],
+  cwd = WORKSPACE,
+  ownLines = false,
+): Promise<number> {
   const r = await runInBox(box, argv, cwd);
-  if (r.stdout) process.stdout.write(r.stdout);
-  if (r.stderr) process.stderr.write(r.stderr);
+  const out = (s: string) => (ownLines && !s.endsWith('\n') ? `${s}\n` : s);
+  if (r.stdout) process.stdout.write(out(r.stdout));
+  if (r.stderr) process.stderr.write(out(r.stderr));
   return r.exitCode;
 }
 
@@ -106,9 +117,10 @@ async function hostInitiatedArgs(
 async function runCall<P extends PredictedGitParams | PredictedGhPrParams>(
   box: BoxRecord,
   call: BoxCall<P>,
+  ownLines = false,
 ): Promise<number> {
   const tokenArgs = await hostInitiatedArgs(box.id, call.method, call.predicted);
-  return runAndStream(box, withToken(call, tokenArgs), call.cwd);
+  return runAndStream(box, withToken(call, tokenArgs), call.cwd, ownLines);
 }
 
 /**
@@ -231,7 +243,8 @@ const fetchCommand = new Command('fetch')
       // still mint a token so future relay hardening that adds a prompt
       // doesn't break this command silently.
       const t = boxRepoTargets(box, opts.repo);
-      const run = (repo: BoxRepo) => runCall(box, fetchCall(opts.remote, args, repo.containerPath));
+      const run = (repo: BoxRepo) =>
+        runCall(box, fetchCall(opts.remote, args, repo.containerPath), true);
       if ('legacy' in t) await exitWith(await runCall(box, fetchCall(opts.remote, args)));
       else if ('one' in t) await exitWith(await run(t.one));
       else await exitWith(await eachRepo(t.all, run));
@@ -362,7 +375,7 @@ const statusCommand = new Command('status')
       else if ('one' in t) await exitWith(await runAndStream(box, argv, t.one.containerPath));
       else {
         await exitWith(
-          await eachRepo(t.all, (repo) => runAndStream(box, argv, repo.containerPath)),
+          await eachRepo(t.all, (repo) => runAndStream(box, argv, repo.containerPath, true)),
         );
       }
     } catch (err) {
@@ -434,8 +447,8 @@ function buildPrSubcommand(op: GhPrOp): Command {
     .action(async (boxRef: string, args: string[], opts: { repo?: string; all?: boolean }) => {
       try {
         const box = await resolveBoxOrExit(boxRef);
-        const forRepo = (repo: BoxRepo) =>
-          runCall(box, prCall(op, repo.worktree?.branch, args, repo.containerPath));
+        const forRepo = (repo: BoxRepo, ownLines = false) =>
+          runCall(box, prCall(op, repo.worktree?.branch, args, repo.containerPath), ownLines);
         const t = boxRepoTargets(box, opts.repo);
         if ('legacy' in t) {
           await exitWith(await runCall(box, prCall(op, rootBranchOf(box), args)));
@@ -456,7 +469,7 @@ function buildPrSubcommand(op: GhPrOp): Command {
         );
         if ('error' in picked) throw new BoxRepoError(picked.error);
         if (picked.repos.length === 1 && !opts.all) await exitWith(await forRepo(picked.repos[0]!));
-        await exitWith(await eachRepo(picked.repos, forRepo));
+        await exitWith(await eachRepo(picked.repos, (repo) => forRepo(repo, true)));
       } catch (err) {
         handleGitError(err);
       }

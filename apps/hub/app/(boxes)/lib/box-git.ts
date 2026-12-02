@@ -13,6 +13,7 @@ import {
   BoxRepoError,
   boxRepoTargets,
   combineRepoRuns,
+  joinOutput,
   needsRepoError,
   probeSaysAhead,
   resolveBoxRepo,
@@ -334,8 +335,8 @@ export function createBoxGitBackend({
             const pulled = await pullIn(repo);
             return {
               exitCode: pulled.exitCode,
-              stdout: co.stdout + pulled.stdout,
-              stderr: co.stderr + pulled.stderr,
+              stdout: joinOutput(co.stdout, pulled.stdout),
+              stderr: joinOutput(co.stderr, pulled.stderr),
             };
           };
           const t = boxRepoTargets(box, ref);

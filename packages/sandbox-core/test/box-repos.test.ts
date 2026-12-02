@@ -9,6 +9,7 @@ import {
   boxRepoTargets,
   combineRepoRuns,
   isMultiRepoBox,
+  joinOutput,
   needsRepoError,
   originRepoNames,
   probeSaysAhead,
@@ -277,5 +278,19 @@ describe('a lone clone named explicitly', () => {
     expect(boxRepoTargets(lone, undefined)).toEqual({ legacy: true });
     const t = boxRepoTargets(lone, 'web');
     expect('one' in t && t.one.containerPath).toBe('/workspace/web');
+  });
+});
+
+describe('joinOutput', () => {
+  it('puts each captured output on its own lines (exec strips the final newline)', () => {
+    expect(joinOutput("Switched to 'x'", 'fatal: no')).toBe("Switched to 'x'\nfatal: no\n");
+    expect(joinOutput('a\n', '', 'b')).toBe('a\nb\n');
+    const r = combineRepoRuns([
+      {
+        repo: { name: 'web', containerPath: '/workspace/web' },
+        result: { exitCode: 1, stdout: 'out', stderr: 'err' },
+      },
+    ]);
+    expect(r.stdout).toBe('==> web (/workspace/web) <==\nout\nerr\n');
   });
 });

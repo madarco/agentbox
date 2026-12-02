@@ -181,6 +181,7 @@ export {
   boxRepos,
   combineRepoRuns,
   isMultiRepoBox,
+  joinOutput,
   originRepoNames,
   probeSaysAhead,
   repoHeader,

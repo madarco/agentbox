@@ -40,7 +40,7 @@ function GitOpRow({
         <div className="text-[13.5px] font-medium">{label}</div>
         <div className="mt-0.5 font-mono text-[11.5px] text-muted-foreground">{desc}</div>
       </div>
-      <div className="flex flex-none flex-wrap gap-1.5">{children}</div>
+      <div className="flex max-w-full flex-wrap gap-1.5">{children}</div>
     </div>
   );
 }
