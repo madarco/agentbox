@@ -166,6 +166,27 @@ export interface CreateBoxDeps {
    * none (or the job names no project).
    */
   projectConfig?(projectId: string, tenant: TenantScope | undefined): Promise<string | null>;
+  /**
+   * The extra repos a single-repo job's cloned primary lists in its committed
+   * `agentbox.yaml` (`repos:`, multi-repo plan §4.1), checked against the
+   * clone at `dir`; undefined when it lists none. Throws on a malformed or
+   * unsafe list. Absent: a committed `repos:` is not read (the box gets the
+   * primary alone, as before).
+   */
+  committedRepos?(dir: string, repoUrl: string): Promise<CreateJobRepo[] | undefined>;
+  /** `url` is already a repo of a project `tenant` can see (no approval needed). */
+  knownRepo?(url: string, tenant: TenantScope | undefined): Promise<boolean>;
+  /**
+   * Ask a human to approve cloning `urls`, named by the committed file of
+   * `repoUrl`. Resolves false when denied or expired.
+   */
+  approveRepos?(args: {
+    jobId: string;
+    repoUrl: string;
+    urls: string[];
+    tenant: TenantScope | undefined;
+    log: (line: string) => void;
+  }): Promise<boolean>;
   log?: (line: string) => void;
   /**
    * Per-job logger, preferred over {@link log} when present. The hub web UI
@@ -416,6 +437,47 @@ export function clonePlan(
 }
 
 /**
+ * The extras a single-repo job's committed `agentbox.yaml` lists, as clone
+ * entries, after the trust check (multi-repo plan §4.1): a URL that is not
+ * already a repo of a project the job's organization can see needs a human's
+ * approval first. A denied or expired approval fails the job, naming the URLs.
+ */
+async function committedExtras(
+  deps: CreateBoxDeps,
+  request: CreateJobRequest,
+  jobId: string,
+  dir: string,
+  tenant: TenantScope | undefined,
+  log: (line: string) => void,
+): Promise<ClonePlanEntry[]> {
+  if (!deps.committedRepos) return [];
+  const listed = await deps.committedRepos(dir, request.repoUrl);
+  if (!listed || listed.length === 0) return [];
+  const unknown: string[] = [];
+  for (const r of listed) {
+    if (!(deps.knownRepo && (await deps.knownRepo(r.url, tenant)))) unknown.push(r.url);
+  }
+  if (unknown.length > 0) {
+    const approved = deps.approveRepos
+      ? await deps.approveRepos({ jobId, repoUrl: request.repoUrl, urls: unknown, tenant, log })
+      : false;
+    if (!approved) {
+      throw new Error(
+        `not creating the box: the repos in ${request.repoUrl}'s agentbox.yaml were not approved (${unknown.join(', ')})`,
+      );
+    }
+    log(`repos approved: ${unknown.join(', ')}`);
+  }
+  return listed.map((r) => ({
+    url: r.url,
+    dest: join(dir, r.path),
+    path: r.path,
+    ...(r.base ? { ref: r.base } : {}),
+    carryStageDir: join(`${dir}.carry`, r.path),
+  }));
+}
+
+/**
  * Build a {@link CreateBoxFn} from injected side-effecting steps: lease a push
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
@@ -430,32 +492,50 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
       const preflight = deps.preflight ? await deps.preflight(request) : undefined;
       const plan = clonePlan(request, dir);
       const several = Boolean(request.repos?.length);
-      for (const c of plan) {
-        try {
-          log(`leasing a push token for ${c.url}`);
-          const authedUrl = await deps.leaseRemoteUrl(c.url);
-          const into = c.path ? `/workspace/${c.path}` : dir;
-          log(`cloning ${c.url}${c.ref ? `@${c.ref}` : ''} into ${into}`);
-          await deps.cloneRepo(authedUrl, c.url, c.dest, c.ref);
-        } catch (err) {
-          if (!several) throw aliasCloneError(request, err) ?? err;
-          // Several repos: say which one failed; the others may be fine.
-          const msg = err instanceof Error ? err.message : String(err);
-          throw new Error(
-            `could not clone ${c.url} (/workspace/${c.path}): ${gitFailureReason(msg)}`,
-          );
+      const cloneEach = async (entries: readonly ClonePlanEntry[], named: boolean) => {
+        for (const c of entries) {
+          try {
+            log(`leasing a push token for ${c.url}`);
+            const authedUrl = await deps.leaseRemoteUrl(c.url);
+            const into = c.path ? `/workspace/${c.path}` : dir;
+            log(`cloning ${c.url}${c.ref ? `@${c.ref}` : ''} into ${into}`);
+            await deps.cloneRepo(authedUrl, c.url, c.dest, c.ref);
+          } catch (err) {
+            if (!named) throw aliasCloneError(request, err) ?? err;
+            // Several repos: say which one failed; the others may be fine.
+            const msg = err instanceof Error ? err.message : String(err);
+            throw new Error(
+              `could not clone ${c.url} (/workspace/${c.path}): ${gitFailureReason(msg)}`,
+            );
+          }
+        }
+      };
+      await cloneEach(plan, several);
+      if (!several) {
+        // Root layout: the primary's committed agentbox.yaml may list extras.
+        const extras = await committedExtras(deps, request, jobId, dir, tenant, log);
+        if (extras.length > 0) {
+          await cloneEach(extras, true);
+          plan.push(...extras);
         }
       }
-      if (request.projectId && deps.projectConfig) {
-        // The project's stored file is the box's top agentbox.yaml (§4.4): it
-        // sets up every repo, or `include:`s theirs. Written after the clones,
-        // so no clone can land on it.
-        const config = await deps.projectConfig(request.projectId, tenant);
-        if (config !== null) {
-          await mkdir(dir, { recursive: true });
-          await writeFile(join(dir, 'agentbox.yaml'), config, { mode: 0o600 });
-          log(`wrote the project's agentbox.yaml`);
-        }
+      // The PC's own top file (a folder of clones) wins over the project's
+      // stored one (§4.4). Either sets up every repo, or `include:`s theirs.
+      // Written after the clones, so no clone can land on it.
+      const config =
+        several && request.config !== undefined
+          ? { text: request.config, from: "the folder's agentbox.yaml" }
+          : request.projectId && deps.projectConfig
+            ? await deps
+                .projectConfig(request.projectId, tenant)
+                .then((text) =>
+                  text === null ? null : { text, from: "the project's agentbox.yaml" },
+                )
+            : null;
+      if (config) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, 'agentbox.yaml'), config.text, { mode: 0o600 });
+        log(`wrote ${config.from}`);
       }
       let carry: CarryEntryLike[] | undefined;
       if (deps.fetchSeedMaterial) {
@@ -464,9 +544,9 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
             const seed = await deps.fetchSeedMaterial(
               c.url,
               c.dest,
-              // The requester's key names the one repo it sent; a several-repo
-              // job lets the hub key each repo itself.
-              several ? undefined : request.repoKey,
+              // The requester's key names the one repo it sent (the root); any
+              // other repo the hub keys itself.
+              c.path ? undefined : request.repoKey,
               c.carryStageDir,
             );
             if (seed?.carry?.length) {

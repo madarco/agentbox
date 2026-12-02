@@ -140,9 +140,7 @@ export function hubBoxToRegistration(box: HubApiBox, freshToken: () => string): 
     sandboxId: box.sandboxId,
     createdAt: box.createdAt !== undefined ? new Date(box.createdAt).toISOString() : undefined,
     projectIndex: box.projectIndex,
-    worktrees: box.branch
-      ? [{ containerPath: '/workspace', hostMainRepo: '', branch: box.branch }]
-      : undefined,
+    worktrees: payloadWorktrees(box),
     originUrl: box.originUrl ?? undefined,
     publicHost: box.publicHost,
     ...(box.sandboxClass ? { sandboxClass: box.sandboxClass } : {}),
@@ -154,6 +152,26 @@ export function hubBoxToRegistration(box: HubApiBox, freshToken: () => string): 
     // Without it an adopted forward box's agent would start unproxied.
     ...(box.llmProxy ? { llmProxy: { ...box.llmProxy } } : {}),
   };
+}
+
+/**
+ * The worktrees a payload names: every repo of a box with several (primary
+ * first, as `registrationToBoxRecord` takes the root or the first), else the
+ * one at /workspace on `branch`.
+ */
+function payloadWorktrees(box: HubApiBox): BoxRegistration['worktrees'] {
+  if (box.repos && box.repos.length > 1) {
+    const ordered = [...box.repos].sort((a, b) => Number(b.primary ?? 0) - Number(a.primary ?? 0));
+    return ordered.map((r) => ({
+      containerPath: r.path === '.' ? '/workspace' : `/workspace/${r.path}`,
+      hostMainRepo: '',
+      branch: r.branch,
+      ...(r.repoKey ? { repoKey: r.repoKey } : {}),
+    }));
+  }
+  return box.branch
+    ? [{ containerPath: '/workspace', hostMainRepo: '', branch: box.branch }]
+    : undefined;
 }
 
 /**
@@ -193,13 +211,23 @@ export async function adoptHubBox(args: HubAdoptArgs): Promise<HubAdoptResult> {
   // the control box's own `hydrateRegisteredBox` (@agentbox/relay). The PC-only
   // concerns — which local project the box maps to, its per-project index, and
   // the SSH-key download below — stay here.
-  const record: BoxRecord = registrationToBoxRecord(reg, {
+  const rebuilt: BoxRecord = registrationToBoxRecord(reg, {
     controlPlaneUrl: args.controlPlaneUrl,
     existing,
     projectRoot,
     projectIndex,
     freshToken: generateRelayToken,
   });
+  // The payload carries no per-repo origin; a record that has one keeps it.
+  const record: BoxRecord = rebuilt.gitWorktrees
+    ? {
+        ...rebuilt,
+        gitWorktrees: rebuilt.gitWorktrees.map((w) => {
+          const had = existing?.gitWorktrees?.find((e) => e.containerPath === w.containerPath);
+          return !w.originUrl && had?.originUrl ? { ...w, originUrl: had.originUrl } : w;
+        }),
+      }
+    : rebuilt;
 
   // Key material: only providers that mint a keypair (hetzner/DO) have any.
   // Detected by what's actually in custody rather than by provider name, so a

@@ -22,7 +22,15 @@ import { runToolsGate } from '../lib/tools-gate.js';
 import { boxModelAuthHelp, resolveBoxModelAuth } from '../lib/model-auth-gate.js';
 import { agentSourceIds, parseAccountFlags, resolveBoxAccounts } from '@agentbox/sandbox-core';
 import { collectRepeatable } from '../agents/command/options.js';
-import { declaresRepos, REPO_FLAG_HELP, resolveReposOrExit } from '../lib/box-repos-cli.js';
+import { REPO_FLAG_HELP, resolveReposOrExit } from '../lib/box-repos-cli.js';
+import {
+  confirmOnTerminal,
+  hubRepoBody,
+  hubRepoRefusal,
+  pushHubRepoSeeds,
+  watchJobApprovals,
+  withPrimaryBase,
+} from '../control-plane/hub-repos.js';
 import { directGitModeRefusal, resolveGitCredsCarry } from '../lib/git-creds-gate.js';
 import { FromBranchError, UseBranchError, resolveBranchSelection } from '../lib/from-branch.js';
 import { buildHubCreateOpts } from '../lib/hub-create-opts.js';
@@ -265,19 +273,26 @@ async function runCreateViaHubApi(
   // create silently ignores the block. Carry is the only route by which a
   // GITIGNORED file reaches a box — the untracked seed excludes ignored paths by
   // design — so dropping it is not a cosmetic gap.
-  const carryForHub = await runQueuedCarryGate({
-    projectRoot,
-    opts,
-    onLog: (line) => cmdLog.write(line),
-    onClose: () => cmdLog.close(),
-  });
-  await pushCreateSeed({
-    custody: target.custody,
-    repoUrl: target.repoUrl,
-    projectRoot,
-    ...(carryForHub.length > 0 ? { carry: carryForHub } : {}),
-    onLog: (line) => cmdLog.write(line),
-  });
+  // A folder of clones: each repo's own seed (the folder's `carry:` is not
+  // applied there; hubRepoBody says so).
+  const repoSet = target.repoSet;
+  if (repoSet) {
+    await pushHubRepoSeeds(target.custody, repoSet, (line) => cmdLog.write(line));
+  } else {
+    const carryForHub = await runQueuedCarryGate({
+      projectRoot,
+      opts,
+      onLog: (line) => cmdLog.write(line),
+      onClose: () => cmdLog.close(),
+    });
+    await pushCreateSeed({
+      custody: target.custody,
+      repoUrl: target.repoUrl,
+      projectRoot,
+      ...(carryForHub.length > 0 ? { carry: carryForHub } : {}),
+      onLog: (line) => cmdLog.write(line),
+    });
+  }
 
   // Everything box-shaping the user asked for, resolved HERE because only this
   // machine has the project's config — plus the list of what could not travel.
@@ -325,7 +340,8 @@ async function runCreateViaHubApi(
   // The base the box forks from, which the control box cannot read for itself:
   // it holds no checkout, so an absent `fromBranch` there means "the repo's
   // default branch", not "the branch you are on".
-  const baseBranch = opts.fromBranch?.trim() || (await readCurrentBranch(projectRoot));
+  const baseBranch =
+    opts.fromBranch?.trim() || (repoSet ? undefined : await readCurrentBranch(projectRoot));
   const outcome = await withHubClient({ url: opts.url }, async (client) => {
     const manager = await registerCurrentSession(client);
     // Validated BEFORE anything is provisioned, exactly as the local path does:
@@ -346,16 +362,25 @@ async function runCreateViaHubApi(
     }
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
+      // A folder of clones: its project, repos and top file. Otherwise
       // `repoUrl` (alias-expanded), the alias form, and the key this machine
       // filed the seed under.
-      ...(await hubCreateIdentity(target.repoUrl, projectRoot, (line) => cmdLog.write(line))),
+      ...(repoSet
+        ? await hubRepoBody(client, withPrimaryBase(repoSet, baseBranch), (w) => log.warn(w))
+        : await hubCreateIdentity(target.repoUrl, projectRoot, (line) => cmdLog.write(line))),
       provider: providerSpecFor(providerName, remoteHost),
       agent: 'none',
       name: opts.name?.trim() || undefined,
-      fromBranch: baseBranch,
+      ...(baseBranch ? { fromBranch: baseBranch } : {}),
       ...(Object.keys(remoteOpts).length > 0 ? { opts: remoteOpts } : {}),
     });
     cmdLog.write(`enqueued on the control box: job ${jobId}`);
+    // A committed `repos:` naming new repos asks the hub's approvals queue.
+    const stopApprovals = watchJobApprovals(client, jobId, {
+      carryYes: opts.carryYes === true || process.env.AGENTBOX_CARRY_YES === '1',
+      ...(process.stdin.isTTY ? { ask: confirmOnTerminal } : {}),
+      onStatus: (line) => process.stderr.write(`control box: ${line}\n`),
+    });
     // The box does not exist yet; the hub promotes this job id to the box id once
     // the worker records it. Assigned on the STORE's hub, which is the control box
     // here — it accepts a boxJobId target for exactly this case.
@@ -364,13 +389,17 @@ async function runCreateViaHubApi(
         assignTasksBestEffort(storeClient, taskWorkspace, taskIds, { boxJobId: jobId }),
       );
     }
-    return await streamJobToCompletion(client, jobId, {
-      onLine: (line) => {
-        cmdLog.write(line);
-        if (opts.verbose) process.stderr.write(line + '\n');
-      },
-      onStatus: (s) => process.stderr.write(`control box: ${s}\n`),
-    });
+    try {
+      return await streamJobToCompletion(client, jobId, {
+        onLine: (line) => {
+          cmdLog.write(line);
+          if (opts.verbose) process.stderr.write(line + '\n');
+        },
+        onStatus: (s) => process.stderr.write(`control box: ${s}\n`),
+      });
+    } finally {
+      stopApprovals();
+    }
   });
 
   // withHubClient reported an unreachable/unsupported hub (or a HubApiError from
@@ -762,6 +791,7 @@ export const createCommand = new Command('create')
       // `create` did not.
       forceLocal: opts.local || Boolean(restored),
       urlFlag: opts.url,
+      ...(opts.repo ? { repoFlags: opts.repo } : {}),
     });
     if (target.where === 'error') {
       log.error(target.message);
@@ -769,11 +799,12 @@ export const createCommand = new Command('create')
       process.exit(1);
     }
     if (target.where === 'remote') {
-      const declared = await declaresRepos(opts.workspace, opts.repo);
-      if (declared) {
-        log.error(
-          `${declared} cannot be built on a control box yet; create this box on your PC with --local`,
-        );
+      // A folder of clones goes with its repos; a repo's committed `repos:` is
+      // read and approved on the hub. Only `--repo` from inside a repo has no
+      // body to travel in.
+      const refusal = await hubRepoRefusal(projectRoot, opts.repo);
+      if (refusal) {
+        log.error(refusal);
         cmdLog.close();
         process.exit(1);
       }

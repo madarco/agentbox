@@ -738,6 +738,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (!tenant) return true;
     return (await tenantOfBox(store, boxId)).organizationId === tenant.organizationId;
   };
+  /**
+   * Like adminSeesBox for the prompts under `boxId`: a create job's approval
+   * carries its organization (its box id is a job id no box record has), and
+   * that tag decides; otherwise the box's own organization does.
+   */
+  const adminSeesPromptsOf = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
+    const tenant = deviceOf(req)?.tenant;
+    if (!tenant) return true;
+    const tagged = prompts.organizationOfBox(boxId);
+    if (tagged) return tagged === tenant.organizationId;
+    return adminSeesBox(req, boxId);
+  };
   /** A registration overwrites by id: never another organization's, by a device. */
   const adminMayRegister = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
     const tenant = deviceOf(req)?.tenant;
@@ -2572,7 +2584,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'missing boxId query param' });
         return;
       }
-      if (!(await adminSeesBox(req, boxId))) {
+      if (!(await adminSeesPromptsOf(req, boxId))) {
         send(res, 404, { error: 'no such box' });
         return;
       }
@@ -2596,7 +2608,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'missing boxId query param' });
         return;
       }
-      if (!(await adminSeesBox(req, boxId))) {
+      if (!(await adminSeesPromptsOf(req, boxId))) {
         send(res, 404, { error: 'no such box' });
         return;
       }
@@ -2666,7 +2678,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // can target the prompt-resolved broadcast (other wrappers clear their
       // stale footer).
       const targetBox = prompts.boxFor(body.id);
-      if (targetBox && !(await adminSeesBox(req, targetBox))) {
+      const tagged = prompts.organizationFor(body.id);
+      const tenant = deviceOf(req)?.tenant;
+      const sees = tagged
+        ? !tenant || tagged === tenant.organizationId
+        : !targetBox || (await adminSeesBox(req, targetBox));
+      if (!sees) {
         send(res, 404, { error: 'no pending prompt with that id' });
         return;
       }

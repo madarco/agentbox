@@ -105,6 +105,7 @@ export {
 } from './tool-links.js';
 export {
   defaultRepoPath,
+  isNetworkRepoUrl,
   isValidRepoBase,
   loadReposSpec,
   parseReposRaw,

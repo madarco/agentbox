@@ -25,12 +25,23 @@ import {
 } from './control-plane.js';
 import { adoptHubBox } from '../control-plane/hub-adopt.js';
 import { providerSpecFor } from '../provider/spec.js';
-import { HubApiClient } from '../control-plane/hub-api-client.js';
+import { HubApiClient, type HubApiCreateBoxInput } from '../control-plane/hub-api-client.js';
+import {
+  confirmOnTerminal,
+  hubRepoBody,
+  hubRepoSetOf,
+  pushHubRepoSeeds,
+  type HubRepoSet,
+  watchJobApprovals,
+  withPrimaryBase,
+} from '../control-plane/hub-repos.js';
 import { streamJobToCompletion } from '../control-plane/job-stream.js';
 import { hubCreateIdentity, pushCreateSeed } from '../control-plane/create-target.js';
 import { CustodyClient } from '../control-plane/custody-client.js';
 import { makeProgressReporter } from '@agentbox/cli-kit';
-import type { AgentId } from '@agentbox/core';
+import { UserFacingError, type AgentId } from '@agentbox/core';
+import { ReposConfigError } from '@agentbox/ctl';
+import { BoxReposError } from '../lib/box-repos.js';
 import { registerCurrentSession } from '../lib/host-session.js';
 import { readCurrentBranch } from '@agentbox/relay';
 
@@ -51,13 +62,20 @@ import { readCurrentBranch } from '@agentbox/relay';
  * leaves the terminal spinning after the command has already failed.
  */
 export async function withHubJobLine<T>(
-  work: (onStatus: (line: string) => void) => Promise<T>,
+  work: (
+    onStatus: (line: string) => void,
+    ask: (message: string, signal: AbortSignal) => Promise<boolean | null>,
+  ) => Promise<T>,
   finish: (result: T) => string,
   opts: { verbose?: boolean } = {},
 ): Promise<T> {
   const s = makeProgressReporter(opts.verbose === true);
   let started = false;
+  // While a question is open, status lines wait: a restarted spinner would
+  // draw over the prompt.
+  let asking = false;
   const onStatus = (line: string): void => {
+    if (asking) return;
     if (started) {
       s.message(line);
       return;
@@ -65,8 +83,23 @@ export async function withHubJobLine<T>(
     started = true;
     s.start(line);
   };
+  // A question needs the line stopped first, or the spinner redraws over it;
+  // the next status line starts it again.
+  const ask = async (message: string, signal: AbortSignal): Promise<boolean | null> => {
+    if (!process.stdin.isTTY) return null;
+    if (started) {
+      s.stop('the remote hub is waiting for an approval');
+      started = false;
+    }
+    asking = true;
+    try {
+      return await confirmOnTerminal(message, signal);
+    } finally {
+      asking = false;
+    }
+  };
   try {
-    const result = await work(onStatus);
+    const result = await work(onStatus, ask);
     if (started) s.stop(finish(result));
     return result;
   } catch (err) {
@@ -130,10 +163,127 @@ export interface CloudAgentViaHubArgs {
    * create would have copied.
    */
   carry?: CarrySeedSource[];
+  /** `--repo` flags: from a folder of clones, the repos the hub clones. */
+  repoFlags?: readonly string[];
+  /** `--carry-yes`: approve the job's repo approval without asking. */
+  carryYes?: boolean;
+  /** Ask a yes/no question under the caller's status line; null when it cannot. */
+  ask?: (message: string, signal: AbortSignal) => Promise<boolean | null>;
   /** Progress lines (enqueue + poll transitions + the hub worker's own log). */
   onStatus?: (line: string) => void;
   /** Full transcript: the hub worker's log lines, then the adopt log. */
   onLog?: (line: string) => void;
+}
+
+/**
+ * What both hub-create shapes do before the body: the two credentials, this
+ * machine's logins and seed in custody, and the repo half of the body (the
+ * origin's, or a folder of clones' project, repos and top file). Null when the
+ * control box is not fully configured or the folder has nothing to clone.
+ */
+async function prepareHubCreate(args: CloudAgentViaHubArgs): Promise<{
+  client: HubApiClient;
+  apiTarget: { url: string; apiKey: string };
+  custody: { url: string; adminToken: string };
+  repoBody: Partial<HubApiCreateBoxInput>;
+  fromBranch?: string;
+} | null> {
+  const { projectRoot, urlFlag, carry, onLog } = args;
+  // Both the `/api/v1` client (createBox) and the admin custody target (seed push
+  // + SSH-key pull) must be present — a fully-configured control box has both. If
+  // either is missing the box isn't hub-buildable from here, so fall back to local.
+  const apiTarget = await resolveHubApiTarget(urlFlag, { quiet: true });
+  const custody = await resolveCustodyTarget(urlFlag, { quiet: true });
+  if (!apiTarget || !custody) return null;
+  const repoUrl = await readGitOriginUrl(projectRoot).catch(() => undefined);
+  // A folder of clones has no origin: the hub clones each of its repos.
+  let repoSet: HubRepoSet | null = null;
+  if (!repoUrl) {
+    try {
+      repoSet = await hubRepoSetOf(projectRoot, args.repoFlags);
+    } catch (err) {
+      // A flag the hub route cannot resolve is the user's to fix, not a crash.
+      if (err instanceof BoxReposError || err instanceof ReposConfigError) {
+        throw new UserFacingError(err.message);
+      }
+      throw err;
+    }
+  }
+  if (!repoUrl && !repoSet) return null;
+  // Refresh custody's agent credentials FIRST. The worker seeds the box from
+  // custody, and this machine holds the freshest token — without this the box
+  // comes up logged out with whatever was last pushed (a Claude refresh rotates
+  // the token, so a stale copy is dead, not merely expired).
+  await syncAgentCredentialsIfChanged(urlFlag);
+  const client = new HubApiClient(apiTarget);
+  // The base the box forks from. Defaulted HERE because the control box holds
+  // no checkout: without it the box (and its timeline row) takes the repo's
+  // default branch rather than the branch this machine is on. A folder of
+  // clones sends each checkout's own branch as its base.
+  const explicitBase = args.fromBranch?.trim() || undefined;
+  if (repoSet) {
+    await pushHubRepoSeeds(custody, repoSet, onLog ?? (() => {}));
+    const repoBody = await hubRepoBody(client, withPrimaryBase(repoSet, explicitBase), (w) =>
+      args.onStatus?.(`warning: ${w}`),
+    );
+    return {
+      client,
+      apiTarget,
+      custody,
+      repoBody,
+      ...(explicitBase ? { fromBranch: explicitBase } : {}),
+    };
+  }
+  // Push the project seed so the clone-side worker overlays .env / untracked files
+  // a fresh clone can't provide (best-effort, hash-skipped).
+  await pushCreateSeed({
+    custody,
+    repoUrl: repoUrl!,
+    projectRoot,
+    ...(carry?.length ? { carry } : {}),
+    onLog: onLog ?? (() => {}),
+  });
+  return {
+    client,
+    apiTarget,
+    custody,
+    // `repoUrl` (alias-expanded), the alias form, and the key this machine
+    // filed the seed under.
+    repoBody: await hubCreateIdentity(repoUrl!, projectRoot, onLog),
+    fromBranch: explicitBase ?? (await readCurrentBranch(projectRoot)),
+  };
+}
+
+/** Stream a hub create job, answering its repo approval here (see watchJobApprovals). */
+async function streamHubCreate(
+  client: HubApiClient,
+  jobId: string,
+  args: CloudAgentViaHubArgs,
+): ReturnType<typeof streamJobToCompletion> {
+  const { onStatus, onLog } = args;
+  const stop = watchJobApprovals(client, jobId, {
+    carryYes: args.carryYes === true || process.env.AGENTBOX_CARRY_YES === '1',
+    ...(args.ask ? { ask: args.ask } : {}),
+    onStatus: (line) => {
+      onStatus?.(line);
+      onLog?.(line);
+    },
+  });
+  try {
+    return await streamJobToCompletion(client, jobId, {
+      onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
+      onStatus: (s) => onStatus?.(`remote hub: ${s}`),
+      // Surface a re-login URL rather than block-prompt under the caller's
+      // spinner (a cold create runs no agent; a background `-i` run has no one
+      // at the terminal to paste the code).
+      onLoginPrompt: async (url) => {
+        onStatus?.(`Claude re-login required — open ${url}`);
+        return null;
+      },
+    });
+  } finally {
+    stop();
+  }
 }
 
 /**
@@ -196,76 +346,27 @@ export function hubLogSink(
 export async function createCloudBoxViaHubAndAdopt(
   args: CloudAgentViaHubArgs,
 ): Promise<BoxRecord | null> {
-  const {
-    providerName,
-    remoteHost,
-    projectRoot,
-    agent,
-    name,
-    fromBranch,
-    persistent,
-    borrowCredentials,
-    accounts,
-    urlFlag,
-    carry,
-    opts: boxOpts,
-    onStatus,
-    onLog,
-  } = args;
-  // Both the `/api/v1` client (createBox) and the admin custody target (seed push
-  // + SSH-key pull) must be present — a fully-configured control box has both. If
-  // either is missing the box isn't hub-buildable from here, so fall back to local.
-  const apiTarget = await resolveHubApiTarget(urlFlag, { quiet: true });
-  const custody = await resolveCustodyTarget(urlFlag, { quiet: true });
-  if (!apiTarget || !custody) return null;
-  const repoUrl = await readGitOriginUrl(projectRoot).catch(() => undefined);
-  if (!repoUrl) return null;
-  // Refresh custody's agent credentials FIRST. The worker seeds the box from
-  // custody, and this machine holds the freshest token — without this the box
-  // comes up logged out with whatever was last pushed (a Claude refresh rotates
-  // the token, so a stale copy is dead, not merely expired).
-  await syncAgentCredentialsIfChanged(urlFlag);
-  // Push the project seed so the clone-side worker overlays .env / untracked files
-  // a fresh clone can't provide (best-effort, hash-skipped).
-  await pushCreateSeed({
-    custody,
-    repoUrl,
-    projectRoot,
-    ...(carry?.length ? { carry } : {}),
-    onLog: onLog ?? (() => {}),
-  });
-
-  const client = new HubApiClient(apiTarget);
+  const { providerName, remoteHost, projectRoot, agent, name, persistent } = args;
+  const { borrowCredentials, accounts, opts: boxOpts, onStatus, onLog } = args;
+  const prep = await prepareHubCreate(args);
+  if (!prep) return null;
+  const { client, apiTarget, custody } = prep;
   // Inside a claude/codex session the box groups under that session on the hub.
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
-    // `repoUrl` (alias-expanded), the alias form, and the key this machine
-    // filed the seed under.
-    ...(await hubCreateIdentity(repoUrl, projectRoot, onLog)),
+    ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,
     name: name?.trim() || undefined,
-    // The base the box forks from. Defaulted HERE because the control box holds
-    // no checkout: without it the box (and its timeline row) takes the repo's
-    // default branch rather than the branch this machine is on.
-    fromBranch: fromBranch?.trim() || (await readCurrentBranch(projectRoot)),
+    ...(prep.fromBranch ? { fromBranch: prep.fromBranch } : {}),
     ...hubOpts(boxOpts, persistent, borrowCredentials, accounts),
     // COLD create: the worker builds the box without starting the agent — this PC
     // adopts it and the agent launches on attach.
     startAgent: false,
   });
   onStatus?.('enqueued on the remote hub');
-  const res = await streamJobToCompletion(client, jobId, {
-    onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
-    onStatus: (s) => onStatus?.(`remote hub: ${s}`),
-    // A cold create runs no agent, so it can't park on a Claude re-login; surface
-    // any URL rather than block-prompting under the caller's spinner.
-    onLoginPrompt: async (url) => {
-      onStatus?.(`Claude re-login required — open ${url}`);
-      return null;
-    },
-  });
+  const res = await streamHubCreate(client, jobId, args);
   if (res.status !== 'done') {
     throw new Error(`create job failed: ${res.detail ?? res.job?.error ?? 'unknown error'}`);
   }
@@ -349,57 +450,20 @@ export interface AgentJobViaHubResult {
 export async function enqueueAgentJobViaHub(
   args: AgentJobViaHubArgs,
 ): Promise<AgentJobViaHubResult | null> {
-  const {
-    providerName,
-    remoteHost,
-    projectRoot,
-    agent,
-    name,
-    fromBranch,
-    persistent,
-    borrowCredentials,
-    accounts,
-    prompt,
-    agentArgs,
-    urlFlag,
-    carry,
-    opts: boxOpts,
-    onStatus,
-    onLog,
-  } = args;
-  const apiTarget = await resolveHubApiTarget(urlFlag, { quiet: true });
-  const custody = await resolveCustodyTarget(urlFlag, { quiet: true });
-  if (!apiTarget || !custody) return null;
-  const repoUrl = await readGitOriginUrl(projectRoot).catch(() => undefined);
-  if (!repoUrl) return null;
-  // Refresh custody's agent credentials FIRST. The worker seeds the box from
-  // custody, and this machine holds the freshest token — without this the box
-  // comes up logged out with whatever was last pushed (a Claude refresh rotates
-  // the token, so a stale copy is dead, not merely expired).
-  await syncAgentCredentialsIfChanged(urlFlag);
-  await pushCreateSeed({
-    custody,
-    repoUrl,
-    projectRoot,
-    ...(carry?.length ? { carry } : {}),
-    onLog: onLog ?? (() => {}),
-  });
-
-  const client = new HubApiClient(apiTarget);
+  const { providerName, remoteHost, agent, name, persistent, prompt, agentArgs } = args;
+  const { borrowCredentials, accounts, opts: boxOpts, onStatus } = args;
+  const prep = await prepareHubCreate(args);
+  if (!prep) return null;
+  const { client } = prep;
   // Inside a claude/codex session the box groups under that session on the hub.
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
-    // `repoUrl` (alias-expanded), the alias form, and the key this machine
-    // filed the seed under.
-    ...(await hubCreateIdentity(repoUrl, projectRoot, onLog)),
+    ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,
     name: name?.trim() || undefined,
-    // The base the box forks from. Defaulted HERE because the control box holds
-    // no checkout: without it the box (and its timeline row) takes the repo's
-    // default branch rather than the branch this machine is on.
-    fromBranch: fromBranch?.trim() || (await readCurrentBranch(projectRoot)),
+    ...(prep.fromBranch ? { fromBranch: prep.fromBranch } : {}),
     ...hubOpts(boxOpts, persistent, borrowCredentials, accounts),
     // The seed prompt tells the worker to start the agent detached in-box; the
     // processed argv (skip-permissions etc.) rides `agentArgs` end-to-end.
@@ -408,16 +472,7 @@ export async function enqueueAgentJobViaHub(
     startAgent: true,
   });
   onStatus?.('enqueued on the remote hub');
-  const res = await streamJobToCompletion(client, jobId, {
-    onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
-    onStatus: (s) => onStatus?.(`remote hub: ${s}`),
-    // Surface a re-login URL rather than block-prompt under the caller's spinner
-    // (a background `-i` run has no one at the terminal to paste the code).
-    onLoginPrompt: async (url) => {
-      onStatus?.(`Claude re-login required — open ${url}`);
-      return null;
-    },
-  });
+  const res = await streamHubCreate(client, jobId, args);
   // A failed job with a boxId means the box was created but the agent didn't
   // start (e.g. creds rejected) — surface the error but keep the box id.
   return {

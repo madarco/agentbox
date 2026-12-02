@@ -28,7 +28,7 @@ import {
 } from '../app/(subscriptions)/lib/account-import.js';
 import {
   cloneRepoWithLfs,
-  drainCreateJobs,
+  drainOneCreateJob,
   FsCustodyStore,
   GitHubAppLeaser,
   loadGitHubAppConfig,
@@ -78,6 +78,7 @@ import {
 import {
   ACCOUNTS_CUSTODY_SEGMENT,
   ALL_ORGANIZATIONS,
+  DEFAULT_TENANT_SCOPE,
   accountIdProblem,
   accountSecretPath,
   explicitTenant,
@@ -103,6 +104,9 @@ import {
   createMultiRepoStore,
   type MultiRepoStore,
 } from '../app/(projects)/lib/multi-repo-store.js';
+import { isKnownRepo, readCommittedRepos } from '../app/(projects)/lib/committed-repos.js';
+import type { PendingPrompts } from '@agentbox/relay';
+import { randomUUID } from 'node:crypto';
 import { createStartsSession, resolveCreateAgentSpec } from '../app/(boxes)/lib/create-agent.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
 import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
@@ -415,6 +419,92 @@ export interface HubWorkerOptions {
   mockCreate?: boolean;
   /** The multi-repo project records (tests); default: the hub's own store. */
   multiRepoStore?: MultiRepoStore;
+  /**
+   * The hub's approvals mailbox: a committed `repos:` naming a repo the
+   * organization does not have yet asks there. Absent: such a create fails.
+   */
+  prompts?: PendingPrompts;
+  /** How long that approval waits before it counts as denied. Default 15 minutes. */
+  repoApprovalTimeoutMs?: number;
+  /**
+   * Called when the running job starts waiting for that approval, so the
+   * worker loop parks it and goes on with the queue (startHubWorker).
+   */
+  onApprovalWait?: () => void;
+  /** The approval ids jobs are waiting on, so a stopping worker can deny them. */
+  openApprovals?: Set<string>;
+}
+
+const REPO_APPROVAL_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Ask the approvals queue to clone the `urls` a repo's committed agentbox.yaml
+ * names (multi-repo plan §4.1). The job has no box yet, so the approval is
+ * keyed by the job id (the id the hub later promotes to the box id) and
+ * carries the job's organization. Unanswered by the deadline: denied.
+ */
+export async function askRepoApproval(
+  prompts: PendingPrompts,
+  args: {
+    jobId: string;
+    repoUrl: string;
+    urls: readonly string[];
+    organizationId?: string;
+    timeoutMs?: number;
+    log: (line: string) => void;
+    /** Called once the approval is up and the job starts waiting on it. */
+    onWait?: () => void;
+    /** Holds the id while it is open (see denyOpenApprovals). */
+    open?: Set<string>;
+  },
+): Promise<boolean> {
+  const id = randomUUID();
+  args.open?.add(id);
+  const list = args.urls.join(', ');
+  const settled = prompts.add(
+    args.jobId,
+    {
+      id,
+      kind: 'confirm',
+      message: `Clone ${String(args.urls.length)} repo(s) that ${args.repoUrl}'s agentbox.yaml adds to the box?`,
+      detail: `repos: ${list}`,
+      defaultAnswer: 'n',
+      context: { command: 'create', argv: [...args.urls] },
+    },
+    args.organizationId ? { organizationId: args.organizationId } : {},
+  );
+  args.log(
+    `waiting for approval ${id}: ${args.repoUrl}'s agentbox.yaml adds ${list} (answer in the web UI, the tray, or \`agentbox agent approve ${id}\`)`,
+  );
+  args.onWait?.();
+  const timeoutMs = args.timeoutMs ?? REPO_APPROVAL_TIMEOUT_MS;
+  const timer = setTimeout(() => {
+    if (prompts.resolve(id, 'n', true)) args.log(`approval ${id} expired`);
+  }, timeoutMs);
+  timer.unref?.();
+  try {
+    const r = await settled;
+    return r.answer === 'y' && r.cancelled !== true;
+  } finally {
+    clearTimeout(timer);
+    args.open?.delete(id);
+  }
+}
+
+/**
+ * Deny every approval a job of this worker still waits on. The approval lives
+ * only in this process, so a job parked on one would otherwise stay `running`
+ * after a restart; denied, it fails now, naming its URLs.
+ */
+export function denyOpenApprovals(
+  prompts: PendingPrompts | undefined,
+  open: Set<string>,
+  log: (line: string) => void,
+): void {
+  if (!prompts) return;
+  for (const id of [...open]) {
+    if (prompts.resolve(id, 'n', true)) log(`worker: approval ${id} denied: the hub is stopping`);
+  }
 }
 
 /**
@@ -872,6 +962,32 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
     },
     fetchSeedMaterial: (repoUrl, dest, repoKey, carryStageDir) =>
       applySeedFromCustody(custody, repoUrl, dest, log, repoKey, carryStageDir),
+    // A committed `repos:` in the cloned primary (multi-repo plan §4.1): extras
+    // the organization already has pass; any other URL asks the approvals queue.
+    committedRepos: (dir, repoUrl) => readCommittedRepos(dir, repoUrl, (m) => log(`warning: ${m}`)),
+    knownRepo: (url, tenant) =>
+      isKnownRepo(url, {
+        projects: () => multiRepoStore.list(tenant ?? DEFAULT_TENANT_SCOPE),
+        boxes: () => opts.store.listBoxes(tenant ?? DEFAULT_TENANT_SCOPE),
+      }),
+    ...(opts.prompts
+      ? {
+          approveRepos: ({ jobId, repoUrl, urls, tenant, log: jobLog }) =>
+            askRepoApproval(opts.prompts!, {
+              jobId,
+              repoUrl,
+              urls,
+              organizationId: (tenant ?? DEFAULT_TENANT_SCOPE).organizationId,
+              ...(opts.repoApprovalTimeoutMs !== undefined
+                ? { timeoutMs: opts.repoApprovalTimeoutMs }
+                : {}),
+              log: jobLog,
+              // Releases the queue while this job waits for a human.
+              ...(opts.onApprovalWait ? { onWait: opts.onApprovalWait } : {}),
+              ...(opts.openApprovals ? { open: opts.openApprovals } : {}),
+            }),
+        }
+      : {}),
     // The project's stored agentbox.yaml (multi-repo plan §4.4), read when the
     // job runs: an edit saved while it queued is the one the box gets.
     projectConfig: async (projectId, tenant) =>
@@ -1003,6 +1119,51 @@ function storeWithCreateTimeline(store: Store): Store {
 }
 
 /** Start the resident worker loop. Returns a handle to stop it on shutdown. */
+/**
+ * Drain the create queue one job at a time, except that a job waiting for a
+ * human (a committed `repos:` approval, up to 15 minutes) must not hold every
+ * other create behind it: when the running job signals that wait
+ * (`onApprovalWait`), it is parked and the next one is claimed. A parked job
+ * finishes on its own once answered; shutdown denies its approval and waits
+ * for it to fail (startHubWorker's stop).
+ */
+export function parkingDrainer(store: Store, workerId: string, log: (line: string) => void) {
+  let release: (() => void) | null = null;
+  const parked = new Set<Promise<unknown>>();
+  return {
+    parked,
+    onApprovalWait: (): void => release?.(),
+    async drain(createBox: CreateBoxFn, max = 10, stopped = () => false): Promise<number> {
+      let processed = 0;
+      while (processed < max && !stopped()) {
+        const parkedSignal = new Promise<'parked'>((r) => {
+          release = () => r('parked');
+        });
+        const run = drainOneCreateJob(store, createBox, workerId);
+        const first = await Promise.race([run, parkedSignal]);
+        release = null;
+        if (first === 'parked') {
+          const p: Promise<unknown> = run
+            .then((id) => {
+              if (id) log(`worker: parked create job ${id} finished`);
+            })
+            .catch((err: unknown) => {
+              log(`worker: parked job error: ${err instanceof Error ? err.message : String(err)}`);
+            })
+            .finally(() => parked.delete(p));
+          parked.add(p);
+          log('worker: a create job is waiting for an approval; going on with the queue');
+          processed++;
+          continue;
+        }
+        if (!first) break;
+        processed++;
+      }
+      return processed;
+    },
+  };
+}
+
 export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
   const { log } = opts;
   const store = storeWithCreateTimeline(opts.store);
@@ -1010,8 +1171,14 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     log('worker: store has no create-job queue; not starting');
     return { stop: () => Promise.resolve() };
   }
-  const createBox = makeHubCreateBox(opts);
   const workerId = `hub-${hostname()}`;
+  const drainer = parkingDrainer(store, workerId, log);
+  const openApprovals = new Set<string>();
+  const createBox = makeHubCreateBox({
+    ...opts,
+    onApprovalWait: drainer.onApprovalWait,
+    openApprovals,
+  });
   const intervalMs = opts.intervalMs ?? 5000;
   let ticking = false;
   let stopped = false;
@@ -1021,7 +1188,7 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     if (ticking) return;
     ticking = true;
     try {
-      const n = await drainCreateJobs(store, createBox, workerId);
+      const n = await drainer.drain(createBox, 10, () => stopped);
       if (n > 0) log(`worker: processed ${String(n)} create job(s)`);
     } catch (err) {
       log(`worker: tick error: ${err instanceof Error ? err.message : String(err)}`);
@@ -1041,7 +1208,11 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     stop: async () => {
       stopped = true;
       clearInterval(timer);
+      denyOpenApprovals(opts.prompts, openApprovals, log);
       await inFlight.catch(() => {});
+      // Again: a job of that last tick may have asked since.
+      denyOpenApprovals(opts.prompts, openApprovals, log);
+      await Promise.all([...drainer.parked]);
     },
   };
 }

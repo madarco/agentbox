@@ -387,6 +387,13 @@ it; a repo that belongs to two projects keeps each project's boxes on its own ca
 - CLI routes a container-folder create to the hub with its project id, list and top file (row 10).
 - Web New box modal: the project's repos, ticked by default.
 
+Status: hub side done (#609); CLI routing (row 10) and the committed-`repos:` approval done (Phase 6b). The CLI
+sends a folder of clones as `projectId` + `repos` + `config` (the folder's top file, an additive body field). One
+gate per path: a local build keeps the PC prompt (#608); any create a control box builds from a repo gets the hub
+approval (keyed by the job id, 15-minute expiry), which the asking CLI answers in its terminal. Left: `--repo`
+from inside a repo on a hub route (no body shape for root plus extras), service agents from a container folder,
+and the folder's own `carry:` on a hub create. The real Hetzner verify below is still open.
+
 **Verify:** on a real Hetzner control box (`hub deploy hetzner --ref <branch>`), with the PC off: create a box from
 the web UI for a multi-repo project with two repos and a stored config; services from both repos run; push and open
 a PR from each, confirmed on GitHub. Then the same from the CLI in the container folder. A committed `repos:` with a

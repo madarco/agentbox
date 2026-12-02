@@ -22,6 +22,7 @@ interface PendingPromptEntry {
   boxId: string;
   resolve: (r: PromptResolution) => void;
   createdAt: string;
+  organizationId?: string;
 }
 
 /**
@@ -50,6 +51,11 @@ export interface PendingApproval {
   boxId: string;
   ev: PromptAskEvent;
   createdAt: string;
+  /**
+   * The organization that may see it, when its `boxId` names no box yet (a
+   * create job's approval, keyed by the job id). Absent: the box's.
+   */
+  organizationId?: string;
 }
 
 /**
@@ -107,13 +113,18 @@ export class PendingPrompts {
     this.autoApprove?.audit(boxId, params, reason);
   }
 
-  add(boxId: string, ev: PromptAskEvent): Promise<PromptResolution> {
+  add(
+    boxId: string,
+    ev: PromptAskEvent,
+    opts: { organizationId?: string } = {},
+  ): Promise<PromptResolution> {
     const settled = new Promise<PromptResolution>((resolve) => {
       this.entries.set(ev.id, {
         ev,
         boxId,
         resolve,
         createdAt: new Date().toISOString(),
+        ...(opts.organizationId ? { organizationId: opts.organizationId } : {}),
       });
       this.onChange?.();
     });
@@ -174,9 +185,31 @@ export class PendingPrompts {
   all(): PendingApproval[] {
     const out: PendingApproval[] = [];
     for (const entry of this.entries.values()) {
-      out.push({ id: entry.ev.id, boxId: entry.boxId, ev: entry.ev, createdAt: entry.createdAt });
+      out.push({
+        id: entry.ev.id,
+        boxId: entry.boxId,
+        ev: entry.ev,
+        createdAt: entry.createdAt,
+        ...(entry.organizationId ? { organizationId: entry.organizationId } : {}),
+      });
     }
     return out;
+  }
+
+  /** The organization a pending prompt was tagged with (a create job's), if any. */
+  organizationFor(id: string): string | undefined {
+    return this.entries.get(id)?.organizationId;
+  }
+
+  /**
+   * The organization the prompts under `boxId` were tagged with: set for a
+   * create job's approval, whose "box id" is a job id no box record carries.
+   */
+  organizationOfBox(boxId: string): string | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.boxId === boxId && entry.organizationId) return entry.organizationId;
+    }
+    return undefined;
   }
 
   /** boxId that owns a pending prompt id, or null when unknown. */

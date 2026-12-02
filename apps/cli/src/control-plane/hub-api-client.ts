@@ -37,6 +37,8 @@ import type { HubContractClient } from './hub-contract-client.js';
  */
 export interface HubApiBox {
   id: string;
+  /** A box with two or more repos: each one's folder (`.` at /workspace), key and branch. */
+  repos?: Array<{ path: string; repoKey?: string; branch: string; primary?: boolean }>;
   /** Named LLM account per agent (`{ claude: 'work' }`); absent = default logins. */
   accounts?: Record<string, string>;
   /** Each agent's subscription, `<agent>/<account>` (a borrower under its lender). */
@@ -266,9 +268,13 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
 
 /** Body for `POST /api/v1/boxes` — mirrors the hub's `CreateBoxInput`. */
 export interface HubApiCreateBoxInput {
-  /** Exactly one of projectId / repoUrl. */
+  /** Exactly one of projectId / repoUrl / repos; `repos` may narrow a multi-repo projectId. */
   projectId?: string;
   repoUrl?: string;
+  /** Several repos, each cloned into `/workspace/<path>` (multi-repo plan §4.3). */
+  repos?: { url: string; path?: string; base?: string; primary?: boolean }[];
+  /** The box's top agentbox.yaml (with `repos` only): wins over the project's stored file. */
+  config?: string;
   /**
    * The origin as the checkout spells it, when it is an `~/.ssh/config` alias
    * and `repoUrl` carries the expansion (with repoUrl only).

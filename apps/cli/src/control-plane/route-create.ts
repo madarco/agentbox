@@ -4,6 +4,7 @@ import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
 import { resolveCustodyTarget } from '../commands/control-plane.js';
 import { hubCanRunEngine, unsharedHostReason } from './remote-docker-share.js';
 import { remoteHubConfigured } from './remote-hub.js';
+import { hubRepoSetOf } from './hub-repos.js';
 
 export interface CreateRoutingInput {
   /** Bare provider name (e.g. `e2b`, `docker`), post `parseProviderSpec`. */
@@ -19,6 +20,12 @@ export interface CreateRoutingInput {
   forceLocal?: boolean;
   /** `--url` override for the control box. */
   urlFlag?: string;
+  /**
+   * A folder of clones (no `origin` of its own) routes to the hub with its
+   * repos instead of falling back to a local build. Off for callers that
+   * cannot send them yet (service agents).
+   */
+  containerFolders?: { repoFlags?: readonly string[] };
 }
 
 // Declared on the agent contract in `@agentbox/cli-kit`, because an agent
@@ -54,11 +61,20 @@ export async function resolveCreateRouting(input: CreateRoutingInput): Promise<C
   }
 
   const origin = await readGitOriginUrl(projectRoot).catch(() => undefined);
-  if (!origin)
-    return {
-      where: 'local',
-      fellBackReason: 'no git `origin` remote for the hub worker to clone',
-    };
+  if (!origin) {
+    const set = input.containerFolders
+      ? await hubRepoSetOf(projectRoot, input.containerFolders.repoFlags).catch(
+          // A flag the hub route cannot resolve: the local path reports it.
+          () => null,
+        )
+      : null;
+    if (!set) {
+      return {
+        where: 'local',
+        fellBackReason: 'no git `origin` remote for the hub worker to clone',
+      };
+    }
+  }
   const target = await resolveCustodyTarget(urlFlag, { quiet: true });
   if (!target)
     return {

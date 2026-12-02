@@ -418,3 +418,44 @@ describe('hubBoxToRegistration keeps the daytona sandbox class', () => {
     expect('sandboxClass' in hubBoxToRegistration(box, () => 't')).toBe(false);
   });
 });
+
+describe('hubBoxToRegistration with several repos', () => {
+  it("names every repo of the payload's list, primary first", () => {
+    const reg = hubBoxToRegistration(
+      hubBox({
+        id: 'mr1',
+        branch: 'agentbox/mr1',
+        repos: [
+          { path: 'spoon', repoKey: 'github.com/o/spoon', branch: 'agentbox/mr1' },
+          {
+            path: 'hello',
+            repoKey: 'github.com/o/hello',
+            branch: 'agentbox/mr1',
+            primary: true,
+          },
+        ],
+      }),
+      () => 't',
+    );
+    expect(reg.worktrees).toEqual([
+      {
+        containerPath: '/workspace/hello',
+        hostMainRepo: '',
+        branch: 'agentbox/mr1',
+        repoKey: 'github.com/o/hello',
+      },
+      {
+        containerPath: '/workspace/spoon',
+        hostMainRepo: '',
+        branch: 'agentbox/mr1',
+        repoKey: 'github.com/o/spoon',
+      },
+    ]);
+  });
+
+  it('a single-repo payload keeps the one root worktree', () => {
+    expect(hubBoxToRegistration(hubBox({ id: 'one' }), () => 't').worktrees).toEqual([
+      { containerPath: '/workspace', hostMainRepo: '', branch: 'agentbox/one' },
+    ]);
+  });
+});

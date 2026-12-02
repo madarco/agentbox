@@ -1109,6 +1109,8 @@ async function main(): Promise<void> {
     const { startHubWorker } = await import('./lib/hub-worker');
     worker = startHubWorker({
       store: daemon.handle.store,
+      // A committed `repos:` naming a new repo asks the approvals queue.
+      prompts: daemon.handle.prompts,
       log: (line) => process.stdout.write(`agentbox-hub-worker: ${line}\n`),
       publicUrl: process.env.AGENTBOX_HUB_PUBLIC_URL,
       adminCidr: process.env.AGENTBOX_HUB_ADMIN_CIDR,
