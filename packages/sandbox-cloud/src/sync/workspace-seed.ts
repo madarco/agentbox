@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { CloudBackend, CloudHandle, ResyncResult } from '@agentbox/core';
+import type { BoxRepoSource, CloudBackend, CloudHandle, ResyncResult } from '@agentbox/core';
+import type { DetectedGitRepo } from '@agentbox/sandbox-core';
 import {
   gitAccountPinEnvForRepo,
   detectGitRepos,
@@ -91,6 +92,14 @@ export interface SeedCloudWorkspaceArgs {
    * for `workspacePath`; the default drops them.
    */
   carryAll?: boolean;
+  /**
+   * The repos to seed, resolved by the host (`CreateBoxRequest.repos`). Absent:
+   * scan `workspacePath`. An entry with no host `folder` is cloned on the host
+   * into `cloneDir/<path>` first and seeded from there.
+   */
+  repos?: readonly BoxRepoSource[];
+  /** Host folder for the clones of `repos` entries with no checkout. */
+  cloneDir?: string;
   onLog?: (line: string) => void;
 }
 
@@ -128,7 +137,21 @@ export async function seedCloudWorkspace(
 ): Promise<SeedCloudWorkspaceResult> {
   const workspaceDir = args.workspaceDir ?? WORKSPACE_DIR_DEFAULT;
   const log = args.onLog ?? (() => {});
-  const repos = await detectGitRepos(args.workspacePath);
+  const scanned = await detectGitRepos(args.workspacePath);
+  const repos = args.repos
+    ? await reposFromPlan(args.repos, args.workspacePath, args.cloneDir, log)
+    : scanned;
+  // A repo in the folder that the host's list leaves out stays out of the box.
+  const leftOut = args.repos
+    ? scanned
+        .filter(
+          (s) =>
+            s.kind === 'nested' &&
+            !repos.some((r) => r.relPathFromWorkspace === s.relPathFromWorkspace),
+        )
+        .map((s) => s.relPathFromWorkspace)
+    : [];
+  const baseOf = (rel: string): string | undefined => args.repos?.find((r) => r.path === rel)?.base;
   const root = repos.find((r) => r.kind === 'root');
   const nested = repos.filter((r) => r.kind === 'nested');
   const carryAll = args.carryAll ?? (await resolveCarryAll(args.workspacePath));
@@ -158,6 +181,7 @@ export async function seedCloudWorkspace(
       hostDir: args.workspacePath,
       workspaceDir,
       carryAll,
+      ...(leftOut.length > 0 ? { skipTopLevel: leftOut } : {}),
     });
     return { fromGit: false, branch: args.branch, repos: [] };
   }
@@ -206,7 +230,7 @@ export async function seedCloudWorkspace(
       hostDir: args.workspacePath,
       workspaceDir,
       carryAll,
-      skipTopLevel: nestedRels,
+      skipTopLevel: [...nestedRels, ...leftOut],
     });
   }
 
@@ -243,6 +267,7 @@ export async function seedCloudWorkspace(
       branch: args.branch,
       workspaceDir: sub,
       bundleDepth: args.bundleDepth,
+      ...(baseOf(r.relPathFromWorkspace) ? { fromBranch: baseOf(r.relPathFromWorkspace) } : {}),
       overlay: args.overlay,
       skipCarryOver: args.skipCarryOver,
       carryAll,
@@ -269,6 +294,57 @@ export async function seedCloudWorkspace(
       }
     : undefined;
   return { fromGit: true, branch: args.branch, resync, repos: seeded };
+}
+
+/**
+ * The host's resolved repo list as the scan's shape. An entry with no host
+ * checkout is cloned here first, on the host, with the user's own git
+ * credentials (the box has none), into `cloneDir/<path>`. That clone is the
+ * repo's host folder for the box's life: pushes and resync use it like any
+ * checkout. A clone left by an earlier attempt is reused.
+ */
+async function reposFromPlan(
+  plan: readonly BoxRepoSource[],
+  workspacePath: string,
+  cloneDir: string | undefined,
+  log: (line: string) => void,
+): Promise<DetectedGitRepo[]> {
+  const out: DetectedGitRepo[] = [];
+  for (const r of plan) {
+    if (r.path === '') {
+      out.push({ kind: 'root', hostMainRepo: workspacePath, relPathFromWorkspace: '' });
+      continue;
+    }
+    let folder = r.folder;
+    if (!folder) {
+      if (!cloneDir || !r.url) {
+        throw new Error(`repo ${r.path}: no local checkout and nothing to clone`);
+      }
+      folder = join(cloneDir, r.path);
+      if (!existsSync(join(folder, '.git'))) {
+        log(`cloning ${r.url} on this machine for ${r.path}`);
+        await mkdir(cloneDir, { recursive: true });
+        const res = await execa(
+          'git',
+          ['clone', ...(r.base ? ['--branch', r.base] : []), '--', r.url, folder],
+          {
+            reject: false,
+            // No one answers a credential or host-key prompt in a create job:
+            // fail with git's message instead of waiting on one.
+            env: { GIT_TERMINAL_PROMPT: '0' },
+            timeout: 15 * 60_000,
+          },
+        );
+        if (res.exitCode !== 0) {
+          throw new Error(
+            `could not clone ${r.url} for ${r.path}: ${(res.stderr || res.stdout || '').trim()}`,
+          );
+        }
+      }
+    }
+    out.push({ kind: 'nested', hostMainRepo: folder, relPathFromWorkspace: r.path });
+  }
+  return out;
 }
 
 /**

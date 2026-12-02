@@ -80,6 +80,8 @@ import { spawnQueuedOpenTerminal } from '../terminal/queue-open.js';
 import { resolvePortlessNonInteractive } from '../portless-prompt.js';
 import { buildSetupInitialPrompt } from '../wizard.js';
 import { failText } from './_fail-text.js';
+import type { BoxRepoSource } from '@agentbox/core';
+import { checkJobRepos, describeBoxRepos, resolveCreateRepos } from '../lib/box-repos.js';
 
 /**
  * Seed the setup-wizard prompt when the hub requested it (`job.setupWizard`):
@@ -401,9 +403,12 @@ async function runDockerJob(
 
   const agentModule = plan.spec ? await loadAgentModuleOrNull(plan.spec.id) : null;
 
+  // A docker checkpoint restore brings its own repos (the image's worktrees).
+  const repos = checkpointRef ? undefined : await jobRepos(opts, true, log);
   log.write(`creating box for agent=${plan.spec?.id ?? 'none'}`);
   const result = await createBox({
     workspacePath: opts.workspace,
+    ...(repos ? { repos } : {}),
     name: opts.name && opts.name.length > 0 ? opts.name : undefined,
     // Base ref the box's per-box branch forks from (hub `--from-branch`); absent → HEAD.
     fromBranch: opts.fromBranch,
@@ -719,9 +724,11 @@ async function runCloudJob(
     step('preflight');
   }
 
+  const repos = await jobRepos(opts, false, log);
   log.write(`creating cloud box (${providerName}) for agent=${plan.spec?.id ?? 'none'}`);
   const result = await provider.create({
     workspacePath: opts.workspace,
+    ...(repos ? { repos } : {}),
     name: opts.name && opts.name.length > 0 ? opts.name : undefined,
     // Base ref to seed the box's branch from (hub `--from-branch`). Cloud clone
     // `--branch` accepts branch/tag names but not SHAs; absent → HEAD.
@@ -903,4 +910,31 @@ function buildOverridesFromJob(job: QueueJob): Partial<UserConfig> {
     }
   }
   return out;
+}
+
+/**
+ * The box's repos for a job: the list the submitting CLI resolved, else the
+ * workspace's own `repos:` (a web or tray create), else undefined (the
+ * provider scans the folder). Logged, so the job shows where each comes from.
+ */
+async function jobRepos(
+  opts: QueueJob['createOpts'],
+  isDocker: boolean,
+  log: ReturnType<typeof openCommandLog>,
+): Promise<BoxRepoSource[] | undefined> {
+  let repos: BoxRepoSource[] | undefined;
+  if (opts.localRepos) {
+    await checkJobRepos(opts.localRepos, isDocker);
+    repos = opts.localRepos;
+  } else {
+    repos = await resolveCreateRepos({
+      workspace: opts.workspace,
+      flags: undefined,
+      cwd: opts.workspace,
+      isDocker,
+      onWarn: (m) => log.write(`warning: ${m}`),
+    });
+  }
+  if (repos) for (const line of describeBoxRepos(repos)) log.write(`repo ${line}`);
+  return repos;
 }

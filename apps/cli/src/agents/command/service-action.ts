@@ -60,6 +60,7 @@ import {
   type RestoreRequest,
 } from '../../commands/_restore.js';
 import { resolveLimits } from '../../limits.js';
+import { declaresRepos, resolveReposOrExit } from '../../lib/box-repos-cli.js';
 import {
   cloudSizingFlags,
   cloudSizingProviderOptions,
@@ -519,6 +520,12 @@ export async function runServiceAgent(
           projectRoot: project.root,
         });
         if (route.where === 'hub') {
+          const declared = await declaresRepos(opts.workspace, undefined);
+          if (declared) {
+            throw new UserFacingError(
+              `${declared} cannot be built on a control box yet; create this box on your PC with --local`,
+            );
+          }
           const serviceHubOpts = buildHubCreateOpts({
             providerName,
             projectRoot: project.root,
@@ -574,11 +581,21 @@ export async function runServiceAgent(
                 ...cloudSizingFlags(opts),
                 ...(remoteHost ? { remoteHost } : {}),
               });
+        // `repos:` of the top agentbox.yaml (a service command has no `--repo`).
+        const repos = restored
+          ? undefined
+          : await resolveReposOrExit({
+              workspace: opts.workspace,
+              flags: undefined,
+              isDocker: provider.name === 'docker',
+              onClose: () => cmdLog.close(),
+            });
         const s = makeProgressReporter(opts.verbose === true);
         s.start('creating box');
         try {
           const created = await provider.create({
             workspacePath: opts.workspace,
+            ...(repos ? { repos } : {}),
             name: opts.name,
             projectRoot: project.root,
             agent: spec.id,

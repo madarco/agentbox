@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -14,6 +15,7 @@ import { GitWorktreeError } from '../git-worktree.js';
 // re-exported so the docker test is untouched.
 import {
   classifyUntrackedOverlay,
+  dropEmbeddedRepos,
   dropHostOnlyPaths,
   dropNestedRepoPathsNul,
   makeHostGitPorts,
@@ -93,6 +95,11 @@ export interface RepoCarryOver {
   /** Host dir to tar from (== repo.hostMainRepo, kept here so seedWorkspace doesn't need to know about the repo shape). */
   hostSource: string;
   /**
+   * Base ref of this repo's box branch (`repos:` `base`). Wins over the
+   * root-only `fromBranch`; absent: `fromBranch` for the root, else `HEAD`.
+   */
+  baseRef?: string;
+  /**
    * Reuse the existing branch `<branch>` instead of forking a fresh one:
    * `git worktree add <wt> <branch>` (no `-b`, no base ref). Set by the
    * `--use-branch` path for the root repo. When unset/false the worktree is
@@ -133,7 +140,19 @@ export async function collectRepoCarryOver(
   // replayed by the resync path, and `.agentbox/` is never the box's business.
   // Nor are untracked generated dirs (`node_modules`, `.venv`, ...) unless
   // `box.carryAll` keeps them: the box builds its own, for its own platform.
-  const untrackedNul = untracked.exitCode === 0 ? dropHostOnlyPaths(untracked.stdout, opts) : '';
+  // A repo inside this one that is not part of the box (left out by `repos:`,
+  // or cloned there later) is listed as one `dir/` entry; it never goes in
+  // with its `.git`. The box's own nested repos are dropped at seed time.
+  const kept =
+    untracked.exitCode === 0
+      ? dropEmbeddedRepos(
+          dropHostOnlyPaths(untracked.stdout, opts)
+            .split('\0')
+            .filter((p) => p.length > 0),
+          (dir) => existsSync(join(repo.hostMainRepo, dir, '.git')),
+        )
+      : [];
+  const untrackedNul = kept.length > 0 ? `${kept.join('\0')}\0` : '';
 
   return {
     repo,
@@ -542,7 +561,7 @@ export async function seedWorkspace(opts: SeedWorkspaceOptions): Promise<void> {
     // <branch>`). Git refuses if the host already has it checked out — that
     // stderr is surfaced verbatim below. fork (default): create a fresh
     // branch with `-b` from `fromBranch ?? HEAD` (root only; nested → HEAD).
-    const baseRef = r.repo.kind === 'root' ? (opts.fromBranch ?? 'HEAD') : 'HEAD';
+    const baseRef = r.baseRef ?? (r.repo.kind === 'root' ? (opts.fromBranch ?? 'HEAD') : 'HEAD');
     // Pull the checkout's LFS objects into the shared (bind-mounted) .git/lfs
     // cache host-side first, so the in-box smudge below never reaches the
     // network without the host's credentials. Best-effort; never aborts.

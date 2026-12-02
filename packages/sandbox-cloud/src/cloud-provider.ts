@@ -12,7 +12,8 @@
  */
 
 import { existsSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import {
   generateBoxId,
   namedAccounts,
@@ -63,6 +64,7 @@ import {
   recordBox,
   recordHostFolder,
   removeBoxRecord,
+  STATE_DIR,
   CarryCopyError,
   withPerBoxCarry,
   borrowedCredentialCarry,
@@ -140,6 +142,15 @@ import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
 import { cloudGitWorktrees, cloudRegistrationWorktrees, primaryRepoFirst } from './repo-records.js';
+
+/**
+ * Where the host clones a box's repos that this machine has no checkout of
+ * (`repos:` / `--repo` URLs on a cloud box). Kept for the box's life: each is
+ * that repo's host folder, which pushes and resync use. Dropped on destroy.
+ */
+export function repoClonesDir(boxId: string): string {
+  return join(STATE_DIR, 'repo-clones', boxId);
+}
 
 /**
  * The origin a box registers with: alias-expanded, because the hub it lands on
@@ -1196,6 +1207,7 @@ export function createCloudProvider(
             // host tip but skip replaying the host's uncommitted/untracked state
             // onto the warm checkpoint tree — matches docker's gated resync.
             skipCarryOver: Boolean(snapshotName) && req.resyncOnStart === false,
+            ...(req.repos ? { repos: req.repos, cloneDir: repoClonesDir(id) } : {}),
             onLog: log,
           });
           resync =
@@ -1819,6 +1831,7 @@ export function createCloudProvider(
           // The user is going to see the original error; suppressing this
           // secondary failure keeps the message clean.
         }
+        await rm(repoClonesDir(id), { recursive: true, force: true }).catch(() => {});
         throw err;
       }
     },
@@ -1968,6 +1981,8 @@ export function createCloudProvider(
       } catch {
         // forgetBoxFromRelay already swallows; this catch is paranoid.
       }
+      // The host clones of repos this machine had no checkout of.
+      await rm(repoClonesDir(box.id), { recursive: true, force: true }).catch(() => {});
       await removeBoxRecord(box.id);
     },
 

@@ -47,7 +47,12 @@ import { dockerVolumeName, launchDockerdDaemon } from './dockerd.js';
 import { generateVncPassword, launchVncDaemon, VNC_CONTAINER_PORT } from './vnc.js';
 import { setUpBoxSshd, SSH_CONTAINER_PORT } from './ssh.js';
 import { WEB_CONTAINER_PORT } from './web.js';
-import { detectGitRepos, pickFreshBranchAcross } from './git-worktree.js';
+import {
+  detectGitRepos,
+  GitWorktreeError,
+  pickFreshBranchAcross,
+  type DetectedGitRepo,
+} from './git-worktree.js';
 import {
   bindWorktrees,
   chownGitBindParents,
@@ -101,6 +106,7 @@ import {
   isDefaultAccount,
   namedAccounts,
   primaryGitWorktree,
+  type BoxRepoSource,
   type LifecycleStep,
   type LlmProxyRecord,
   type ResolvedGitIdentity,
@@ -189,6 +195,12 @@ export interface CreateBoxOptions {
    * `fromBranch` (enforced by the CLI).
    */
   useBranch?: string;
+  /**
+   * The repos to seed, resolved by the host (`CreateBoxRequest.repos`). Absent:
+   * scan the workspace folder. Every entry must have a host `folder`: docker
+   * seeds from a local checkout only.
+   */
+  repos?: BoxRepoSource[];
   /**
    * When starting from a checkpoint, merge the host's current branch into the
    * restored worktree and overlay the host's uncommitted/untracked changes
@@ -669,8 +681,20 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
   }
   // `box.carryAll`: whether the seed keeps the host's untracked generated dirs.
   const carryAll = await resolveCarryAll(opts.projectRoot ?? workspace);
+  // Repos the folder holds that the host's list leaves out: kept out of the box.
+  let leftOutRepos: string[] = [];
   if (!checkpointImage) {
-    const repos = await detectGitRepos(workspace);
+    const repos = opts.repos
+      ? reposFromPlan(opts.repos, workspace)
+      : await detectGitRepos(workspace);
+    if (opts.repos) {
+      const listed = new Set(repos.map((r) => r.relPathFromWorkspace));
+      leftOutRepos = (await detectGitRepos(workspace))
+        .filter((r) => r.kind === 'nested' && !listed.has(r.relPathFromWorkspace))
+        .map((r) => r.relPathFromWorkspace);
+    }
+    const baseOf = (rel: string): string | undefined =>
+      opts.repos?.find((r) => r.path === rel)?.base;
     if (repos.length > 0) {
       log(
         `detected ${String(repos.length)} git repo(s): ` +
@@ -727,7 +751,8 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
       const carry = await collectRepoCarryOver(r, branch, containerPath, gitWorktreePath, {
         all: carryAll,
       });
-      repoCarryOvers.push(carry);
+      const base = baseOf(r.relPathFromWorkspace);
+      repoCarryOvers.push(base ? { ...carry, baseRef: base } : carry);
       gitWorktreeRecords.push({
         kind: r.kind,
         hostMainRepo: r.hostMainRepo,
@@ -1254,7 +1279,10 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
             container: containerName,
             hostSource: workspace,
             carryAll,
-            skipTopLevel: repoCarryOvers.map((r) => r.repo.relPathFromWorkspace),
+            skipTopLevel: [
+              ...repoCarryOvers.map((r) => r.repo.relPathFromWorkspace),
+              ...leftOutRepos,
+            ],
             onLog: log,
           });
         }
@@ -1294,6 +1322,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         container: containerName,
         hostSource: source,
         carryAll,
+        ...(leftOutRepos.length > 0 ? { skipTopLevel: leftOutRepos } : {}),
         onLog: log,
       });
     }
@@ -1598,4 +1627,25 @@ async function repoIdentity(
   const originUrl = stripRepoUrlCredentials(raw);
   const repoKey = await repoKeyAtEdge(raw).catch(() => undefined);
   return { originUrl, ...(repoKey ? { repoKey } : {}) };
+}
+
+/**
+ * The host's resolved repo list as the scan's shape. The root (`path: ''`) is
+ * the workspace itself; an extra may live anywhere on this machine (a checkout
+ * from the registry), and its `.git` is bind-mounted from there.
+ */
+export function reposFromPlan(
+  plan: readonly BoxRepoSource[],
+  workspace: string,
+): DetectedGitRepo[] {
+  return plan.map((r) => {
+    if (!r.folder) {
+      throw new GitWorktreeError(
+        `docker boxes need a local checkout of ${r.url ?? r.path}; clone it or use a cloud provider`,
+      );
+    }
+    return r.path === ''
+      ? { kind: 'root', hostMainRepo: workspace, relPathFromWorkspace: '' }
+      : { kind: 'nested', hostMainRepo: r.folder, relPathFromWorkspace: r.path };
+  });
 }

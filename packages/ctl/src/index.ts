@@ -104,6 +104,16 @@ export {
   type ToolLinkSyncResult,
 } from './tool-links.js';
 export {
+  defaultRepoPath,
+  isValidRepoBase,
+  loadReposSpec,
+  parseReposRaw,
+  parseReposSection,
+  REPO_PATH_RE,
+  ReposConfigError,
+  type RepoDecl,
+} from './repos-spec.js';
+export {
   parseToolsRaw,
   parseToolsSection,
   loadToolsSection,

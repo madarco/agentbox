@@ -357,6 +357,11 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
   const bc = optionalStringArray(v.borrowCredentials, 'opts.borrowCredentials');
   if (!bc.ok) return bc;
   if (bc.value !== undefined) out.borrowCredentials = bc.value;
+  if (v.localRepos !== undefined) {
+    const lr = parseLocalRepos(v.localRepos);
+    if (!lr.ok) return lr;
+    out.localRepos = lr.value;
+  }
   // Library skill selection (`--skills`, `--skip-skills`, `--no-skills`).
   if (v.skills !== undefined) {
     if (!isObject(v.skills)) return { ok: false, message: 'opts.skills must be a JSON object' };
@@ -584,6 +589,58 @@ export function parseOpenIn(body: unknown): Parsed<{ app: OpenInApp }> {
     };
   }
   return { ok: true, value: { app } };
+}
+
+const LOCAL_REPO_PATH_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+
+/**
+ * `opts.localRepos`: the repos the submitting PC resolved. Shape only; the
+ * worker checks each folder is a checkout before it uses one. A root entry
+ * (`path: ''`) can only come first, and a clone must name its URL.
+ */
+export function parseLocalRepos(v: unknown): Parsed<NonNullable<CreateBoxOpts['localRepos']>> {
+  if (!Array.isArray(v)) return { ok: false, message: 'opts.localRepos must be an array' };
+  const out: NonNullable<CreateBoxOpts['localRepos']> = [];
+  const paths = new Set<string>();
+  for (const [i, item] of v.entries()) {
+    const where = `opts.localRepos[${String(i)}]`;
+    if (!isObject(item)) return { ok: false, message: `${where} must be an object` };
+    const { path, folder, url, base, from } = item;
+    if (typeof path !== 'string' || (path !== '' && !LOCAL_REPO_PATH_RE.test(path))) {
+      return { ok: false, message: `${where}.path must be '' or one folder name` };
+    }
+    if (path === '' && i !== 0) {
+      return { ok: false, message: `${where}: the root repo can only be the first entry` };
+    }
+    if (paths.has(path)) return { ok: false, message: `${where}.path '${path}' is repeated` };
+    paths.add(path);
+    if (from !== 'folder' && from !== 'checkout' && from !== 'clone') {
+      return { ok: false, message: `${where}.from must be one of folder, checkout, clone` };
+    }
+    if (folder !== undefined && (typeof folder !== 'string' || !folder.startsWith('/'))) {
+      return { ok: false, message: `${where}.folder must be an absolute path` };
+    }
+    if (url !== undefined && (typeof url !== 'string' || url.trim().length === 0)) {
+      return { ok: false, message: `${where}.url must be a non-empty string` };
+    }
+    if (
+      base !== undefined &&
+      (typeof base !== 'string' || !/^[^\s~^:?*[\\-][^\s~^:?*[\\]*$/.test(base))
+    ) {
+      return { ok: false, message: `${where}.base must be a branch name` };
+    }
+    if (folder === undefined && (from !== 'clone' || url === undefined)) {
+      return { ok: false, message: `${where}: a repo with no folder must be a clone with a url` };
+    }
+    out.push({
+      path,
+      from,
+      ...(typeof folder === 'string' ? { folder } : {}),
+      ...(typeof url === 'string' ? { url: url.trim() } : {}),
+      ...(typeof base === 'string' ? { base } : {}),
+    });
+  }
+  return { ok: true, value: out };
 }
 
 function optionalString(v: unknown, field: string): Parsed<string | undefined> {

@@ -174,6 +174,17 @@ export interface CreateBoxOpts {
   locationPinned?: boolean;
   /** VPS firewall access policy (locked | open | CIDR list). */
   inbound?: string;
+  /**
+   * The repos the submitting PC resolved (`--repo` / `repos:`), mirroring
+   * `BoxRepoSource`. Host folders, so only meaningful on the PC's own hub.
+   */
+  localRepos?: {
+    path: string;
+    folder?: string;
+    url?: string;
+    base?: string;
+    from: 'folder' | 'checkout' | 'clone';
+  }[];
   /** `-b`: reuse an existing branch instead of forking agentbox/<name>. */
   useBranch?: string;
   /** `--build`: force a local docker base build instead of pulling. */

@@ -600,6 +600,12 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // as a provider option (the CLI does the same, via buildProviderOptions).
       const { name: providerName, remoteHost } = parseProviderSpec(provider);
       if (!isRuntimeProviderName(providerName)) throw new Error(`unknown provider ${provider}`);
+      // Host folders of the PC that sent them; nothing this machine can seed from.
+      if ((createOpts as { localRepos?: unknown } | undefined)?.localRepos) {
+        throw new Error(
+          'a box with several repos (--repo / repos:) cannot be built on a control box yet; create it on your PC with --local',
+        );
+      }
       if (remoteHost) {
         const rd = await import('@agentbox/sandbox-remote-docker');
         if (!rd.getHostAlias(remoteHost)) {

@@ -57,6 +57,7 @@ export { buildNoVncUrl, NOVNC_PORT } from './vnc.js';
 export type {
   AttachKind,
   AttachSpec,
+  BoxRepoSource,
   BoxRuntimeState,
   BuildAttachOptions,
   CreateBoxLimits,
