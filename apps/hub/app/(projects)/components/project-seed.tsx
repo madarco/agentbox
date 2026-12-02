@@ -91,17 +91,10 @@ export function ProjectSeed({ projectId, multiRepo }: { projectId: string; multi
         <EmptyBox>
           <div>No seed pushed yet.</div>
           <div className="mt-1 text-[12.5px] text-muted-foreground">
-            {multiRepo ? (
-              <>
-                Run <code className="font-mono">agentbox hub project push</code> in each repo&apos;s
-                folder to register its untracked files and secrets. Each repo keeps its own seed.
-              </>
-            ) : (
-              <>
-                Run <code className="font-mono">agentbox hub project push</code> from the repo to
-                register its untracked files and secrets.
-              </>
-            )}
+            Run <code className="font-mono">agentbox hub project push</code>{' '}
+            {multiRepo
+              ? "in each repo's folder to register its untracked files and secrets. Each repo keeps its own seed."
+              : 'from the repo to register its untracked files and secrets.'}
           </div>
         </EmptyBox>
       )}
