@@ -26,6 +26,9 @@ export {
   drainOneCreateJob,
   drainCreateJobs,
   makeControlPlaneCreateBox,
+  clonePlan,
+  carryIntoRepo,
+  type ClonePlanEntry,
   cloneRepoWithLfs,
   type CreateBoxFn,
   type CreateBoxDeps,
@@ -34,6 +37,7 @@ export {
 export {
   PORTABLE_CREATE_OPT_KEYS,
   type CreateJobRequest,
+  type CreateJobRepo,
   type CreateJobRequestOpts,
   type CreateJobResult,
   type CreateJobRow,

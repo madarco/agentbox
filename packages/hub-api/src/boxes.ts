@@ -430,17 +430,54 @@ export const boxSchema = z.object({
   sandboxClass: z.string().describe('Daytona sandbox class.').optional(),
 });
 
+export const createRepoSchema = z.object({
+  url: z
+    .string()
+    .max(2048)
+    .describe(
+      'Credential-free git URL. A local path, `file:` or a URL with a password is refused.',
+    ),
+  path: z
+    .string()
+    .max(100)
+    .describe(
+      'Its folder under `/workspace`: one segment, no leading dot. Default: the repo name (from the project when it lists the repo).',
+    )
+    .optional(),
+  base: z
+    .string()
+    .max(255)
+    .describe(
+      "Branch or tag the box's `agentbox/<box>` branch forks from in this repo. Default: its HEAD.",
+    )
+    .optional(),
+  primary: z
+    .boolean()
+    .describe(
+      "The box's primary repo (`Box.branch`, `originUrl`). At most one; default: the project's primary, else the first.",
+    )
+    .optional(),
+});
+
 export const createBoxSchema = z.object({
   projectId: z
     .string()
     .describe(
-      'Project to build from. Exactly one of projectId / repoUrl. A projectId whose folder is absent on this machine (the normal case on a control box) routes to the control-plane clone queue.',
+      'Project to build from. Exactly one of projectId / repoUrl / repos, except that `repos` may narrow a multi-repo projectId. A projectId whose folder is absent on this machine (the normal case on a control box) routes to the control-plane clone queue; a multi-repo project (`mr-…`) clones each of its repos and writes its stored agentbox.yaml.',
     )
     .optional(),
   repoUrl: z
     .string()
     .describe(
-      "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl. A client whose origin uses an `~/.ssh/config` host alias sends the alias-expanded URL here (`git@github.com:org/repo`), never the alias: the hub cannot resolve it.",
+      "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl / repos. A client whose origin uses an `~/.ssh/config` host alias sends the alias-expanded URL here (`git@github.com:org/repo`), never the alias: the hub cannot resolve it.",
+    )
+    .optional(),
+  repos: z
+    .array(createRepoSchema)
+    .min(1)
+    .max(32)
+    .describe(
+      "Several repos, each cloned into `/workspace/<path>` (no repo at `/workspace`). Alone: a one-off set with no multi-repo project (the box groups under its primary repo). With a multi-repo `projectId`: a subset of that project's repos (matched by URL, any spelling); the box stays in the project and gets its stored agentbox.yaml. Every URL gets the same checks as `repoUrl`. Not with `repoUrl`, nor with a repo project's id.",
     )
     .optional(),
   repoUrlAsWritten: z

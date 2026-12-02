@@ -273,11 +273,22 @@ export interface CreatePreflightInput {
 // a client path) OR a `repoUrl` (origin URL the control-plane worker clones when
 // there is no local checkout). `agent` selects the coding agent to start detached
 // in the box; `prompt` is an optional seed turn (empty = just start the agent).
+/** One repo of a several-repo create, as the client sent it (checked by the backend). */
+export interface CreateRepoInput {
+  url: string;
+  path?: string;
+  base?: string;
+  primary?: boolean;
+}
+
 export interface CreateBoxInput {
   // Exactly one of projectId / repoUrl. projectId → local workspace → file queue;
   // repoUrl (or a projectId with no local folder) → control-plane clone queue.
   projectId?: string;
   repoUrl?: string;
+  // Several repos, each cloned into /workspace/<path> (multi-repo plan §4.3).
+  // Alone, or narrowing a multi-repo projectId to a subset of its repos.
+  repos?: CreateRepoInput[];
   // `repoUrl`'s key as the sender computed it (ssh aliases expanded on its
   // machine). With repoUrl only; the hub uses it to find the seed the PC pushed.
   repoKey?: string;

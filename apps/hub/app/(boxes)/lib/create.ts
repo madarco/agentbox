@@ -27,6 +27,9 @@ import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@
 import { findAgentSpec, readState, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
 import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
+import { resolveCreateRepos } from '../../(projects)/lib/multi-repo-create';
+import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
+import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
 import { createGitIdentity } from '../../(system)/lib/git-identity';
@@ -49,7 +52,48 @@ import { runCreateGates } from './create-gates';
 
 export function createBoxCreateBackend({
   handle,
-}: Pick<BoxBackendDeps, 'handle'>): Pick<HubBackend, 'create' | 'createPreflight'> {
+  multiRepoStore,
+}: Pick<BoxBackendDeps, 'handle'> & { multiRepoStore?: MultiRepoStore }): Pick<
+  HubBackend,
+  'create' | 'createPreflight'
+> {
+  const projects = (): MultiRepoStore => (multiRepoStore ??= createMultiRepoStore());
+
+  /**
+   * The repos of a several-repo create (multi-repo plan §4.3): a multi-repo
+   * project's, a subset of them, or a one-off list. The project is read under
+   * the caller's organization, so another organization's id is "not found",
+   * and every URL passes the checks a project's list does (row 26).
+   */
+  async function severalRepos(
+    input: CreateBoxInput,
+    scope: TenantScope,
+  ): Promise<
+    { ok: true; repos: CreateJobRepo[]; projectId?: string } | { ok: false; error: string }
+  > {
+    const record =
+      input.projectId && isMultiRepoProjectId(input.projectId)
+        ? await projects().get(input.projectId, scope)
+        : undefined;
+    if (input.projectId && isMultiRepoProjectId(input.projectId) && !record) {
+      return { ok: false, error: `project not found: ${input.projectId}` };
+    }
+    const r = resolveCreateRepos({
+      ...(record ? { record } : {}),
+      ...(input.repos ? { repos: input.repos } : {}),
+    });
+    if (!r.ok) return r;
+    // `--use-branch` reuses ONE existing branch; a folder of clones has no
+    // single repo it would name.
+    if (input.opts?.useBranch) {
+      return {
+        ok: false,
+        error: 'useBranch works on a single-repo box; use base per repo instead',
+      };
+    }
+    return { ok: true, repos: r.value, ...(record ? { projectId: record.id } : {}) };
+  }
+
   /**
    * The repo a project's boxes are cloned from. A control box's projects ARE
    * repos — it holds no working copy — so the origin comes from a box
@@ -98,10 +142,19 @@ export function createBoxCreateBackend({
         error: `${what} has no folder on this machine, and this hub has no create worker to clone it with`,
       };
     }
+    const several =
+      input.repos || (input.projectId && isMultiRepoProjectId(input.projectId))
+        ? await severalRepos(input, scope)
+        : undefined;
+    if (several && !several.ok) return { ok: false, error: several.error };
+    const primary = several?.repos.find((r) => r.primary) ?? several?.repos[0];
     // The CLI sends `repoUrl` directly (it holds the origin); the web UI sends a
-    // projectId whose repo the hub resolves. Prefer the explicit repoUrl.
+    // projectId whose repo the hub resolves. Prefer the explicit repoUrl. A
+    // several-repo job names its primary here, for readers of one repo.
     const repoUrl =
-      input.repoUrl ?? (input.projectId ? await projectRepoUrl(input.projectId, scope) : null);
+      primary?.url ??
+      input.repoUrl ??
+      (input.projectId ? await projectRepoUrl(input.projectId, scope) : null);
     if (!repoUrl) {
       return {
         ok: false,
@@ -110,6 +163,10 @@ export function createBoxCreateBackend({
     }
     const mapped = controlPlaneCreateRequest(input, repoUrl);
     if (!mapped.ok) return { ok: false, error: mapped.error };
+    if (several?.ok) {
+      mapped.request.repos = several.repos;
+      if (several.projectId) mapped.request.projectId = several.projectId;
+    }
     // The hub egress proxy: the client sends a mode, the upstream is THIS
     // hub's address (llm-accounts Phase 7). No project config here: the mode
     // falls back to this hub's own global `llm.proxy`.
@@ -177,17 +234,24 @@ export function createBoxCreateBackend({
           const refusal = persistentRefusal((input.provider ?? 'docker').trim());
           if (refusal) return { ok: false, error: refusal };
         }
-        // TODO(multi-repo Phase 6): the worker clones a multi-repo project's repos.
-        if (!input.repoUrl && input.projectId && isMultiRepoProjectId(input.projectId)) {
-          if (!workspace || !existsSync(workspace)) {
-            return {
-              ok: false,
-              error:
-                "this multi-repo project has no folder on the hub's machine yet: create its boxes from a folder linked to it (`agentbox project link`, then `agentbox create` there)",
-            };
-          }
+        // A box built from the project's folder on this machine takes the
+        // folder as it is: there is no subset of it to build.
+        if (
+          input.repos &&
+          input.projectId &&
+          isMultiRepoProjectId(input.projectId) &&
+          workspace &&
+          existsSync(workspace)
+        ) {
+          return {
+            ok: false,
+            error:
+              'this project has a folder on this machine, and a box built from it takes all its repos: create without picking repos',
+          };
         }
-        if (input.repoUrl || !workspace || !existsSync(workspace)) {
+        // A repos list (or a multi-repo project with no folder here) is cloned
+        // by the worker: one clone per repo, then the project's agentbox.yaml.
+        if (input.repoUrl || input.repos || !workspace || !existsSync(workspace)) {
           // Carry the derived value on the request: the control-plane mapping
           // only forwards `opts.persistent`, so an unset one would drop it.
           return await createViaControlPlane(

@@ -71,3 +71,17 @@ export function cloudRegistrationWorktrees(
     w === primary && sanctioned ? { ...w, sanctionedBranch: sanctioned } : w,
   );
 }
+
+/**
+ * A folder of clones, with the repo at `primaryRel` moved first, so it is the
+ * box's primary (`primaryGitWorktree` takes the root, else the first). A list
+ * with a root repo, or no such folder, is returned as is.
+ */
+export function primaryRepoFirst<
+  T extends { kind: 'root' | 'nested'; relPathFromWorkspace: string },
+>(list: T[], primaryRel: string | undefined): T[] {
+  if (!primaryRel || list.some((w) => w.kind === 'root')) return list;
+  const i = list.findIndex((w) => w.relPathFromWorkspace === primaryRel);
+  if (i <= 0) return list;
+  return [list[i]!, ...list.slice(0, i), ...list.slice(i + 1)];
+}

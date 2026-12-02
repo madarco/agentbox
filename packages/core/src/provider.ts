@@ -129,6 +129,16 @@ export interface CreateBoxRequest {
    */
   requester?: { machineId: string; label?: string; folder?: string };
   /**
+   * The multi-repo project the box is built for (a hub worker's several-repo
+   * create). Recorded on the box and registered with it.
+   */
+  projectId?: string;
+  /**
+   * A folder of clones: the repo (its folder under `/workspace`) that is the
+   * box's primary. Absent: the first by name (docs/plans/multi-repo-plan.md §3.1).
+   */
+  primaryRepo?: string;
+  /**
    * What to derive the default name from when `name` is absent and
    * `workspacePath` is not a meaningful identity — specifically a control box's
    * per-job clone (`/tmp/agentbox-hub-worker-<jobId>`), a directory deleted the

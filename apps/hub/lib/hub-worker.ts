@@ -89,7 +89,9 @@ import {
 } from '@agentbox/core';
 import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
 import {
+  projectScopeInfo,
   rememberRepoScope,
+  repoSetScopeInfo,
   repoScopeInfo,
   repoScopeLabel,
   resolveWorkerCheckpoint,
@@ -97,6 +99,10 @@ import {
 import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
 import { HUB_WORKER_CLONE_PREFIX } from '../app/(projects)/lib/project-key.js';
+import {
+  createMultiRepoStore,
+  type MultiRepoStore,
+} from '../app/(projects)/lib/multi-repo-store.js';
 import { createStartsSession, resolveCreateAgentSpec } from '../app/(boxes)/lib/create-agent.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
 import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
@@ -407,6 +413,8 @@ export interface HubWorkerOptions {
    * `AGENTBOX_HUB_WORKER_MOCK=1`.
    */
   mockCreate?: boolean;
+  /** The multi-repo project records (tests); default: the hub's own store. */
+  multiRepoStore?: MultiRepoStore;
 }
 
 /**
@@ -428,6 +436,7 @@ async function applySeedFromCustody(
   dest: string,
   log: (l: string) => void,
   repoKey?: string,
+  carryStageDir = `${dest}.carry`,
 ): Promise<{
   files: number;
   capturedAt?: string;
@@ -444,7 +453,7 @@ async function applySeedFromCustody(
     repoKeys: [repoKey],
     get: async (slug, rel) => (await custody.get(`projects/${slug}/seed/${rel}`))?.data ?? null,
     dest,
-    carryStageDir: `${dest}.carry`,
+    carryStageDir,
     log,
   });
 }
@@ -473,6 +482,20 @@ function makeJobLogger(log: (line: string) => void): (jobId: string) => (line: s
       /* the log file is a convenience; never fail a create over it */
     }
   };
+}
+
+/**
+ * A free-text name as a box name basis: lowercase letters, digits and single
+ * dashes, at most 40 characters. Null when nothing is left.
+ */
+export function boxNameSlug(name: string): string | null {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+  return slug || null;
 }
 
 /** Build the worker's `CreateBoxFn` (exported for the offline smoke/tests). */
@@ -505,6 +528,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
   }
 
   const extraInboundCidrs = opts.adminCidr ? [opts.adminCidr] : undefined;
+  const multiRepoStore = opts.multiRepoStore ?? createMultiRepoStore();
 
   return makeControlPlaneCreateBox({
     // Before the lease and the clone: a box whose account this hub cannot seed
@@ -557,6 +581,8 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       repoKey,
       requester,
       projectSubdir,
+      repos,
+      projectId,
       carry,
       provider,
       tenant,
@@ -589,7 +615,20 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // Also before the provider loads, so an explicit `--snapshot` this hub does
       // not have fails the job before anything is provisioned. An origin with no
       // repo identity keeps the old path-keyed lookup.
-      const scopeInfo = repoScopeInfo(repoUrl, projectSubdir);
+      // A multi-repo project's boxes are keyed by the project (`project:<id>`),
+      // not by their primary repo: a box of api alone and one of api + web are
+      // different trees. Read in the job's organization, as the create was.
+      const project = projectId
+        ? await multiRepoStore.get(projectId, tenant ?? ALL_ORGANIZATIONS)
+        : null;
+      if (projectId && !project) throw new Error(`project not found: ${projectId}`);
+      // A one-off set of repos is keyed by the set, never by its primary: a
+      // folder of clones and a single-repo tree must not share checkpoints.
+      const scopeInfo = project
+        ? projectScopeInfo(project)
+        : repos?.length
+          ? repoSetScopeInfo(repos.map((r) => r.url))
+          : repoScopeInfo(repoUrl, projectSubdir);
       let checkpoint: { ref?: string; required: boolean; scope?: string } = {
         ...(createOpts?.snapshot ? { ref: createOpts.snapshot } : {}),
         required: false,
@@ -660,7 +699,11 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // the provider to derive a default name from it produces
       // `agentbox-hub-worker-<uuid>-<id>` — a box named after a directory that no
       // longer exists, telling nobody which project it is. Name it after the repo.
-      const nameBasis = boxNameBasisFromOriginUrl(repoUrl);
+      // A project's name is free text ("My Shop"); the basis becomes a branch
+      // and a provider resource name, so only its slug is used.
+      const nameBasis =
+        (project ? boxNameSlug(project.name) : null) ?? boxNameBasisFromOriginUrl(repoUrl);
+      const primaryRepo = repos?.find((r) => r.primary)?.path;
       const created = await mod.provider.create({
         workspacePath,
         name,
@@ -669,6 +712,10 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // and cp cache were filed in (this hub cannot expand the PC's aliases).
         ...(repoKey ? { repoKey } : {}),
         ...(requester ? { requester } : {}),
+        // The project the box belongs to, registered with it, and the repo of
+        // a folder of clones that is its primary.
+        ...(projectId ? { projectId } : {}),
+        ...(primaryRepo ? { primaryRepo } : {}),
         // Approved `carry:` entries, staged from custody beside the clone. The
         // provider's own applyCarry takes it from here — placeholder rendering
         // included, now with a real box context — so a hub-built box gets the
@@ -812,8 +859,12 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       }
       return { id: created.record.id, ...warned };
     },
-    fetchSeedMaterial: (repoUrl, dest, repoKey) =>
-      applySeedFromCustody(custody, repoUrl, dest, log, repoKey),
+    fetchSeedMaterial: (repoUrl, dest, repoKey, carryStageDir) =>
+      applySeedFromCustody(custody, repoUrl, dest, log, repoKey, carryStageDir),
+    // The project's stored agentbox.yaml (multi-repo plan §4.4), read when the
+    // job runs: an edit saved while it queued is the one the box gets.
+    projectConfig: async (projectId, tenant) =>
+      (await multiRepoStore.get(projectId, tenant ?? ALL_ORGANIZATIONS))?.config ?? null,
     tmpDir: (jobId) => join(tmpdir(), `${HUB_WORKER_CLONE_PREFIX}${jobId}`),
     cleanup: async (dir) => {
       // The carry staging dir is a sibling of the clone (see applySeedFromCustody),

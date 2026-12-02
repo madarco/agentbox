@@ -1132,12 +1132,12 @@
  {
   "call": "POST /boxes [no body]",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId or repoUrl is required (string)\"}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
  },
  {
   "call": "POST /boxes    [blank]",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId or repoUrl is required (string)\"}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
  },
  {
   "call": "POST /boxes {nope [not json]",
@@ -1167,12 +1167,12 @@
  {
   "call": "POST /boxes {} [empty object]",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId or repoUrl is required (string)\"}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
  },
  {
   "call": "POST /boxes {}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId or repoUrl is required (string)\"}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\"}",
@@ -1237,12 +1237,12 @@
  {
   "call": "POST /boxes {\"agent\":\"claude\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId or repoUrl is required (string)\"}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"\",\"repoUrl\":\"\",\"agent\":\"claude\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId or repoUrl is required (string)\"}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"repoUrl\":\"https://github.com/o/r\",\"agent\":\"claude\"}",

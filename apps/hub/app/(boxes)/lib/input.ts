@@ -4,7 +4,13 @@
 // `@agentbox/*` import but the contract's pure helpers: the create modal bundles
 // this file for the browser.
 import { normalizeProjectSubdirLocal } from '@agentbox/hub-api/helpers';
-import type { CloneBoxInput, CreateBoxInput, CreateBoxOpts } from '@/lib/boxes/backend-types';
+import type {
+  CloneBoxInput,
+  CreateBoxInput,
+  CreateBoxOpts,
+  CreateRepoInput,
+} from '@/lib/boxes/backend-types';
+import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; details?: unknown };
 
@@ -100,16 +106,31 @@ export function parseCreateBox(
   allowedAgents: readonly string[] = AGENTS,
 ): Parsed<CreateBoxInput> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { projectId, repoUrl, agent, provider, name, prompt, fromBranch, setupWizard } = body;
+  const { projectId, repoUrl, repos, agent, provider, name, prompt, fromBranch, setupWizard } =
+    body;
   const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
   const { repoUrlAsWritten, projectSubdir } = body;
-  // Exactly one of projectId / repoUrl: projectId → a registered project on the
-  // hub's machine (local file queue); repoUrl → the origin the control-plane
-  // worker clones (no local checkout).
+  // Exactly one of projectId / repoUrl / repos: projectId → a registered project
+  // on the hub's machine (local file queue) or a multi-repo project; repoUrl →
+  // the origin the control-plane worker clones (no local checkout); repos →
+  // several repos it clones. `repos` may also narrow a multi-repo projectId.
   const hasProject = typeof projectId === 'string' && projectId.length > 0;
   const hasRepo = typeof repoUrl === 'string' && repoUrl.length > 0;
-  if (!hasProject && !hasRepo) {
-    return { ok: false, message: 'one of projectId or repoUrl is required (string)' };
+  const rp = parseCreateRepos(repos);
+  if (!rp.ok) return rp;
+  const hasRepos = rp.value !== undefined;
+  if (!hasProject && !hasRepo && !hasRepos) {
+    return { ok: false, message: 'one of projectId, repoUrl or repos is required' };
+  }
+  if (hasRepo && hasRepos) {
+    return { ok: false, message: 'send exactly one of repoUrl or repos, not both' };
+  }
+  // With a project, `repos` picks some of ITS repos; a repo project has one.
+  if (hasProject && hasRepos && !isMultiRepoProjectId(projectId as string)) {
+    return {
+      ok: false,
+      message: 'repos with a projectId narrows a multi-repo project; send repos alone otherwise',
+    };
   }
   // Exactly one: the backend forks on `repoUrl` (clone) vs `projectId` (local
   // workspace), so sending both is ambiguous — repoUrl would win and silently
@@ -197,6 +218,7 @@ export function parseCreateBox(
       ...(typeof repoKey === 'string' && hasRepo ? { repoKey } : {}),
       projectId: hasProject ? (projectId as string) : undefined,
       repoUrl: hasRepo ? (repoUrl as string) : undefined,
+      ...(rp.value ? { repos: rp.value } : {}),
       agent: agent as CreateBoxInput['agent'],
       provider: provider as CreateBoxInput['provider'],
       name,
@@ -209,6 +231,45 @@ export function parseCreateBox(
       opts: po.value,
     },
   };
+}
+
+/** A ref a clone may check out: no option-looking or `..` names (git would refuse most anyway). */
+const REPO_BASE_RE = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,255}$/;
+
+/**
+ * The shape of `repos` (multi-repo plan §4.3). The URLs, folders and primary
+ * are checked by the backend against the project, with the same rules as a
+ * project's repo list; this only guards the wire shape.
+ */
+function parseCreateRepos(v: unknown): Parsed<CreateRepoInput[] | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  if (!Array.isArray(v) || v.length === 0 || v.length > 32) {
+    return { ok: false, message: 'repos must be an array of 1 to 32 repos' };
+  }
+  const out: CreateRepoInput[] = [];
+  for (const [i, r] of v.entries()) {
+    const at = `repos[${String(i)}]`;
+    if (!isObject(r)) return { ok: false, message: `${at} must be an object` };
+    if (typeof r.url !== 'string' || !r.url.trim()) {
+      return { ok: false, message: `${at}.url must be a git URL` };
+    }
+    const path = optionalString(r.path, `${at}.path`);
+    if (!path.ok) return path;
+    const base = optionalString(r.base, `${at}.base`);
+    if (!base.ok) return base;
+    if (base.value !== undefined && !REPO_BASE_RE.test(base.value)) {
+      return { ok: false, message: `${at}.base must be a branch or tag name` };
+    }
+    const primary = optionalBool(r.primary, `${at}.primary`);
+    if (!primary.ok) return primary;
+    out.push({
+      url: r.url.trim(),
+      ...(path.value?.trim() ? { path: path.value.trim() } : {}),
+      ...(base.value ? { base: base.value } : {}),
+      ...(primary.value ? { primary: true } : {}),
+    });
+  }
+  return { ok: true, value: out };
 }
 
 // The CLI's box-shaping create knobs (see CreateBoxOpts). Every field optional;

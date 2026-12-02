@@ -178,7 +178,8 @@ export async function resolveProjectPath(
   // A multi-repo project is its container folder on THIS machine, when it has
   // one, and only for the caller's organization: `tenant` is required so every
   // caller says whose (the hub's own machinery passes ALL_ORGANIZATIONS).
-  // TODO(multi-repo Phase 6): a record with no folder here is built by the worker from its repos.
+  // A record with no folder here has none: `create` sends it to the worker,
+  // which clones its repos.
   if (isMultiRepoProjectId(projectId)) {
     const me = tryGetMachineId();
     const rec = await createMultiRepoStore().get(projectId, tenant);

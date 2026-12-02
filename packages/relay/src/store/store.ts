@@ -37,10 +37,35 @@ export interface PromptRow {
   expiresAt?: string;
 }
 
+/** One repo of a several-repo create (docs/plans/multi-repo-plan.md §4.3). */
+export interface CreateJobRepo {
+  /** Credential-free origin, checked by the hub at enqueue. */
+  url: string;
+  /** Its folder under `/workspace`, one segment. */
+  path: string;
+  /** Branch or tag the box branch forks from (default: the repo's HEAD). */
+  base?: string;
+  /** The box's primary repo (its `Box.branch`, `originUrl`). Exactly one entry has it. */
+  primary?: true;
+}
+
 /** What `POST /remote/boxes` asks the control plane to create. */
 export interface CreateJobRequest {
-  /** Repo origin URL the new box's workspace is cloned from (via a leased token). */
+  /**
+   * Repo origin URL the new box's workspace is cloned from (via a leased token).
+   * With `repos`, the primary's URL, so readers that know one repo still work.
+   */
   repoUrl: string;
+  /**
+   * Several repos, each cloned into `/workspace/<path>` (the folder layout, no
+   * repo at `/workspace`). Absent: `repoUrl` alone, cloned at the root.
+   */
+  repos?: CreateJobRepo[];
+  /**
+   * The multi-repo project the box belongs to (an `mr-` id). Stamped on the
+   * box's registration so the hub groups it there, and keys its checkpoints.
+   */
+  projectId?: string;
   /**
    * `repoUrl`'s repo key as the REQUESTING machine computed it, its
    * `~/.ssh/config` aliases expanded. The PC filed the seed under this key's

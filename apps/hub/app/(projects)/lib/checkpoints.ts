@@ -14,6 +14,7 @@
 // Never from anything a box reports.
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { normalizeProjectSubdir, stripRepoUrlCredentials } from '@agentbox/config';
 import { repoMatchKey, repoProjectKey } from '@agentbox/relay';
@@ -31,7 +32,7 @@ import { isEphemeralWorkerClone } from '@agentbox/sandbox-core';
 /** What a repo scope stands for, for labels and the defaults file. */
 export interface RepoScopeInfo {
   scope: string;
-  /** `repoMatchKey` of the origin: `github.com/acme/widgets`. */
+  /** `repoMatchKey` of the origin (`github.com/acme/widgets`); a project scope's name. */
   repo: string;
   /** The project's folder inside the repo; absent for the repo root. */
   subdir?: string;
@@ -59,6 +60,44 @@ export function repoScopeInfo(
   const name = repo.slice(repo.lastIndexOf('/') + 1) || 'repo';
   const scope = `${REPO_CHECKPOINT_SCOPE_PREFIX}${key}/${name}${sub ? `/${sub}` : ''}`;
   return { scope, repo, ...(sub ? { subdir: sub } : {}) };
+}
+
+/** The scope prefix of a multi-repo project's checkpoints (multi-repo plan §3.5). */
+export const PROJECT_CHECKPOINT_SCOPE_PREFIX = 'project:';
+
+/**
+ * The checkpoint scope of a multi-repo project: `project:<id>`. Its boxes hold
+ * several repos, so no one repo's scope is theirs; the project id outlives
+ * every box built from it. `repo` carries the project's name, for labels.
+ */
+export function projectScopeInfo(rec: { id: string; name: string }): RepoScopeInfo {
+  return { scope: `${PROJECT_CHECKPOINT_SCOPE_PREFIX}${rec.id}`, repo: rec.name };
+}
+
+/** The scope prefix of a one-off set of repos with no project (`repos` alone on a create). */
+export const REPO_SET_CHECKPOINT_SCOPE_PREFIX = 'repos:';
+
+/**
+ * The checkpoint scope of a box built from a one-off set of repos: the set, in
+ * any order and spelling. Never a member repo's scope: its `/workspace` is a
+ * folder of clones, which a single-repo box's checkpoint is not.
+ */
+export function repoSetScopeInfo(urls: readonly string[]): RepoScopeInfo | undefined {
+  const keys = urls.map((u) => repoMatchKey(u));
+  if (keys.length === 0 || keys.some((k) => !k)) return undefined;
+  const sorted = [...new Set(keys as string[])].sort();
+  const hash = createHash('sha1').update(sorted.join('\n')).digest('hex').slice(0, 16);
+  const names = sorted.map((k) => k.slice(k.lastIndexOf('/') + 1)).join('+');
+  return { scope: `${REPO_SET_CHECKPOINT_SCOPE_PREFIX}${hash}`, repo: names };
+}
+
+/** A scope the hub files a worker box's checkpoints under: a repo, a project or a repo set. */
+export function isHubCheckpointScope(scope: string): boolean {
+  return (
+    isRepoCheckpointScope(scope) ||
+    scope.startsWith(PROJECT_CHECKPOINT_SCOPE_PREFIX) ||
+    scope.startsWith(REPO_SET_CHECKPOINT_SCOPE_PREFIX)
+  );
 }
 
 export function repoCheckpointScope(
@@ -552,8 +591,11 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
    */
   async function workerBoxScope(box: ScopedBox): Promise<RepoScopeInfo | undefined> {
     const scope = boxCheckpointScope(box);
-    if (!scope || !isRepoCheckpointScope(scope)) return undefined;
-    const fromOrigin = box.originUrl ? repoInfoFromScope(scope, box.originUrl) : undefined;
+    if (!scope || !isHubCheckpointScope(scope)) return undefined;
+    const fromOrigin =
+      box.originUrl && isRepoCheckpointScope(scope)
+        ? repoInfoFromScope(scope, box.originUrl)
+        : undefined;
     if (fromOrigin) {
       await rememberRepoScope(fromOrigin).catch(() => {});
       return fromOrigin;

@@ -73,6 +73,8 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
 const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   Project: ['kind', 'repos', 'hosts'],
   WorkspaceProject: ['projectId'],
+  // multi-repo Phase 6: several repos in one create.
+  CreateBox: ['repos'],
 };
 
 /** Same, for a request body's inline item schema: `[method path, json path to its properties, fields]`. */

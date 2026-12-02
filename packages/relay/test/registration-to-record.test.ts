@@ -336,3 +336,22 @@ describe('registrationToBoxRecord for a folder of clones', () => {
     ]);
   });
 });
+
+describe('the multi-repo project id (multi-repo plan §3.5)', () => {
+  it('rides the record, so every re-registration sends it again', async () => {
+    const { registrationFromRecord } = await import('@agentbox/core');
+    const rec = registrationToBoxRecord(reg({ projectId: 'mr-00000000000000aa' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+    });
+    expect(rec.projectId).toBe('mr-00000000000000aa');
+    expect(registrationFromRecord(rec).projectId).toBe('mr-00000000000000aa');
+    // A registration that does not name it keeps the existing record's.
+    const again = registrationToBoxRecord(reg(), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+      existing: rec,
+    });
+    expect(again.projectId).toBe('mr-00000000000000aa');
+  });
+});

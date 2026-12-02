@@ -224,6 +224,11 @@ export function registrationToBoxRecord(
             : {}),
         }
       : {}),
+    // Fixed at create, like the relay's copy (`mergeRegistrationOrigin`): the
+    // record's wins over what a later registration says.
+    ...((existing?.projectId ?? reg.projectId)
+      ? { projectId: existing?.projectId ?? reg.projectId }
+      : {}),
     gitWorktrees,
     createdAt: reg.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     ssh: buildSshTarget(provider, sandboxId, reg.publicHost) ?? existing?.ssh,

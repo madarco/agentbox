@@ -220,7 +220,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createPruneBackend({ handle, boxGone: (id) => workspaces.boxGone(id) }),
     ...openTargetsBackend,
     ...createLifecycleBackend({ ...boxDeps, flushHistoryBefore }),
-    ...createBoxCreateBackend(boxDeps),
+    ...createBoxCreateBackend({ ...boxDeps, multiRepoStore }),
     ...createJobsBackend(boxDeps),
     ...createBoxGitBackend(boxDeps),
     ...createBoxLinksBackend(boxDeps),

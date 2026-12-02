@@ -1,5 +1,10 @@
 import type { BoxRegistration } from './types.js';
 
+/** A project id as a registration may carry it: a short token, never a path. */
+function projectIdOf(v: unknown): string | undefined {
+  return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v) ? v : undefined;
+}
+
 /**
  * The origin stamp of a (re-)registration. Most re-registers (start, resume,
  * rehydrate) send no origin at all, and one from another PC must not claim the
@@ -12,11 +17,18 @@ export function mergeRegistrationOrigin(
     originMachineId?: unknown;
     originMachineLabel?: unknown;
     originFolder?: unknown;
+    projectId?: unknown;
   },
   existing:
-    | Pick<BoxRegistration, 'repoKey' | 'originMachineId' | 'originMachineLabel' | 'originFolder'>
+    | Pick<
+        BoxRegistration,
+        'repoKey' | 'originMachineId' | 'originMachineLabel' | 'originFolder' | 'projectId'
+      >
     | undefined,
-): Pick<BoxRegistration, 'repoKey' | 'originMachineId' | 'originMachineLabel' | 'originFolder'> {
+): Pick<
+  BoxRegistration,
+  'repoKey' | 'originMachineId' | 'originMachineLabel' | 'originFolder' | 'projectId'
+> {
   const str = (v: unknown): string | undefined =>
     typeof v === 'string' && v.length > 0 ? v : undefined;
   const repoKey = str(body.repoKey) ?? existing?.repoKey;
@@ -32,7 +44,10 @@ export function mergeRegistrationOrigin(
     : originMachineId
       ? str(body.originFolder)
       : undefined;
+  // The project a hub built the box for is fixed at create, like the origin.
+  const projectId = existing?.projectId ?? projectIdOf(body.projectId);
   return {
+    ...(projectId ? { projectId } : {}),
     ...(repoKey ? { repoKey } : {}),
     ...(originMachineId ? { originMachineId } : {}),
     ...(originMachineLabel ? { originMachineLabel } : {}),

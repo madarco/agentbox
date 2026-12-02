@@ -92,6 +92,8 @@ export interface RegisterBoxWithPlaneArgs {
   repoKey?: string;
   /** The PC the box is built for (CreateBoxRequest.requester). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The multi-repo project a hub built the box for (CreateBoxRequest.projectId). */
+  projectId?: string;
 }
 
 /** Read the host workspace's `origin` remote URL (the box's push target). */
@@ -148,6 +150,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
         : {}),
       ...(args.llmProxy ? { llmProxy: args.llmProxy } : {}),
       projectSlug: args.projectSlug,
+      ...(args.projectId ? { projectId: args.projectId } : {}),
     }),
   });
   if (!res.ok) {

@@ -184,6 +184,12 @@ export interface BoxRegistration {
    * `hostMainRepo` cannot say this for a hub-built box (it is the hub's clone).
    */
   originFolder?: string;
+  /**
+   * The multi-repo project a hub built the box for (`mr-…`; multi-repo plan
+   * §3.5). A hub-built box has no origin folder to join it through. Kept from
+   * the first registration, like the origin stamp.
+   */
+  projectId?: string;
 }
 
 export interface BoxWorktree {
@@ -317,6 +323,8 @@ export interface RegisterBoxBody {
   originMachineLabel?: string;
   /** Folder on the origin machine the box was seeded from. */
   originFolder?: string;
+  /** The multi-repo project a hub built the box for (see `BoxRegistration.projectId`). */
+  projectId?: string;
 }
 
 /**

@@ -710,6 +710,8 @@ export interface RegisterBoxArgs {
   originFolder?: string;
   /** The PC the box is built for (CreateBoxRequest.requester). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The multi-repo project a hub built the box for (`BoxRecord.projectId`). */
+  projectId?: string;
   /**
    * The agent the box was created for. The relay's `agents.list` hands a
    * `surface: 'service'` agent's units only to a box that runs it; a
@@ -785,6 +787,7 @@ export async function registerBoxWithRelay(args: RegisterBoxArgs): Promise<Regis
     ...(args.agents && args.agents.length > 0 ? { agents: args.agents } : {}),
     ...(args.accounts && Object.keys(args.accounts).length > 0 ? { accounts: args.accounts } : {}),
     ...(args.llmProxy ? { llmProxy: args.llmProxy } : {}),
+    ...(args.projectId ? { projectId: args.projectId } : {}),
   });
   return origin;
 }
