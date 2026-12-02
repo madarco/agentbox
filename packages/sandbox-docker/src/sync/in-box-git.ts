@@ -100,6 +100,11 @@ export interface RepoCarryOver {
    */
   baseRef?: string;
   /**
+   * Untracked repos inside this one that the box leaves out (`web/` with its
+   * own `.git`), relative to this repo. The caller names them in a warning.
+   */
+  droppedRepos?: string[];
+  /**
    * Reuse the existing branch `<branch>` instead of forking a fresh one:
    * `git worktree add <wt> <branch>` (no `-b`, no base ref). Set by the
    * `--use-branch` path for the root repo. When unset/false the worktree is
@@ -143,15 +148,18 @@ export async function collectRepoCarryOver(
   // A repo inside this one that is not part of the box (left out by `repos:`,
   // or cloned there later) is listed as one `dir/` entry; it never goes in
   // with its `.git`. The box's own nested repos are dropped at seed time.
-  const kept =
+  const listed =
     untracked.exitCode === 0
-      ? dropEmbeddedRepos(
-          dropHostOnlyPaths(untracked.stdout, opts)
-            .split('\0')
-            .filter((p) => p.length > 0),
-          (dir) => existsSync(join(repo.hostMainRepo, dir, '.git')),
-        )
+      ? dropHostOnlyPaths(untracked.stdout, opts)
+          .split('\0')
+          .filter((p) => p.length > 0)
       : [];
+  const kept = dropEmbeddedRepos(listed, (dir) => existsSync(join(repo.hostMainRepo, dir, '.git')));
+  // Each embedded repo is one `dir/` entry, so the dropped entries are exactly
+  // the repos left out (named in a warning by the caller).
+  const droppedRepos = listed
+    .filter((p) => p.endsWith('/') && !kept.includes(p))
+    .map((p) => p.slice(0, -1));
   const untrackedNul = kept.length > 0 ? `${kept.join('\0')}\0` : '';
 
   return {
@@ -162,6 +170,7 @@ export async function collectRepoCarryOver(
     stashSha,
     untrackedNul,
     hostSource: repo.hostMainRepo,
+    ...(droppedRepos.length > 0 ? { droppedRepos } : {}),
   };
 }
 

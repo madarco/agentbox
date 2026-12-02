@@ -356,13 +356,23 @@ For each entry, a create from your machine uses, in order:
 
 1. The folder at `path`, when it is a checkout of `url`.
 2. Your checkout of that repo anywhere else on this machine, from the checkouts the hub knows about (every `agentbox create` and `agentbox workspace add` reports the folder it ran in).
-3. With no checkout: a cloud box clones `url` on your machine first, with your own git credentials, and seeds the box from that clone (kept under `~/.agentbox/repo-clones/<box id>/` while the box lives, so pushes go through it). A docker box is refused instead: `docker boxes need a local checkout of <repo>; clone it or use a cloud provider`.
+3. With no checkout: a cloud box clones `url` on your machine first, with your own git credentials, and seeds the box from that clone. The clone never waits on a prompt: a URL that needs a password or an unknown ssh host key fails the create with git's message. It is kept under `~/.agentbox/repo-clones/<box id>/` while the box lives, so pushes go through it. Destroying the box removes it, unless one of its `agentbox/*` branches has commits its `origin` does not (a `git push --host-only` lands them only there): then the folder is kept and destroy prints its path. A docker box is refused instead: `docker boxes need a local checkout of <repo>; clone it or use a cloud provider`.
 
 A checkout is seeded the usual way, with its uncommitted changes and untracked files. A folder at `path` that is not that repo, or a tracked path of the root repo, is refused rather than replaced.
 
 With `repos:` absent, the box takes every repo it finds in the folder, as before. With it, a repo in the folder that the list does not name is left out of the box, with a warning. `--repo` on the command line replaces the whole list for one box (see the [CLI reference](/docs/cli#several-repos---repo)).
 
-`create` lists every repo and where it comes from before it builds the box, because a committed `repos:` can name URLs your machine will clone:
+### A repo's own `repos:` needs your approval
+
+A repo's committed `agentbox.yaml` comes from whoever wrote the repo, and its `repos:` would copy or clone repos into the box with your git credentials. So when you create a box from a repo whose file has `repos:`:
+
+- Every entry must be a network URL: `https://`, `ssh://` or `user@host:path`. A local path, a `file://` URL or a `<transport>::` URL is refused (to add a folder on this machine, pass it with `--repo` yourself). The clone itself allows only https and ssh.
+- `create` and the agent commands ask before using them, listing each URL. `--carry-yes` (or `AGENTBOX_CARRY_YES=1`) answers yes, as it does for [`carry:`](#carry); `-y` alone does not. A run with no terminal and no `--carry-yes` is refused. Answering no stops the create.
+- A create from the web UI or the tray cannot ask, so it is refused with a message that points to the CLI.
+
+The top file of a folder of clones is not part of any repo (you wrote it), so its `repos:` is used without a question.
+
+`create` lists every repo and where it comes from before it builds the box:
 
 ```
 repos:

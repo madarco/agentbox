@@ -156,6 +156,10 @@ export const boxesRouter = hub.boxes.router({
     // `opts.localRepos` names folders and clone URLs on THIS machine, which the
     // worker seeds into the box: only a client on this machine (the PC's own
     // CLI) may send them, never one reaching the hub over the network.
+    // Two lists of a box's repos: the hub's (`repos`, cloned) and the PC's.
+    if (value.opts?.localRepos && value.repos) {
+      throw apiError('invalid_request', 'send repos or opts.localRepos, not both');
+    }
     if (value.opts?.localRepos && context.headers.get(PEER_LOOPBACK_HEADER) !== '1') {
       throw apiError(
         'invalid_request',

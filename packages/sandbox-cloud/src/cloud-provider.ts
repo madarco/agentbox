@@ -13,7 +13,7 @@
 
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import {
   generateBoxId,
   namedAccounts,
@@ -64,7 +64,6 @@ import {
   recordBox,
   recordHostFolder,
   removeBoxRecord,
-  STATE_DIR,
   CarryCopyError,
   withPerBoxCarry,
   borrowedCredentialCarry,
@@ -142,15 +141,7 @@ import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
 import { cloudGitWorktrees, cloudRegistrationWorktrees, primaryRepoFirst } from './repo-records.js';
-
-/**
- * Where the host clones a box's repos that this machine has no checkout of
- * (`repos:` / `--repo` URLs on a cloud box). Kept for the box's life: each is
- * that repo's host folder, which pushes and resync use. Dropped on destroy.
- */
-export function repoClonesDir(boxId: string): string {
-  return join(STATE_DIR, 'repo-clones', boxId);
-}
+import { removeRepoClones, repoClonesDir, sweepOrphanRepoClones } from './repo-clones.js';
 
 /**
  * The origin a box registers with: alias-expanded, because the hub it lands on
@@ -1159,6 +1150,13 @@ export function createCloudProvider(
       }
 
       step('seed-workspace');
+      if (req.repos?.some((r) => !r.folder)) {
+        // Clone folders a killed create left behind, before adding another.
+        const known = new Set((await readState()).boxes.map((b) => b.id));
+        for (const dir of await sweepOrphanRepoClones(known).catch(() => [] as string[])) {
+          log(`removed ${dir}: left by a create that did not finish`);
+        }
+      }
       // Optional in-box clone: when the caller passes a leased, token-bearing
       // URL (the plane / cloud-IDE path), the box clones /workspace itself at
       // bootstrap instead of the host seeding it. The laptop path omits this and
@@ -1981,8 +1979,10 @@ export function createCloudProvider(
       } catch {
         // forgetBoxFromRelay already swallows; this catch is paranoid.
       }
-      // The host clones of repos this machine had no checkout of.
-      await rm(repoClonesDir(box.id), { recursive: true, force: true }).catch(() => {});
+      // The host clones of repos this machine had no checkout of, unless one
+      // holds commits that exist nowhere else (a `--host-only` push lands there).
+      const kept = await removeRepoClones(box.id).catch(() => null);
+      if (kept) process.stderr.write(`agentbox: ${kept}\n`);
       await removeBoxRecord(box.id);
     },
 

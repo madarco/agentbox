@@ -6,7 +6,7 @@ describe('opts.localRepos', () => {
     const list = [
       { path: '', folder: '/home/u/shop', from: 'folder' },
       { path: 'web', folder: '/home/u/code/web', url: 'git@h:o/web.git', from: 'checkout' },
-      { path: 'lib', url: 'git@h:o/lib.git', base: 'feature/x', from: 'clone' },
+      { path: 'lib', url: 'git@h:o/lib.git', base: 'feature/x', from: 'clone', untrusted: true },
     ];
     expect(parseLocalRepos(list)).toEqual({ ok: true, value: list });
   });
@@ -35,6 +35,11 @@ describe('opts.localRepos', () => {
     ['an unknown source', [{ path: 'a', folder: '/a', from: 'mirror' }], /from must be one of/],
     ['a clone with no url', [{ path: 'a', from: 'clone' }], /must be a clone with a url/],
     ['a checkout with no folder', [{ path: 'a', url: 'u', from: 'checkout' }], /must be a clone/],
+    [
+      'a non-boolean untrusted',
+      [{ path: 'a', url: 'u', from: 'clone', untrusted: 'yes' }],
+      /untrusted must be a boolean/,
+    ],
     ['an option as base', [{ path: 'a', folder: '/a', base: '-x', from: 'folder' }], /branch name/],
   ])('refuses %s', (_label, value, message) => {
     const r = parseLocalRepos(value);

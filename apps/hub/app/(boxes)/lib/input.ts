@@ -605,7 +605,10 @@ export function parseLocalRepos(v: unknown): Parsed<NonNullable<CreateBoxOpts['l
   for (const [i, item] of v.entries()) {
     const where = `opts.localRepos[${String(i)}]`;
     if (!isObject(item)) return { ok: false, message: `${where} must be an object` };
-    const { path, folder, url, base, from } = item;
+    const { path, folder, url, base, from, untrusted } = item;
+    if (untrusted !== undefined && typeof untrusted !== 'boolean') {
+      return { ok: false, message: `${where}.untrusted must be a boolean` };
+    }
     if (typeof path !== 'string' || (path !== '' && !LOCAL_REPO_PATH_RE.test(path))) {
       return { ok: false, message: `${where}.path must be '' or one folder name` };
     }
@@ -638,6 +641,7 @@ export function parseLocalRepos(v: unknown): Parsed<NonNullable<CreateBoxOpts['l
       ...(typeof folder === 'string' ? { folder } : {}),
       ...(typeof url === 'string' ? { url: url.trim() } : {}),
       ...(typeof base === 'string' ? { base } : {}),
+      ...(untrusted === true ? { untrusted: true } : {}),
     });
   }
   return { ok: true, value: out };

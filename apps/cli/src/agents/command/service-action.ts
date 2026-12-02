@@ -588,6 +588,7 @@ export async function runServiceAgent(
               workspace: opts.workspace,
               flags: undefined,
               isDocker: provider.name === 'docker',
+              ...(opts.carryYes ? { carryYes: true } : {}),
               onClose: () => cmdLog.close(),
             });
         const s = makeProgressReporter(opts.verbose === true);

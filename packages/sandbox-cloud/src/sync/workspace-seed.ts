@@ -15,6 +15,7 @@ import {
   seedExcludeTarArgs,
 } from '@agentbox/sandbox-core';
 import { bashScript, quoteShellArgv } from '../shell.js';
+import { cloneRepoOnHost } from '../repo-clones.js';
 
 /**
  * Seed `/workspace` inside a cloud sandbox from the host workspace. Mirrors
@@ -323,23 +324,7 @@ async function reposFromPlan(
       folder = join(cloneDir, r.path);
       if (!existsSync(join(folder, '.git'))) {
         log(`cloning ${r.url} on this machine for ${r.path}`);
-        await mkdir(cloneDir, { recursive: true });
-        const res = await execa(
-          'git',
-          ['clone', ...(r.base ? ['--branch', r.base] : []), '--', r.url, folder],
-          {
-            reject: false,
-            // No one answers a credential or host-key prompt in a create job:
-            // fail with git's message instead of waiting on one.
-            env: { GIT_TERMINAL_PROMPT: '0' },
-            timeout: 15 * 60_000,
-          },
-        );
-        if (res.exitCode !== 0) {
-          throw new Error(
-            `could not clone ${r.url} for ${r.path}: ${(res.stderr || res.stdout || '').trim()}`,
-          );
-        }
+        await cloneRepoOnHost(r, folder);
       }
     }
     out.push({ kind: 'nested', hostMainRepo: folder, relPathFromWorkspace: r.path });

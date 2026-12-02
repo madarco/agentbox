@@ -128,6 +128,11 @@ export interface BoxRepoSource {
   base?: string;
   /** Where the repo comes from, for the create summary. */
   from: 'folder' | 'checkout' | 'clone';
+  /**
+   * Named by a committed `repos:` (a repo's own file, so not the user's):
+   * the host clone allows only https and ssh transports.
+   */
+  untrusted?: boolean;
 }
 
 export interface CreateBoxRequest {

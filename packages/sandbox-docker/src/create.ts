@@ -106,6 +106,7 @@ import {
   isDefaultAccount,
   namedAccounts,
   primaryGitWorktree,
+  providerWarning,
   type BoxRepoSource,
   type LifecycleStep,
   type LlmProxyRecord,
@@ -753,6 +754,20 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
       });
       const base = baseOf(r.relPathFromWorkspace);
       repoCarryOvers.push(base ? { ...carry, baseRef: base } : carry);
+      // Repos of the box itself are dropped later without a word; anything
+      // else is a clone the box will not have.
+      for (const d of carry.droppedRepos ?? []) {
+        const rel = r.relPathFromWorkspace ? `${r.relPathFromWorkspace}/${d}` : d;
+        // A repo `repos:` left out was already named by the host's resolver.
+        if (repos.some((x) => x.relPathFromWorkspace === rel) || leftOutRepos.includes(rel)) {
+          continue;
+        }
+        log(
+          providerWarning(
+            `${rel} is a git repo inside ${r.relPathFromWorkspace || 'this repo'} and is not one of the box's repos, so it is left out of the box (list it in repos: or pass --repo to add it)`,
+          ),
+        );
+      }
       gitWorktreeRecords.push({
         kind: r.kind,
         hostMainRepo: r.hostMainRepo,

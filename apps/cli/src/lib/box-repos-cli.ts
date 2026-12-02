@@ -2,7 +2,7 @@
  * The `--repo` flag and the create summary's repo lines, shared by
  * `agentbox create` and the agent commands.
  */
-import { log } from '@clack/prompts';
+import { confirm, isCancel, log } from '@clack/prompts';
 import type { BoxRepoSource } from '@agentbox/core';
 import { loadReposSpec, ReposConfigError } from '@agentbox/ctl';
 import { BoxReposError, describeBoxRepos, resolveCreateRepos } from './box-repos.js';
@@ -19,6 +19,8 @@ export async function resolveReposOrExit(args: {
   workspace: string;
   flags: readonly string[] | undefined;
   isDocker: boolean;
+  /** `--carry-yes`: also accepts a committed `repos:` (else `AGENTBOX_CARRY_YES=1`). */
+  carryYes?: boolean;
   onClose: () => void;
 }): Promise<BoxRepoSource[] | undefined> {
   let repos: BoxRepoSource[] | undefined;
@@ -29,6 +31,12 @@ export async function resolveReposOrExit(args: {
       cwd: process.cwd(),
       isDocker: args.isDocker,
       onWarn: (m) => log.warn(m),
+      approveCommitted: (urls) =>
+        approveCommittedOnTerminal(
+          urls,
+          args.carryYes ?? process.env.AGENTBOX_CARRY_YES === '1',
+          Boolean(process.stdin.isTTY),
+        ),
     });
   } catch (err) {
     if (err instanceof BoxReposError || err instanceof ReposConfigError) {
@@ -40,6 +48,34 @@ export async function resolveReposOrExit(args: {
   }
   if (repos) log.info(['repos:', ...describeBoxRepos(repos).map((l) => `  ${l}`)].join('\n'));
   return repos;
+}
+
+/**
+ * The question for a committed `repos:`, asked like the `carry:` one: the
+ * repos are copied or cloned with this machine's git credentials into a box a
+ * file in the repo asked for. `--carry-yes` answers it; `-y` alone does not; a
+ * run with no terminal and no `--carry-yes` is refused.
+ */
+export async function approveCommittedOnTerminal(
+  urls: readonly string[],
+  carryYes: boolean,
+  interactive: boolean,
+  ask: (message: string) => Promise<unknown> = (message) => confirm({ message }),
+): Promise<boolean> {
+  const list = urls.map((u) => `  ${u}`).join('\n');
+  if (carryYes) {
+    log.info(`repos: approved by --carry-yes:\n${list}`);
+    return true;
+  }
+  if (!interactive) {
+    throw new BoxReposError(
+      `this repo's agentbox.yaml adds repos to the box (${urls.join(', ')}); approve them with --carry-yes (or AGENTBOX_CARRY_YES=1) on a run with no terminal`,
+    );
+  }
+  const answer = await ask(
+    `This repo's agentbox.yaml adds these repos to the box, copied or cloned with your git credentials:\n${list}\nAdd them?`,
+  );
+  return !isCancel(answer) && answer === true;
 }
 
 /**

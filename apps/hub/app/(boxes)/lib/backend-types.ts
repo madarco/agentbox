@@ -184,6 +184,7 @@ export interface CreateBoxOpts {
     url?: string;
     base?: string;
     from: 'folder' | 'checkout' | 'clone';
+    untrusted?: boolean;
   }[];
   /** `-b`: reuse an existing branch instead of forking agentbox/<name>. */
   useBranch?: string;

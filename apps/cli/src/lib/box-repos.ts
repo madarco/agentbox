@@ -404,9 +404,16 @@ export async function resolveCreateRepos(args: {
   isDocker: boolean;
   registry?: (repoKey: string, machineId: string) => Promise<string[]>;
   onWarn: (message: string) => void;
+  /**
+   * Asked before a COMMITTED `repos:` (a repo's own file) is resolved, with
+   * each URL. Absent: such a list is refused, since nothing can ask.
+   */
+  approveCommitted?: (urls: string[]) => Promise<boolean>;
 }): Promise<BoxRepoSource[] | undefined> {
+  const probes = hostProbes(args.registry ?? storeHubRegistry);
   let requests: RepoRequest[];
   let origin: string;
+  let committed = false;
   if (args.flags && args.flags.length > 0) {
     requests = requestsFromFlags(args.flags.map(parseRepoFlag), args.cwd);
     origin = '--repo';
@@ -415,17 +422,59 @@ export async function resolveCreateRepos(args: {
     if (decls === undefined) return undefined;
     requests = requestsFromDecls(decls);
     origin = 'repos: in agentbox.yaml';
+    // A repo's own file came with the repo, from whoever wrote it; a folder of
+    // clones' top file is the user's.
+    committed = requests.length > 0 && (await probes.isRepo(args.workspace));
+    if (committed) await approveCommittedRepos(requests, args.approveCommitted);
   }
   const { repos, warnings } = await resolveBoxRepos({
     workspace: args.workspace,
     requests,
     isDocker: args.isDocker,
-    probes: hostProbes(args.registry ?? storeHubRegistry),
+    probes,
     origin,
     scanned: await detectGitRepos(args.workspace),
   });
   for (const w of warnings) args.onWarn(w);
-  return repos;
+  return committed ? repos.map((r) => (r.path === '' ? r : { ...r, untrusted: true })) : repos;
+}
+
+/**
+ * A URL a committed file may name: https, ssh, or scp-style `[user@]host:path`.
+ * Never a local path, `file:`, or a `<transport>::` remote helper: a file in
+ * a cloned repo must not be able to copy another repo on this disk into a box.
+ */
+export function isNetworkRepoUrl(url: string): boolean {
+  const u = url.trim();
+  if (u.includes('::') || /[\s\0]/.test(u)) return false;
+  // Any `scheme://` but these two (`file://`, `http://`, `git://`, ...) is out.
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) return /^(https|ssh):\/\/[^/\s]+\/./i.test(u);
+  // scp form: a host of two or more characters (`C:` is a Windows drive), no `/`
+  // before the `:`, and a path after it.
+  return /^([^@/:]+@)?[A-Za-z0-9][A-Za-z0-9.-]+:[^:]+$/.test(u);
+}
+
+async function approveCommittedRepos(
+  requests: readonly RepoRequest[],
+  approve: ((urls: string[]) => Promise<boolean>) | undefined,
+): Promise<void> {
+  const urls = requests.map((r) => r.url ?? r.folder ?? '');
+  const local = urls.filter((u) => !isNetworkRepoUrl(u));
+  if (local.length > 0) {
+    throw new BoxReposError(
+      `this repo's agentbox.yaml names repos that are not network URLs (${local.join(', ')}); a committed repos: may only name https, ssh or user@host:path URLs. Use --repo for a folder on this machine`,
+    );
+  }
+  if (!approve) {
+    throw new BoxReposError(
+      `this repo's agentbox.yaml adds repos to the box (${urls.join(', ')}), which needs your approval: create the box from the CLI (agentbox create or an agent command) to approve them`,
+    );
+  }
+  if (!(await approve(urls))) {
+    throw new BoxReposError(
+      "not creating the box: the repos in this repo's agentbox.yaml were not approved",
+    );
+  }
 }
 
 /**

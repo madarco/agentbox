@@ -8,6 +8,8 @@ import {
   syncAgentboxSshConfig,
 } from '@agentbox/sandbox-core';
 import { portlessUnalias } from '@agentbox/sandbox-docker';
+import { repoClonesDir, unpushedCloneBranches } from '@agentbox/sandbox-cloud';
+import { existsSync } from 'node:fs';
 import type { BoxRecord } from '@agentbox/core';
 import { Command } from 'commander';
 import { collect } from '../lib/collect.js';
@@ -288,5 +290,17 @@ async function destroyOne(box: BoxRecord, opts: DestroyOptions): Promise<Destroy
       ? `destroyed ${box.container ?? box.name}\n`
       : `destroyed ${box.name} (${providerName} sandbox ${box.cloud?.sandboxId ?? '<unknown>'})\n`,
   );
+  // The provider keeps a host clone that holds commits found nowhere else (a
+  // `git push --host-only` lands them only there); the hub ran the destroy, so
+  // say it here, on the machine whose disk the clone is on.
+  const clones = repoClonesDir(box.id);
+  if (existsSync(clones)) {
+    const unpushed = await unpushedCloneBranches(clones).catch(() => [] as string[]);
+    if (unpushed.length > 0) {
+      log.warn(
+        `kept ${clones}: ${unpushed.join(', ')} has commits its origin does not; push them or delete the folder`,
+      );
+    }
+  }
   return 'destroyed';
 }

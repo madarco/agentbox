@@ -238,3 +238,4 @@ export {
 export { stageAllAgentStatic } from './sync/agent-static-all.js';
 export type { AgentStaticStage } from '@agentbox/sandbox-core';
 export { looksLikeOwnBaseName, staleBasePinWarning } from './stale-base-pin.js';
+export { repoClonesDir, unpushedCloneBranches } from './repo-clones.js';

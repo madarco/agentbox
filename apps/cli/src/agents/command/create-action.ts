@@ -335,6 +335,7 @@ export async function runAgentCreate(
       workspace: opts.workspace,
       flags: opts.repo,
       isDocker: !isCloud,
+      ...(opts.carryYes ? { carryYes: true } : {}),
       onClose: () => cmdLog.close(),
     }));
   const refuseReposOnHub = async (): Promise<void> => {
@@ -751,7 +752,11 @@ export async function runAgentCreate(
         ...(await localLlmProxy()),
         carry: carryForQueue,
         ...(queueRepoUrl ? { repoUrl: queueRepoUrl } : {}),
-        ...(await boxRepos().then((r) => (r ? { localRepos: r } : {}))),
+        // Same rule as the foreground path and the worker: a docker checkpoint
+        // restore brings its own repos (the image's worktrees).
+        ...(!isCloud && checkpointRef
+          ? {}
+          : await boxRepos().then((r) => (r ? { localRepos: r } : {}))),
       },
       maxRunningOverride,
       maxWorkingOverride,

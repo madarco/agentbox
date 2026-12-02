@@ -812,6 +812,7 @@ export const createCommand = new Command('create')
             workspace: opts.workspace,
             flags: opts.repo,
             isDocker: providerName === 'docker',
+            ...(opts.carryYes ? { carryYes: true } : {}),
             onClose: () => cmdLog.close(),
           });
     // A bare `create` has no agent set, so this is silent unless the caller
