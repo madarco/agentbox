@@ -8,7 +8,7 @@ Nothing here runs in GitHub CI. It runs locally, with real bakes, real boxes, re
 
 ## Principles
 
-- **About 8 scenarios, not 300 checks.** A scenario is an ordered list of named steps. Each step asserts ground truth: a provider SDK call, `gh api`, the hub `/api/v1` payload, a file inside the box. Exit codes don't count.
+- **About 9 scenarios, not 300 checks.** A scenario is an ordered list of named steps. Each step asserts ground truth: a provider SDK call, `gh api`, the hub `/api/v1` payload, a file inside the box. Exit codes don't count.
 - **Edge cases come after the flow.** Each scenario ends with a few short, independent checks that reuse the box the flow left behind (for example "carry on a non-TTY without opt-in fails loud"). They are cheap because the expensive setup is already done.
 - **Test what ships.** `npm pack` the CLI, install it into an e2e prefix, and run it from there. Packaging bugs never repro from the dev symlink.
 - **Same machine, separate `HOME`.** See [Isolation](#isolation). No docker-in-docker, no VM for the Mac run.
@@ -135,11 +135,33 @@ What the user sees on screen. Evidence goes into the report as screen dumps and 
 
 Covers: DASH-*, SHELL-*, the tray and web UI (no IDs today).
 
+### S9. Multi-repo boxes
+
+A box holding two repos ([`plans/multi-repo-plan.md`](./plans/multi-repo-plan.md)). The second repo is `TEST_REPO_2` (`--repo2`, default `madarco/test`, private, non-LFS, next to the first test repo). The fixtures live under `~/.agentbox-e2e/work/<run>/`, outside the agentbox checkout, so no parent repo is ever scanned or registered as a checkout.
+
+1. **Folder of clones** (every target). A folder with clones of both repos (`app`, `lib`), a loose file and a top `agentbox.yaml` that declares `api` with `cwd: app` and includes `lib/agentbox.yaml` (committed in the host clone only), which declares `web`.
+   - Both repos are at `/workspace/<dir>` on `agentbox/<box>`, at their host HEADs; `/workspace` is not a repo and holds the loose files.
+   - `wait --units api lib:web` returns, and each service answers with its own folder as cwd.
+   - A commit in each repo in the box, then `agentbox git push <box>` with no `--repo`: each branch is on its own GitHub repo with that commit at its head.
+   - `agentbox git status <box>` prints exactly two `==> <name> (/workspace/<dir>) <==` blocks.
+   - `agentbox git pr create <box> --repo lib` opens the PR on the second repo only; the step closes it.
+2. **`--repo` on a root repo** (docker targets). A box from a clone of the first repo with `--repo <clone of the second elsewhere>:lib`. The extra is at `/workspace/lib` at its host HEAD and hidden from the root's `git status`; a push with `--repo lib` lands on the second repo and not the first.
+3. **`repos:` naming a repo this PC never cloned.** A container folder whose `repos:` lists the first repo (cloned at `app`) and the second (no checkout anywhere).
+   - Cloud targets: `create` reports `/workspace/lib  cloned from <url>`, the box has it at the remote's default-branch HEAD on the box branch, and a push with `--repo lib` lands on GitHub.
+   - Docker targets: `create` fails with the documented `docker boxes need a local checkout of <repo>; clone it or use a cloud provider`, and no box is left.
+   - Skipped on remote-docker, which resolves it like a cloud box.
+4. **Checkpoint** (every target). `checkpoint create` on the step 1 box, then `create --snapshot` from the same folder: both repos are on the new box's branch and carry step 1's commits.
+5. **Hub payload** (every target). `GET /api/v1/boxes` gives the step 1 box `repos[]` with `app` and `lib`, `app` alone marked `primary`, both on the box branch. A one-repo box made for the check has no `repos`.
+
+Steps 2 to 5 are separate groups: a failure in one does not skip the others, only a failure in step 1 does. Each step destroys the boxes it made, so the scenario holds at most two at once. The sweep deletes the run's branches and closes its PRs on both repos.
+
+Covers: MREPO-001..005.
+
 ### Dropped from the release run
 
 - **Config plumbing (`CFG-*`) and schema checks (`CTL-003..005`, `CTL-016`)** are pure logic. They move to vitest unit tests, if they aren't already there.
 - **`code` / VS Code (`CODE-*`)** needs a GUI editor. Leave it manual.
-- **Remote hub / control box** stays in [`hub-testing.md`](./hub-testing.md). It may become S9 on the Linux target later.
+- **Remote hub / control box** stays in [`hub-testing.md`](./hub-testing.md). It may become a scenario on the Linux target later.
 
 ## Isolation
 
@@ -167,7 +189,7 @@ The e2e `HOME` holds a symlinked `~/.claude` and `~/.claude.json`, a seeded `~/.
 ## Parallelism
 
 1. **Bake phase.** S1 runs on every target at once. The slowest bake sets the wall-clock time.
-2. **Flow phase.** S2–S8 run per target, in parallel where they don't share a box: S2 → S3 chain on one box, S4, S5 and S6 each get their own box, S7 needs its two repos, S8 reads the boxes the others left. Docker on the Mac is capped at 2 concurrent boxes.
+2. **Flow phase.** S2–S9 run per target, in parallel where they don't share a box: S2 → S3 chain on one box, S4, S5 and S6 each get their own box, S7 needs its two repos, S8 reads the boxes the others left, S9 holds at most two boxes. Docker on the Mac is capped at 2 concurrent boxes.
 3. **Sweep.** Destroy by prefix, verify with each provider's SDK, delete the `e2e/<runid>/*` branches on GitHub.
 
 Everything is named `e2e-<runid>-<target>-<scenario>`: boxes, branches, PRs, workspaces. That keeps parallel runs from colliding and makes the sweep a prefix match.
@@ -186,7 +208,7 @@ Each run writes `e2e/runs/<sha>-<runid>/`:
 ## Layout
 
 - `e2e/` is a new workspace package (add `'e2e'` to `pnpm-workspace.yaml`), kept out of `pnpm test`.
-- `e2e/scenarios/s1-install.ts` … `s8-surfaces.ts`: a scenario is an ordered list of `step(name, fn)` plus `edge(name, fn)` entries. A failed step skips the rest of the flow, but the edge cases that don't depend on it still run and the teardown always runs.
+- `e2e/scenarios/s1-install.ts` … `s9-multi-repo.ts`: a scenario is an ordered list of `step(name, fn)` plus `edge(name, fn)` entries. A failed step skips the rest of the flow, but the edge cases that don't depend on it still run and the teardown always runs.
 - `e2e/lib/`: the e2e `HOME` bootstrap and guard, the tarball install, an `/api/v1` client, `gh` helpers, provider-SDK sweep and leak checks, the tray AX driver, the Playwright helpers, the judge.
 - `pnpm e2e --targets docker@mac,e2b --scenarios s2,s3 [--reuse-bake] [--keep] [--no-tray]`.
 
@@ -195,7 +217,7 @@ Each run writes `e2e/runs/<sha>-<runid>/`:
 All seven phases are built (2026-09-21):
 
 - **Harness** (`e2e/src/lib/`): isolated home + guard, tarball pack/install, runner with step groups and edges, hub/GitHub/provider-sweep helpers, the PTY driver wrapper, the AI judge (`claude -p`, one yes/no verdict per piece of evidence), `summary.json` + `report.html`.
-- **Scenarios** (`e2e/src/scenarios/s1…s8`). Differences from the design above, found while building: S3 creates its own box instead of chaining off S2, so every scenario runs in parallel; S6 runs on docker, hetzner and remote-docker (the providers the service-agent surface supports); S7 and S8 exercise host-side layers and run once, on docker@mac.
+- **Scenarios** (`e2e/src/scenarios/s1…s9`; S9 added 2026-12-02 with the multi-repo work). Differences from the design above, found while building: S3 creates its own box instead of chaining off S2, so every scenario runs in parallel; S6 runs on docker, hetzner and remote-docker (the providers the service-agent surface supports); S7 and S8 exercise host-side layers and run once, on docker@mac.
 - **Linux + remote-docker**: `docker@linux` ships the harness and the tarball to the Hetzner test VM and runs it there as a `--worker`; `remote-docker` drives the same VM's engine from the Mac as `docker:e2e-linux`.
 - **Tray**: the tray's `feat/e2e-testability` branch builds a second bundle (`make e2e-app` → `AgentBoxE2E.app`, own bundle id and process name), adds accessibility identifiers (`agentbox.box.<name>`, …), honours `$HOME` for the setup marker, and decodes golden hub payloads in `HubFixtureTests`. The driver is `e2e/tray-driver` (AX + CGEvent, scoped by PID). The menu's AX tree is readable while closed, so lookups never touch the screen; it is opened for a screenshot only when the user has been idle for a minute.
 - **Gate**: `/release-notes` step 0 refuses a stable tag without a green run of the released commit.
