@@ -12,7 +12,10 @@ import {
   buildWorkspaceListScript,
   parseWorkspaceList,
   rsyncPullToHost,
+  listRepoWorkspace,
+  pathsInRepo,
   workspaceExcludes,
+  type ListedRepo,
   GENERATED_DIR_NAMES,
   BOX_HOME,
   ENV_PRUNE_DIRS,
@@ -492,6 +495,13 @@ export interface PullOptions {
    * segment.
    */
   envPatterns?: string[];
+  /**
+   * The box's repos, when it has two or more: each is then selected by its own
+   * git (`listRepoWorkspace`). Unset: the one-list selection of a single repo.
+   */
+  repos?: readonly ListedRepo[];
+  /** Only this repo's files (`download --repo`). */
+  only?: ListedRepo;
 }
 
 export interface PullResult {
@@ -544,23 +554,24 @@ export async function pullToHost(
   // exclude defaults (live databases, `media/`, agent state dirs) on every
   // provider instead of docker's old bare `--exclude=.git,node_modules`.
   const excludes = workspaceExcludes({ all: opts.all });
-  const listed = await execInBox(
-    record.container,
-    [
-      'bash',
-      '-c',
-      buildWorkspaceListScript({
-        respectGitignore: opts.respectGitignore,
-        excludes,
-        all: opts.all,
-      }),
-    ],
-    { user: 'root' },
-  );
-  if (listed.exitCode !== 0) {
-    throw new ExportError('workspace file list in box failed', listed.stdout, listed.stderr);
+  const listOpts = { respectGitignore: opts.respectGitignore, excludes, all: opts.all };
+  let primary;
+  if (opts.repos || opts.only) {
+    primary = await listRepoWorkspace(
+      (script) => execInBox(record.container, ['bash', '-c', script], { user: 'root' }),
+      { ...listOpts, repos: opts.repos, only: opts.only },
+    );
+  } else {
+    const listed = await execInBox(
+      record.container,
+      ['bash', '-c', buildWorkspaceListScript(listOpts)],
+      { user: 'root' },
+    );
+    if (listed.exitCode !== 0) {
+      throw new ExportError('workspace file list in box failed', listed.stdout, listed.stderr);
+    }
+    primary = parseWorkspaceList(listed.stdout);
   }
-  const primary = parseWorkspaceList(listed.stdout);
   const selected = new Set(primary.paths);
   const usedGitignore = primary.mode === 'git';
 
@@ -571,9 +582,8 @@ export async function pullToHost(
     if (found.exitCode !== 0) {
       throw new ExportError('find env files in box failed', found.stdout, found.stderr);
     }
-    for (const p of found.stdout.split('\0')) {
-      if (p.length > 0) selected.add(p);
-    }
+    const env = found.stdout.split('\0').filter((p) => p.length > 0);
+    for (const p of pathsInRepo(env, opts.only)) selected.add(p);
   }
   const fileList = selected.size > 0 ? [...selected].join('\0') : null;
 

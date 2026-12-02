@@ -195,7 +195,13 @@ export const boxesRouter = hub.boxes.router({
 
   git: {
     status: read.boxes.git.status.handler(async ({ context, input }) => {
-      const info = await (await backendForBox(context, input.params.id)).getGit(input.params.id);
+      const repo = queryParam((input as { query?: object }).query, 'repo');
+      const backend = await backendForBox(context, input.params.id);
+      // `repo` only when asked: the single-repo call stays the one-argument call.
+      const info =
+        repo !== undefined
+          ? await backend.getGit(input.params.id, repo)
+          : await backend.getGit(input.params.id);
       if (!info.ok) throw apiError('not_found', info.error ?? 'could not read git status');
       return info;
     }),
@@ -214,7 +220,10 @@ export const boxesRouter = hub.boxes.router({
       switch (op) {
         case 'checkout': {
           const v = valueOf(parseGitCheckout(body));
-          res = await backend.gitCheckout(id, v.branch, v.args, meta);
+          res =
+            v.repo !== undefined
+              ? await backend.gitCheckout(id, v.branch, v.args, meta, v.repo)
+              : await backend.gitCheckout(id, v.branch, v.args, meta);
           break;
         }
         case 'branch':
@@ -231,6 +240,11 @@ export const boxesRouter = hub.boxes.router({
           break;
       }
       if (!res.ok) {
+        // A repo the box does not have, or a several-repo box asked to check out
+        // without naming one: the caller's mistake, not a conflict.
+        if (res.invalid) {
+          throw apiError('invalid_request', res.error, { exitCode: res.exitCode ?? 64 });
+        }
         // The box command's own exit code (64 for `push-host` with no host
         // checkout), which the code-to-exit table cannot express.
         throw refusal(
@@ -248,7 +262,11 @@ export const boxesRouter = hub.boxes.router({
     const { boxes } = await stateFor(context);
     const box = boxes.find((b) => b.id === id);
     if (!box) throw apiError('not_found', `unknown box ${id}`);
-    const res = await backend.listBranches(box.projectId, context.tenant);
+    const repo = queryParam((input as { query?: object }).query, 'repo');
+    const res =
+      repo !== undefined
+        ? await backend.listRepoBranches(id, repo)
+        : await backend.listBranches(box.projectId, context.tenant);
     if (!res.ok) throw apiError('invalid_request', res.error);
     return { current: res.current, branches: res.branches };
   }),

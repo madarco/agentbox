@@ -419,6 +419,84 @@ export function parseWorkspaceList(stdout: string): ParsedWorkspaceList {
   };
 }
 
+/** One repo of a box, as {@link listRepoWorkspace} reads it. */
+export interface ListedRepo {
+  /** `.` for a repo at the workspace root, else its folder under it. */
+  name: string;
+  containerPath: string;
+}
+
+export interface RepoWorkspaceListOptions extends WorkspaceListScriptOptions {
+  /** Every repo of the box (two or more for the per-repo selection to apply). */
+  repos?: readonly ListedRepo[];
+  /** Only this repo (`download --repo`). */
+  only?: ListedRepo;
+}
+
+/**
+ * The pull selection of a box with several repos, gitignore-aware PER REPO:
+ * each repo is listed by its own git, prefixed with its folder, and the
+ * workspace's own list (the root repo's, or in a folder of clones the loose top
+ * files) drops anything under a repo folder so a repo's ignored files never
+ * come in through it. `only` lists that one repo. Without `only` and with fewer
+ * than two repos this is exactly one {@link buildWorkspaceListScript} run.
+ */
+export async function listRepoWorkspace(
+  run: (script: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>,
+  opts: RepoWorkspaceListOptions,
+): Promise<ParsedWorkspaceList> {
+  const dir = opts.workspaceDir ?? '/workspace';
+  const listAt = async (at: string): Promise<ParsedWorkspaceList> => {
+    const r = await run(buildWorkspaceListScript({ ...opts, workspaceDir: at }));
+    if (r.exitCode !== 0) {
+      throw new Error(`listing ${at} in the box failed: ${(r.stderr || r.stdout).trim()}`);
+    }
+    return parseWorkspaceList(r.stdout);
+  };
+  const prefixOf = (repo: ListedRepo): string =>
+    repo.containerPath === dir || repo.name === '.' ? '' : `${repo.name}/`;
+  const repos = opts.repos ?? [];
+  if (!opts.only && repos.length < 2) return listAt(dir);
+  const nested = repos.filter((r) => prefixOf(r) !== '');
+  const under = nested.map(prefixOf);
+  // The workspace's own list never carries a nested repo's files.
+  const topLevel = async (): Promise<ParsedWorkspaceList> => {
+    const top = await listAt(dir);
+    return { ...top, paths: top.paths.filter((p) => !under.some((u) => p.startsWith(u))) };
+  };
+  const rootIsRepo = repos.some((r) => prefixOf(r) === '');
+  // `repo`: listed by a repo's own git. The loose top files of a folder of
+  // clones are a `find`, and do not decide the mode.
+  const legs: { prefix: string; list: ParsedWorkspaceList; repo: boolean }[] = [];
+  if (opts.only) {
+    const prefix = prefixOf(opts.only);
+    const list = prefix === '' ? await topLevel() : await listAt(opts.only.containerPath);
+    legs.push({ prefix, list, repo: true });
+  } else {
+    legs.push({ prefix: '', list: await topLevel(), repo: rootIsRepo });
+    for (const repo of nested) {
+      legs.push({ prefix: prefixOf(repo), list: await listAt(repo.containerPath), repo: true });
+    }
+  }
+  const paths = [...new Set(legs.flatMap((l) => l.list.paths.map((p) => l.prefix + p)))];
+  const repoLegs = legs.filter((l) => l.repo);
+  const mode =
+    repoLegs.length > 0 && repoLegs.every((l) => l.list.mode === 'git') ? 'git' : 'exclude';
+  return { mode, paths, fileList: paths.join('\0') };
+}
+
+/** Keep the paths under `only`'s folder (all of them for a repo at the root). */
+export function pathsInRepo(
+  paths: Iterable<string>,
+  only: ListedRepo | undefined,
+  dir = '/workspace',
+): string[] {
+  const list = [...paths];
+  if (!only || only.containerPath === dir || only.name === '.') return list;
+  const prefix = `${only.name}/`;
+  return list.filter((p) => p.startsWith(prefix));
+}
+
 /**
  * Does `relPath` match one of the exclude patterns, using the same reading
  * `find`/rsync give them?

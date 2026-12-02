@@ -25,12 +25,15 @@ import { providerBoxFilePorts } from './box-files.js';
 import { buildHostEnvFindArgs } from './env.js';
 import {
   buildWorkspaceListScript,
+  listRepoWorkspace,
+  pathsInRepo,
   agentCloneDropPaths,
   isAgentWorkspaceArtifact,
   isExcludedPath,
   parseWorkspaceList,
   rsyncPullToHost,
   workspaceExcludes,
+  type ListedRepo,
   type WorkspaceListMode,
 } from './workspace-files.js';
 
@@ -83,6 +86,10 @@ export interface StageWorkspaceArgs {
    * a rule claude declared.
    */
   agent?: string;
+  /** The box's repos, when two or more: each selected by its own git. */
+  repos?: readonly ListedRepo[];
+  /** Only this repo's files (`download --repo`). */
+  only?: ListedRepo;
 }
 
 export interface StagedWorkspace {
@@ -109,19 +116,26 @@ export async function stageBoxWorkspace(args: StageWorkspaceArgs): Promise<Stage
   const ports = providerBoxFilePorts(args.provider, args.box);
   const excludes = workspaceExcludes({ all: args.all });
 
-  const listed = await ports.run(
-    buildWorkspaceListScript({
-      workspaceDir: boxDir,
-      respectGitignore: args.respectGitignore,
-      excludes,
-      all: args.all,
-    }),
-    { asRoot: true },
-  );
-  if (listed.exitCode !== 0) {
-    throw new Error(`listing ${boxDir} in the box failed: ${listed.stderr || listed.stdout}`);
+  const listOpts = {
+    workspaceDir: boxDir,
+    respectGitignore: args.respectGitignore,
+    excludes,
+    all: args.all,
+  };
+  let primary;
+  if (args.repos || args.only) {
+    primary = await listRepoWorkspace((script) => ports.run(script, { asRoot: true }), {
+      ...listOpts,
+      repos: args.repos,
+      only: args.only,
+    });
+  } else {
+    const listed = await ports.run(buildWorkspaceListScript(listOpts), { asRoot: true });
+    if (listed.exitCode !== 0) {
+      throw new Error(`listing ${boxDir} in the box failed: ${listed.stderr || listed.stdout}`);
+    }
+    primary = parseWorkspaceList(listed.stdout);
   }
-  const primary = parseWorkspaceList(listed.stdout);
   // `clone` also drops the scaffolding the agent regenerates for the new box.
   // Only `clone.drop` — the `clone.render` half (SOUL.md, IDENTITY.md) is the
   // user's own writing and is rewritten for the new bot by the clone instead.
@@ -142,10 +156,11 @@ export async function stageBoxWorkspace(args: StageWorkspaceArgs): Promise<Stage
       asRoot: true,
     });
     if (env.exitCode === 0) {
-      for (const p of env.stdout.split('\0')) {
-        if (p.length === 0) continue;
-        paths.add(p.startsWith('./') ? p.slice(2) : p);
-      }
+      const found = env.stdout
+        .split('\0')
+        .filter((p) => p.length > 0)
+        .map((p) => (p.startsWith('./') ? p.slice(2) : p));
+      for (const p of pathsInRepo(found, args.only, boxDir)) paths.add(p);
     }
   }
 

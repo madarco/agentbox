@@ -844,10 +844,10 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
       push: { hostOnly: true, ...(input?.as ? { as: input.as } : {}) },
     });
   // A checkout with args restores paths and switches no branch.
-  hub.gitCheckout = (id, branch, args, meta) =>
+  hub.gitCheckout = (id, branch, args, meta, repo) =>
     args?.length
-      ? gitCheckout(id, branch, args, meta)
-      : recordAround(id, 'box.branch', meta, () => gitCheckout(id, branch, args, meta), {
+      ? gitCheckout(id, branch, args, meta, repo)
+      : recordAround(id, 'box.branch', meta, () => gitCheckout(id, branch, args, meta, repo), {
           branchSwitch: true,
         });
   hub.gitNewBranch = (id, input, meta) =>

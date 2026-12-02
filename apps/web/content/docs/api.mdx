@@ -299,11 +299,13 @@ Users on a deployed or exposed hub. Every route takes a **signed-in browser sess
 
 ### Box git
 
-| Method + path               | Description                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /boxes/{id}/git`       | Live git summary of the box's worktree: `{ ok, branch, dirty, ahead, behind }`.                                                                                                                                                                                                                                                                      |
-| `POST /boxes/{id}/git/{op}` | Git op on the box branch (`checkout`, `branch`, `pull`, `push`, `push-host`). Body per op: `checkout {branch}`; `branch {name, from?}` (create+switch a new `agentbox/*` branch); `pull {remote?, ffOnly?}`; `push {remote?, force?}`; `push-host {as?, force?}` (land in the host repo only — publishes nothing). Returns `{ ok, stdout, stderr }`. |
-| `GET /boxes/{id}/branches`  | The box project's branches (local + remote) and current HEAD, for the box git-panel branch picker: `{ current, branches }`.                                                                                                                                                                                                                          |
+| Method + path               | Description                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /boxes/{id}/git`       | Live git summary of the box's worktree: `{ ok, branch, dirty, ahead, behind }`. The primary repo's; `?repo=<name>` for another repo of a box with several.                                                                                                                                                                                                                                                                      |
+| `POST /boxes/{id}/git/{op}` | Git op on the box branch (`checkout`, `branch`, `pull`, `push`, `push-host`). Body per op: `checkout {branch}`; `branch {name, from?}` (create+switch a new `agentbox/*` branch); `pull {remote?, ffOnly?, branch?}` (`branch`: check it out first); `push {remote?, force?}`; `push-host {as?, force?}` (land in the host repo only — publishes nothing). Every op takes `repo` (see below). Returns `{ ok, stdout, stderr }`. |
+| `GET /boxes/{id}/branches`  | The box project's branches (local + remote) and current HEAD, for the box git-panel branch picker: `{ current, branches }`. With `?repo=<name>`, that repo's branches, read in the box.                                                                                                                                                                                                                                         |
+
+**Boxes with several repos.** `repo` names one repo: its folder under `/workspace` (`web`), its origin's repo name when only one repo has it (`web`, `acme/web`), or `.` for the primary. Without it, such a box gets the [CLI defaults](/docs/cli#git--sync): `push` and `push-host` act on every repo with commits its remote lacks, `pull` and `branch` on every repo (`pull` with `branch` switches only the repos that have it), and `checkout` is refused with `400`. An op that ran on several repos answers one block per repo in `stdout`, headed `==> web (/workspace/web) <==` (`stderr` is then empty); it fails with the first failing repo's exit code in `error.details.exitCode` after running the others. An unknown repo is a `400` with `exitCode: 64`. A box with one repo behaves exactly as without `repo`.
 
 ### Box services
 
@@ -441,6 +443,13 @@ absent on a hosted hub. A box created from the web UI or the tray has no `manage
 id, else by the box's branch against the PR's head branch. When several match, an open PR wins over a
 merged or closed one, then the newest. `state` is the last GitHub sync's when this hub has one, else
 the log's.
+
+A box with **two or more repos** also gets `repos`: `[{ path, repoKey?, branch, primary?, pr? }]`, one
+entry per repo in recorded order. `path` is `.` for the repo at `/workspace`, else its folder, and is
+what `repo` on the [git routes](#box-git) takes; `primary: true` marks the repo `branch` and `pr`
+describe. A repo's `pr` is a timeline PR of that repo (`repoKey`, `github.com/owner/name`) on the box's
+id or that repo's branch, so the same `agentbox/<box>` branch in two repos shows two PRs. A box with one
+repo has no `repos` field at all; its payload is unchanged.
 
 ### Tasks
 

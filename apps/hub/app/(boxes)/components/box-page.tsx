@@ -29,6 +29,7 @@ import { AgentLabel } from './box-table';
 import { DRow } from '@/components/d-row';
 import { EmptyBox } from '@/components/empty-box';
 import { GitActions } from './git-actions';
+import { RepoBranchChips, RepoBranchRows } from './repo-branches';
 import { SectionLabel } from '@/components/section-label';
 import { ServicesPanel } from './services-panel';
 import { SkillsPanel } from '@/app/(skills)/components/skills-panel';
@@ -82,7 +83,9 @@ export default function BoxDetailPage() {
                   {proj.name}
                 </Link>
               ) : null}
-              {box.hasGit === false || !box.branch ? null : (
+              {box.repos ? (
+                <RepoBranchChips repos={box.repos} />
+              ) : box.hasGit === false || !box.branch ? null : (
                 <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[13px]">
                   <Icons.branch className="size-3.5 flex-none" />
                   <span className="truncate">{box.branch}</span>
@@ -164,7 +167,11 @@ export default function BoxDetailPage() {
               {/* A cloud box is minted an `agentbox/<name>` branch name whether or not
                   its workspace is a repo, so on a repo-less box this row named a branch
                   that does not exist anywhere. */}
-              {box.hasGit === false ? null : <DRow k="Branch" v={box.branch} mono />}
+              {box.repos ? (
+                <RepoBranchRows repos={box.repos} />
+              ) : box.hasGit === false ? null : (
+                <DRow k="Branch" v={box.branch} mono />
+              )}
               <DRow k="Agent" v={<AgentLabel agent={box.agent} />} />
               <DRow k="Host" v={box.host} mono />
               {box.status === 'creating' || box.status === 'error' ? null : (

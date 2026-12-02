@@ -283,6 +283,7 @@ export function createDashboardState(deps: {
         const summary = taskSummaries.byBox.get(box.id);
         const managerId = managerByBox.get(box.id);
         const pr = prOf(box);
+        const repos = prOf.repos?.(box);
         const accountsInfo = accountsInfoOf(box.accounts, accountFile);
         const subscriptions = subscriptionsOf(box);
         return {
@@ -291,6 +292,7 @@ export function createDashboardState(deps: {
           ...(summary ? { tasks: summary } : {}),
           ...(managerId ? { managerId } : {}),
           ...(pr ? { pr } : {}),
+          ...(repos ? { repos } : {}),
           ...(accountsInfo ? { accountsInfo } : {}),
         };
       };

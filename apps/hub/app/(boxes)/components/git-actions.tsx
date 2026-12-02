@@ -18,11 +18,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import type { GitInfo } from '@/lib/boxes/backend-types';
-import type { Box } from '@/lib/boxes/types';
+import type { Box, BoxRepoView } from '@/lib/boxes/types';
 import { cn } from '@/lib/utils';
 import { useToasts, ToastStack, type Toast } from '@/components/toasts';
 import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
+import { PrBadge, repoLabel } from './repo-branches';
 
 function GitOpRow({
   label,
@@ -76,10 +77,93 @@ function OpButton({
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 // First non-empty line of the command output (stdout preferred, else stderr) —
-// git puts "Switched to…" on stderr, the host-only landing note on stdout.
+// git puts "Switched to…" on stderr, the host-only landing note on stdout. An op
+// that ran on several repos prints `==> web (/workspace/web) <==` blocks; those
+// read as `web: <its first line>`, one per repo.
 function firstLine(stdout?: string, stderr?: string): string | undefined {
   const text = (stdout ?? '').trim() || (stderr ?? '').trim();
-  return text ? text.split('\n')[0] : undefined;
+  if (!text) return undefined;
+  if (!text.startsWith('==> ')) return text.split('\n')[0];
+  const parts: string[] = [];
+  for (const block of text.split(/^==> /m).filter(Boolean)) {
+    const [head = '', ...body] = block.split('\n');
+    const name = head.replace(/ \(.*$/, '');
+    const line = body.map((l) => l.trim()).find(Boolean);
+    parts.push(line ? `${name}: ${line}` : name);
+  }
+  return parts.join(' · ');
+}
+
+type RunOp = (title: string, op: 'pull' | 'push' | 'push-host', repo?: string) => Promise<void>;
+
+/**
+ * One row per repo of a box with several: its live branch and PR, and the sync
+ * ops on that repo alone. Branch changes go through the modals, which name the repo.
+ */
+function RepoRow({
+  box,
+  repo,
+  disabled,
+  runOp,
+  onChangeBranch,
+}: {
+  box: Box;
+  repo: BoxRepoView;
+  disabled: boolean;
+  runOp: RunOp;
+  onChangeBranch: () => void;
+}) {
+  const [live, setLive] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void hubRpc.boxes.git
+      .status({ params: { id: box.id }, query: { repo: repo.path } })
+      .then((g) => {
+        if (!cancelled && g.ok && g.branch) setLive(g.branch);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [box.id, repo.path]);
+  const branch = live ?? repo.branch;
+  return (
+    <GitOpRow
+      label={repoLabel(repo)}
+      desc={
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          {branch}
+          {repo.pr ? <PrBadge pr={repo.pr} /> : null}
+        </span>
+      }
+    >
+      <OpButton
+        icon={Icons.arrowL}
+        disabled={disabled}
+        onRun={() => runOp(`Pulled ${repo.path}`, 'pull', repo.path)}
+      >
+        Pull
+      </OpButton>
+      <OpButton
+        icon={Icons.ext}
+        disabled={disabled}
+        onRun={() => runOp(`Pushed ${repo.path}`, 'push', repo.path)}
+      >
+        Push
+      </OpButton>
+      <OpButton
+        icon={Icons.host}
+        disabled={disabled}
+        onRun={() => runOp(`Pushed ${repo.path} to host`, 'push-host', repo.path)}
+      >
+        To host
+      </OpButton>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={onChangeBranch}>
+        <Icons.branch />
+        Branch…
+      </Button>
+    </GitOpRow>
+  );
 }
 
 export function GitActions({ box }: { box: Box }) {
@@ -87,6 +171,9 @@ export function GitActions({ box }: { box: Box }) {
   const { toasts, push, dismiss } = useToasts();
   const [git, setGit] = useState<GitInfo | null>(null);
   const [modal, setModal] = useState<'change' | 'new' | null>(null);
+  // The repo the Change branch modal opens on (a repo row's own button).
+  const [modalRepo, setModalRepo] = useState<string | undefined>(undefined);
+  const repos = box.repos;
   const denied = useDenied('manageBoxes');
   const offline = box.status !== 'running';
 
@@ -110,9 +197,12 @@ export function GitActions({ box }: { box: Box }) {
     router.refresh();
   };
 
-  const runOp = async (title: string, op: 'pull' | 'push' | 'push-host') => {
+  const runOp: RunOp = async (title, op, repo) => {
     try {
-      const res = await hubRpc.boxes.git.run({ params: { id: box.id, op }, body: {} });
+      const res = await hubRpc.boxes.git.run({
+        params: { id: box.id, op },
+        body: repo !== undefined ? { repo } : {},
+      });
       push({ title, detail: firstLine(res.stdout, res.stderr) });
       refresh();
     } catch (e) {
@@ -133,7 +223,10 @@ export function GitActions({ box }: { box: Box }) {
             Box is {box.status} — git operations need a running box.
           </div>
         ) : null}
-        <GitOpRow label="Sync" desc={`origin ↔ ${branch}`}>
+        <GitOpRow
+          label="Sync"
+          desc={repos ? `origin ↔ every repo (${String(repos.length)})` : `origin ↔ ${branch}`}
+        >
           <OpButton
             icon={Icons.arrowL}
             disabled={offline || Boolean(denied)}
@@ -156,12 +249,31 @@ export function GitActions({ box }: { box: Box }) {
             Push to host
           </OpButton>
         </GitOpRow>
-        <GitOpRow label="Branch" desc={`currently on ${branch}`}>
+        {repos?.map((repo) => (
+          <RepoRow
+            key={repo.path}
+            box={box}
+            repo={repo}
+            disabled={offline || Boolean(denied)}
+            runOp={runOp}
+            onChangeBranch={() => {
+              setModalRepo(repo.path);
+              setModal('change');
+            }}
+          />
+        ))}
+        <GitOpRow
+          label="Branch"
+          desc={repos ? 'change one repo, or branch them all' : `currently on ${branch}`}
+        >
           <Button
             variant="outline"
             size="sm"
             disabled={offline || Boolean(denied)}
-            onClick={() => setModal('change')}
+            onClick={() => {
+              setModalRepo(undefined);
+              setModal('change');
+            }}
           >
             <Icons.branch />
             Change branch
@@ -182,6 +294,8 @@ export function GitActions({ box }: { box: Box }) {
         <ChangeBranchModal
           box={box}
           branch={branch}
+          repos={repos}
+          initialRepo={modalRepo}
           onClose={() => setModal(null)}
           onDone={push}
           onRefresh={refresh}
@@ -190,6 +304,7 @@ export function GitActions({ box }: { box: Box }) {
       {modal === 'new' ? (
         <NewBranchModal
           box={box}
+          repos={repos}
           onClose={() => setModal(null)}
           onDone={push}
           onRefresh={refresh}
@@ -220,6 +335,7 @@ function BranchField({
   id,
   headLabel,
   currentBranch,
+  repo,
 }: {
   boxId: string;
   value: string;
@@ -227,6 +343,8 @@ function BranchField({
   id: string;
   headLabel?: string;
   currentBranch?: string;
+  /** One repo of a box with several: list that repo's branches. */
+  repo?: string;
 }) {
   const [branches, setBranches] = useState<string[] | null>(null); // null = loading
   const [current, setCurrent] = useState<string | null>(currentBranch ?? null);
@@ -236,7 +354,10 @@ function BranchField({
     let cancelled = false;
     void (async () => {
       try {
-        const j = await hubRpc.boxes.branches({ params: { id: boxId } });
+        const j = await hubRpc.boxes.branches({
+          params: { id: boxId },
+          ...(repo !== undefined ? { query: { repo } } : {}),
+        });
         if (cancelled) return;
         if (j.branches.length > 0) {
           setBranches(j.branches);
@@ -258,7 +379,7 @@ function BranchField({
     return () => {
       cancelled = true;
     };
-  }, [boxId, currentBranch]);
+  }, [boxId, currentBranch, repo]);
 
   if (branches === null) {
     return (
@@ -328,23 +449,71 @@ function BranchField({
   );
 }
 
+/** The Repo select of a box with several repos. `allLabel` adds an "every repo" choice (value ''). */
+function RepoField({
+  id,
+  repos,
+  value,
+  onChange,
+  allLabel,
+}: {
+  id: string;
+  repos: readonly BoxRepoView[];
+  value: string;
+  onChange: (v: string) => void;
+  allLabel?: string;
+}) {
+  return (
+    <div className="mb-4">
+      <Label htmlFor={id}>Repo</Label>
+      <Select
+        id={id}
+        value={value}
+        wrapperClassName="w-full"
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {allLabel ? (
+          <option value="">{allLabel}</option>
+        ) : (
+          <option value="" disabled>
+            Select a repo…
+          </option>
+        )}
+        {repos.map((r) => (
+          <option key={r.path} value={r.path}>
+            {repoLabel(r)} · {r.branch}
+          </option>
+        ))}
+      </Select>
+    </div>
+  );
+}
+
 function ChangeBranchModal({
   box,
   branch,
+  repos,
+  initialRepo,
   onClose,
   onDone,
   onRefresh,
 }: {
   box: Box;
   branch: string;
+  repos?: readonly BoxRepoView[];
+  initialRepo?: string;
   onClose: () => void;
   onDone: OnDone;
   onRefresh: () => void;
 }) {
   const [value, setValue] = useState('');
+  // A box with several repos checks out in ONE repo, which the user names.
+  const [repo, setRepo] = useState(initialRepo ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = value.trim().length > 0;
+  const picked = repos?.find((r) => r.path === repo);
+  const ready = value.trim().length > 0 && (!repos || Boolean(picked));
+  const current = repos ? (picked?.branch ?? '') : branch;
 
   const submit = () => {
     if (!ready || busy) return;
@@ -354,7 +523,7 @@ function ChangeBranchModal({
       try {
         const res = await hubRpc.boxes.git.run({
           params: { id: box.id, op: 'checkout' },
-          body: { branch: value.trim() },
+          body: { branch: value.trim(), ...(picked ? { repo: picked.path } : {}) },
         });
         onDone({ title: 'Branch changed', detail: firstLine(res.stdout, res.stderr) });
         onClose();
@@ -375,19 +544,39 @@ function ChangeBranchModal({
         <div>
           <DialogTitle>Change branch</DialogTitle>
           <DialogDescription>
-            {box.id} · currently on {branch}
+            {box.id}
+            {current ? ` · currently on ${current}` : ''}
           </DialogDescription>
         </div>
       </DialogHeader>
       <DialogBody>
+        {repos ? (
+          <RepoField
+            id="gb-repo"
+            repos={repos}
+            value={repo}
+            onChange={(v) => {
+              setRepo(v);
+              setValue('');
+            }}
+          />
+        ) : null}
         <Label htmlFor="gb-branch">Branch</Label>
-        <BranchField
-          boxId={box.id}
-          id="gb-branch"
-          value={value}
-          onChange={setValue}
-          currentBranch={branch}
-        />
+        {repos && !picked ? (
+          <Select id="gb-branch" value="" disabled wrapperClassName="w-full">
+            <option value="">Pick a repo first</option>
+          </Select>
+        ) : (
+          <BranchField
+            key={picked?.path ?? '.'}
+            boxId={box.id}
+            id="gb-branch"
+            value={value}
+            onChange={setValue}
+            currentBranch={current}
+            {...(picked ? { repo: picked.path } : {})}
+          />
+        )}
         <p className="mt-1.5 text-xs text-muted-foreground">
           The branch must exist and not be checked out in another worktree.
         </p>
@@ -410,17 +599,21 @@ function ChangeBranchModal({
 
 function NewBranchModal({
   box,
+  repos,
   onClose,
   onDone,
   onRefresh,
 }: {
   box: Box;
+  repos?: readonly BoxRepoView[];
   onClose: () => void;
   onDone: OnDone;
   onRefresh: () => void;
 }) {
   const [name, setName] = useState('');
   const [from, setFrom] = useState('');
+  // '' = every repo (the default on a box with several).
+  const [repo, setRepo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = name.trim().length > 0;
@@ -433,7 +626,11 @@ function NewBranchModal({
       try {
         const res = await hubRpc.boxes.git.run({
           params: { id: box.id, op: 'branch' },
-          body: { name: name.trim(), ...(from.trim() ? { from: from.trim() } : {}) },
+          body: {
+            name: name.trim(),
+            ...(from.trim() ? { from: from.trim() } : {}),
+            ...(repo ? { repo } : {}),
+          },
         });
         onDone({ title: 'Branch created', detail: firstLine(res.stdout, res.stderr) });
         onClose();
@@ -453,10 +650,25 @@ function NewBranchModal({
         </DialogIcon>
         <div>
           <DialogTitle>New branch</DialogTitle>
-          <DialogDescription>{box.id} · branching in the box workspace</DialogDescription>
+          <DialogDescription>
+            {box.id} ·{' '}
+            {repos && !repo ? 'branching every repo of the box' : 'branching in the box workspace'}
+          </DialogDescription>
         </div>
       </DialogHeader>
       <DialogBody>
+        {repos ? (
+          <RepoField
+            id="nb-repo"
+            repos={repos}
+            value={repo}
+            onChange={(v) => {
+              setRepo(v);
+              setFrom('');
+            }}
+            allLabel="Every repo (default)"
+          />
+        ) : null}
         <div className="mb-4">
           <Label htmlFor="nb-name">Name</Label>
           <Input
@@ -478,11 +690,13 @@ function NewBranchModal({
           Base ref <span className="font-normal text-[var(--faint)]">(optional)</span>
         </Label>
         <BranchField
+          key={repo || '.'}
           boxId={box.id}
           id="nb-from"
           value={from}
           onChange={setFrom}
           headLabel="Current HEAD (default)"
+          {...(repo ? { repo } : {})}
         />
         <p className="mt-1.5 text-xs text-muted-foreground">Defaults to the box's current HEAD.</p>
         {error ? (
