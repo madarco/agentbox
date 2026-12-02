@@ -22,7 +22,7 @@ export type ActionResult = { ok: true } | { ok: false; error: string; refused?: 
 // the /api/v1 code→exit table can't otherwise express.
 export type BoxOpResult =
   | { ok: true; stdout?: string; stderr?: string }
-  | { ok: false; error: string; exitCode?: number; refused?: true };
+  | { ok: false; error: string; exitCode?: number; refused?: true; invalid?: true };
 
 // Host apps a box can be opened in (`agentbox open --in <app>`). Mirrors the
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
@@ -624,6 +624,11 @@ export interface BoxesBackend {
   submitLoginCode(id: string, code: string, filter?: TenantFilter): Promise<ActionResult>;
 
   // ── box git operations ──
+  // `repo` (every git op) names one repo of a box with several
+  // (docs/plans/multi-repo-plan.md §5); without it such a box gets the
+  // defaults: push/pull/branch on every repo, checkout refused. A box with one
+  // repo ignores the defaults and behaves exactly as before.
+  //
   // Change the box's working branch (git checkout, local to the worktree).
   // `args` are extra flags forwarded to `git checkout` (e.g. a pathspec).
   gitCheckout(
@@ -631,33 +636,44 @@ export interface BoxesBackend {
     branch: string,
     args?: string[],
     meta?: TimelineMeta,
+    repo?: string,
   ): Promise<BoxOpResult>;
   // Create a fresh agentbox/* branch from HEAD (or `from`) and switch onto it.
   gitNewBranch(
     id: string,
-    input: { name: string; from?: string },
+    input: { name: string; from?: string; repo?: string },
     meta?: TimelineMeta,
   ): Promise<BoxOpResult>;
   // Push the box's branch to the remote via the host relay. `args` are extra
   // flags forwarded to the host-built `git push` (e.g. --tags, --force-with-lease).
   gitPush(
     id: string,
-    input?: { remote?: string; force?: boolean; args?: string[] },
+    input?: { remote?: string; force?: boolean; args?: string[]; repo?: string },
     meta?: TimelineMeta,
   ): Promise<BoxOpResult>;
   // Fetch via the relay then merge locally in the box. `args` forward to the op.
+  // `branch`: check it out first (on a box with several repos, only in the
+  // repos that have it).
   gitPull(
     id: string,
-    input?: { remote?: string; ffOnly?: boolean; args?: string[] },
+    input?: { remote?: string; ffOnly?: boolean; args?: string[]; repo?: string; branch?: string },
   ): Promise<BoxOpResult>;
   // Land the box's branch in the host's local repo only (publishes nothing).
   gitPushHost(
     id: string,
-    input?: { as?: string; force?: boolean; args?: string[] },
+    input?: { as?: string; force?: boolean; args?: string[]; repo?: string },
     meta?: TimelineMeta,
   ): Promise<BoxOpResult>;
   // Live git summary (current branch + dirty/ahead/behind) for the detail panel.
-  getGit(id: string): Promise<GitInfo>;
+  getGit(id: string, repo?: string): Promise<GitInfo>;
+  // One repo's branches (local + remote-tracking) and HEAD, read in the box, for
+  // the branch picker of a box with several repos.
+  listRepoBranches(
+    id: string,
+    repo: string,
+  ): Promise<
+    { ok: true; current: string | null; branches: string[] } | { ok: false; error: string }
+  >;
 
   // ── box service control ──
   // Live (or persisted) status of the box's agentbox.yaml services/tasks/ports.

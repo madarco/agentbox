@@ -556,7 +556,16 @@ function optionalStringArray(v: unknown, field: string): Parsed<string[] | undef
   return { ok: true, value: v.length > 0 ? (v as string[]) : undefined };
 }
 
-export function parseGitCheckout(body: unknown): Parsed<{ branch: string; args?: string[] }> {
+/** The optional `repo` every git op takes; spread only when set, so a body without it parses as before. */
+function gitRepo(body: Record<string, unknown>): Parsed<{ repo?: string }> {
+  const repo = optionalString(body.repo, 'repo');
+  if (!repo.ok) return repo;
+  return { ok: true, value: repo.value !== undefined ? { repo: repo.value } : {} };
+}
+
+export function parseGitCheckout(
+  body: unknown,
+): Parsed<{ branch: string; args?: string[]; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { branch } = body;
   if (typeof branch !== 'string' || branch.trim().length === 0) {
@@ -564,10 +573,14 @@ export function parseGitCheckout(body: unknown): Parsed<{ branch: string; args?:
   }
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { branch, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return { ok: true, value: { branch, args: args.value, ...repo.value } };
 }
 
-export function parseGitBranch(body: unknown): Parsed<{ name: string; from?: string }> {
+export function parseGitBranch(
+  body: unknown,
+): Parsed<{ name: string; from?: string; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { name, from } = body;
   if (typeof name !== 'string' || name.trim().length === 0) {
@@ -575,12 +588,14 @@ export function parseGitBranch(body: unknown): Parsed<{ name: string; from?: str
   }
   const f = optionalString(from, 'from');
   if (!f.ok) return f;
-  return { ok: true, value: { name, from: f.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return { ok: true, value: { name, from: f.value, ...repo.value } };
 }
 
 export function parseGitPush(
   body: unknown,
-): Parsed<{ remote?: string; force?: boolean; args?: string[] }> {
+): Parsed<{ remote?: string; force?: boolean; args?: string[]; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const remote = optionalString(body.remote, 'remote');
   if (!remote.ok) return remote;
@@ -588,12 +603,17 @@ export function parseGitPush(
   if (!force.ok) return force;
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { remote: remote.value, force: force.value, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return {
+    ok: true,
+    value: { remote: remote.value, force: force.value, args: args.value, ...repo.value },
+  };
 }
 
 export function parseGitPull(
   body: unknown,
-): Parsed<{ remote?: string; ffOnly?: boolean; args?: string[] }> {
+): Parsed<{ remote?: string; ffOnly?: boolean; args?: string[]; repo?: string; branch?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const remote = optionalString(body.remote, 'remote');
   if (!remote.ok) return remote;
@@ -601,12 +621,25 @@ export function parseGitPull(
   if (!ffOnly.ok) return ffOnly;
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { remote: remote.value, ffOnly: ffOnly.value, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  const branch = optionalString(body.branch, 'branch');
+  if (!branch.ok) return branch;
+  return {
+    ok: true,
+    value: {
+      remote: remote.value,
+      ffOnly: ffOnly.value,
+      args: args.value,
+      ...repo.value,
+      ...(branch.value?.trim() ? { branch: branch.value.trim() } : {}),
+    },
+  };
 }
 
 export function parseGitPushHost(
   body: unknown,
-): Parsed<{ as?: string; force?: boolean; args?: string[] }> {
+): Parsed<{ as?: string; force?: boolean; args?: string[]; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const as = optionalString(body.as, 'as');
   if (!as.ok) return as;
@@ -614,7 +647,12 @@ export function parseGitPushHost(
   if (!force.ok) return force;
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { as: as.value, force: force.value, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return {
+    ok: true,
+    value: { as: as.value, force: force.value, args: args.value, ...repo.value },
+  };
 }
 
 export function parseServiceRestart(body: unknown): Parsed<{ name?: string }> {

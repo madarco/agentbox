@@ -43,6 +43,17 @@ export interface WorkspaceView extends Workspace {
 
 export type BoxStatus = 'running' | 'paused' | 'stopped' | 'creating' | 'error';
 
+/** One repo of a multi-repo box (`Box.repos`). */
+export interface BoxRepoView {
+  /** `.` for the repo at /workspace, else its folder under it. */
+  path: string;
+  repoKey?: string;
+  /** Its host-sanctioned branch, else its create-time one. */
+  branch: string;
+  primary?: true;
+  pr?: BoxPr;
+}
+
 export interface BoxPr {
   /** `owner/name`. */
   repo: string;
@@ -177,6 +188,10 @@ export interface Box {
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":
   // no known PR, no workspace, or the hosted path.
   pr?: BoxPr;
+  // One entry per repo, ONLY on a box with two or more (multi-repo-plan §5);
+  // absent on a single-repo box, whose `branch`/`pr` say it all. `branch`/`pr`
+  // above stay the primary's.
+  repos?: BoxRepoView[];
   // The box's agent declares a state backup (`AgentSyncSpec.stateBackup`), so
   // `POST /boxes/{id}/backup` captures its IDENTITY and not merely a workspace.
   // True for a service bot (openclaw); absent for a coding-agent box, whose

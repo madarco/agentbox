@@ -40,8 +40,18 @@ export function boxPrimaryRepoPath(box: Pick<BoxRecord, 'gitWorktrees'>): string
   return primaryGitWorktree(box.gitWorktrees)?.containerPath ?? BOX_WORKSPACE;
 }
 
-function run(provider: Provider, box: BoxRecord, argv: string[]): Promise<ExecResult> {
-  return provider.exec(box, argv, { cwd: boxPrimaryRepoPath(box) });
+/**
+ * Run in `repoPath` (one repo of a multi-repo box), else the primary repo. A
+ * per-repo call is only ever made for a box with several repos, so a
+ * single-repo box keeps the exact cwd and params it always had.
+ */
+function run(
+  provider: Provider,
+  box: BoxRecord,
+  argv: string[],
+  repoPath?: string,
+): Promise<ExecResult> {
+  return provider.exec(box, argv, { cwd: repoPath ?? boxPrimaryRepoPath(box) });
 }
 
 /** Normalize a user-supplied name to an `agentbox/<name>` scratch branch (idempotent). */
@@ -56,8 +66,32 @@ export function boxGitCheckout(
   box: BoxRecord,
   branch: string,
   extraArgs: string[] = [],
+  repoPath?: string,
 ): Promise<ExecResult> {
-  return run(provider, box, ['git', 'checkout', branch, ...extraArgs]);
+  return run(provider, box, ['git', 'checkout', branch, ...extraArgs], repoPath);
+}
+
+/**
+ * Does the repo have `branch`, locally or as `<remote>/<branch>`? What a
+ * multi-repo `pull <branch>` asks before switching a repo.
+ */
+export async function boxGitHasBranch(
+  provider: Provider,
+  box: BoxRecord,
+  branch: string,
+  repoPath?: string,
+  remote = 'origin',
+): Promise<boolean> {
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/${remote}/${branch}`]) {
+    const r = await run(
+      provider,
+      box,
+      ['git', 'rev-parse', '--verify', '--quiet', ref],
+      repoPath,
+    ).catch(() => undefined);
+    if (r?.exitCode === 0) return true;
+  }
+  return false;
 }
 
 /**
@@ -67,10 +101,14 @@ export function boxGitCheckout(
 export async function boxGitCurrentBranch(
   provider: Provider,
   box: BoxRecord,
+  repoPath?: string,
 ): Promise<string | undefined> {
-  const r = await run(provider, box, ['git', 'symbolic-ref', '--quiet', '--short', 'HEAD']).catch(
-    () => undefined,
-  );
+  const r = await run(
+    provider,
+    box,
+    ['git', 'symbolic-ref', '--quiet', '--short', 'HEAD'],
+    repoPath,
+  ).catch(() => undefined);
   return r?.exitCode === 0 ? r.stdout.trim() || undefined : undefined;
 }
 
@@ -85,15 +123,23 @@ export function boxGitNewBranch(
   box: BoxRecord,
   name: string,
   from?: string,
+  repoPath?: string,
 ): Promise<ExecResult> {
   const argv = ['git', 'checkout', '-b', scratchBranchName(name)];
   if (from && from.trim()) argv.push(from.trim());
-  return run(provider, box, argv);
+  return run(provider, box, argv, repoPath);
 }
 
-/** Build the `{ path, remote?, args? }` ctl sends for a git.push / git.fetch RPC. */
-function gitRpcParams(remote: string | undefined, extraArgs: string[]): GitRpcParams {
-  const params: GitRpcParams = { path: BOX_WORKSPACE };
+/**
+ * Build the `{ path, remote?, args? }` ctl sends for a git.push / git.fetch RPC.
+ * `path` is ctl's cwd: the repo's own path for a per-repo call.
+ */
+export function gitRpcParams(
+  remote: string | undefined,
+  extraArgs: string[],
+  repoPath?: string,
+): GitRpcParams {
+  const params: GitRpcParams = { path: repoPath ?? BOX_WORKSPACE };
   if (remote) params.remote = remote;
   if (extraArgs.length > 0) params.args = extraArgs;
   return params;
@@ -103,19 +149,21 @@ function gitRpcParams(remote: string | undefined, extraArgs: string[]): GitRpcPa
 export async function boxGitPush(
   provider: Provider,
   box: BoxRecord,
-  opts: { remote?: string; force?: boolean; args?: string[] },
+  opts: { remote?: string; force?: boolean; args?: string[]; repoPath?: string },
   deps: BoxGitDeps = {},
 ): Promise<ExecResult> {
   // `--force` is a real remote-push flag; ctl normalizes it back onto the args
   // tail, so it must be part of the predicted params hash (force last, matching
   // the host CLI).
   const extraArgs = [...(opts.args ?? []), ...(opts.force ? ['--force'] : [])];
-  const params = gitRpcParams(opts.remote, extraArgs);
+  // ctl hashes the dir it runs in, so the token is bound to that same dir.
+  const cwd = opts.repoPath ?? boxPrimaryRepoPath(box);
+  const params = gitRpcParams(opts.remote, extraArgs, cwd);
   const tokenArgs = deps.hostInitiatedArgs ? await deps.hostInitiatedArgs('git.push', params) : [];
   const argv = ['agentbox-ctl', 'git', 'push', ...tokenArgs];
   if (opts.remote) argv.push('--remote', opts.remote);
   argv.push(...extraArgs);
-  return run(provider, box, argv);
+  return run(provider, box, argv, cwd);
 }
 
 /**
@@ -127,17 +175,18 @@ export async function boxGitPush(
 export async function boxGitPull(
   provider: Provider,
   box: BoxRecord,
-  opts: { remote?: string; ffOnly?: boolean; args?: string[] },
+  opts: { remote?: string; ffOnly?: boolean; args?: string[]; repoPath?: string },
   deps: BoxGitDeps = {},
 ): Promise<ExecResult> {
   const extraArgs = opts.args ?? [];
-  const params = gitRpcParams(opts.remote, extraArgs);
+  const cwd = opts.repoPath ?? boxPrimaryRepoPath(box);
+  const params = gitRpcParams(opts.remote, extraArgs, cwd);
   const tokenArgs = deps.hostInitiatedArgs ? await deps.hostInitiatedArgs('git.fetch', params) : [];
   const argv = ['agentbox-ctl', 'git', 'pull', ...tokenArgs];
   if (opts.remote) argv.push('--remote', opts.remote);
   if (opts.ffOnly) argv.push('--ff-only');
   argv.push(...extraArgs);
-  return run(provider, box, argv);
+  return run(provider, box, argv, cwd);
 }
 
 /** The params ctl sends for `git push --host-only` (its `buildParams`). */
@@ -145,8 +194,9 @@ export function hostOnlyRpcParams(opts: {
   as?: string;
   force?: boolean;
   args?: string[];
+  repoPath?: string;
 }): GitRpcParams {
-  const params: GitRpcParams = { path: BOX_WORKSPACE, hostOnly: true };
+  const params: GitRpcParams = { path: opts.repoPath ?? BOX_WORKSPACE, hostOnly: true };
   if (opts.as) params.as = opts.as;
   if (opts.force) params.force = true;
   if (opts.args?.length) params.args = [...opts.args];
@@ -162,17 +212,18 @@ export function hostOnlyRpcParams(opts: {
 export async function boxGitPushHost(
   provider: Provider,
   box: BoxRecord,
-  opts: { as?: string; force?: boolean; args?: string[] } = {},
+  opts: { as?: string; force?: boolean; args?: string[]; repoPath?: string } = {},
   deps: BoxGitDeps = {},
 ): Promise<ExecResult> {
+  const cwd = opts.repoPath ?? boxPrimaryRepoPath(box);
   const tokenArgs = deps.hostInitiatedArgs
-    ? await deps.hostInitiatedArgs('git.push', hostOnlyRpcParams(opts))
+    ? await deps.hostInitiatedArgs('git.push', hostOnlyRpcParams({ ...opts, repoPath: cwd }))
     : [];
   const argv = ['agentbox-ctl', 'git', 'push', '--host-only', ...tokenArgs];
   if (opts.as) argv.push('--as', opts.as);
   if (opts.force) argv.push('--force');
   argv.push(...(opts.args ?? []));
-  return run(provider, box, argv);
+  return run(provider, box, argv, cwd);
 }
 
 // ── service control (in-box supervisor) ──

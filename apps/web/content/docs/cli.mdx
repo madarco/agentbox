@@ -522,6 +522,13 @@ agentbox git branch 1 hotfix --from main          # ...forked from a given base 
 agentbox git status 1
 agentbox git pr create 1
 
+# A box with several repos: every repo by default, --repo for one
+agentbox git push 1                        # each repo with commits to push
+agentbox git push 1 --repo web             # just /workspace/web
+agentbox git checkout 1 main --repo web    # checkout always names a repo
+agentbox git pr create 1 --repo web        # or --all for one PR per repo
+agentbox download 1 --repo web
+
 # Services declared in agentbox.yaml
 agentbox services 1                        # list services with their live state
 agentbox services list 1 --json            # same, as JSON (services, tasks, ports)
@@ -548,6 +555,23 @@ When `/workspace` is not a git repo, `download` and `upload` select files with a
 `--restore <bot>` is the other direction: it creates a **new** box seeded from that bot's backup. On a service-agent command (`agentbox openclaw --restore ada`) it also puts the captured state directory back, so the bot keeps its gateway identity, pairings and history — the same bot on a new box, and on a different provider if you pass one. On `agentbox create` it restores the workspace only, because an agentless box has no agent state directory to restore into. `--stamp <t>` picks a backup other than the newest, `--into <dir>` where the restored workspace lives (default `<project>/.agentbox/bots/<bot>/workspace`), and `--force` proceeds when the backed-up box is still running or the destination is not empty. See [sync and git](/docs/sync-and-git#bring-a-bot-back).
 
 Useful flags: `download` takes `--dry-run`, `--no-respect-gitignore` (force exclude-list mode), `--all` (also take the untracked [generated dirs](/docs/sync-and-git#generated-dirs) skipped by default, such as `node_modules`, `dist`, `build`, `.venv` and `__pycache__`, in both modes; never `.git` or `.agentbox`), `--include-agent-files` (take agent-generated files like `AGENTS.md` without being asked), `--with-env`, `--pattern <glob>`; `git push`/`fetch` take `--remote <name>` (default `origin`) and forward extra args like `--force-with-lease`. `git push --host-only` lands the box's branch in your **local** repo without pushing to any remote (nothing is published online) — `--as <branch>` picks the host branch name (default: the box's branch) and `--force` allows a non-fast-forward overwrite. Because nothing leaves the host, `--host-only` skips the push-approval prompt.
+
+**A box with several repos** (a primary at `/workspace` or the first clone, plus extras under it) takes `--repo <name>` on every `git` subcommand and on `download`. A repo is named by its folder under `/workspace` (`web`), by its origin's repo name when only one repo has it (`web`, `acme/web`), or `.` for the primary. Without `--repo`:
+
+| Command                    | On a box with several repos                                                                                                                                                                                                |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git push`                 | Every repo with commits its remote does not have; the others print `nothing to push`. `--force` or extra flags push every repo.                                                                                            |
+| `git push --host-only`     | Every repo, each into its own host checkout (a repo with nothing new says so).                                                                                                                                             |
+| `git fetch`                | Every repo.                                                                                                                                                                                                                |
+| `git pull [branch]`        | Every repo. With `branch`, only the repos that have it switch and pull; the others are named and left alone, and the command fails when no repo has it.                                                                    |
+| `git checkout`             | Refused (exit 64): name the repo with `--repo`.                                                                                                                                                                            |
+| `git branch`               | `agentbox/<name>` in every repo.                                                                                                                                                                                           |
+| `git status`               | Every repo, one block each.                                                                                                                                                                                                |
+| `git pr create`            | The one repo with commits ahead of its base. With several, `--repo` is required, or `--all` for one PR per repo. The head is that repo's current box branch (the one a host `checkout --repo` or `branch` last put it on). |
+| `git pr view/list/merge/…` | The primary.                                                                                                                                                                                                               |
+| `download`                 | Every repo, each selected by its own `.gitignore`, plus the loose top files of a folder of clones.                                                                                                                         |
+
+An op that ran on several repos prints one block per repo, headed `==> web (/workspace/web) <==`, and exits with the first failing repo's code after running the others. An unknown repo name is refused with exit 64 and the list of names. This applies to docker and cloud boxes alike. A box with one repo ignores all of this: no headers, the same output and exit codes as before, and `--repo .` is accepted.
 
 `git branch <box> <name>` forks a fresh `agentbox/<name>` branch (an `agentbox/` prefix is added when missing) from the box's current HEAD — or from `--from <ref>` — and switches the box onto it, handy for reusing a box on a new task. `services <box>` lists the [services](/docs/services-and-tasks) from the box's `agentbox.yaml` with their live state (running / ready / crashed / …); `services restart <box> [name]` restarts one service, or all of them when no name is given. All of these operations are also available on the [hub](/docs/hub) box-detail page and the [REST API](/docs/api).
 

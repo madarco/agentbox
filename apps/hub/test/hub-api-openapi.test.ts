@@ -62,8 +62,43 @@ const ADDED_SINCE: readonly string[] = [
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
+const PR_SHAPE: Json = {
+  type: 'object',
+  properties: {
+    repo: { type: 'string' },
+    number: { type: 'number' },
+    url: { type: 'string' },
+    state: { type: 'string', enum: ['open', 'ready', 'merged', 'closed'] },
+  },
+  required: ['number', 'repo', 'state'],
+};
+
 const FIELDS_ADDED_SINCE: Record<string, Json> = {
-  Box: { projectName: { type: 'string' } },
+  Box: {
+    projectName: { type: 'string' },
+    // Multi-repo boxes (multi-repo-plan Phase 7): present only with 2+ repos.
+    repos: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          repoKey: { type: 'string' },
+          branch: { type: 'string' },
+          primary: { type: 'boolean' },
+          pr: PR_SHAPE,
+        },
+        required: ['branch', 'path'],
+      },
+    },
+  },
+  GitOpBody: { repo: { type: 'string' } },
+};
+
+/** Optional parameters newer than the frozen document, by operation. */
+const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
+  'get /boxes/{id}/git': [{ in: 'query', name: 'repo' }],
+  'get /boxes/{id}/branches': [{ in: 'query', name: 'repo' }],
 };
 
 /**
@@ -204,7 +239,13 @@ describe('generated OpenAPI matches the hand-written description', async () => {
       return [...byName.values()].sort();
     };
     expect(params((gen.paths as Json)[r.path] as Json, g)).toEqual(
-      params((hand.paths as Json)[r.path] as Json, h),
+      params((hand.paths as Json)[r.path] as Json, {
+        ...h,
+        parameters: [
+          ...((h.parameters as Json[] | undefined) ?? []),
+          ...(PARAMS_ADDED_SINCE[`${method} ${r.path}`] ?? []),
+        ],
+      }),
     );
 
     const body = (doc: Json, o: Json) => {

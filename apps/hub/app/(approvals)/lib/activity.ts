@@ -40,7 +40,12 @@ import type {
 } from '../../../lib/boxes/backend-types';
 import { inBackground } from '../../../lib/background';
 import type { BackendDeps, GhExec, TimelineBoxFact } from '../../../lib/backend-deps';
-import { measurePushResult, pushedBranch, type PushTarget } from '../../(boxes)/lib/push-measure';
+import {
+  measurePushResult,
+  pushedBranch,
+  pushLegs,
+  type PushTarget,
+} from '../../(boxes)/lib/push-measure';
 
 // ── box context ──
 
@@ -186,6 +191,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     meta: TimelineMeta | undefined,
     push: PushTarget,
     op: () => Promise<R>,
+    repo?: string,
   ): Promise<R> {
     // Nothing is read before the push: git's own output says what it moved.
     const t0 = Date.now();
@@ -197,9 +203,19 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     }
     if (!real(id) || !activityLedger()) return res;
     inBackground(async () => {
-      const fact = await deps.boxFact?.(id).catch(() => undefined);
-      if (!fact) return;
-      const m = await measurePushResult(deps, fact, push, res);
+      const boxFact = await deps.boxFact?.(id).catch(() => undefined);
+      if (!boxFact) return;
+      // One row per repo the push moved (a box with several repos), each with
+      // that repo's branch and origin; a box with one repo has its one row.
+      for (const leg of pushLegs(boxFact, repo, res)) await recordLeg(leg.fact, leg.res);
+    });
+    return res;
+
+    async function recordLeg(
+      fact: TimelineBoxFact,
+      out: { stdout?: string; stderr?: string },
+    ): Promise<void> {
+      const m = await measurePushResult(deps, fact, push, out);
       // A landing that moved nothing landed nothing.
       if (push.hostOnly && m.unmoved) return;
       // A box that pushes with its own credentials (direct, or a control-plane
@@ -221,8 +237,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
         ...(m.diff ?? {}),
         durationMs,
       });
-    });
-    return res;
+    }
   }
 
   const create = hub.create.bind(hub);
@@ -289,12 +304,20 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
     return res;
   };
   hub.gitPush = (id, input, meta) =>
-    pushAround(id, meta, { ...(input?.remote ? { remote: input.remote } : {}) }, () =>
-      gitPush(id, input, meta),
+    pushAround(
+      id,
+      meta,
+      { ...(input?.remote ? { remote: input.remote } : {}) },
+      () => gitPush(id, input, meta),
+      input?.repo,
     );
   hub.gitPushHost = (id, input, meta) =>
-    pushAround(id, meta, { hostOnly: true, ...(input?.as ? { as: input.as } : {}) }, () =>
-      gitPushHost(id, input, meta),
+    pushAround(
+      id,
+      meta,
+      { hostOnly: true, ...(input?.as ? { as: input.as } : {}) },
+      () => gitPushHost(id, input, meta),
+      input?.repo,
     );
   return hub;
 }

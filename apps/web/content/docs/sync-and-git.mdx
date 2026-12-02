@@ -36,6 +36,8 @@ Gitignored env and config files are excluded by default. Use `--with-env` to als
 agentbox download --with-env
 ```
 
+On a box with several repos, each repo is selected by its own `.gitignore` (plus, in a folder of clones, the loose files next to them), and `--repo web` brings down that one repo only.
+
 <Callout title="TIP">
   Run `agentbox download --dry-run` first to see exactly which files would change on the host before
   committing to the copy.
@@ -364,7 +366,16 @@ All of `push`/`pull`/`fetch` additionally take `--quiet`/`-q`, `--verbose`/`-v`,
 
 The relay pushes the repo you run `git` in. A box holds the repo at `/workspace` plus any clone one level down that has its own `.git` (`/workspace/web`). Each pushes to its own remote, whether or not the root repo ignores the folder, and a new box puts every repo on the same branch, `agentbox/<box>`. Pull requests (`gh pr create` in the box) open on the repo you run them in. When several repos are in the box, an approval names the repo (`Allow git push in web from box …`).
 
-The folder you create the box from does not have to be a repo itself. In a folder of clones (`api/`, `web/`, a `notes.md` and an `agentbox.yaml` next to them), every clone becomes a repo of the box, and the loose files and the `agentbox.yaml` are copied into `/workspace` as plain files. The first clone by name is the box's primary repo: the one `agentbox git` acts on from the host. This holds on every provider. The box keeps the list of repos it was created with: a clone you add to the folder later is not added to a running box, and a start or a checkpoint restore brings each listed repo up to date and moves it onto the box's branch.
+The folder you create the box from does not have to be a repo itself. In a folder of clones (`api/`, `web/`, a `notes.md` and an `agentbox.yaml` next to them), every clone becomes a repo of the box, and the loose files and the `agentbox.yaml` are copied into `/workspace` as plain files. The first clone by name is the box's primary repo. This holds on every provider. The box keeps the list of repos it was created with: a clone you add to the folder later is not added to a running box, and a start or a checkpoint restore brings each listed repo up to date and moves it onto the box's branch.
+
+From the host, `agentbox git` acts on **every repo** of such a box by default: `push` pushes each repo with commits its remote lacks, `fetch`, `pull`, `branch` and `status` run in each, one block per repo (`==> web (/workspace/web) <==`). `--repo <name>` picks one (its folder, its origin repo name, or `.` for the primary). `checkout` always needs `--repo`, and `pr create` needs it when more than one repo has commits ahead of its base (or `--all` for one PR each). The full table is in [CLI commands](/docs/cli#git--sync). A box with one repo prints exactly what it always did.
+
+```bash
+agentbox git push 2                 # every repo with something to push
+agentbox git push 2 --repo web      # only /workspace/web
+agentbox git pull 2 main            # repos that have main switch to it; the others are named
+agentbox git pr create 2 --repo web
+```
 
 Any other repo in the box is refused rather than pushed in place of the root: a clone two levels down (`/workspace/libs/x`), or a repo created or cloned inside the box after it started. The box prints `<path> is a git repo that is not part of box <name> (its repos: …)`. Running `git push` from a folder that is not in any repo, such as `$HOME`, still pushes `/workspace`.
 
@@ -462,7 +473,7 @@ The relay also proxies the host `gh` CLI: `agentbox git pr <op> <box>` from the 
 
 **GitHub Enterprise Server**: the relay reads the box's registered `origin` and points `gh` at that host (`GH_HOST`), so `gh pr`, `gh run` and `gh api` work against a self-hosted GitHub. Run `gh auth login --hostname ghe.your-company.com` on the host once — `GH_ENTERPRISE_TOKEN` works too — and the error names the host if you haven't. github.com repos are unaffected. An `~/.ssh/config` alias (`git@github.com-work:owner/repo`) is expanded the way ssh itself would, so it resolves to the real host rather than becoming a bogus one.
 
-`create` is the default op, so `agentbox git pr <box>` opens a PR for the box's branch. The full op set (`view`, `list`, `diff`, `merge`, `comment`, …) lives in [CLI commands](/docs/cli).
+`create` is the default op, so `agentbox git pr <box>` opens a PR for the box's branch. On a box with several repos it opens the PR on the one repo with commits ahead of its base, asks for `--repo` when there are several, and `--all` opens one per repo; the hub's box page shows each repo's branch and PR. The full op set (`view`, `list`, `diff`, `merge`, `comment`, …) lives in [CLI commands](/docs/cli).
 
 ```bash
 # Open a PR for the box's branch (--head defaults to the box branch)
