@@ -114,15 +114,19 @@ export function resolveGitTarget(
 
 /**
  * The one refusal that can be decided before any approval gate: the box named
- * a repo (`toplevel`) that is not one of its own. A box with no matching
- * worktree at all is left to the caller's old path (a lease asks; a push
- * reaches the executor's "no worktree" error).
+ * a repo (`toplevel`) that is not one of its own. Anything less certain is
+ * left to the caller's old path (a lease asks; a push reaches the executor's
+ * "no worktree" error).
  */
 export function foreignRepoRefusal(
   reg: BoxRegistration,
   params: { path?: string; toplevel?: string } | undefined,
 ): string | null {
   if (!params?.toplevel) return null;
+  // Only a registration that lists every repo can say a repo is not one of
+  // them: a cloud registration lists `/workspace` alone (its executor checks
+  // nested repos itself), and an adopted box may list none.
+  if (reg.kind === 'cloud' || (reg.worktrees ?? []).length === 0) return null;
   const target = resolveGitTarget(reg, params);
   return target.ok ? null : target.error;
 }

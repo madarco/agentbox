@@ -109,6 +109,13 @@ describe('resolveGitTarget', () => {
     ).toContain('not part of box b1');
   });
 
+  it('a cloud registration (only /workspace listed) never refuses a nested toplevel up front', () => {
+    const cloud = { ...single, kind: 'cloud' as const };
+    expect(
+      foreignRepoRefusal(cloud, { path: '/workspace/web', toplevel: '/workspace/web' }),
+    ).toBeNull();
+  });
+
   it('toplevel is left out of the host-initiated params hash', () => {
     expect(hashRpcParams({ path: '/workspace', toplevel: '/workspace' })).toBe(
       hashRpcParams({ path: '/workspace' }),

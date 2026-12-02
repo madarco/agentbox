@@ -115,3 +115,12 @@ describe('git buildRepoParams (toplevel for the relay)', () => {
     }
   });
 });
+
+describe('repoToplevel', () => {
+  it('throws, rather than answering "not a repo", when git cannot run there', async () => {
+    const { repoToplevel } = await import('../src/commands/git.js');
+    await expect(repoToplevel('/nonexistent/agentbox-x')).rejects.toThrow(
+      /could not tell which repo/,
+    );
+  });
+});

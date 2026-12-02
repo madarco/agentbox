@@ -75,7 +75,6 @@ import {
   noWorktreeMessage,
   resolveGitTarget,
   resolveProjectWorktree,
-  resolveWorktree,
   type GitTarget,
 } from './worktree.js';
 import {
@@ -1784,7 +1783,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           send(res, 500, { exitCode: 64, stdout: '', stderr: `${leaseRefusal}\n` });
           return;
         }
-        const worktree = resolveWorktree(reg, params?.path ?? '/workspace');
+        const leaseTarget = resolveGitTarget(reg, params);
+        const worktree = leaseTarget.ok ? leaseTarget.worktree : null;
         const isAgentboxBranch = isScratchBranch(worktree?.branch);
         if (!isAgentboxBranch) {
           const gate = await gateApproval(gateDeps, reg.boxId, 'git.lease-token', body.params, {
