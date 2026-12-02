@@ -325,11 +325,14 @@ const GH_PR_OPS = Object.keys(PR_OP_DESCRIPTIONS) as GhPrOp[];
  * `worktree.hostMainRepo` is the cwd `gh` runs in, so passing `--head` is
  * sufficient — base stays whatever the user picked / repo default.
  */
-function injectPrCreateHead(
+export function injectPrCreateHead(
   op: GhPrOp,
-  box: { gitWorktrees?: { kind: string; branch: string }[] },
+  box: { gitWorktrees?: { kind: string; branch: string }[]; cloud?: unknown },
   args: string[],
 ): string[] {
+  // A cloud box's head is the branch the host last sanctioned, which the relay
+  // injects from the record; the recorded create-time branch may be stale.
+  if (box.cloud) return args;
   const rootWt = (box.gitWorktrees ?? []).find((w) => w.kind === 'root');
   return injectHead(op, rootWt?.branch, args);
 }

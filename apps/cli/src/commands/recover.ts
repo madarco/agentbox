@@ -157,6 +157,10 @@ export function parseBoxRepos(stdout: string): NonNullable<BoxRecord['gitWorktre
     // clones), so record none and keep the old single-root handling.
     if (!branch) return [];
     const rel = path === '/workspace' ? '' : path.slice('/workspace/'.length);
+    // A dir name the box chose: never `.`/`..`, never a control character (a
+    // name with an embedded newline and tab could forge a line of its own).
+    if (rel === '.' || rel === '..' || /[\x00-\x1f\x7f]/.test(rel)) continue;
+    if (/[\x00-\x1f\x7f]/.test(branch)) continue;
     out.push({
       kind: rel ? 'nested' : 'root',
       branch,

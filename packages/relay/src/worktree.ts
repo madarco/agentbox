@@ -97,6 +97,7 @@ export function sanitizeWorktrees(input: unknown): BoxWorktree[] | undefined {
         ...(str(w.sanctionedBranch) ? { sanctionedBranch: w.sanctionedBranch } : {}),
         ...(str(w.originUrl) ? { originUrl: stripRepoUrlCredentials(w.originUrl) } : {}),
         ...(str(w.repoKey) ? { repoKey: w.repoKey } : {}),
+        ...(w.listed === true ? { listed: true } : {}),
       });
     }
   }

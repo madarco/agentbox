@@ -54,6 +54,7 @@ describe('cloud repo records', () => {
         branch: 'agentbox/b1',
         sanctionedBranch: 'agentbox/b1',
         relPathFromWorkspace: 'api',
+        listed: true,
         originUrl: 'https://x/o/api',
         repoKey: 'x/o/api',
       },
@@ -65,6 +66,7 @@ describe('cloud repo records', () => {
         branch: 'agentbox/b1',
         sanctionedBranch: 'agentbox/b1',
         relPathFromWorkspace: 'web',
+        listed: true,
       },
     ]);
   });

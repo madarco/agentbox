@@ -1180,18 +1180,17 @@ async function cloudTimelineContext(
 }
 
 /**
- * Whether a cloud registration lists the box's repos. Every registration from
- * before cloud records listed them carries the one `/workspace` entry with no
- * origin; that shape keeps the old rule (nested repos re-read from the host
- * folder), or a box whose registration was written then could not push its
- * nested repos.
+ * Whether a cloud registration lists the box's repos: every entry carries the
+ * `listed` mark new records set. Anything else (the single `/workspace` entry
+ * every older registration sends) keeps the old rule, nested repos re-read
+ * from the host folder, or a box registered then could not push its nested
+ * repos. Explicit rather than inferred: a new root repo with no `origin` looks
+ * exactly like the old shape.
  */
 export function listsEveryRepo(
   trees: readonly BoxWorktree[] | undefined,
 ): trees is readonly BoxWorktree[] {
-  if (!trees || trees.length === 0) return false;
-  const only = trees.length === 1 ? trees[0]! : undefined;
-  return !(only && only.containerPath === '/workspace' && !only.originUrl && !only.repoKey);
+  return !!trees && trees.length > 0 && trees.every((w) => w.listed === true);
 }
 
 /** One of a cloud box's repos as the timeline and gh see it; see `GitPushTrace.repo`. */

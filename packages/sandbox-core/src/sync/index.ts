@@ -168,6 +168,7 @@ export {
 } from './concerns/credentials.js';
 export {
   classifyUntrackedOverlay,
+  dropEmbeddedRepos,
   makeHostGitPorts,
   NON_REGULAR_TOKEN,
   resyncWorkspace,

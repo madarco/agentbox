@@ -738,6 +738,7 @@ export async function registerBoxWithRelay(args: RegisterBoxArgs): Promise<Regis
     ...(w.sanctionedBranch ? { sanctionedBranch: w.sanctionedBranch } : {}),
     ...(w.originUrl ? { originUrl: w.originUrl } : {}),
     ...(w.repoKey ? { repoKey: w.repoKey } : {}),
+    ...(w.listed ? { listed: true } : {}),
   }));
   // Only a registration that names the repo stamps where it came from; the
   // relay keeps the first stamp across the many re-registrations that don't.

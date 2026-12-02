@@ -60,13 +60,32 @@ describe('resolveCloudGitTarget with the registered repos (multi-repo Phase 3)',
 });
 
 describe('listsEveryRepo', () => {
-  it('a pre-Phase-3 registration (one bare /workspace entry) keeps the host re-scan', () => {
+  const marked = (w: BoxWorktree): BoxWorktree => ({ ...w, listed: true });
+  it('an unmarked registration keeps the host re-scan, whatever its shape', () => {
     expect(listsEveryRepo(undefined)).toBe(false);
     expect(listsEveryRepo([entry('/workspace')])).toBe(false);
+    expect(listsEveryRepo([entry('/workspace', 'git@x:o/r.git')])).toBe(false);
   });
-  it('a recorded list decides', () => {
-    expect(listsEveryRepo([entry('/workspace', 'git@x:o/r.git')])).toBe(true);
-    expect(listsEveryRepo([entry('/workspace'), entry('/workspace/web')])).toBe(true);
-    expect(listsEveryRepo([entry('/workspace/api')])).toBe(true);
+  it('a marked list decides, including a root repo with no origin', () => {
+    expect(listsEveryRepo([marked(entry('/workspace'))])).toBe(true);
+    expect(listsEveryRepo([marked(entry('/workspace')), marked(entry('/workspace/web'))])).toBe(
+      true,
+    );
+    expect(listsEveryRepo([marked(entry('/workspace/api'))])).toBe(true);
+  });
+});
+
+describe('a marked registration refuses an unregistered repo cloned on the host later', () => {
+  it('a root repo with no origin does not fall back to the host re-scan', () => {
+    const reg = [{ ...entry('/workspace'), listed: true }];
+    // `later` is in hostNested (it exists on the host now) but was never registered.
+    const r = resolveCloudGitTarget({
+      probe: { exitCode: 0, top: '/workspace/later' },
+      workspacePath: ws,
+      hostNested: ['later'],
+      boxName: 'b1',
+      ...(listsEveryRepo(reg) ? { registered: reg } : {}),
+    });
+    expect(r.ok).toBe(false);
   });
 });

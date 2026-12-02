@@ -22,4 +22,11 @@ describe('parseBoxRepos (recover --adopt)', () => {
   it('records nothing when a repo is on a detached HEAD', () => {
     expect(parseBoxRepos('/workspace\t\n/workspace/api\tm\n')).toEqual([]);
   });
+
+  it('rejects `.`, `..` and names with control characters', () => {
+    const out = parseBoxRepos(
+      '/workspace/..\tm\n/workspace/.\tm\n/workspace/a\x1bb\tm\n/workspace/ok\tm\n',
+    );
+    expect(out.map((w) => w.containerPath)).toEqual(['/workspace/ok']);
+  });
 });

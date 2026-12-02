@@ -1,4 +1,5 @@
 import { execa } from 'execa';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +7,7 @@ import type { CloudBackend, CloudHandle, ResyncResult } from '@agentbox/core';
 import {
   gitAccountPinEnvForRepo,
   detectGitRepos,
+  dropEmbeddedRepos,
   dropHostOnlyPaths,
   dropNestedRepoPathsNul,
   resolveCarryAll,
@@ -1029,10 +1031,15 @@ async function maybeBuildUntrackedTar(
   if (list.exitCode !== 0 || list.stdout.length === 0) return 0;
   // A nested clone the root does not ignore is listed whole (`web/`), its
   // host `.git` included; it is seeded as a repo of its own.
-  const paths = dropNestedRepoPathsNul(
-    dropHostOnlyPaths(list.stdout, { all: carryAll }),
-    nestedRepos,
+  // Any other repo inside this one (a clone deeper down, one not seeded) is
+  // listed whole too; it never goes into the box with its `.git`.
+  const kept = dropEmbeddedRepos(
+    dropNestedRepoPathsNul(dropHostOnlyPaths(list.stdout, { all: carryAll }), nestedRepos)
+      .split('\0')
+      .filter((p) => p.length > 0),
+    (dir) => existsSync(join(hostRepo, dir, '.git')),
   );
+  const paths = kept.length > 0 ? `${kept.join('\0')}\0` : '';
   if (paths.length === 0) return 0;
   // Feed NUL-delimited paths to `tar --null -T -` so spaces / quotes /
   // newlines in filenames survive. Use COPYFILE_DISABLE=1 to suppress

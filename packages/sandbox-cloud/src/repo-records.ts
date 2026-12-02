@@ -46,6 +46,7 @@ export async function cloudGitWorktrees(
       branch,
       sanctionedBranch: branch,
       relPathFromWorkspace: r.relPathFromWorkspace,
+      listed: true,
       ...(await identity(r.hostMainRepo)),
     });
   }
