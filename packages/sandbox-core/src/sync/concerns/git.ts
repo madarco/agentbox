@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { execa } from 'execa';
 import type { RepoResyncResult, ResyncWorktree, WorkspaceResyncPorts } from '@agentbox/core';
 import { resolveCarryAll } from './carry-all.js';
-import { dropHostOnlyPaths } from './workspace-files.js';
+import { dropHostOnlyPaths, dropNestedRepoPaths, nestedRepoRelPaths } from './workspace-files.js';
 
 /**
  * Sentinel token the box-side probe emits for a path that exists but is NOT a
@@ -93,7 +93,12 @@ export async function resyncWorkspace(
       continue;
     }
     const hostStashSha = await ports.createHostStash(hostMain);
-    const hostUntracked = await ports.listHostUntracked(hostMain);
+    // Another repo of the box inside this one is its own worktree: its files
+    // are not this repo's untracked files.
+    const hostUntracked = dropNestedRepoPaths(
+      await ports.listHostUntracked(hostMain),
+      nestedRepoRelPaths(ct, worktrees),
+    );
 
     // --- merge host commits into the box branch (skip when merging self) ---
     if (hostRef !== boxBranch) {

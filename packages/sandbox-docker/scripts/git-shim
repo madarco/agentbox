@@ -80,6 +80,33 @@ if [ $# -eq 0 ]; then
   exec "$REAL_GIT"
 fi
 
+# `git -C <dir> push|pull|fetch|clone`: without this the leading `-C` hides
+# the op from the case below and the real git runs it with no credentials.
+# ctl reads the repo from its cwd, so the shim moves there (each `-C` is
+# relative to the previous one, as in git) and handles the op as usual. Any
+# other subcommand runs the real git with the argv untouched.
+orig_argv=("$@")
+c_dirs=()
+while [ $# -ge 2 ] && [ "$1" = "-C" ]; do
+  c_dirs+=("$2")
+  shift 2
+done
+case "${1:-}" in
+  push|pull|fetch|clone)
+    for d in ${c_dirs[@]+"${c_dirs[@]}"}; do
+      # git ignores an empty -C; so does the shim.
+      [ -z "$d" ] && continue
+      cd -- "$d" 2>/dev/null || {
+        printf "fatal: cannot change to '%s': No such file or directory\n" "$d" >&2
+        exit 128
+      }
+    done
+    ;;
+  *)
+    exec "$REAL_GIT" "${orig_argv[@]}"
+    ;;
+esac
+
 case "$1" in
   push)
     shift

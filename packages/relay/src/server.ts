@@ -69,7 +69,14 @@ import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './h
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
 import { gateApproval, type GateDeps, type PromptMode } from './permission.js';
-import { resolveWorktree, hostRepoUnavailableReason } from './worktree.js';
+import {
+  hostRepoUnavailableReason,
+  foreignRepoRefusal,
+  noWorktreeMessage,
+  resolveGitTarget,
+  resolveProjectWorktree,
+  type GitTarget,
+} from './worktree.js';
 import {
   adminGateAllows,
   isLocalRequest,
@@ -1509,7 +1516,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // untouched — and it answers 0 either way: a row is not worth failing a
         // push that already succeeded.
         const notice = body.params as (GitRpcParams & BoxPushNotice) | undefined;
-        const tree = resolveWorktree(reg, notice?.path ?? '/workspace');
+        // A cloud registration lists only `/workspace` until it records every
+        // repo, so a seeded nested repo there keeps the row it always had.
+        const pushedTarget = resolveGitTarget(reg, notice);
+        const tree = pushedTarget.ok
+          ? pushedTarget.worktree
+          : reg.kind === 'cloud'
+            ? resolveProjectWorktree(reg, notice?.path ?? '/workspace')
+            : null;
         const sanctioned = tree?.sanctionedBranch ?? tree?.branch;
         void recordBoxPushed(
           {
@@ -1566,6 +1580,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           send(res, result.exitCode === 0 ? 200 : 500, result);
           return;
         }
+        // A repo the box was not created with is refused here, before any
+        // gate, so it is never offered for approval and never pushed as the
+        // root branch. A box with no matching worktree at all keeps its old
+        // path (the gate, then the executor's "no worktree" error).
+        const gitParams = body.params as GitRpcParams | undefined;
+        const foreignRepo = foreignRepoRefusal(reg, gitParams);
+        if (foreignRepo) {
+          send(res, 500, { exitCode: 64, stdout: '', stderr: `${foreignRepo}\n` });
+          return;
+        }
+        const gitTarget: GitTarget = resolveGitTarget(reg, gitParams);
+        const targetTree = gitTarget.ok ? gitTarget.worktree : null;
         // Only `push` mutates the user's remote; fetch is read-only and noisy.
         // Publishing commits is the whole point of agentbox, so an ordinary
         // push runs silently to ANY branch; only the irreversible asks (see
@@ -1590,7 +1616,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                 ),
             }).hostInitiated;
             const saveResult = await handleGitSaveToHost(reg, hostOnlyParams);
-            const landTree = resolveWorktree(reg, hostOnlyParams.path ?? '/workspace');
+            const landTree = targetTree;
             const landSrc = landTree ? (landTree.sanctionedBranch ?? landTree.branch) : undefined;
             const landDest = landSrc ? resolveLandDest(landSrc, hostOnlyParams.as) : undefined;
             // Landing a branch on itself moves nothing: the box's commits are in
@@ -1621,7 +1647,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             return;
           }
           const params = body.params as GitRpcParams | undefined;
-          const worktree = resolveWorktree(reg, params?.path ?? '/workspace');
+          const worktree = targetTree;
           // The docker relay chooses the branch it pushes — the worktree's
           // host-selected `sanctionedBranch` (updated by `agentbox git
           // checkout`), falling back to the create-time `branch` — and then
@@ -1711,10 +1737,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           }
         }
         const pushParams = body.params as GitRpcParams | undefined;
-        const pushTree =
-          body.method === 'git.push'
-            ? resolveWorktree(reg, pushParams?.path ?? '/workspace')
-            : undefined;
+        const pushTree = body.method === 'git.push' ? targetTree : undefined;
         const pushBranch = pushTree ? (pushTree.sanctionedBranch ?? pushTree.branch) : undefined;
         // The old tip has to be read before the push moves it; only for a push
         // the timeline hook will record (a host-initiated one is the hub's).
@@ -1755,7 +1778,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // the command. Handing it out is therefore the decision, so anything
         // but the box's own scratch branch asks.
         const params = body.params as GitRpcParams | undefined;
-        const worktree = resolveWorktree(reg, params?.path ?? '/workspace');
+        const leaseRefusal = foreignRepoRefusal(reg, params);
+        if (leaseRefusal) {
+          send(res, 500, { exitCode: 64, stdout: '', stderr: `${leaseRefusal}\n` });
+          return;
+        }
+        const leaseTarget = resolveGitTarget(reg, params);
+        const worktree = leaseTarget.ok ? leaseTarget.worktree : null;
         const isAgentboxBranch = isScratchBranch(worktree?.branch);
         if (!isAgentboxBranch) {
           const gate = await gateApproval(gateDeps, reg.boxId, 'git.lease-token', body.params, {
@@ -2010,7 +2039,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           hostInitiatedTokens,
         );
         const ghTree =
-          result.exitCode === 0 ? resolveWorktree(reg, ghParams?.path ?? '/workspace') : undefined;
+          result.exitCode === 0
+            ? resolveProjectWorktree(reg, ghParams?.path ?? '/workspace')
+            : undefined;
         if (ghTree) {
           void recordBoxGhResult(
             {
@@ -2866,15 +2897,9 @@ async function handleGitSaveToHost(
   reg: BoxRegistration,
   params: GitRpcParams | undefined,
 ): Promise<GitRpcResult> {
-  const containerPath = params?.path ?? '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
-  if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
-  }
+  const target = resolveGitTarget(reg, params);
+  if (!target.ok) return { exitCode: 64, stdout: '', stderr: target.error };
+  const worktree = target.worktree;
   // Land the branch the box is actually on (its host-sanctioned branch, updated
   // by `agentbox git checkout`), matching what `git.push` publishes — not the
   // stale create-time scratch ref.
@@ -2915,15 +2940,9 @@ async function handleGitRpc(
   method: 'git.push' | 'git.fetch',
   params: GitRpcParams | undefined,
 ): Promise<GitRpcResult> {
-  const containerPath = params?.path ?? '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
-  if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
-  }
+  const target = resolveGitTarget(reg, params);
+  if (!target.ok) return { exitCode: 64, stdout: '', stderr: target.error };
+  const worktree = target.worktree;
   // A worker-created (hub) box registered its `hostMainRepo` as the create-time
   // seed clone (a temp dir deleted after create), so `git -C <that>` would fail
   // cryptically. Reject fail-closed with a clear message instead.
@@ -3017,13 +3036,9 @@ async function handleGhExecRpc(
   }
 
   const containerPath = params?.path ?? '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
+  const worktree = resolveProjectWorktree(reg, containerPath);
   if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
+    return { exitCode: 64, stdout: '', stderr: noWorktreeMessage(reg.boxId, containerPath) };
   }
   // `tools.gh.enabled: false` revokes the built-in grant. Per call, layered,
   // and before any host probe, so a revoked gh never surfaces as a prompt.
@@ -3135,13 +3150,9 @@ async function handleToolRpc(
   subscribers: PromptSubscribers,
 ): Promise<GitRpcResult> {
   const containerPath = typeof params?.['path'] === 'string' ? params['path'] : '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
+  const worktree = resolveProjectWorktree(reg, containerPath);
   if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
+    return { exitCode: 64, stdout: '', stderr: noWorktreeMessage(reg.boxId, containerPath) };
   }
   const cwd = worktree.hostMainRepo;
 

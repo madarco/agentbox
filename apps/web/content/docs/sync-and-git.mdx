@@ -358,6 +358,14 @@ A `clone` whose source is unmistakably local (a `file://` URL or a filesystem pa
 
 All of `push`/`pull`/`fetch` additionally take `--quiet`/`-q`, `--verbose`/`-v`, and `--progress`/`--no-progress`. Anything else exits `2` with `unsupported flag '<x>'`. Flags that would rewrite or delete remote refs (`--delete`, `--mirror`, `push --prune`, `push --force`) stay off the list on purpose — use `--force-with-lease` for a force-push.
 
+`git -C <dir> push` (and `pull`, `fetch`, `clone`) runs the op in `<dir>`, the same as `cd <dir> && git push`.
+
+### Which repo a push goes to
+
+The relay pushes the repo you run `git` in. A box holds the repo at `/workspace` plus any clone one level down that has its own `.git` (`/workspace/web`). Each gets its own branch and pushes to its own remote, whether or not the root repo ignores the folder.
+
+Any other repo in the box is refused rather than pushed in place of the root: a clone two levels down (`/workspace/libs/x`), or a repo created or cloned inside the box after it started. The box prints `<path> is a git repo that is not part of box <name> (its repos: …)`. Running `git push` from a folder that is not in any repo, such as `$HOME`, still pushes `/workspace`.
+
 ### Keep the branch on your machine, not online
 
 `git push --host-only` makes the box's branch available in your **host** repo without pushing to any remote — nothing is published online. Use it when you want to `git checkout` the box's work locally, keep iterating on the host, or review it before deciding whether to publish. It defaults to the box's own branch name; pass `--as <branch>` to land it under a different name, and `--force` to allow a non-fast-forward overwrite. From inside the box the agent can do the same with `agentbox-ctl git push --host-only`. Because nothing leaves the host, this skips the push-approval prompt that a real `git push` triggers.
