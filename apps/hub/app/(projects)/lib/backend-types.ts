@@ -2,6 +2,7 @@
 // registry and the project checkpoint store. `HubBackend`
 // (lib/boxes/backend-types.ts) extends both interfaces, so callers still see
 // one object. Pure types, like the file they came from.
+import type { TenantScope } from '@agentbox/core';
 import type { CheckoutFilter, CheckoutRecord, CheckoutReport } from '@agentbox/relay';
 import type { ActionResult } from '../../../lib/boxes/backend-types';
 
@@ -239,3 +240,57 @@ export type PrepareRestoreResult =
       persistent?: boolean;
     }
   | { ok: false; error: string };
+
+/** A multi-repo project record as the API serves it (no tenant, no stored file). */
+export interface MultiRepoProjectView {
+  id: string;
+  name: string;
+  repos: { url: string; path: string; primary?: true }[];
+  hosts: Record<string, { folder: string; label?: string; seenAt: string }>;
+  configUpdatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MultiRepoResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; code: 'invalid_request' | 'not_found'; error: string };
+
+/** Multi-repo projects (`multi-repo-projects.ts`), every call scoped to a tenant. */
+export interface MultiRepoProjectsBackend {
+  listMultiRepoProjects(tenant: TenantScope): Promise<MultiRepoProjectView[]>;
+  getMultiRepoProject(id: string, tenant: TenantScope): Promise<MultiRepoProjectView | null>;
+  /** Create, or with `host` find-or-create the record linked to that folder. */
+  createMultiRepoProject(
+    input: {
+      name: string;
+      repos: { url: string; path?: string; primary?: boolean }[];
+      host?: { machineId: string; folder: string; label?: string };
+    },
+    tenant: TenantScope,
+  ): Promise<MultiRepoResult<{ project: MultiRepoProjectView; created: boolean }>>;
+  setMultiRepoProjectRepos(
+    id: string,
+    repos: { url: string; path?: string; primary?: boolean }[],
+    tenant: TenantScope,
+  ): Promise<MultiRepoResult<{ project: MultiRepoProjectView }>>;
+  removeMultiRepoProject(id: string, tenant: TenantScope): Promise<boolean>;
+  /** `null` = unknown project (or another organization's). */
+  getProjectConfig(
+    id: string,
+    tenant: TenantScope,
+  ): Promise<{ config: string | null; updatedAt?: string } | null>;
+  /** Validate and store; blank clears. A differing `repos:` replaces the project's list. */
+  setProjectConfig(
+    id: string,
+    text: string,
+    tenant: TenantScope,
+  ): Promise<
+    MultiRepoResult<{
+      config: string | null;
+      updatedAt?: string;
+      warnings: string[];
+      repos?: MultiRepoProjectView['repos'];
+    }>
+  >;
+}

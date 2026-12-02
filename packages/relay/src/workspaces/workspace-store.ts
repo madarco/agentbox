@@ -111,6 +111,56 @@ export async function canonicalWorkspaceRoot(absPath: string): Promise<string> {
   return stripTrailingSlash(resolved);
 }
 
+/** Immediate subfolders that hold a `.git` (a clone, a worktree or a submodule). */
+async function firstLevelClones(dir: string): Promise<string[]> {
+  let entries: { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const e of entries) {
+    if (!e.isDirectory() && !e.isSymbolicLink()) continue;
+    if (e.name.startsWith('.') || SCAN_SKIP.has(e.name)) continue;
+    if (await stat(join(dir, e.name, '.git')).catch(() => null)) out.push(join(dir, e.name));
+  }
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
+/** Does an agentbox.yaml declare a top-level `repos:` key? A line test, no YAML parse. */
+async function declaresRepos(dir: string): Promise<boolean> {
+  const text = await readFile(join(dir, 'agentbox.yaml'), 'utf8').catch(() => '');
+  return /^repos\s*:/m.test(text);
+}
+
+/**
+ * A container folder: not a repo itself, and either its `agentbox.yaml` lists
+ * `repos:` or it holds two or more first-level clones. It is ONE project (a
+ * multi-repo project, docs/plans/multi-repo-plan.md §3.5), not one per clone.
+ *
+ * `requireConfig`: count clones only when the folder has an `agentbox.yaml`
+ * (what makes a folder a project on the PC, `findProjectRoot`). A workspace
+ * root is a folder of clones too, and is a workspace, not a project, unless its
+ * file says otherwise.
+ */
+export async function isContainerFolder(
+  dir: string,
+  opts: { requireConfig?: boolean } = {},
+): Promise<boolean> {
+  if (await stat(join(dir, '.git')).catch(() => null)) return false;
+  if (await declaresRepos(dir)) return true;
+  if (opts.requireConfig && !(await stat(join(dir, 'agentbox.yaml')).catch(() => null))) {
+    return false;
+  }
+  return (await firstLevelClones(dir)).length >= 2;
+}
+
+/** The clones a container folder holds, for the repos of its project. */
+export async function containerClones(dir: string): Promise<string[]> {
+  return firstLevelClones(dir);
+}
+
 /** Does this folder look like a project root (what a box would be built from)? */
 async function looksLikeProject(dir: string): Promise<boolean> {
   const [git, yaml] = await Promise.all([
@@ -133,6 +183,9 @@ async function looksLikeProject(dir: string): Promise<boolean> {
  */
 export async function scanWorkspaceProjects(root: string): Promise<string[]> {
   const out: string[] = [];
+  // A workspace whose own agentbox.yaml makes it a container folder is one
+  // project: its clones are its repos.
+  if (await isContainerFolder(root, { requireConfig: true })) return [root];
   if (await looksLikeProject(root)) out.push(root);
   let entries: { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
   try {
@@ -145,7 +198,7 @@ export async function scanWorkspaceProjects(root: string): Promise<string[]> {
     if (!e.isDirectory() && !e.isSymbolicLink()) continue;
     if (e.name.startsWith('.') || SCAN_SKIP.has(e.name)) continue;
     const dir = join(root, e.name);
-    if (await looksLikeProject(dir)) subs.push(dir);
+    if ((await looksLikeProject(dir)) || (await isContainerFolder(dir))) subs.push(dir);
   }
   subs.sort((a, b) => a.localeCompare(b));
   out.push(...subs);
@@ -544,6 +597,8 @@ export interface WorkspaceProjectInput {
   path: string;
   name?: string;
   repoUrl?: string;
+  /** The multi-repo project this folder is linked to (its id becomes the project's id). */
+  projectId?: string;
 }
 
 export interface AddWorkspaceInput {
@@ -640,9 +695,10 @@ export async function addWorkspace(
     return {
       path,
       project: {
-        id: workspaceProjectId(machine, path, p.repoUrl),
+        id: p.projectId ?? workspaceProjectId(machine, path, p.repoUrl),
         name: p.name ?? basename(path),
         ...(p.repoUrl ? { repoUrl: p.repoUrl } : {}),
+        ...(p.projectId ? { projectId: p.projectId } : {}),
       } satisfies WorkspaceProject,
     };
   });
@@ -728,9 +784,6 @@ async function addLocked(
         projects: [...projects, ...kept],
         hosts,
         taskCounter: current?.taskCounter ?? 0,
-        // A rescan speaks for folders only; the stored agentbox.yaml is not its to drop.
-        ...(current?.config !== undefined ? { config: current.config } : {}),
-        ...(current?.configUpdatedAt ? { configUpdatedAt: current.configUpdatedAt } : {}),
         createdAt: current?.createdAt ?? now,
         updatedAt: now,
       };
@@ -813,9 +866,12 @@ function keepLocalProjectIds(
   for (const p of scan.projects) {
     const path = scan.projectRoots[p.id];
     const old = path === undefined ? undefined : byPath.get(path);
-    const id = !p.repoUrl && old !== undefined ? old : p.id;
+    // A repo or a multi-repo project has a machine-independent id; only a
+    // host-local folder keeps the id it was first given.
+    const portable = Boolean(p.repoUrl || p.projectId);
+    const id = !portable && old !== undefined ? old : p.id;
     // An old id another scanned project still owns is not this one's to move.
-    if (p.repoUrl && old !== undefined && old !== p.id && !scannedIds.has(old)) {
+    if (portable && old !== undefined && old !== p.id && !scannedIds.has(old)) {
       rekeyed[old] = p.id;
     }
     projects.push(id === p.id ? p : { ...p, id });
@@ -838,22 +894,6 @@ export async function restampWorkspaceHost(id: string, me: MachineRef): Promise<
 
 export async function renameWorkspace(id: string, name: string): Promise<WorkspaceRecord | null> {
   return updateWorkspace(id, (rec) => ({ ...rec, name }));
-}
-
-/**
- * Store (or, with an empty string, clear) the workspace's `agentbox.yaml`.
- * Raw text: validation is the caller's, the store never parses it.
- */
-export async function setWorkspaceConfig(
-  id: string,
-  config: string,
-): Promise<WorkspaceRecord | null> {
-  return updateWorkspace(id, (rec) => {
-    const next: WorkspaceRecord = { ...rec };
-    delete next.config;
-    delete next.configUpdatedAt;
-    return config === '' ? next : { ...next, config, configUpdatedAt: new Date().toISOString() };
-  });
 }
 
 /**
@@ -929,6 +969,12 @@ export function findWorkspaceContaining<T extends { hosts: Record<string, { root
 
 /** What a box says about where its work lives, for the workspace join. */
 export interface BoxWorkspaceKey {
+  /**
+   * The box's project id. Matched only against a workspace project that points
+   * at a multi-repo project: its repo names no single project (one repo may be
+   * in several), so the project is the key, ahead of the folder and the repo.
+   */
+  projectId?: string;
   /** The box repo's `origin`. The only key that works from a machine with no checkout. */
   originUrl?: string;
   /** The machine `projectRoot` is on (a bare string is its hostname). */
@@ -956,10 +1002,15 @@ export interface BoxWorkspaceKey {
  */
 export function workspaceForBox<
   T extends {
-    projects: readonly { repoUrl?: string }[];
+    projects: readonly { repoUrl?: string; projectId?: string }[];
     hosts: Record<string, { root: string }>;
   },
 >(records: readonly T[], key: BoxWorkspaceKey, localHost: HostArg = thisMachine()): T | null {
+  if (key.projectId) {
+    const id = key.projectId;
+    const listed = records.find((r) => r.projects.some((p) => p.projectId === id));
+    if (listed) return listed;
+  }
   if (key.projectRoot) {
     const here = findWorkspaceContaining(records, key.projectRoot, key.host ?? localHost);
     if (here) return here;

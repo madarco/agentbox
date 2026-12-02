@@ -7,8 +7,12 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HubBackend } from '../lib/boxes/backend-types';
+import { createMultiRepoProjectsBackend } from '../app/(projects)/lib/multi-repo-projects';
+import { createMultiRepoStore } from '../app/(projects)/lib/multi-repo-store';
 
 vi.mock('server-only', () => ({}));
 
@@ -69,6 +73,10 @@ const P2 = {
 
 type Calls = unknown[];
 
+/** Multi-repo cards and boxes getData() reports in the scenario's last part. */
+let extraProjects: unknown[] = [];
+let extraBoxes: unknown[] = [];
+
 /** A backend whose domain methods answer from `script` and record their arguments. */
 function stubBackend(calls: Calls, script: Record<string, (...args: unknown[]) => unknown>) {
   const record =
@@ -95,13 +103,18 @@ function stubBackend(calls: Calls, script: Record<string, (...args: unknown[]) =
     'listCheckpoints',
     'removeCheckpoint',
     'setCheckpointDefault',
+    'createMultiRepoProject',
+    'setMultiRepoProjectRepos',
+    'removeMultiRepoProject',
+    'getProjectConfig',
+    'setProjectConfig',
   ];
   const backend: Record<string, unknown> = Object.fromEntries(names.map((n) => [n, record(n)]));
   backend.getData = async () => ({
     user: { login: 'u', name: 'u' },
-    projects: [P1, P2],
+    projects: [P1, P2, ...extraProjects],
     workspaces: [],
-    boxes: [],
+    boxes: extraBoxes,
     approvals: [],
     providers: [],
     controlPlane: null,
@@ -626,10 +639,189 @@ async function scenario(): Promise<Recorded[]> {
   defaultAnswer = { ok: true, provider: 'hetzner', ref: null, repo: 'github.com/acme/api' };
   await setDefault('cleared', { repo: 'x', subdir: '', provider: 'hetzner', ref: null });
 
+  // ── multi-repo projects (added after the hand-written routes) ──
+  globalThis.__AGENTBOX_HUB_BACKEND = undefined;
+  await send('unavailable', { method: 'POST', path: '/projects/multi-repo', body: {} });
+  await send('unavailable', { method: 'PUT', path: '/projects/mr-0/repos', body: {} });
+  await send('unavailable', { method: 'GET', path: '/projects/mr-0/config' });
+  await send('unavailable', { method: 'PUT', path: '/projects/mr-0/config', body: {} });
+
+  let seq = 0;
+  const slice = createMultiRepoProjectsBackend(
+    { notify: () => {} },
+    createMultiRepoStore({
+      dir: mkdtempSync(join(tmpdir(), 'mr-golden-')),
+      newId: () => `mr-${(++seq).toString(16).padStart(16, '0')}`,
+      now: () => new Date('2026-12-02T10:00:00.000Z'),
+    }),
+  );
+  const mr = (label: string, c: Call): Promise<void> => {
+    calls = [];
+    const b = backend() as unknown as Record<string, unknown>;
+    const scripted = stubBackend(calls, {
+      createMultiRepoProject: (...a) =>
+        slice.createMultiRepoProject(...(a as Parameters<typeof slice.createMultiRepoProject>)),
+      setMultiRepoProjectRepos: (...a) =>
+        slice.setMultiRepoProjectRepos(...(a as Parameters<typeof slice.setMultiRepoProjectRepos>)),
+      removeMultiRepoProject: (...a) =>
+        slice.removeMultiRepoProject(...(a as Parameters<typeof slice.removeMultiRepoProject>)),
+      getProjectConfig: (...a) =>
+        slice.getProjectConfig(...(a as Parameters<typeof slice.getProjectConfig>)),
+      setProjectConfig: (...a) =>
+        slice.setProjectConfig(...(a as Parameters<typeof slice.setProjectConfig>)),
+    }) as unknown as Record<string, unknown>;
+    globalThis.__AGENTBOX_HUB_BACKEND = { ...b, ...scripted } as unknown as HubBackend;
+    return send(label, c);
+  };
+  const MR = '/projects/multi-repo';
+  const API = 'git@github.com:acme/api.git';
+  const WEB = 'https://github.com/acme/web.git';
+  await mr('get repo project', { method: 'GET', path: '/projects/p1' });
+  await mr('get unknown', { method: 'GET', path: '/projects/nope' });
+  await mr('mr bad json', { method: 'POST', path: MR, rawBody: 'nope' });
+  await mr('mr empty', { method: 'POST', path: MR, body: {} });
+  await mr('mr no repos', { method: 'POST', path: MR, body: { name: 'shop' } });
+  await mr('mr zero repos', { method: 'POST', path: MR, body: { name: 'shop', repos: [] } });
+  await mr('mr repos not a list', { method: 'POST', path: MR, body: { name: 'shop', repos: 'x' } });
+  await mr('mr url missing', { method: 'POST', path: MR, body: { name: 'shop', repos: [{}] } });
+  await mr('mr credential', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: 'https://x:tok@github.com/acme/api.git' }] },
+  });
+  await mr('mr local path', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: '/srv/api' }] },
+  });
+  await mr('mr same folder', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: API }, { url: 'git@github.com:other/api.git' }] },
+  });
+  await mr('mr two primaries', {
+    method: 'POST',
+    path: MR,
+    body: {
+      name: 'shop',
+      repos: [
+        { url: API, primary: true },
+        { url: WEB, primary: true },
+      ],
+    },
+  });
+  await mr('mr bad folder', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: API, path: 'a/b' }] },
+  });
+  await mr('mr created', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: API }, { url: WEB, path: 'site', primary: true }] },
+  });
+  await mr('mr bad machine', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: API }], host: { machineId: 'x y', folder: '/f' } },
+  });
+  await mr('mr relative folder', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: API }], host: { machineId: MACHINE, folder: 'f' } },
+  });
+  const host = { machineId: MACHINE, folder: '/home/u/shop', label: 'laptop' };
+  await mr('mr linked', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'shop', repos: [{ url: API }, { url: WEB }], host },
+  });
+  await mr('mr linked again', {
+    method: 'POST',
+    path: MR,
+    body: { name: 'renamed', repos: [{ url: API }], host },
+  });
+  await mr('mr other device', {
+    method: 'POST',
+    path: MR,
+    headers: { 'x-agentbox-device-id': OTHER_MACHINE },
+    body: { name: 'shop', repos: [{ url: API }], host },
+  });
+  const ID = 'mr-0000000000000001';
+  extraProjects = [
+    {
+      id: ID,
+      name: 'shop',
+      kind: 'multi-repo',
+      repo: 'site',
+      defaultBranch: 'main',
+      provider: 'docker',
+      createdAt: 1,
+    },
+  ];
+  await mr('get multi-repo', { method: 'GET', path: `/projects/${ID}` });
+  await mr('repos of a repo project', {
+    method: 'PUT',
+    path: '/projects/p1/repos',
+    body: { repos: [{ url: API }] },
+  });
+  await mr('repos unknown', {
+    method: 'PUT',
+    path: '/projects/mr-00000000000000ff/repos',
+    body: { repos: [{ url: API }] },
+  });
+  await mr('repos missing', { method: 'PUT', path: `/projects/${ID}/repos`, body: {} });
+  await mr('repos ok', {
+    method: 'PUT',
+    path: `/projects/${ID}/repos`,
+    body: { repos: [{ url: API, primary: true }] },
+  });
+  const cfg = `/projects/${ID}/config`;
+  await mr('config of a repo project', { method: 'GET', path: '/projects/p1/config' });
+  await mr('config unknown', { method: 'GET', path: '/projects/mr-00000000000000ff/config' });
+  await mr('config empty', { method: 'GET', path: cfg });
+  await mr('config put repo project', {
+    method: 'PUT',
+    path: '/projects/p1/config',
+    body: { config: 'services: {}\n' },
+  });
+  await mr('config put missing', { method: 'PUT', path: cfg, body: {} });
+  await mr('config put not a string', { method: 'PUT', path: cfg, body: { config: 5 } });
+  await mr('config put bad yaml', { method: 'PUT', path: cfg, body: { config: 'services: [\n' } });
+  await mr('config put not a mapping', { method: 'PUT', path: cfg, body: { config: '- a\n' } });
+  await mr('config put too big', {
+    method: 'PUT',
+    path: cfg,
+    body: { config: `# ${'x'.repeat(64 * 1024)}\n` },
+  });
+  await mr('config put bad repos', { method: 'PUT', path: cfg, body: { config: 'repos: 5\n' } });
+  await mr('config put ok', {
+    method: 'PUT',
+    path: cfg,
+    body: { config: 'services:\n  web:\n    command: pnpm dev\nservice: {}\n' },
+  });
+  await mr('config put new repos', {
+    method: 'PUT',
+    path: cfg,
+    body: {
+      config: `repos:\n  - url: ${API}\n    path: api\n  - url: ${WEB}\n    path: web\n`,
+    },
+  });
+  await mr('config get stored', { method: 'GET', path: cfg });
+  await mr('config put clear', { method: 'PUT', path: cfg, body: { config: '' } });
+  extraBoxes = [{ id: 'b1', projectId: ID }];
+  await mr('delete with boxes', { method: 'DELETE', path: `/projects/${ID}` });
+  extraBoxes = [];
+  await mr('delete', { method: 'DELETE', path: `/projects/${ID}` });
+  extraProjects = [];
+  await mr('delete again', { method: 'DELETE', path: `/projects/${ID}` });
+
   return out;
 }
 
 afterEach(() => {
+  extraProjects = [];
+  extraBoxes = [];
   globalThis.__AGENTBOX_HUB_BACKEND = undefined;
   globalThis.__AGENTBOX_HUB_CUSTODY = undefined;
 });

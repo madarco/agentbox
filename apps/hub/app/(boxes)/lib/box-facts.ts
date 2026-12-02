@@ -35,6 +35,9 @@ export function boxFactOf(
 ): TimelineBoxFact {
   const root = b.projectRoot ?? b.workspacePath ?? b.id;
   // The project id the Box payload carries: the repo's, when there is no folder.
+  // A box in a multi-repo project's container folder still joins its workspace
+  // by that folder. TODO(multi-repo Phase 6): a hub-built box of a multi-repo
+  // project has neither; its registration must carry the project id, used here.
   const projectId = localFolderOf(b)
     ? hashProjectPath(root)
     : registrationProjectKey(

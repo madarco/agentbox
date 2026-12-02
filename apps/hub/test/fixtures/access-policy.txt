@@ -90,8 +90,10 @@ GET    /api/v1/perf/share/preview                                 member
 GET    /api/v1/perf/throughput                                    member
 GET    /api/v1/perf/turns                                         member
 GET    /api/v1/projects                                           member
+GET    /api/v1/projects/:id                                       member
 GET    /api/v1/projects/:id/bots                                  member
 GET    /api/v1/projects/:id/branches                              member
+GET    /api/v1/projects/:id/config                                admin
 GET    /api/v1/projects/:id/seed                                  member
 GET    /api/v1/providers                                          member
 GET    /api/v1/settings/git-access                                member
@@ -117,7 +119,6 @@ GET    /api/v1/usage/share                                        member
 GET    /api/v1/usage/stats                                        member
 GET    /api/v1/workspaces                                         member
 GET    /api/v1/workspaces/:id                                     member
-GET    /api/v1/workspaces/:id/config                              admin
 GET    /api/v1/workspaces/:id/managers                            member
 GET    /api/v1/workspaces/:id/managers/sessions                   member
 GET    /api/v1/workspaces/:id/tasks                               member
@@ -190,6 +191,7 @@ POST   /api/v1/perf/share/send                                    admin
 POST   /api/v1/projects                                           admin
 POST   /api/v1/projects/:id/create-preflight                      member
 POST   /api/v1/projects/:id/restore                               admin
+POST   /api/v1/projects/multi-repo                                admin
 POST   /api/v1/providers/:id/credentials                          admin
 POST   /api/v1/providers/:id/prepare                              admin
 POST   /api/v1/providers/:id/size-check                           member
@@ -230,9 +232,10 @@ PUT    /api/v1/custody/:path*                                     admin
 PUT    /api/v1/custody/blob/:path*                                admin
 PUT    /api/v1/history/host                                       admin
 PUT    /api/v1/perf/share                                         admin
+PUT    /api/v1/projects/:id/config                                admin
+PUT    /api/v1/projects/:id/repos                                 admin
 PUT    /api/v1/settings/git-identity                              admin
 PUT    /api/v1/skill-bindings                                     admin
 PUT    /api/v1/skill-skips/:name                                  admin
 PUT    /api/v1/skills/:name                                       admin
 PUT    /api/v1/skills/:name/skill-md                              admin
-PUT    /api/v1/workspaces/:id/config                              admin

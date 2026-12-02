@@ -638,9 +638,44 @@ export interface HubApiWorkspaceAdd {
   machineId?: string;
   root: string;
   name?: string;
-  projects: { path: string; name?: string; repoUrl?: string }[];
+  /** `repos` marks a container folder of clones: the hub links it to its multi-repo project. */
+  projects: {
+    path: string;
+    name?: string;
+    repoUrl?: string;
+    repos?: { url: string; path?: string }[];
+  }[];
   /** Refresh this record instead of matching by (host, root) then by repo. */
   id?: string;
+}
+
+/** One repo of a multi-repo project. */
+export interface HubApiProjectRepo {
+  url: string;
+  path: string;
+  primary?: true;
+}
+
+/** A multi-repo project record (`POST /projects/multi-repo`). */
+export interface HubApiMultiRepoProject {
+  id: string;
+  name: string;
+  repos: HubApiProjectRepo[];
+  hosts: Record<string, { folder: string; label?: string; seenAt: string }>;
+  configUpdatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A project as `GET /projects` lists it (the fields the CLI reads). */
+export interface HubApiProject {
+  id: string;
+  name: string;
+  repo?: string;
+  kind?: 'multi-repo';
+  repos?: HubApiProjectRepo[];
+  hosts?: Record<string, { folder: string; label?: string; seenAt: string }>;
+  workspaceId?: string;
 }
 
 /** One machine's checkout of one repo (`GET /checkouts`). */
@@ -2558,17 +2593,39 @@ export class HubApiClient {
     );
   }
 
-  /** The workspace's stored agentbox.yaml; `config` is null when none is stored. */
-  getWorkspaceConfig(id: string): Promise<{ config: string | null; updatedAt?: string }> {
-    return this.call((api) => api.workspaces.getConfig({ params: { id } }));
+  /** Every project the hub lists, multi-repo ones included (`kind: 'multi-repo'`). */
+  async listProjects(): Promise<HubApiProject[]> {
+    return (await this.call((api) => api.projects.list({}))).projects as HubApiProject[];
   }
 
-  /** Store (empty clears) the workspace's agentbox.yaml; unknown top-level keys come back as warnings. */
-  putWorkspaceConfig(
+  /**
+   * Create a multi-repo project, or with `host` find-or-create the one linked to
+   * that machine's container folder.
+   */
+  createMultiRepoProject(body: {
+    name: string;
+    repos: { url: string; path?: string; primary?: boolean }[];
+    host?: { machineId: string; folder: string; label?: string };
+  }): Promise<{ project: HubApiMultiRepoProject; created: boolean }> {
+    return this.call((api) => api.projects.createMultiRepo(body));
+  }
+
+  /** A multi-repo project's stored agentbox.yaml; `config` is null when none is stored. */
+  getProjectConfig(id: string): Promise<{ config: string | null; updatedAt?: string }> {
+    return this.call((api) => api.projects.getConfig({ id }));
+  }
+
+  /** Store (empty clears) a multi-repo project's agentbox.yaml; unknown top-level keys come back as warnings. */
+  putProjectConfig(
     id: string,
     config: string,
-  ): Promise<{ config: string | null; updatedAt?: string; warnings: string[] }> {
-    return this.call((api) => api.workspaces.putConfig({ params: { id }, body: { config } }));
+  ): Promise<{
+    config: string | null;
+    updatedAt?: string;
+    warnings: string[];
+    repos?: HubApiProjectRepo[];
+  }> {
+    return this.call((api) => api.projects.putConfig({ params: { id }, body: { config } }));
   }
 
   async listTasks(wsId: string, filter: HubApiTaskFilter = {}): Promise<HubApiTask[]> {

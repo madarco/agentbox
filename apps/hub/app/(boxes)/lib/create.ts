@@ -26,6 +26,7 @@ import {
 import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@agentbox/relay';
 import { findAgentSpec, readState, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
+import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
 import { createGitIdentity } from '../../(system)/lib/git-identity';
@@ -175,6 +176,16 @@ export function createBoxCreateBackend({
         if (persistent) {
           const refusal = persistentRefusal((input.provider ?? 'docker').trim());
           if (refusal) return { ok: false, error: refusal };
+        }
+        // TODO(multi-repo Phase 6): the worker clones a multi-repo project's repos.
+        if (!input.repoUrl && input.projectId && isMultiRepoProjectId(input.projectId)) {
+          if (!workspace || !existsSync(workspace)) {
+            return {
+              ok: false,
+              error:
+                "this multi-repo project has no folder on the hub's machine yet: create its boxes from a folder linked to it (`agentbox project link`, then `agentbox create` there)",
+            };
+          }
         }
         if (input.repoUrl || !workspace || !existsSync(workspace)) {
           // Carry the derived value on the request: the control-plane mapping

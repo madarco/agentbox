@@ -1,6 +1,7 @@
 // The workspaces domain's backend surface: workspaces, tasks, the timeline and
 // manager sessions. `HubBackend` (lib/boxes/backend-types.ts) extends these, so
 // callers still see one object.
+import type { TenantScope } from '@agentbox/core';
 import type { ActionResult } from '@/lib/boxes/backend-types';
 import type { ManagerView, WorkspaceView } from '@/lib/boxes/types';
 import type {
@@ -417,7 +418,18 @@ export interface WorkspaceBackend {
    * Register (or refresh) a workspace from a scan the CLIENT ran: the folders
    * are on `input.host`, which need not be this hub's machine. Idempotent.
    */
-  addWorkspace(input: AddWorkspaceInput): Promise<WorkspaceResult>;
+  /**
+   * A project carrying `repos` is a container folder: it is linked to its
+   * multi-repo project (created on first use, in `tenant`) and listed under its id.
+   */
+  addWorkspace(
+    input: Omit<AddWorkspaceInput, 'projects'> & {
+      projects: (AddWorkspaceInput['projects'][number] & {
+        repos?: { url: string; path?: string }[];
+      })[];
+    },
+    tenant?: TenantScope,
+  ): Promise<WorkspaceResult>;
   renameWorkspace(id: string, name: string): Promise<WorkspaceResult>;
   /** Unregister. The folder, its projects and their boxes are untouched. Refused while a manager runs, unless `force`. */
   removeWorkspace(id: string, opts?: { force?: boolean }): Promise<ActionResult>;
@@ -457,22 +469,4 @@ export interface WorkspaceBackend {
     byBox: Map<string, BoxTaskSummary>;
     byJob: Map<string, BoxTaskSummary>;
   }>;
-}
-
-/** A workspace's stored agentbox.yaml, as the API serves it. */
-export interface WorkspaceConfigView {
-  config: string | null;
-  updatedAt?: string;
-}
-
-export type WorkspaceConfigResult =
-  | ({ ok: true; warnings: string[] } & WorkspaceConfigView)
-  | { ok: false; code: 'invalid_request' | 'not_found'; error: string };
-
-/** The workspace agentbox.yaml slice (`workspace-config.ts`). */
-export interface WorkspaceConfigBackend {
-  /** `null` = unknown workspace. */
-  getWorkspaceConfig(id: string): Promise<WorkspaceConfigView | null>;
-  /** Validate and store; an empty (or blank) text clears it. */
-  setWorkspaceConfig(id: string, text: string): Promise<WorkspaceConfigResult>;
 }

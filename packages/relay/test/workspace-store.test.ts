@@ -15,9 +15,10 @@ import {
   repoProjectKey,
   renameWorkspace,
   scanWorkspaceProjects,
-  setWorkspaceConfig,
   toWorkspaceView,
   upgradeWorkspaceRecord,
+  containerClones,
+  isContainerFolder,
   workspaceDir,
   workspaceFile,
   workspaceForBox,
@@ -73,6 +74,73 @@ function add(
 ): Promise<WorkspaceRecord> {
   return addWorkspace({ host: over.host ?? HERE, root, projects, ...over }, noRegister);
 }
+
+describe('container folders (multi-repo projects)', () => {
+  it('a folder of clones is one project, inside a workspace or as the workspace', async () => {
+    const root = await makeTree();
+    // shop: no .git, two clones -> one project, its clones not listed.
+    await mkdir(join(root, 'shop', 'api', '.git'), { recursive: true });
+    await mkdir(join(root, 'shop', 'web', '.git'), { recursive: true });
+    // one: a single clone and no repos: -> not a container (a plain folder).
+    await mkdir(join(root, 'one', 'x', '.git'), { recursive: true });
+    // listed: an agentbox.yaml with repos: is one even with no clone yet.
+    await mkdir(join(root, 'listed'), { recursive: true });
+    await writeFile(join(root, 'listed', 'agentbox.yaml'), 'repos:\n  - url: x\n');
+    expect(await isContainerFolder(join(root, 'shop'))).toBe(true);
+    expect(await isContainerFolder(join(root, 'one'))).toBe(false);
+    expect(await isContainerFolder(join(root, 'b'))).toBe(false);
+    expect(await containerClones(join(root, 'shop'))).toEqual([
+      join(root, 'shop', 'api'),
+      join(root, 'shop', 'web'),
+    ]);
+    const found = await scanWorkspaceProjects(root);
+    expect(found).toContain(join(root, 'shop'));
+    expect(found).toContain(join(root, 'listed'));
+    expect(found).not.toContain(join(root, 'shop', 'api'));
+    expect(found).not.toContain(join(root, 'one'));
+    // A workspace root of clones stays a workspace of projects...
+    expect(await scanWorkspaceProjects(join(root, 'shop'))).toEqual([
+      join(root, 'shop', 'api'),
+      join(root, 'shop', 'web'),
+    ]);
+    // ...until its own agentbox.yaml makes it a container: then only the root.
+    await writeFile(join(root, 'shop', 'agentbox.yaml'), 'services: {}\n');
+    expect(await scanWorkspaceProjects(join(root, 'shop'))).toEqual([join(root, 'shop')]);
+  });
+
+  it('a linked container is listed under its project id, kept across a rescan', async () => {
+    const root = await makeTree();
+    const MR = 'mr-00000000000000aa';
+    const ws = await add(root, [
+      ...scanOf(root, ['a']),
+      { path: join(root, 'shop'), name: 'shop', projectId: MR },
+    ]);
+    const shop = ws.projects.find((p) => p.name === 'shop');
+    expect(shop).toEqual({ id: MR, name: 'shop', projectId: MR });
+    expect(toWorkspaceView(ws, ME).projectIds).toContain(MR);
+    const again = await add(root, [{ path: join(root, 'shop'), name: 'shop', projectId: MR }], {
+      id: ws.id,
+    });
+    expect(again.projects.map((p) => p.id)).toContain(MR);
+  });
+
+  it('workspaceForBox joins a multi-repo project by its id before the repo', () => {
+    const a = {
+      projects: [{ repoUrl: 'git@github.com:acme/api.git' }],
+      hosts: {},
+    };
+    const b = { projects: [{ projectId: 'mr-1' }], hosts: {} };
+    // By repo, the api box would land in a (which lists api alone).
+    expect(workspaceForBox([a, b], { originUrl: 'git@github.com:acme/api.git' })).toBe(a);
+    expect(
+      workspaceForBox([a, b], { projectId: 'mr-1', originUrl: 'git@github.com:acme/api.git' }),
+    ).toBe(b);
+    // A project id no workspace lists falls through to the other keys.
+    expect(
+      workspaceForBox([a, b], { projectId: 'hash', originUrl: 'git@github.com:acme/api.git' }),
+    ).toBe(a);
+  });
+});
 
 describe('scanWorkspaceProjects', () => {
   it('finds depth-1 projects and skips dot-dirs, node_modules and plain folders', async () => {
@@ -317,28 +385,6 @@ describe('workspace registry', () => {
     expect(await removeWorkspace(ws.id)).toBe(true);
     expect(await readWorkspace(ws.id)).toBeNull();
     expect(await removeWorkspace(ws.id)).toBe(false);
-  });
-
-  it('stores, keeps across a rescan, and clears the agentbox.yaml', async () => {
-    const root = await makeTree();
-    const ws = await add(root, scanOf(root, ['a']));
-    expect(ws.config).toBeUndefined();
-    const yaml = 'services:\n  web:\n    command: pnpm dev\n';
-    const saved = await setWorkspaceConfig(ws.id, yaml);
-    expect(saved?.config).toBe(yaml);
-    expect(saved?.configUpdatedAt).toEqual(expect.any(String));
-    expect((await readWorkspace(ws.id))?.config).toBe(yaml);
-    // A rescan rebuilds the record from the folder: the config is not the scan's.
-    await add(root, scanOf(root, ['a', 'b']), { id: ws.id });
-    const rescanned = await readWorkspace(ws.id);
-    expect(rescanned?.projects).toHaveLength(2);
-    expect(rescanned?.config).toBe(yaml);
-    // Never part of the listing view.
-    expect(toWorkspaceView(rescanned!, ME)).not.toHaveProperty('config');
-    const cleared = await setWorkspaceConfig(ws.id, '');
-    expect(cleared).not.toHaveProperty('config');
-    expect(cleared).not.toHaveProperty('configUpdatedAt');
-    expect(await setWorkspaceConfig('0123456789abcdef', yaml)).toBeNull();
   });
 
   it('skips a malformed record instead of throwing', async () => {

@@ -1,7 +1,8 @@
 // The workspace domain: workspaces and their tasks (managers are their own
 // slice, `managers.ts`). Everything here reaches state through @agentbox/relay's
 // workspace store; nothing here knows about providers, containers or git.
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
+import { DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import {
   addTask,
   addWorkspace,
@@ -37,8 +38,13 @@ import {
   type Workspace,
   type WorkTask,
 } from '@agentbox/relay';
+import { normalizeRepos, type MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
 import { inBackground } from '../../../lib/background';
-import { hubMachine, reconcileContext as fleetContext, type BackendDeps } from '../../../lib/backend-deps';
+import {
+  hubMachine,
+  reconcileContext as fleetContext,
+  type BackendDeps,
+} from '../../../lib/backend-deps';
 import type {
   ActionResult,
   AddTaskInput,
@@ -53,6 +59,13 @@ import type {
 } from '../../../lib/boxes/backend-types';
 import type { WorkspaceView } from '../../../lib/boxes/types';
 
+/** A workspace scan as a client posts it: a container folder carries its repos. */
+export type AddWorkspaceScanInput = Omit<AddWorkspaceInput, 'projects'> & {
+  projects: (AddWorkspaceInput['projects'][number] & {
+    repos?: { url: string; path?: string }[];
+  })[];
+};
+
 function err(message: string): { ok: false; error: string } {
   return { ok: false, error: message };
 }
@@ -61,8 +74,46 @@ function unknownWorkspace(id: string): { ok: false; error: string } {
   return err(`unknown workspace ${id}`);
 }
 
-export function createWorkspaceBackend(deps: BackendDeps): WorkspaceBackend {
+export interface WorkspaceBackendOpts {
+  /** Where a scanned container folder's multi-repo project is looked up or created. */
+  multiRepoStore?: Pick<MultiRepoStore, 'link'>;
+}
+
+export function createWorkspaceBackend(
+  deps: BackendDeps,
+  opts: WorkspaceBackendOpts = {},
+): WorkspaceBackend {
   const reconcileContext = (): Promise<ReconcileContext> => fleetContext(deps);
+
+  /**
+   * Each scanned container folder becomes its multi-repo project's entry, the
+   * record found (or, the first time, created) by `(machine, folder)`. Without a
+   * machine id, a store, or valid repos it stays a plain folder entry.
+   */
+  async function linkContainers(
+    input: AddWorkspaceScanInput,
+    tenant: TenantScope,
+  ): Promise<AddWorkspaceInput> {
+    const store = opts.multiRepoStore;
+    const projects = await Promise.all(
+      input.projects.map(async ({ repos, ...p }) => {
+        if (!repos?.length || !store || !input.machineId) return p;
+        const norm = normalizeRepos(repos);
+        if (!norm.ok) return p;
+        const name = p.name ?? basename(p.path);
+        const { record, created } = await store.link({
+          machineId: input.machineId,
+          folder: p.path,
+          label: input.host,
+          tenant,
+          make: () => ({ name, repos: norm.value }),
+        });
+        if (created) deps.notify();
+        return { ...p, projectId: record.id };
+      }),
+    );
+    return { ...input, projects };
+  }
   const probe: ManagerProbe = {
     ...(deps.managerExec ? { exec: deps.managerExec } : {}),
     ...(deps.hostname ? { hostname: deps.hostname } : {}),
@@ -207,12 +258,15 @@ export function createWorkspaceBackend(deps: BackendDeps): WorkspaceBackend {
      * scan runs there and arrives as facts. Nothing here stats a path — a
      * control box holds no checkout of the repos it owns boxes for.
      */
-    async addWorkspace(input: AddWorkspaceInput): Promise<WorkspaceResult> {
+    async addWorkspace(
+      input: AddWorkspaceScanInput,
+      tenant: TenantScope = DEFAULT_TENANT_SCOPE,
+    ): Promise<WorkspaceResult> {
       if (!isAbsolute(input.root)) return err('an absolute path is required');
       const bad = input.projects.find((p) => !isAbsolute(p.path));
       if (bad) return err(`project paths must be absolute: ${bad.path}`);
       try {
-        const rec = await addWorkspace(input);
+        const rec = await addWorkspace(await linkContainers(input, tenant));
         deps.notify();
         const view = await viewOf(rec);
         return view ? { ok: true, workspace: view } : err('workspace was not written');

@@ -57,10 +57,11 @@ import { createProvidersBackend } from '../app/(system)/lib/providers-backend';
 import { createPruneBackend } from '../app/(system)/lib/prune';
 import { createSystemBackend } from '../app/(system)/lib/system-backend';
 import { refreshUsageAfterFlush } from '../app/(usage)/lib/usage-stats';
+import { createMultiRepoProjectsBackend } from '../app/(projects)/lib/multi-repo-projects';
+import { createMultiRepoStore } from '../app/(projects)/lib/multi-repo-store';
 import { createGithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
-import { createWorkspaceConfigBackend } from '../app/(workspaces)/lib/workspace-config';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { BackendDeps } from './backend-deps';
 import type { HubBackend } from './boxes/backend-types';
@@ -177,7 +178,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     save: (input, opts) => gitAccounts.saveGitAccount(input, opts),
     inactiveReason: async () => (await gitAccounts.listGitAccounts()).reason ?? 'unavailable',
   });
-  const workspaces = createWorkspaceBackend(backendDeps);
+  const multiRepoStore = createMultiRepoStore();
+  const workspaces = createWorkspaceBackend(backendDeps, { multiRepoStore });
   const custodySlugs = createProjectCustodySlugs();
   const prSync = createGithubPrSync(backendDeps);
   const timeline = createTimelineBackend(backendDeps, { sync: prSync });
@@ -190,6 +192,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createSystemBackend({ pokeQueue: () => handle.pokeQueue(), resolveProjectPath }),
     ...checkouts,
     ...projectRegistry,
+    ...createMultiRepoProjectsBackend(backendDeps, multiRepoStore),
     ...skills,
     ...createHostSessionsBackend(),
     ...subscriptions,
@@ -198,7 +201,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...gitAccounts,
     ...gitAccountLogin,
     ...workspaces,
-    ...createWorkspaceConfigBackend(backendDeps),
     ...managers,
     ...timeline,
     ...createDashboardState({
@@ -209,6 +211,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       boxPrs,
       custodySlugs,
       liveStatus,
+      multiRepoStore,
     }),
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),

@@ -4,7 +4,6 @@
 import * as workspaces from '../app/(workspaces)/api/v1/workspaces/route';
 import * as workspace from '../app/(workspaces)/api/v1/workspaces/[id]/route';
 import * as wsRename from '../app/(workspaces)/api/v1/workspaces/[id]/rename/route';
-import * as wsConfig from '../app/(workspaces)/api/v1/workspaces/[id]/config/route';
 import * as wsManagers from '../app/(workspaces)/api/v1/workspaces/[id]/managers/route';
 import * as wsManagersRegister from '../app/(workspaces)/api/v1/workspaces/[id]/managers/register/route';
 import * as wsManagersStart from '../app/(workspaces)/api/v1/workspaces/[id]/managers/start/route';
@@ -39,7 +38,6 @@ const ROUTES: [RegExp, Mod, string[]][] = [
   [/^\/workspaces$/, workspaces, []],
   [/^\/workspaces\/([^/]+)$/, workspace, ['id']],
   [/^\/workspaces\/([^/]+)\/rename$/, wsRename, ['id']],
-  [/^\/workspaces\/([^/]+)\/config$/, wsConfig, ['id']],
   [/^\/workspaces\/([^/]+)\/managers$/, wsManagers, ['id']],
   [/^\/workspaces\/([^/]+)\/managers\/register$/, wsManagersRegister, ['id']],
   [/^\/workspaces\/([^/]+)\/managers\/start$/, wsManagersStart, ['id']],

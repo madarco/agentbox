@@ -114,18 +114,22 @@ export const workspacesRouter = hub.workspaces.router({
     .use(withBackend)
     .use(jsonBody)
     .handler(async ({ context, input: { body } }) => {
-      const res = await context.backend.addWorkspace({
-        host: body.host,
-        ...(body.machineId ? { machineId: body.machineId } : {}),
-        root: body.root,
-        projects: body.projects.map((p) => ({
-          path: p.path,
-          ...(p.name ? { name: p.name } : {}),
-          ...(p.repoUrl ? { repoUrl: p.repoUrl } : {}),
-        })),
-        ...(body.name ? { name: body.name } : {}),
-        ...(body.id ? { id: body.id } : {}),
-      });
+      const res = await context.backend.addWorkspace(
+        {
+          host: body.host,
+          ...(body.machineId ? { machineId: body.machineId } : {}),
+          root: body.root,
+          projects: body.projects.map((p) => ({
+            path: p.path,
+            ...(p.name ? { name: p.name } : {}),
+            ...(p.repoUrl ? { repoUrl: p.repoUrl } : {}),
+            ...(p.repos ? { repos: p.repos } : {}),
+          })),
+          ...(body.name ? { name: body.name } : {}),
+          ...(body.id ? { id: body.id } : {}),
+        },
+        context.tenant,
+      );
       if (!res.ok) throw actionError(res.error);
       return res.workspace;
     }),
@@ -150,28 +154,6 @@ export const workspacesRouter = hub.workspaces.router({
       const res = await context.backend.renameWorkspace(params.id, body.name);
       if (!res.ok) throw actionError(res.error);
       return res.workspace;
-    }),
-
-  // Admin only (access-policy): an agentbox.yaml can carry environment values.
-  getConfig: w.getConfig
-    .use(backendOr404('workspace'))
-    .handler(async ({ context, input: { params } }) => {
-      const cfg = await context.backend.getWorkspaceConfig(params.id);
-      if (!cfg) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return cfg;
-    }),
-
-  putConfig: w.putConfig
-    .use(withBackend)
-    .use(jsonBody)
-    .handler(async ({ context, input: { params, body } }) => {
-      const res = await context.backend.setWorkspaceConfig(params.id, body.config);
-      if (!res.ok) throw apiError(res.code, res.error);
-      return {
-        config: res.config,
-        ...(res.updatedAt ? { updatedAt: res.updatedAt } : {}),
-        warnings: res.warnings,
-      };
     }),
 
   // Assignments are healed against live boxes and create jobs on the way out.

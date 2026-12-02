@@ -1,0 +1,355 @@
+// Multi-repo projects (docs/plans/multi-repo-plan.md §3.5): a project that holds
+// several repos and owns no repo of its own. On a PC it is a container folder of
+// clones; on the hub it is this record, with a generated id, linked to each PC's
+// folder by the `hosts` map. Repo projects (a folder hash or a repo key) are not
+// stored here and never migrate.
+//
+// One JSON file per record under `<dir>/<id>.json`, written atomically under a
+// per-record lock. Creating by `(machineId, folder)` takes a store-wide lock so
+// two links of the same folder cannot mint two records.
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { withFileLock } from '@agentbox/config';
+import { organizationOf, type TenantFilter, type TenantScope } from '@agentbox/core';
+import { repoMatchKey } from '@agentbox/relay';
+import { STATE_DIR } from '@agentbox/sandbox-core';
+import { isMultiRepoProjectId, newMultiRepoProjectId } from './multi-repo-id';
+
+export { isMultiRepoProjectId, MULTI_REPO_ID_PREFIX, newMultiRepoProjectId } from './multi-repo-id';
+
+/** Where the hub keeps the records. */
+export const MULTI_REPO_PROJECTS_DIR = path.join(STATE_DIR, 'hub', 'projects');
+
+
+/** Same short windows as the workspace store: these files sit on the dashboard poll path. */
+const LOCK = { staleMs: 2_000, acquireTimeoutMs: 5_000 };
+
+export const MAX_PROJECT_REPOS = 32;
+const MAX_URL = 2048;
+const MAX_NAME = 100;
+/** One folder under `/workspace`: no slash, no leading dot (plan §3.2). */
+const REPO_PATH_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
+
+export interface ProjectRepo {
+  /** Credential-free git URL. */
+  url: string;
+  /** Its folder under `/workspace`, one segment. */
+  path: string;
+  primary?: true;
+}
+
+export interface ProjectHost {
+  /** Absolute container folder on that machine. */
+  folder: string;
+  /** Hostname, display only. */
+  label?: string;
+  seenAt: string;
+}
+
+export interface MultiRepoProjectRecord {
+  version: 1;
+  id: string;
+  name: string;
+  repos: ProjectRepo[];
+  /** The project's own agentbox.yaml, raw (plan §4.4). Validated on save, never parsed here. */
+  config?: string;
+  configUpdatedAt?: string;
+  /** Keyed by `getMachineId()`. */
+  hosts: Record<string, ProjectHost>;
+  organizationId: string;
+  teamId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A repo entry as a client sends it, before {@link normalizeRepos}. */
+export interface ProjectRepoInput {
+  url: string;
+  path?: string;
+  primary?: boolean;
+}
+
+type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/**
+ * Refuse a URL the hub must not store: one carrying a credential (any userinfo
+ * on http(s), a password anywhere), and a local path or `file:` URL, which means
+ * nothing on another machine.
+ */
+export function checkRepoUrl(raw: string): Checked<string> {
+  const url = raw.trim();
+  if (!url) return { ok: false, error: 'a repo URL is required' };
+  if (url.length > MAX_URL) return { ok: false, error: 'repo URL is too long' };
+  if (/\s/.test(url)) return { ok: false, error: `not a git URL: ${url}` };
+  if (url.startsWith('/') || url.startsWith('.') || /^file:/i.test(url)) {
+    return { ok: false, error: `a local path is not a repo URL: ${url}` };
+  }
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\/([^/]*)/i.exec(url);
+  if (scheme) {
+    const proto = scheme[1]!.toLowerCase();
+    const auth = scheme[2]!;
+    const at = auth.lastIndexOf('@');
+    if (at !== -1) {
+      const userinfo = auth.slice(0, at);
+      if (proto === 'http' || proto === 'https' || userinfo.includes(':')) {
+        return { ok: false, error: 'remove the credentials from the repo URL' };
+      }
+    }
+  } else if (!/^(?:[^@/\s]+@)?[^/:\s]+:.+$/.test(url)) {
+    return { ok: false, error: `not a git URL: ${url}` };
+  }
+  if (!repoMatchKey(url)) return { ok: false, error: `not a git URL: ${url}` };
+  return { ok: true, value: url };
+}
+
+/** The folder a repo lands in by default: its name, without `.git`. */
+export function defaultRepoPath(url: string): string {
+  const tail = url.replace(/\/+$/, '').split(/[/:]/).pop() ?? '';
+  return tail.replace(/\.git$/i, '');
+}
+
+/**
+ * Validate a repo list: one to {@link MAX_PROJECT_REPOS} entries, credential-free
+ * URLs, one repo per URL and per folder, exactly one primary (the flagged one,
+ * else the first).
+ */
+export function normalizeRepos(input: readonly ProjectRepoInput[]): Checked<ProjectRepo[]> {
+  if (input.length === 0) return { ok: false, error: 'a project needs at least one repo' };
+  if (input.length > MAX_PROJECT_REPOS) {
+    return { ok: false, error: `at most ${String(MAX_PROJECT_REPOS)} repos per project` };
+  }
+  if (input.filter((r) => r.primary).length > 1) {
+    return { ok: false, error: 'only one repo can be the primary' };
+  }
+  const out: ProjectRepo[] = [];
+  const keys = new Set<string>();
+  const paths = new Set<string>();
+  for (const r of input) {
+    const url = checkRepoUrl(r.url);
+    if (!url.ok) return url;
+    const key = repoMatchKey(url.value)!;
+    if (keys.has(key)) return { ok: false, error: `${url.value} is listed twice` };
+    keys.add(key);
+    const p = (r.path?.trim() || defaultRepoPath(url.value)).trim();
+    if (!REPO_PATH_RE.test(p)) {
+      return {
+        ok: false,
+        error: `folder "${p}" must be one folder name (letters, digits, . _ -; no leading dot, no slashes)`,
+      };
+    }
+    if (paths.has(p)) return { ok: false, error: `two repos use the folder "${p}"` };
+    paths.add(p);
+    out.push({ url: url.value, path: p, ...(r.primary ? { primary: true as const } : {}) });
+  }
+  if (!out.some((r) => r.primary)) out[0] = { ...out[0]!, primary: true };
+  return { ok: true, value: out };
+}
+
+export function checkProjectName(raw: string): Checked<string> {
+  const name = raw.trim();
+  if (!name) return { ok: false, error: 'name is required' };
+  if (name.length > MAX_NAME) return { ok: false, error: 'name is too long' };
+  if (/[\u0000-\u001f]/.test(name)) return { ok: false, error: 'name has control characters' };
+  return { ok: true, value: name };
+}
+
+/** The repo a project's single-value fields (`Project.repo`, `originUrl`) name. */
+export function primaryRepo(rec: Pick<MultiRepoProjectRecord, 'repos'>): ProjectRepo | undefined {
+  return rec.repos.find((r) => r.primary) ?? rec.repos[0];
+}
+
+function sameTenant(rec: MultiRepoProjectRecord, tenant: TenantScope): boolean {
+  return rec.organizationId === tenant.organizationId;
+}
+
+export interface MultiRepoStore {
+  /** Every record of `tenant`'s organization (all of them with no tenant: the hub's own machinery). */
+  list(tenant?: TenantFilter): Promise<MultiRepoProjectRecord[]>;
+  /** `null` for an unknown id or another organization's record. */
+  get(id: string, tenant?: TenantScope): Promise<MultiRepoProjectRecord | null>;
+  create(input: {
+    name: string;
+    repos: ProjectRepo[];
+    tenant: TenantScope;
+    host?: { machineId: string; folder: string; label?: string };
+  }): Promise<MultiRepoProjectRecord>;
+  /** The record mapping `(machineId, folder)` in `tenant`, else one made from `make()`. */
+  link(input: {
+    machineId: string;
+    folder: string;
+    label?: string;
+    tenant: TenantScope;
+    make: () => { name: string; repos: ProjectRepo[] };
+  }): Promise<{ record: MultiRepoProjectRecord; created: boolean }>;
+  update(
+    id: string,
+    tenant: TenantScope,
+    fn: (rec: MultiRepoProjectRecord) => MultiRepoProjectRecord,
+  ): Promise<MultiRepoProjectRecord | null>;
+  remove(id: string, tenant: TenantScope): Promise<boolean>;
+  /** The store's clock, ISO (a seam for tests). */
+  now(): string;
+}
+
+export function createMultiRepoStore(
+  opts: { dir?: string; newId?: () => string; now?: () => Date } = {},
+): MultiRepoStore {
+  const dir = opts.dir ?? MULTI_REPO_PROJECTS_DIR;
+  const newId = opts.newId ?? newMultiRepoProjectId;
+  const now = () => (opts.now ? opts.now() : new Date()).toISOString();
+  const fileOf = (id: string) => path.join(dir, `${id}.json`);
+  const createLock = path.join(dir, '_create');
+
+  async function read(id: string): Promise<MultiRepoProjectRecord | null> {
+    if (!isMultiRepoProjectId(id)) return null;
+    try {
+      const rec = JSON.parse(await readFile(fileOf(id), 'utf8')) as MultiRepoProjectRecord;
+      return rec?.version === 1 && rec.id === id && Array.isArray(rec.repos) ? rec : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function write(rec: MultiRepoProjectRecord): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    const final = fileOf(rec.id);
+    const tmp = `${final}.tmp.${String(process.pid)}.${Date.now().toString(36)}`;
+    await writeFile(tmp, JSON.stringify(rec, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    await rename(tmp, final);
+  }
+
+  async function listAll(): Promise<MultiRepoProjectRecord[]> {
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return [];
+    }
+    const ids = names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -'.json'.length));
+    const recs = await Promise.all(ids.map(read));
+    return recs
+      .filter((r): r is MultiRepoProjectRecord => r !== null)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  }
+
+  function fresh(input: {
+    name: string;
+    repos: ProjectRepo[];
+    tenant: TenantScope;
+    host?: { machineId: string; folder: string; label?: string };
+  }): MultiRepoProjectRecord {
+    const at = now();
+    return {
+      version: 1,
+      id: newId(),
+      name: input.name,
+      repos: input.repos,
+      hosts: input.host
+        ? {
+            [input.host.machineId]: {
+              folder: input.host.folder,
+              ...(input.host.label ? { label: input.host.label } : {}),
+              seenAt: at,
+            },
+          }
+        : {},
+      organizationId: input.tenant.organizationId,
+      teamId: input.tenant.teamId,
+      createdAt: at,
+      updatedAt: at,
+    };
+  }
+
+  return {
+    now,
+    async list(tenant) {
+      const all = await listAll();
+      const org = tenant ? organizationOf(tenant) : null;
+      return org === null ? all : all.filter((r) => r.organizationId === org);
+    },
+
+    async get(id, tenant) {
+      const rec = await read(id);
+      return rec && (!tenant || sameTenant(rec, tenant)) ? rec : null;
+    },
+
+    async create(input) {
+      return withFileLock(
+        createLock,
+        async () => {
+          const rec = fresh(input);
+          await write(rec);
+          return rec;
+        },
+        LOCK,
+      );
+    },
+
+    async link(input) {
+      return withFileLock(
+        createLock,
+        async () => {
+          const found = (await listAll()).find(
+            (r) => sameTenant(r, input.tenant) && r.hosts[input.machineId]?.folder === input.folder,
+          );
+          if (found) {
+            // Under the record's own lock too: an edit of its repos or config may be in flight.
+            const next = await withFileLock(
+              fileOf(found.id),
+              async () => {
+                const current = (await read(found.id)) ?? found;
+                const host = current.hosts[input.machineId] ?? found.hosts[input.machineId]!;
+                const rec: MultiRepoProjectRecord = {
+                  ...current,
+                  hosts: {
+                    ...current.hosts,
+                    [input.machineId]: {
+                      ...host,
+                      ...(input.label ? { label: input.label } : {}),
+                      seenAt: now(),
+                    },
+                  },
+                };
+                await write(rec);
+                return rec;
+              },
+              LOCK,
+            );
+            return { record: next, created: false };
+          }
+          const made = input.make();
+          const rec = fresh({
+            ...made,
+            tenant: input.tenant,
+            host: { machineId: input.machineId, folder: input.folder, label: input.label },
+          });
+          await write(rec);
+          return { record: rec, created: true };
+        },
+        LOCK,
+      );
+    },
+
+    async update(id, tenant, fn) {
+      if (!isMultiRepoProjectId(id)) return null;
+      return withFileLock(
+        fileOf(id),
+        async () => {
+          const current = await read(id);
+          if (!current || !sameTenant(current, tenant)) return null;
+          const next = { ...fn(current), id: current.id, updatedAt: now() };
+          await write(next);
+          return next;
+        },
+        LOCK,
+      );
+    },
+
+    async remove(id, tenant) {
+      const rec = await read(id);
+      if (!rec || !sameTenant(rec, tenant)) return false;
+      await rm(fileOf(id), { force: true });
+      return true;
+    },
+  };
+}

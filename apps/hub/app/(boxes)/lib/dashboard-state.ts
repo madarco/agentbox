@@ -5,7 +5,12 @@ import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import type { ManagerBackend, WorkspaceBackend } from '../../(workspaces)/lib/backend-types';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
-import { loadEffectiveConfig, projectNames, type ProjectNameSource } from '@agentbox/config';
+import {
+  loadEffectiveConfig,
+  projectNames,
+  tryGetMachineId,
+  type ProjectNameSource,
+} from '@agentbox/config';
 import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
@@ -17,6 +22,8 @@ import {
   registrationNameSource,
   registrationProjectKey,
 } from '../../(projects)/lib/project-key';
+import { joinMultiRepoProjects, type BoxFolderKey } from '../../(projects)/lib/multi-repo-join';
+import type { MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
 import { listProjects } from '../../(projects)/lib/project-list';
 import { custodyIdentityFromRegistration } from '../../(projects)/lib/seed-slug';
 import { accountsInfoOf, subscriptionsOf } from '../../(subscriptions)/lib/accounts';
@@ -37,6 +44,28 @@ import {
   withRegisteredAgent,
 } from './box-view';
 import { createLiveStatus } from './live-status';
+
+/**
+ * Each box's `(machine, folder)`: a box on this hub's machine by its project
+ * folder, a registered one by the origin its PC stamped.
+ */
+function boxFolderKeys(
+  listed: readonly ListedBox[],
+  registered: readonly { boxId: string; originMachineId?: string; originFolder?: string }[],
+): Map<string, BoxFolderKey> {
+  const out = new Map<string, BoxFolderKey>();
+  const me = tryGetMachineId();
+  for (const b of listed) {
+    const folder = localFolderOf(b);
+    if (me && folder) out.set(b.id, { machineId: me, folder });
+  }
+  for (const r of registered) {
+    if (r.originMachineId && r.originFolder) {
+      out.set(r.boxId, { machineId: r.originMachineId, folder: r.originFolder });
+    }
+  }
+  return out;
+}
 
 /** Per-box probe budget. A hung cloud SDK call must not stall the whole listing. */
 const LIVE_PROBE_TIMEOUT_MS = 4000;
@@ -117,6 +146,8 @@ export function createDashboardState(deps: {
   boxPrs: ReturnType<typeof createBoxPrLookup>;
   custodySlugs: ReturnType<typeof createProjectCustodySlugs>;
   liveStatus: ReturnType<typeof createLiveStatus>;
+  /** Multi-repo project records; boxes join them by folder (multi-repo-join.ts). */
+  multiRepoStore?: Pick<MultiRepoStore, 'list'>;
 }): Pick<HubBackend, 'getData'> {
   const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus } = deps;
   return {
@@ -307,18 +338,30 @@ export function createDashboardState(deps: {
           })),
       ];
       const names = projectNames(nameSources);
-      return {
-        user: currentUser(),
+      // Multi-repo projects last: a box seeded from a record's container folder
+      // moves onto the record's card (joined by folder, never by repo).
+      const joined = joinMultiRepoProjects({
         projects: projects.map((p) => {
           const wsId = wsByProject.get(p.id);
           const named = { ...p, name: names.get(p.id) ?? p.name };
           return wsId ? { ...named, workspaceId: wsId } : named;
         }),
-        workspaces: workspaceViews,
         boxes: boxes.map((b) => {
           const projectName = names.get(b.projectId);
           return projectName ? { ...b, projectName } : b;
         }),
+        records: (await deps.multiRepoStore?.list(tenant).catch(() => [])) ?? [],
+        boxKeys: boxFolderKeys(listed, registered),
+        thisMachineId: tryGetMachineId(),
+        localFolders: local.folders,
+        custodySlugsOf: (originUrl) => custodySlugs.registered({ originUrl }),
+        workspaceOf: (id) => wsByProject.get(id),
+      });
+      return {
+        user: currentUser(),
+        projects: joined.projects,
+        workspaces: workspaceViews,
+        boxes: joined.boxes,
         // Block-mode approvals live in-process on the relay handle, not the Store.
         approvals: await listApprovals(handle, tenant),
         providers: await withRemoteProviders(listProviders(jobs)),

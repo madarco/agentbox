@@ -113,8 +113,85 @@ export const projectSchema = z.object({
     .string()
     .optional()
     .describe('The workspace this project was discovered under, when one lists it.'),
+  kind: z
+    .enum(['multi-repo'])
+    .optional()
+    .describe(
+      'Set on a multi-repo project (a hub record holding several repos, `mr-` id). Absent on a repo project, whose repo is its own.',
+    ),
+  repos: z
+    .array(z.lazy(() => projectRepoSchema))
+    .optional()
+    .describe(
+      "A multi-repo project's repos, the primary flagged. `repo` and `originUrl` are the primary's.",
+    ),
+  hosts: z
+    .record(
+      z.string(),
+      z.lazy(() => projectHostSchema),
+    )
+    .optional()
+    .describe(
+      "A multi-repo project's container folder on each machine linked to it, keyed by machine id.",
+    ),
 });
 export type Project = z.infer<typeof projectSchema>;
+
+/** One repo of a multi-repo project. */
+export const projectRepoSchema = z
+  .object({
+    url: z.string().describe('Credential-free git URL.'),
+    path: z.string().describe('Its folder under `/workspace`: one segment.'),
+    primary: z
+      .literal(true)
+      .optional()
+      .describe('The primary repo: what `Box.branch` and `Project.repo` name.'),
+  })
+  .meta({ title: 'ProjectRepo' });
+export type ProjectRepo = z.infer<typeof projectRepoSchema>;
+
+export const projectHostSchema = z.object({
+  folder: z.string().describe('Absolute container folder on that machine.'),
+  label: z.string().optional().describe('Hostname, display only.'),
+  seenAt: z.string().describe('When that machine last linked it.'),
+});
+
+/** A repo as a client sends it: `path` defaults to the repo name, `primary` to the first. */
+const projectRepoInputSchema = z.object({
+  url: z.string({ error: 'every repo needs a url' }).describe('Git URL, without credentials.'),
+  path: z.string().optional().describe('Folder under `/workspace` (default: the repo name).'),
+  primary: z.boolean().optional().describe('At most one; default: the first repo.'),
+});
+
+const projectReposInput = z
+  .array(projectRepoInputSchema, { error: 'repos must be a list of { url, path?, primary? }' })
+  .min(1, 'a project needs at least one repo')
+  .max(32, 'at most 32 repos per project');
+
+/** A multi-repo project record, as its own routes return it. */
+export const multiRepoProjectSchema = z
+  .object({
+    id: z.string().describe('`mr-` and 16 hex, generated.'),
+    name: z.string(),
+    repos: z.array(projectRepoSchema),
+    hosts: z.record(z.string(), projectHostSchema),
+    configUpdatedAt: z.string().optional().describe('When its agentbox.yaml was last saved.'),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .meta({ title: 'MultiRepoProject' });
+export type MultiRepoProject = z.infer<typeof multiRepoProjectSchema>;
+
+/** Byte cap of a project's stored agentbox.yaml. */
+export const PROJECT_CONFIG_MAX_BYTES = 64 * 1024;
+
+export const projectConfigSchema = z
+  .object({
+    config: z.string().nullable().describe('The raw YAML; `null` when none is stored.'),
+    updatedAt: z.string().optional().describe('When it was last saved.'),
+  })
+  .describe("A multi-repo project's own agentbox.yaml, as stored on the hub.");
+export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
 export const branchListSchema = z.object({
   current: z
@@ -939,7 +1016,8 @@ export const projectsContract = {
       path: '/projects/{id}',
       tags: ['Projects'],
       summary: 'Unregister an empty project',
-      description: 'Folder/files on disk are untouched.',
+      description:
+        'Folder/files on disk are untouched. A multi-repo project (`mr-` id) is deleted with its stored agentbox.yaml; refused (409) while it has boxes.',
       successDescription: 'Removed',
     })
     .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
@@ -1072,6 +1150,118 @@ export const projectsContract = {
     .input(z.object({ params: idParams, body: createPreflightBody }))
     .output(asReturned(createPreflightSchema)),
 
+  get: hubContract
+    .route({
+      method: 'GET',
+      path: '/projects/{id}',
+      tags: ['Projects'],
+      summary: 'Get one project',
+      description:
+        'The project as `GET /projects` lists it: a repo project, or a multi-repo project (`kind: "multi-repo"`, with its `repos`).',
+      successDescription: 'The project',
+    })
+    .errors(apiErrors('unauthorized', 'not_found'))
+    .input(idParams)
+    .output(asReturned(projectSchema)),
+
+  createMultiRepo: hubContract
+    .route({
+      method: 'POST',
+      path: '/projects/multi-repo',
+      tags: ['Projects'],
+      summary: 'Create a multi-repo project, or find the one a folder is linked to',
+      description:
+        "A multi-repo project holds several repos and owns none of them: on a PC it is a folder of clones, on the hub this record, with a generated id. Each repo's `path` is its folder under `/workspace` (default: the repo name); the primary is the one flagged, else the first. URLs must carry no credentials. With `host`, the call is idempotent: the record already linked to that machine's folder is returned (`created: false`), else a new one is created and linked to it. A device token may only link its own machine. One repo may belong to several projects.",
+      successDescription: 'The project, and whether it was created',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable'))
+    .input(
+      z.object({
+        name: z
+          .string({ error: 'name is required' })
+          .min(1, 'name is required')
+          .describe('Display name.'),
+        repos: projectReposInput,
+        host: z
+          .object({
+            machineId: z
+              .string({ error: 'host.machineId is required' })
+              .regex(/^[0-9a-f-]{8,64}$/i, 'host.machineId is not a machine id'),
+            folder: z
+              .string({ error: 'host.folder is required' })
+              .startsWith('/', 'host.folder must be an absolute path'),
+            label: z.string().optional(),
+          })
+          .optional()
+          .describe(
+            "Link the project to a container folder on a PC (`getMachineId()` and the folder's absolute path).",
+          ),
+      }),
+    )
+    .output(z.object({ project: multiRepoProjectSchema, created: z.boolean() })),
+
+  putRepos: hubContract
+    .route({
+      method: 'PUT',
+      path: '/projects/{id}/repos',
+      inputStructure: 'detailed',
+      tags: ['Projects'],
+      summary: "Replace a multi-repo project's repos",
+      description:
+        "Same rules as the create. A repo project's repo is its own, so this answers 400 for one. Boxes already created keep the repos they were made with.",
+      successDescription: 'The project',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
+    .input(z.object({ params: idParams, body: z.object({ repos: projectReposInput }) }))
+    .output(multiRepoProjectSchema),
+
+  getConfig: hubContract
+    .route({
+      method: 'GET',
+      path: '/projects/{id}/config',
+      tags: ['Projects'],
+      summary: "Get a multi-repo project's agentbox.yaml",
+      description:
+        "The project's own `agentbox.yaml`, kept on the hub for boxes created from the web UI or the tray (a control box has no container folder to read one from). `config` is `null` when none is stored. A repo project has none here: its committed file is the one. Admin only: the file can carry environment values.",
+      successDescription: 'The stored file',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'backend_unavailable'))
+    .input(idParams)
+    .output(projectConfigSchema),
+
+  putConfig: hubContract
+    .route({
+      method: 'PUT',
+      path: '/projects/{id}/config',
+      inputStructure: 'detailed',
+      tags: ['Projects'],
+      summary: "Store a multi-repo project's agentbox.yaml",
+      description: `Replaces the stored file; an empty string clears it. Refused (400) unless it is valid YAML with a mapping at the top, and at most ${String(PROJECT_CONFIG_MAX_BYTES / 1024)} KiB, and on a repo project. Unknown top-level keys are accepted and listed in \`warnings\`. A \`repos:\` list that differs from the project's replaces it, after the same checks as \`PUT /projects/{id}/repos\`. The text is stored as sent: nothing is executed or interpolated.`,
+      successDescription: 'The stored file, with warnings',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(
+      z.object({
+        params: idParams,
+        body: z.object({
+          config: z
+            .string({ error: 'config is required (a string; empty clears it)' })
+            .describe('The raw YAML. An empty string clears the stored file.'),
+        }),
+      }),
+    )
+    .output(
+      projectConfigSchema.extend({
+        warnings: z.array(z.string()),
+        repos: z
+          .array(projectRepoSchema)
+          .optional()
+          .describe("The project's repos, when the file's `repos:` replaced them."),
+      }),
+    ),
+
   seed: hubContract
     .route({
       method: 'GET',
@@ -1093,6 +1283,8 @@ export const projectsContract = {
 /** The shapes the hand-written OpenAPI document names, so a `$ref` keeps its name. */
 export const projectsCommonSchemas = {
   Project: { schema: projectSchema },
+  ProjectRepo: { schema: projectRepoSchema },
+  MultiRepoProject: { schema: multiRepoProjectSchema },
   BranchList: { schema: branchListSchema },
   PromptRequest: { schema: promptRequestSchema },
   CreatePreflight: { schema: createPreflightSchema },

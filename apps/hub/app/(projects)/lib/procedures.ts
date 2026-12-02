@@ -5,7 +5,8 @@
 //
 // Everything here is host state in files under ~/.agentbox (the project and
 // checkouts registries, checkpoint manifests): hub-wide by design, so nothing
-// reads `context.tenant`.
+// reads `context.tenant` — except multi-repo projects, records the hub owns,
+// which carry their organization and are read and written under it.
 import type { TenantScope } from '@agentbox/core';
 import { apiError, type CreatePreflight } from '@agentbox/hub-api';
 import { actionErrorCode } from '@/lib/envelope';
@@ -15,6 +16,7 @@ import { hub, requireRole } from '@/lib/orpc';
 import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import type { RequestActor } from '@/lib/request-actor';
+import { isMultiRepoProjectId } from './multi-repo-id';
 import { restoreCreateInput } from './restore-create';
 import { getProjectSeedStatus, seedSlugsFor } from './seed-status';
 
@@ -43,6 +45,16 @@ function actionError(error: string) {
 async function projectExists(id: string, tenant: TenantScope): Promise<boolean> {
   const { projects } = await readState({ tenant });
   return projects.some((p) => p.id === id);
+}
+
+/**
+ * The multi-repo routes on a repo project: 400 with `why` (it is a project, just
+ * not one whose repos or file the hub keeps); an unknown id falls through to 404.
+ */
+async function refuseRepoProject(id: string, tenant: TenantScope, why: string): Promise<void> {
+  if (isMultiRepoProjectId(id)) return;
+  if (await projectExists(id, tenant)) throw apiError('invalid_request', why);
+  throw apiError('not_found', `unknown project ${id}`);
 }
 
 /** Who may list the hub machine's folders: a person or the owner's key, never an enrolled PC. */
@@ -91,10 +103,86 @@ export const projectsRouter = hub.projects.router({
     if (!(await projectExists(input.id, tenant))) {
       throw apiError('not_found', `unknown project ${input.id}`);
     }
+    if (isMultiRepoProjectId(input.id)) {
+      const { boxes } = await readState({ tenant });
+      if (boxes.some((b) => b.projectId === input.id)) {
+        throw apiError('conflict', 'project has boxes; delete them first');
+      }
+      if (!(await backend.removeMultiRepoProject(input.id, tenant))) {
+        throw apiError('not_found', `unknown project ${input.id}`);
+      }
+      return { ok: true as const };
+    }
     const res = await backend.removeProject(input.id);
     if (!res.ok) throw actionError(res.error);
     return { ok: true as const };
   }),
+
+  get: p.get.handler(async ({ context, input }) => {
+    const { projects } = await readState({ tenant: context.tenant });
+    const project = projects.find((x) => x.id === input.id);
+    if (!project) throw apiError('not_found', `unknown project ${input.id}`);
+    return redactProjectsForRole([project], context.role)[0]!;
+  }),
+
+  createMultiRepo: p.createMultiRepo
+    .use(withBackend)
+    .use(rejectInvalidJson)
+    .handler(async ({ context, input }) => {
+      // Like `PUT /checkouts`: a PC on its own device token links its own folders only.
+      const device = (context.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+      if (input.host && device && device !== input.host.machineId) {
+        throw apiError('forbidden', 'a device can only link its own folders');
+      }
+      const res = await context.backend.createMultiRepoProject(input, context.tenant);
+      if (!res.ok) throw apiError(res.code, res.error);
+      return { project: res.project, created: res.created };
+    }),
+
+  putRepos: p.putRepos
+    .use(withBackend)
+    .use(rejectInvalidJson)
+    .handler(async ({ context, input: { params, body } }) => {
+      await refuseRepoProject(params.id, context.tenant, "a repo project's repo is its own");
+      const res = await context.backend.setMultiRepoProjectRepos(
+        params.id,
+        body.repos,
+        context.tenant,
+      );
+      if (!res.ok) throw apiError(res.code, res.error);
+      return res.project;
+    }),
+
+  // Admin only (access-policy): an agentbox.yaml can carry environment values.
+  getConfig: p.getConfig.use(withBackend).handler(async ({ context, input }) => {
+    await refuseRepoProject(
+      input.id,
+      context.tenant,
+      "a repo project's agentbox.yaml is the one committed in its repo",
+    );
+    const cfg = await context.backend.getProjectConfig(input.id, context.tenant);
+    if (!cfg) throw apiError('not_found', `unknown project ${input.id}`);
+    return cfg;
+  }),
+
+  putConfig: p.putConfig
+    .use(withBackend)
+    .use(rejectInvalidJson)
+    .handler(async ({ context, input: { params, body } }) => {
+      await refuseRepoProject(
+        params.id,
+        context.tenant,
+        "a repo project's agentbox.yaml is the one committed in its repo",
+      );
+      const res = await context.backend.setProjectConfig(params.id, body.config, context.tenant);
+      if (!res.ok) throw apiError(res.code, res.error);
+      return {
+        config: res.config,
+        ...(res.updatedAt ? { updatedAt: res.updatedAt } : {}),
+        warnings: res.warnings,
+        ...(res.repos ? { repos: res.repos } : {}),
+      };
+    }),
 
   bots: p.bots.use(withBackend).handler(async ({ context: { backend }, input }) => {
     const res = await backend.listBots(input.id);
