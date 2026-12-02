@@ -276,3 +276,52 @@ replacements:
     ]);
   });
 });
+
+describe('review fixes', () => {
+  it('a folder named in include: is a named config error', async () => {
+    await put('agentbox.yaml', 'include: [web]\n');
+    await put('web/agentbox.yaml', 'services: {}\n');
+    await expect(loadConfig(join(root, 'agentbox.yaml'))).rejects.toThrow(
+      'include "web" cannot be read as a file (EISDIR)',
+    );
+  });
+
+  it('a port probe of another host claims no port', async () => {
+    await put('agentbox.yaml', 'include: [api/agentbox.yaml, web/agentbox.yaml]\n');
+    const probe = 'services:\n  dev:\n    command: x\n    ready_when: { port: 5432, host: db }\n';
+    await put('api/agentbox.yaml', probe);
+    await put('web/agentbox.yaml', probe);
+    const cfg = await loadConfig(join(root, 'agentbox.yaml'));
+    expect(cfg.services).toHaveLength(2);
+  });
+
+  it('two services on one docker container name refuse to start', async () => {
+    await put(
+      'agentbox.yaml',
+      'include: [web/agentbox.yaml]\nservices:\n  web-db:\n    image: redis:7\n',
+    );
+    await put('web/agentbox.yaml', 'services:\n  db:\n    image: redis:7\n');
+    await expect(loadConfig(join(root, 'agentbox.yaml'))).rejects.toThrow(
+      /container name "web-db" is used by service "web-db" \(agentbox\.yaml\) and service "web:db" \(web\/agentbox\.yaml\)/,
+    );
+  });
+
+  it('a carry src may not leave its included folder', async () => {
+    await put('agentbox.yaml', 'include: [web/agentbox.yaml]\n');
+    await put('web/agentbox.yaml', 'carry:\n  - src: ./../secret\n    dest: /tmp/s\n');
+    await expect(loadCarrySpec(root)).rejects.toThrow(/leaves the folder of web\/agentbox\.yaml/);
+  });
+
+  it('host readers report a missing include; a bad included tools: block is skipped alone', async () => {
+    await put('agentbox.yaml', 'include: [api/agentbox.yaml, web/agentbox.yaml]\ntools: [gh]\n');
+    await put('web/agentbox.yaml', 'tools: 42\n');
+    expect((await loadCarrySpec(root)).warnings).toEqual([
+      'include "api/agentbox.yaml" not found — skipped',
+    ]);
+    const warned: string[] = [];
+    const tools = await loadToolsSpec(root, (m) => warned.push(m));
+    expect(tools.map((t) => t.name)).toEqual(['gh']);
+    expect(warned).toHaveLength(2);
+    expect(warned[1]).toMatch(/^web\/agentbox\.yaml: .* its tools: are skipped$/);
+  });
+});

@@ -148,10 +148,16 @@ export async function loadToolsSection(path: string): Promise<ToolRequest[]> {
 /**
  * The `tools:` requests of `<projectRoot>/agentbox.yaml` plus the files its
  * `include:` pulls in. One request per name: the top file wins, then include
- * order.
+ * order. A malformed top block throws; a malformed included block (or a
+ * missing included file) is reported through `onWarn` and skipped, so one
+ * repo's typo does not drop the requests of the others.
  */
-export async function loadToolsSpec(projectRoot: string): Promise<ToolRequest[]> {
-  const { top, included } = await readConfigTexts(projectRoot);
+export async function loadToolsSpec(
+  projectRoot: string,
+  onWarn: (message: string) => void = () => {},
+): Promise<ToolRequest[]> {
+  const { top, included, warnings } = await readConfigTexts(projectRoot);
+  for (const w of warnings) onWarn(w);
   const out: ToolRequest[] = [];
   const seen = new Set<string>();
   const add = (reqs: ToolRequest[]): void => {
@@ -166,9 +172,8 @@ export async function loadToolsSpec(projectRoot: string): Promise<ToolRequest[]>
     try {
       add(parseToolsSection(inc.text));
     } catch (err) {
-      throw new ToolsConfigError(
-        `${inc.file}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      if (!(err instanceof ToolsConfigError)) throw err;
+      onWarn(`${inc.file}: ${err.message} — its tools: are skipped`);
     }
   }
   return out;

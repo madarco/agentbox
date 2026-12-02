@@ -121,36 +121,49 @@ export async function readIncludedFiles(
     if (rel === '' || rel.startsWith('..') || isAbsolute(rel) || rel.split(sep).includes('..')) {
       throw new IncludeError(`include "${e.file}" resolves outside ${rootDir}`);
     }
-    out.push({ ...e, text: await readFile(real, 'utf8') });
+    let text: string;
+    try {
+      text = await readFile(real, 'utf8');
+    } catch (err) {
+      // `include: [web]` (the folder, not its file) or an unreadable file:
+      // a config mistake, named, rather than a raw EISDIR from the daemon.
+      const code = (err as NodeJS.ErrnoException).code ?? 'error';
+      throw new IncludeError(`include "${e.file}" cannot be read as a file (${code})`);
+    }
+    out.push({ ...e, text });
   }
   return out;
 }
 
 /**
  * Read `<rootDir>/agentbox.yaml` plus what it includes, for the host-side
- * readers. Never throws on a missing or malformed include list: those are the
- * supervisor's (and the docker create preflight's) to report.
+ * readers. Never throws on a missing or malformed include list: those come
+ * back as `warnings` (the supervisor and the docker create preflight refuse a
+ * malformed list; a host reader only reports it).
  */
 export async function readConfigTexts(
   rootDir: string,
-): Promise<{ top: string; included: IncludedFile[] }> {
+): Promise<{ top: string; included: IncludedFile[]; warnings: string[] }> {
+  const warnings: string[] = [];
   let top = '';
   try {
     top = await readFile(join(rootDir, 'agentbox.yaml'), 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    return { top, included: [] };
+    return { top, included: [], warnings };
   }
   let doc: unknown;
   try {
     doc = parseYaml(top);
   } catch {
-    return { top, included: [] };
+    return { top, included: [], warnings };
   }
   try {
-    return { top, included: await readIncludedFiles(doc, rootDir, []) };
+    return { top, included: await readIncludedFiles(doc, rootDir, warnings), warnings };
   } catch (err) {
-    if (err instanceof IncludeError) return { top, included: [] };
+    if (err instanceof IncludeError) {
+      return { top, included: [], warnings: [...warnings, err.message] };
+    }
     throw err;
   }
 }

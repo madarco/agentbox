@@ -874,12 +874,20 @@ function parseIncludedUnits(
   };
 }
 
-/** Ports a service claims: its `expose.port`, its image `ports` (host side), its port probe. */
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '0.0.0.0', '::1']);
+
+/**
+ * Ports a service claims in the box: its `expose.port`, its image `ports`
+ * (host side), and a port probe on a local address (a probe of another host
+ * claims nothing here).
+ */
 function claimedPorts(s: ServiceSpec): number[] {
   const out = new Set<number>();
   if (s.expose) out.add(s.expose.port);
   for (const p of s.ports ?? []) out.add(Number(p.split(':')[0]));
-  if (s.readyWhen?.kind === 'port') out.add(s.readyWhen.port);
+  if (s.readyWhen?.kind === 'port' && LOOPBACK_HOSTS.has(s.readyWhen.host)) {
+    out.add(s.readyWhen.port);
+  }
   return [...out];
 }
 
@@ -890,6 +898,20 @@ function claimedPorts(s: ServiceSpec): number[] {
  */
 function checkCrossFileClashes(services: ServiceSpec[], fileOf: Map<string, string>): void {
   const label = (s: ServiceSpec): string => `"${s.name}" (${fileOf.get(s.name) ?? '?'})`;
+  // An image service starts-or-runs its container by name, so two services
+  // sharing one would silently share the container.
+  const byContainer = new Map<string, ServiceSpec>();
+  for (const s of services) {
+    if (!s.containerName) continue;
+    const other = byContainer.get(s.containerName);
+    if (other) {
+      throw new ConfigError(
+        `container name "${s.containerName}" is used by service ${label(other)} and service ${label(s)}; ` +
+          'set image.container_name on one of them',
+      );
+    }
+    byContainer.set(s.containerName, s);
+  }
   const byPort = new Map<number, ServiceSpec>();
   for (const s of services) {
     for (const port of claimedPorts(s)) {

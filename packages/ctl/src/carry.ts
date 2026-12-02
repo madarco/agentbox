@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, posix } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { CarryItem } from '@agentbox/core';
 import { readConfigTexts, type IncludedFile } from './include.js';
@@ -296,11 +296,18 @@ function includedCarry(included: readonly IncludedFile[]): CarryItem[] {
       );
     }
     for (const item of items) {
-      out.push(
-        inc.folder && item.src.startsWith('./')
-          ? { ...item, src: `./${inc.folder}/${item.src.slice(2)}` }
-          : item,
-      );
+      if (!inc.folder || !item.src.startsWith('./')) {
+        out.push(item);
+        continue;
+      }
+      // A repo's file may carry from its own folder, not from its neighbours'.
+      const rebased = posix.normalize(`${inc.folder}/${item.src.slice(2)}`);
+      if (rebased !== inc.folder && !rebased.startsWith(`${inc.folder}/`)) {
+        throw new CarryConfigError(
+          `${inc.file}: carry src "${item.src}" leaves the folder of ${inc.file}`,
+        );
+      }
+      out.push({ ...item, src: `./${rebased}` });
     }
   }
   return out;
@@ -315,12 +322,16 @@ function includedCarry(included: readonly IncludedFile[]): CarryItem[] {
  * package (ctl -> relay -> sandbox-core would cycle), so parsing stays here and
  * the gate takes the result. A missing file is not an error: it means no carry.
  */
-export async function loadCarrySpec(
-  projectRoot: string,
-): Promise<{ items: CarryItem[]; replacements: Record<string, ReplaceRule[]> }> {
-  const { top, included } = await readConfigTexts(projectRoot);
+export async function loadCarrySpec(projectRoot: string): Promise<{
+  items: CarryItem[];
+  replacements: Record<string, ReplaceRule[]>;
+  /** Include problems (a listed file missing on this machine, a bad path). */
+  warnings: string[];
+}> {
+  const { top, included, warnings } = await readConfigTexts(projectRoot);
   return {
     items: [...parseCarrySection(top), ...includedCarry(included)],
     replacements: parseReplacementsSection(top),
+    warnings,
   };
 }

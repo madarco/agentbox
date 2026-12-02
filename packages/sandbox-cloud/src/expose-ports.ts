@@ -21,13 +21,15 @@ export async function readExposedServicePorts(workspacePath: string): Promise<nu
   const docs: unknown[] = [top];
   // `include:` pulls in other files (the repos' own agentbox.yaml); their
   // services land in the same box. Paths are validated strictly by the
-  // supervisor; here an odd entry is just skipped.
+  // supervisor; here an odd entry is just skipped. An included file that is
+  // not on this machine (a repo only the box clones, multi-repo Phase 5)
+  // contributes no port: that box's web port then needs its expose: in the
+  // top file.
   const include = top['include'];
   if (Array.isArray(include)) {
-    for (const rel of include) {
-      if (typeof rel !== 'string' || rel.startsWith('/') || rel.split(/[\\/]/).includes('..')) {
-        continue;
-      }
+    for (const raw of include) {
+      const rel = typeof raw === 'string' ? raw.trim() : '';
+      if (!rel || rel.startsWith('/') || rel.split(/[\\/]/).includes('..')) continue;
       docs.push(await readYamlDoc(join(workspacePath, rel)));
     }
   }
