@@ -11,6 +11,7 @@ import {
   canonicalWorkspaceRoot,
   containerClones,
   isContainerFolder,
+  isLinkableFolder,
   repoMatchKey,
 } from '@agentbox/relay';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
@@ -54,10 +55,19 @@ async function declaredRepos(folder: string): Promise<ContainerRepo[] | undefine
   return out;
 }
 
-/** The repos a container folder holds: its `repos:` when listed, else its clones' origins. */
-export async function scanContainerFolder(dir: string): Promise<ContainerScan | null> {
+/**
+ * The repos a container folder holds: its `repos:` when listed, else its clones'
+ * origins. A workspace scan recognises only a folder whose agentbox.yaml lists
+ * `repos:` or `include:`; `explicit` (`agentbox project link`) also takes any
+ * folder of two or more clones.
+ */
+export async function scanContainerFolder(
+  dir: string,
+  opts: { explicit?: boolean } = {},
+): Promise<ContainerScan | null> {
   const folder = await canonicalWorkspaceRoot(dir);
-  if (!(await isContainerFolder(folder))) return null;
+  const ok = opts.explicit ? await isLinkableFolder(folder) : await isContainerFolder(folder);
+  if (!ok) return null;
   const name = basename(folder);
   const declared = await declaredRepos(folder);
   if (declared?.length) return { folder, name, repos: declared, skipped: [] };

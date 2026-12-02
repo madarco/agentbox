@@ -94,7 +94,7 @@ export default function ProjectDetailPage() {
 
       {multi ? <ProjectRepos project={proj} /> : null}
 
-      <ProjectSeed projectId={id} />
+      <ProjectSeed projectId={id} multiRepo={multi} />
 
       {/* Restore lives on the project, not on a box: a bundle outlives the box it
           came from, so there is usually no box left to click. Self-hides when the

@@ -667,7 +667,7 @@ See [Configuration](/docs/configuration), [agentbox.yaml](/docs/agentbox-yaml), 
 
 A **project** is what a box is created from. Usually it is one repo. A **multi-repo project** holds
 several repos and owns none of them: on your computer it is a folder of clones (a folder that is not
-a repo itself and holds two or more clones, or whose `agentbox.yaml` lists `repos:`); on the hub it
+a repo itself, holding the clones); on the hub it
 is a record with its own id (`mr-…`), linked to that folder. One repo may belong to several projects
 (`api` on its own, and `shop` = `api` + `web`): each keeps its own boxes.
 
@@ -677,7 +677,8 @@ agentbox project link ~/src/shop --name shop
 agentbox project list                 # every project on the hub, with its kind and repos
 ```
 
-`link` reads each clone's `origin` (or the folder's `repos:` list), sends them with this machine's
+`link` takes any folder that is not a repo and holds two or more clones (or whose `agentbox.yaml`
+lists `repos:`). It reads each clone's `origin` (or the folder's `repos:` list), sends them with this machine's
 id and the folder, and prints the project. Running it again, after a hub restart too, finds the same
 project; the same folder of clones on another computer, or a project with the same repos made in the
 web UI, is joined rather than duplicated. Without a hub configured nothing changes: the folder is a project of its own, as before.
@@ -737,9 +738,11 @@ agentbox workspace rm -y              # unregisters only; the folder and its box
 agentbox workspace rm -y --force      # even while one of its managers reads as running
 ```
 
-A folder of clones inside the workspace (no `.git` of its own, and two or more clones or an
-`agentbox.yaml` that lists `repos:`) is listed as **one** project, a
-[multi-repo project](#multi-repo-projects), not one per clone.
+A folder inside the workspace (or the workspace folder itself) whose `agentbox.yaml` lists `repos:`
+or `include:` is listed as **one** project, a [multi-repo project](#multi-repo-projects), not one per
+clone. Clones alone, or a shared `agentbox.yaml` without those keys, never make one: a folder of
+unrelated repos stays a group of projects. Link any other folder of clones explicitly with
+`agentbox project link`.
 
 Every command below finds its workspace the same way: `--workspace <id|path>` if you pass one, else
 `$AGENTBOX_WORKSPACE` (which a hub-run manager's session has set), else the registered workspace

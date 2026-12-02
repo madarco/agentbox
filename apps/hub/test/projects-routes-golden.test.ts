@@ -106,6 +106,7 @@ function stubBackend(calls: Calls, script: Record<string, (...args: unknown[]) =
     'createMultiRepoProject',
     'setMultiRepoProjectRepos',
     'removeMultiRepoProject',
+    'multiRepoProjectOfFolderId',
     'getProjectConfig',
     'setProjectConfig',
   ];
@@ -195,6 +196,7 @@ async function scenario(): Promise<Recorded[]> {
       },
       recordLocalCheckouts: () => undefined,
       removeProject: () => removeAnswer,
+      multiRepoProjectOfFolderId: () => null,
       listBranches: () => branchesAnswer,
       listBots: () => botsAnswer,
       prepareRestore: () => restoreAnswer,

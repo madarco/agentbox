@@ -95,7 +95,7 @@ async function linkFolder(
   dir: string,
   name?: string,
 ): Promise<{ project: HubApiMultiRepoProject; created: boolean; folder: string }> {
-  const scan = await scanContainerFolder(dir);
+  const scan = await scanContainerFolder(dir, { explicit: true });
   if (!scan) {
     log.error(
       `${resolve(dir)} is not a folder of clones: a multi-repo project is a folder that is not a repo itself and holds two or more clones, or whose agentbox.yaml lists repos:. A single repo is already a project.`,

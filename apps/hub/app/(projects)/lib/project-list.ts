@@ -15,7 +15,7 @@ import { localFolderOf } from '../../(boxes)/lib/box-view';
 import type { Project } from '../../../lib/boxes/types';
 import { hostBranchOf, hostOriginOf } from '../../../lib/host-git';
 import { isLabProjectDir } from '../../../lib/bench-lab-project';
-import type { TenantScope } from '@agentbox/core';
+import type { TenantFilter } from '@agentbox/core';
 import { createMultiRepoStore, isMultiRepoProjectId } from './multi-repo-store';
 import { isHubWorkerClone } from './project-key';
 
@@ -173,10 +173,11 @@ export async function listProjects(
  */
 export async function resolveProjectPath(
   projectId: string,
-  tenant?: TenantScope,
+  tenant: TenantFilter,
 ): Promise<string | null> {
   // A multi-repo project is its container folder on THIS machine, when it has
-  // one, and only for its own organization when the caller names one.
+  // one, and only for the caller's organization: `tenant` is required so every
+  // caller says whose (the hub's own machinery passes ALL_ORGANIZATIONS).
   // TODO(multi-repo Phase 6): a record with no folder here is built by the worker from its repos.
   if (isMultiRepoProjectId(projectId)) {
     const me = tryGetMachineId();

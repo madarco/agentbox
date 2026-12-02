@@ -1,6 +1,7 @@
 // The multi-repo projects slice: the record store behind `/projects/multi-repo`,
 // `/projects/{id}/repos` and `/projects/{id}/config` (docs/plans/multi-repo-plan.md
 // §3.5, §4.4). Spread into the one backend by `lib/hub-backend.ts`.
+import { listProjectsConfigured, tryGetMachineId } from '@agentbox/config';
 import type { TenantScope } from '@agentbox/core';
 import type { BackendDeps } from '../../../lib/backend-deps';
 import type {
@@ -83,6 +84,19 @@ export function createMultiRepoProjectsBackend(
       const gone = await store.remove(id, tenant);
       if (gone) deps.notify();
       return gone;
+    },
+
+    async multiRepoProjectOfFolderId(folderId, tenant) {
+      const me = tryGetMachineId();
+      if (!me) return null;
+      const entry = (await listProjectsConfigured().catch(() => [])).find(
+        (e) => e.hash === folderId,
+      );
+      if (!entry) return null;
+      const rec = (await store.list(tenant)).find(
+        (r) => r.hosts[me]?.folder === entry.originalPath,
+      );
+      return rec ? { id: rec.id, name: rec.name } : null;
     },
 
     async getProjectConfig(id, tenant) {

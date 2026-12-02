@@ -6,10 +6,12 @@
 //
 // One JSON file per record under `<dir>/<id>.json`, written atomically under a
 // per-record lock. Creating by `(machineId, folder)` takes a store-wide lock so
-// two links of the same folder cannot mint two records.
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+// two links of the same folder cannot mint two records; the two locks are never
+// held together (see `link`).
+import { randomBytes } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
-import { withFileLock } from '@agentbox/config';
 import { organizationOf, type TenantFilter, type TenantScope } from '@agentbox/core';
 import { repoMatchKey } from '@agentbox/relay';
 import { STATE_DIR } from '@agentbox/sandbox-core';
@@ -20,8 +22,65 @@ export { isMultiRepoProjectId, MULTI_REPO_ID_PREFIX, newMultiRepoProjectId } fro
 /** Where the hub keeps the records. */
 export const MULTI_REPO_PROJECTS_DIR = path.join(STATE_DIR, 'hub', 'projects');
 
-/** Same short windows as the workspace store: these files sit on the dashboard poll path. */
-const LOCK = { staleMs: 2_000, acquireTimeoutMs: 5_000 };
+/**
+ * A hold is one read and one write (milliseconds); the stale time is far longer
+ * than any hold, so only a crashed holder's lock is ever broken. Reads take no
+ * lock, so a wait here never slows the dashboard poll.
+ */
+const LOCK: StrictLockOptions = { staleMs: 30_000, acquireTimeoutMs: 10_000 };
+
+export interface StrictLockOptions {
+  /** Age at which a lock is presumed left by a crashed holder and broken. */
+  staleMs: number;
+  /** How long to wait before giving up (with an error, never proceeding unlocked). */
+  acquireTimeoutMs: number;
+}
+
+/**
+ * `fn` under an exclusive lock on `${file}.lock`. Unlike `withFileLock`, it
+ * never runs `fn` without the lock (a timeout throws), and it removes the lock
+ * file only while it still holds ITS token: a holder whose lock was broken as
+ * stale cannot delete the next holder's.
+ */
+export async function withStrictLock<T>(
+  file: string,
+  fn: () => Promise<T>,
+  opts: StrictLockOptions = LOCK,
+): Promise<T> {
+  const lockPath = `${file}.lock`;
+  await mkdir(path.dirname(lockPath), { recursive: true });
+  const token = `${String(process.pid)}:${randomBytes(8).toString('hex')}`;
+  const deadline = Date.now() + opts.acquireTimeoutMs;
+  for (;;) {
+    try {
+      await writeFile(lockPath, token, { flag: 'wx', mode: 0o600 });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    const st = await stat(lockPath).catch(() => null);
+    if (st && Date.now() - st.mtimeMs > opts.staleMs) {
+      // Break it only if it is still the same stale file: two breakers must not
+      // remove each other's fresh lock.
+      const seen = await readFile(lockPath, 'utf8').catch(() => null);
+      const again = await stat(lockPath).catch(() => null);
+      if (seen !== null && again && again.mtimeMs === st.mtimeMs) {
+        await rm(lockPath, { force: true });
+      }
+      continue;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`timed out waiting for ${path.basename(lockPath)}; retry`);
+    }
+    await delay(25);
+  }
+  try {
+    return await fn();
+  } finally {
+    const mine = await readFile(lockPath, 'utf8').catch(() => null);
+    if (mine === token) await rm(lockPath, { force: true }).catch(() => {});
+  }
+}
 
 export const MAX_PROJECT_REPOS = 32;
 const MAX_URL = 2048;
@@ -173,7 +232,7 @@ export interface MultiRepoStore {
   /** Every record of `tenant`'s organization (all of them with no tenant: the hub's own machinery). */
   list(tenant?: TenantFilter): Promise<MultiRepoProjectRecord[]>;
   /** `null` for an unknown id or another organization's record. */
-  get(id: string, tenant?: TenantScope): Promise<MultiRepoProjectRecord | null>;
+  get(id: string, tenant?: TenantFilter): Promise<MultiRepoProjectRecord | null>;
   create(input: {
     name: string;
     repos: ProjectRepo[];
@@ -199,9 +258,17 @@ export interface MultiRepoStore {
 }
 
 export function createMultiRepoStore(
-  opts: { dir?: string; newId?: () => string; now?: () => Date } = {},
+  opts: {
+    dir?: string;
+    newId?: () => string;
+    now?: () => Date;
+    /** Lock timings (a seam for tests). */
+    lock?: StrictLockOptions;
+  } = {},
 ): MultiRepoStore {
   const dir = opts.dir ?? MULTI_REPO_PROJECTS_DIR;
+  const lockOpts = opts.lock ?? LOCK;
+  const locked = <T>(file: string, fn: () => Promise<T>) => withStrictLock(file, fn, lockOpts);
   const newId = opts.newId ?? newMultiRepoProjectId;
   const now = () => (opts.now ? opts.now() : new Date()).toISOString();
   const fileOf = (id: string) => path.join(dir, `${id}.json`);
@@ -277,131 +344,103 @@ export function createMultiRepoStore(
 
     async get(id, tenant) {
       const rec = await read(id);
-      return rec && (!tenant || sameTenant(rec, tenant)) ? rec : null;
+      const org = tenant ? organizationOf(tenant) : null;
+      return rec && (org === null || rec.organizationId === org) ? rec : null;
     },
 
     async create(input) {
-      return withFileLock(
-        createLock,
-        async () => {
-          const rec = fresh(input);
-          await write(rec);
-          return rec;
-        },
-        LOCK,
-      );
+      return locked(createLock, async () => {
+        const rec = fresh(input);
+        await write(rec);
+        return rec;
+      });
     },
 
+    // Decide under the store-wide lock (list, match, or mint and write a new
+    // record), then touch an existing record under ITS lock only after the
+    // store-wide one is released: holding one while waiting on the other is
+    // what let a slow record lock outlive the create lock's stale time.
     async link(input) {
-      return withFileLock(
-        createLock,
-        async () => {
-          const found = (await listAll()).find(
-            (r) => sameTenant(r, input.tenant) && r.hosts[input.machineId]?.folder === input.folder,
-          );
-          if (found) {
-            // Under the record's own lock too: an edit of its repos or config may be in flight.
-            const next = await withFileLock(
-              fileOf(found.id),
-              async () => {
-                const current = await read(found.id);
-                // Deleted since the listing: the folder is unlinked, and a link must not revive it.
-                if (!current) return null;
-                const host = current.hosts[input.machineId] ?? found.hosts[input.machineId]!;
-                const rec: MultiRepoProjectRecord = {
-                  ...current,
-                  hosts: {
-                    ...current.hosts,
-                    [input.machineId]: {
-                      ...host,
-                      ...(input.label ? { label: input.label } : {}),
-                      seenAt: now(),
-                    },
-                  },
-                };
-                await write(rec);
-                return rec;
+      const sameFolder = (r: MultiRepoProjectRecord) =>
+        r.hosts[input.machineId]?.folder === input.folder;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const decision = await locked(
+          createLock,
+          async (): Promise<
+            | { kind: 'created'; record: MultiRepoProjectRecord }
+            | { kind: 'found' | 'twin'; id: string }
+          > => {
+            const all = (await listAll()).filter((r) => sameTenant(r, input.tenant));
+            const found = all.find(sameFolder);
+            if (found) return { kind: 'found', id: found.id };
+            const made = input.make();
+            // Another machine's copy of the same project: a record with the same
+            // repos and no folder on this machine yet gains this folder, the way
+            // a workspace merges a second checkout. Never one this machine
+            // already maps elsewhere: that is a second working copy of its own.
+            const want = repoSetKey(made.repos);
+            const twin = all.find((r) => !r.hosts[input.machineId] && repoSetKey(r.repos) === want);
+            if (twin) return { kind: 'twin', id: twin.id };
+            const record = fresh({
+              ...made,
+              tenant: input.tenant,
+              host: { machineId: input.machineId, folder: input.folder, label: input.label },
+            });
+            await write(record);
+            return { kind: 'created', record };
+          },
+        );
+        if (decision.kind === 'created') return { record: decision.record, created: true };
+        const joined = await locked(fileOf(decision.id), async () => {
+          const current = await read(decision.id);
+          // Deleted since the decision: never revive it; decide again.
+          if (!current) return null;
+          const host = current.hosts[input.machineId];
+          // This machine linked another folder to it meanwhile: decide again.
+          if (host && host.folder !== input.folder) return null;
+          const rec: MultiRepoProjectRecord = {
+            ...current,
+            hosts: {
+              ...current.hosts,
+              [input.machineId]: {
+                folder: input.folder,
+                ...(input.label
+                  ? { label: input.label }
+                  : host?.label
+                    ? { label: host.label }
+                    : {}),
+                seenAt: now(),
               },
-              LOCK,
-            );
-            if (next) return { record: next, created: false };
-          }
-          const made = input.make();
-          // Another machine's copy of the same project: a record with the same
-          // repos and no folder on this machine yet gains this folder, the way
-          // a workspace merges a second checkout. Never one this machine
-          // already maps elsewhere: that is a second working copy of its own.
-          const want = repoSetKey(made.repos);
-          const twin = (await listAll()).find(
-            (r) =>
-              sameTenant(r, input.tenant) &&
-              !r.hosts[input.machineId] &&
-              repoSetKey(r.repos) === want,
-          );
-          if (twin) {
-            const joined = await withFileLock(
-              fileOf(twin.id),
-              async () => {
-                const current = await read(twin.id);
-                if (!current || current.hosts[input.machineId]) return null;
-                const rec: MultiRepoProjectRecord = {
-                  ...current,
-                  hosts: {
-                    ...current.hosts,
-                    [input.machineId]: {
-                      folder: input.folder,
-                      ...(input.label ? { label: input.label } : {}),
-                      seenAt: now(),
-                    },
-                  },
-                  updatedAt: now(),
-                };
-                await write(rec);
-                return rec;
-              },
-              LOCK,
-            );
-            if (joined) return { record: joined, created: false };
-          }
-          const rec = fresh({
-            ...made,
-            tenant: input.tenant,
-            host: { machineId: input.machineId, folder: input.folder, label: input.label },
-          });
+            },
+            ...(host ? {} : { updatedAt: now() }),
+          };
           await write(rec);
-          return { record: rec, created: true };
-        },
-        LOCK,
-      );
+          return rec;
+        });
+        if (joined) return { record: joined, created: false };
+      }
+      throw new Error(`could not link ${input.folder}: the project records kept changing`);
     },
 
     async update(id, tenant, fn) {
       if (!isMultiRepoProjectId(id)) return null;
-      return withFileLock(
-        fileOf(id),
-        async () => {
-          const current = await read(id);
-          if (!current || !sameTenant(current, tenant)) return null;
-          const next = { ...fn(current), id: current.id, updatedAt: now() };
-          await write(next);
-          return next;
-        },
-        LOCK,
-      );
+      return locked(fileOf(id), async () => {
+        const current = await read(id);
+        if (!current || !sameTenant(current, tenant)) return null;
+        const next = { ...fn(current), id: current.id, updatedAt: now() };
+        await write(next);
+        return next;
+      });
     },
 
     async remove(id, tenant) {
       if (!isMultiRepoProjectId(id)) return false;
-      return withFileLock(
-        fileOf(id),
-        async () => {
-          const rec = await read(id);
-          if (!rec || !sameTenant(rec, tenant)) return false;
-          await rm(fileOf(id), { force: true });
-          return true;
-        },
-        LOCK,
-      );
+      return locked(fileOf(id), async () => {
+        const rec = await read(id);
+        if (!rec || !sameTenant(rec, tenant)) return false;
+        await rm(fileOf(id), { force: true });
+        return true;
+      });
     },
   };
 }

@@ -133,31 +133,38 @@ async function firstLevelClones(dir: string): Promise<string[]> {
   return out.sort((a, b) => a.localeCompare(b));
 }
 
-/** Does an agentbox.yaml declare a top-level `repos:` key? A line test, no YAML parse. */
+/**
+ * Does the folder's agentbox.yaml declare a top-level `repos:` or `include:`?
+ * A line test, no YAML parse: either key says the file sets up several repos.
+ */
 async function declaresRepos(dir: string): Promise<boolean> {
   const text = await readFile(join(dir, 'agentbox.yaml'), 'utf8').catch(() => '');
-  return /^repos\s*:/m.test(text);
+  return /^(?:repos|include)\s*:/m.test(text);
 }
 
 /**
- * A container folder: not a repo itself, and either its `agentbox.yaml` lists
- * `repos:` or it holds two or more first-level clones. It is ONE project (a
- * multi-repo project, docs/plans/multi-repo-plan.md §3.5), not one per clone.
+ * A container folder, as a scan recognises one by itself: not a repo, and its
+ * `agentbox.yaml` lists `repos:` or `include:`. It is ONE project (a multi-repo
+ * project, docs/plans/multi-repo-plan.md §3.5), not one per clone.
  *
- * `requireConfig`: count clones only when the folder has an `agentbox.yaml`
- * (what makes a folder a project on the PC, `findProjectRoot`). A workspace
- * root is a folder of clones too, and is a workspace, not a project, unless its
- * file says otherwise.
+ * Clones alone, or a plain `agentbox.yaml`, never make one here: a folder of
+ * unrelated repos (`~/Projects`) or a workspace with a shared file is a group of
+ * projects, and a scan must not turn it into a hub record nobody asked for.
+ * `agentbox project link` is the explicit way for any other folder
+ * ({@link isLinkableFolder}).
  */
-export async function isContainerFolder(
-  dir: string,
-  opts: { requireConfig?: boolean } = {},
-): Promise<boolean> {
+export async function isContainerFolder(dir: string): Promise<boolean> {
+  if (await stat(join(dir, '.git')).catch(() => null)) return false;
+  return declaresRepos(dir);
+}
+
+/**
+ * What an explicit link accepts: a container folder, or any folder that is not
+ * a repo and holds two or more clones.
+ */
+export async function isLinkableFolder(dir: string): Promise<boolean> {
   if (await stat(join(dir, '.git')).catch(() => null)) return false;
   if (await declaresRepos(dir)) return true;
-  if (opts.requireConfig && !(await stat(join(dir, 'agentbox.yaml')).catch(() => null))) {
-    return false;
-  }
   return (await firstLevelClones(dir)).length >= 2;
 }
 
@@ -188,9 +195,9 @@ async function looksLikeProject(dir: string): Promise<boolean> {
  */
 export async function scanWorkspaceProjects(root: string): Promise<string[]> {
   const out: string[] = [];
-  // A workspace whose own agentbox.yaml makes it a container folder is one
-  // project: its clones are its repos.
-  if (await isContainerFolder(root, { requireConfig: true })) return [root];
+  // A workspace whose own agentbox.yaml lists its repos is one project: its
+  // clones are its repos.
+  if (await isContainerFolder(root)) return [root];
   if (await looksLikeProject(root)) out.push(root);
   let entries: { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
   try {
@@ -203,7 +210,7 @@ export async function scanWorkspaceProjects(root: string): Promise<string[]> {
     if (!e.isDirectory() && !e.isSymbolicLink()) continue;
     if (e.name.startsWith('.') || SCAN_SKIP.has(e.name)) continue;
     const dir = join(root, e.name);
-    if ((await looksLikeProject(dir)) || (await isContainerFolder(dir))) subs.push(dir);
+    if (await looksLikeProject(dir)) subs.push(dir);
   }
   subs.sort((a, b) => a.localeCompare(b));
   out.push(...subs);
@@ -653,11 +660,16 @@ function matchWorkspace(
   const repos = new Set(
     projects.map((p) => repoMatchKey(p.repoUrl)).filter((r): r is string => Boolean(r)),
   );
-  if (repos.size === 0) return undefined;
+  // A folder of clones is listed by its multi-repo project, which carries no repoUrl.
+  const projectIds = new Set(
+    projects.map((p) => p.projectId).filter((id): id is string => Boolean(id)),
+  );
+  if (repos.size === 0 && projectIds.size === 0) return undefined;
   return records.find(
     (r) =>
       hostEntryOf(r.hosts, input.machine) === undefined &&
       r.projects.some((p) => {
+        if (p.projectId && projectIds.has(p.projectId)) return true;
         const repo = repoMatchKey(p.repoUrl);
         return repo !== undefined && repos.has(repo);
       }),

@@ -56,7 +56,7 @@ export function createBoxCreateBackend({
    * registration rather than from `git remote` in a folder that isn't there.
    */
   async function projectRepoUrl(projectId: string, scope: TenantScope): Promise<string | null> {
-    const path = await resolveProjectPath(projectId);
+    const path = await resolveProjectPath(projectId, scope);
     if (path && existsSync(path)) {
       const origin = await hostOriginOf(path);
       if (origin) return origin;
@@ -447,9 +447,9 @@ export function createBoxCreateBackend({
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     },
-    async createPreflight(input): Promise<CreatePreflightResult> {
+    async createPreflight(input, tenant): Promise<CreatePreflightResult> {
       const empty: CreatePreflightResult = { prompts: [], unavailable: [] };
-      const workspace = input.projectId ? await resolveProjectPath(input.projectId) : null;
+      const workspace = input.projectId ? await resolveProjectPath(input.projectId, tenant) : null;
       // A control box's projects are repos, not folders: its worker clones them
       // on the VPS and can read neither the caller's `agentbox.yaml` nor their
       // host logins. Say so — a client that is told carry is unavailable can

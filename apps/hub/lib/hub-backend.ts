@@ -129,11 +129,13 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     }),
     boxTenant: (id) => boxScope.tenantOf(id),
     pendingApprovalBoxIds: () => handle.prompts.all().map((p) => p.boxId),
+    // The hub's own machinery (timeline, managers): every organization's projects.
     async projectBranch(projectId) {
-      const root = await resolveProjectPath(projectId);
+      const root = await resolveProjectPath(projectId, ALL_ORGANIZATIONS);
       return root ? readCurrentBranch(root) : undefined;
     },
-    projectRoot: async (projectId) => (await resolveProjectPath(projectId)) ?? undefined,
+    projectRoot: async (projectId) =>
+      (await resolveProjectPath(projectId, ALL_ORGANIZATIONS)) ?? undefined,
   };
   // The relay records a push a box made with its own credentials (a leased or
   // `direct` push), and has no provider modules to measure it with — it never

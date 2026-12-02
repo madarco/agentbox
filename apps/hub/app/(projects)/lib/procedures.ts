@@ -101,7 +101,15 @@ export const projectsRouter = hub.projects.router({
     // The backend's remove is idempotent (ok even when nothing was registered),
     // so an unknown id is answered 404 here.
     if (!(await projectExists(input.id, tenant))) {
-      throw apiError('not_found', `unknown project ${input.id}`);
+      const linked = isMultiRepoProjectId(input.id)
+        ? null
+        : await backend.multiRepoProjectOfFolderId(input.id, tenant).catch(() => null);
+      throw apiError(
+        'not_found',
+        linked
+          ? `project ${input.id} is the folder of the multi-repo project ${linked.name} (${linked.id}); delete that project instead`
+          : `unknown project ${input.id}`,
+      );
     }
     if (isMultiRepoProjectId(input.id)) {
       const { boxes } = await readState({ tenant });
@@ -184,8 +192,8 @@ export const projectsRouter = hub.projects.router({
       };
     }),
 
-  bots: p.bots.use(withBackend).handler(async ({ context: { backend }, input }) => {
-    const res = await backend.listBots(input.id);
+  bots: p.bots.use(withBackend).handler(async ({ context: { backend, tenant }, input }) => {
+    const res = await backend.listBots(input.id, tenant);
     if (!res.ok) throw apiError('not_found', res.error);
     return { bots: res.bots };
   }),
@@ -194,7 +202,7 @@ export const projectsRouter = hub.projects.router({
     .use(withBackend)
     .use(rejectInvalidJson)
     .handler(async ({ context: { backend, tenant }, input }) => {
-      const prepared = await backend.prepareRestore(input.params.id, input.body);
+      const prepared = await backend.prepareRestore(input.params.id, input.body, tenant);
       if (!prepared.ok) throw actionError(prepared.error);
       const created = await backend.create(restoreCreateInput(prepared), undefined, tenant);
       if (!created.ok) throw actionError(created.error);
@@ -215,7 +223,7 @@ export const projectsRouter = hub.projects.router({
     if (!(await projectExists(input.id, tenant))) {
       throw apiError('not_found', `unknown project ${input.id}`);
     }
-    const res = await backend.listBranches(input.id);
+    const res = await backend.listBranches(input.id, tenant);
     if (!res.ok) throw apiError('invalid_request', res.error);
     return { current: res.current, branches: res.branches };
   }),
@@ -235,10 +243,13 @@ export const projectsRouter = hub.projects.router({
   createPreflight: p.createPreflight
     .use(withBackend)
     .use(rejectInvalidJson)
-    .handler(async ({ context: { backend }, input }) => {
+    .handler(async ({ context: { backend, tenant }, input }) => {
       // `prompts` is typed `unknown[]` on the backend to keep @agentbox/core out
       // of the Next bundle; the output schema checks the shape.
-      const res = await backend.createPreflight({ ...input.body, projectId: input.params.id });
+      const res = await backend.createPreflight(
+        { ...input.body, projectId: input.params.id },
+        tenant,
+      );
       return res as CreatePreflight;
     }),
 

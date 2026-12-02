@@ -53,7 +53,9 @@ describe('scanContainerFolder', () => {
     await clone(join(root, 'api'), 'https://github.com/acme/api.git');
     await clone(join(root, 'web'), 'https://github.com/acme/web.git');
     await clone(join(root, 'scratch'));
-    const scan = await scanContainerFolder(root);
+    // A workspace scan does not take clones alone; `project link` does.
+    expect(await scanContainerFolder(root)).toBeNull();
+    const scan = await scanContainerFolder(root, { explicit: true });
     expect(scan?.folder).toBe(root);
     expect(scan?.repos).toEqual([
       { url: 'https://github.com/acme/api.git', path: 'api' },
@@ -74,6 +76,6 @@ describe('scanContainerFolder', () => {
     ]);
     const repo = await realpath(await mkdtemp(join(tmpdir(), 'repo-')));
     await clone(repo, 'https://github.com/acme/api.git');
-    expect(await scanContainerFolder(repo)).toBeNull();
+    expect(await scanContainerFolder(repo, { explicit: true })).toBeNull();
   });
 });

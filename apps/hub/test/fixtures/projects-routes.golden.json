@@ -252,7 +252,17 @@
     "call": "unknown: DELETE /projects/nope",
     "status": 404,
     "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project nope\"}}",
-    "backend": []
+    "backend": [
+      {
+        "multiRepoProjectOfFolderId": [
+          "nope",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
   },
   {
     "call": "has boxes: DELETE /projects/p1",
@@ -291,7 +301,11 @@
     "backend": [
       {
         "listBranches": [
-          "p1"
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
         ]
       }
     ]
@@ -303,7 +317,11 @@
     "backend": [
       {
         "listBranches": [
-          "p1"
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
         ]
       }
     ]
@@ -315,7 +333,11 @@
     "backend": [
       {
         "listBranches": [
-          "p1"
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
         ]
       }
     ]
@@ -351,7 +373,11 @@
     "backend": [
       {
         "listBots": [
-          "p9"
+          "p9",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
         ]
       }
     ]
@@ -363,7 +389,11 @@
     "backend": [
       {
         "listBots": [
-          "p1"
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
         ]
       }
     ]
@@ -450,6 +480,10 @@
           "p1",
           {
             "bot": "claw"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -466,6 +500,10 @@
           {
             "bot": "claw",
             "force": false
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -481,6 +519,10 @@
           "p1",
           {
             "bot": "claw"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       },
@@ -521,6 +563,10 @@
             "into": "/srv/claw2",
             "force": true,
             "persistent": true
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       },
@@ -556,6 +602,10 @@
           {
             "bot": "claw",
             "into": ""
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       },
@@ -639,6 +689,10 @@
             "provider": "hetzner",
             "carryAsk": true,
             "projectId": "p1"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -654,6 +708,10 @@
           {
             "agent": "none",
             "projectId": "p1"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -669,6 +727,10 @@
           {
             "agent": "claude",
             "projectId": "nope"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }

@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +16,7 @@ import {
   isMultiRepoProjectId,
   newMultiRepoProjectId,
   normalizeRepos,
+  withStrictLock,
 } from '../app/(projects)/lib/multi-repo-store';
 import { createMultiRepoProjectsBackend } from '../app/(projects)/lib/multi-repo-projects';
 
@@ -235,5 +243,71 @@ describe('multi-repo projects slice', () => {
     const cleared = await backend.setProjectConfig(id, '  \n', ORG_A);
     expect(cleared).toMatchObject({ ok: true, config: null });
     expect((await backend.getMultiRepoProject(id, ORG_A))?.repos).toHaveLength(2);
+  });
+});
+
+describe('multi-repo store locks', () => {
+  const repos = [{ url: API, path: 'api', primary: true as const }];
+
+  it('a leftover record lock fails that link, never duplicates it, and never blocks other links', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mr-lock-'));
+    const s = createMultiRepoStore({ dir, lock: { staleMs: 60_000, acquireTimeoutMs: 300 } });
+    const first = await s.link({
+      machineId: M1,
+      folder: '/f',
+      tenant: ORG_A,
+      make: () => ({ name: 'f', repos }),
+    });
+    // Another process holds the record's lock (fresh, so not stale).
+    writeFileSync(join(dir, `${first.record.id}.json.lock`), 'other:token');
+    const stuck = s.link({
+      machineId: M1,
+      folder: '/f',
+      tenant: ORG_A,
+      make: () => ({ name: 'f', repos }),
+    });
+    // The store-wide lock is not held while it waits: another folder links at once.
+    const other = await s.link({
+      machineId: M1,
+      folder: '/g',
+      tenant: ORG_A,
+      make: () => ({ name: 'g', repos: [{ url: WEB, path: 'web', primary: true }] }),
+    });
+    expect(other.created).toBe(true);
+    await expect(stuck).rejects.toThrow(/timed out/);
+    // Nothing was created for /f, and the other process's lock is still its own.
+    expect((await s.list(ORG_A)).filter((r) => r.hosts[M1]?.folder === '/f')).toHaveLength(1);
+    expect(readFileSync(join(dir, `${first.record.id}.json.lock`), 'utf8')).toBe('other:token');
+  });
+
+  it('breaks a stale lock left by a crashed holder', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mr-lock-'));
+    const s = createMultiRepoStore({ dir, lock: { staleMs: 1_000, acquireTimeoutMs: 2_000 } });
+    const lock = join(dir, '_create.lock');
+    writeFileSync(lock, 'dead:token');
+    const old = new Date(Date.now() - 10_000);
+    utimesSync(lock, old, old);
+    const res = await s.link({
+      machineId: M1,
+      folder: '/f',
+      tenant: ORG_A,
+      make: () => ({ name: 'f', repos }),
+    });
+    expect(res.created).toBe(true);
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it('removes only its own lock file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mr-lock-'));
+    const file = join(dir, 'x');
+    await withStrictLock(
+      file,
+      async () => {
+        // Broken as stale and taken by someone else while this holder ran.
+        writeFileSync(`${file}.lock`, 'next:token');
+      },
+      { staleMs: 30_000, acquireTimeoutMs: 1_000 },
+    );
+    expect(readFileSync(`${file}.lock`, 'utf8')).toBe('next:token');
   });
 });
