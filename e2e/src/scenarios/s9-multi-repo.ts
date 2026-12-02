@@ -439,7 +439,34 @@ export const s9: ScenarioDef = {
       name: 'a checkpoint of the two-repo box restores both repos on the new box branch',
       covers: ['MREPO-004'],
       group: 'checkpoint',
+      // A restore puts each repo on the new box's branch at the HOST base ref and keeps
+      // only the gitignored warm tree (docs/create-and-checkpoints.md, "Restore"), so the
+      // source box's commits are dropped by design; a gitignored marker must survive.
       fn: async (ctx) => {
+        const marker = 'e2e-s9-warm.txt';
+        const token = (p: string) => `warm ${ctx.opts.runId} ${ctx.target.slug} ${p}`;
+        for (const p of [APP, LIB]) {
+          await boxSh(
+            ctx,
+            ctx.box(),
+            [
+              `cd ${p}`,
+              'ex=$(git rev-parse --git-path info/exclude)',
+              'mkdir -p "$(dirname "$ex")"',
+              `grep -qxF '${marker}' "$ex" 2>/dev/null || printf '%s\\n' '${marker}' >> "$ex"`,
+              `printf '%s' '${token(p)}' > ${marker}`,
+            ].join(' && '),
+          );
+          const st = await inBox(
+            ctx,
+            ctx.box(),
+            `git -C ${p} status --porcelain --untracked-files=all`,
+          );
+          if (st.includes(marker))
+            throw new Error(
+              `/workspace/${p}/${marker} is not ignored before the checkpoint:\n${st}`,
+            );
+        }
         await ab(['checkpoint', 'create', ctx.box(), '--name', v(ctx).checkpoint, '-y'], {
           cwd: v(ctx).folder,
           log: ctx.log,
@@ -449,11 +476,14 @@ export const s9: ScenarioDef = {
         await createBox(ctx, box, v(ctx).folder, ['--snapshot', v(ctx).checkpoint]);
         const branch = `agentbox/${box}`;
         for (const p of [APP, LIB]) {
-          await expectRepo(ctx, box, p, { branch });
-          const log = await inBox(ctx, box, `git -C ${p} log --format=%s -20`);
-          const subject = v(ctx).subjects[p] ?? '';
-          if (!log.split('\n').some((l) => l.trim() === subject))
-            throw new Error(`/workspace/${p} in ${box} lacks the commit "${subject}":\n${log}`);
+          await expectRepo(ctx, box, p, { branch, head: v(ctx).heads[p] });
+          const got = (
+            await boxSh(ctx, box, `cat ${p}/${marker}`, { allowFail: true })
+          ).stdout.trim();
+          if (got !== token(p))
+            throw new Error(
+              `/workspace/${p}/${marker} in ${box} is "${got}", want "${token(p)}" (the warm tree was not restored)`,
+            );
         }
         await destroyBoxes(ctx, [box]);
       },

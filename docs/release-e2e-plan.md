@@ -150,7 +150,7 @@ A box holding two repos ([`plans/multi-repo-plan.md`](./plans/multi-repo-plan.md
    - Cloud targets: `create` reports `/workspace/lib  cloned from <url>`, the box has it at the remote's default-branch HEAD on the box branch, and a push with `--repo lib` lands on GitHub.
    - Docker targets: `create` fails with the documented `docker boxes need a local checkout of <repo>; clone it or use a cloud provider`, and no box is left.
    - Skipped on remote-docker, which resolves it like a cloud box.
-4. **Checkpoint** (every target). `checkpoint create` on the step 1 box, then `create --snapshot` from the same folder: both repos are on the new box's branch and carry step 1's commits.
+4. **Checkpoint** (every target). A gitignored marker in each repo of the step 1 box (listed in that repo's `info/exclude`), then `checkpoint create` and `create --snapshot` from the same folder. Both repos are on the new box's branch at the host base HEAD, and both markers survived. A restore resets each repo to the host base ref and keeps only the gitignored warm tree ([`create-and-checkpoints.md`](./create-and-checkpoints.md), Restore), so step 1's commits are not expected on the new box.
 5. **Hub payload** (every target). `GET /api/v1/boxes` gives the step 1 box `repos[]` with `app` and `lib`, `app` alone marked `primary`, both on the box branch. A one-repo box made for the check has no `repos`.
 
 Steps 2 to 5 are separate groups: a failure in one does not skip the others, only a failure in step 1 does. Each step destroys the boxes it made, so the scenario holds at most two at once. The sweep deletes the run's branches and closes its PRs on both repos.
