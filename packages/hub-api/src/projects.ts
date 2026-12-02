@@ -1171,7 +1171,7 @@ export const projectsContract = {
       tags: ['Projects'],
       summary: 'Create a multi-repo project, or find the one a folder is linked to',
       description:
-        "A multi-repo project holds several repos and owns none of them: on a PC it is a folder of clones, on the hub this record, with a generated id. Each repo's `path` is its folder under `/workspace` (default: the repo name); the primary is the one flagged, else the first. URLs must carry no credentials. With `host`, the call is idempotent: the record already linked to that machine's folder is returned (`created: false`), else a new one is created and linked to it. A device token may only link its own machine. One repo may belong to several projects.",
+        "A multi-repo project holds several repos and owns none of them: on a PC it is a folder of clones, on the hub this record, with a generated id. Each repo's `path` is its folder under `/workspace` (default: the repo name); the primary is the one flagged, else the first. URLs must carry no credentials. With `host`, the call is idempotent: the project already linked to that machine's folder is returned (`created: false`); else a project with the same repos and no folder on that machine yet gains this one (another PC's copy, or one made in the web UI); else a new one is created and linked to it. A device token may only link its own machine. One repo may belong to several projects.",
       successDescription: 'The project, and whether it was created',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable'))

@@ -104,15 +104,32 @@ describe('multi-repo store', () => {
     });
     expect(again).toMatchObject({ created: false, record: { id: first.record.id } });
     expect(again.record.hosts[M1]).toMatchObject({ folder: '/home/u/shop', label: 'laptop' });
-    // Same path on another machine is another folder.
-    const other = await b.link({
+    // Another machine's folder with the same repos joins the same project.
+    const second = await b.link({
       machineId: M2,
-      folder: '/home/u/shop',
+      folder: '/Users/x/src/shop',
       tenant: ORG_A,
       make: () => ({ name: 'shop', repos }),
     });
+    expect(second).toMatchObject({ created: false, record: { id: first.record.id } });
+    expect(Object.keys(second.record.hosts).sort()).toEqual([M1, M2].sort());
+    // A second working copy on a machine that already has one is its own project.
+    const copy = await b.link({
+      machineId: M2,
+      folder: '/Users/x/src/shop-2',
+      tenant: ORG_A,
+      make: () => ({ name: 'shop', repos }),
+    });
+    expect(copy.created).toBe(true);
+    // Other repos: another project.
+    const other = await b.link({
+      machineId: M1,
+      folder: '/home/u/other',
+      tenant: ORG_A,
+      make: () => ({ name: 'other', repos: [{ url: WEB, path: 'web', primary: true }] }),
+    });
     expect(other.created).toBe(true);
-    expect(readdirSync(dir).filter((f) => f.endsWith('.json'))).toHaveLength(2);
+    expect(readdirSync(dir).filter((f) => f.endsWith('.json'))).toHaveLength(3);
   });
 
   it('two concurrent links of one folder make one record', async () => {

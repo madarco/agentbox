@@ -157,6 +157,14 @@ export function primaryRepo(rec: Pick<MultiRepoProjectRecord, 'repos'>): Project
   return rec.repos.find((r) => r.primary) ?? rec.repos[0];
 }
 
+/** A repo list as a set: the same repos, whatever their order, folders or primary. */
+function repoSetKey(repos: readonly ProjectRepo[]): string {
+  return repos
+    .map((r) => repoMatchKey(r.url) ?? r.url)
+    .sort()
+    .join('\n');
+}
+
 function sameTenant(rec: MultiRepoProjectRecord, tenant: TenantScope): boolean {
   return rec.organizationId === tenant.organizationId;
 }
@@ -319,6 +327,42 @@ export function createMultiRepoStore(
             if (next) return { record: next, created: false };
           }
           const made = input.make();
+          // Another machine's copy of the same project: a record with the same
+          // repos and no folder on this machine yet gains this folder, the way
+          // a workspace merges a second checkout. Never one this machine
+          // already maps elsewhere: that is a second working copy of its own.
+          const want = repoSetKey(made.repos);
+          const twin = (await listAll()).find(
+            (r) =>
+              sameTenant(r, input.tenant) &&
+              !r.hosts[input.machineId] &&
+              repoSetKey(r.repos) === want,
+          );
+          if (twin) {
+            const joined = await withFileLock(
+              fileOf(twin.id),
+              async () => {
+                const current = await read(twin.id);
+                if (!current || current.hosts[input.machineId]) return null;
+                const rec: MultiRepoProjectRecord = {
+                  ...current,
+                  hosts: {
+                    ...current.hosts,
+                    [input.machineId]: {
+                      folder: input.folder,
+                      ...(input.label ? { label: input.label } : {}),
+                      seenAt: now(),
+                    },
+                  },
+                  updatedAt: now(),
+                };
+                await write(rec);
+                return rec;
+              },
+              LOCK,
+            );
+            if (joined) return { record: joined, created: false };
+          }
           const rec = fresh({
             ...made,
             tenant: input.tenant,

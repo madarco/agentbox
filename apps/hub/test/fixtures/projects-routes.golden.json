@@ -1497,7 +1497,7 @@
   {
     "call": "mr linked: POST /projects/multi-repo",
     "status": 200,
-    "body": "{\"project\":{\"id\":\"mr-0000000000000002\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\",\"primary\":true},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"web\"}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":true}",
+    "body": "{\"project\":{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\"},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"site\",\"primary\":true}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":false}",
     "backend": [
       {
         "createMultiRepoProject": [
@@ -1528,7 +1528,7 @@
   {
     "call": "mr linked again: POST /projects/multi-repo",
     "status": 200,
-    "body": "{\"project\":{\"id\":\"mr-0000000000000002\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\",\"primary\":true},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"web\"}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":false}",
+    "body": "{\"project\":{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\"},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"site\",\"primary\":true}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":false}",
     "backend": [
       {
         "createMultiRepoProject": [
@@ -1601,7 +1601,7 @@
   {
     "call": "repos ok: PUT /projects/mr-0000000000000001/repos",
     "status": 200,
-    "body": "{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\",\"primary\":true}],\"hosts\":{},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"}",
+    "body": "{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\",\"primary\":true}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"}",
     "backend": [
       {
         "setMultiRepoProjectRepos": [
