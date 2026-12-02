@@ -379,9 +379,10 @@ async function seedFromGitClone(args: SeedFromGitCloneArgs): Promise<RepoSeedCon
     //   - undefined → adaptive default (200, may rebuild at 100 if >20 MB)
     //   - 0         → full history (no `--depth` flag)
     //   - N > 0     → fixed shallow depth, no rebuild
-    // Shallow history is fine here because `git push` from inside the box
-    // travels through the host relay's bundle pull-back, which resolves the
-    // merge base against the host repo's full history.
+    // Shallow history is fine here: `git push` from inside the box travels
+    // through the host relay's bundle pull-back, and that bundle declares its
+    // base commits, which the host fetches from the remote when it lacks them
+    // (a control box's empty scratch repo; see relay `push-bundle.ts`).
     const configured = args.bundleDepth;
     const adaptive = configured === undefined;
     const initialDepth: number | null = adaptive

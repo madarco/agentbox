@@ -712,7 +712,12 @@ supported" error so the in-box RPC unblocks):
 
 - `git.push` / `git.fetch` — bundle pull-back through the host's main
   repo (lets the host's SSH keys do the real push without ever sending
-  them into the sandbox).
+  them into the sandbox). On a control box there is no checkout, so the push
+  goes through an empty scratch repo. The box clone is shallow, so the box
+  bundles its branch against its view of the remote (falling back to its
+  shallow boundary) and the host fetches the bundle's prerequisites from the
+  registered origin at depth 1 before taking the bundle
+  (`packages/relay/src/push-bundle.ts`).
 - `cp.toHost` / `cp.fromHost` — via `uploadToCloudBox` /
   `downloadFromCloudBox` from sandbox-cloud, gated by `askPrompt`. On a
   **control box** these are brokered instead of executed: the files are on the

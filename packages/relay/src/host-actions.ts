@@ -76,6 +76,11 @@ import {
 } from './gh.js';
 import { gitAccountEnv } from './git-accounts.js';
 import {
+  boxBundleCommand,
+  fillBundlePrerequisites,
+  readBundlePrerequisites,
+} from './push-bundle.js';
+import {
   decideHostInitiatedPush,
   hashRpcParams,
   type HostInitiatedTokens,
@@ -1647,10 +1652,11 @@ async function runDownloadRpc(
  * in a `finally` — so `dir` is a throwaway repo we initialize per call and
  * `remote` is the registered origin URL.
  *
- * A scratch repo is enough because `git bundle create <file> <branch>` is
- * self-contained: it carries the branch's full history with no prerequisites, so
- * unbundling into an empty repo yields a pushable ref. Nothing needs to persist
- * between pushes, which is why the hub keeps no per-project clones.
+ * A scratch repo is enough because the push bundle declares the commits it
+ * builds on, and the host fetches those from `remote` at depth 1 before taking
+ * the bundle (`push-bundle.ts`; the box clone is shallow, so its bundle cannot
+ * carry the full history). Nothing needs to persist between pushes, which is why
+ * the hub keeps no per-project clones.
  */
 export interface HostGitRepo {
   dir: string;
@@ -2036,18 +2042,6 @@ async function runGitRpc(
   const remoteBundle = '/tmp/agentbox-rpc.bundle';
   try {
     if (action.method === 'git.push') {
-      // 2a. Bundle the per-box branch inside the sandbox.
-      const make = await backend.exec(
-        handle,
-        `git -C ${shellQuote(containerPath)} bundle create ${shellQuote(remoteBundle)} ${shellQuote(branch)}`,
-      );
-      if (make.exitCode !== 0) {
-        return {
-          exitCode: make.exitCode,
-          stdout: '',
-          stderr: `bundle create failed: ${make.stderr || make.stdout}`,
-        };
-      }
       // A scratch repo is deleted after the push, so there is nothing to read
       // the diff from later. The old tip must be read before step 4 moves it.
       if (!repo.scratch && !trace.hostInitiated) {
@@ -2055,8 +2049,44 @@ async function runGitRpc(
         const before = await readRefTip(repo.dir, ref);
         trace.stat = { repo: repo.dir, ref, branch, ...(before ? { before } : {}) };
       }
-      // 2b. Download to host tmp.
-      await backend.downloadFile(handle, remoteBundle, hostBundle);
+      // 2. Bundle the per-box branch inside the sandbox, download it, and give
+      //    the host repo the commits it builds on (see push-bundle.ts). A thin
+      //    bundle's base is the box's view of the remote; when the remote no
+      //    longer has it, the shallow boundary (which came from the remote's
+      //    clone) is the base instead.
+      let based: Awaited<ReturnType<typeof fillBundlePrerequisites>> = { ok: true };
+      for (const thin of [true, false]) {
+        const make = await backend.exec(
+          handle,
+          boxBundleCommand({
+            containerPath,
+            bundlePath: remoteBundle,
+            branch,
+            remoteName,
+            thin,
+          }),
+        );
+        if (make.exitCode !== 0) {
+          return {
+            exitCode: make.exitCode,
+            stdout: '',
+            stderr: `bundle create failed: ${make.stderr || make.stdout}`,
+          };
+        }
+        await backend.downloadFile(handle, remoteBundle, hostBundle);
+        based = await fillBundlePrerequisites({
+          repoDir: repo.dir,
+          remote: repo.remote,
+          prerequisites: await readBundlePrerequisites(hostBundle),
+          scratch: repo.scratch,
+          env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+        });
+        if (based.ok || !based.retryable) break;
+        deps.log?.(`git.push: ${based.error}${thin ? '; retrying from the shallow boundary' : ''}`);
+      }
+      if (!based.ok) {
+        return { exitCode: 1, stdout: '', stderr: `${based.error}\n` };
+      }
       // 3. Fast-forward the host repo's per-box branch ref to the sandbox tip.
       //    In a scratch repo this is what materializes the branch at all.
       const fetch = await execa(
