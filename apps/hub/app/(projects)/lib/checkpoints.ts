@@ -28,6 +28,7 @@ import {
   type CloudCheckpointInfo,
 } from '@agentbox/sandbox-cloud';
 import { isEphemeralWorkerClone } from '@agentbox/sandbox-core';
+import { organizationOf, type TenantFilter } from '@agentbox/core';
 
 /** What a repo scope stands for, for labels and the defaults file. */
 export interface RepoScopeInfo {
@@ -36,6 +37,8 @@ export interface RepoScopeInfo {
   repo: string;
   /** The project's folder inside the repo; absent for the repo root. */
   subdir?: string;
+  /** The organization a project's or repo set's scope belongs to. */
+  organizationId?: string;
 }
 
 /**
@@ -65,45 +68,84 @@ export function repoScopeInfo(
 /** The scope prefix of a multi-repo project's checkpoints (multi-repo plan §3.5). */
 export const PROJECT_CHECKPOINT_SCOPE_PREFIX = 'project:';
 
-/**
- * The checkpoint scope of a multi-repo project: `project:<id>`. Its boxes hold
- * several repos, so no one repo's scope is theirs; the project id outlives
- * every box built from it. `repo` carries the project's name, for labels.
- */
-export function projectScopeInfo(
-  rec: { id: string; name: string; repos?: readonly { url: string }[] },
-  /** The box's repos, when it took a subset of the project's. */
-  boxRepos?: readonly { url: string }[],
-): RepoScopeInfo {
-  const scope = `${PROJECT_CHECKPOINT_SCOPE_PREFIX}${rec.id}`;
-  const all = new Set((rec.repos ?? []).map((r) => repoMatchKey(r.url) ?? r.url));
-  const mine = boxRepos?.map((r) => repoMatchKey(r.url) ?? r.url) ?? [];
-  const subset = mine.length > 0 && (mine.length !== all.size || mine.some((k) => !all.has(k)));
-  if (!subset) return { scope, repo: rec.name };
-  // A subset is a different tree: a snapshot of the whole project would bring
-  // the left-out repos back. Its own scope, under the project.
-  const set = repoSetScopeInfo(boxRepos!.map((r) => r.url));
-  return {
-    scope: `${scope}/${set!.scope.slice(REPO_SET_CHECKPOINT_SCOPE_PREFIX.length)}`,
-    repo: `${rec.name} (${set!.repo})`,
-  };
-}
-
 /** The scope prefix of a one-off set of repos with no project (`repos` alone on a create). */
 export const REPO_SET_CHECKPOINT_SCOPE_PREFIX = 'repos:';
 
+/** One repo of a several-repo box, as its checkpoint scope sees it. */
+export interface ScopeRepo {
+  url: string;
+  /** Its folder under `/workspace`. */
+  path: string;
+}
+
 /**
- * The checkpoint scope of a box built from a one-off set of repos: the set, in
- * any order and spelling. Never a member repo's scope: its `/workspace` is a
- * folder of clones, which a single-repo box's checkpoint is not.
+ * A repo set's identity: every repo (any spelling of its URL) AT its folder,
+ * in any order. The folder is part of it: a snapshot restored into another
+ * layout would put each repo's warm state in the wrong folder.
  */
-export function repoSetScopeInfo(urls: readonly string[]): RepoScopeInfo | undefined {
-  const keys = urls.map((u) => repoMatchKey(u));
+function repoSetKey(repos: readonly ScopeRepo[]): { hash: string; names: string } | undefined {
+  const keys = repos.map((r) => repoMatchKey(r.url));
   if (keys.length === 0 || keys.some((k) => !k)) return undefined;
-  const sorted = [...new Set(keys as string[])].sort();
-  const hash = createHash('sha1').update(sorted.join('\n')).digest('hex').slice(0, 16);
-  const names = sorted.map((k) => k.slice(k.lastIndexOf('/') + 1)).join('+');
-  return { scope: `${REPO_SET_CHECKPOINT_SCOPE_PREFIX}${hash}`, repo: names };
+  const entries = [...new Set(repos.map((r, i) => `${keys[i]!}=${r.path}`))].sort();
+  const hash = createHash('sha1').update(entries.join('\n')).digest('hex').slice(0, 16);
+  const names = [...repos]
+    .map((r) => r.path)
+    .sort()
+    .join('+');
+  return { hash, names };
+}
+
+/**
+ * The checkpoint scope of a multi-repo project's box: `project:<id>/<set>`.
+ * Its boxes hold several repos, so no one repo's scope is theirs. The set
+ * (repos and folders) is part of the key, so the project's default follows its
+ * current repo list: after an edit, a checkpoint of the old list is never
+ * restored into the new one. `subset` (decided when the job was queued) only
+ * changes the label.
+ */
+export function projectScopeInfo(
+  rec: { id: string; name: string; organizationId?: string },
+  repos: readonly ScopeRepo[],
+  subset = false,
+): RepoScopeInfo | undefined {
+  const set = repoSetKey(repos);
+  if (!set) return undefined;
+  return {
+    scope: `${PROJECT_CHECKPOINT_SCOPE_PREFIX}${rec.id}/${set.hash}`,
+    repo: subset ? `${rec.name} (${set.names})` : rec.name,
+    ...(rec.organizationId ? { organizationId: rec.organizationId } : {}),
+  };
+}
+
+/**
+ * The checkpoint scope of a box built from a one-off set of repos: the set.
+ * Never a member repo's scope: its `/workspace` is a folder of clones, which a
+ * single-repo box's checkpoint is not.
+ */
+export function repoSetScopeInfo(
+  repos: readonly ScopeRepo[],
+  organizationId?: string,
+): RepoScopeInfo | undefined {
+  const set = repoSetKey(repos);
+  if (!set) return undefined;
+  return {
+    scope: `${REPO_SET_CHECKPOINT_SCOPE_PREFIX}${set.hash}`,
+    repo: set.names,
+    ...(organizationId ? { organizationId } : {}),
+  };
+}
+
+/**
+ * Whether `tenant` may see a scope. A project's or a repo set's belongs to the
+ * organization whose job built it; a repo's scope is shared, as the repo's
+ * own checkpoints always were.
+ */
+export function scopeVisibleTo(
+  entry: { organizationId?: string },
+  tenant: TenantFilter | undefined,
+): boolean {
+  const org = tenant ? organizationOf(tenant) : null;
+  return !org || !entry.organizationId || entry.organizationId === org;
 }
 
 /** A scope the hub files a worker box's checkpoints under: a repo, a project or a repo set. */
@@ -154,6 +196,7 @@ export function boxCheckpointScope(box: ScopedBox): string | undefined {
 interface RepoRegistryEntry {
   repo: string;
   subdir?: string;
+  organizationId?: string;
   /** provider → checkpoint name. */
   defaults?: Record<string, string>;
 }
@@ -202,12 +245,22 @@ async function updateRegistry<T>(fn: (r: RepoRegistry) => T): Promise<T> {
 /** Record what a scope stands for, so listings can label it. Idempotent. */
 export async function rememberRepoScope(info: RepoScopeInfo): Promise<void> {
   const known = (await readRegistry()).scopes[info.scope];
-  if (known && known.repo === info.repo && known.subdir === info.subdir) return;
+  if (
+    known &&
+    known.repo === info.repo &&
+    known.subdir === info.subdir &&
+    known.organizationId === info.organizationId
+  )
+    return;
   await updateRegistry((r) => {
     const prev = r.scopes[info.scope];
     r.scopes[info.scope] = {
       repo: info.repo,
       ...(info.subdir ? { subdir: info.subdir } : {}),
+      // The first organization to file a scope owns it.
+      ...((prev?.organizationId ?? info.organizationId)
+        ? { organizationId: prev?.organizationId ?? info.organizationId }
+        : {}),
       ...(prev?.defaults ? { defaults: prev.defaults } : {}),
     };
   });
@@ -222,6 +275,7 @@ export async function knownRepoScopes(): Promise<
     scope,
     repo: e.repo,
     ...(e.subdir ? { subdir: e.subdir } : {}),
+    ...(e.organizationId ? { organizationId: e.organizationId } : {}),
     defaults: e.defaults ?? {},
   }));
 }
@@ -240,6 +294,7 @@ export async function setHubRepoDefault(
     const entry: RepoRegistryEntry = r.scopes[info.scope] ?? {
       repo: info.repo,
       ...(info.subdir ? { subdir: info.subdir } : {}),
+      ...(info.organizationId ? { organizationId: info.organizationId } : {}),
     };
     const defaults = { ...(entry.defaults ?? {}) };
     const previous = defaults[provider];
@@ -248,6 +303,7 @@ export async function setHubRepoDefault(
     r.scopes[info.scope] = {
       repo: entry.repo,
       ...(entry.subdir ? { subdir: entry.subdir } : {}),
+      ...(entry.organizationId ? { organizationId: entry.organizationId } : {}),
       ...(Object.keys(defaults).length > 0 ? { defaults } : {}),
     };
     return previous !== undefined ? { previous } : {};
@@ -619,7 +675,12 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
     // alone (never remembered, so nothing invents a repo name).
     const known = (await knownRepoScopes()).find((s) => s.scope === scope);
     return known
-      ? { scope, repo: known.repo, ...(known.subdir ? { subdir: known.subdir } : {}) }
+      ? {
+          scope,
+          repo: known.repo,
+          ...(known.subdir ? { subdir: known.subdir } : {}),
+          ...(known.organizationId ? { organizationId: known.organizationId } : {}),
+        }
       : { scope, repo: scope };
   }
 
@@ -657,6 +718,8 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
     where: { repo: string; subdir?: string } | { segment: string },
     ref: string,
     provider?: string,
+    /** The caller's organization: another one's project or repo-set scope is not found. */
+    tenant?: TenantFilter,
   ): Promise<RepoRemoveResult> {
     await adopt();
     let scope: string | undefined;
@@ -672,6 +735,9 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
       // by: its segment is the way in, removed through its scope so the
       // defaults that name the checkpoint are cleared too.
       const known = (await repoScopesBySegment()).get(where.segment);
+      if (known && !scopeVisibleTo(known, tenant)) {
+        return { ok: false, error: `checkpoint not found: ${ref}` };
+      }
       if (known && !isRepoCheckpointScope(known.scope)) scope = known.scope;
       // Only an unmatched group: a project's or a repo's checkpoints go through
       // their own form, which also clears the defaults that name them.
@@ -782,7 +848,7 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
    * For the global listing: the repo group a store segment holds (labelled by the
    * repo, defaults from the hub), or undefined when it is not a repo's segment.
    */
-  async function repoGroups(): Promise<
+  async function repoGroups(tenant?: TenantFilter): Promise<
     (
       segment: string,
       cloud: { backend: string; items: CloudCheckpointInfo[] }[],
@@ -794,12 +860,15 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
           subdir?: string;
           items: RepoCheckpointItem[];
         }
+      | 'hidden'
       | undefined
   > {
     const bySegment = await repoScopesBySegment();
     return (segment, cloud) => {
       const repo = bySegment.get(segment);
       if (!repo) return undefined;
+      // Another organization's project or repo set: not listed at all.
+      if (!scopeVisibleTo(repo, tenant)) return 'hidden';
       const items: RepoCheckpointItem[] = [];
       for (const { backend, items: infos } of cloud) {
         for (const c of infos) items.push(itemOf(c, backend, repo.defaults[backend] === c.name));

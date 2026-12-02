@@ -67,6 +67,11 @@ export interface CreateJobRequest {
    */
   projectId?: string;
   /**
+   * `repos` is a subset of the project's list, decided when the job was queued
+   * (the project's list may change before it runs). Labels its checkpoints.
+   */
+  projectSubset?: true;
+  /**
    * `repoUrl`'s repo key as the REQUESTING machine computed it, its
    * `~/.ssh/config` aliases expanded. The PC filed the seed under this key's
    * slug and the box registers with it; the worker cannot recompute it.

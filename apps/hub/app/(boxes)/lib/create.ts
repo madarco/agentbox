@@ -27,7 +27,7 @@ import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@
 import { findAgentSpec, readState, resolveLlmProxyRecord, toFileRow } from '@agentbox/sandbox-core';
 import { isHubWorkerClone, registrationProjectKey } from '../../(projects)/lib/project-key';
 import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
-import { resolveCreateRepos } from '../../(projects)/lib/multi-repo-create';
+import { resolveCreateRepos, sameRepoSet } from '../../(projects)/lib/multi-repo-create';
 import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
@@ -63,13 +63,16 @@ export function createBoxCreateBackend({
    * The repos of a several-repo create (multi-repo plan §4.3): a multi-repo
    * project's, a subset of them, or a one-off list. The project is read under
    * the caller's organization, so another organization's id is "not found",
-   * and every URL passes the checks a project's list does (row 26).
+   * and every URL passes the shape checks a project's list does. Not an owner
+   * check: a URL's owner is not matched to the caller's organization (open,
+   * as for `repoUrl`; multi-repo plan §9).
    */
   async function severalRepos(
     input: CreateBoxInput,
     scope: TenantScope,
   ): Promise<
-    { ok: true; repos: CreateJobRepo[]; projectId?: string } | { ok: false; error: string }
+    | { ok: true; repos: CreateJobRepo[]; projectId?: string; projectSubset?: true }
+    | { ok: false; error: string }
   > {
     const record =
       input.projectId && isMultiRepoProjectId(input.projectId)
@@ -91,7 +94,15 @@ export function createBoxCreateBackend({
         error: 'useBranch works on a single-repo box; use base per repo instead',
       };
     }
-    return { ok: true, repos: r.value, ...(record ? { projectId: record.id } : {}) };
+    // A subset is decided now, against the list the project has now: an edit
+    // to it before the job runs must not turn this box into the whole project.
+    const subset = Boolean(record && input.repos && !sameRepoSet(record.repos, r.value));
+    return {
+      ok: true,
+      repos: r.value,
+      ...(record ? { projectId: record.id } : {}),
+      ...(subset ? { projectSubset: true as const } : {}),
+    };
   }
 
   /**
@@ -166,6 +177,7 @@ export function createBoxCreateBackend({
     if (several?.ok) {
       mapped.request.repos = several.repos;
       if (several.projectId) mapped.request.projectId = several.projectId;
+      if (several.projectSubset) mapped.request.projectSubset = true;
     }
     // The hub egress proxy: the client sends a mode, the upstream is THIS
     // hub's address (llm-accounts Phase 7). No project config here: the mode

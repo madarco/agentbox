@@ -354,4 +354,18 @@ describe('the multi-repo project id (multi-repo plan §3.5)', () => {
     });
     expect(again.projectId).toBe('mr-00000000000000aa');
   });
+
+  it('an existing record without one never gains one from a registration', () => {
+    const rec = registrationToBoxRecord(reg(), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+    });
+    expect(rec.projectId).toBeUndefined();
+    const again = registrationToBoxRecord(reg({ projectId: 'mr-00000000000000aa' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+      existing: rec,
+    });
+    expect(again.projectId).toBeUndefined();
+  });
 });

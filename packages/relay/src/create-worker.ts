@@ -106,6 +106,8 @@ export interface CreateBoxDeps {
     repos?: CreateJobRepo[];
     /** The multi-repo project the box belongs to (CreateJobRequest.projectId). */
     projectId?: string;
+    /** `repos` is a subset of the project's (CreateJobRequest.projectSubset). */
+    projectSubset?: true;
     provider: string;
     /**
      * Agent the box is being created for. Registered on the control plane so a
@@ -514,6 +516,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         ...(request.projectSubdir ? { projectSubdir: request.projectSubdir } : {}),
         ...(request.repos?.length ? { repos: request.repos } : {}),
         ...(request.projectId ? { projectId: request.projectId } : {}),
+        ...(request.projectSubset ? { projectSubset: true as const } : {}),
         provider: request.provider,
         ...(carry ? { carry } : {}),
         // Carry the job's agent through to the box record + its plane

@@ -1,7 +1,9 @@
 // The repos a hub create clones (docs/plans/multi-repo-plan.md §4.3), the pure
 // half: a multi-repo project's list, a subset of it, or a one-off list. Every
-// URL passes the same checks a project's list does (`normalizeRepos`), so a
-// create can never clone what a project could not hold.
+// URL passes the same shape checks a project's list does (`normalizeRepos`),
+// so a create can never clone what a project could not hold. These are shape
+// checks only, as for `repoUrl`: nothing matches a URL's owner to the caller's
+// organization yet (multi-repo plan §9).
 import { repoMatchKey } from '@agentbox/relay';
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import {
@@ -79,4 +81,17 @@ export function resolveCreateRepos(args: {
       };
     }),
   };
+}
+
+/** The same repos at the same folders, in any order and any spelling of the URLs. */
+export function sameRepoSet(
+  a: readonly { url: string; path: string }[],
+  b: readonly { url: string; path: string }[],
+): boolean {
+  const key = (list: readonly { url: string; path: string }[]) =>
+    list
+      .map((r) => `${repoMatchKey(r.url) ?? r.url}=${r.path}`)
+      .sort()
+      .join('\n');
+  return key(a) === key(b);
 }

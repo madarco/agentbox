@@ -40,4 +40,32 @@ describe('checkpoint restore of a folder of clones', () => {
     expect(uploads).toContain('/workspace/agentbox.yaml');
     expect(uploads.some((u) => u.endsWith('notes.txt'))).toBe(false);
   });
+
+  it("removes the snapshot's top agentbox.yaml when the folder has none", async () => {
+    const ws = mkdtempSync(join(tmpdir(), 'overlay-top-'));
+    repo(join(ws, 'api'));
+    repo(join(ws, 'web'));
+    const uploads: string[] = [];
+    const scripts: string[] = [];
+    const backend = {
+      exec: (_h: unknown, cmd: string) => {
+        scripts.push(cmd);
+        return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+      },
+      uploadFile: (_h: unknown, _local: string, remote: string) => {
+        uploads.push(remote);
+        return Promise.resolve();
+      },
+    };
+    await seedCloudWorkspace({
+      backend: backend as never,
+      handle: {} as never,
+      workspacePath: ws,
+      branch: 'agentbox/b',
+      overlay: true,
+      skipCarryOver: true,
+    });
+    expect(uploads).not.toContain('/workspace/agentbox.yaml');
+    expect(scripts.some((c) => c.includes('rm -f /workspace/agentbox.yaml'))).toBe(true);
+  });
 });

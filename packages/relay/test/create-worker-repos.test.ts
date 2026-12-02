@@ -174,6 +174,14 @@ describe('the project id on a registration', () => {
     expect(mergeRegistrationOrigin({}, first).projectId).toBe('mr-00000000000000aa');
   });
 
+  it('never stamps a box that registered without one (no move into a project later)', () => {
+    const plain = mergeRegistrationOrigin({ repoKey: 'github.com/a/b' }, undefined);
+    expect(plain.projectId).toBeUndefined();
+    expect(
+      mergeRegistrationOrigin({ projectId: 'mr-00000000000000aa' }, plain).projectId,
+    ).toBeUndefined();
+  });
+
   it('refuses a value that is not a short token', () => {
     expect(mergeRegistrationOrigin({ projectId: '../x' }, undefined).projectId).toBeUndefined();
     expect(mergeRegistrationOrigin({ projectId: 7 }, undefined).projectId).toBeUndefined();

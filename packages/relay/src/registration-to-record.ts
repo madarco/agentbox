@@ -224,10 +224,11 @@ export function registrationToBoxRecord(
             : {}),
         }
       : {}),
-    // Fixed at create, like the relay's copy (`mergeRegistrationOrigin`): the
-    // record's wins over what a later registration says.
-    ...((existing?.projectId ?? reg.projectId)
-      ? { projectId: existing?.projectId ?? reg.projectId }
+    // Fixed at create, like the relay's copy (`mergeRegistrationOrigin`): an
+    // existing record keeps what it has (none included); only a record built
+    // from the registration takes the registration's.
+    ...((existing ? existing.projectId : reg.projectId)
+      ? { projectId: existing ? existing.projectId : reg.projectId }
       : {}),
     gitWorktrees,
     createdAt: reg.createdAt ?? existing?.createdAt ?? new Date().toISOString(),

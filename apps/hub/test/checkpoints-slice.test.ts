@@ -443,7 +443,10 @@ describe('createRepoCheckpoints', () => {
   });
 
   it("captures a multi-repo project's box under the project, removed by segment", async () => {
-    const info = slice.projectScopeInfo({ id: 'mr-00000000000000aa', name: 'shop' });
+    const info = slice.projectScopeInfo(
+      { id: 'mr-00000000000000aa', name: 'shop', organizationId: 'org_a' },
+      [{ url: 'git@github.com:acme/api.git', path: 'api' }],
+    )!;
     const ops = slice.createRepoCheckpoints(fakeDeps());
     const box = { id: 'b9', checkpointScope: info.scope };
     await slice.rememberRepoScope(info);
@@ -454,6 +457,20 @@ describe('createRepoCheckpoints', () => {
     expect(got).toMatchObject({ ref: 'proj-warm', defaultStore: 'hub', repo: 'shop' });
     expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBe('proj-warm');
     const seg = cloud.cloudCheckpointSegment(info.scope);
+    // Another organization neither lists nor removes it.
+    const ORG_B = { organizationId: 'org_b', teamId: null };
+    const groupsForB = await ops.repoGroups(ORG_B);
+    expect(groupsForB(seg, [])).toBe('hidden');
+    expect(
+      (await ops.repoGroups({ organizationId: 'org_a', teamId: null }))(seg, []),
+    ).toMatchObject({
+      label: 'shop',
+    });
+    expect(await ops.remove({ segment: seg }, 'proj-warm', undefined, ORG_B)).toEqual({
+      ok: false,
+      error: 'checkpoint not found: proj-warm',
+    });
+    expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBe('proj-warm');
     expect(await ops.remove({ segment: seg }, 'proj-warm')).toMatchObject({
       ok: true,
       removed: ['daytona'],

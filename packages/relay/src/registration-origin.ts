@@ -44,8 +44,10 @@ export function mergeRegistrationOrigin(
     : originMachineId
       ? str(body.originFolder)
       : undefined;
-  // The project a hub built the box for is fixed at create, like the origin.
-  const projectId = existing?.projectId ?? projectIdOf(body.projectId);
+  // The project a hub built the box for is fixed at create: taken only from a
+  // box's first registration. A box registered without one never gains one
+  // later, or any re-registration could move an existing box into a project.
+  const projectId = existing ? existing.projectId : projectIdOf(body.projectId);
   return {
     ...(projectId ? { projectId } : {}),
     ...(repoKey ? { repoKey } : {}),

@@ -238,8 +238,30 @@ describe('create backend: a multi-repo project goes to the clone queue', () => {
     expect(jobs[0]?.request).toMatchObject({
       repoUrl: API,
       projectId: rec.id,
+      projectSubset: true,
       repos: [{ url: API, path: 'api', primary: true }],
     });
+  });
+
+  it('is a subset only when the list differs from the project, decided at enqueue', async () => {
+    const { backend, rec, jobs } = await setup();
+    await backend.create(
+      {
+        projectId: rec.id,
+        repos: [{ url: WEB }, { url: API }],
+        agent: 'none',
+        provider: 'hetzner',
+      },
+      undefined as never,
+      ORG_A,
+    );
+    expect(jobs[0]?.request.projectSubset).toBeUndefined();
+    await backend.create(
+      { projectId: rec.id, agent: 'none', provider: 'hetzner' },
+      undefined as never,
+      ORG_A,
+    );
+    expect(jobs[1]?.request.projectSubset).toBeUndefined();
   });
 });
 
@@ -286,12 +308,42 @@ describe('the project id a hub-built box carries', () => {
   });
 });
 
+const AT = (url: string, path: string) => ({ url, path });
+
 describe('checkpoints of a multi-repo project', () => {
-  it('are keyed by the project, labelled by its name', () => {
-    expect(projectScopeInfo({ id: MR, name: 'shop' })).toEqual({
-      scope: `project:${MR}`,
-      repo: 'shop',
+  it('are keyed by the project and its repo set, labelled by its name and organization', () => {
+    const rec = record();
+    const info = projectScopeInfo(rec, rec.repos)!;
+    expect(info.scope).toMatch(new RegExp(`^project:${MR}/[0-9a-f]{16}$`));
+    expect(info).toMatchObject({ repo: 'shop', organizationId: 'org_a' });
+    // Any order, any spelling of a URL: the same set.
+    expect(
+      projectScopeInfo(rec, [AT('https://github.com/acme/web', 'web'), AT(API, 'api')])!.scope,
+    ).toBe(info.scope);
+  });
+
+  it('a different folder layout is a different scope', () => {
+    const rec = record();
+    expect(projectScopeInfo(rec, [AT(API, 'backend'), AT(WEB, 'web')])!.scope).not.toBe(
+      projectScopeInfo(rec, rec.repos)!.scope,
+    );
+  });
+
+  it("follows the project's current list: an edit starts a new scope, so no old default", () => {
+    const before = record();
+    const after = record({
+      repos: [...before.repos, { url: 'git@github.com:acme/docs.git', path: 'docs' }],
     });
+    expect(projectScopeInfo(after, after.repos)!.scope).not.toBe(
+      projectScopeInfo(before, before.repos)!.scope,
+    );
+  });
+
+  it('a subset is labelled as one (decided at enqueue), under the project', () => {
+    const sub = projectScopeInfo(record(), [AT(API, 'api')], true)!;
+    expect(sub.scope).toMatch(new RegExp(`^project:${MR}/[0-9a-f]{16}$`));
+    expect(sub.repo).toBe('shop (api)');
+    expect(isHubCheckpointScope(sub.scope)).toBe(true);
   });
 });
 
@@ -312,21 +364,22 @@ describe('boxFactOf', () => {
 });
 
 describe('checkpoints of a one-off set of repos', () => {
-  it('are keyed by the set, in any order and spelling, never by a member repo', () => {
-    const a = repoSetScopeInfo([API, WEB]);
+  it('are keyed by the set and folders, in any order and spelling, never by a member repo', () => {
+    const a = repoSetScopeInfo([AT(API, 'api'), AT(WEB, 'web')], 'org_a');
     const b = repoSetScopeInfo([
-      'https://github.com/acme/web',
-      'ssh://git@github.com/acme/api.git',
+      AT('https://github.com/acme/web', 'web'),
+      AT('ssh://git@github.com/acme/api.git', 'api'),
     ]);
     expect(a?.scope).toMatch(/^repos:[0-9a-f]{16}$/);
     expect(b?.scope).toBe(a?.scope);
-    expect(a?.repo).toBe('api+web');
-    expect(repoSetScopeInfo([API])?.scope).not.toBe(a?.scope);
+    expect(a).toMatchObject({ repo: 'api+web', organizationId: 'org_a' });
+    expect(repoSetScopeInfo([AT(API, 'api')])?.scope).not.toBe(a?.scope);
+    expect(repoSetScopeInfo([AT(API, 'x'), AT(WEB, 'web')])?.scope).not.toBe(a?.scope);
   });
 
   it('every hub scope is a worker scope; a folder path is not', () => {
-    expect(isHubCheckpointScope(`project:${MR}`)).toBe(true);
-    expect(isHubCheckpointScope(repoSetScopeInfo([API, WEB])!.scope)).toBe(true);
+    expect(isHubCheckpointScope(`project:${MR}/0123456789abcdef`)).toBe(true);
+    expect(isHubCheckpointScope(repoSetScopeInfo([AT(API, 'api')])!.scope)).toBe(true);
     expect(isHubCheckpointScope('repo:0123456789abcdef/api')).toBe(true);
     expect(isHubCheckpointScope('/home/u/api')).toBe(false);
   });
@@ -339,17 +392,5 @@ describe('boxNameSlug', () => {
     expect(boxNameSlug('Frontend/API  v2')).toBe('frontend-api-v2');
     expect(boxNameSlug('***')).toBeNull();
     expect(boxNameSlug('x'.repeat(60))).toHaveLength(40);
-  });
-});
-
-describe('checkpoints of a subset of a project', () => {
-  it('get their own scope under the project; the full set keeps the project scope', () => {
-    const rec = record();
-    expect(projectScopeInfo(rec, rec.repos).scope).toBe(`project:${MR}`);
-    expect(projectScopeInfo(rec, [...rec.repos].reverse()).scope).toBe(`project:${MR}`);
-    const sub = projectScopeInfo(rec, [{ url: API }]);
-    expect(sub.scope).toMatch(new RegExp(`^project:${MR}/[0-9a-f]{16}$`));
-    expect(sub.repo).toBe('shop (api)');
-    expect(isHubCheckpointScope(sub.scope)).toBe(true);
   });
 });

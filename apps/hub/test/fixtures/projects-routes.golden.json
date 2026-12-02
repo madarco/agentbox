@@ -1009,6 +1009,10 @@
         "listCheckpoints": [
           {
             "project": "/nope"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1023,6 +1027,10 @@
         "listCheckpoints": [
           {
             "global": true
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1037,6 +1045,10 @@
         "listCheckpoints": [
           {
             "global": true
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1051,6 +1063,10 @@
         "listCheckpoints": [
           {
             "project": "/srv/web"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1066,6 +1082,10 @@
           {
             "repo": "git@github.com:acme/api.git",
             "subdir": "svc"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1080,6 +1100,10 @@
         "listCheckpoints": [
           {
             "repo": "x"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1125,6 +1149,10 @@
           {
             "project": "/srv/web",
             "ref": "x"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1140,6 +1168,10 @@
           {
             "repo": "x",
             "ref": "base"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1157,6 +1189,10 @@
             "subdir": "svc",
             "ref": "base",
             "provider": "hetzner"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }
@@ -1172,6 +1208,10 @@
           {
             "segment": "0123456789abcdef-web",
             "ref": "base"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
           }
         ]
       }

@@ -148,8 +148,8 @@ per repo, so a `-2` may differ between repos; the record holds each.
   account fails closed, as today.
 - **Sanctioned branch:** per entry.
 - **Approvals:** on a box with several repos the text names the repo (`push agentbox/fix to web`).
-- **Tenancy:** every URL on a hub create passes the same owner check and redaction as `repoUrl`, under the
-  caller's tenant.
+- **Tenancy:** every URL on a hub create passes the same checks and redaction as `repoUrl`, under the
+  caller's tenant. Today those are shape checks only; the owner check is backlog (§9).
 
 ### 3.5 Projects
 
@@ -445,3 +445,4 @@ box's output is unchanged against the snapshots.
 | Two-way sync of a multi-repo project's stored config with a PC's folder file | §4.4 |
 | `ifUpdatedAt` precondition (409) on `PUT .../config`, so a CLI push and a web edit cannot silently overwrite each other | §4.4 |
 | Pushes from a shallow hub box clone fail ("Failed to traverse parents"); fix in progress on `nightly` | Blocks Phase 6 live tests |
+| **Owner check per URL** (row 26 is shape-only today). Map each organization to the git accounts (and repo owners) it may use, and check every URL a create clones against it: `repoUrl`, `repos`, a project's list. Key custody seeds (`projects/<slug>/seed`) by organization too, so one organization's seed never lands in another's box. Same gap for `repoUrl` today; harmless while a hub runs one organization. See [`hub-git-accounts-backlog.md`](../hub-git-accounts-backlog.md) | Phase 6; teams (Stage 2) |

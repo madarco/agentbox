@@ -583,6 +583,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       projectSubdir,
       repos,
       projectId,
+      projectSubset,
       carry,
       provider,
       tenant,
@@ -615,20 +616,24 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // Also before the provider loads, so an explicit `--snapshot` this hub does
       // not have fails the job before anything is provisioned. An origin with no
       // repo identity keeps the old path-keyed lookup.
-      // A multi-repo project's boxes are keyed by the project (`project:<id>`),
-      // not by their primary repo: a box of api alone and one of api + web are
-      // different trees. Read in the job's organization, as the create was.
+      // A multi-repo project's boxes are keyed by the project and the job's
+      // repo set (`project:<id>/<set>`), never by their primary repo: a box of
+      // api alone and one of api + web are different trees, and an edit to the
+      // project's list starts a new set. Both come from the job, fixed when it
+      // was queued; the record (read in the job's organization) gives the name.
       const project = projectId
         ? await multiRepoStore.get(projectId, tenant ?? ALL_ORGANIZATIONS)
         : null;
       if (projectId && !project) throw new Error(`project not found: ${projectId}`);
       // A one-off set of repos is keyed by the set, never by its primary: a
       // folder of clones and a single-repo tree must not share checkpoints.
-      const scopeInfo = project
-        ? projectScopeInfo(project, repos)
-        : repos?.length
-          ? repoSetScopeInfo(repos.map((r) => r.url))
-          : repoScopeInfo(repoUrl, projectSubdir);
+      const jobOrg = tenant?.organizationId;
+      const scopeInfo =
+        project && repos?.length
+          ? projectScopeInfo(project, repos, projectSubset === true)
+          : repos?.length
+            ? repoSetScopeInfo(repos, jobOrg)
+            : repoScopeInfo(repoUrl, projectSubdir);
       let checkpoint: { ref?: string; required: boolean; scope?: string } = {
         ...(createOpts?.snapshot ? { ref: createOpts.snapshot } : {}),
         required: false,
