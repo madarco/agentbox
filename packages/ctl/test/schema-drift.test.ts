@@ -39,6 +39,10 @@ const VALID: Fixture[] = [
   { name: 'empty doc', yaml: '' },
   { name: 'empty services map', yaml: 'services: {}' },
   {
+    name: 'include: and repos: (multi-repo top-level keys)',
+    yaml: `include: [api/agentbox.yaml, web/agentbox.yaml]\nrepos:\n  - url: git@example.com:acme/web.git\n    path: web\n`,
+  },
+  {
     name: 'minimal shell-string service',
     yaml: `services:\n  web:\n    command: pnpm dev\n`,
   },

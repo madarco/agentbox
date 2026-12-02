@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { parse as parseYaml } from 'yaml';
+import { readConfigTexts } from './include.js';
 
 /**
  * The host-side `tools:` block in `agentbox.yaml` — a project's *request*
@@ -142,6 +143,40 @@ export async function loadToolsSection(path: string): Promise<ToolRequest[]> {
     throw err;
   }
   return parseToolsSection(text);
+}
+
+/**
+ * The `tools:` requests of `<projectRoot>/agentbox.yaml` plus the files its
+ * `include:` pulls in. One request per name: the top file wins, then include
+ * order. A malformed top block throws; a malformed included block (or a
+ * missing included file) is reported through `onWarn` and skipped, so one
+ * repo's typo does not drop the requests of the others.
+ */
+export async function loadToolsSpec(
+  projectRoot: string,
+  onWarn: (message: string) => void = () => {},
+): Promise<ToolRequest[]> {
+  const { top, included, warnings } = await readConfigTexts(projectRoot);
+  for (const w of warnings) onWarn(w);
+  const out: ToolRequest[] = [];
+  const seen = new Set<string>();
+  const add = (reqs: ToolRequest[]): void => {
+    for (const r of reqs) {
+      if (seen.has(r.name)) continue;
+      seen.add(r.name);
+      out.push(r);
+    }
+  };
+  add(parseToolsSection(top));
+  for (const inc of included) {
+    try {
+      add(parseToolsSection(inc.text));
+    } catch (err) {
+      if (!(err instanceof ToolsConfigError)) throw err;
+      onWarn(`${inc.file}: ${err.message} — its tools: are skipped`);
+    }
+  }
+  return out;
 }
 
 // Patterns are compiled here so a typo in agentbox.yaml fails at parse time

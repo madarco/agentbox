@@ -22,15 +22,16 @@ In-repo examples use a local relative path instead; published projects use the U
 
 All top-level keys are optional, and unknown keys are rejected (`additionalProperties: false`). A missing or empty `agentbox.yaml` is completely fine — `create` does not fail without one.
 
-| Key            | Read by                   | Purpose                                                                         |
-| -------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `services`     | supervisor                | Long-running processes (map of name → spec).                                    |
-| `tasks`        | supervisor                | One-shot units that run to completion before dependents.                        |
-| `replacements` | supervisor + host         | Named reusable text-substitution rule-sets — see [replacements](#replacements). |
-| `ide`          | host (`agentbox code`)    | VS Code attach customizations; the supervisor ignores it.                       |
-| `defaults`     | host (`@agentbox/config`) | Project-level AgentBox config defaults.                                         |
+| Key            | Read by                   | Purpose                                                                                  |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+| `services`     | supervisor                | Long-running processes (map of name → spec).                                             |
+| `tasks`        | supervisor                | One-shot units that run to completion before dependents.                                 |
+| `replacements` | supervisor + host         | Named reusable text-substitution rule-sets — see [replacements](#replacements).          |
+| `ide`          | host (`agentbox code`)    | VS Code attach customizations; the supervisor ignores it.                                |
+| `defaults`     | host (`@agentbox/config`) | Project-level AgentBox config defaults.                                                  |
+| `include`      | supervisor + host         | Other `agentbox.yaml` files to merge in, e.g. each repo's own — see [include](#include). |
 
-`carry` and `tools` are also declared at the top level but are host-applied and parsed separately — see [carry](#carry) and [tools](#tools) below. Service and task **names** must match `[A-Za-z0-9_-]+`.
+`carry` and `tools` are also declared at the top level but are host-applied and parsed separately — see [carry](#carry) and [tools](#tools) below. Service and task **names** must match `[A-Za-z0-9_-]+`; a unit from an [included](#include) file is addressed as `<folder>:<name>`.
 
 A minimal valid file can be just one task — no web app or port required:
 
@@ -282,6 +283,45 @@ added to a box that is already up (`agentbox openclaw <box>` does this for you).
 </Callout>
 
 See [background and parallel](/docs/background-and-parallel) for running multiple boxes, and [services and tasks](/docs/services-and-tasks) for the DAG model in prose.
+
+## include
+
+A box can hold several repos under `/workspace` (a folder of clones, or a repo with others inside it). The supervisor still reads one file, `/workspace/agentbox.yaml`, and that file has two ways to set them all up: declare every service itself with `cwd: api` / `cwd: web`, or pull in each repo's own file with `include:`:
+
+```yaml
+# /workspace/agentbox.yaml
+include:
+  - api/agentbox.yaml
+  - web/agentbox.yaml
+```
+
+```yaml
+# /workspace/web/agentbox.yaml: the same file the web repo uses on its own
+tasks:
+  install:
+    command: npm ci
+    run_once: true
+services:
+  dev:
+    command: npm run dev -- --port 5173
+    needs: [install, api:dev] # its own install, plus a unit of api/agentbox.yaml
+    ready_when:
+      port: 5173
+```
+
+The rules:
+
+- **Names get the folder as a prefix.** `dev` in `web/agentbox.yaml` runs as `web:dev`: that is the name in `agentbox-ctl status`, `agentbox-ctl logs web:dev`, `agentbox services` and the web UI. A file included from the top folder itself keeps its names as written.
+- **`needs:` crosses files** with the prefixed name (`needs: [api:migrate]`). A bare name in an included file means that file's own unit, or a top-file unit when the file declares none by that name; `:name` always means the top file's unit (`needs: [:dev]` from `web/agentbox.yaml` waits on the top file's `dev`, not its own).
+- **`cwd` resolves against the included file's folder**, and so does the default, so a repo's file behaves the same as when that repo is the whole box. An absolute `cwd` is kept, and a command that hard-codes `/workspace/...` still means `/workspace`.
+- **Box-wide keys come only from the top file**: `ide`, `defaults`, `replacements`, `repos`, `include` and an agent's overlay key. In an included file they are ignored with a warning.
+- **`services`, `tasks`, `carry` and `tools` merge.** A `./src` in an included file's `carry:` is relative to that file's folder; a `tools:` name the top file also requests keeps the top file's entry.
+- **One level, inside `/workspace`.** An included file's own `include:` is ignored with a warning. Paths are relative, without `..`, and may not leave the folder of the top file through a symlink.
+- **A missing included file is a warning**, not a failed boot.
+- **Clashes refuse the start, naming both files**: two services in different files on one port (`expose.port`, an image `ports:` host port, or a `ready_when.port`), or two claiming the box web URL with `expose:`.
+- `agentbox-ctl reload` re-reads every file, so an edit to an included file applies like an edit to the top one.
+
+An image service in an included file defaults its container name to `<folder>-<name>` (`web-db`), since docker names cannot hold a `:`.
 
 ## defaults
 

@@ -1,8 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { confirm, isCancel, log } from '@clack/prompts';
 import { loadGrantedTools, resolveProjectToolsFile, writeToolGrant } from '@agentbox/config';
-import { parseToolsSection, type ToolRequest } from '@agentbox/ctl';
+import { loadToolsSpec, ToolsConfigError, type ToolRequest } from '@agentbox/ctl';
 
 /**
  * Host-side gate for `agentbox.yaml`'s `tools:` block.
@@ -40,21 +38,16 @@ export async function runToolsGate(args: ToolsGateArgs): Promise<ToolsGateResult
   const emit = args.onLog ?? (() => {});
   const empty: ToolsGateResult = { granted: [], declined: [] };
 
-  let yamlText = '';
-  try {
-    yamlText = await readFile(join(args.projectRoot, 'agentbox.yaml'), 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    return empty;
-  }
-
   let requests: ToolRequest[];
   try {
-    requests = parseToolsSection(yamlText);
+    // The top file plus the files its `include:` pulls in.
+    requests = await loadToolsSpec(args.projectRoot, (m) => log.warn(`tools: ${m}`));
   } catch (err) {
     // A malformed block is a project bug worth surfacing, but it must not
-    // stop the box from being created.
-    log.warn(`tools: ${err instanceof Error ? err.message : String(err)}`);
+    // stop the box from being created. Anything else (an unreadable file)
+    // still fails the create, as before.
+    if (!(err instanceof ToolsConfigError)) throw err;
+    log.warn(`tools: ${err.message}`);
     return empty;
   }
   if (requests.length === 0) return empty;
