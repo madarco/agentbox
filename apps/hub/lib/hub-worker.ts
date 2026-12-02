@@ -625,7 +625,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // A one-off set of repos is keyed by the set, never by its primary: a
       // folder of clones and a single-repo tree must not share checkpoints.
       const scopeInfo = project
-        ? projectScopeInfo(project)
+        ? projectScopeInfo(project, repos)
         : repos?.length
           ? repoSetScopeInfo(repos.map((r) => r.url))
           : repoScopeInfo(repoUrl, projectSubdir);

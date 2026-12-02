@@ -70,8 +70,23 @@ export const PROJECT_CHECKPOINT_SCOPE_PREFIX = 'project:';
  * several repos, so no one repo's scope is theirs; the project id outlives
  * every box built from it. `repo` carries the project's name, for labels.
  */
-export function projectScopeInfo(rec: { id: string; name: string }): RepoScopeInfo {
-  return { scope: `${PROJECT_CHECKPOINT_SCOPE_PREFIX}${rec.id}`, repo: rec.name };
+export function projectScopeInfo(
+  rec: { id: string; name: string; repos?: readonly { url: string }[] },
+  /** The box's repos, when it took a subset of the project's. */
+  boxRepos?: readonly { url: string }[],
+): RepoScopeInfo {
+  const scope = `${PROJECT_CHECKPOINT_SCOPE_PREFIX}${rec.id}`;
+  const all = new Set((rec.repos ?? []).map((r) => repoMatchKey(r.url) ?? r.url));
+  const mine = boxRepos?.map((r) => repoMatchKey(r.url) ?? r.url) ?? [];
+  const subset = mine.length > 0 && (mine.length !== all.size || mine.some((k) => !all.has(k)));
+  if (!subset) return { scope, repo: rec.name };
+  // A subset is a different tree: a snapshot of the whole project would bring
+  // the left-out repos back. Its own scope, under the project.
+  const set = repoSetScopeInfo(boxRepos!.map((r) => r.url));
+  return {
+    scope: `${scope}/${set!.scope.slice(REPO_SET_CHECKPOINT_SCOPE_PREFIX.length)}`,
+    repo: `${rec.name} (${set!.repo})`,
+  };
 }
 
 /** The scope prefix of a one-off set of repos with no project (`repos` alone on a create). */
@@ -653,9 +668,14 @@ export function createRepoCheckpoints(deps: RepoCheckpointDeps) {
       if (!SEGMENT_RE.test(where.segment)) {
         return { ok: false, error: `not a checkpoint store segment: ${where.segment}` };
       }
+      // A multi-repo project's (or a repo set's) store has no URL to name it
+      // by: its segment is the way in, removed through its scope so the
+      // defaults that name the checkpoint are cleared too.
+      const known = (await repoScopesBySegment()).get(where.segment);
+      if (known && !isRepoCheckpointScope(known.scope)) scope = known.scope;
       // Only an unmatched group: a project's or a repo's checkpoints go through
       // their own form, which also clears the defaults that name them.
-      if (
+      else if (
         (await deps.projectHashes()).some((h) => where.segment.startsWith(`${h}-`)) ||
         (await repoScopesBySegment()).has(where.segment)
       ) {

@@ -341,3 +341,15 @@ describe('boxNameSlug', () => {
     expect(boxNameSlug('x'.repeat(60))).toHaveLength(40);
   });
 });
+
+describe('checkpoints of a subset of a project', () => {
+  it('get their own scope under the project; the full set keeps the project scope', () => {
+    const rec = record();
+    expect(projectScopeInfo(rec, rec.repos).scope).toBe(`project:${MR}`);
+    expect(projectScopeInfo(rec, [...rec.repos].reverse()).scope).toBe(`project:${MR}`);
+    const sub = projectScopeInfo(rec, [{ url: API }]);
+    expect(sub.scope).toMatch(new RegExp(`^project:${MR}/[0-9a-f]{16}$`));
+    expect(sub.repo).toBe('shop (api)');
+    expect(isHubCheckpointScope(sub.scope)).toBe(true);
+  });
+});

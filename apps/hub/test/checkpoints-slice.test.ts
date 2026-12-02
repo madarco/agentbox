@@ -442,6 +442,26 @@ describe('createRepoCheckpoints', () => {
     expect(existsSync(orphan.dir)).toBe(false);
   });
 
+  it("captures a multi-repo project's box under the project, removed by segment", async () => {
+    const info = slice.projectScopeInfo({ id: 'mr-00000000000000aa', name: 'shop' });
+    const ops = slice.createRepoCheckpoints(fakeDeps());
+    const box = { id: 'b9', checkpointScope: info.scope };
+    await slice.rememberRepoScope(info);
+    const got = await ops.captureWorkerBox(box, 'daytona', true, async (b) => {
+      await capture(b.checkpointScope, 'daytona', 'proj-warm');
+      return { ref: 'proj-warm' };
+    });
+    expect(got).toMatchObject({ ref: 'proj-warm', defaultStore: 'hub', repo: 'shop' });
+    expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBe('proj-warm');
+    const seg = cloud.cloudCheckpointSegment(info.scope);
+    expect(await ops.remove({ segment: seg }, 'proj-warm')).toMatchObject({
+      ok: true,
+      removed: ['daytona'],
+      clearedHubDefaults: ['daytona'],
+    });
+    expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBeUndefined();
+  });
+
   it('captures a worker box under its repo and leaves any other box to the caller', async () => {
     const ops = slice.createRepoCheckpoints(fakeDeps());
     const seen: (string | undefined)[] = [];
