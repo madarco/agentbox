@@ -312,7 +312,7 @@ services:
 The rules:
 
 - **Names get the folder as a prefix.** `dev` in `web/agentbox.yaml` runs as `web:dev`: that is the name in `agentbox-ctl status`, `agentbox-ctl logs web:dev`, `agentbox services` and the web UI. A file included from the top folder itself keeps its names as written.
-- **`needs:` crosses files** with the prefixed name (`needs: [api:migrate]`). A bare name in an included file means that file's own unit, or a top-file unit when the file declares none by that name.
+- **`needs:` crosses files** with the prefixed name (`needs: [api:migrate]`). A bare name in an included file means that file's own unit, or a top-file unit when the file declares none by that name; `:name` always means the top file's unit (`needs: [:dev]` from `web/agentbox.yaml` waits on the top file's `dev`, not its own).
 - **`cwd` resolves against the included file's folder**, and so does the default, so a repo's file behaves the same as when that repo is the whole box. An absolute `cwd` is kept, and a command that hard-codes `/workspace/...` still means `/workspace`.
 - **Box-wide keys come only from the top file**: `ide`, `defaults`, `replacements`, `repos`, `include` and an agent's overlay key. In an included file they are ignored with a warning.
 - **`services`, `tasks`, `carry` and `tools` merge.** A `./src` in an included file's `carry:` is relative to that file's folder; a `tools:` name the top file also requests keeps the top file's entry.

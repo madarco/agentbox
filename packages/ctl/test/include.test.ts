@@ -325,3 +325,15 @@ describe('review fixes', () => {
     expect(warned[1]).toMatch(/^web\/agentbox\.yaml: .* its tools: are skipped$/);
   });
 });
+
+describe(':name names a top-file unit', () => {
+  it('from an included file that declares the same name', async () => {
+    await put('agentbox.yaml', 'include: [web/agentbox.yaml]\nservices:\n  dev:\n    command: x\n');
+    await put('web/agentbox.yaml', 'services:\n  dev:\n    command: y\n    needs: [":dev"]\n');
+    const cfg = await loadConfig(join(root, 'agentbox.yaml'));
+    expect(cfg.services.map((s) => [s.name, s.needs])).toEqual([
+      ['dev', []],
+      ['web:dev', ['dev']],
+    ]);
+  });
+});

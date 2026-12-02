@@ -265,8 +265,9 @@ function parseNeeds(raw: unknown, where: string): string[] {
     if (typeof item !== 'string') {
       throw new ConfigError(`${where}[${String(i)}] must be a string`);
     }
-    // `folder:name` names a unit of an included file (see `include:`).
-    if (!/^(?:[A-Za-z0-9_.-]+:)?[A-Za-z0-9_-]+$/.test(item)) {
+    // `folder:name` names a unit of an included file, `:name` a unit of the
+    // top file (see `include:`).
+    if (!/^(?:[A-Za-z0-9_.-]*:)?[A-Za-z0-9_-]+$/.test(item)) {
       throw new ConfigError(
         `${where}[${String(i)}] "${item}" must match [A-Za-z0-9_-]+ (or <folder>:<name>)`,
       );
@@ -855,7 +856,9 @@ function parseIncludedUnits(
   const own = new Set([...services.map((s) => s.name), ...tasks.map((t) => t.name)]);
   const rename = (n: string): string => `${prefix}:${n}`;
   const mapNeeds = (needs: string[]): string[] =>
-    needs.map((n) => (!n.includes(':') && own.has(n) ? rename(n) : n));
+    needs.map((n) =>
+      n.startsWith(':') ? n.slice(1) : !n.includes(':') && own.has(n) ? rename(n) : n,
+    );
   const mapCwd = (cwd: string | undefined): string =>
     cwd === undefined ? folder : cwd.startsWith('/') ? cwd : `${folder}/${cwd}`;
   return {
@@ -967,6 +970,12 @@ export function parseConfigFiles(
   }
 
   const { services, tasks } = parseUnits(doc);
+  // `:name` is the explicit top-file spelling; in the top file it is just `name`.
+  for (const u of [...services, ...tasks]) {
+    if (u.needs.some((n) => n.startsWith(':'))) {
+      u.needs = [...new Set(u.needs.map((n) => (n.startsWith(':') ? n.slice(1) : n)))];
+    }
+  }
 
   // ide: parsed only enough to confirm it's an object; contents are host-side
   // and the supervisor doesn't touch them. Schema is permissive here too.
