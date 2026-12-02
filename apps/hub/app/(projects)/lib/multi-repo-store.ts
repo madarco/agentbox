@@ -20,7 +20,6 @@ export { isMultiRepoProjectId, MULTI_REPO_ID_PREFIX, newMultiRepoProjectId } fro
 /** Where the hub keeps the records. */
 export const MULTI_REPO_PROJECTS_DIR = path.join(STATE_DIR, 'hub', 'projects');
 
-
 /** Same short windows as the workspace store: these files sit on the dashboard poll path. */
 const LOCK = { staleMs: 2_000, acquireTimeoutMs: 5_000 };
 
