@@ -313,6 +313,25 @@ export interface GitWorktreeRecord {
   sanctionedBranch?: string;
   /** Workspace-relative path the repo was found at (empty string for root). */
   relPathFromWorkspace: string;
+  /**
+   * This repo's `origin`, credential-free, recorded by the host at create. Push,
+   * lease, account pin and gh act on THIS repo's remote. Absent on records
+   * written before it existed: a root entry then uses the box's `originUrl`.
+   */
+  originUrl?: string;
+  /** `repoKey` of `originUrl`, computed on the machine that recorded it. */
+  repoKey?: string;
+}
+
+/**
+ * The box's primary repo: the `kind: 'root'` entry, else (a folder of clones,
+ * where `/workspace` is not a repo) the first recorded entry. Creates record
+ * repos in a stable order, so the primary never changes by itself.
+ */
+export function primaryGitWorktree<T extends { kind: 'root' | 'nested' }>(
+  worktrees: readonly T[] | undefined,
+): T | undefined {
+  return worktrees?.find((w) => w.kind === 'root') ?? worktrees?.[0];
 }
 
 /** A box's choice of the hub's library skills, from its create flags. */

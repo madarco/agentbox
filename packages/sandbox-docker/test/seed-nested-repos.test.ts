@@ -4,9 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { execaMock } = vi.hoisted(() => ({ execaMock: vi.fn() }));
 vi.mock('execa', () => ({ execa: execaMock }));
 
-const { seedWorkspace, bindWorktrees, nestedReposExcludeFile } = await import(
-  '../src/sync/in-box-git.js'
-);
+const { seedWorkspace, bindWorktrees, nestedReposExcludeFile } =
+  await import('../src/sync/in-box-git.js');
 
 beforeEach(() => {
   execaMock.mockReset();
@@ -103,5 +102,26 @@ describe('bindWorktrees hides nested repos from the root', () => {
     expect(nestedReposExcludeFile('', ['web'])).toBe(
       "# agentbox: the box's other repos, each its own worktree\n/web/\n",
     );
+  });
+});
+
+describe('Phase 2 docker layout', () => {
+  it('keeps two repos on one branch name apart by their folder', async () => {
+    const { gitWorktreePathFor } = await import('../src/sync/in-box-git.js');
+    expect(gitWorktreePathFor('agentbox/x')).toBe('/home/vscode/.agentbox-worktrees/agentbox_x');
+    expect(gitWorktreePathFor('agentbox/x', 'web')).toBe(
+      '/home/vscode/.agentbox-worktrees/agentbox_x--web',
+    );
+  });
+
+  it('a folder of clones copies its loose files and leaves each clone out', async () => {
+    const { seedWorkspaceFromDir } = await import('../src/sync/in-box-git.js');
+    await seedWorkspaceFromDir({
+      container: 'agentbox-x',
+      hostSource: '/host/folder',
+      skipTopLevel: ['api', 'web'],
+    });
+    const tar = calls().find((c) => c[0] === 'tar');
+    expect(tar?.[1]).toEqual(expect.arrayContaining(['--exclude=./api', '--exclude=./web']));
   });
 });

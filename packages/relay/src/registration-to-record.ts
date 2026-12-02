@@ -22,7 +22,9 @@
  */
 import type { BoxRecord, GitWorktreeRecord, SshTargetRecord } from '@agentbox/core';
 import { boxSshDirForProvider } from '@agentbox/sandbox-core';
-import type { BoxRegistration } from './types.js';
+import { dirname, join } from 'node:path';
+import type { BoxRegistration, BoxWorktree } from './types.js';
+import { primaryWorktree } from './worktree.js';
 
 /** Box user on every cloud provider's image (the agent never runs as root). */
 const BOX_SSH_USER = 'vscode';
@@ -100,6 +102,38 @@ export function buildSshTarget(
   };
 }
 
+/** One registered worktree as this PC's record of it, under `projectRoot`. */
+function worktreeRecordOf(
+  w: BoxWorktree,
+  projectRoot: string,
+  reg: BoxRegistration,
+): GitWorktreeRecord {
+  const rel = w.containerPath === '/workspace' ? '' : w.containerPath.replace(/^\/workspace\//, '');
+  // `projectRoot` is this PC's checkout of the PRIMARY repo. With a root repo
+  // the others sit inside it; in a folder of clones (no `/workspace` entry) the
+  // primary IS `projectRoot` and the other clones are its siblings.
+  const primary = primaryWorktree(reg);
+  const folderOfClones = primary !== null && primary.containerPath !== '/workspace';
+  const hostMainRepo = !rel
+    ? projectRoot
+    : !folderOfClones
+      ? join(projectRoot, rel)
+      : w === primary
+        ? projectRoot
+        : join(dirname(projectRoot), rel);
+  return {
+    kind: rel ? 'nested' : 'root',
+    branch: w.branch,
+    sanctionedBranch: w.sanctionedBranch ?? w.branch,
+    containerPath: w.containerPath,
+    hostMainRepo,
+    gitWorktreePath: '',
+    relPathFromWorkspace: rel,
+    ...(w.originUrl ? { originUrl: w.originUrl } : {}),
+    ...(w.repoKey ? { repoKey: w.repoKey } : {}),
+  };
+}
+
 /**
  * Map a `BoxRegistration` (+ caller-supplied host context) to a `BoxRecord`.
  * Pure: it neither reads SSH keys nor writes state — the caller does that around
@@ -113,25 +147,30 @@ export function registrationToBoxRecord(
   const sandboxId = reg.sandboxId ?? reg.boxId;
   const { existing, projectRoot, projectIndex, controlPlaneUrl, freshToken } = opts;
 
-  const branch = reg.worktrees?.[0]?.branch ?? `agentbox/${reg.name}`;
-  const sanctionedBranch = reg.worktrees?.[0]?.sanctionedBranch ?? branch;
+  const primary = primaryWorktree(reg);
+  const branch = primary?.branch ?? `agentbox/${reg.name}`;
+  const sanctionedBranch = primary?.sanctionedBranch ?? branch;
   const regAgents = registrationAgents(reg);
 
   // Git worktree bookkeeping points at the LOCAL clone (PC only). On the control
   // box `projectRoot` is undefined → no worktrees, which is correct: cloud
   // lifecycle/destroy need none, and host-side git RPCs would have no repo here.
+  // Every registered repo comes back, each at its folder under the checkout; a
+  // registration with no list is the one root repo it always was.
   const gitWorktrees: GitWorktreeRecord[] | undefined = projectRoot
-    ? [
-        {
-          kind: 'root',
-          branch,
-          sanctionedBranch,
-          containerPath: '/workspace',
-          hostMainRepo: projectRoot,
-          gitWorktreePath: '',
-          relPathFromWorkspace: '',
-        },
-      ]
+    ? reg.worktrees && reg.worktrees.length > 0
+      ? reg.worktrees.map((w) => worktreeRecordOf(w, projectRoot, reg))
+      : [
+          {
+            kind: 'root',
+            branch,
+            sanctionedBranch,
+            containerPath: '/workspace',
+            hostMainRepo: projectRoot,
+            gitWorktreePath: '',
+            relPathFromWorkspace: '',
+          },
+        ]
     : undefined;
 
   return {

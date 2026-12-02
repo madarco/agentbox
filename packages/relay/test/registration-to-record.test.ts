@@ -260,3 +260,66 @@ describe('the LLM proxy travels with an adopted box (#446 review B1)', () => {
     expect(rec.llmProxy).toEqual(llmProxy);
   });
 });
+
+describe('registrationToBoxRecord rebuilds every registered repo', () => {
+  it('maps each worktree under the local checkout, with its origin', () => {
+    const rec = registrationToBoxRecord(
+      reg({
+        worktrees: [
+          {
+            containerPath: '/workspace',
+            hostMainRepo: '/tmp/clone',
+            branch: 'agentbox/brave-otter',
+          },
+          {
+            containerPath: '/workspace/web',
+            hostMainRepo: '/tmp/clone/web',
+            branch: 'agentbox/brave-otter',
+            sanctionedBranch: 'feat/x',
+            originUrl: 'git@github.com:o/web.git',
+          },
+        ],
+      }),
+      { controlPlaneUrl: 'https://hub.example', freshToken, projectRoot: '/Users/me/app' },
+    );
+    expect(rec.gitWorktrees).toEqual([
+      {
+        kind: 'root',
+        branch: 'agentbox/brave-otter',
+        sanctionedBranch: 'agentbox/brave-otter',
+        containerPath: '/workspace',
+        hostMainRepo: '/Users/me/app',
+        gitWorktreePath: '',
+        relPathFromWorkspace: '',
+      },
+      {
+        kind: 'nested',
+        branch: 'agentbox/brave-otter',
+        sanctionedBranch: 'feat/x',
+        containerPath: '/workspace/web',
+        hostMainRepo: '/Users/me/app/web',
+        gitWorktreePath: '',
+        relPathFromWorkspace: 'web',
+        originUrl: 'git@github.com:o/web.git',
+      },
+    ]);
+  });
+});
+
+describe('registrationToBoxRecord for a folder of clones', () => {
+  it('puts the primary at the checkout and the other clones beside it', () => {
+    const rec = registrationToBoxRecord(
+      reg({
+        worktrees: [
+          { containerPath: '/workspace/api', hostMainRepo: '/x/api', branch: 'agentbox/b' },
+          { containerPath: '/workspace/web', hostMainRepo: '/x/web', branch: 'agentbox/b' },
+        ],
+      }),
+      { controlPlaneUrl: 'https://hub.example', freshToken, projectRoot: '/Users/me/ws/api' },
+    );
+    expect(rec.gitWorktrees?.map((w) => [w.containerPath, w.hostMainRepo])).toEqual([
+      ['/workspace/api', '/Users/me/ws/api'],
+      ['/workspace/web', '/Users/me/ws/web'],
+    ]);
+  });
+});

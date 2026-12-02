@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { posix } from 'node:path';
+import { stripRepoUrlCredentials } from '@agentbox/config';
 import type { BoxRegistration, BoxWorktree } from './types.js';
 
 /**
@@ -22,11 +23,78 @@ export function resolveWorktree(reg: BoxRegistration, containerPath: string): Bo
 }
 
 /**
- * The box's primary repo: the `/workspace` entry. `null` for a box with no
- * repo there.
+ * The box's primary repo: the `/workspace` entry, else (a folder of clones,
+ * where `/workspace` is not a repo) the first registered entry. The host
+ * registers repos in a stable order, so this never changes by itself.
  */
 export function primaryWorktree(reg: BoxRegistration): BoxWorktree | null {
-  return (reg.worktrees ?? []).find((w) => w.containerPath === '/workspace') ?? null;
+  const trees = reg.worktrees ?? [];
+  return trees.find((w) => w.containerPath === '/workspace') ?? trees[0] ?? null;
+}
+
+/** True when the box holds more than one repo (approval text names the repo then). */
+export function isMultiRepo(reg: BoxRegistration): boolean {
+  return (reg.worktrees ?? []).length > 1;
+}
+
+/**
+ * The repo name an approval shows on a box with several repos: its path under
+ * `/workspace` (`web`), or `/workspace` for the root repo.
+ */
+export function worktreeLabel(w: BoxWorktree): string {
+  return w.containerPath.startsWith('/workspace/')
+    ? w.containerPath.slice('/workspace/'.length)
+    : w.containerPath;
+}
+
+/**
+ * The remote a worktree acts on, as the HOST registered it: the entry's own
+ * `originUrl`, else the registration's for the primary (registrations written
+ * before entries carried one). `undefined` for a non-primary entry without
+ * one: the caller reads its host repo, or fails closed.
+ */
+export function registeredOriginUrl(reg: BoxRegistration, w: BoxWorktree): string | undefined {
+  if (w.originUrl) return w.originUrl;
+  return primaryWorktree(reg) === w ? reg.originUrl : undefined;
+}
+
+/**
+ * The remote a lease, a gh call or an account pin acts on, from registered
+ * data only (the hosted plane has no host repo to read): the entry's, the
+ * registration's for the primary or for a box with no matching worktree (what
+ * every lease used before entries carried one), else `undefined`, which fails
+ * closed.
+ */
+export function entryOriginUrl(reg: BoxRegistration, w: BoxWorktree | null): string | undefined {
+  return w ? registeredOriginUrl(reg, w) : reg.originUrl;
+}
+
+/**
+ * Keep only well-formed worktree entries from a registration body (the node
+ * relay and the hosted-plane handler both take them from the network).
+ */
+export function sanitizeWorktrees(input: unknown): BoxWorktree[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+  const out: BoxWorktree[] = [];
+  for (const w of input as Array<Partial<BoxWorktree> | null>) {
+    if (
+      w &&
+      typeof w.containerPath === 'string' &&
+      typeof w.hostMainRepo === 'string' &&
+      typeof w.branch === 'string'
+    ) {
+      out.push({
+        containerPath: w.containerPath,
+        hostMainRepo: w.hostMainRepo,
+        branch: w.branch,
+        ...(str(w.sanctionedBranch) ? { sanctionedBranch: w.sanctionedBranch } : {}),
+        ...(str(w.originUrl) ? { originUrl: stripRepoUrlCredentials(w.originUrl) } : {}),
+        ...(str(w.repoKey) ? { repoKey: w.repoKey } : {}),
+      });
+    }
+  }
+  return out;
 }
 
 /**

@@ -31,6 +31,9 @@ export async function detectGitRepos(workspace: string): Promise<DetectedGitRepo
   } catch {
     return out;
   }
+  // By name: `readdir` order is the filesystem's, and the first clone of a
+  // folder of clones is its primary repo, which must not depend on it.
+  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const e of entries) {
     if (!e.isDirectory() || e.name.startsWith('.')) continue;
     const sub = join(workspace, e.name);
@@ -63,6 +66,25 @@ export async function pickFreshBranch(hostMainRepo: string, base: string): Promi
     if (suffix > 100) throw new GitWorktreeError(`could not find a free branch name near ${base}`);
   }
   return candidate;
+}
+
+/**
+ * {@link pickFreshBranch} across several repos: the first of `<base>`,
+ * `<base>-2`, … that is free in EVERY one, so all the repos of a box share one
+ * branch name even when a stale branch exists in only one of them.
+ */
+export async function pickFreshBranchAcross(
+  hostMainRepos: readonly string[],
+  base: string,
+): Promise<string> {
+  let candidate = base;
+  let suffix = 2;
+  for (;;) {
+    const taken = await Promise.all(hostMainRepos.map((r) => branchExists(r, candidate)));
+    if (!taken.some(Boolean)) return candidate;
+    candidate = `${base}-${String(suffix++)}`;
+    if (suffix > 100) throw new GitWorktreeError(`could not find a free branch name near ${base}`);
+  }
 }
 
 async function branchExists(hostMainRepo: string, name: string): Promise<boolean> {

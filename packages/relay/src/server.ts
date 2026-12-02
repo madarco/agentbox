@@ -74,7 +74,11 @@ import {
   foreignRepoRefusal,
   noWorktreeMessage,
   resolveGitTarget,
+  registeredOriginUrl,
   resolveProjectWorktree,
+  sanitizeWorktrees,
+  isMultiRepo,
+  worktreeLabel,
   type GitTarget,
 } from './worktree.js';
 import {
@@ -98,6 +102,7 @@ import {
   isValidToolName,
   loadGrantedTools,
   resolveProjectToolsFile,
+  stripRepoUrlCredentials,
   writeToolGrant,
 } from '@agentbox/config';
 import {
@@ -1525,13 +1530,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             ? resolveProjectWorktree(reg, notice?.path ?? '/workspace')
             : null;
         const sanctioned = tree?.sanctionedBranch ?? tree?.branch;
+        const pushedOrigin = await hostOriginUrl(reg, tree);
         void recordBoxPushed(
           {
             boxId: reg.boxId,
             boxName: reg.name,
             hostPath: tree?.hostMainRepo ?? '',
             ...(sanctioned ? { branch: sanctioned } : {}),
-            ...(reg.originUrl ? { originUrl: reg.originUrl } : {}),
+            ...(pushedOrigin ? { originUrl: pushedOrigin } : {}),
           },
           notice ?? {},
         );
@@ -1668,7 +1674,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               reg.boxId,
               {
                 kind: 'confirm',
-                message: `git push to ${dockerPushBranch ?? '(unregistered branch)'} from box ${reg.name}`,
+                message: `git push to ${dockerPushBranch ?? '(unregistered branch)'}${repoSuffix(reg, worktree)} from box ${reg.name}`,
                 context: { command: 'git push', cwd: params?.path, argv: params?.args },
               },
               'safe: ordinary push',
@@ -1714,7 +1720,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           if (!bypassPushGate && !decision.hostInitiated) {
             const gate = await gateApproval(gateDeps, reg.boxId, 'git.push', body.params, {
               kind: 'confirm',
-              message: `Allow git push from box ${reg.name}? It ${destructiveWhy ?? 'needs confirmation'}.`,
+              message: `Allow git push${repoSuffix(reg, worktree)} from box ${reg.name}? It ${destructiveWhy ?? 'needs confirmation'}.`,
               detail:
                 `${resolveRemote(params?.remote)} ${dockerPushBranch ?? ''} ${(params?.args ?? []).join(' ')}`.trim(),
               defaultAnswer: 'n',
@@ -1785,11 +1791,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         }
         const leaseTarget = resolveGitTarget(reg, params);
         const worktree = leaseTarget.ok ? leaseTarget.worktree : null;
+        const leaseOrigin = await hostOriginUrl(reg, worktree);
         const isAgentboxBranch = isScratchBranch(worktree?.branch);
         if (!isAgentboxBranch) {
           const gate = await gateApproval(gateDeps, reg.boxId, 'git.lease-token', body.params, {
             kind: 'confirm',
-            message: `Allow box ${reg.name} to lease a push token for ${reg.originUrl ?? 'its repo'}?`,
+            message: `Allow box ${reg.name} to lease a push token for ${leaseOrigin ?? 'its repo'}?`,
             detail: `branch ${worktree?.branch ?? '(unregistered)'}`,
             defaultAnswer: 'n',
             context: { command: 'git lease-token', cwd: params?.path },
@@ -1803,7 +1810,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             return;
           }
         }
-        const result = await leaseTokenResult(leaser, reg);
+        const result = await leaseTokenResult(leaser, reg, leaseOrigin);
         send(res, result.exitCode === 0 ? 200 : 500, result);
         return;
       }
@@ -2042,6 +2049,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           result.exitCode === 0
             ? resolveProjectWorktree(reg, ghParams?.path ?? '/workspace')
             : undefined;
+        const ghOrigin = ghTree ? await hostOriginUrl(reg, ghTree) : undefined;
         if (ghTree) {
           void recordBoxGhResult(
             {
@@ -2049,7 +2057,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               boxName: reg.name,
               hostPath: ghTree.hostMainRepo,
               branch: ghTree.sanctionedBranch ?? ghTree.branch,
-              ...(reg.originUrl ? { originUrl: reg.originUrl } : {}),
+              ...(ghOrigin ? { originUrl: ghOrigin } : {}),
             },
             Array.isArray(ghParams?.args)
               ? ghParams.args.filter((a): a is string => typeof a === 'string')
@@ -2794,7 +2802,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       return handleGitRpc(reg, method, params as GitRpcParams | undefined);
     }
     if (method === 'git.lease-token') {
-      return leaseTokenResult(leaser, reg);
+      const target = resolveGitTarget(reg, params as GitRpcParams | undefined);
+      return leaseTokenResult(
+        leaser,
+        reg,
+        await hostOriginUrl(reg, target.ok ? target.worktree : null),
+      );
     }
     return {
       exitCode: 64,
@@ -2861,27 +2874,30 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   };
 }
 
-function sanitizeWorktrees(input: BoxWorktree[] | undefined): BoxWorktree[] | undefined {
-  if (!Array.isArray(input)) return undefined;
-  const out: BoxWorktree[] = [];
-  for (const w of input) {
-    if (
-      w &&
-      typeof w.containerPath === 'string' &&
-      typeof w.hostMainRepo === 'string' &&
-      typeof w.branch === 'string'
-    ) {
-      out.push({
-        containerPath: w.containerPath,
-        hostMainRepo: w.hostMainRepo,
-        branch: w.branch,
-        ...(typeof w.sanctionedBranch === 'string' && w.sanctionedBranch.length > 0
-          ? { sanctionedBranch: w.sanctionedBranch }
-          : {}),
-      });
-    }
-  }
-  return out;
+/**
+ * The remote a worktree acts on, as the host knows it: the registered one
+ * (`registeredOriginUrl`), else, for a nested repo registered before entries
+ * carried an origin, its host repo's own `origin`. With no worktree, the
+ * registration's, as before. Never a URL the box sent.
+ */
+async function hostOriginUrl(
+  reg: BoxRegistration,
+  w: BoxWorktree | null | undefined,
+): Promise<string | undefined> {
+  if (!w) return reg.originUrl;
+  const registered = registeredOriginUrl(reg, w);
+  if (registered || !w.hostMainRepo || !existsSync(w.hostMainRepo)) return registered;
+  const r = await runHostCommand(['git', '-C', w.hostMainRepo, 'remote', 'get-url', 'origin']);
+  const url = r.exitCode === 0 ? r.stdout.trim() : '';
+  return url ? stripRepoUrlCredentials(url) : undefined;
+}
+
+/**
+ * Where an approval names the repo: nothing on a box with one repo (its text
+ * stays exactly as it was), ` in <dir>` on a box with several.
+ */
+function repoSuffix(reg: BoxRegistration, w: BoxWorktree | null | undefined): string {
+  return w && isMultiRepo(reg) ? ` in ${worktreeLabel(w)}` : '';
 }
 
 /**
@@ -2966,7 +2982,7 @@ async function handleGitRpc(
     argv,
     GIT_RPC_TIMEOUT_MS,
     undefined,
-    gitAccountEnv(process.env, reg.originUrl ?? ''),
+    gitAccountEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? ''),
   );
   // After a successful push, mirror what `git push -u` would have left behind:
   // make the branch track `origin/<branch>` so the in-box `git status` /
@@ -3018,7 +3034,12 @@ async function handleGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
-  const foreign = refuseForeignGhHost(args, reg.originUrl);
+  // gh acts on the repo the box runs it in: that entry's registered origin.
+  const ghOrigin = await hostOriginUrl(
+    reg,
+    resolveProjectWorktree(reg, params?.path ?? '/workspace'),
+  );
+  const foreign = refuseForeignGhHost(args, ghOrigin);
   if (foreign) return foreign;
 
   // Read the verb past any leading global flags, so `gh -R o/r pr checkout`
@@ -3045,7 +3066,7 @@ async function handleGhExecRpc(
   const ghRevoked = await refuseIfGhDisabled(worktree.hostMainRepo);
   if (ghRevoked) return ghRevoked;
 
-  const ghTarget = await resolveGhTarget(reg.originUrl);
+  const ghTarget = await resolveGhTarget(ghOrigin);
   if (ghTarget.error) return ghTarget.error;
 
   if (family === 'pr' && op === 'checkout') {
@@ -3121,8 +3142,8 @@ async function handleGhExecRpc(
     if (prCreateNeedsHead(op, rest)) return PR_CREATE_NO_HEAD_REFUSAL;
     finalArgs = [...head, family, op, ...rest];
   }
-  const run = ghRunContext(worktree.hostMainRepo, reg.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: reg.originUrl ?? '' });
+  const run = ghRunContext(worktree.hostMainRepo, ghOrigin, finalArgs);
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
 }
 
 /**

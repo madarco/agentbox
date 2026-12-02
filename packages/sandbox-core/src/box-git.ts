@@ -14,7 +14,7 @@
  * the minted token. This mirrors `buildParams` in `packages/ctl/src/commands/git.ts`.
  */
 import type { BoxRecord, ExecResult, GitRpcParams, Provider } from '@agentbox/core';
-import { isScratchBranch, SCRATCH_BRANCH_PREFIX } from '@agentbox/core';
+import { isScratchBranch, primaryGitWorktree, SCRATCH_BRANCH_PREFIX } from '@agentbox/core';
 
 /** The box workspace is always mounted here; ctl mirrors `process.cwd()` into `params.path`. */
 export const BOX_WORKSPACE = '/workspace';
@@ -31,8 +31,17 @@ export interface BoxGitDeps {
   hostInitiatedArgs?: HostInitiatedArgs;
 }
 
+/**
+ * Where the box's primary repo is: `/workspace`, or the first clone's folder
+ * when `/workspace` is a folder of clones and not a repo itself. Local git ops
+ * (status, checkout, branch) run there.
+ */
+export function boxPrimaryRepoPath(box: Pick<BoxRecord, 'gitWorktrees'>): string {
+  return primaryGitWorktree(box.gitWorktrees)?.containerPath ?? BOX_WORKSPACE;
+}
+
 function run(provider: Provider, box: BoxRecord, argv: string[]): Promise<ExecResult> {
-  return provider.exec(box, argv, { cwd: BOX_WORKSPACE });
+  return provider.exec(box, argv, { cwd: boxPrimaryRepoPath(box) });
 }
 
 /** Normalize a user-supplied name to an `agentbox/<name>` scratch branch (idempotent). */

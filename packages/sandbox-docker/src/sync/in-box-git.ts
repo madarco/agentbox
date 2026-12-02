@@ -48,8 +48,12 @@ export function fsSafeBranch(branch: string): string {
  * repo never sees a path collision when multiple boxes from the same
  * project run concurrently.
  */
-export function gitWorktreePathFor(branch: string): string {
-  return `${WORKTREE_ROOT}/${fsSafeBranch(branch)}`;
+export function gitWorktreePathFor(branch: string, relPathFromWorkspace = ''): string {
+  // Every repo of a new box is on the same `agentbox/<box>` branch, so the
+  // repo's folder keeps the paths apart. It yields the same path the older
+  // per-repo branch name `agentbox/<box>--<dir>` did.
+  const repo = relPathFromWorkspace ? `--${fsSafeBranch(relPathFromWorkspace)}` : '';
+  return `${WORKTREE_ROOT}/${fsSafeBranch(branch)}${repo}`;
 }
 
 /**
@@ -828,12 +832,26 @@ export async function seedWorkspaceFromDir(opts: {
   hostSource: string;
   /** `box.carryAll`: keep the generated dirs (`node_modules`, `dist`, `.venv`, ...). */
   carryAll?: boolean;
+  /**
+   * Top-level folders to leave out: the clones of a folder of clones, each
+   * seeded as its own worktree and bind-mounted over its path afterwards.
+   */
+  skipTopLevel?: readonly string[];
   onLog?: (line: string) => void;
 }): Promise<void> {
   const log = opts.onLog ?? (() => {});
+  const skip = (opts.skipTopLevel ?? []).map((d) => `--exclude=./${d}`);
   const tarOut = await execa(
     'tar',
-    ['-C', opts.hostSource, ...seedExcludeTarArgs({ all: opts.carryAll }), '-cf', '-', '.'],
+    [
+      '-C',
+      opts.hostSource,
+      ...seedExcludeTarArgs({ all: opts.carryAll }),
+      ...skip,
+      '-cf',
+      '-',
+      '.',
+    ],
     {
       encoding: 'buffer',
       reject: false,
