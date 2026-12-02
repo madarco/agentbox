@@ -1,7 +1,9 @@
 # Box sources: carry + repos, several repos per box — plan
 
 Status: **accepted** (2026-11-21; the open questions are settled in §8 Decisions, deferred work in
-§9 Backlog). Design only; no product code ships with this doc. Multi-PC Phase 3. Phase 1 below is the single-repo shortcut multi-PC Phase 4 (route box→host requests to the
+§9 Backlog). **Phases 2-7 are replaced** by [`plans/multi-repo-plan.md`](./plans/multi-repo-plan.md)
+(2026-12-02), which also supersedes Decision 1 (`include:` instead of "primary yaml only") and does not adopt the
+`BoxSources` record of §2.1. Phase 1 is done; Phase 5b stays here, on that plan's create API. Design only; no product code ships with this doc. Multi-PC Phase 3. Phase 1 below is the single-repo shortcut multi-PC Phase 4 (route box→host requests to the
 right PC) needs; multi-repo comes after it.
 
 Related: [`workspaces-remote-hub-plan.md`](./workspaces-remote-hub-plan.md) (repo-URL workspace
