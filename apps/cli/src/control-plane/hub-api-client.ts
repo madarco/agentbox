@@ -13,7 +13,13 @@
 import { parseAgentStatusEntry } from '@agentbox/core';
 import { isEphemeralWorkerClone, projectBaseName } from '@agentbox/config';
 import { BOX_WORKSPACE, openOnHost } from '@agentbox/sandbox-core';
-import type { AgentId, AgentLiveUsageView, AgentMode, AgentStatusMap } from '@agentbox/core';
+import type {
+  AgentId,
+  AgentLiveUsageView,
+  AgentMode,
+  AgentStatusMap,
+  BoxRepoSource,
+} from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
 import type { LabScheduleInput, LabStartInput } from '@agentbox/hub-api';
@@ -254,6 +260,8 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
   remoteHost?: string;
   dangerouslySkipPermissions?: boolean;
   promptAnswers?: { id: string; value: string; cancelled?: boolean }[];
+  /** The repos resolved on this machine (`--repo` / `repos:`); host folders, so local hub only. */
+  localRepos?: BoxRepoSource[];
 }
 
 /** Body for `POST /api/v1/boxes` — mirrors the hub's `CreateBoxInput`. */

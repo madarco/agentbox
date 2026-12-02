@@ -101,6 +101,8 @@ import { detectHostSession, registerHostManager } from '../../lib/host-session.j
 import { workspaceHub } from '../../lib/workspace-ref.js';
 import { readGitOriginUrl } from '@agentbox/sandbox-cloud';
 import { reportCheckoutInBackground } from '../../lib/checkouts-report.js';
+import { declaresRepos, resolveReposOrExit } from '../../lib/box-repos-cli.js';
+import type { BoxRepoSource } from '@agentbox/core';
 import { skillSelectionFromFlags } from '../../lib/skills/selection.js';
 import { autoSeedSkills } from '../../lib/skills/auto-seed.js';
 import { checkSkillsDrift, printSkillsNotice } from '../../lib/skills/drift.js';
@@ -324,6 +326,27 @@ export async function runAgentCreate(
       forceLocal: opts.local,
       urlFlag: opts.url,
     }));
+
+  // The box's repos (`--repo`, else `repos:`), resolved once on the first local
+  // route that builds a box; a control-box route refuses them (Phase 6).
+  let reposPromise: Promise<BoxRepoSource[] | undefined> | undefined;
+  const boxRepos = (): Promise<BoxRepoSource[] | undefined> =>
+    (reposPromise ??= resolveReposOrExit({
+      workspace: opts.workspace,
+      flags: opts.repo,
+      isDocker: !isCloud,
+      ...(opts.carryYes ? { carryYes: true } : {}),
+      onClose: () => cmdLog.close(),
+    }));
+  const refuseReposOnHub = async (): Promise<void> => {
+    const declared = await declaresRepos(opts.workspace, opts.repo);
+    if (declared) {
+      fail(
+        `${declared} cannot be built on a control box yet; create this box on your PC with --local`,
+        1,
+      );
+    }
+  };
 
   // Read through getters, not values: the body resolves both AFTER this bag is
   // built (`checkpointRef` below, `preflight` on the next line), and a hook only
@@ -568,6 +591,7 @@ export async function runAgentCreate(
     // creds aren't needed for the hub path (custody seeds them).
     const iRouting = await routing();
     if (iRouting.where === 'hub') {
+      await refuseReposOnHub();
       const accounts = await hubAccountNames();
       const hubOpts = buildHubCreateOpts({
         providerName,
@@ -728,6 +752,11 @@ export async function runAgentCreate(
         ...(await localLlmProxy()),
         carry: carryForQueue,
         ...(queueRepoUrl ? { repoUrl: queueRepoUrl } : {}),
+        // Same rule as the foreground path and the worker: a docker checkpoint
+        // restore brings its own repos (the image's worktrees).
+        ...(!isCloud && checkpointRef
+          ? {}
+          : await boxRepos().then((r) => (r ? { localRepos: r } : {}))),
       },
       maxRunningOverride,
       maxWorkingOverride,
@@ -899,6 +928,7 @@ export async function runAgentCreate(
     if (route.where === 'hub' && preflight.hubIncompatible) {
       if (opts.viaHub) log.warn(a.text.hubIncompatibleReason);
     } else if (route.where === 'hub') {
+      await refuseReposOnHub();
       const accounts = await hubAccountNames();
       const hubOpts = buildHubCreateOpts({
         providerName,
@@ -1002,10 +1032,12 @@ export async function runAgentCreate(
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.
     const withPlaywright = cfg.box.withPlaywright || cfg.browser.default !== 'agent-browser';
+    const cloudRepos = await boxRepos();
     await cloudAgentCreate({
       provider,
       request: {
         workspacePath: opts.workspace,
+        ...(cloudRepos ? { repos: cloudRepos } : {}),
         name: opts.name,
         checkpointRef: effectiveCheckpointRef,
         // `resolveBoxImage`, not the bare `box.image`: `agentbox prepare` pins
@@ -1085,6 +1117,8 @@ export async function runAgentCreate(
         ? true
         : (cfg.box.hostSnapshot ?? false);
 
+  // A docker checkpoint restore brings its own repos (the image's worktrees).
+  const dockerRepos = effectiveCheckpointRef ? undefined : await boxRepos();
   const s = makeProgressReporter(opts.verbose === true);
   s.start('creating box');
   let containerName = '';
@@ -1092,6 +1126,7 @@ export async function runAgentCreate(
     const withPlaywright = cfg.box.withPlaywright || cfg.browser.default !== 'agent-browser';
     const result = await createBox({
       workspacePath: opts.workspace,
+      ...(dockerRepos ? { repos: dockerRepos } : {}),
       name: opts.name,
       useSnapshot,
       checkpointRef: effectiveCheckpointRef,

@@ -4,6 +4,7 @@
 // Inputs arrive as sent (see packages/hub-api/src/boxes.ts): `input.ts` checks a
 // body where the route always did, between its other refusals, so the first
 // answer of a request with several problems never changes.
+import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import {
   apiError,
   type AgentState,
@@ -152,6 +153,19 @@ export const boxesRouter = hub.boxes.router({
     // The PC a box is built for is the caller: with a device token that is the
     // verified device, whatever the body says.
     const device = (context.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+    // `opts.localRepos` names folders and clone URLs on THIS machine, which the
+    // worker seeds into the box: only a client on this machine (the PC's own
+    // CLI) may send them, never one reaching the hub over the network.
+    // Two lists of a box's repos: the hub's (`repos`, cloned) and the PC's.
+    if (value.opts?.localRepos && value.repos) {
+      throw apiError('invalid_request', 'send repos or opts.localRepos, not both');
+    }
+    if (value.opts?.localRepos && context.headers.get(PEER_LOOPBACK_HEADER) !== '1') {
+      throw apiError(
+        'invalid_request',
+        'opts.localRepos is only accepted from this machine: create a box with several repos from the PC that holds them',
+      );
+    }
     const req =
       device && value.requester
         ? { ...value, requester: { ...value.requester, machineId: device } }

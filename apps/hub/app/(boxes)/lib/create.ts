@@ -487,6 +487,7 @@ export function createBoxCreateBackend({
             credentialSync: o.credentialSync,
             bundleDepth: o.bundleDepth,
             useBranch: o.useBranch,
+            ...(o.localRepos ? { localRepos: o.localRepos } : {}),
             gitPushMode: o.gitPushMode,
             size: o.size,
             location: o.location,

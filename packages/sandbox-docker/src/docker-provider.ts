@@ -69,6 +69,7 @@ export const dockerProvider: Provider = {
       checkpointRef: req.checkpointRef,
       fromBranch: req.fromBranch,
       useBranch: req.useBranch,
+      ...(req.repos ? { repos: req.repos } : {}),
       resyncOnStart: req.resyncOnStart,
       image: req.image,
       allowPull: req.allowPull,

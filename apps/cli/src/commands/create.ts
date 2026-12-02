@@ -22,6 +22,7 @@ import { runToolsGate } from '../lib/tools-gate.js';
 import { boxModelAuthHelp, resolveBoxModelAuth } from '../lib/model-auth-gate.js';
 import { agentSourceIds, parseAccountFlags, resolveBoxAccounts } from '@agentbox/sandbox-core';
 import { collectRepeatable } from '../agents/command/options.js';
+import { declaresRepos, REPO_FLAG_HELP, resolveReposOrExit } from '../lib/box-repos-cli.js';
 import { directGitModeRefusal, resolveGitCredsCarry } from '../lib/git-creds-gate.js';
 import { FromBranchError, UseBranchError, resolveBranchSelection } from '../lib/from-branch.js';
 import { buildHubCreateOpts } from '../lib/hub-create-opts.js';
@@ -138,6 +139,8 @@ interface CreateOptions {
   fromBranch?: string;
   /** -b / --use-branch <name>: reuse an existing branch directly instead of forking agentbox/<name>. */
   useBranch?: string;
+  /** --repo <url-or-folder>[:<path>][@<base>], repeatable: the box's repos, instead of `repos:`. */
+  repo?: string[];
   /** -v / --verbose: also stream raw build / provision output to stderr. */
   verbose?: boolean;
   /** --no-credential-sync => false; default true (config box.credentialSync). */
@@ -507,6 +510,7 @@ export const createCommand = new Command('create')
     '-b, --use-branch <name>',
     'reuse an existing branch directly instead of forking agentbox/<box-name>. Commits/pushes flow straight to it. Docker fails if the host already has it checked out. Mutually exclusive with --from-branch.',
   )
+  .option('--repo <source>', REPO_FLAG_HELP, collectRepeatable)
   .option('-y, --yes', 'skip prompts, accept defaults')
   .option(
     '--carry-yes',
@@ -765,6 +769,14 @@ export const createCommand = new Command('create')
       process.exit(1);
     }
     if (target.where === 'remote') {
+      const declared = await declaresRepos(opts.workspace, opts.repo);
+      if (declared) {
+        log.error(
+          `${declared} cannot be built on a control box yet; create this box on your PC with --local`,
+        );
+        cmdLog.close();
+        process.exit(1);
+      }
       await runCreateViaHubApi(
         target,
         opts,
@@ -790,6 +802,19 @@ export const createCommand = new Command('create')
       opts,
       resolveDefaultCheckpoint(cfg.effective, providerName),
     );
+    // The box's repos (`--repo`, else `repos:`), listed before anything is
+    // built: a committed `repos:` can name URLs this machine will clone. A
+    // docker checkpoint restore brings its own (the image's worktrees).
+    const localRepos =
+      providerName === 'docker' && checkpointRef
+        ? undefined
+        : await resolveReposOrExit({
+            workspace: opts.workspace,
+            flags: opts.repo,
+            isDocker: providerName === 'docker',
+            ...(opts.carryYes ? { carryYes: true } : {}),
+            onClose: () => cmdLog.close(),
+          });
     // A bare `create` has no agent set, so this is silent unless the caller
     // asked for one — "unknown" is never a mismatch.
     await warnCheckpointAgentMismatch(
@@ -1063,6 +1088,7 @@ export const createCommand = new Command('create')
           ...(opts.location?.trim() ? { locationPinned: true } : {}),
           inbound: opts.inbound,
           useBranch,
+          ...(localRepos ? { localRepos } : {}),
           build: opts.build,
           credentialSync: cfg.effective.box.credentialSync,
           imageRegistry: cfg.effective.box.imageRegistry,

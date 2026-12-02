@@ -12,6 +12,7 @@
  */
 
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import {
   generateBoxId,
@@ -140,6 +141,7 @@ import { seedGitCredentials } from './sync/git-identity.js';
 import { seedCloudWorkspace } from './sync/workspace-seed.js';
 import type { SeedCloudWorkspaceResult } from './sync/workspace-seed.js';
 import { cloudGitWorktrees, cloudRegistrationWorktrees, primaryRepoFirst } from './repo-records.js';
+import { removeRepoClones, repoClonesDir, sweepOrphanRepoClones } from './repo-clones.js';
 
 /**
  * The origin a box registers with: alias-expanded, because the hub it lands on
@@ -1148,6 +1150,13 @@ export function createCloudProvider(
       }
 
       step('seed-workspace');
+      if (req.repos?.some((r) => !r.folder)) {
+        // Clone folders a killed create left behind, before adding another.
+        const known = new Set((await readState()).boxes.map((b) => b.id));
+        for (const dir of await sweepOrphanRepoClones(known).catch(() => [] as string[])) {
+          log(`removed ${dir}: left by a create that did not finish`);
+        }
+      }
       // Optional in-box clone: when the caller passes a leased, token-bearing
       // URL (the plane / cloud-IDE path), the box clones /workspace itself at
       // bootstrap instead of the host seeding it. The laptop path omits this and
@@ -1196,6 +1205,7 @@ export function createCloudProvider(
             // host tip but skip replaying the host's uncommitted/untracked state
             // onto the warm checkpoint tree — matches docker's gated resync.
             skipCarryOver: Boolean(snapshotName) && req.resyncOnStart === false,
+            ...(req.repos ? { repos: req.repos, cloneDir: repoClonesDir(id) } : {}),
             onLog: log,
           });
           resync =
@@ -1819,6 +1829,7 @@ export function createCloudProvider(
           // The user is going to see the original error; suppressing this
           // secondary failure keeps the message clean.
         }
+        await rm(repoClonesDir(id), { recursive: true, force: true }).catch(() => {});
         throw err;
       }
     },
@@ -1968,6 +1979,10 @@ export function createCloudProvider(
       } catch {
         // forgetBoxFromRelay already swallows; this catch is paranoid.
       }
+      // The host clones of repos this machine had no checkout of, unless one
+      // holds commits that exist nowhere else (a `--host-only` push lands there).
+      const kept = await removeRepoClones(box.id).catch(() => null);
+      if (kept) process.stderr.write(`agentbox: ${kept}\n`);
       await removeBoxRecord(box.id);
     },
 
