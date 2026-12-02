@@ -109,6 +109,8 @@ export interface ProjectsBackend {
       project?: string;
       repo?: string;
       subdir?: string;
+      /** A multi-repo project: its boxes' checkpoints, one group per repo set. */
+      projectId?: string;
       global?: boolean;
     },
     tenant?: TenantFilter,

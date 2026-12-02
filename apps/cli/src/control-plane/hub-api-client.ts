@@ -2286,13 +2286,20 @@ export class HubApiClient {
    * with `global`.
    */
   listCheckpoints(
-    opts: { project?: string; repo?: string; subdir?: string; global?: boolean } = {},
+    opts: {
+      project?: string;
+      repo?: string;
+      subdir?: string;
+      projectId?: string;
+      global?: boolean;
+    } = {},
   ): Promise<HubApiCheckpointListing> {
     return this.call(
       (api) =>
         api.projects.checkpoints.list({
           ...(opts.global ? { global: '1' } : {}),
           ...(opts.project !== undefined ? { project: opts.project } : {}),
+          ...(opts.projectId !== undefined ? { projectId: opts.projectId } : {}),
           ...(opts.repo !== undefined ? repoScope(opts.repo, opts.subdir) : {}),
         }) as Promise<HubApiCheckpointListing>,
     );

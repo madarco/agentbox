@@ -55,6 +55,7 @@ import {
   ghVerbArgv,
   injectPrCreateHead,
   PR_CREATE_NO_HEAD_REFUSAL,
+  refusePrFillWithoutCheckout,
   prCreateNeedsHead,
   refuseBlockedGhCall,
   refuseForeignGhHost,
@@ -3159,6 +3160,8 @@ async function handleGhExecRpc(
       verb.slice(2),
     );
     if (prCreateNeedsHead(op, rest)) return PR_CREATE_NO_HEAD_REFUSAL;
+    const noFill = refusePrFillWithoutCheckout(op, rest, worktree.hostMainRepo);
+    if (noFill) return noFill;
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(worktree.hostMainRepo, ghOrigin, finalArgs);

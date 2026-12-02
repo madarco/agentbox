@@ -362,6 +362,9 @@ export function createProjectsBackend(deps: ProjectsBackendDeps): ProjectsBacken
     // ── checkpoints (durable project assets) ──
     async listCheckpoints(opts, tenant): Promise<CheckpointListing> {
       if (opts.repo) return { projects: [await repoCheckpoints.list(opts.repo, opts.subdir)] };
+      if (opts.projectId) {
+        return { projects: await repoCheckpoints.listProject(opts.projectId, tenant) };
+      }
       await repoCheckpoints.adopt();
       if (opts.global) return { projects: await buildGlobalCheckpointListing(tenant) };
       // The route requires `?project=` for the scoped listing (the hub's cwd is

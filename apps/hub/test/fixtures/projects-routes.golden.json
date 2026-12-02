@@ -967,13 +967,13 @@
   {
     "call": "no scope: GET /checkpoints",
     "status": 400,
-    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"project is required (an absolute project root), or repo (a repo URL), or pass global=1\"}}",
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"project is required (an absolute project root), or repo (a repo URL), or projectId (a multi-repo project), or pass global=1\"}}",
     "backend": []
   },
   {
     "call": "segment only: GET /checkpoints?segment=0123456789abcdef-web",
     "status": 400,
-    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"project is required (an absolute project root), or repo (a repo URL), or pass global=1\"}}",
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"project is required (an absolute project root), or repo (a repo URL), or projectId (a multi-repo project), or pass global=1\"}}",
     "backend": []
   },
   {

@@ -582,9 +582,16 @@ function renderTable(
  */
 export function boxInProject(
   b: HubApiBox,
-  ctx: { root: string; origin: string | undefined; projectRootForeign: boolean },
+  ctx: {
+    root: string;
+    origin: string | undefined;
+    projectRootForeign: boolean;
+    /** The cwd folder of clones' multi-repo project: its boxes have no folder here. */
+    projectId?: string;
+  },
 ): boolean {
   if (b.projectRoot === ctx.root) return true;
+  if (ctx.projectId !== undefined && b.projectId === ctx.projectId) return true;
   const originMatches =
     ctx.origin !== undefined &&
     b.originUrl != null &&
@@ -602,10 +609,17 @@ async function scopedBoxes(
   if (all) return { boxes, projectRoot: '', scoped: false, listing };
   const { root } = await findProjectRoot(process.cwd());
   const origin = await readCwdOriginUrl(root);
+  // A folder of clones has no origin: its boxes belong to the multi-repo
+  // project a create from it linked, and were built from clones elsewhere.
+  const projectId =
+    origin === undefined && boxes.some((b) => b.projectId?.startsWith('mr-'))
+      ? await cwdFolderProjectId(root)
+      : undefined;
   const scoped = boxes.filter((b) =>
     boxInProject(b, {
       root,
       origin,
+      ...(projectId ? { projectId } : {}),
       // A projectRoot that names no directory on THIS machine is the control
       // box's own path — the box came from a hub on another machine, so scope it
       // by repo identity. A local folder (local hub / loopback-exposed hub) does
@@ -616,6 +630,14 @@ async function scopedBoxes(
     }),
   );
   return { boxes: scoped, projectRoot: root, scoped: true, listing };
+}
+
+/** The cwd folder of clones' multi-repo project on the hub, if a create linked one. */
+async function cwdFolderProjectId(root: string): Promise<string | undefined> {
+  const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
+  const { folderProjectId } = await import('../control-plane/hub-repos.js');
+  const r = await withHubClientQuiet({}, (client) => folderProjectId(client, root));
+  return r.ok ? r.value : undefined;
 }
 
 /** The cwd project's `origin` remote, for scoping registered hub boxes. */
