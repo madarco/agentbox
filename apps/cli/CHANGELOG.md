@@ -11,16 +11,36 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-03
+
 ### Added
 
+- **Several repos in one box.** A box can hold a primary repo plus extra repos under `/workspace`, listed with `--repo`, `repos:` in the top `agentbox.yaml`, or by creating from a folder of clones. `agentbox git` takes `--repo`, and each repo gets its own pushes, PRs and checkpoints.
+- **`include:` in `agentbox.yaml`**, so one top file can set up every repo or pull in each repo's own; a workspace can keep its `agentbox.yaml` on the hub.
+- **Users, organizations and teams on a deployed hub.** Invite people with copy-links, give them roles, group them in teams, and require two-step sign-in (authenticator app, backup codes, passkeys).
+- **Several GitHub accounts on a control box.** `agentbox hub git-account add|ls|rm` stores one token per owner, and each repo's boxes use its owner's token.
 - **Pixel art in the hub web UI.** A live strip of running boxes in the top bar, a pixel footer, pixel empty states and avatar, square status dots.
+- **Benchmarks for the islo, Sprites and Tenki community providers**, with their list prices.
+- **Provider SDK 4.7.0:** a create request can carry several repos (`repos`, `primaryRepo`, `projectId`), its checkpoint scope and its organization.
+
+### Changed
+
+- **Cloud and remote-docker approvals wait up to 10 minutes** in the hub, the web UI and the tray, as docker's do, instead of being denied when no terminal is attached.
+- **The hub's New Box form opens on an offered provider**: the project's last one, then the hub's default.
 
 ### Fixed
 
+- **Pushes from a box the hub built** no longer fail on its shallow clone.
+- **Git remotes that use an `~/.ssh/config` alias** work with a remote hub; a clone the hub can't do fails before any box is built and names the alias.
 - **One project name in the CLI, hub and tray.** Boxes with no local folder show their repo, same-named folders get their parent (`app/src`), and the lab benchmark folder is no longer listed as a project.
-- **Creates on a control box no longer fail with `spawn rsync ENOENT`.** A deployed hub stops writing claude sessions into its own home and never copies that home's agent config into a box.
+- **Creates on a control box no longer fail with `spawn rsync ENOENT`.**
+- **`hub update` keeps the control box's own secrets** instead of overwriting them with the PC's provider keys.
+- **Destroy, start, stop and pause of a `docker:hub` box** go to the control box that built it.
+- **A cloud box's host actions are no longer lost** when a CLI call re-registers the box.
 - **`-i` runs honor `--from-branch` and `--use-branch`.**
 - **Hetzner and DigitalOcean checkpoints keep files written just before the capture.**
+- **Docker checkpoint cleanup never deletes through a mount.**
+- **The in-box dockerd starts after an unclean stop** (stale containerd state is cleared).
 
 ## [0.34.0] - 2026-11-30
 
