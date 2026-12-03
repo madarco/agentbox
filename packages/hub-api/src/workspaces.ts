@@ -102,6 +102,25 @@ const optString = (field: string) => z.string({ error: `${field} must be a strin
 /** A string the old route dropped when empty. */
 const optNonEmpty = (field: string) => optString(field).transform((v) => (v ? v : undefined));
 
+/** Who a task is for: a member's user id, or their email (the hub resolves it). */
+const assigneeInput = {
+  assigneeUserId: optNonEmpty('assigneeUserId').describe(
+    'The member whose list this task goes on (default: the caller). 400 for someone who is not a member of the organization.',
+  ),
+  assigneeEmail: optNonEmpty('assigneeEmail').describe(
+    'The same, named by email (what `agentbox tasks add --for` sends).',
+  ),
+};
+
+function oneAssignee(
+  v: { assigneeUserId?: string | null; assigneeEmail?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (v.assigneeUserId !== undefined && v.assigneeEmail !== undefined) {
+    ctx.addIssue({ code: 'custom', message: 'give assigneeUserId or assigneeEmail, not both' });
+  }
+}
+
 const NOTE_DESCRIPTION =
   "Why: recorded on the workspace timeline as a `manager.note` next to this change (stamped with the caller's manager and turn when the CLI sends `X-AgentBox-Session`).";
 
@@ -297,6 +316,8 @@ export const workTaskExternalRefSchema = z
 
 const taskStatus = z.enum(TASK_STATUSES);
 
+const taskPersonSchema = z.object({ id: z.string(), name: z.string() });
+
 export const workTaskSchema = z.object({
   id: z.string(),
   workspaceId: z.string(),
@@ -318,6 +339,20 @@ export const workTaskSchema = z.object({
     ),
   dependsOn: z.array(z.string()).optional(),
   createdBy: z.enum(['human', 'manager', 'api']),
+  assigneeUserId: z
+    .string()
+    .optional()
+    .describe(
+      'The person whose list the task is on; their manager dispatches it and the work runs as them. Defaults to whoever added it. Absent on a hub without users.',
+    ),
+  assignee: taskPersonSchema.optional().describe("The assignee's id and display name, when known."),
+  authorUserId: z
+    .string()
+    .optional()
+    .describe(
+      'The person who added the task (the signed-in user or the device owner). Absent on a hub without users.',
+    ),
+  author: taskPersonSchema.optional().describe("The author's id and display name, when known."),
   externalRef: workTaskExternalRefSchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -842,6 +877,7 @@ export const workspacesContract = {
           projectId: z.string().optional(),
           boxId: z.string().optional(),
           managerId: z.string().optional(),
+          assigneeUserId: z.string().optional().describe("Only this person's tasks."),
         }),
       }),
     )
@@ -854,6 +890,8 @@ export const workspacesContract = {
       successStatus: 201,
       tags: TASKS,
       summary: 'Add a task',
+      description:
+        "Any member may add a task to anyone's list; setting `boxId`, `boxJobId` or `managerId` needs an admin. On a hub with users the task is assigned to the caller unless `assigneeUserId` or `assigneeEmail` names another member of the organization (400 otherwise, and on a hub without users). The author is always the caller. The assignee's live-update stream gets a `task.assigned` event.",
       successDescription: 'The task',
     })
     .errors(
@@ -885,7 +923,10 @@ export const workspacesContract = {
             })
             .optional(),
           dependsOn: taskIds('dependsOn').optional(),
-        }).superRefine((v, ctx) => exactlyOneBox(v, ctx, false)),
+          ...assigneeInput,
+        })
+          .superRefine((v, ctx) => exactlyOneBox(v, ctx, false))
+          .superRefine(oneAssignee),
       }),
     )
     .output(asReturned(workTaskSchema)),
@@ -995,10 +1036,17 @@ export const workspacesContract = {
                   .describe(
                     '`null` clears the manager; 400 for a manager of another workspace (or an unknown one).',
                   ),
+                assigneeUserId: optNonEmpty('assigneeUserId')
+                  .nullable()
+                  .describe(
+                    "Move the task to this member's list; `null` clears the assignee. 400 for someone who is not a member of the organization.",
+                  ),
+                assigneeEmail: assigneeInput.assigneeEmail,
                 note: note(),
               },
               { error: BODY },
             )
+            .superRefine(oneAssignee)
             .superRefine((v, ctx) => {
               const fields = Object.entries(v).filter(([k]) => k !== 'note');
               if (fields.every(([, f]) => f === undefined)) {
@@ -1703,6 +1751,7 @@ export const tasksContract = {
               projectId: z.string().optional(),
               boxId: z.string().optional(),
               managerId: z.string().optional(),
+              assigneeUserId: z.string().optional(),
               status: taskStatusQuery,
             }),
           ),

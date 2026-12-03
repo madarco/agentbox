@@ -102,6 +102,8 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
 const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
   'get /boxes/{id}/git': [{ in: 'query', name: 'repo' }],
   'get /boxes/{id}/branches': [{ in: 'query', name: 'repo' }],
+  'get /workspaces/{id}/tasks': [{ in: 'query', name: 'assigneeUserId' }],
+  'get /tasks': [{ in: 'query', name: 'assigneeUserId' }],
 };
 
 /**
@@ -122,6 +124,8 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   Manager: ['owner', 'createdBy', 'access'],
   // A device's owner (multi-user Phase 2).
   Device: ['user', 'ownerUnconfirmed'],
+  // Whose list a task is on, and who added it (multi-user Phase 9).
+  WorkTask: ['assigneeUserId', 'assignee', 'authorUserId', 'author'],
 };
 
 /**
@@ -137,6 +141,8 @@ const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
 const BODY_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
   ['post /workspaces', ['properties', 'projects', 'items', 'properties'], ['repos']],
   ['post /managers/detect', ['properties', 'projects', 'items', 'properties'], ['repos']],
+  ['post /workspaces/{id}/tasks', ['properties'], ['assigneeUserId', 'assigneeEmail']],
+  ['post /workspaces/{id}/tasks/{taskId}', ['properties'], ['assigneeUserId', 'assigneeEmail']],
 ];
 
 function deref(doc: Json, s: unknown): unknown {

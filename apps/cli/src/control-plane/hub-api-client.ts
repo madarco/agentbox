@@ -850,6 +850,12 @@ export interface HubApiTask {
   managerId?: string;
   dependsOn?: string[];
   createdBy: 'human' | 'manager' | 'api';
+  /** The person whose list it is on (a hub with users). */
+  assigneeUserId?: string;
+  assignee?: { id: string; name: string };
+  /** The person who added it (a hub with users). */
+  authorUserId?: string;
+  author?: { id: string; name: string };
   externalRef?: { kind: string; id: string; url?: string };
   createdAt: string;
   updatedAt: string;
@@ -865,6 +871,10 @@ export interface HubApiTaskCreate {
   boxId?: string;
   boxJobId?: string;
   managerId?: string;
+  /** Put it on this member's list (default: the caller's). */
+  assigneeUserId?: string;
+  /** The same, by email. */
+  assigneeEmail?: string;
   /** Why: recorded on the workspace timeline next to the create. */
   note?: string;
 }
@@ -878,6 +888,9 @@ export interface HubApiTaskUpdate {
   dependsOn?: string[];
   /** `null` clears the manager. */
   managerId?: string | null;
+  /** Move it to this member's list; `null` clears the assignee. */
+  assigneeUserId?: string | null;
+  assigneeEmail?: string;
   note?: string;
 }
 
@@ -1003,6 +1016,7 @@ export interface HubApiTaskFilter {
   boxId?: string;
   status?: HubApiTaskStatus;
   managerId?: string;
+  assigneeUserId?: string;
 }
 
 /** One row of `GET /api/v1/skills` (mirrors the hub's `SkillSummary`). */
