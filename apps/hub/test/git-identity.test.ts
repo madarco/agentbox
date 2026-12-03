@@ -15,10 +15,7 @@ const HOME = vi.hoisted(() => {
 afterAll(() => rmSync(HOME, { recursive: true, force: true }));
 
 import { gitIdentityFieldProblem as coreRule } from '@agentbox/core';
-import {
-  gitIdentityFieldProblem as browserRule,
-  parseCreateBox,
-} from '../app/(boxes)/lib/input';
+import { gitIdentityFieldProblem as browserRule, parseCreateBox } from '../app/(boxes)/lib/input';
 import {
   createGitIdentity,
   createGitIdentityBackend,
@@ -115,8 +112,14 @@ describe('the identity a hub-built box gets', () => {
     const src = (f: string) => readFileSync(join(__dirname, '..', 'lib', f), 'utf8');
     // The folder path once forwarded only the request's identity, so a web or
     // tray create from a project folder on the hub skipped the hub default.
-    expect(src('../app/(boxes)/lib/create.ts')).toContain('await createGitIdentity(o.gitIdentity)');
-    expect(src('hub-worker.ts')).toContain('await createGitIdentity(createOpts?.gitIdentity)');
+    // Both go through the owner rule (which falls back to createGitIdentity on
+    // a hub without users).
+    expect(src('../app/(boxes)/lib/create.ts')).toContain(
+      'await boxCreateGitIdentity(o.gitIdentity, owner)',
+    );
+    expect(src('hub-worker.ts')).toMatch(
+      /await boxCreateGitIdentity\(\s*createOpts\?\.gitIdentity,\s*ownerStampOf\(owner\),?\s*\)/,
+    );
   });
 
   it("is the requester's when the request carries one", async () => {

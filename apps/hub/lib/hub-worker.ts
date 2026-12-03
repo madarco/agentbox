@@ -50,6 +50,7 @@ import {
   jobDurationMs,
   recordActivity,
   timelineSink,
+  activeGitHubCredentials,
   gitAccountForRemote,
   type GitHubAppConfig,
 } from '@agentbox/relay';
@@ -94,7 +95,7 @@ import {
 } from '@agentbox/core';
 import { custodyFirstOwner } from '../app/(system)/lib/custody-slots.js';
 import { userNames } from '../app/(iam)/lib/people.js';
-import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
+import { boxCreateGitIdentity } from '../app/(user)/lib/git-identity.js';
 import {
   projectScopeInfo,
   rememberRepoScope,
@@ -118,6 +119,12 @@ import { isRuntimeProviderName, loadProviderModuleByName } from './provider-impo
 import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
 
 const execFileAsync = promisify(execFile);
+
+function stringEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v;
+  return out;
+}
 
 async function runGit(
   args: string[],
@@ -429,6 +436,14 @@ export async function hubCloneUrl(
     leaseToken?: (cfg: GitHubAppConfig, owner: string, repo: string) => Promise<string>;
   } = {},
 ): Promise<string> {
+  // A hub with a credential resolver checks that it can reach the repo at all
+  // (App installation, account, or the default on a hub without users) and
+  // hands the token to the clone through its env, never the URL.
+  const resolver = activeGitHubCredentials();
+  if (resolver) {
+    await resolver.reach(repoUrl);
+    return toHttpsUrl(repoUrl);
+  }
   if (gitAccountForRemote(repoUrl)) return toHttpsUrl(repoUrl);
   const appCfg = (deps.appConfig ?? loadGitHubAppConfig)();
   if (!appCfg) return toHttpsUrl(repoUrl);
@@ -752,8 +767,14 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
     // the registered origin when there is no host checkout). Leave it on HTTPS
     // for the same reason the clone URL is: the hub can authenticate that, and
     // cannot authenticate ssh.
-    cloneRepo: (authedUrl, repoUrl, dest, branch) =>
-      cloneRepoWithLfs(runGit, authedUrl, toHttpsUrl(repoUrl), dest, branch, log),
+    cloneRepo: async (authedUrl, repoUrl, dest, branch) => {
+      const resolver = activeGitHubCredentials();
+      const credEnv = resolver ? (await resolver.gitEnv(process.env, repoUrl)).env : null;
+      const run: typeof runGit = credEnv
+        ? (args, env, timeoutMs) => runGit(args, { ...stringEnv(credEnv), ...env }, timeoutMs)
+        : runGit;
+      await cloneRepoWithLfs(run, authedUrl, toHttpsUrl(repoUrl), dest, branch, log);
+    },
     createBox: async ({
       preflight,
       workspacePath,
@@ -970,11 +991,15 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         // Resolved at enqueue against this hub's own address.
         ...(createOpts?.llmProxy ? { llmProxy: createOpts.llmProxy } : {}),
-        // The requester's identity, else this hub's default. This machine's own
-        // git config is the hub's, not the user's, so it only comes after both
-        // (the provider reads it when this is absent).
+        // The box owner's identity on a hub with users (the create fails when
+        // none resolves); otherwise the requester's, else this hub's default.
+        // This machine's own git config is the hub's, not the user's, so it
+        // only comes after both (the provider reads it when this is absent).
         ...(await (async () => {
-          const gitIdentity = await createGitIdentity(createOpts?.gitIdentity);
+          const gitIdentity = await boxCreateGitIdentity(
+            createOpts?.gitIdentity,
+            ownerStampOf(owner),
+          );
           return gitIdentity ? { gitIdentity } : {};
         })()),
         // Everything provider-shaped comes from the machine that HAS the project

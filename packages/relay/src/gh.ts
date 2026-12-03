@@ -17,14 +17,24 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isControlBoxProcess, resolveSshConfigTarget } from '@agentbox/sandbox-core';
+import {
+  isControlBoxProcess,
+  remoteHostOwner,
+  resolveSshConfigTarget,
+} from '@agentbox/sandbox-core';
 import {
   activeGitAccountsFile,
   ghAccountSpawnEnv,
   ghForeignHost,
   gitAccountForRemote,
+  maskTokens,
 } from './git-accounts.js';
 import { ghHostFromRemote, repoSlugFromRemote } from './git-pat.js';
+import {
+  activeGitHubCredentials,
+  isGitHubCredentialError,
+  withOpenedFor,
+} from './github-credentials.js';
 import type { GitRpcResult } from './types.js';
 
 /** Whitelisted subset of `gh pr` ops exposed via RPC. Keep in sync with the ctl CLI. */
@@ -341,6 +351,16 @@ export async function resolveGhTarget(originUrl: string | undefined): Promise<Gh
   // An account for this origin's owner (docs/hub-git-accounts-plan.md) IS the
   // credential: the host-keyed `gh auth status` verdict describes the default
   // login, which this box's calls will not use, so only ask whether gh exists.
+  // A hub with a credential resolver hands each call its own token (the owner's,
+  // the App's, an account's), so the default login's state says nothing.
+  const resolver = activeGitHubCredentials();
+  if (resolver && !resolver.defaultOnly()) {
+    const host = remoteHostOwner(originUrl)?.host ?? null;
+    return {
+      host: host && host !== 'github.com' ? host : null,
+      error: await probeGhInstalled(),
+    };
+  }
   const account = gitAccountForRemote(originUrl);
   if (account) {
     return {
@@ -540,6 +560,12 @@ export interface RunHostGhOptions {
    * git gh runs (docs/hub-git-accounts-plan.md). Omitted: the default credential.
    */
   accountFor?: string;
+  /**
+   * The box this call acts for is owned by this person (the CURRENT owner, read
+   * at call time). With a credential resolver installed, gh then runs with
+   * their GitHub user token, or as the App for them.
+   */
+  ownerUserId?: string;
 }
 
 /**
@@ -558,21 +584,31 @@ export async function runHostGh(
   const base = opts.host ? { ...process.env, GH_HOST: opts.host } : process.env;
   // The account's token, bound to its host, lives in a per-spawn config folder.
   let spawned: { env: NodeJS.ProcessEnv; cleanup: () => Promise<void> };
+  let runArgs = args;
+  const resolver = activeGitHubCredentials();
   try {
-    spawned =
-      opts.accountFor === undefined
-        ? { env: base, cleanup: () => Promise.resolve() }
-        : await ghAccountSpawnEnv(base, opts.accountFor);
+    if (opts.accountFor === undefined) {
+      spawned = { env: base, cleanup: () => Promise.resolve() };
+    } else if (resolver) {
+      const cred = await resolver.ghEnv(base, opts.accountFor, opts.ownerUserId);
+      spawned = cred;
+      if (cred.openedFor) runArgs = withOpenedFor(args, cred.openedFor);
+    } else {
+      spawned = await ghAccountSpawnEnv(base, opts.accountFor);
+    }
   } catch (err) {
+    if (isGitHubCredentialError(err)) {
+      return { exitCode: 1, stdout: '', stderr: `relay: ${err.message}\n` };
+    }
     // Callers rely on an envelope, never a rejection.
     return {
       exitCode: 1,
       stdout: '',
-      stderr: `relay: could not prepare gh's credentials: ${err instanceof Error ? err.message : String(err)}\n`,
+      stderr: `relay: could not prepare gh's credentials: ${maskTokens(err instanceof Error ? err.message : String(err))}\n`,
     };
   }
   try {
-    return await spawnGh(args, cwd, spawned.env, opts.timeoutMs ?? GH_RPC_TIMEOUT_MS);
+    return await spawnGh(runArgs, cwd, spawned.env, opts.timeoutMs ?? GH_RPC_TIMEOUT_MS);
   } finally {
     await spawned.cleanup();
   }
@@ -631,7 +667,7 @@ export function refuseForeignGhHost(
   args: readonly string[],
   originUrl: string | undefined,
 ): GitRpcResult | null {
-  if (!activeGitAccountsFile()) return null;
+  if (!activeGitAccountsFile() && !activeGitHubCredentials()) return null;
   const host = ghForeignHost(args, originUrl);
   if (!host) return null;
   return {

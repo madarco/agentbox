@@ -21,7 +21,21 @@ export { WriteThroughStore, type WriteThroughParts } from './store/write-through
 export { makeStore } from './store/index.js';
 export { MemoryStore } from './store/memory-store.js';
 export { type Store, type PromptRow } from './store/store.js';
-export { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
+export {
+  GitHubAppLeaser,
+  githubAppHost,
+  loadGitHubAppConfig,
+  type GitHubAppConfig,
+} from './github-app.js';
+// The hub's routes (the `(user)` domain) need the credential resolver and the
+// token masking, without the full relay entry and its provider imports.
+export {
+  activeGitHubCredentials,
+  GitHubCredentials,
+  installGitHubCredentials,
+  isGitHubCredentialError,
+} from './github-credentials.js';
+export { maskTokens } from './git-accounts.js';
 export {
   drainOneCreateJob,
   drainCreateJobs,

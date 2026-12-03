@@ -7,6 +7,7 @@ DELETE /api/v1/custody/:path*                                     member
 DELETE /api/v1/devices/pending                                    owner
 DELETE /api/v1/hosts/:alias                                       admin
 DELETE /api/v1/managers/:id                                       member
+DELETE /api/v1/me/github                                          member
 DELETE /api/v1/members/:id                                        admin
 DELETE /api/v1/perf/share                                         admin
 DELETE /api/v1/projects/:id                                       admin
@@ -79,6 +80,8 @@ GET    /api/v1/jobs/:id/logs                                      member
 GET    /api/v1/managers                                           member
 GET    /api/v1/managers/:id                                       member
 GET    /api/v1/me                                                 member
+GET    /api/v1/me/git-identity                                    member
+GET    /api/v1/me/github                                          member
 GET    /api/v1/me/security                                        member
 GET    /api/v1/members                                            member
 GET    /api/v1/open-targets                                       member
@@ -187,6 +190,7 @@ POST   /api/v1/managers/:id/pin                                   member
 POST   /api/v1/managers/:id/resume                                member
 POST   /api/v1/managers/:id/stop                                  member
 POST   /api/v1/managers/detect                                    member
+POST   /api/v1/me/github                                          member
 POST   /api/v1/me/passkeys/authorize                              member
 POST   /api/v1/me/two-factor/backup-codes                         member
 POST   /api/v1/me/two-factor/disable                              member
@@ -237,6 +241,7 @@ PUT    /api/v1/checkpoints/default                                admin
 PUT    /api/v1/custody/:path*                                     member
 PUT    /api/v1/custody/blob/:path*                                member
 PUT    /api/v1/history/host                                       admin
+PUT    /api/v1/me/git-identity                                    member
 PUT    /api/v1/perf/share                                         admin
 PUT    /api/v1/projects/:id/config                                admin
 PUT    /api/v1/projects/:id/repos                                 admin

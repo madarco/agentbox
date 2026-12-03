@@ -46,6 +46,7 @@ import {
   readSecretsEnvValue,
   writeManagedSecrets,
   isDeployedHubProcess,
+  isControlBoxProcess,
 } from '@agentbox/sandbox-core';
 import { createHubBackend } from './lib/hub-backend';
 import { listProviderSandboxes } from './app/(system)/lib/prune';
@@ -70,6 +71,7 @@ import { defaultGhExec } from './app/(workspaces)/lib/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
 import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
+import { installHubGitHubCredentials } from './app/(user)/lib/github-service';
 import { cloudBackendLoader } from './lib/provider-importers';
 import {
   DEVICE_ID_HEADER,
@@ -684,6 +686,11 @@ async function main(): Promise<void> {
   }
   // Per-owner GitHub accounts: same timing constraint as above.
   await activateHubGitAccounts((line) => process.stdout.write(`agentbox-hub: ${line}\n`));
+  // GitHub per repo and per box owner (App installation, account, default
+  // only without users; PRs as the owner): same timing constraint as above.
+  process.stdout.write(
+    `agentbox-hub: GitHub credentials: ${installHubGitHubCredentials(isControlBoxProcess(process.env))}\n`,
+  );
 
   // The relay resolves cloud backends (git push / download / gh pr head probe)
   // through an injected loader — its own bundle carries no provider packages and

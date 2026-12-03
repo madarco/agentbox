@@ -18,6 +18,7 @@ import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
 import { loginOf } from '@/app/(iam)/components/identity';
 import { errorMessage, FormDialog, RoleBadge, SettingsPage } from '@/app/(iam)/components/ui';
+import { GitHubSection, GitIdentitySection } from './github-cards';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -75,6 +76,9 @@ export default function ProfilePage() {
             </div>
             <RoleBadge role={me.role} />
           </Card>
+
+          <GitHubSection />
+          <GitIdentitySection />
 
           <SectionLabel>Sign-in</SectionLabel>
           <Card className="divide-y divide-border/60 overflow-hidden">

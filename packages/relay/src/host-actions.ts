@@ -83,7 +83,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
-import { gitAccountEnv } from './git-accounts.js';
+import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import {
   boxBundleCommand,
   fillBundlePrerequisites,
@@ -229,6 +229,12 @@ export interface CloudActionExecutorDeps {
    * invariant the lease path states in `lease.ts`.
    */
   originUrl?: string;
+  /**
+   * The box's CURRENT owner (`BoxRegistration.ownerUserId`, read when the
+   * action runs, so a reassign takes effect on the next call). Picks whose
+   * GitHub user token `gh` runs with on a hub with a credential resolver.
+   */
+  ownerUserId?: string;
   /**
    * The box's REGISTERED repos (`BoxRegistration.worktrees`), each with its own
    * origin. When present they alone decide which repo a git or gh RPC acts on
@@ -995,7 +1001,11 @@ async function runGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(repoDir, ghOrigin, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
+  return runHostGh(run.args, run.cwd, {
+    host: ghTarget.host,
+    accountFor: ghOrigin ?? '',
+    ...(deps.ownerUserId ? { ownerUserId: deps.ownerUserId } : {}),
+  });
 }
 
 /**
@@ -2221,6 +2231,18 @@ async function runGitRpc(
     );
   }
 
+  // The credential for this repo: its App installation, an account, or (on a
+  // hub without users) the default. Resolved before anything is staged.
+  let gitEnv: NodeJS.ProcessEnv;
+  try {
+    gitEnv = await hubGitEnv(process.env, repoOrigin ?? '');
+  } catch (err) {
+    await repo.cleanup();
+    if (isGitHubCredentialError(err)) {
+      return { exitCode: 1, stdout: '', stderr: `${err.message}\n` };
+    }
+    throw err;
+  }
   const stage = await mkdtemp(join(tmpdir(), 'agentbox-git-rpc-'));
   const hostBundle = join(stage, 'op.bundle');
   const remoteBundle = '/tmp/agentbox-rpc.bundle';
@@ -2263,7 +2285,7 @@ async function runGitRpc(
           remote: repo.remote,
           prerequisites: await readBundlePrerequisites(hostBundle),
           scratch: repo.scratch,
-          env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+          env: gitEnv,
         });
         if (based.ok || !based.retryable) break;
         deps.log?.(`git.push: ${based.error}${thin ? '; retrying from the shallow boundary' : ''}`);
@@ -2298,7 +2320,7 @@ async function runGitRpc(
       // (docs/hub-git-accounts-plan.md).
       const push = await execa('git', argv, {
         reject: false,
-        env: gitAccountEnv(process.env, repoOrigin ?? ''),
+        env: gitEnv,
       });
       let pushStderr = push.stderr ?? '';
       // A scratch repo has no old tip to read, but git says what it moved; the
@@ -2356,7 +2378,7 @@ async function runGitRpc(
       : ['-C', repo.dir, 'fetch', repo.remote];
     const hostFetch = await execa('git', fetchArgs, {
       reject: false,
-      env: gitAccountEnv(process.env, repoOrigin ?? ''),
+      env: gitEnv,
     });
     if (hostFetch.exitCode !== 0) {
       return {
