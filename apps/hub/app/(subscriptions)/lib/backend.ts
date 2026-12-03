@@ -8,6 +8,8 @@ import { createLimitsSource } from './account-limits';
 import { createAccountLoginBackend } from './account-login';
 import { cliPropagate, createAccountBackend } from './accounts';
 import type { AccountBackend, AccountLoginBackend } from './types';
+import type { ImportCustody } from './account-import';
+import { firstOwnerCustody } from '@/app/(system)/lib/custody-slots';
 
 export function createSubscriptionsBackend(
   handle: Pick<RelayServerHandle, 'credentialsFanout' | 'custody' | 'store'>,
@@ -29,7 +31,8 @@ export function createSubscriptionsBackend(
         ? handle.credentialsFanout.runExclusive(agent, id, () => cliPropagate(agent, id))
         : cliPropagate(agent, id),
     // Imports mirror a login into the hub's custody; `rm` drops its copies.
-    custody: () => handle.custody ?? null,
+    // The hub's default login is the first owner's, and so is its custody copy.
+    custody: () => (handle.custody ? (firstOwnerCustody(handle.custody) as ImportCustody) : null),
     authEvidence: historyAccountAuth,
     // A local box is in both: its state.json record (the richer one) wins.
     boxes: async () => {

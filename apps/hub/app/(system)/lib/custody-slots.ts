@@ -9,7 +9,9 @@ import {
   isUnslottedAgentLogin,
   slotCustody,
   UNSLOTTED_CUSTODY_SCOPE,
+  DEFAULT_ORGANIZATION_ID,
   type CustodySlotScope,
+  type SlotCustodyStore,
 } from '@agentbox/core';
 import { authMode } from '../../../lib/auth-config';
 import type { RequestActor } from '../../../lib/request-actor';
@@ -193,4 +195,25 @@ export async function custodyForRequest(
   const tooLong = custodyStoredPathProblem(path, slot);
   if (tooLong) return fail('invalid_request', tooLong);
   return slotCustody(custody, slot);
+}
+
+/**
+ * `store` as the hub's shared default login sees it: on a hub with users that
+ * login is the first owner's (the host backup files are theirs), so its custody
+ * copy is too. A hub without users stores paths as named.
+ */
+export function firstOwnerCustody<S extends SlotCustodyStore>(store: S): SlotCustodyStore {
+  const view = async (): Promise<SlotCustodyStore> => {
+    if (authMode() !== 'password') return store;
+    const userId = await custodyFirstOwner();
+    return slotCustody(store, { userId, organizationId: DEFAULT_ORGANIZATION_ID });
+  };
+  return {
+    put: async (path, data) => (await view()).put(path, data),
+    get: async (path) => (await view()).get(path),
+    list: async (prefix) => (await view()).list(prefix),
+    delete: async (path) => (await view()).delete(path),
+    putStream: async (path, body, opts) => (await view()).putStream(path, body, opts),
+    getStream: async (path) => (await view()).getStream(path),
+  };
 }

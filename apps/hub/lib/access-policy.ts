@@ -351,7 +351,7 @@ const CLOSED_WHILE_TWO_FACTOR_OWED: readonly string[] = [
 /**
  * What happens to a request of someone owing a second factor:
  * - `refuse`: every write but the ones above, and every read above a member's
- *   level (VNC, logins in progress) and custody: until they enrol they act as a
+ *   level (logins in progress) and custody: until they enrol they act as a
  *   member, the least they could be;
  * - `as-member`: everything else goes through with the role lowered to member,
  *   so payload redaction and links follow that role too;

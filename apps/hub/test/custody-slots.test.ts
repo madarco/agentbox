@@ -26,7 +26,7 @@ vi.mock('../app/(iam)/lib/people', () => ({
 }));
 
 const { FsCustodyStore } = await import('@agentbox/relay');
-const { CUSTODY_SLOTS_MARKER, migrateCustodySlots } =
+const { CUSTODY_SLOTS_MARKER, firstOwnerCustody, migrateCustodySlots } =
   await import('../app/(system)/lib/custody-slots');
 const route = await import('../app/(system)/api/v1/custody/[...path]/route');
 const blobRoute = await import('../app/(system)/api/v1/custody/blob/[...path]/route');
@@ -190,6 +190,18 @@ describe('/api/v1/custody with users', () => {
     const [req, ctx] = request('PUT', CRED, { actor: 'hub-token', role: 'owner' }, 'local');
     expect((await route.PUT(req, ctx)).status).toBe(200);
     expect(await storedFiles()).toEqual([CRED]);
+  });
+});
+
+describe("the hub's default login (account import)", () => {
+  it("files its custody copy in the first owner's slot, named accounts shared", async () => {
+    const view = firstOwnerCustody(store);
+    await view.put(CRED, Buffer.from('hub-default'));
+    await view.put('agents/claude/accounts/m1/work/.credentials.json', Buffer.from('w'));
+    expect(await storedFiles()).toEqual([
+      'agents/claude/accounts/m1/work/.credentials.json',
+      'users/userA/agents/claude/.credentials.json',
+    ]);
   });
 });
 
