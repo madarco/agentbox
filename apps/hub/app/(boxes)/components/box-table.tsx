@@ -19,6 +19,7 @@ import type { Box } from '@/lib/boxes/types';
 import { contextFillPct, primaryLive, usageTotal } from '@/app/(boxes)/lib/live-status-view';
 import { AgentLiveLine, UsageFigure } from './agent-live';
 import { BoxActions } from './box-actions';
+import { OwnerChip, useMeId } from './owners';
 
 export function AgentLabel({ agent, account }: { agent: string; account?: string }) {
   const Glyph = agentIcon(agent, Icons.terminal);
@@ -37,25 +38,30 @@ export function AgentLabel({ agent, account }: { agent: string; account?: string
 
 /**
  * The box list: one row per box, click to open. `showProject` adds the
- * Project column (the Dashboard's flat view); `bare` drops the card so a
- * caller can add its own footer.
+ * Project column (the Dashboard's flat view); `showOwner` the Owner column (a
+ * list of the whole team's boxes); `bare` drops the card so a caller can add
+ * its own footer.
  */
 export function BoxTable({
   boxes,
   showProject,
+  showOwner,
   bare,
 }: {
   boxes: Box[];
   showProject?: boolean;
+  showOwner?: boolean;
   bare?: boolean;
 }) {
   const router = useRouter();
   const { project } = useStore();
+  const meId = useMeId();
   const body = (
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead>Task</TableHead>
+          {showOwner ? <TableHead className="max-sm:hidden">Owner</TableHead> : null}
           {showProject ? <TableHead className="max-lg:hidden">Project</TableHead> : null}
           <TableHead>Status</TableHead>
           <TableHead className="max-md:hidden">Agent</TableHead>
@@ -90,6 +96,15 @@ export function BoxTable({
                 </div>
                 <AgentLiveLine box={box} />
               </TableCell>
+              {showOwner ? (
+                <TableCell className="max-sm:hidden text-[13px]">
+                  {box.owner ? (
+                    <OwnerChip user={box.owner} meId={meId} />
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TableCell>
+              ) : null}
               {showProject ? (
                 <TableCell className="max-lg:hidden">
                   <span className="inline-flex max-w-[160px] items-center gap-1.5 text-[13px]">

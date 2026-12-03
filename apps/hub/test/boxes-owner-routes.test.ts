@@ -161,11 +161,17 @@ describe('GET /boxes and /jobs owners', () => {
     const owned = boxes.find((b) => b.id === 'owned')!;
     expect(owned.owner).toEqual({ id: 'u-a', name: 'Ada' });
     expect(owned.createdBy).toEqual({ id: 'u-b', name: 'Bo' });
-    expect(owned.access).toEqual({ attach: false, reassign: true });
+    expect(owned.access).toEqual({
+      attach: false,
+      reassign: true,
+      manage: true,
+      push: true,
+      destroy: true,
+    });
     expect(owned).not.toHaveProperty('ownerUserId');
     const old = boxes.find((b) => b.id === 'old')!;
     expect(old.owner).toBeUndefined();
-    expect(old.access).toEqual({ attach: true, reassign: true });
+    expect(old.access).toMatchObject({ attach: true, reassign: true });
   });
 
   it('adds nothing for a caller without a user on an unowned box', async () => {

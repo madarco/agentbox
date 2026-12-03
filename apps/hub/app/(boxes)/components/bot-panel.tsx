@@ -39,6 +39,8 @@ import { JobLogStream } from './job-log-stream';
 import { SectionLabel } from '@/components/section-label';
 import { useToasts, ToastStack, type OnToast } from '@/components/toasts';
 import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { controlDenied } from '../lib/owner-view';
+import { ReasonNote } from './owners';
 import { hubRpc } from '@/lib/orpc-client';
 
 function BotRow({
@@ -94,7 +96,8 @@ export function BotPanel({ box }: { box: Box }) {
   const { toasts, push, dismiss } = useToasts();
   const [cloneOpen, setCloneOpen] = useState(false);
   const [latest, setLatest] = useState<{ stamp: string; state: boolean } | null>(null);
-  const denied = useDenied('manageBoxes');
+  const roleDenied = useDenied('manageBoxes');
+  const denied = controlDenied(box, 'manage', roleDenied);
   const cannotCreate = useDenied('createBoxes');
   // A synthetic create-job row has no container: neither action can work on it.
   const synthetic = box.id.startsWith('job:');
@@ -159,8 +162,10 @@ export function BotPanel({ box }: { box: Box }) {
     <>
       <SectionLabel>Bot</SectionLabel>
       <Card className="divide-y divide-border/60 overflow-hidden">
-        {denied ? (
+        {roleDenied ? (
           <DeniedNote permission="manageBoxes" className="px-4.5 p-2.5" />
+        ) : denied ? (
+          <ReasonNote reason={denied} className="px-4.5 p-2.5" />
         ) : offline ? (
           <div className="flex items-center gap-2.5 bg-[var(--amber-soft)] px-4.5 p-2.5 text-[12.5px] text-[var(--amber)]">
             <Icons.warn className="size-3.5 flex-none" />

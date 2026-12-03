@@ -104,6 +104,28 @@ describe('accessFor', () => {
   });
 });
 
+describe("accessFor with the caller's actor and role", () => {
+  const member = (userId: string) => ({
+    actor: { kind: 'session' } as const,
+    role: 'member' as const,
+    userId,
+    organizationId: ORG,
+  });
+  it('lets a member work on any box and attach only to their own', () => {
+    expect(accessFor(member('u-b'), 'u-a')).toEqual({
+      attach: false,
+      reassign: true,
+      manage: true,
+      push: true,
+      destroy: true,
+    });
+    expect(accessFor(member('u-a'), 'u-a')).toMatchObject({ attach: true, reassign: false });
+  });
+  it('says only attach and reassign without a role', () => {
+    expect(Object.keys(accessFor({ userId: 'u-b' }, 'u-a')).sort()).toEqual(['attach', 'reassign']);
+  });
+});
+
 describe('withOwnerViews', () => {
   it('names the owner and creator and drops the raw ids', async () => {
     const [view] = await withOwnerViews(

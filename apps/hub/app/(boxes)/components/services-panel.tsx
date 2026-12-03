@@ -5,6 +5,8 @@ import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { ServicesResult, ServiceView } from '@/lib/boxes/backend-types';
+import type { Box } from '@/lib/boxes/types';
+import { controlDenied } from '../lib/owner-view';
 import { cn } from '@/lib/utils';
 import { SectionLabel } from '@/components/section-label';
 import { useDenied } from '@/app/(iam)/components/identity';
@@ -64,11 +66,21 @@ function ServiceRow({
   );
 }
 
-export function ServicesPanel({ id, running }: { id: string; running: boolean }) {
+export function ServicesPanel({
+  id,
+  running,
+  box,
+}: {
+  id: string;
+  running: boolean;
+  /** Its `access`, when the hub says what the viewer may do. */
+  box?: Pick<Box, 'access' | 'owner'>;
+}) {
   const [data, setData] = useState<ServicesResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const denied = useDenied('manageBoxes');
+  const roleDenied = useDenied('manageBoxes');
+  const denied = box ? controlDenied(box, 'manage', roleDenied) : roleDenied;
 
   const load = useCallback(async () => {
     try {

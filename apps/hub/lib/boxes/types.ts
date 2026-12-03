@@ -107,13 +107,19 @@ export interface UserRef {
 
 /**
  * What the caller may do with a box, computed by the hub so clients do not
- * repeat the rules. Informational in this release: nothing refuses on it yet.
+ * repeat the rules (lib/authz.ts decides them).
  */
 export interface BoxAccess {
   /** Open a terminal on the box: its owner, a box with no owner, or an operator key. */
   attach: boolean;
   /** Make the box theirs: any signed-in member who is not its owner. */
   reassign: boolean;
+  /** Start, stop, pause, resume, rename, services, checkpoints. Absent from older hubs. */
+  manage?: boolean;
+  /** Git push, pull and branch ops. Absent from older hubs. */
+  push?: boolean;
+  /** Destroy the box. Absent from older hubs. */
+  destroy?: boolean;
 }
 
 export interface Box {
@@ -418,6 +424,10 @@ export interface Approval {
   url?: string;
   /** `open-link` only: the host already approved it — open without asking. */
   autoOpen?: boolean;
+  /** The box owner's, on a hub with users. */
+  owner?: UserRef;
+  /** The box is the viewer's; absent on a hub without users or for a box with no owner. */
+  mine?: boolean;
 }
 
 // A provider the box could be created on. `configured` = usable on this host

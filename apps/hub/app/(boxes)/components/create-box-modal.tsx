@@ -24,7 +24,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { useDenied } from '@/app/(iam)/components/identity';
+import { useDenied, useIdentity } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import {
   parseRestoreKey,
@@ -165,6 +165,25 @@ function CreateBoxModal({
   const [pending, startTransition] = useTransition();
   const [projectId, setProjectId] = useState(project?.id ?? projects[0]?.id ?? '');
   const [agent, setAgent] = useState<Agent>('claude');
+  // Run for: the member the box is for (its owner), on a hub with users. Me by
+  // default; the list loads only where someone else could be picked.
+  const me = useIdentity();
+  const [members, setMembers] = useState<{ userId: string; name: string }[] | null>(null);
+  const [runFor, setRunFor] = useState<string>(me?.user.id ?? '');
+  useEffect(() => {
+    if (!me) return;
+    let live = true;
+    hubRpc.iam
+      .members()
+      .then((res) => {
+        if (live) setMembers(res.members.map((m) => ({ userId: m.userId, name: m.name })));
+      })
+      // Without the list the field stays hidden and the box is mine, as before.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [me]);
   // Whether the user has touched the picker for the CURRENTLY selected project.
   // Until they do, the field tracks what that project last created with; both
   // pins reset on a project switch so the new project's memory applies.
@@ -781,6 +800,7 @@ function CreateBoxModal({
         : {}),
       agent,
       provider,
+      ...(me && runFor && runFor !== me.user.id ? { ownerUserId: runFor } : {}),
       name: name.trim() || undefined,
       prompt: agent === 'none' ? undefined : prompt.trim() || undefined,
       // Only pin an explicit base when it differs from the current branch; leaving the current
@@ -1170,6 +1190,17 @@ function CreateBoxModal({
                   {agentAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.id} ({a.kind})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            {!restoring && me && members && members.length > 1 ? (
+              <Field label="Run for">
+                <Select value={runFor} onChange={(e) => setRunFor(e.target.value)}>
+                  {members.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.userId === me.user.id ? `${m.name} (me)` : m.name}
                     </option>
                   ))}
                 </Select>
