@@ -39,6 +39,14 @@ export interface AssignDeps {
    * detached, or null when the box is not running (nothing to detach).
    */
   detachClients(record: BoxRecord): Promise<number | null>;
+  /**
+   * Run `argv` in the box as its user; null when the box is not running.
+   * Optional: a step that needs it says so when it is missing.
+   */
+  execInBox?(
+    record: BoxRecord,
+    argv: string[],
+  ): Promise<{ exitCode: number; stdout: string; stderr: string } | null>;
   isMember(userId: string, organizationId: string): Promise<boolean>;
   now?(): number;
 }

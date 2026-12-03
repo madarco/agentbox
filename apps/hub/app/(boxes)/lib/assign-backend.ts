@@ -6,6 +6,8 @@ import { mutateState, readState } from '@agentbox/sandbox-core';
 import { isMember } from '../../(iam)/lib/people';
 import { skillsAssignStep } from '../../(skills)/lib/skill-reassign';
 import { createAssignBackend, registerAssignStep } from './assign';
+// Registers the git identity step (multi-user phase 7) with every reassign.
+import '../../(user)/lib/assign-git-identity';
 import { providerForBox, type BoxBackendDeps } from './box-access';
 
 /** Detach every client of the box user's tmux server; prints how many. */
@@ -57,6 +59,11 @@ export function createBoxAssignBackend({ handle }: Pick<BoxBackendDeps, 'handle'
       const r = await provider.exec(record, ['bash', '-lc', DETACH_SCRIPT], { user: 'vscode' });
       if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `exit ${String(r.exitCode)}`);
       return Number.parseInt(r.stdout.trim(), 10) || 0;
+    },
+    async execInBox(record, argv) {
+      const provider = await providerForBox(record);
+      if ((await provider.probeState(record).catch(() => 'running')) !== 'running') return null;
+      return provider.exec(record, argv, { user: 'vscode' });
     },
     isMember,
   });
