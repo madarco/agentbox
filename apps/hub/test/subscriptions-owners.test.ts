@@ -335,3 +335,67 @@ describe('hub-built boxes and the accounts they get', () => {
     expect((await readAccounts()).accounts.some((a) => a.ownerUserId === 'u-b')).toBe(false);
   });
 });
+
+describe('the accounts routes act on the account the caller means', () => {
+  const env = { ...process.env };
+  const calls: string[] = [];
+  beforeEach(() => {
+    calls.length = 0;
+    process.env.AGENTBOX_HUB_PROFILE = 'hetzner';
+    process.env.BETTER_AUTH_SECRET = 'x'.repeat(32);
+    const record = (op: string) => async (agent: string, id: string) => {
+      calls.push(`${op} ${agent}/${id}`);
+      return { ok: true, value: { pushed: 0, failed: 0, output: [], volumeRemoved: false } };
+    };
+    globalThis.__AGENTBOX_HUB_BACKEND = {
+      removeAccount: record('remove'),
+      renewAccount: record('renew'),
+      startAccountLogin: record('login'),
+    } as never;
+  });
+  afterEach(() => {
+    process.env = { ...env, HOME: TEST_HOME };
+    globalThis.__AGENTBOX_HUB_BACKEND = undefined;
+  });
+
+  const as = (user: string, method: string, path: string) =>
+    new Request(`http://hub.test/api/v1${path}`, {
+      method,
+      headers: {
+        'x-agentbox-actor': 'session',
+        'x-agentbox-organization': 'org_default',
+        'x-agentbox-role': 'member',
+        'x-agentbox-user': user,
+        'content-type': 'application/json',
+      },
+      ...(method === 'GET' || method === 'DELETE' ? {} : { body: '{}' }),
+    });
+
+  it("never removes, renews or signs in another person's account by its id", async () => {
+    const { dispatchAccounts } = await import('./_accounts-dispatch');
+    await upsertAccount(row('work', 'u-a'));
+    await upsertAccount(row('work_2', 'u-b', { name: 'work' }));
+    expect((await dispatchAccounts(as('u-b', 'DELETE', '/accounts/claude/work'))).status).toBe(200);
+    expect((await dispatchAccounts(as('u-b', 'POST', '/accounts/claude/work/renew'))).status).toBe(
+      200,
+    );
+    expect((await dispatchAccounts(as('u-b', 'POST', '/accounts/claude/work/login'))).status).toBe(
+      200,
+    );
+    expect(calls).toEqual(['remove claude/work_2', 'renew claude/work_2', 'login claude/work_2']);
+    // Someone with no account of that name is refused, not handed alice's.
+    expect((await dispatchAccounts(as('u-c', 'DELETE', '/accounts/claude/work'))).status).toBe(403);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("creates a member's new sign-in as their own row", async () => {
+    const { dispatchAccounts } = await import('./_accounts-dispatch');
+    await upsertAccount(row('work', 'u-a'));
+    expect((await dispatchAccounts(as('u-b', 'POST', '/accounts/claude/work/login'))).status).toBe(
+      200,
+    );
+    expect(calls).toEqual(['login claude/work_2']);
+    const created = (await readAccounts()).accounts.find((a) => a.id === 'work_2');
+    expect(created).toMatchObject({ ownerUserId: 'u-b', name: 'work' });
+  });
+});

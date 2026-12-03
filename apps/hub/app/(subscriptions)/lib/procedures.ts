@@ -77,7 +77,7 @@ const ownAccount = (creates: boolean) =>
     const none: { accountId: string | undefined } = { accountId: undefined };
     if (typeof agent !== 'string' || typeof id !== 'string') return next({ context: none });
     const caller = await accountCallerOf(context);
-    const meant = accountMeant(caller, await readAccounts(), agent, id);
+    const meant = accountMeant(caller, await readAccounts(), agent, id, { create: creates });
     if ('problem' in meant) throw apiError('forbidden', meant.problem);
     if ('create' in meant && creates) {
       await upsertAccount({
@@ -136,7 +136,8 @@ export const accountsRouter = hub.accounts.router({
     // On a hub with users: a person sees their own accounts, an admin all of
     // them, each with its owner.
     const own = listed.accounts.filter((v) => sees(caller, v));
-    const names = await ownerNamesOf(own);
+    // `default` (and any row from before owners) is the first owner's.
+    const names = await ownerNamesOf([...own, { ownerUserId: caller.firstOwner }]);
     const first = caller.firstOwner;
     const accounts = own.map((v) => {
       const id = v.ownerUserId ?? first;
@@ -305,7 +306,7 @@ export const accountsRouter = hub.accounts.router({
     .handler(({ context, input }) =>
       orInternal(async () => ({
         ok: true as const,
-        ...unwrap(await context.backend.removeAccount(input.agent, input.id)),
+        ...unwrap(await context.backend.removeAccount(input.agent, context.accountId ?? input.id)),
       })),
     ),
 

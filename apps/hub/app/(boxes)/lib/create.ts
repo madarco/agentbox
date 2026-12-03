@@ -35,6 +35,11 @@ import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
+import {
+  firstOwnersOwnAccounts,
+  resolveOwnerWorkerAccounts,
+} from '../../(subscriptions)/lib/account-owners';
+import { firstOwnerId } from '../../(iam)/lib/people';
 import { boxCreateGitIdentity } from '../../(user)/lib/git-identity';
 import { isProviderConfigured } from '../../(system)/lib/provider-list';
 import type {
@@ -417,12 +422,32 @@ export function createBoxCreateBackend({
         if (gated.cancelled) return { ok: false, error: 'create cancelled' };
         let accounts: Record<string, string> = {};
         try {
-          accounts = await resolveCreateAccounts({
-            workspace,
-            ...(input.agent ? { agent: input.agent } : {}),
-            ...(o.accounts ? { accounts: o.accounts } : {}),
-            borrowCredentials: gated.borrowCredentials,
+          // A box runs on its owner's subscriptions: a person other than the
+          // hub's first owner gets their own; the first owner's create keeps
+          // today's resolution, minus anyone else's account.
+          const seed = {
+            ownerUserId: owner.ownerUserId ?? null,
+            firstOwner: await firstOwnerId().catch(() => null),
+          };
+          const lenders = gated.borrowCredentials.filter((id) => !id.startsWith('env:'));
+          const owned = await resolveOwnerWorkerAccounts({
+            agents: [...(input.agent ? [input.agent] : []), ...lenders],
+            names: o.accounts,
+            seedOwner: seed,
+            startsSession: Boolean(input.prompt) || input.startAgent === true,
+            envAuth: gated.borrowCredentials.some((id) => id.startsWith('env:')),
           });
+          accounts =
+            owned ??
+            (await firstOwnersOwnAccounts(
+              await resolveCreateAccounts({
+                workspace,
+                ...(input.agent ? { agent: input.agent } : {}),
+                ...(o.accounts ? { accounts: o.accounts } : {}),
+                borrowCredentials: gated.borrowCredentials,
+              }),
+              seed,
+            ));
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }

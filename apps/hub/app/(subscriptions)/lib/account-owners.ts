@@ -18,11 +18,13 @@ import {
   normalizeAccountName,
   personalDefaultId,
   personalDefaultOf,
+  resolveOwnerAccount,
   type AccountsFile,
   type LlmAccount,
 } from '@agentbox/core';
 import {
   decodePastedSecret,
+  findAgentSpec,
   readAccountSecret,
   readAccounts,
   resolveAgentSpec,
@@ -366,6 +368,8 @@ export function accountMeant(
   file: AccountsFile,
   agent: string,
   id: string,
+  /** A sign-in may create the caller's own row: another person's id then gets a suffix. */
+  opts: { create?: boolean } = {},
 ):
   | { id: string; existing: true }
   | { id: string; create: true; name?: string }
@@ -384,6 +388,10 @@ export function accountMeant(
     (a) => a.agent === agent && a.name === id && accountOwnedBy(a, owner, c.firstOwner),
   );
   if (named) return { id: named.id, existing: true };
+  if (exact && opts.create && !c.admin) {
+    const placed = idForOwner(file, agent, id, owner, c.firstOwner);
+    return { id: placed.id, create: true, ...(placed.name ? { name: placed.name } : {}) };
+  }
   if (exact) {
     return c.admin
       ? { id, existing: true }
@@ -394,4 +402,105 @@ export function accountMeant(
   if (isDefaultAccount(id)) return { id, existing: true };
   const placed = idForOwner(file, agent, id, owner, c.firstOwner);
   return { id: placed.id, create: true, ...(placed.name ? { name: placed.name } : {}) };
+}
+
+// -- the accounts a box of a given owner runs on ------------------------------
+
+/**
+ * The accounts a hub-built box of `seedOwner.ownerUserId` runs on, when that
+ * owner is not the hub's first owner (null otherwise: today's resolution
+ * applies). Each agent gets the owner's own account: the one they named, else
+ * their own choice, else their own default login. Never another person's, and
+ * never the hub's default; an owner with no usable login fails the create,
+ * naming them and the fix.
+ */
+export async function resolveOwnerWorkerAccounts(o: {
+  agents: readonly string[];
+  names: Readonly<Record<string, string>> | undefined;
+  seedOwner: { ownerUserId?: string | null; firstOwner?: string | null };
+  store?: AccountStoreOptions;
+  /**
+   * The hub starts the agent (a prompt, a web create). Without it (a cold
+   * create the owner attaches to), or with model auth from an env key, a
+   * missing login is not a refusal: the box runs on the owner's own default
+   * login row, which a sign-in inside the box fills.
+   */
+  startsSession?: boolean;
+  envAuth?: boolean;
+}): Promise<Record<string, string> | null> {
+  const first = o.seedOwner.firstOwner;
+  const owner = first ? o.seedOwner.ownerUserId || first : null;
+  if (owner === null || owner === first) return null;
+  const file = await readAccounts(o.store);
+  const choices = await personalChoices(owner);
+  const ownerName = async () =>
+    (await userNames([owner]).catch(() => new Map<string, string>())).get(owner) ?? owner;
+  const out: Record<string, string> = {};
+  for (const agent of o.agents) {
+    const spec = findAgentSpec(agent);
+    if (!spec?.credential) continue;
+    const requested = o.names?.[agent];
+    const r = resolveOwnerAccount({
+      file,
+      agent,
+      ...(requested ? { requested } : {}),
+      owner,
+      firstOwner: o.seedOwner.firstOwner,
+      ...(choices[agent] ? { choice: choices[agent] } : {}),
+    });
+    const name = await ownerName();
+    const needsLogin = o.startsSession !== false && !o.envAuth;
+    if ('problem' in r && !requested && !needsLogin) {
+      out[agent] = (await ensurePersonalDefault(agent, owner, o.store)).id;
+      continue;
+    }
+    if ('problem' in r) {
+      throw new Error(
+        `not creating the box: it belongs to ${name}, and ${requested ? `${name} has no ${agent} account '${requested}'` : `${name} has no ${agent} login on this hub`}. ` +
+          `${name} can push one with \`agentbox hub credentials push\` from their computer, or add one with \`agentbox credentials add\`.`,
+      );
+    }
+    if (needsLogin && (await readAccountSecret(agent, r.id, o.store)) === null) {
+      throw new Error(
+        `not creating the box: ${name}'s ${agent} account '${r.id}' has no login stored on this hub yet; ` +
+          `push it with \`agentbox hub credentials push\` from ${name}'s computer.`,
+      );
+    }
+    out[agent] = r.id;
+  }
+  return out;
+}
+
+/**
+ * The first owner's create (today's resolution) on a hub with users: an
+ * account it picked by id must be the first owner's own. Another person's
+ * `work` becomes the first owner's own account of that name (their `work_2`),
+ * else the create fails: a box never runs on someone else's subscription.
+ */
+export async function firstOwnersOwnAccounts(
+  accounts: Record<string, string>,
+  seedOwner: { ownerUserId?: string | null; firstOwner?: string | null },
+  store?: AccountStoreOptions,
+): Promise<Record<string, string>> {
+  const first = seedOwner.firstOwner;
+  if (!first) return accounts;
+  const file = await readAccounts(store);
+  const out: Record<string, string> = {};
+  for (const [agent, id] of Object.entries(accounts)) {
+    const row = findAccount(file, agent, id);
+    if (!row || isDefaultAccount(id) || accountOwnedBy(row, first, first)) {
+      out[agent] = id;
+      continue;
+    }
+    const own = file.accounts.find(
+      (a) => a.agent === agent && a.name === id && accountOwnedBy(a, first, first),
+    );
+    if (!own) {
+      throw new Error(
+        `not creating the box: ${agent} account '${id}' belongs to another person; a box runs on its owner's subscriptions`,
+      );
+    }
+    out[agent] = own.id;
+  }
+  return out;
 }
