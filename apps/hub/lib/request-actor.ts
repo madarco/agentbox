@@ -1,8 +1,9 @@
 // The authenticated caller of an `/api/v1` request, as the gate decided it.
 //
 // proxy.ts stamps `x-agentbox-actor` on every request it lets through and
-// overwrites whatever the client sent, so a route can trust it. Stage 1 knows
-// devices; Stage 2 adds a user beside the device.
+// overwrites whatever the client sent, so a route can trust it. The person a
+// request acts for rides beside the actor, as the scope's `userId`
+// (lib/request-scope.ts).
 import type { GateActor } from './session-gate';
 
 export const ACTOR_HEADER = 'x-agentbox-actor';

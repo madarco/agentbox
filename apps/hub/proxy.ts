@@ -5,7 +5,12 @@ import { authMode, cookieSecure, hubProfile, HUB_TOKEN_COOKIE } from '@/lib/auth
 import { requiredLevel, roleAllows, twoFactorOwedDecision } from '@/lib/access-policy';
 import { API_PUBLIC, isApiSurface } from '@/lib/api-surface';
 import { getRoleDisplayName, LEAST_PRIVILEGED_ROLE, toMemberRole } from '@/lib/permissions';
-import { DEVICE_ID_HEADER, DEVICE_ORGANIZATION_HEADER, DEVICE_TEAM_HEADER } from '@/lib/peer';
+import {
+  DEVICE_ID_HEADER,
+  DEVICE_ORGANIZATION_HEADER,
+  DEVICE_TEAM_HEADER,
+  DEVICE_USER_HEADER,
+} from '@/lib/peer';
 import { ACTOR_HEADER } from '@/lib/request-actor';
 import {
   gateScope,
@@ -68,6 +73,7 @@ function deviceTenantOf(request: NextRequest): DeviceTenant | null {
   return {
     organizationId,
     teamId: (request.headers.get(DEVICE_TEAM_HEADER) ?? '').trim() || null,
+    userId: (request.headers.get(DEVICE_USER_HEADER) ?? '').trim() || null,
   };
 }
 
@@ -161,7 +167,7 @@ async function probeSession(
 }
 
 /**
- * The signed-in caller's organization, team and role, from `/api/auth/hub-scope`
+ * The signed-in caller's user id, organization, team and role, from `/api/auth/hub-scope`
  * (lib/auth-scope.ts) over the same loopback as {@link probeSession}. Runs on
  * every request of a session, never cached here: the cookie cache would keep a
  * removed member's role for five minutes. `null` is a user in no organization,
@@ -193,6 +199,7 @@ async function sessionMembership(request: NextRequest): Promise<{
     const membership =
       body && typeof body.organizationId === 'string' && body.organizationId
         ? {
+            ...(typeof body.userId === 'string' && body.userId ? { userId: body.userId } : {}),
             organizationId: body.organizationId,
             teamId: typeof body.teamId === 'string' && body.teamId ? body.teamId : null,
             role: toMemberRole(body.role),
@@ -272,7 +279,7 @@ function csrfCheck(request: NextRequest, input: GateInput): 'ok' | 'cross-site' 
 }
 
 /**
- * An allowed request: resolve the caller's organization, team and role, refuse
+ * An allowed request: resolve the caller's organization, team, role and person, refuse
  * it when the role is below what the route needs (lib/access-policy.ts), and
  * forward it with the actor and the scope stamped. The stamps always overwrite,
  * so a client-sent copy of any of them never reaches a route.
@@ -324,6 +331,7 @@ async function forward(
       organizationId: DEFAULT_ORGANIZATION_ID,
       teamId: DEFAULT_TEAM_ID,
       role: LEAST_PRIVILEGED_ROLE,
+      userId: null,
     };
   }
   if (!roleAllows(scope.role, level)) {

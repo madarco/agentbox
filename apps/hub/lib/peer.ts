@@ -48,6 +48,8 @@ export const DEVICE_ID_HEADER = 'x-agentbox-device-id';
  */
 export const DEVICE_ORGANIZATION_HEADER = 'x-agentbox-device-organization';
 export const DEVICE_TEAM_HEADER = 'x-agentbox-device-team';
+/** The verified device's user, from its row. Same contract; absent when the row names none. */
+export const DEVICE_USER_HEADER = 'x-agentbox-device-user';
 
 /**
  * Trusted header carrying the request's source address, for display and
