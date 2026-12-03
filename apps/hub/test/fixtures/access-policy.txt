@@ -55,7 +55,7 @@ GET    /api/v1/custody                                            admin
 GET    /api/v1/custody/:path*                                     admin
 GET    /api/v1/custody/blob/:path*                                admin
 GET    /api/v1/devices                                            member
-GET    /api/v1/devices/pending                                    admin
+GET    /api/v1/devices/pending                                    member
 GET    /api/v1/docs                                               public
 GET    /api/v1/folders                                            admin
 GET    /api/v1/health                                             public
@@ -126,7 +126,7 @@ GET    /api/v1/workspaces/:id/tasks/:taskId                       member
 GET    /api/v1/workspaces/:id/timeline                            member
 GET    /boxes/:id/vnc                                             admin
 GET    /boxes/:id/web                                             member
-PATCH  /api/v1/devices/:id                                        admin
+PATCH  /api/v1/devices/:id                                        member
 PATCH  /api/v1/me                                                 member
 PATCH  /api/v1/members/:id                                        owner
 PATCH  /api/v1/organization                                       admin
@@ -158,10 +158,11 @@ POST   /api/v1/boxes/:id/rename                                   admin
 POST   /api/v1/boxes/:id/services/restart                         admin
 POST   /api/v1/boxes/:id/skills/sync                              admin
 POST   /api/v1/boxes/:id/upload                                   admin
-POST   /api/v1/devices/:id/revoke                                 admin
-POST   /api/v1/devices/approve                                    owner
+POST   /api/v1/devices/:id/confirm-owner                          owner
+POST   /api/v1/devices/:id/revoke                                 member
+POST   /api/v1/devices/approve                                    member
 POST   /api/v1/devices/code                                       public
-POST   /api/v1/devices/deny                                       owner
+POST   /api/v1/devices/deny                                       member
 POST   /api/v1/devices/token                                      public
 POST   /api/v1/history/chunks                                     admin
 POST   /api/v1/hosts                                              admin

@@ -287,7 +287,8 @@ const devicesListSub = new Command('list')
             ? `seen ${d.lastSeenAt}`
             : 'never used';
         const me = d.id === res.data.current ? '  (this computer)' : '';
-        process.stdout.write(`${d.id}  ${d.label}  ${state}${me}\n`);
+        const owner = d.user ? `  owner ${d.user.name}` : '';
+        process.stdout.write(`${d.id}  ${d.label}  ${state}${owner}${me}\n`);
       }
     } catch (err) {
       handleLifecycleError(err);

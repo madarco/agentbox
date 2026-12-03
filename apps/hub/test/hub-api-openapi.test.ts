@@ -23,6 +23,8 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'post /managers/{id}/attach-box': ['503'],
   'patch /devices/{id}': ['403'],
   'post /devices/{id}/revoke': ['403'],
+  // A computer another person holds (multi-user Phase 2).
+  'post /devices/approve': ['409'],
   'get /activity': ['401'],
   'get /checkouts': ['500'],
   'put /checkouts': ['403', '500'],
@@ -53,6 +55,7 @@ const BORN_ON_CONTRACT = new Set(['iam', 'user']);
 
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = [
+  'post /devices/{id}/confirm-owner',
   'get /folders',
   'get /projects/{id}',
   'post /projects/multi-repo',
@@ -111,6 +114,8 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   // multi-repo Phase 6: several repos in one create.
   // Phase 6b: a folder of clones' top agentbox.yaml.
   CreateBox: ['repos', 'config'],
+  // A device's owner (multi-user Phase 2).
+  Device: ['user', 'ownerUnconfirmed'],
 };
 
 /**

@@ -19,7 +19,11 @@ function req(actor: string, opts: { admin?: string; body?: unknown } = {}): Requ
       'x-agentbox-actor': actor,
       // proxy.ts stamps the hub's signed-in owner so; other actors get their own role.
       ...(actor === 'session'
-        ? { 'x-agentbox-organization': 'org_default', 'x-agentbox-role': 'owner' }
+        ? {
+            'x-agentbox-organization': 'org_default',
+            'x-agentbox-role': 'owner',
+            'x-agentbox-user': 'user_owner',
+          }
         : {}),
       ...(opts.admin ? { 'x-agentbox-admin-token': opts.admin } : {}),
     },
@@ -73,10 +77,20 @@ describe('POST /devices/approve (#422 hole)', () => {
     const res = await approve(req('api-key', { admin: ADMIN, body: { userCode: code() } }));
     expect(res.status).toBe(200);
   });
-  it('refuses a signed-in session that is not the owner', async () => {
+  it('accepts a signed-in member, for themselves', async () => {
     const r = req('session', { body: { userCode: code() } });
-    r.headers.set('x-agentbox-role', 'admin');
-    expect((await approve(r)).status).toBe(403);
+    r.headers.set('x-agentbox-role', 'member');
+    r.headers.set('x-agentbox-user', 'user_member');
+    const res = await approve(r);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { device: { userId: string } }).device.userId).toBe(
+      'user_member',
+    );
+  });
+  it('refuses a session the gate named no person for', async () => {
+    const r = req('session', { body: { userCode: code() } });
+    r.headers.delete('x-agentbox-user');
+    expect((await approve(r)).status).toBe(401);
   });
   it('accepts a signed-in session', async () => {
     const res = await approve(req('session', { body: { userCode: code() } }));

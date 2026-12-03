@@ -11,6 +11,7 @@ import {
   type MemberRole,
 } from '@/lib/permissions';
 import { forgetTrustedBrowsers } from '@/lib/auth-guards';
+import { memberRemoved, memberRoleChanged } from '@/app/(devices)/lib/member-devices';
 import type { SignedInSession } from './context';
 import { cancelInvitationsBy } from './invitations';
 
@@ -202,6 +203,7 @@ export async function updateMemberRole(
         );
       }
     });
+    memberRoleChanged(target.userId, session.organizationId, role);
     await cancelInvitationsBy(authDb, session.organizationId, target.userId, role);
   }
   const all = await listMembers(authDb, session);
@@ -225,6 +227,9 @@ async function dropMembership(
       .returning({ id: adb.t.member.id });
     if (gone.length === 0) throw apiError('conflict', lastOwnerMessage);
   });
+  // Their computers first: a device token outlives the session it was approved
+  // from, so it must stop working before anything else is cleaned up.
+  memberRemoved(target.userId, organizationId);
   if (teamIds.length > 0) {
     await db
       .delete(t.teamMember)

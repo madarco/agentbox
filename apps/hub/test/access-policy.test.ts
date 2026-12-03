@@ -112,7 +112,8 @@ describe('every route is decided by the access table', () => {
         requiredLevel(r.method, rest, { publicPath: API_PUBLIC.has(rest) }),
       );
     }
-    expect(requiredLevel('POST', '/api/rpc/devices/approve')).toBe('owner');
+    expect(requiredLevel('POST', '/api/rpc/devices/clearPending')).toBe('owner');
+    expect(requiredLevel('POST', '/api/rpc/devices/approve')).toBe('member');
     expect(requiredLevel('POST', '/api/rpc/devices/list')).toBe('member');
     expect(requiredLevel('POST', '/api/rpc/nope/nothing')).toBe('admin');
   });
@@ -146,9 +147,12 @@ describe('the rules', () => {
 
   it('keeps members off approvals, devices, secrets and VNC', () => {
     expect(requiredLevel('POST', '/api/v1/approvals/a1/answer')).toBe('admin');
-    expect(requiredLevel('POST', '/api/v1/devices/approve')).toBe('owner');
+    // Everyone enrolls their own computers; every device is an owner's.
+    expect(requiredLevel('POST', '/api/v1/devices/approve')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/devices/d1/revoke')).toBe('member');
     expect(requiredLevel('DELETE', '/api/v1/devices/pending')).toBe('owner');
-    expect(requiredLevel('GET', '/api/v1/devices/pending')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/devices/d1/confirm-owner')).toBe('owner');
+    expect(requiredLevel('GET', '/api/v1/devices/pending')).toBe('member');
     expect(requiredLevel('GET', '/api/v1/custody')).toBe('admin');
     expect(requiredLevel('GET', '/api/v1/custody/agents/claude/creds')).toBe('admin');
     expect(requiredLevel('GET', '/api/v1/custody/blob/skills/x')).toBe('admin');

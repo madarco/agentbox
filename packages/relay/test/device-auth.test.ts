@@ -156,6 +156,39 @@ describe('device tokens on the relay admin surface', () => {
     await expect(pending).rejects.toThrow();
   });
 
+  it('a device revoking itself gets its answer before its connection closes', async () => {
+    const devices = fakeDevices();
+    let closedAfterAnswer = false;
+    handle = await startRelayServer({
+      port: 0,
+      host: '127.0.0.1',
+      controlPlane: true,
+      adminToken: ADMIN,
+      deviceAuth: devices,
+      // The hub's revoke route: the revocation fires while this very request is open.
+      uiHandler: (_req, res) => {
+        devices.revoke();
+        setTimeout(() => {
+          res.on('close', () => (closedAfterAnswer = res.writableFinished));
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end('{"ok":true}');
+        }, 50);
+      },
+    });
+    const base = `http://127.0.0.1:${String((handle.server.address() as AddressInfo).port)}`;
+    const res = await fetch(`${base}/api/v1/devices/${DEVICE_ID}/revoke`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${DEVICE}` },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(closedAfterAnswer).toBe(true);
+    // And the token is dead from the next request on.
+    const next = await get(`${base}/admin/hostreach/poll?wait=0&poller=p1`, DEVICE);
+    expect(next.status).toBe(401);
+  });
+
   it('device tokens mean nothing on a relay with no admin token', async () => {
     const { base } = await start('');
     expect((await get(`${base}/admin/custody`, DEVICE)).status).toBe(503);
