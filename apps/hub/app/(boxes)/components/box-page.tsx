@@ -29,6 +29,8 @@ import { AgentLabel } from './box-table';
 import { DRow } from '@/components/d-row';
 import { EmptyBox } from '@/components/empty-box';
 import { GitActions } from './git-actions';
+import { OwnerCard } from './owner-card';
+import { OwnerChip, useMeId } from './owners';
 import { RepoBranchChips, RepoBranchRows } from './repo-branches';
 import { SectionLabel } from '@/components/section-label';
 import { ServicesPanel } from './services-panel';
@@ -40,6 +42,7 @@ export default function BoxDetailPage() {
   const id = safeDecode(useParams<{ id: string }>().id);
   const { box: getBox, project } = useStore();
   const box = getBox(id);
+  const meId = useMeId();
 
   if (!box) {
     return (
@@ -73,6 +76,7 @@ export default function BoxDetailPage() {
               <StatusBadge status={box.status} />
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              {box.owner ? <OwnerChip user={box.owner} meId={meId} full /> : null}
               <span className="font-mono text-[13px]">{box.name || box.id}</span>
               {proj ? (
                 <Link
@@ -148,12 +152,13 @@ export default function BoxDetailPage() {
             </>
           )}
 
-          <ServicesPanel id={box.id} running={box.status === 'running'} />
+          <ServicesPanel id={box.id} running={box.status === 'running'} box={box} />
 
           <SkillsPanel id={box.id} running={box.status === 'running'} />
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-6">
+          <OwnerCard box={box} />
           <Card className="overflow-hidden">
             <div className="px-5 pb-3 pt-5 text-sm font-semibold">Details</div>
             <div className="divide-y divide-border border-t border-border">
@@ -173,16 +178,6 @@ export default function BoxDetailPage() {
               ) : box.hasGit === false ? null : (
                 <DRow k="Branch" v={box.branch} mono />
               )}
-              {box.owner ? (
-                <DRow
-                  k="Owner"
-                  v={
-                    box.createdBy && box.createdBy.id !== box.owner.id
-                      ? `${box.owner.name} (created by ${box.createdBy.name})`
-                      : box.owner.name
-                  }
-                />
-              ) : null}
               <DRow k="Agent" v={<AgentLabel agent={box.agent} />} />
               <DRow k="Host" v={box.host} mono />
               {box.status === 'creating' || box.status === 'error' ? null : (

@@ -7,6 +7,7 @@
 // what the caller may do (`access`), so clients do not repeat the rules.
 import { apiError } from '@agentbox/hub-api';
 import type { BoxOwnerStamp } from '@agentbox/core';
+import { can, type AuthzCaller } from '../../../lib/authz';
 import { hasUsers, isMember, userNames } from '../../(iam)/lib/people';
 import type { BoxAccess, UserRef } from '../../../lib/boxes/types';
 
@@ -73,11 +74,34 @@ interface Owned {
   triggeredByUserId?: string;
 }
 
-/** `attach`/`reassign` for the caller on a row owned by `ownerUserId`. */
-export function accessFor(caller: Pick<OwnerCaller, 'userId'>, ownerUserId?: string): BoxAccess {
-  return {
+/**
+ * Who asks, for `access`: the person, and when known the actor and role
+ * `can()` decides with. Without them only `attach` and `reassign` are said.
+ */
+export type AccessCaller = Pick<OwnerCaller, 'userId'> &
+  Partial<Pick<AuthzCaller, 'actor' | 'role' | 'organizationId'>>;
+
+/** What the caller may do with a row owned by `ownerUserId`, by `can()` (lib/authz.ts). */
+export function accessFor(caller: AccessCaller, ownerUserId?: string): BoxAccess {
+  const base: BoxAccess = {
     attach: !ownerUserId || caller.userId === null || caller.userId === ownerUserId,
-    reassign: caller.userId !== null && caller.userId !== ownerUserId,
+    // Any person may move it: the owner to hand it over, anyone else to take it.
+    reassign: caller.userId !== null,
+  };
+  if (!caller.actor || !caller.role) return base;
+  const who: AuthzCaller = {
+    actor: caller.actor,
+    role: caller.role,
+    userId: caller.userId,
+    organizationId: caller.organizationId ?? '',
+  };
+  const object = ownerUserId ? { ownerUserId } : {};
+  return {
+    attach: can(who, 'box.attach', object),
+    reassign: base.reassign && can(who, 'box.reassign', object),
+    manage: can(who, 'box.manage', object),
+    push: can(who, 'box.push', object),
+    destroy: can(who, 'box.destroy', object),
   };
 }
 
@@ -89,7 +113,7 @@ export function accessFor(caller: Pick<OwnerCaller, 'userId'>, ownerUserId?: str
  */
 export async function withOwnerViews<T extends Owned>(
   rows: readonly T[],
-  caller: Pick<OwnerCaller, 'userId'>,
+  caller: AccessCaller,
   opts: { access?: boolean } = {},
 ): Promise<Array<Omit<T, keyof Owned> & OwnerView>> {
   const ids = new Set<string>();

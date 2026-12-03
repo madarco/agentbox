@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { withApprovalOwners } from '@/app/(approvals)/lib/approval-owners';
 import { withOwnerViews } from '@/app/(boxes)/lib/box-owner';
 import { getShellIdentity } from '@/app/(iam)/lib/shell-identity';
 import { HubShell } from '@/components/hub-shell';
@@ -16,9 +17,23 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // member) or belongs to no organization, goes back to sign-in.
   const identity = await getShellIdentity();
   if (identity.kind === 'signed-out') redirect('/signin?reason=signed-out');
-  const { organizationId, teamId, role, userId } = scopeFromHeaders(new Headers(await headers()));
+  const { actor, organizationId, teamId, role, userId } = scopeFromHeaders(
+    new Headers(await headers()),
+  );
   const state = await getDashboardData({ tenant: { organizationId, teamId } });
-  const data = { ...state, boxes: await withOwnerViews(state.boxes, { userId }, { access: true }) };
+  const data = {
+    ...state,
+    boxes: (
+      await withOwnerViews(state.boxes, { actor, role, userId, organizationId }, { access: true })
+    ).map((b) =>
+      // Nobody attaches while a reassign is moving the box, as `GET /boxes` says.
+      b.access && globalThis.__AGENTBOX_HUB_BACKEND?.boxReassigning(b.id)
+        ? { ...b, access: { ...b.access, attach: false } }
+        : b,
+    ),
+    // Whose box each approval is: the page lists the viewer's own first.
+    approvals: await withApprovalOwners(state.approvals, state.boxes, userId),
+  };
   // The state is serialized into the page: a member must not get credentialed URLs.
   return (
     <HubShell

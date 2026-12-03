@@ -33,7 +33,8 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
   const router = useRouter();
   const me = useIdentity();
   const [members, setMembers] = useState<{ userId: string; name: string }[] | null>(null);
-  const [to, setTo] = useState<string>(me?.user.id ?? '');
+  // Me, unless the box is mine already: then whoever comes first once the list loads.
+  const [to, setTo] = useState<string>(me && me.user.id !== box.owner?.id ? me.user.id : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<AssignJob | null>(null);
@@ -43,7 +44,10 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
     hubRpc.iam
       .members()
       .then((res) => {
-        if (live) setMembers(res.members.map((m) => ({ userId: m.userId, name: m.name })));
+        if (!live) return;
+        const list = res.members.map((m) => ({ userId: m.userId, name: m.name }));
+        setMembers(list);
+        setTo((cur) => cur || list.find((m) => m.userId !== box.owner?.id)?.userId || '');
       })
       .catch((e: unknown) => live && setError(errText(e)));
     return () => {
@@ -119,7 +123,9 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
             >
               {(members ?? []).map((m) => (
                 <option key={m.userId} value={m.userId}>
-                  {m.userId === me?.user.id ? `${m.name} (me)` : m.name}
+                  {m.name}
+                  {m.userId === me?.user.id ? ' (me)' : ''}
+                  {m.userId === box.owner?.id ? ' (owner now)' : ''}
                 </option>
               ))}
             </Select>

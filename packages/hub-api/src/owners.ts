@@ -38,7 +38,17 @@ export const accessSchema = z
       ),
     reassign: z
       .boolean()
-      .describe('The caller may make it theirs: any signed-in member who is not its owner.'),
+      .describe(
+        "The caller may reassign it: any signed-in member, to take it, and its owner, to hand it to someone else.",
+      ),
+    manage: z
+      .boolean()
+      .describe(
+        'Start, stop, pause, resume, rename, services, checkpoints. Absent from older hubs.',
+      )
+      .optional(),
+    push: z.boolean().describe('Git push, pull and branch ops. Absent from older hubs.').optional(),
+    destroy: z.boolean().describe('Destroy it. Absent from older hubs.').optional(),
   })
   .describe(
     'What the caller may do, computed by the hub so clients do not repeat the rules. Absent when neither the caller nor the row has a user.',

@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { Icons } from '@/components/icons';
 import { useStore } from '@/lib/boxes/store';
+import { OwnerChip, useMeId } from '@/app/(boxes)/components/owners';
+import { approvalGroups } from '@/app/(boxes)/lib/owner-view';
 import { ApprovalActions } from './approval-actions';
 
 // Top-of-dashboard banner surfacing the oldest pending host-action approval with
@@ -11,10 +13,13 @@ import { ApprovalActions } from './approval-actions';
 // next-oldest (or self-hides when none remain) — no local queue needed.
 export function ApprovalBanner() {
   const { state, box: getBox } = useStore();
+  const meId = useMeId();
   if (state.approvals.length === 0) return null;
 
   const approvals = [...state.approvals].sort((a, b) => a.createdAt - b.createdAt);
-  const a = approvals[0];
+  // The viewer's own boxes first; a teammate's when nothing of theirs waits.
+  const groups = approvalGroups(approvals);
+  const a = groups.mine[0] ?? groups.teammates[0] ?? groups.unowned[0]!;
   const box = getBox(a.boxId);
 
   return (
@@ -22,6 +27,11 @@ export function ApprovalBanner() {
       <Icons.shield className="mt-0.5 size-4 flex-none text-[var(--amber)]" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          {a.owner && a.mine === false ? (
+            <span className="inline-flex items-center gap-1 text-[12.5px] text-muted-foreground">
+              <OwnerChip user={a.owner} meId={meId} size={16} suffix="’s box" />·
+            </span>
+          ) : null}
           {box ? (
             <Link
               className="text-[13.5px] font-semibold hover:text-[var(--green-ink)]"

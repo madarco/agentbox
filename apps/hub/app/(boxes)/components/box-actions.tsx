@@ -9,7 +9,9 @@ import type { Box } from '@/lib/boxes/types';
 import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
+import { boxControls, type ControlState } from '../lib/owner-view';
 import { AssignModal } from './assign-modal';
+import { useMeId } from './owners';
 
 type LifecycleAction = 'pause' | 'resume' | 'stop' | 'destroy';
 
@@ -62,8 +64,14 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   const { pending, run, rename, destroyMsg, router } = useBoxOps(box);
   const denied = useDenied('manageBoxes');
   const [assignOpen, setAssignOpen] = useState(false);
-  // Only a hub with users computes `access`; reassigning means nothing elsewhere.
-  const canAssign = box.access?.reassign === true;
+  // What the hub says this viewer may do (`box.access`); the role check only
+  // for a hub that says nothing.
+  const controls = boxControls(box, denied, useMeId());
+  const usable = (c: ControlState) => c.show && !c.disabledReason;
+  const canManage = usable(controls.manage);
+  const canDestroy = usable(controls.destroy);
+  const canAssign = usable(controls.assign);
+  const why = [controls.manage, controls.destroy].find((c) => c.disabledReason)?.disabledReason;
   const running = box.status === 'running';
   const paused = box.status === 'paused';
   const stopped = box.status === 'stopped';
@@ -73,7 +81,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   const synthetic = box.id.startsWith('job:');
 
   if (synthetic) {
-    if (denied) return null;
+    if (!canDestroy) return null;
     return (
       <div className={cn('flex', lg ? '' : 'justify-end')} onClick={(e) => e.stopPropagation()}>
         <Button
@@ -132,15 +140,17 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
             >
               Copy box id
             </MenuItem>
-            {denied ? (
+            {!canManage && !canDestroy && !canAssign ? (
               <div className="max-w-52 px-2 py-1.5 text-xs text-muted-foreground">
-                {denied} to change it
+                {denied ? `${denied} to change it` : (why ?? 'Not available to you on this box')}
               </div>
             ) : (
               <>
-                <MenuItem icon={Icons.pencil} disabled={pending} onClick={pick(rename)}>
-                  Rename
-                </MenuItem>
+                {canManage ? (
+                  <MenuItem icon={Icons.pencil} disabled={pending} onClick={pick(rename)}>
+                    Rename
+                  </MenuItem>
+                ) : null}
                 {canAssign ? (
                   <MenuItem
                     icon={Icons.user}
@@ -150,7 +160,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
                     Assign&hellip;
                   </MenuItem>
                 ) : null}
-                {lg ? null : (
+                {lg || !canManage ? null : (
                   <>
                     <MenuSeparator />
                     {paused ? (
@@ -179,15 +189,22 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
                     </MenuItem>
                   </>
                 )}
-                <MenuSeparator />
-                <MenuItem
-                  icon={Icons.trash}
-                  destructive
-                  disabled={pending}
-                  onClick={pick(() => run('destroy', destroyMsg))}
-                >
-                  Destroy
-                </MenuItem>
+                {canDestroy ? (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem
+                      icon={Icons.trash}
+                      destructive
+                      disabled={pending}
+                      onClick={pick(() => run('destroy', destroyMsg))}
+                    >
+                      Destroy
+                    </MenuItem>
+                  </>
+                ) : null}
+                {why ? (
+                  <div className="max-w-52 px-2 py-1.5 text-xs text-muted-foreground">{why}</div>
+                ) : null}
               </>
             )}
           </div>
@@ -207,7 +224,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   }
   return (
     <div className="flex flex-wrap gap-2">
-      {denied ? null : paused ? (
+      {!canManage ? null : paused ? (
         <Button disabled={pending} onClick={() => run('resume')}>
           <Icons.play />
           Resume
@@ -218,7 +235,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
           Pause
         </Button>
       )}
-      {denied ? null : (
+      {!canManage ? null : (
         <Button variant="outline" disabled={pending || stopped} onClick={() => run('stop')}>
           <Icons.stop />
           Stop
