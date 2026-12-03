@@ -2345,7 +2345,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2358,7 +2363,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2381,7 +2391,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2404,7 +2419,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2427,6 +2447,11 @@
       "merged": true,
       "setDefault": false,
       "replace": true
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
      }
     ]
    }
@@ -4270,7 +4295,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -4708,7 +4738,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -5262,7 +5297,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]

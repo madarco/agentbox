@@ -113,6 +113,15 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   CreateBox: ['repos', 'config'],
 };
 
+/**
+ * Optional fields newer than the frozen document in a success response's inline
+ * schema: `[method path, json path to its properties, fields]`.
+ */
+const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
+  // The signed-in person behind an activity row.
+  ['get /activity', ['properties', 'events', 'items', 'properties'], ['actorUserId']],
+];
+
 /** Same, for a request body's inline item schema: `[method path, json path to its properties, fields]`. */
 const BODY_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
   ['post /workspaces', ['properties', 'projects', 'items', 'properties'], ['repos']],
@@ -196,6 +205,19 @@ describe('generated OpenAPI matches the hand-written description', async () => {
   for (const [key, at, fields] of BODY_FIELDS_ADDED_SINCE) {
     const from = bodyAt(gen, key, at);
     const to = bodyAt(hand, key, at);
+    for (const f of fields) to[f] = from[f];
+  }
+  const responseAt = (doc: Json, key: string, at: string[]): Json => {
+    const [method, path] = key.split(' ') as [string, string];
+    const responses = (((doc.paths as Json)[path] as Json)[method] as Json).responses as Json;
+    const ok = Object.keys(responses).find((st) => Number(st) < 400)!;
+    let cur = deref(doc, jsonSchemaOf((responses[ok] as Json).content)) as Json;
+    for (const k of at) cur = deref(doc, cur[k]) as Json;
+    return cur;
+  };
+  for (const [key, at, fields] of RESPONSE_FIELDS_ADDED_SINCE) {
+    const from = responseAt(gen, key, at);
+    const to = responseAt(hand, key, at);
     for (const f of fields) to[f] = from[f];
   }
 

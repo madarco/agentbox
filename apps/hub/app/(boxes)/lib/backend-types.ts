@@ -714,6 +714,7 @@ export interface BoxesBackend {
   createCheckpoint(
     id: string,
     opts: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean },
+    meta?: TimelineMeta,
   ): Promise<CheckpointCreateResult>;
 
   // ── agent state ──

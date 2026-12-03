@@ -7,6 +7,7 @@ import {
   stripGateHeaders,
   type SessionMembership,
 } from '../lib/request-scope';
+import { contextFromRequest } from '../lib/orpc';
 import { proxy } from '../proxy';
 
 // The gate resolves an organization, team and role for every caller, stamps
@@ -57,7 +58,7 @@ function passwordHub(): void {
 type Caller =
   | { as: 'session'; role: MemberRole }
   | { as: 'api-key' }
-  | { as: 'device'; org?: string; team?: string }
+  | { as: 'device'; org?: string; team?: string; user?: string }
   | { as: 'hub-token' }
   | { as: 'open' };
 
@@ -70,7 +71,12 @@ function request(
   const headers = new Headers(extra);
   if (caller.as === 'session') {
     passwordHub();
-    membership = { organizationId: 'org_default', teamId: 'team_default', role: caller.role };
+    membership = {
+      userId: 'u1',
+      organizationId: 'org_default',
+      teamId: 'team_default',
+      role: caller.role,
+    };
     headers.set('cookie', 'better-auth.session_token=tok.sig');
     headers.set('sec-fetch-site', 'same-origin');
     if (method !== 'GET') headers.set('content-type', 'application/json');
@@ -83,6 +89,7 @@ function request(
     headers.set('x-agentbox-device-id', 'dev-1');
     if (caller.org) headers.set('x-agentbox-device-organization', caller.org);
     if (caller.team) headers.set('x-agentbox-device-team', caller.team);
+    if (caller.user) headers.set('x-agentbox-device-user', caller.user);
   } else if (caller.as === 'hub-token') {
     process.env.AGENTBOX_HUB_PROFILE = 'localhost';
     process.env.AGENTBOX_HUB_TOKEN = HUB_TOKEN;
@@ -302,6 +309,7 @@ describe('server.ts strips what only the gate may set', () => {
       'x-agentbox-organization': 'org_evil',
       'x-agentbox-team': 'team_evil',
       'x-agentbox-role': 'owner',
+      'x-agentbox-user': 'u_evil',
       host: 'hub.test',
     };
     stripGateHeaders(headers);
@@ -317,6 +325,7 @@ describe('requireOrg', () => {
         'x-agentbox-organization': 'org_x',
         'x-agentbox-team': 'team_y',
         'x-agentbox-role': 'admin',
+        'x-agentbox-user': 'u1',
       },
     });
     expect(requireOrg(req)).toEqual({
@@ -324,6 +333,7 @@ describe('requireOrg', () => {
       organizationId: 'org_x',
       teamId: 'team_y',
       role: 'admin',
+      userId: 'u1',
     });
   });
 
@@ -334,10 +344,118 @@ describe('requireOrg', () => {
     expect(at('api-key').role).toBe('owner');
     expect(at('device:d1').role).toBe('admin');
     expect(at('session').organizationId).toBe('org_default');
+    expect(at('session').userId).toBeNull();
+  });
+
+  it('ignores a user header that came without the gate scope', () => {
+    const req = new Request('http://hub.test/', {
+      headers: { 'x-agentbox-actor': 'session', 'x-agentbox-user': 'u_evil' },
+    });
+    expect(requireOrg(req).userId).toBeNull();
   });
 
   it('gateScope refuses a session without a membership', () => {
     expect(gateScope({ actor: 'session', membership: null })).toBeNull();
     expect(gateScope({ actor: 'hub-token' })).toMatchObject({ role: 'owner' });
+  });
+});
+
+describe('the person on the request', () => {
+  const table: Array<{ name: string; caller: Caller; userId: string | null }> = [
+    { name: 'a session', caller: { as: 'session', role: 'member' }, userId: 'u1' },
+    {
+      name: 'a device with a user',
+      caller: { as: 'device', org: 'org_default', user: 'u2' },
+      userId: 'u2',
+    },
+    { name: 'a device without one', caller: { as: 'device' }, userId: null },
+    { name: 'the API key', caller: { as: 'api-key' }, userId: null },
+    { name: 'the hub token', caller: { as: 'hub-token' }, userId: null },
+    { name: 'a hub without auth', caller: { as: 'open' }, userId: null },
+  ];
+  for (const { name, caller, userId } of table) {
+    it(`${name} is stamped ${userId ?? 'with no user'}, whatever the client sent`, async () => {
+      const res = await proxy(
+        request(caller, 'GET', '/api/v1/boxes', { 'x-agentbox-user': 'u_evil' }),
+      );
+      expect(res.status).toBe(200);
+      expect(forwarded(res, 'x-agentbox-user')).toBe(userId);
+    });
+  }
+
+  it('a forged user header on a write is replaced too', async () => {
+    const res = await proxy(
+      request({ as: 'session', role: 'admin' }, 'POST', '/api/v1/boxes', {
+        'x-agentbox-user': 'u_evil',
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(forwarded(res, 'x-agentbox-user')).toBe('u1');
+  });
+
+  it('a hub-scope answer without a user id stamps none', async () => {
+    const req = request({ as: 'session', role: 'admin' }, 'GET', '/api/v1/boxes', {
+      'x-agentbox-user': 'u_evil',
+    });
+    membership = { organizationId: 'org_default', teamId: 'team_default', role: 'admin' };
+    const res = await proxy(req);
+    expect(res.status).toBe(200);
+    expect(forwarded(res, 'x-agentbox-user')).toBeNull();
+  });
+
+  it('a removed user is refused, never let through without a person', async () => {
+    const req = request({ as: 'session', role: 'member' }, 'GET', '/api/v1/boxes');
+    membership = null;
+    const res = await proxy(req);
+    expect(res.status).toBe(403);
+    expect(forwarded(res, 'x-agentbox-user')).toBeNull();
+  });
+
+  it('ignores the device user stamp on vercel', async () => {
+    const req = request({ as: 'api-key' }, 'GET', '/api/v1/boxes', {
+      'x-agentbox-device-organization': 'org_default',
+      'x-agentbox-device-user': 'u_evil',
+    });
+    process.env.AGENTBOX_HUB_PROFILE = 'vercel';
+    const res = await proxy(req);
+    expect(forwarded(res, 'x-agentbox-user')).toBeNull();
+  });
+
+  it('gateScope carries the user of a session and of a device', () => {
+    expect(
+      gateScope({
+        actor: 'session',
+        membership: { userId: 'u1', organizationId: 'o', teamId: null, role: 'member' },
+      }),
+    ).toMatchObject({ userId: 'u1' });
+    expect(
+      gateScope({
+        actor: 'device:d1',
+        device: { organizationId: 'o', teamId: null, userId: 'u2' },
+      }),
+    ).toMatchObject({ userId: 'u2', role: 'admin' });
+    expect(gateScope({ actor: 'api-key' })).toMatchObject({ userId: null });
+  });
+});
+
+describe('every procedure reads context.userId', () => {
+  it('from the gate stamp, and null without one', () => {
+    const stamped = new Request('http://hub.test/api/v1/boxes', {
+      headers: {
+        'x-agentbox-actor': 'session',
+        'x-agentbox-organization': 'org_default',
+        'x-agentbox-role': 'member',
+        'x-agentbox-user': 'u1',
+      },
+    });
+    expect(contextFromRequest(stamped).userId).toBe('u1');
+    const key = new Request('http://hub.test/api/v1/boxes', {
+      headers: {
+        'x-agentbox-actor': 'api-key',
+        'x-agentbox-organization': 'org_default',
+        'x-agentbox-role': 'owner',
+      },
+    });
+    expect(contextFromRequest(key).userId).toBeNull();
   });
 });

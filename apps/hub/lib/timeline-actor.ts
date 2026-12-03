@@ -4,6 +4,7 @@
 // No header — the tray, the web UI, a plain script — is a human.
 import type { HubBackend, TimelineMeta, TimelineSessionRef } from '@/lib/boxes/backend-types';
 import type { TimelineStamp } from '@/lib/boxes/types';
+import { scopeFromHeaders } from '@/lib/request-scope';
 
 export const SESSION_HEADER = 'x-agentbox-session';
 /**
@@ -64,10 +65,14 @@ export async function timelineMeta(
   backend: Pick<HubBackend, 'timelineStamp'>,
   opts: { wsId?: string; note?: string } = {},
 ): Promise<TimelineMeta> {
-  const note = opts.note ? { note: opts.note } : {};
+  const userId = scopeFromHeaders(req.headers).userId;
+  const extra = {
+    ...(opts.note ? { note: opts.note } : {}),
+    ...(userId ? { actorUserId: userId } : {}),
+  };
   if (opts.wsId === undefined) {
     const session = sessionRef(req);
-    return { ...(session ? { session } : { stamp: HUMAN }), ...note };
+    return { ...(session ? { session } : { stamp: HUMAN }), ...extra };
   }
-  return { stamp: await sessionActor(req, backend, opts.wsId), ...note };
+  return { stamp: await sessionActor(req, backend, opts.wsId), ...extra };
 }

@@ -119,6 +119,12 @@ export const activityEventSchema = z.object({
   at: z.string(),
   source: z.enum(['live', 'backfill']),
   actor: z.string().optional(),
+  actorUserId: z
+    .string()
+    .optional()
+    .describe(
+      'The signed-in user whose request caused the row; absent for keys, tokens and the hub.',
+    ),
   boxId: z.string().optional(),
   boxName: z.string().optional(),
   provider: z.string().optional(),

@@ -76,13 +76,25 @@ beforeAll(async () => {
 });
 
 describe('/api/auth/hub-scope', () => {
-  it('answers the organization, team and role of each user', async () => {
+  it('answers the user, organization, team and role of each user', async () => {
+    const auth = await getAuth();
+    const idOf = async (cookie: string): Promise<string> =>
+      (await auth.api.getSession({ headers: new Headers({ cookie }) }))!.user.id;
     expect(await scope(cookies.owner!)).toEqual({
       status: 200,
-      body: { organizationId: ORG, teamId: TEAM, role: 'owner', twoFactorOwed: false },
+      body: {
+        userId: await idOf(cookies.owner!),
+        organizationId: ORG,
+        teamId: TEAM,
+        role: 'owner',
+        twoFactorOwed: false,
+      },
     });
-    expect((await scope(cookies.admin!)).body).toMatchObject({ role: 'admin' });
-    expect((await scope(cookies.member!)).body).toMatchObject({ role: 'member' });
+    const admin = await idOf(cookies.admin!);
+    const member = await idOf(cookies.member!);
+    expect(admin).not.toBe(member);
+    expect((await scope(cookies.admin!)).body).toMatchObject({ role: 'admin', userId: admin });
+    expect((await scope(cookies.member!)).body).toMatchObject({ role: 'member', userId: member });
   });
 
   it('says when the organization requires a second factor the user lacks, at once', async () => {

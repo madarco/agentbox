@@ -63,10 +63,12 @@ if (!url) {
             durationMs: 4000,
             errorCategory: 'config',
             steps: [{ step: 'provision', ms: 999, ok: false }],
+            actorUserId: 'u1',
             source: 'live',
           },
         ]);
         expect((await scoped.list())[0]).toMatchObject({
+          actorUserId: 'u1',
           size: 'cx23',
           location: 'xyz9',
           durationMs: 4000,
