@@ -20,18 +20,21 @@ export function useMeId(): string | undefined {
 
 /** The box lists' scope, remembered per viewer in this browser. Team until read. */
 export function useBoxScope(): [BoxScope, (s: BoxScope) => void] {
+  const meId = useMeId();
+  // Per person: two people signing in on one browser keep their own choice.
+  const key = `${BOX_SCOPE_KEY}:${meId ?? ''}`;
   const [scope, setScope] = useState<BoxScope>('team');
   useEffect(() => {
     try {
-      if (localStorage.getItem(BOX_SCOPE_KEY) === 'mine') setScope('mine');
+      setScope(localStorage.getItem(key) === 'mine' ? 'mine' : 'team');
     } catch {
       // storage blocked: Team for this page view
     }
-  }, []);
+  }, [key]);
   const pick = (s: BoxScope) => {
     setScope(s);
     try {
-      localStorage.setItem(BOX_SCOPE_KEY, s);
+      localStorage.setItem(key, s);
     } catch {
       // storage blocked: the choice holds for this page view
     }

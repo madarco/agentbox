@@ -68,15 +68,19 @@ function fromFlag(flag: boolean | undefined, roleDenied: string | undefined): Co
 export function boxControls(
   box: Pick<Box, 'access' | 'owner'>,
   roleDenied: string | undefined,
+  meId?: string,
 ): BoxControls {
   const a = box.access;
+  // Not attachable to someone else's box; to the viewer's own or a box with no
+  // owner only while a reassign is moving it.
   const attach: ControlState =
     a && !a.attach
       ? {
           show: true,
-          disabledReason: box.owner
-            ? `Assigned to ${firstName(box.owner.name)}: reassign it to yourself to open a terminal`
-            : 'A reassign is moving this box: try again in a moment',
+          disabledReason:
+            box.owner && box.owner.id !== meId
+              ? `Assigned to ${firstName(box.owner.name)}: reassign it to yourself to open a terminal`
+              : 'A reassign is moving this box: try again in a moment',
         }
       : { show: true };
   return {
@@ -96,21 +100,27 @@ export function controlDenied(
   box: Pick<Box, 'access' | 'owner'>,
   kind: keyof BoxControls,
   roleDenied: string | undefined,
+  meId?: string,
 ): string | undefined {
   if (roleDenied) return roleDenied;
-  const c = boxControls(box, undefined)[kind];
+  const c = boxControls(box, undefined, meId)[kind];
   return c.show ? c.disabledReason : NOT_YOURS;
 }
 
-/** Approvals in the order the page shows them: the viewer's own, then teammates'. */
-export function approvalGroups<T extends { mine?: boolean }>(
+/**
+ * Approvals in the order the page shows them: the viewer's own, then
+ * teammates', then boxes nobody owns. A hub that says nothing of owners keeps
+ * one list (`split` false, everything in `mine`).
+ */
+export function approvalGroups<T extends { mine?: boolean; owner?: unknown }>(
   approvals: readonly T[],
-): { mine: T[]; teammates: T[]; split: boolean } {
+): { mine: T[]; teammates: T[]; unowned: T[]; split: boolean } {
   const split = approvals.some((a) => a.mine !== undefined);
-  if (!split) return { mine: [...approvals], teammates: [], split };
+  if (!split) return { mine: [...approvals], teammates: [], unowned: [], split };
   return {
-    mine: approvals.filter((a) => a.mine !== false),
+    mine: approvals.filter((a) => a.mine === true),
     teammates: approvals.filter((a) => a.mine === false),
+    unowned: approvals.filter((a) => a.mine === undefined),
     split,
   };
 }

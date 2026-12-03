@@ -119,7 +119,7 @@ export function ServicesPanel({
         right={
           hasServices && denied ? (
             <span className="text-[12px] normal-case tracking-normal text-muted-foreground">
-              {denied} to restart
+              {roleDenied ? `${roleDenied} to restart` : denied}
             </span>
           ) : hasServices ? (
             <Button

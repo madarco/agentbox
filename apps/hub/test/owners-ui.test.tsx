@@ -57,11 +57,11 @@ const box = (over: Partial<Box> = {}): Box =>
     ...over,
   }) as Box;
 
-const FULL = { attach: true, reassign: false, manage: true, push: true, destroy: true };
+const FULL = { attach: true, reassign: true, manage: true, push: true, destroy: true };
 /** Ada's box, as Ada sees it. */
 const own = box({ owner: ADA, createdBy: BO, access: FULL });
 /** Ada's box, as Bo (a member) sees it. */
-const theirs = box({ owner: ADA, access: { ...FULL, attach: false, reassign: true } });
+const theirs = box({ owner: ADA, access: { ...FULL, attach: false } });
 /** Any box from a hub without users, or from before owners. */
 const old = box();
 
@@ -78,11 +78,11 @@ describe('owner-view rules', () => {
     expect(view.hubNamesOwners([old, theirs])).toBe(true);
   });
 
-  it('lets the owner do everything but reassign to themselves', () => {
-    const c = view.boxControls(own, undefined);
+  it('lets the owner do everything, handing the box over included', () => {
+    const c = view.boxControls(own, undefined, ADA.id);
     expect(c.attach).toEqual({ show: true });
     expect(c.manage).toEqual({ show: true });
-    expect(c.assign.show).toBe(false);
+    expect(c.assign.show).toBe(true);
   });
 
   it("lets a member work on someone else's box, not attach, and reassign it", () => {
@@ -122,18 +122,27 @@ describe('owner-view rules', () => {
     ).toBe('Not available to you on this box');
   });
 
-  it("splits approvals into the viewer's own and teammates', or keeps one list", () => {
+  it("splits approvals into the viewer's own, teammates', and nobody's, or keeps one list", () => {
     const a = (id: string, mine?: boolean) => ({ id, mine });
     expect(view.approvalGroups([a('1', true), a('2', false), a('3')])).toEqual({
-      mine: [a('1', true), a('3')],
+      mine: [a('1', true)],
       teammates: [a('2', false)],
+      unowned: [a('3')],
       split: true,
     });
     expect(view.approvalGroups([a('1'), a('2')])).toEqual({
       mine: [a('1'), a('2')],
       teammates: [],
+      unowned: [],
       split: false,
     });
+  });
+
+  it("says a reassign is running on the viewer's own box, not that it is someone else's", () => {
+    const moving = { ...own, access: { ...FULL, attach: false } };
+    expect(view.boxControls(moving, undefined, ADA.id).attach.disabledReason).toBe(
+      'A reassign is moving this box: try again in a moment',
+    );
   });
 });
 
@@ -182,7 +191,8 @@ describe('OwnerCard', () => {
     expect(html).toContain('Ada Lovelace (you)');
     expect(html).toContain('You attach to it.');
     expect(html).toContain('Created by');
-    expect(html).not.toContain('Assign');
+    // The owner may hand the box to someone else.
+    expect(html).toContain('Assign');
   });
 
   it("tells a member who attaches to someone else's box and how to take it", () => {

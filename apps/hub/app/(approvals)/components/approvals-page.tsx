@@ -66,6 +66,12 @@ export default function ApprovalsPage() {
               <ApprovalTable approvals={groups.teammates} getBox={getBox} meId={meId} />
             </>
           ) : null}
+          {groups.unowned.length ? (
+            <>
+              <SectionLabel>Boxes with no owner</SectionLabel>
+              <ApprovalTable approvals={groups.unowned} getBox={getBox} meId={meId} />
+            </>
+          ) : null}
         </>
       )}
     </div>

@@ -85,7 +85,8 @@ export type AccessCaller = Pick<OwnerCaller, 'userId'> &
 export function accessFor(caller: AccessCaller, ownerUserId?: string): BoxAccess {
   const base: BoxAccess = {
     attach: !ownerUserId || caller.userId === null || caller.userId === ownerUserId,
-    reassign: caller.userId !== null && caller.userId !== ownerUserId,
+    // Any person may move it: the owner to hand it over, anyone else to take it.
+    reassign: caller.userId !== null,
   };
   if (!caller.actor || !caller.role) return base;
   const who: AuthzCaller = {

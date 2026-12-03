@@ -94,8 +94,8 @@ describe('resolveCreateOwner', () => {
 });
 
 describe('accessFor', () => {
-  it('lets the owner attach and anyone else reassign', () => {
-    expect(accessFor({ userId: 'u-a' }, 'u-a')).toEqual({ attach: true, reassign: false });
+  it('lets the owner attach, and any person reassign (the owner to hand it over)', () => {
+    expect(accessFor({ userId: 'u-a' }, 'u-a')).toEqual({ attach: true, reassign: true });
     expect(accessFor({ userId: 'u-b' }, 'u-a')).toEqual({ attach: false, reassign: true });
   });
   it('lets anyone attach to a box with no owner, and an operator key attach to any', () => {
@@ -119,7 +119,7 @@ describe("accessFor with the caller's actor and role", () => {
       push: true,
       destroy: true,
     });
-    expect(accessFor(member('u-a'), 'u-a')).toMatchObject({ attach: true, reassign: false });
+    expect(accessFor(member('u-a'), 'u-a')).toMatchObject({ attach: true, reassign: true });
   });
   it('says only attach and reassign without a role', () => {
     expect(Object.keys(accessFor({ userId: 'u-b' }, 'u-a')).sort()).toEqual(['attach', 'reassign']);

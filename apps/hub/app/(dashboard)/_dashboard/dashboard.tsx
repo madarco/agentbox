@@ -235,7 +235,7 @@ export function Dashboard() {
   );
   const filtering = needle !== '' || status.length > 0 || projects.length > 0;
   const statusOpts = (['running', 'paused', 'creating', 'stopped', 'error'] as BoxStatus[])
-    .map((s) => ({ value: s, label: s, count: boxes.filter((b) => b.status === s).length }))
+    .map((s) => ({ value: s, label: s, count: scoped.filter((b) => b.status === s).length }))
     .filter((o) => o.count || status.includes(o.value));
   // A lab benchmark box, or one whose folder is gone, belongs to no listed project.
   const listedProjects = new Set(state.projects.map((p) => p.id));
@@ -243,7 +243,7 @@ export function Dashboard() {
   const projOpts = state.projects.map((p) => ({
     value: p.id,
     label: p.name,
-    count: boxesFor(p.id).length,
+    count: scoped.filter((b) => b.projectId === p.id).length,
   }));
 
   // A create in flight or one that failed (`job:` rows) is not a box at rest.
@@ -712,7 +712,11 @@ export function Dashboard() {
                     <BoxTable boxes={bs} showOwner={team} />
                   ) : (
                     <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                      No boxes{filtering ? ' match' : ' yet'}.
+                      {filtering
+                        ? 'No boxes match.'
+                        : all > 0
+                          ? 'No boxes of yours: switch to Team to see everyone’s.'
+                          : 'No boxes yet.'}
                     </div>
                   )}
                 </div>

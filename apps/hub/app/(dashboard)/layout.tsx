@@ -23,10 +23,13 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const state = await getDashboardData({ tenant: { organizationId, teamId } });
   const data = {
     ...state,
-    boxes: await withOwnerViews(
-      state.boxes,
-      { actor, role, userId, organizationId },
-      { access: true },
+    boxes: (
+      await withOwnerViews(state.boxes, { actor, role, userId, organizationId }, { access: true })
+    ).map((b) =>
+      // Nobody attaches while a reassign is moving the box, as `GET /boxes` says.
+      b.access && globalThis.__AGENTBOX_HUB_BACKEND?.boxReassigning(b.id)
+        ? { ...b, access: { ...b.access, attach: false } }
+        : b,
     ),
     // Whose box each approval is: the page lists the viewer's own first.
     approvals: await withApprovalOwners(state.approvals, state.boxes, userId),

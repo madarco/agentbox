@@ -112,7 +112,7 @@ export interface UserRef {
 export interface BoxAccess {
   /** Open a terminal on the box: its owner, a box with no owner, or an operator key. */
   attach: boolean;
-  /** Make the box theirs: any signed-in member who is not its owner. */
+  /** Reassign it: any signed-in member (the owner too, to hand it over). */
   reassign: boolean;
   /** Start, stop, pause, resume, rename, services, checkpoints. Absent from older hubs. */
   manage?: boolean;

@@ -8,6 +8,7 @@ import { DisabledTip } from '@/components/disabled-tip';
 import type { OpenInApp, OpenTargets } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
 import { controlDenied } from '../lib/owner-view';
+import { useMeId } from './owners';
 import { webOpenTarget } from '@/app/(boxes)/lib/web-open';
 import { SectionLabel } from '@/components/section-label';
 import { useDenied } from '@/app/(iam)/components/identity';
@@ -119,7 +120,7 @@ export function Access({ box }: { box: Box }) {
   const roleDenied = useDenied('manageBoxes');
   const denied = controlDenied(box, 'manage', roleDenied) ?? null;
   // Opening a terminal or an editor is attaching: the box owner's (reassign first).
-  const attachDenied = controlDenied(box, 'attach', roleDenied) ?? null;
+  const attachDenied = controlDenied(box, 'attach', roleDenied, useMeId()) ?? null;
   const { apps, supported, pending, launch } = useOpenIn(box);
 
   // Missing-URL reasons for the disabled Open web / Open VNC buttons.

@@ -18,7 +18,7 @@ export function OwnerCard({ box }: { box: Box }) {
   const roleDenied = useDenied('manageBoxes');
   const [assigning, setAssigning] = useState(false);
   if (!box.owner && !box.access) return null;
-  const controls = boxControls(box, roleDenied);
+  const controls = boxControls(box, roleDenied, meId);
   const owner = box.owner;
   const mine = owner !== undefined && owner.id === meId;
   const note = !owner

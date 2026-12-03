@@ -19,7 +19,7 @@ export function ApprovalBanner() {
   const approvals = [...state.approvals].sort((a, b) => a.createdAt - b.createdAt);
   // The viewer's own boxes first; a teammate's when nothing of theirs waits.
   const groups = approvalGroups(approvals);
-  const a = groups.mine[0] ?? groups.teammates[0]!;
+  const a = groups.mine[0] ?? groups.teammates[0] ?? groups.unowned[0]!;
   const box = getBox(a.boxId);
 
   return (

@@ -38,7 +38,9 @@ export const accessSchema = z
       ),
     reassign: z
       .boolean()
-      .describe('The caller may make it theirs: any signed-in member who is not its owner.'),
+      .describe(
+        "The caller may reassign it: any signed-in member, to take it, and its owner, to hand it to someone else.",
+      ),
     manage: z
       .boolean()
       .describe(

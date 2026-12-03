@@ -11,6 +11,7 @@ import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import { boxControls, type ControlState } from '../lib/owner-view';
 import { AssignModal } from './assign-modal';
+import { useMeId } from './owners';
 
 type LifecycleAction = 'pause' | 'resume' | 'stop' | 'destroy';
 
@@ -65,7 +66,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   const [assignOpen, setAssignOpen] = useState(false);
   // What the hub says this viewer may do (`box.access`); the role check only
   // for a hub that says nothing.
-  const controls = boxControls(box, denied);
+  const controls = boxControls(box, denied, useMeId());
   const usable = (c: ControlState) => c.show && !c.disabledReason;
   const canManage = usable(controls.manage);
   const canDestroy = usable(controls.destroy);
