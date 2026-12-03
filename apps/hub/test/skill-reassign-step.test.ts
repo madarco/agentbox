@@ -60,6 +60,8 @@ describe('the skills step of a reassign', () => {
       'activity',
       'notify',
       'detach',
+      // Multi-user phase 7's step, registered by assign-backend's import.
+      'git-identity',
       'skills',
     ]);
   });
