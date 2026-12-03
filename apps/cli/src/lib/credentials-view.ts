@@ -102,10 +102,20 @@ export const ACCOUNT_HEADERS = [
   'BOXES',
 ] as const;
 
+/**
+ * The account's NAME cell: `agent/id`, with its owner beside it on a hub with
+ * accounts (`claude/work_2 (bob)`), and a person's own default login as
+ * `claude: bob's default`, never its id.
+ */
+export function accountName(a: HubApiAccount): string {
+  if (a.personalDefault && a.owner) return `${a.agent}: ${a.owner.name}'s default`;
+  return a.owner ? `${a.agent}/${a.id} (${a.owner.name})` : `${a.agent}/${a.id}`;
+}
+
 /** One account's cells, shared by the plain table and the TUI. */
 export function accountCells(a: HubApiAccount, now = Date.now()): string[] {
   return [
-    `${a.agent}/${a.id}`,
+    accountName(a),
     KIND_TEXT[a.kind] ?? a.kind,
     identityText(a),
     statusText(a, now),

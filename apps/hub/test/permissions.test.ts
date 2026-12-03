@@ -16,6 +16,7 @@ describe('permissions', () => {
       'answerApprovals',
       'enrollDevices',
       'manageOwnSkills',
+      'manageOwnSubscriptions',
       'readCustody',
     ]);
     for (const p of Object.keys(permissions) as Permission[]) {

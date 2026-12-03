@@ -275,6 +275,55 @@ export function credentialIdentityMatch(
   return compared ? true : undefined;
 }
 
+/** {@link shouldAcceptBoxCredentialUpdate}'s reason for a login that does not say whose it is. */
+export const IDENTITY_UNVERIFIABLE = 'identity unverifiable';
+
+/**
+ * Whether `text` says whose login it is: at least one identity field the agent
+ * declares (true when it declares none). One is enough: a login that keeps any
+ * of them is compared on it.
+ */
+export function credentialHasIdentity(
+  spec: Pick<AgentSyncSpec, 'credential'>,
+  text: string,
+): boolean {
+  const paths = spec.credential?.identity?.jsonPaths ?? [];
+  return paths.length === 0 || paths.some((p) => jsonStringAt(text, p) !== null);
+}
+
+/**
+ * The gate for a login a BOX posted after a refresh (the relay's fan-out).
+ * Stricter than {@link shouldAcceptCredentialUpdate}: for an agent that
+ * declares identity fields (claude, codex), a login without them is refused
+ * outright, so a foreign login with the fields stripped can never pass on its
+ * expiry alone. A stored copy without them (a Keychain-derived login, an old
+ * Daytona default file) takes one that has them only when `ownerOwnsAccount`
+ * (the source box's owner owns the account); from then on the stored copy
+ * names its owner and the strict check applies. Agents that declare no
+ * identity fields (opencode, pi, plugins without `identity`) keep the plain
+ * newest-wins gate: neither side can ever carry them.
+ */
+export function shouldAcceptBoxCredentialUpdate(
+  agent: CredentialAgentKind,
+  incoming: string,
+  existing: string | null,
+  opts: { ownerOwnsAccount: boolean },
+): { accept: boolean; reason: string } {
+  const spec = resolveAgentSpec(agent);
+  if ((spec.credential?.identity?.jsonPaths ?? []).length > 0) {
+    if (!credentialHasIdentity(spec, incoming)) {
+      return { accept: false, reason: IDENTITY_UNVERIFIABLE };
+    }
+    if (existing !== null && !credentialHasIdentity(spec, existing)) {
+      if (!opts.ownerOwnsAccount) return { accept: false, reason: IDENTITY_UNVERIFIABLE };
+    } else if (existing !== null && credentialIdentityMatch(spec, incoming, existing) === undefined) {
+      // Both name an owner, but on no common field: nothing proves they agree.
+      return { accept: false, reason: IDENTITY_UNVERIFIABLE };
+    }
+  }
+  return shouldAcceptCredentialUpdate(agent, incoming, existing);
+}
+
 /** The agent's declared freshness value for a blob, or null when it declares none. */
 export function credentialFreshness(agent: CredentialAgentKind, text: string): number | null {
   const path = resolveAgentSpec(agent).credential?.freshness?.jsonPath;

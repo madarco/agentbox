@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe('the skills step of a reassign', () => {
-  it('is registered after the built-in steps', () => {
+  it('is registered after the built-in steps, before the subscriptions', () => {
     expect(assignSteps().map((s) => s.name)).toEqual([
       'owner',
       'activity',
@@ -63,6 +63,7 @@ describe('the skills step of a reassign', () => {
       // Multi-user phase 7's step, registered by assign-backend's import.
       'git-identity',
       'skills',
+      'subscriptions',
     ]);
   });
 
@@ -75,7 +76,7 @@ describe('the skills step of a reassign', () => {
     const job = backend.assignStatus('b1')!;
     expect(job.status).toBe('done');
     expect(seen).toEqual(['b1 as u-b']);
-    expect(job.steps.at(-1)).toMatchObject({
+    expect(job.steps.find((x) => x.name === 'skills')).toMatchObject({
       name: 'skills',
       ok: true,
       note: '1 installed, 1 removed',
@@ -106,7 +107,7 @@ describe('the skills step of a reassign', () => {
     const backend2 = createAssignBackend(w2.deps);
     await backend2.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
     await backend2.settled('b1');
-    expect(backend2.assignStatus('b1')!.steps.at(-1)).toMatchObject({
+    expect(backend2.assignStatus('b1')!.steps.find((x) => x.name === 'skills')).toMatchObject({
       name: 'skills',
       ok: true,
       note: 'this hub has no skills library',

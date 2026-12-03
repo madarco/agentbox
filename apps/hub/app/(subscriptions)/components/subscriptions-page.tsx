@@ -58,7 +58,8 @@ export default function SubscriptionsPage() {
   const [weekTokens, setWeekTokens] = useState<Map<string, number> | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const denied = useDenied('manageSubscriptions');
+  // Each person manages their own subscriptions; the hub lists only theirs.
+  const denied = useDenied('manageOwnSubscriptions');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   // The add dialog open, and the sign-in in progress (add or renew).
   const [adding, setAdding] = useState<'login' | 'key' | null>(null);
@@ -129,7 +130,7 @@ export default function SubscriptionsPage() {
             agent&apos;s plain login. A box that borrows another agent&apos;s login counts under
             that login.
           </div>
-          <DeniedNote permission="manageSubscriptions" className="mt-2" />
+          <DeniedNote permission="manageOwnSubscriptions" className="mt-2" />
         </div>
         {accounts && !denied ? (
           <div className="flex flex-none flex-wrap items-center gap-2 pt-1">

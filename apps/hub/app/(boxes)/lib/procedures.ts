@@ -159,12 +159,15 @@ function mayNameMachine(context: HubRpcContext, machineId: string): boolean {
 const boxViews = async <T extends Box>(boxes: readonly T[], context: HubRpcContext) => {
   const views = await withOwnerViews(boxes, context, { access: true });
   const backend = backendOrNull();
+  const mismatchesOf = globalThis.__AGENTBOX_HUB_LOGIN_MISMATCHES;
   // Nobody attaches while a reassign is moving the box.
-  return views.map((v) =>
-    v.access && backend?.boxReassigning(v.id)
-      ? { ...v, access: { ...v.access, attach: false } }
-      : v,
-  );
+  return views.map((v) => {
+    const mismatch = mismatchesOf?.(v.id) ?? [];
+    const marked = mismatch.length > 0 ? { ...v, loginMismatch: mismatch } : v;
+    return marked.access && backend?.boxReassigning(v.id)
+      ? { ...marked, access: { ...marked.access, attach: false } }
+      : marked;
+  });
 };
 
 /**

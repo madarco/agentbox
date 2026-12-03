@@ -329,7 +329,7 @@ describe('membership is read on every request', () => {
 describe('HEAD is held to the GET rules', () => {
   it('refuses a member HEAD on every admin-only read', async () => {
     const member = { as: 'session', role: 'member' } as const;
-    for (const path of ['/api/v1/accounts/claude/work/login']) {
+    for (const path of ['/api/v1/settings/git-accounts/login/s1']) {
       expect((await proxy(request(member, 'HEAD', path))).status, path).toBe(403);
     }
     // Custody is member level: each person reads their own slot (custody-slots.ts).

@@ -50,6 +50,7 @@ interface PropagateOpts {
   sourceBox?: string;
   account?: string;
   box?: string;
+  onAccount?: string[];
 }
 
 /**
@@ -74,6 +75,11 @@ const propagateCommand = new Command('propagate')
     "the LLM account whose login to fan out (default: the agent's default login); only boxes on that account are targets",
   )
   .option('--box <id>', 'push to this box only (it must be on the account)')
+  .option(
+    '--on-account <id>',
+    "treat this box as on the account even when its local record does not say so (the hub passes the boxes its registrations put there); repeatable",
+    (v: string, acc: string[] = []) => [...acc, v],
+  )
   .option('--json', 'end with a `{"pushed","failed"}` JSON line')
   .action(async (opts: PropagateOpts) => {
     try {
@@ -98,7 +104,17 @@ const propagateCommand = new Command('propagate')
         throw new Error(`no usable ${agent} credential at ${backupPath}; nothing to propagate`);
       }
 
-      const state = await readState();
+      const recorded = await readState();
+      // The hub routes a refresh by a box's registration; a box it built may
+      // not name the account in this machine's record, and would otherwise be
+      // treated as on `default` and skipped.
+      const onAccount = new Set(opts.onAccount ?? []);
+      const state = {
+        ...recorded,
+        boxes: recorded.boxes.map((b) =>
+          onAccount.has(b.id) ? { ...b, accounts: { ...b.accounts, [agent]: account } } : b,
+        ),
+      };
       const sourceBox = state.boxes.find((b) => b.id === opts.sourceBox);
       // The source box's own store already holds the fresh blob: its docker
       // volume IS the file the watcher saw change; a cloud source box wrote it
@@ -130,6 +146,12 @@ const propagateCommand = new Command('propagate')
         plan.borrowingBoxes.length;
       if (opts.box && targets === 0) {
         throw new Error(`box ${opts.box} is not on ${agent} account '${account}'`);
+      }
+
+      for (const id of onAccount) {
+        if (!recorded.boxes.some((b) => b.id === id) && id !== opts.sourceBox) {
+          process.stdout.write(`${id}: on account '${account}' but no box record here; skipped\n`);
+        }
       }
 
       let pushed = 0;
@@ -377,6 +399,11 @@ export const credentialsCommand = new Command('credentials')
       )
       .argument('<agent/account>', 'e.g. claude/default, claude/work')
       .option('--skip-sign-in', 'push the stored login as it is (only a box lost it)')
+      .option(
+        '--box <box>',
+        'push only to this box (id or name; repeatable); the box must be on the account',
+        (v: string, acc: string[] = []) => [...acc, v],
+      )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code, then push it')
       .action(withRef((ref: string, opts: RenewOpts) => renewCommand(ref, opts))),

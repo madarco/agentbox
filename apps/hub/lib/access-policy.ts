@@ -92,11 +92,51 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: "a member pushes their own agent logins; the route checks the path's scope",
   },
   // Reads a member may not make: secrets, credentials, and control of a box.
+  // Subscriptions belong to a person: each person adds, signs in, renews and
+  // removes their own accounts and picks their own default; the procedures
+  // allow the account's owner or an admin (account-owners.ts). The on-limit
+  // policy stays an admin's.
   {
-    methods: ['GET'],
+    methods: ['POST'],
+    path: '/api/v1/accounts',
+    level: 'member',
+    why: 'adding your own setup token or API key (an admin may add one for another member)',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/accounts/import',
+    level: 'member',
+    why: "a computer pushing its owner's own logins; they become that person's accounts",
+  },
+  {
+    methods: ['PUT'],
+    path: '/api/v1/accounts/default',
+    level: 'member',
+    why: 'choosing the account your own new boxes use',
+  },
+  {
+    methods: ['DELETE'],
+    path: '/api/v1/accounts/:agent/:id',
+    level: 'member',
+    why: 'removing your own account (the procedure refuses another person\'s)',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/accounts/:agent/:id/renew',
+    level: 'member',
+    why: 'renewing your own login (the procedure refuses another person\'s)',
+  },
+  {
+    methods: ['GET', 'POST', 'DELETE'],
     path: '/api/v1/accounts/:agent/:id/login',
-    level: 'admin',
-    why: 'an LLM login in progress (its URL and code)',
+    level: 'member',
+    why: 'signing your own account in (the procedure refuses another person\'s)',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/accounts/:agent/:id/login/code',
+    level: 'member',
+    why: 'finishing your own sign-in (the procedure refuses another person\'s)',
   },
   {
     methods: ['GET'],

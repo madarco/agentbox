@@ -364,6 +364,8 @@ export async function addCommand(ref: string, opts: AddOpts): Promise<void> {
 
 export interface RenewOpts {
   skipSignIn?: boolean;
+  /** `--box`: push only to these boxes (their ids or names). */
+  box?: string[];
   headless?: boolean;
   code?: string;
 }
@@ -378,8 +380,15 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
   const agent = agentId(name);
   const list = await loadList();
   if (!list) return;
-  const account = list.accounts.find((a) => a.agent === agent && a.id === id);
+  // On a hub with accounts, a person's `default` is their own default login,
+  // listed under its row id.
+  const account =
+    list.accounts.find((a) => a.agent === agent && a.id === id) ??
+    (isDefaultAccount(id)
+      ? list.accounts.find((a) => a.agent === agent && a.personalDefault)
+      : undefined);
   if (!account) throw new Error(`no account ${agent}/${id} (see \`agentbox credentials\`)`);
+  const hubId = account.id;
   if (account.kind !== 'login') {
     // A pasted kind is renewed by pasting its new token over it.
     if (!(await addPasted(agent, id, account.kind, true))) process.exitCode = 1;
@@ -415,7 +424,7 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
   if (remote) {
     const results = await pushToRemoteHub(agent);
     const mine = results?.find((r) => r.agent === agent && r.id === localId);
-    if (mine?.hubId && mine.hubId !== id) {
+    if (mine?.hubId && mine.hubId !== hubId) {
       // The sign-in was another subscription: it went to the hub on its own,
       // and fanning out `id` would push its old login, not a renewed one.
       throw new Error(
@@ -426,7 +435,27 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
       throw new Error(`the hub did not take the new login: ${mine.reason}`);
     }
   }
-  await fanOutLogin(agent, id, hubOpts());
+  await fanOutLogin(agent, hubId, {
+    ...hubOpts(),
+    ...(opts.box?.length ? { boxIds: await boxIdsOf(opts.box) } : {}),
+  });
+}
+
+/** `--box` values (ids, names or unique prefixes) as box ids, from the hub's list. */
+async function boxIdsOf(refs: readonly string[]): Promise<string[]> {
+  const { withHubClient } = await import('../control-plane/with-hub.js');
+  const boxes = (await withHubClient(hubOpts(), (c) => c.listBoxes())) ?? [];
+  return refs.map((ref) => {
+    const hits = boxes.filter(
+      (b) => b.id === ref || b.name === ref || (ref.length >= 4 && b.id.startsWith(ref)),
+    );
+    if (hits.length !== 1) {
+      throw new Error(
+        hits.length === 0 ? `no box ${ref}` : `${ref} matches ${String(hits.length)} boxes; use its id`,
+      );
+    }
+    return hits[0]!.id;
+  });
 }
 
 // ---- rm / label / switch ----------------------------------------------------

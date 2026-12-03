@@ -64,8 +64,11 @@ export const permissions = {
   answerApprovals: ['owner', 'admin', 'member'],
   viewApprovals: ['owner', 'admin', 'member'],
 
-  // LLM subscriptions and accounts: they hold credentials.
+  // LLM subscriptions and accounts: they hold credentials. Each person adds,
+  // signs in and removes their own (the procedures refuse another person's);
+  // the hub-wide on-limit policy is an admin's.
   manageSubscriptions: ['owner', 'admin'],
+  manageOwnSubscriptions: ['owner', 'admin', 'member'],
   viewSubscriptions: ['owner', 'admin', 'member'],
 
   // Skills library.

@@ -29,7 +29,7 @@ import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
 import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
 import { scopedStore } from './store/scoped-store.js';
-import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
+import { buildAgentDescriptors, isValidLlmProxyUpstream, readAccounts } from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
 import {
@@ -45,7 +45,11 @@ import {
   namedAccounts,
   ALL_ORGANIZATIONS,
   DEFAULT_ORGANIZATION_ID,
+  accountOwnedBy,
   custodyStoragePath,
+  DEFAULT_ACCOUNT_ID,
+  findAccount,
+  isDefaultAccount,
   type CustodySlotScope,
   type TenantFilter,
   type TenantScope,
@@ -716,6 +720,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           // post (state.json is written later on a cloud create), and it is the
           // only record a Store-only box has. Then the PC's own record.
           boxAccountFor: (boxId, agent) => registrationBoxAccount(store, boxId, agent),
+          registeredOnAccount: (agent, account) => registeredBoxesOnAccount(store, agent, account),
+          ...(opts.custodySlots
+            ? {
+                accountOwnership: accountOwnershipCheck(store, opts.custodySlots),
+              }
+            : {}),
         });
   if (mode === 'box' && (!opts.bridgeToken || opts.bridgeToken.length === 0)) {
     throw new Error("relay mode='box' requires a non-empty bridgeToken");
@@ -3962,4 +3972,36 @@ export function fanoutCustody(
       return custody.put(stored, data);
     },
   };
+}
+
+/**
+ * On a hub with users: whether an account belongs to a box's owner. A box with
+ * no owner (older than owners) and a row with no owner are the first owner's.
+ */
+function accountOwnershipCheck(
+  store: Store,
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+): (boxId: string, agent: string, account: string) => Promise<'owned' | 'foreign' | 'unknown'> {
+  return async (boxId, agent, account) => {
+    const firstOwner = await slots.firstOwner();
+    if (!firstOwner) return 'owned';
+    const owner = (await store.getBox(boxId, ALL_ORGANIZATIONS))?.ownerUserId ?? firstOwner;
+    const row = findAccount(await readAccounts(), agent, account);
+    if (!row) {
+      if (!isDefaultAccount(account)) return 'unknown';
+      return owner === firstOwner ? 'owned' : 'foreign';
+    }
+    return accountOwnedBy(row, owner, firstOwner) ? 'owned' : 'foreign';
+  };
+}
+
+/** The boxes whose registration runs `agent` on `account` (`default`: names no account for it). */
+export async function registeredBoxesOnAccount(
+  store: Store,
+  agent: string,
+  account: string,
+): Promise<string[]> {
+  return (await store.listBoxes(ALL_ORGANIZATIONS))
+    .filter((r) => (namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID) === account)
+    .map((r) => r.boxId);
 }

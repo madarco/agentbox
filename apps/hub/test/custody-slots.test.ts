@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // HOME first: the credential backup paths are resolved at module load.
@@ -30,8 +30,13 @@ const { CUSTODY_SLOTS_MARKER, firstOwnerCustody, migrateCustodySlots } =
   await import('../app/(system)/lib/custody-slots');
 const route = await import('../app/(system)/api/v1/custody/[...path]/route');
 const blobRoute = await import('../app/(system)/api/v1/custody/blob/[...path]/route');
-const { ownerBackupPath, refuseAnotherOwnersDefaultLogin, seedHostBackupsFromCustody } =
-  await import('../lib/hub-worker');
+const { resolveOwnerWorkerAccounts, seedHostBackupsFromCustody } = await import(
+  '../lib/hub-worker'
+);
+const { personalDefaultOf } = await import('@agentbox/core');
+const { readAccounts, readAccountSecret, upsertAccount, writeAccountSecret } = await import(
+  '@agentbox/sandbox-core'
+);
 const { STATE_DIR } = await import('@agentbox/sandbox-core');
 
 const CRED = 'agents/claude/.credentials.json';
@@ -163,10 +168,20 @@ describe('/api/v1/custody with users', () => {
     expect(r.status).toBe(400);
   });
 
-  // Named accounts stay shared until subscriptions have owners (multi-user phase 6).
-  it('keeps a named account in one entry both people read', async () => {
+  // A named account's copy is its owner's (subscriptions by owner): another
+  // member is refused, an admin is not.
+  it("keeps a named account's copy to its owner and admins", async () => {
+    await upsertAccount({
+      agent: 'claude',
+      id: 'work',
+      kind: 'login',
+      createdAt: new Date().toISOString(),
+      ownerUserId: 'userA',
+    });
     const path = 'agents/claude/accounts/m1/work/.credentials.json';
-    await route.PUT(...request('PUT', path, { ...A, role: 'admin' }, 'work'));
+    expect((await route.PUT(...request('PUT', path, A, 'work'))).status).toBe(200);
+    expect((await route.GET(...request('GET', path, B))).status).toBe(403);
+    expect((await route.PUT(...request('PUT', path, B, 'evil'))).status).toBe(403);
     const bAdmin = { ...B, role: 'admin' };
     const readB = (await (await route.GET(...request('GET', path, bAdmin))).json()) as {
       data: string;
@@ -194,7 +209,7 @@ describe('/api/v1/custody with users', () => {
 });
 
 describe("the hub's default login (account import)", () => {
-  it("files its custody copy in the first owner's slot, named accounts shared", async () => {
+  it("files its custody copy in the first owner's slot; named accounts keep their path", async () => {
     const view = firstOwnerCustody(store);
     await view.put(CRED, Buffer.from('hub-default'));
     await view.put('agents/claude/accounts/m1/work/.credentials.json', Buffer.from('w'));
@@ -307,20 +322,18 @@ describe('seeding a hub-built box from its owner slot', () => {
     expect(shared).toContain('"accessToken":"A"');
   });
 
-  it("another owner's login goes to their own file, never the shared one", async () => {
+  it("another owner's login goes to their own default login row, never the shared file", async () => {
     await store.put(`users/userA/${CRED}`, Buffer.from(claudeBlob(9_000_000_000_000, 'A')));
     await store.put(`users/userB/${CRED}`, Buffer.from(claudeBlob(9_000_000_000_000, 'B')));
     await seedHostBackupsFromCustody(custody(), () => {}, STATE_DIR, 'm1', {
       ownerUserId: 'userB',
       firstOwner: 'userA',
     });
-    const own = await readFile(ownerBackupPath(STATE_DIR, 'userB', 'claude'), 'utf8');
-    expect(own).toContain('"accessToken":"B"');
+    const row = personalDefaultOf(await readAccounts(), 'claude', 'userB');
+    expect(row?.id).toBe('name_of_userb_default');
+    expect(await readAccountSecret('claude', row!.id)).toContain('"accessToken":"B"');
     const files = await readdir(join(TEST_HOME, '.agentbox'));
     expect(files).not.toContain('claude-credentials.json');
-    expect(
-      relative(join(TEST_HOME, '.agentbox'), ownerBackupPath(STATE_DIR, 'userB', 'claude')),
-    ).toBe('users/userB/credentials/claude.json');
   });
 
   it('reads the stored path as named on a hub without users', async () => {
@@ -330,20 +343,58 @@ describe('seeding a hub-built box from its owner slot', () => {
     expect(shared).toContain('"accessToken":"L"');
   });
 
-  it('refuses a box of another owner on the default login, naming the owner', async () => {
+  it("runs a box of another owner on that owner's accounts, never the hub default", async () => {
     const seed = { ownerUserId: 'userB', firstOwner: 'userA' };
-    await expect(refuseAnotherOwnersDefaultLogin('claude', {}, seed)).rejects.toThrow(
-      /belongs to Name of userB.*--local.*--account claude=/s,
-    );
-    // A named account (shared for now), the first owner, and a hub without users pass.
+    // No login of B's yet: refused, naming B and the fix.
     await expect(
-      refuseAnotherOwnersDefaultLogin('claude', { claude: 'work' }, seed),
-    ).resolves.toBeUndefined();
+      resolveOwnerWorkerAccounts({ agents: ['claude'], names: undefined, seedOwner: seed }),
+    ).rejects.toThrow(/belongs to Name of userB.*hub credentials push/s);
+    await store.put(`users/userB/${CRED}`, Buffer.from(claudeBlob(9_000_000_000_000, 'B')));
+    await seedHostBackupsFromCustody(custody(), () => {}, STATE_DIR, 'm1', seed);
+    expect(
+      await resolveOwnerWorkerAccounts({ agents: ['claude'], names: undefined, seedOwner: seed }),
+    ).toEqual({ claude: 'name_of_userb_default' });
+    // A's `work` is not B's; B's own `work` (filed `work_2`) is.
+    await upsertAccount({
+      agent: 'claude',
+      id: 'work',
+      kind: 'login',
+      createdAt: new Date().toISOString(),
+      ownerUserId: 'userA',
+    });
     await expect(
-      refuseAnotherOwnersDefaultLogin('claude', {}, { ownerUserId: 'userA', firstOwner: 'userA' }),
-    ).resolves.toBeUndefined();
-    await expect(
-      refuseAnotherOwnersDefaultLogin('claude', {}, { ownerUserId: 'userB', firstOwner: null }),
-    ).resolves.toBeUndefined();
+      resolveOwnerWorkerAccounts({ agents: ['claude'], names: { claude: 'work' }, seedOwner: seed }),
+    ).rejects.toThrow(/no claude account 'work'/);
+    await upsertAccount({
+      agent: 'claude',
+      id: 'work_2',
+      name: 'work',
+      kind: 'login',
+      createdAt: new Date().toISOString(),
+      ownerUserId: 'userB',
+    });
+    await writeAccountSecret('claude', 'work_2', claudeBlob(9_000_000_000_000, 'B2'));
+    expect(
+      await resolveOwnerWorkerAccounts({
+        agents: ['claude'],
+        names: { claude: 'work' },
+        seedOwner: seed,
+      }),
+    ).toEqual({ claude: 'work_2' });
+    // The first owner, and a hub without users, keep today's resolution.
+    expect(
+      await resolveOwnerWorkerAccounts({
+        agents: ['claude'],
+        names: undefined,
+        seedOwner: { ownerUserId: 'userA', firstOwner: 'userA' },
+      }),
+    ).toBeNull();
+    expect(
+      await resolveOwnerWorkerAccounts({
+        agents: ['claude'],
+        names: undefined,
+        seedOwner: { ownerUserId: 'userB', firstOwner: null },
+      }),
+    ).toBeNull();
   });
 });

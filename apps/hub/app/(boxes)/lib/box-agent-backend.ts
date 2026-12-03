@@ -1,6 +1,8 @@
 // A box's agents: adding one, switching its account, and what each reports.
 import {
+  accountOwnedBy,
   findAccount,
+  isDefaultAccount,
   normalizeAgentStatus,
   registrationFromRecord,
   ALL_ORGANIZATIONS,
@@ -21,6 +23,7 @@ import {
 } from '@agentbox/sandbox-core';
 import { readBoxStatus } from '@agentbox/sandbox-docker';
 import { switchBoxAccount, withRecordAccounts } from '../../(subscriptions)/lib/account-switch';
+import { firstOwnerId } from '../../(iam)/lib/people';
 import type { AgentStateResult, HubBackend } from '../../../lib/boxes/backend-types';
 import { restartBoxAgent } from './agent-restart';
 import { findOrHydrateBox, providerForBox, type BoxBackendDeps } from './box-access';
@@ -61,6 +64,13 @@ export function createBoxAgentBackend({
           agentSpec: (agent) => findAgentSpec(agent),
           accountKind: async (agent, account) =>
             findAccount(await readAccounts(), agent, account)?.kind ?? null,
+          ownedByBoxOwner: async (box, agent, account) => {
+            const firstOwner = await firstOwnerId();
+            if (!firstOwner) return true;
+            const row = findAccount(await readAccounts(), agent, account);
+            if (!row) return isDefaultAccount(account) && (box.ownerUserId ?? firstOwner) === firstOwner;
+            return accountOwnedBy(row, box.ownerUserId ?? firstOwner, firstOwner);
+          },
           accountInject: async (agent, account) =>
             (await accountEnvPolicy(resolveAgentSpec(agent), account)).inject,
           boxState: async (box) => (await providerForBox(box)).probeState(box),

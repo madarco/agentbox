@@ -263,6 +263,12 @@ export const boxSchema = z.object({
   ...ownerFields,
   ...triggeredByField,
   access: accessSchema.optional(),
+  loginMismatch: z
+    .array(z.object({ agent: z.string(), since: z.string() }))
+    .optional()
+    .describe(
+      "Agents whose login in the box is not its account's (another person's or another subscription's). The hub never stores or fans out that login and puts the account's own back; the mark clears when the box reports a matching login.",
+    ),
   pr: z
     .object({
       repo: z.string().describe('`owner/name`.'),

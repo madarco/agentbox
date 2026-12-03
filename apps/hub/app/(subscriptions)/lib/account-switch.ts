@@ -32,6 +32,11 @@ export interface AccountSwitchDeps {
   agentSpec(agent: string): AgentSyncSpec | undefined;
   /** The account's kind, or null when the store has no such account. */
   accountKind(agent: string, account: string): Promise<LlmAccountKind | null>;
+  /**
+   * On a hub with users: whether `account` belongs to the box's owner (a box
+   * runs on its owner's subscriptions only). Absent: no owners.
+   */
+  ownedByBoxOwner?(box: BoxRecord, agent: string, account: string): Promise<boolean>;
   /** The env a box on `account` gets for `agent` (the token, for a pasted kind). */
   accountInject(agent: string, account: string): Promise<Record<string, string>>;
   /** The box's runtime state (`running`, `paused`, `stopped`, ...). */
@@ -212,6 +217,12 @@ async function switchLocked(
   // `default` is a login even when the store has no row for it yet.
   const kind = (await deps.accountKind(agent, to)) ?? (isDefaultAccount(to) ? 'login' : null);
   if (!kind) return { kind: 'invalid', error: `no ${agent} account '${to}'` };
+  if (deps.ownedByBoxOwner && !(await deps.ownedByBoxOwner(box, agent, to))) {
+    return {
+      kind: 'refused',
+      error: `${agent}/${to} is not an account of ${box.name}'s owner; a box runs on its owner's subscriptions (reassign the box first)`,
+    };
+  }
 
   const provider = box.provider ?? 'docker';
   const isDocker = provider === 'docker';

@@ -18,6 +18,8 @@ export interface WatchedBox {
   /** The agents the box runs. */
   agents: string[];
   accounts?: Record<string, string>;
+  /** The box's owner, on a hub with users: it only moves to that person's accounts. */
+  ownerUserId?: string;
   /**
    * The box is this hub's own (in its state), not one another PC registered:
    * only its own boxes are moved, the others are their PC's to decide.
@@ -97,7 +99,10 @@ export function createLimitWatch(deps: LimitWatchDeps): {
     const current = box.accounts?.[agent] ?? 'default';
     const view = views.find((v) => v.agent === agent && v.id === current);
     if (!view || !usableAtLimit(view)) return undefined;
-    const next = nextAccount(views, agent, current, box.provider, deps.loginSwitchable(agent));
+    // A box runs on its owner's subscriptions only (a row with no owner is the
+    // hub's first owner's, as is a box with none: both read as absent here).
+    const owned = views.filter((v) => (v.ownerUserId ?? '') === (box.ownerUserId ?? ''));
+    const next = nextAccount(owned, agent, current, box.provider, deps.loginSwitchable(agent));
     return { current, view, next };
   };
 

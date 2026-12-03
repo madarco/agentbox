@@ -51,6 +51,24 @@ export interface LlmAccount {
   identity?: LlmAccountIdentity;
   /** ISO timestamp. For a migrated `default`, the legacy backup's mtime. */
   createdAt: string;
+  /**
+   * The person whose subscription it is (a hub user id), on a hub with users.
+   * Absent on a hub without users, and on a row from before owners (the hub's
+   * first owner's).
+   */
+  ownerUserId?: string;
+  /**
+   * The name the owner asked for, when the id had to differ: a second person's
+   * `work` is stored as `work_2` with `name: 'work'`, and `--account work`
+   * still finds it for them.
+   */
+  name?: string;
+  /**
+   * A person's own default login, for everyone but the hub's first owner (who
+   * keeps `default`). Hidden from pickers; shown as "<name>'s default". Found
+   * by owner and agent, never by its id.
+   */
+  personalDefault?: boolean;
 }
 
 /** `~/.agentbox/accounts.json`. */
@@ -285,6 +303,11 @@ function parseAccount(raw: unknown): LlmAccount | null {
   };
   const identity = parseIdentity(r.identity);
   if (identity) account.identity = identity;
+  if (typeof r.ownerUserId === 'string' && r.ownerUserId.length > 0 && r.ownerUserId.length <= 128) {
+    account.ownerUserId = r.ownerUserId;
+  }
+  if (typeof r.name === 'string' && r.name.length > 0 && r.name.length <= 64) account.name = r.name;
+  if (r.personalDefault === true) account.personalDefault = true;
   return account;
 }
 
@@ -348,6 +371,97 @@ export function migrateAccountsFile(
     });
   }
   return { version: 1, accounts };
+}
+
+/**
+ * Whether `account` belongs to `userId`. A row with no owner is the hub's
+ * first owner's (rows from before owners, and `default`, which is the first
+ * owner's login). On a hub without users (`firstOwner` null) every row is
+ * everyone's.
+ */
+export function accountOwnedBy(
+  account: Pick<LlmAccount, 'ownerUserId'>,
+  userId: string | null | undefined,
+  firstOwner: string | null | undefined,
+): boolean {
+  if (!firstOwner) return true;
+  return (account.ownerUserId ?? firstOwner) === (userId ?? firstOwner);
+}
+
+/** `userId`'s personal default row for `agent`, if any. */
+export function personalDefaultOf(
+  file: AccountsFile,
+  agent: string,
+  userId: string,
+): LlmAccount | undefined {
+  return file.accounts.find(
+    (a) => a.agent === agent && a.personalDefault === true && a.ownerUserId === userId,
+  );
+}
+
+/**
+ * A free id for a new row of `agent` that wants `base`: `base`, else `base_2`,
+ * `base_3`, ... (cut to fit the 32-char limit).
+ */
+export function freeAccountId(file: AccountsFile, agent: string, base: string): string {
+  const taken = new Set(file.accounts.filter((a) => a.agent === agent).map((a) => a.id));
+  if (!taken.has(base) && base !== DEFAULT_ACCOUNT_ID) return base;
+  for (let n = 2; ; n++) {
+    const suffix = `_${String(n)}`;
+    const id = `${base.slice(0, 32 - suffix.length).replace(/_+$/, '')}${suffix}`;
+    if (!taken.has(id)) return id;
+  }
+}
+
+/**
+ * The id of a new personal default row for a person called `displayName`:
+ * the name made into an id plus `_default` (`bob_default`), `user_default`
+ * when nothing usable is left, with a suffix on a clash.
+ */
+export function personalDefaultId(file: AccountsFile, agent: string, displayName: string): string {
+  const slug = displayName
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32 - '_default'.length - 3)
+    .replace(/_+$/, '');
+  return freeAccountId(file, agent, `${slug || 'user'}_default`);
+}
+
+/**
+ * The account a box of `owner` runs `agent` on, for a requested name (the
+ * `--account` value, or nothing). On a hub without users, or for the first
+ * owner, this is the name as given, `default` when none (today's rule).
+ * Anyone else: `default` (or nothing) is their own choice (`choice`) or their
+ * personal default login; any other name must be one of their own rows, by id
+ * or by the name they asked for. Never another person's account.
+ */
+export function resolveOwnerAccount(args: {
+  file: AccountsFile;
+  agent: string;
+  requested?: string;
+  owner?: string | null;
+  firstOwner?: string | null;
+  /** The owner's chosen account for new boxes (`PUT /accounts/default`), if any. */
+  choice?: string;
+}): { id: string } | { problem: string } {
+  const { file, agent, requested, owner, firstOwner, choice } = args;
+  const mine = (a: LlmAccount) => accountOwnedBy(a, owner, firstOwner);
+  const wanted = requested && !isDefaultAccount(requested) ? requested : choice;
+  if (wanted && !isDefaultAccount(wanted)) {
+    const exact = findAccount(file, agent, wanted);
+    if (exact && mine(exact)) return { id: exact.id };
+    const named = file.accounts.find((a) => a.agent === agent && a.name === wanted && mine(a));
+    if (named) return { id: named.id };
+    if (requested && !isDefaultAccount(requested)) {
+      return { problem: `no ${agent} account '${requested}' of this box's owner` };
+    }
+  }
+  if (!firstOwner || !owner || owner === firstOwner) return { id: DEFAULT_ACCOUNT_ID };
+  const own = personalDefaultOf(file, agent, owner);
+  if (own) return { id: own.id };
+  return { problem: `the box's owner has no ${agent} login on this hub` };
 }
 
 /** The account `(agent, id)`, if the file has it. */

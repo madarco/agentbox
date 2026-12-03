@@ -1,6 +1,6 @@
 DELETE /api/mcp                                                   member
-DELETE /api/v1/accounts/:agent/:id                                admin
-DELETE /api/v1/accounts/:agent/:id/login                          admin
+DELETE /api/v1/accounts/:agent/:id                                member
+DELETE /api/v1/accounts/:agent/:id/login                          member
 DELETE /api/v1/bench/lab/token                                    admin
 DELETE /api/v1/checkpoints                                        admin
 DELETE /api/v1/custody/:path*                                     member
@@ -28,7 +28,7 @@ GET    /api/jobs/:id/logs                                         member
 GET    /api/mcp                                                   member
 GET    /api/rpc/:rest*                                            admin
 GET    /api/v1/accounts                                           member
-GET    /api/v1/accounts/:agent/:id/login                          admin
+GET    /api/v1/accounts/:agent/:id/login                          member
 GET    /api/v1/accounts/default                                   member
 GET    /api/v1/accounts/policy                                    member
 GET    /api/v1/activity                                           member
@@ -141,11 +141,11 @@ POST   /:path*                                                    admin
 POST   /api/auth/:all*                                            outside-gate
 POST   /api/mcp                                                   member
 POST   /api/rpc/:rest*                                            admin
-POST   /api/v1/accounts                                           admin
-POST   /api/v1/accounts/:agent/:id/login                          admin
-POST   /api/v1/accounts/:agent/:id/login/code                     admin
-POST   /api/v1/accounts/:agent/:id/renew                          admin
-POST   /api/v1/accounts/import                                    admin
+POST   /api/v1/accounts                                           member
+POST   /api/v1/accounts/:agent/:id/login                          member
+POST   /api/v1/accounts/:agent/:id/login/code                     member
+POST   /api/v1/accounts/:agent/:id/renew                          member
+POST   /api/v1/accounts/import                                    member
 POST   /api/v1/approvals/:id/answer                               member
 POST   /api/v1/bench/lab/runs                                     admin
 POST   /api/v1/bench/lab/runs/:id/cancel                          admin
@@ -232,7 +232,7 @@ POST   /api/v1/workspaces/:id/tasks/:taskId/unassign              admin
 POST   /api/v1/workspaces/:id/tasks/assign                        admin
 POST   /api/v1/workspaces/:id/tasks/reorder                       admin
 POST   /api/v1/workspaces/:id/timeline/events                     admin
-PUT    /api/v1/accounts/default                                   admin
+PUT    /api/v1/accounts/default                                   member
 PUT    /api/v1/accounts/policy                                    admin
 PUT    /api/v1/bench/lab/schedule                                 admin
 PUT    /api/v1/bench/lab/token                                    admin

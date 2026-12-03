@@ -67,6 +67,8 @@ import {
   writeCredentialBackup,
   withAccountsLock,
   readAccounts,
+  readAccountSecret,
+  type AccountStoreOptions,
   readState,
   recordBoxReady,
   STATE_DIR,
@@ -88,6 +90,7 @@ import {
   custodyStoragePath,
   ownerStampOf,
   resolveAgentLauncher,
+  resolveOwnerAccount,
   toQueueKind,
   type BoxOwnerStamp,
   type ResolvedCarryEntry,
@@ -96,6 +99,10 @@ import {
 import { custodyFirstOwner } from '../app/(system)/lib/custody-slots.js';
 import { userNames } from '../app/(iam)/lib/people.js';
 import { boxCreateGitIdentity } from '../app/(user)/lib/git-identity.js';
+import {
+  personalChoices,
+  storePersonalDefaultLogin,
+} from '../app/(subscriptions)/lib/account-owners.js';
 import {
   projectScopeInfo,
   rememberRepoScope,
@@ -149,15 +156,6 @@ export interface SeedOwner {
   firstOwner?: string | null;
 }
 
-/**
- * Where an owner's default login is materialized on the hub when they are not
- * the first owner: the shared backup files (`~/.agentbox/<id>-credentials.json`)
- * stay the first owner's.
- */
-export function ownerBackupPath(stateDir: string, userId: string, agent: string): string {
-  return join(stateDir, 'users', userId, 'credentials', `${agent}.json`);
-}
-
 /** The person a hub-built box's default logins come from, or null with no users. */
 export function seedSlotUser(owner: SeedOwner): string | null {
   if (!owner.firstOwner) return null;
@@ -171,9 +169,9 @@ export function seedSlotUser(owner: SeedOwner): string | null {
  * path, no second credential list.
  *
  * On a hub with users each person's login is in their own custody slot. The
- * first owner's lands in the shared backup files, as before; another owner's in
- * {@link ownerBackupPath}, which nothing seeds a box from yet (subscriptions by
- * owner do that): such a create is refused in the preflight instead.
+ * first owner's lands in the shared backup files, as before; another owner's
+ * in their own default login row (`personalDefault`), the account their boxes
+ * run on.
  */
 export async function seedHostBackupsFromCustody(
   custody: Pick<FsCustodyStore, 'get' | 'list'>,
@@ -192,9 +190,7 @@ export async function seedHostBackupsFromCustody(
     if (!spec.credential) continue;
     const named = `agents/${spec.id}/${spec.credential.boxRelPath}`;
     const custodyPath = slotUser ? `users/${slotUser}/${named}` : named;
-    const backupPath = ownBackups
-      ? ownerBackupPath(stateDir, slotUser, spec.id)
-      : spec.credential.hostBackup;
+    const backupPath = spec.credential.hostBackup;
     const label = ownBackups
       ? `${spec.id} credentials of user ${slotUser}`
       : `${spec.id} credentials`;
@@ -202,6 +198,18 @@ export async function seedHostBackupsFromCustody(
       const found = await custody.get(custodyPath);
       if (!found) continue;
       const incoming = found.data.toString('utf8');
+      if (ownBackups) {
+        const r = await storePersonalDefaultLogin(spec.id, slotUser, incoming, {
+          stateDir,
+          path: join(stateDir, 'accounts.json'),
+        });
+        log(
+          r.accept
+            ? `seeded ${label} from custody into ${r.row.id} (${r.reason})`
+            : `kept the local ${label} (custody copy ${r.reason})`,
+        );
+        continue;
+      }
       // NEVER downgrade. This used to overwrite unconditionally, which is how a
       // box came up logged out: a box's refreshed token had just landed in the
       // host backup (via CredentialsFanout), and the next create replaced it with
@@ -211,7 +219,6 @@ export async function seedHostBackupsFromCustody(
       // Under the credential's own lock, the one the relay's fan-out and the
       // account import take: a rotation landing between this read and this
       // write must not be replaced by custody's older copy.
-      if (ownBackups) await mkdir(dirname(backupPath), { recursive: true, mode: 0o700 });
       const verdict = await withFileLock(backupPath, async () => {
         const existing = await readCredentialBackup(spec.id, { backupPath });
         const v = shouldAcceptCredentialUpdate(spec.id, incoming, existing);
@@ -666,28 +673,54 @@ async function seedOwnerOf(owner: BoxOwnerStamp | undefined): Promise<SeedOwner>
 }
 
 /**
- * A hub-built box of anyone but the first owner cannot run on its owner's
- * default login yet: the provider seeds from the shared backup files, which are
- * the first owner's, and a box never falls back to another person's login. A
- * named account (still shared) is fine. Per-person logins on hub-built boxes
- * come with subscriptions by owner (multi-user phase 6).
+ * The accounts a hub-built box of `seedOwner.ownerUserId` runs on, when that
+ * owner is not the hub's first owner (null otherwise: today's resolution
+ * applies). Each agent gets the owner's own account: the one they named, else
+ * their own choice, else their own default login. Never another person's, and
+ * never the hub's default; an owner with no usable login fails the create,
+ * naming them and the fix.
  */
-export async function refuseAnotherOwnersDefaultLogin(
-  agentId: string | undefined,
-  accounts: Record<string, string>,
-  seedOwner: SeedOwner,
-): Promise<void> {
-  const user = seedSlotUser(seedOwner);
-  if (!agentId || user === null || user === seedOwner.firstOwner) return;
-  if (!AGENT_SYNC_SPECS.find((spec) => spec.id === agentId)?.credential) return;
-  const account = accounts[agentId];
-  if (account && !isDefaultAccount(account)) return;
-  const name = (await userNames([user]).catch(() => new Map<string, string>())).get(user) ?? user;
-  throw new Error(
-    `not creating the box: it belongs to ${name}, and a box this hub builds can only use ` +
-      `${name}'s own ${agentId} login once subscriptions have owners. Create it from ${name}'s PC ` +
-      `(add --local), or pick a named account with --account ${agentId}=<name>.`,
-  );
+export async function resolveOwnerWorkerAccounts(o: {
+  agents: readonly string[];
+  names: Readonly<Record<string, string>> | undefined;
+  seedOwner: SeedOwner;
+  store?: AccountStoreOptions;
+}): Promise<Record<string, string> | null> {
+  const owner = seedSlotUser(o.seedOwner);
+  if (owner === null || owner === o.seedOwner.firstOwner) return null;
+  const file = await readAccounts(o.store);
+  const choices = await personalChoices(owner);
+  const ownerName = async () =>
+    (await userNames([owner]).catch(() => new Map<string, string>())).get(owner) ?? owner;
+  const out: Record<string, string> = {};
+  for (const agent of o.agents) {
+    const spec = AGENT_SYNC_SPECS.find((s2) => s2.id === agent);
+    if (!spec?.credential) continue;
+    const requested = o.names?.[agent];
+    const r = resolveOwnerAccount({
+      file,
+      agent,
+      ...(requested ? { requested } : {}),
+      owner,
+      firstOwner: o.seedOwner.firstOwner,
+      ...(choices[agent] ? { choice: choices[agent] } : {}),
+    });
+    const name = await ownerName();
+    if ('problem' in r) {
+      throw new Error(
+        `not creating the box: it belongs to ${name}, and ${requested ? `${name} has no ${agent} account '${requested}'` : `${name} has no ${agent} login on this hub`}. ` +
+          `${name} can push one with \`agentbox hub credentials push\` from their computer, or add one with \`agentbox credentials add\`.`,
+      );
+    }
+    if ((await readAccountSecret(agent, r.id, o.store)) === null) {
+      throw new Error(
+        `not creating the box: ${name}'s ${agent} account '${r.id}' has no login stored on this hub yet; ` +
+          `push it with \`agentbox hub credentials push\` from ${name}'s computer.`,
+      );
+    }
+    out[agent] = r.id;
+  }
+  return out;
 }
 
 /** Build the worker's `CreateBoxFn` (exported for the offline smoke/tests). */
@@ -730,6 +763,16 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       const seedOwner = await seedOwnerOf(job?.owner);
       await seedHostBackupsFromCustody(custody, log, undefined, undefined, seedOwner);
       const agentId = request.agent ? resolveCreateAgentSpec(request.agent)?.id : undefined;
+      // A box of anyone but the first owner runs on that person's accounts.
+      const owned = await resolveOwnerWorkerAccounts({
+        agents: [
+          ...(agentId ? [agentId] : []),
+          ...agentSourceIds(request.opts?.borrowCredentials ?? []),
+        ],
+        names: request.opts?.accounts,
+        seedOwner,
+      });
+      if (owned) return owned;
       const accounts = await resolveWorkerAccounts({
         agentId,
         names: request.opts?.accounts,
@@ -739,7 +782,6 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         provider: request.provider,
         log,
       });
-      await refuseAnotherOwnersDefaultLogin(agentId, accounts, seedOwner);
       return accounts;
     },
     /**
@@ -889,7 +931,16 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       if (!accounts) {
         const seedOwner = await seedOwnerOf(owner);
         await seedHostBackupsFromCustody(custody, log, undefined, undefined, seedOwner);
-        accounts = await resolveWorkerAccounts({
+        accounts =
+          (await resolveOwnerWorkerAccounts({
+            agents: [
+              ...(agentSpec?.id ? [agentSpec.id] : []),
+              ...agentSourceIds(createOpts?.borrowCredentials ?? []),
+            ],
+            names: createOpts?.accounts,
+            seedOwner,
+          })) ??
+          (await resolveWorkerAccounts({
           agentId: agentSpec?.id,
           names: createOpts?.accounts,
           borrowCredentials: createOpts?.borrowCredentials ?? [],
@@ -897,8 +948,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
           startsSession: Boolean(prompt) || startAgent === true,
           provider,
           log,
-        });
-        await refuseAnotherOwnersDefaultLogin(agentSpec?.id, accounts, seedOwner);
+        }));
       }
       if (Object.keys(accounts).length > 0) {
         log(

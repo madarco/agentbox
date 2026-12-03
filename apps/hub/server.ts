@@ -1065,6 +1065,17 @@ async function main(): Promise<void> {
     }).catch((e: unknown) => {
       warn(`owners: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
     });
+    await import('./app/(subscriptions)/lib/account-owners')
+      .then((m) =>
+        m.backfillAccountOwners({
+          firstOwner: () => people.firstOwnerId(),
+          marker: people.authMarker(m.ACCOUNT_OWNERS_MARKER),
+          log: warn,
+        }),
+      )
+      .catch((e: unknown) => {
+        warn(`accounts: the owner upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
+      });
     // After the boxes have owners: a session takes its box's.
     void history
       ?.backfillUsers()
@@ -1124,6 +1135,7 @@ async function main(): Promise<void> {
             provider: b.provider,
             agents: b.agents ?? (b.lastAgent ? [b.lastAgent] : []),
             ...(b.accounts ? { accounts: b.accounts } : {}),
+            ...(b.owner?.id ? { ownerUserId: b.owner.id } : {}),
           }));
       },
       loginSwitchable: (agent) =>
@@ -1179,6 +1191,8 @@ async function main(): Promise<void> {
   // a route that constructed `new FsCustodyStore()` itself would ERR_MODULE_NOT_FOUND
   // on execa in the standalone build.
   globalThis.__AGENTBOX_HUB_CUSTODY = custody;
+  globalThis.__AGENTBOX_HUB_LOGIN_MISMATCHES = (boxId) =>
+    daemon.handle.credentialsFanout?.loginMismatchesOf(boxId) ?? [];
   // A hub with users: the agent logins stored before person slots become the
   // first owner's, once (custody-slots.ts). A request reaching custody first
   // runs the same upgrade before it reads.
