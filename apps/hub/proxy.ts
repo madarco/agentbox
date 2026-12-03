@@ -4,12 +4,18 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authMode, cookieSecure, hubProfile, HUB_TOKEN_COOKIE } from '@/lib/auth-config';
 import { requiredLevel, roleAllows, twoFactorOwedDecision } from '@/lib/access-policy';
 import { API_PUBLIC, isApiSurface } from '@/lib/api-surface';
-import { getRoleDisplayName, LEAST_PRIVILEGED_ROLE, toMemberRole } from '@/lib/permissions';
+import {
+  getRoleDisplayName,
+  isValidRole,
+  LEAST_PRIVILEGED_ROLE,
+  toMemberRole,
+} from '@/lib/permissions';
 import {
   DEVICE_ID_HEADER,
   DEVICE_ORGANIZATION_HEADER,
   DEVICE_TEAM_HEADER,
   DEVICE_USER_HEADER,
+  DEVICE_ROLE_HEADER,
 } from '@/lib/peer';
 import { ACTOR_HEADER } from '@/lib/request-actor';
 import {
@@ -65,6 +71,11 @@ function apiUnauthorized(): NextResponse {
   );
 }
 
+function deviceRoleOf(request: NextRequest): Pick<DeviceTenant, 'role'> {
+  const role = (request.headers.get(DEVICE_ROLE_HEADER) ?? '').trim();
+  return isValidRole(role) ? { role } : {};
+}
+
 /** The organization server.ts stamped for the verified device, if any. */
 function deviceTenantOf(request: NextRequest): DeviceTenant | null {
   if (hubProfile() === 'vercel') return null;
@@ -74,6 +85,7 @@ function deviceTenantOf(request: NextRequest): DeviceTenant | null {
     organizationId,
     teamId: (request.headers.get(DEVICE_TEAM_HEADER) ?? '').trim() || null,
     userId: (request.headers.get(DEVICE_USER_HEADER) ?? '').trim() || null,
+    ...deviceRoleOf(request),
   };
 }
 

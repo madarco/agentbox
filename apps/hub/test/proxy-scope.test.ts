@@ -58,7 +58,7 @@ function passwordHub(): void {
 type Caller =
   | { as: 'session'; role: MemberRole }
   | { as: 'api-key' }
-  | { as: 'device'; org?: string; team?: string; user?: string }
+  | { as: 'device'; org?: string; team?: string; user?: string; role?: string }
   | { as: 'hub-token' }
   | { as: 'open' };
 
@@ -90,6 +90,7 @@ function request(
     if (caller.org) headers.set('x-agentbox-device-organization', caller.org);
     if (caller.team) headers.set('x-agentbox-device-team', caller.team);
     if (caller.user) headers.set('x-agentbox-device-user', caller.user);
+    if (caller.role) headers.set('x-agentbox-device-role', caller.role);
   } else if (caller.as === 'hub-token') {
     process.env.AGENTBOX_HUB_PROFILE = 'localhost';
     process.env.AGENTBOX_HUB_TOKEN = HUB_TOKEN;
@@ -142,25 +143,64 @@ describe('actor x role x method on /api/v1/boxes', () => {
     }
   }
 
-  it('only an owner session reaches device approval', async () => {
-    for (const role of ['admin', 'member'] as const) {
+  it('every member reaches device approval; only an owner clears every code', async () => {
+    for (const role of ['owner', 'admin', 'member'] as const) {
       const res = await proxy(request({ as: 'session', role }, 'POST', '/api/v1/devices/approve'));
+      expect(res.status).toBe(200);
+    }
+    for (const role of ['admin', 'member'] as const) {
+      const res = await proxy(
+        request({ as: 'session', role }, 'DELETE', '/api/v1/devices/pending'),
+      );
       expect(res.status).toBe(403);
     }
-    const ok = await proxy(
-      request({ as: 'session', role: 'owner' }, 'POST', '/api/v1/devices/approve'),
-    );
-    expect(ok.status).toBe(200);
-    // A device is an admin: never past the gate on approval.
+    // The procedure refuses a device; the gate lets the call reach it as any member's.
     expect((await proxy(request({ as: 'device' }, 'POST', '/api/v1/devices/approve'))).status).toBe(
-      403,
+      200,
     );
+  });
+
+  it("a device acts with its owner's role, and as an admin when it has no owner", async () => {
+    const member = await proxy(
+      request(
+        { as: 'device', org: 'org_default', user: 'u2', role: 'member' },
+        'GET',
+        '/api/v1/boxes',
+      ),
+    );
+    expect(forwarded(member, 'x-agentbox-role')).toBe('member');
+    expect(forwarded(member, 'x-agentbox-user')).toBe('u2');
+    expect(
+      (
+        await proxy(
+          request(
+            { as: 'device', org: 'org_default', user: 'u2', role: 'member' },
+            'POST',
+            '/api/v1/boxes',
+          ),
+        )
+      ).status,
+    ).toBe(403);
+    const owner = await proxy(
+      request(
+        { as: 'device', org: 'org_default', user: 'u1', role: 'owner' },
+        'POST',
+        '/api/v1/boxes',
+      ),
+    );
+    expect(owner.status).toBe(200);
+    expect(forwarded(owner, 'x-agentbox-role')).toBe('owner');
+    // A role the server did not stamp in a known shape is ignored.
+    const odd = await proxy(
+      request({ as: 'device', org: 'org_default', role: 'root' }, 'GET', '/api/v1/boxes'),
+    );
+    expect(forwarded(odd, 'x-agentbox-role')).toBe('admin');
   });
 
   it('applies the table to /api/rpc and to server actions', async () => {
     const member = { as: 'session', role: 'member' } as const;
     expect((await proxy(request(member, 'POST', '/api/rpc/devices/list'))).status).toBe(200);
-    const rpc = await proxy(request(member, 'POST', '/api/rpc/devices/approve'));
+    const rpc = await proxy(request(member, 'POST', '/api/rpc/devices/clearPending'));
     expect(rpc.status).toBe(403);
     expect(await rpc.json()).toMatchObject({ json: { code: 'forbidden', status: 403 } });
     const action = await proxy(request(member, 'POST', '/', { 'next-action': 'abc' }));
@@ -294,7 +334,6 @@ describe('HEAD is held to the GET rules', () => {
       '/api/v1/boxes/b1/vnc',
       '/api/v1/custody',
       '/api/v1/custody/agents/claude/creds',
-      '/api/v1/devices/pending',
     ]) {
       expect((await proxy(request(member, 'HEAD', path))).status, path).toBe(403);
     }

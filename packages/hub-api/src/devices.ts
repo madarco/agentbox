@@ -18,13 +18,32 @@ export const deviceSchema = z
     createdAt: isoDate,
     lastSeenAt: isoDate.nullable(),
     revokedAt: isoDate.nullable(),
-    userId: z.string().nullable().describe('Reserved for team hubs; null'),
+    userId: z
+      .string()
+      .nullable()
+      .describe(
+        'The person the device belongs to (whoever approved it). Null for a device enrolled before devices had owners on a hub that had no owner to give it to.',
+      ),
+    user: z
+      .object({ id: z.string(), name: z.string() })
+      .optional()
+      .describe("The owner's id and display name, when the hub knows the user"),
+    ownerUnconfirmed: z
+      .boolean()
+      .optional()
+      .describe(
+        'The owner was assigned by the upgrade on a hub with several owners and may be wrong; an owner confirms it with `confirm-owner`',
+      ),
   })
   .describe('A PC enrolled with `agentbox hub login`; `id` is its machine id.');
 export type Device = z.infer<typeof deviceSchema>;
 
 export const pendingCodeSchema = z.object({
-  userCode: z.string(),
+  userCode: z
+    .string()
+    .describe(
+      'Empty unless the caller manages every device (an owner): whoever reads a code could approve that computer as theirs',
+    ),
   deviceId: z.string(),
   label: z.string(),
   createdAt: isoDate,
@@ -46,7 +65,9 @@ const DEVICE_CODE_BODY = 'body must be {deviceCode}';
 const userCodeInput = z.object({ userCode: deviceUserCodeInput }, { error: USER_CODE_BODY });
 
 const OWNER =
-  'Owner only: the owner (a signed-in session, or the API key together with the admin token in `X-Agentbox-Admin-Token`; the API key alone gets 403).';
+  'Owner only: a signed-in owner, or the API key together with the admin token in `X-Agentbox-Admin-Token` (the API key alone gets 403).';
+const ENROLL =
+  'Any signed-in member, for themselves: the device belongs to whoever approves it and acts with their role. Also the API key together with the admin token in `X-Agentbox-Admin-Token` (the device then belongs to the first owner); the API key alone and a device token get 403. A member who owes the organization a second factor gets 403. A computer another person holds is refused with 409 until that device is revoked.';
 
 export const devicesContract = {
   list: hubContract
@@ -144,6 +165,8 @@ export const devicesContract = {
       path: '/devices/pending',
       tags: ['Devices'],
       summary: 'List enrollment codes waiting for approval',
+      description:
+        'Any member. `userCode` is filled in only for an owner (or the API key with the admin token); a member approves a code they read on their own screen.',
       successDescription: 'Pending codes',
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable'))
@@ -167,11 +190,18 @@ export const devicesContract = {
       path: '/devices/approve',
       tags: ['Devices'],
       summary: 'Approve an enrollment code',
-      description: `${OWNER} A device token gets 403: a stolen laptop must not mint a spare, and a device token reads custody, so the API key alone must not mint one either.`,
+      description: `${ENROLL} A device token gets 403: a stolen laptop must not mint a spare, and a device token reads custody, so the API key alone must not mint one either.`,
       successDescription: 'Approved',
     })
     .errors(
-      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'backend_unavailable',
+      ),
     )
     .input(userCodeInput)
     .output(z.object({ device: deviceSchema })),
@@ -182,7 +212,7 @@ export const devicesContract = {
       path: '/devices/deny',
       tags: ['Devices'],
       summary: 'Deny an enrollment code',
-      description: 'Owner only, like approve. The polling PC gets `access_denied`.',
+      description: 'Whoever may approve. The polling PC gets `access_denied`.',
       successDescription: 'Denied',
     })
     .errors(
@@ -197,7 +227,7 @@ export const devicesContract = {
       path: '/devices/{id}',
       tags: ['Devices'],
       summary: 'Rename a device',
-      description: `The owner may rename any device (${OWNER}); a device token only itself.`,
+      description: `An owner may rename any device (${OWNER}); a member their own devices; a device token only itself.`,
       successDescription: 'Renamed',
     })
     .errors(
@@ -212,8 +242,21 @@ export const devicesContract = {
       path: '/devices/{id}/revoke',
       tags: ['Devices'],
       summary: 'Revoke a device',
-      description: `Immediate: the device's next request is a 401, and any stream it holds open is closed. Idempotent. The owner may revoke any device (${OWNER}); a device token may revoke only itself (403 otherwise).`,
+      description: `Immediate: the device's next request is a 401, and any stream it holds open is closed (a device revoking itself gets its answer first). Idempotent. An owner may revoke any device (${OWNER}); a member their own devices; a device token only itself (403 otherwise).`,
       successDescription: 'Revoked',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'backend_unavailable'))
+    .input(z.object({ id: z.string() }))
+    .output(okSchema),
+
+  confirmOwner: hubContract
+    .route({
+      method: 'POST',
+      path: '/devices/{id}/confirm-owner',
+      tags: ['Devices'],
+      summary: "Confirm a device's owner",
+      description: `${OWNER} Clears \`ownerUnconfirmed\`: the owner the upgrade assigned is the right one. A wrong one is fixed by revoking the device; its person then enrolls it again.`,
+      successDescription: 'Confirmed',
     })
     .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'backend_unavailable'))
     .input(z.object({ id: z.string() }))

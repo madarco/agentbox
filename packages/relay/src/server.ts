@@ -373,6 +373,9 @@ export interface RelayServerHandle {
   close: () => Promise<void>;
 }
 
+/** How long a revoked device's unanswered request may still answer (see `closeRevoked`). */
+export const REVOKED_ANSWER_GRACE_MS = 2_000;
+
 /** Event type whose payload is a durable BoxStatus snapshot (persisted, not ringed). */
 const BOX_STATUS_EVENT = 'box-status';
 
@@ -793,6 +796,27 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     return pollers;
   }
 
+  /**
+   * Close a revoked device's response. A stream that has started is cut at
+   * once. One not answered yet may be the request that revoked the device (it
+   * revoking itself must still get its answer), so it closes as soon as it is
+   * answered, or after {@link REVOKED_ANSWER_GRACE_MS} (a long poll), whichever
+   * comes first. Its next request is refused either way: the token is gone.
+   */
+  const closeRevoked = (res: ServerResponse): void => {
+    if (res.headersSent || res.writableEnded) {
+      res.destroy();
+      return;
+    }
+    const timer = setTimeout(() => res.destroy(), REVOKED_ANSWER_GRACE_MS);
+    timer.unref?.();
+    res.once('finish', () => {
+      clearTimeout(timer);
+      res.destroy();
+    });
+    res.once('close', () => clearTimeout(timer));
+  };
+
   // Every response a device is holding open, by device id. Revocation destroys
   // them all, whichever route served them — the relay's own streams and every
   // Next route behind `uiHandler` alike — so a future streaming route cannot
@@ -813,7 +837,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     const set = openByDevice.get(id);
     if (!set) return;
     openByDevice.delete(id);
-    for (const res of set) res.destroy();
+    for (const res of set) closeRevoked(res);
     log(`devices: closed ${String(set.size)} open request(s) of revoked device ${id.slice(0, 8)}`);
   });
 
