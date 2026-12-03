@@ -279,3 +279,23 @@ the contract below (also in the PR body).
 - **`ls` fallback for an older hub** derives subscriptions from `accounts`
   alone and ignores a borrowed login (`codex/…` under openclaw). A current hub
   sends `subscriptions`.
+- **`credentials propagate --account <name>` can push a revoked login and ignores
+  `--source-box`** (seen 2026-12-02). Three boxes were switched to
+  `claude/default`; one refreshed and ran, two showed "Login expired".
+  `propagate --agent claude --account default --source-box <the running box>`
+  pushed to all three, the source box included, and every box then said
+  "OAuth token revoked". `credentials renew claude/default --skip-sign-in` right
+  after pushed a login that worked in all three. So propagate reads a different
+  (stale) copy than renew's stored login, and does not skip the source box.
+- **Three boxes on one claude login lose it within an hour** (seen 2026-12-02,
+  after the fix above). With mr-core, mr-include and mr-wsconfig all on
+  `claude/default`, `credentials list` showed `revoked in mr-wsconfig` about 30
+  minutes after a renew, and mr-core then got "OAuth token revoked" mid-turn while
+  the other two kept running. `claude/second` showed the same thing in another
+  box at the same time. The likely cause is a refresh-token rotation race: one box
+  refreshes, the old refresh token is revoked, and the fan-out does not reach the
+  other boxes before they refresh themselves.
+  The refresh fan-out (`CredentialsFanout`, one chain per (agent, account))
+  was built to prevent exactly this; the suspect is the multi-account work
+  (accounts, per-box credential files from the hot switch) no longer routing a
+  box's refresh into that chain, or routing it to the wrong account.

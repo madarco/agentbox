@@ -451,5 +451,7 @@ box's output is unchanged against the snapshots.
 | Submodule init, repos deeper than one level | On demand |
 | Two-way sync of a multi-repo project's stored config with a PC's folder file | §4.4 |
 | `ifUpdatedAt` precondition (409) on `PUT .../config`, so a CLI push and a web edit cannot silently overwrite each other | §4.4 |
-| Pushes from a shallow hub box clone fail ("Failed to traverse parents"); fix in progress on `nightly` | Blocks Phase 6 live tests |
+| ~~Pushes from a shallow hub box clone fail ("Failed to traverse parents")~~ Fixed in #604: the box sends a thin bundle and the host fetches the missing parents from the origin | Done |
+| `agentbox checkpoint rm <name>` run in a folder of clones does not find that project's checkpoints, although `checkpoint ls` there lists them. Today a project-scoped checkpoint is removed only through `DELETE /api/v1/checkpoints?segment=…&ref=…&provider=…`, and a repo-scoped one needs `?repo=<url>` (the segment form answers 409) | #612 (checkpoint scope) |
+| `agentbox git pr create <box> --all -- --fill` is refused, because `gh` runs where there is no checkout of each repo. Compute the title and body from the box's own commits per repo instead | Phase 6b |
 | **Owner check per URL** (row 26 is shape-only today). Map each organization to the git accounts (and repo owners) it may use, and check every URL a create clones against it: `repoUrl`, `repos`, a project's list. Key custody seeds (`projects/<slug>/seed`) by organization too, so one organization's seed never lands in another's box. Same gap for `repoUrl` today; harmless while a hub runs one organization. See [`hub-git-accounts-backlog.md`](../hub-git-accounts-backlog.md) | Phase 6; teams (Stage 2) |

@@ -69,6 +69,8 @@ Found while building and first running the suite on nightly `0.33.0-nightly.2026
   - The volume helpers chown by uid `1000`, not by name; true for every docker image today.
 
 - **A docker box whose host repo sits under `/tmp/claude-<uid>/` can't start claude.** The `.git` is bind-mounted at its host path, so docker creates `/tmp/claude-1000` in the box as root, and claude refuses it as its temp dir ("owned by uid 0 … Refusing to use it") and exits; the `-i` job still reports `done`. Hit only when the repo lives in a Claude Code scratch dir (e.g. testing from inside a box). Setting `CLAUDE_CODE_TMPDIR` in the box would avoid it.
+- **`agentbox ls -g -j` can return a stale list.** In the 0.35.0 rerun (`1d542367bf-ayciv`, docker@mac S2) `GET /api/v1/boxes` had the opencode box, but `ls -g -j` taken right after did not, and still showed boxes from about 15 minutes earlier as `creating` jobs (bad-yaml creates that had already failed, a codex box already running). The same step passed on the same commit in the previous run. Find where `ls` reads its job and box rows, and why it can serve an old snapshot.
+- **A docker@mac codex `-i` turn sat idle without starting** (same run): the box came up `idle` with the session running and never committed in 600s. It passed on the same commit in the previous run, and on every cloud target in this one.
 
 ## Harness gaps
 
@@ -78,6 +80,7 @@ Found while building and first running the suite on nightly `0.33.0-nightly.2026
 - **Environment, not product:** the first docker run failed opencode because this Mac's own opencode login had expired (`Token refresh failed: 401` in the box; the host `auth.json` was last refreshed in May). Re-login with `opencode auth login`. The harness now stops as soon as the agent reports `error` instead of waiting out the timeout.
 - **A host `claude` under the e2e HOME reads as logged out** (the macOS login is keyed to the home). The harness passes the access token from `~/.agentbox/claude-credentials.json` as `CLAUDE_CODE_OAUTH_TOKEN`; the hub doesn't scrub it and boxes don't receive it.
 
+- **The e2e Vercel login and the Linux VM's claude login expire between runs.** In the 0.35.0 rerun every Vercel create failed with "Vercel token refresh failed — run `agentbox vercel login`", and docker@linux failed its first claude turn. Check both logins at the start of a run and stop with the command to fix them.
 - **Old e2e bakes are never deleted.** Every forced bake leaves a base snapshot/template per cloud in the account. Delete the previous e2e bake after a new one succeeds (never one the real `~/.agentbox/*-prepared.json` points at).
 - **Tray on-screen steps need an idle Mac.** The AX reads and presses work with the menu closed; opening the menu and screenshots wait for a minute of user idle time and an unlocked screen. A Tart VM (or Daytona's use.computer Macs) would remove the constraint; needs a one-hour proof of concept each.
 - **No judge on the Linux worker** (no `claude` on the VM); its steps are all scripted.
