@@ -135,6 +135,11 @@ function actorOf(meta: TimelineMeta | undefined): ActivityActor {
   return meta?.session ? 'manager' : 'human';
 }
 
+/** The person behind the request, for the row; absent when the caller is no person. */
+function actorUserOf(meta: TimelineMeta | undefined): { actorUserId?: string } {
+  return meta?.actorUserId ? { actorUserId: meta.actorUserId } : {};
+}
+
 /**
  * Record the box routes' lifecycle and pushes for every box. Wrapped like the
  * timeline (`withBoxTimeline`), and like it, every row is written after the
@@ -165,6 +170,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
       type: 'box.op-failed',
       boxId: id,
       actor: actorOf(meta),
+      ...actorUserOf(meta),
       op,
       durationMs,
       errorCategory: classifyLifecycleError(error, { step: op }),
@@ -181,8 +187,9 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
       const t0 = Date.now();
       const res = await op(id, meta);
       const durationMs = Date.now() - t0;
-      if (res.ok && real(id)) record({ type, boxId: id, actor: actorOf(meta), durationMs });
-      else if (!res.ok) recordOpFailed(id, opName, meta, durationMs, res);
+      if (res.ok && real(id)) {
+        record({ type, boxId: id, actor: actorOf(meta), ...actorUserOf(meta), durationMs });
+      } else if (!res.ok) recordOpFailed(id, opName, meta, durationMs, res);
       return res;
     };
 
@@ -231,6 +238,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
         type: 'git.push',
         boxId: id,
         actor: actorOf(meta),
+        ...actorUserOf(meta),
         ...contextOfFact(fact),
         ...(branch ? { branch } : {}),
         ...(push.hostOnly ? { hostOnly: true } : {}),
@@ -256,6 +264,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
       id: `job:${res.jobId}:created`,
       type: 'box.created',
       actor: input.managerId ? 'manager' : actorOf(meta),
+      ...actorUserOf(meta),
       jobId: res.jobId,
       ...(scope ? { tenant: scope } : {}),
       provider,
@@ -274,12 +283,19 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
   hub.stop = lifecycle('box.stopped', 'stop', hub.stop.bind(hub));
   hub.pause = lifecycle('box.paused', 'pause', hub.pause.bind(hub));
   hub.resume = lifecycle('box.resumed', 'resume', hub.resume.bind(hub));
-  hub.createCheckpoint = async (id, opts) => {
+  hub.createCheckpoint = async (id, opts, meta) => {
     const t0 = Date.now();
-    const res = await createCheckpoint(id, opts);
+    const res = await createCheckpoint(id, opts, meta);
     const durationMs = Date.now() - t0;
-    if (res.ok && real(id)) record({ type: 'box.checkpointed', boxId: id, durationMs });
-    else if (!res.ok) recordOpFailed(id, 'checkpoint', undefined, durationMs, res);
+    if (res.ok && real(id)) {
+      record({
+        type: 'box.checkpointed',
+        boxId: id,
+        actor: actorOf(meta),
+        ...actorUserOf(meta),
+        durationMs,
+      });
+    } else if (!res.ok) recordOpFailed(id, 'checkpoint', meta, durationMs, res);
     return res;
   };
   hub.destroy = async (id, o, meta) => {
@@ -297,6 +313,7 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
         type: 'box.destroyed',
         boxId: id,
         actor: actorOf(meta),
+        ...actorUserOf(meta),
         ...(fact ? contextOfFact(fact) : {}),
         ...(tenant ? { tenant } : {}),
       });

@@ -47,6 +47,8 @@ export interface TimelineMeta {
    */
   session?: TimelineSessionRef;
   note?: string;
+  /** The signed-in person who made the request, as the gate stamped it. */
+  actorUserId?: string;
 }
 
 /**

@@ -57,6 +57,8 @@ export interface ActivityEvent {
   /** ISO-8601. */
   at: string;
   actor?: ActivityActor;
+  /** The signed-in person whose request caused the row. Absent for the API key, the hub token, a box or the hub itself. */
+  actorUserId?: string;
   boxId?: string;
   boxName?: string;
   provider?: string;

@@ -450,7 +450,7 @@ export const boxesRouter = hub.boxes.router({
     refuseJobRow(id, 'checkpoint is not available yet', false);
     const backend = await backendForBox(context, id);
     const opts = valueOf(parseCheckpointCreate(bodyOf(context, input.body)));
-    const res = await backend.createCheckpoint(id, opts);
+    const res = await backend.createCheckpoint(id, opts, await metaOf(context, backend));
     if (!res.ok) throw refusal(res.error);
     return res;
   }),

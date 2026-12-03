@@ -75,6 +75,7 @@ import {
   DEVICE_ID_HEADER,
   DEVICE_ORGANIZATION_HEADER,
   DEVICE_TEAM_HEADER,
+  DEVICE_USER_HEADER,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
   sourceAddress,
@@ -878,6 +879,7 @@ async function main(): Promise<void> {
       delete req.headers[DEVICE_ID_HEADER];
       delete req.headers[DEVICE_ORGANIZATION_HEADER];
       delete req.headers[DEVICE_TEAM_HEADER];
+      delete req.headers[DEVICE_USER_HEADER];
       // proxy.ts overwrites these on what it gates; the paths outside its
       // matcher must not receive a client's copy either.
       stripGateHeaders(req.headers);
@@ -886,6 +888,7 @@ async function main(): Promise<void> {
         req.headers[DEVICE_ID_HEADER] = device.id;
         req.headers[DEVICE_ORGANIZATION_HEADER] = device.organizationId;
         if (device.teamId) req.headers[DEVICE_TEAM_HEADER] = device.teamId;
+        if (device.userId) req.headers[DEVICE_USER_HEADER] = device.userId;
       }
       void handle(req, res);
     },
