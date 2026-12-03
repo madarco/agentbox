@@ -109,16 +109,16 @@ export const accountsRouter = hub.accounts.router({
     const listed = await orInternal(() => backend.listAccounts(project ? { project } : {}));
     const caller = await accountCallerOf(context);
     if (!caller.firstOwner) {
-      return { ...listed, accounts: listed.accounts.map(({ ownerUserId: _o, ...v }) => v) };
+      return { ...listed, accounts: listed.accounts.map(withoutOwnerId) };
     }
     // On a hub with users: a person sees their own accounts, an admin all of
     // them, each with its owner.
     const own = listed.accounts.filter((v) => sees(caller, v));
     const names = await ownerNamesOf(own);
     const first = caller.firstOwner;
-    const accounts = own.map(({ ownerUserId, ...v }) => {
-      const id = ownerUserId ?? first;
-      return { ...v, owner: { id, name: names.get(id) ?? id } };
+    const accounts = own.map((v) => {
+      const id = v.ownerUserId ?? first;
+      return { ...withoutOwnerId(v), owner: { id, name: names.get(id) ?? id } };
     });
     if (actsAsFirstOwner(caller)) return { ...listed, accounts };
     const choices = await personalChoices(caller.userId!);
@@ -129,9 +129,13 @@ export const accountsRouter = hub.accounts.router({
       ]),
     );
     // The default marks follow the person's own choice, not the hub-wide one.
-    const marked = accounts.map(({ default: _hubWide, ...v }) =>
-      defaults[v.agent]?.account === v.id ? { ...v, default: { global: true as const } } : v,
-    );
+    const marked = accounts.map((v) => {
+      const own = { ...v };
+      delete own.default;
+      return defaults[v.agent]?.account === v.id
+        ? { ...own, default: { global: true as const } }
+        : own;
+    });
     return { ...listed, accounts: marked, ...(listed.defaults ? { defaults } : {}) };
   }),
 
@@ -246,7 +250,8 @@ export const accountsRouter = hub.accounts.router({
               [b.agent]: personalDefaultView(
                 mine[b.agent],
                 rows.find(
-                  (r) => r.agent === b.agent && r.personalDefault && r.ownerUserId === caller.userId,
+                  (r) =>
+                    r.agent === b.agent && r.personalDefault && r.ownerUserId === caller.userId,
                 )?.id,
               ),
             },
@@ -267,12 +272,15 @@ export const accountsRouter = hub.accounts.router({
       orInternal(async () => unwrap(await context.backend.setAccountPolicy(input))),
     ),
 
-  remove: a.remove.use(withBackend).use(ownAccountOnly).handler(({ context, input }) =>
-    orInternal(async () => ({
-      ok: true as const,
-      ...unwrap(await context.backend.removeAccount(input.agent, input.id)),
-    })),
-  ),
+  remove: a.remove
+    .use(withBackend)
+    .use(ownAccountOnly)
+    .handler(({ context, input }) =>
+      orInternal(async () => ({
+        ok: true as const,
+        ...unwrap(await context.backend.removeAccount(input.agent, input.id)),
+      })),
+    ),
 
   renew: a.renew
     .use(withBackend)
@@ -282,7 +290,9 @@ export const accountsRouter = hub.accounts.router({
         const boxIds = (input as { boxIds?: unknown }).boxIds;
         return unwrap(
           await context.backend.renewAccount(input.agent, input.id, {
-            ...(Array.isArray(boxIds) ? { boxIds: boxIds.filter((x) => typeof x === 'string') } : {}),
+            ...(Array.isArray(boxIds)
+              ? { boxIds: boxIds.filter((x) => typeof x === 'string') }
+              : {}),
           }),
         );
       }),
@@ -360,4 +370,11 @@ function personalDefaultView(
   return choice
     ? { account: choice, source: 'global', global: choice }
     : { account: ownDefault ?? 'default', source: 'default' };
+}
+
+/** A view without the raw owner id, which never leaves the hub. */
+function withoutOwnerId<V extends { ownerUserId?: string }>(v: V): Omit<V, 'ownerUserId'> {
+  const out = { ...v };
+  delete out.ownerUserId;
+  return out;
 }

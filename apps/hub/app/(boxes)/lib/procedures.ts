@@ -455,7 +455,7 @@ export const boxesRouter = hub.boxes.router({
     return { ok: true as const };
   }),
 
-  account: adminProcedure.boxes.account.handler(async ({ context, input }) => {
+  account: memberProcedure.boxes.account.handler(async ({ context, input }) => {
     const { id } = input.params;
     const backend = await backendForBox(context, id);
     const body = input.body as { account?: unknown; agent?: unknown } | null | undefined;

@@ -16,11 +16,11 @@ import type { RequestActor } from './request-actor';
 export type MemberRole = 'owner' | 'admin' | 'member';
 
 /**
- * Whether members create boxes (and clone and restore them). Off until a box
- * runs on its owner's own subscription and git identity: before that a
- * member's box would use the hub-wide login and GitHub token.
+ * Whether members create boxes (and clone and restore them). On since a box
+ * runs on its owner's own subscription and git identity: a member's box never
+ * uses the hub-wide login or GitHub token.
  */
-export const MEMBERS_CREATE_BOXES = false;
+export const MEMBERS_CREATE_BOXES = true;
 
 const CREATORS: readonly MemberRole[] = MEMBERS_CREATE_BOXES
   ? ['owner', 'admin', 'member']
@@ -51,8 +51,8 @@ export const permissions = {
   manageBoxes: ['owner', 'admin', 'member'],
   // Create, clone and restore a box (MEMBERS_CREATE_BOXES).
   createBoxes: CREATORS,
-  // Move a box onto another of the hub-wide subscriptions.
-  switchBoxAccounts: ['owner', 'admin'],
+  // Move a box onto another of its owner's subscriptions.
+  switchBoxAccounts: ['owner', 'admin', 'member'],
   viewBoxes: ['owner', 'admin', 'member'],
   openBox: ['owner', 'admin', 'member'],
 

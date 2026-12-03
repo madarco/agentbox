@@ -303,7 +303,11 @@ function parseAccount(raw: unknown): LlmAccount | null {
   };
   const identity = parseIdentity(r.identity);
   if (identity) account.identity = identity;
-  if (typeof r.ownerUserId === 'string' && r.ownerUserId.length > 0 && r.ownerUserId.length <= 128) {
+  if (
+    typeof r.ownerUserId === 'string' &&
+    r.ownerUserId.length > 0 &&
+    r.ownerUserId.length <= 128
+  ) {
     account.ownerUserId = r.ownerUserId;
   }
   if (typeof r.name === 'string' && r.name.length > 0 && r.name.length <= 64) account.name = r.name;
@@ -420,8 +424,9 @@ export function freeAccountId(file: AccountsFile, agent: string, base: string): 
  */
 export function personalDefaultId(file: AccountsFile, agent: string, displayName: string): string {
   const slug = displayName
-    .toLowerCase()
     .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 32 - '_default'.length - 3)

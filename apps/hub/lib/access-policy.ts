@@ -118,25 +118,25 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     methods: ['DELETE'],
     path: '/api/v1/accounts/:agent/:id',
     level: 'member',
-    why: 'removing your own account (the procedure refuses another person\'s)',
+    why: "removing your own account (the procedure refuses another person's)",
   },
   {
     methods: ['POST'],
     path: '/api/v1/accounts/:agent/:id/renew',
     level: 'member',
-    why: 'renewing your own login (the procedure refuses another person\'s)',
+    why: "renewing your own login (the procedure refuses another person's)",
   },
   {
     methods: ['GET', 'POST', 'DELETE'],
     path: '/api/v1/accounts/:agent/:id/login',
     level: 'member',
-    why: 'signing your own account in (the procedure refuses another person\'s)',
+    why: "signing your own account in (the procedure refuses another person's)",
   },
   {
     methods: ['POST'],
     path: '/api/v1/accounts/:agent/:id/login/code',
     level: 'member',
-    why: 'finishing your own sign-in (the procedure refuses another person\'s)',
+    why: "finishing your own sign-in (the procedure refuses another person's)",
   },
   {
     methods: ['GET'],
@@ -157,7 +157,8 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: "a project's agentbox.yaml can carry environment values",
   },
   // Members work on every box of their organization; attaching is the owner's
-  // (lib/authz.ts). Creating waits for per-owner logins and git identity.
+  // (lib/authz.ts). A box runs on its owner's subscription and git identity,
+  // so members create boxes too.
   ...(['/api/v1/boxes', '/api/v1/boxes/:id/clone', '/api/v1/projects/:id/restore'] as const).map(
     (path): AccessRule => ({
       methods: ['POST'],
@@ -169,8 +170,8 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
   {
     methods: ['POST'],
     path: '/api/v1/boxes/:id/account',
-    level: 'admin',
-    why: 'moves a box onto another of the hub-wide subscriptions',
+    level: 'member',
+    why: "moves a box onto another of its owner's subscriptions (the procedure refuses anyone else's)",
   },
   {
     methods: ['POST'],
