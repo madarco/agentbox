@@ -35,7 +35,7 @@ import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
-import { createGitIdentity } from '../../(system)/lib/git-identity';
+import { boxCreateGitIdentity } from '../../(user)/lib/git-identity';
 import { isProviderConfigured } from '../../(system)/lib/provider-list';
 import type {
   CreateBoxInput,
@@ -426,7 +426,12 @@ export function createBoxCreateBackend({
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
-        const gitIdentity = await createGitIdentity(o.gitIdentity);
+        let gitIdentity: Awaited<ReturnType<typeof boxCreateGitIdentity>>;
+        try {
+          gitIdentity = await boxCreateGitIdentity(o.gitIdentity, owner);
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
         // The hub egress proxy (llm-accounts Phase 7): the mode is the client's
         // or the project's; port and URL are THIS hub's (global config only).
         let llmProxy: LlmProxyRecord | undefined;

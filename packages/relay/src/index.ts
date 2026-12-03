@@ -94,6 +94,25 @@ export { type Store, type PromptRow, type UnownedAssigned } from './store/store.
 export { MemoryStore, type MemoryStoreParts } from './store/memory-store.js';
 export { gateApproval, type ApprovalGate, type GateDeps, type PromptMode } from './permission.js';
 export { resolveWorktree } from './worktree.js';
+export {
+  activeGitHubCredentials,
+  ensureRepoTokenHelper,
+  GIT_REPO_TOKENS_ENV,
+  GitHubCredentialError,
+  GitHubCredentials,
+  hubGitEnv,
+  installGitHubCredentials,
+  openedForLine,
+  repoRef,
+  repoTokenGitEnv,
+  withOpenedFor,
+  type GhCredentialSource,
+  type GhSpawnCredential,
+  type GitCredentialSource,
+  type GitHubCredentialDeps,
+  type GitHubUserLink,
+  type GitSpawnCredential,
+} from './github-credentials.js';
 export { leaseTokenResult } from './lease.js';
 export {
   drainOneCreateJob,
@@ -144,6 +163,7 @@ export {
   gitAccountView,
   githubApiBase,
   ghAccountSpawnEnv,
+  ghTokenSpawnEnv,
   ghForeignHost,
   maskTokens,
   normalizeGitHost,
@@ -235,7 +255,11 @@ export { BoxNotices } from './notices.js';
 export { hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 export {
   appJwt,
+  GITHUB_APP_FILE_ENV,
+  githubAppFilePath,
+  githubAppHost,
   GitHubAppLeaser,
+  INSTALLATION_TOKEN_PERMISSIONS,
   loadGitHubAppConfig,
   type GitHubAppConfig,
   type GitHubAppLeaserOptions,

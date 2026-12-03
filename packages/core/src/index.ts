@@ -238,7 +238,13 @@ export type {
   SkillBindingsDoc,
   SkillDecisionSource,
 } from './skill-bindings.js';
-export type { GitIdentity, GitIdentitySource, ResolvedGitIdentity } from './git-identity.js';
+export type {
+  GitIdentity,
+  GitIdentitySource,
+  OwnerGitFacts,
+  OwnerGitIdentityResult,
+  ResolvedGitIdentity,
+} from './git-identity.js';
 export {
   GIT_IDENTITY_FALLBACK,
   GIT_IDENTITY_MAX_LENGTH,
@@ -246,6 +252,7 @@ export {
   gitIdentitySourceLabel,
   parseGitIdentity,
   resolveCreateGitIdentity,
+  resolveOwnerGitIdentity,
 } from './git-identity.js';
 export type {
   ClassifyContext,

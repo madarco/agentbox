@@ -67,7 +67,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
-import { gitAccountEnv } from './git-accounts.js';
+import { GitHubCredentialError, hubGitEnv } from './github-credentials.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
@@ -1643,6 +1643,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
             controlPlane: opts.controlPlane === true,
             originUrl: reg.originUrl,
+            ...(reg.ownerUserId ? { ownerUserId: reg.ownerUserId } : {}),
             ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
             boxAgents: registrationAgents(reg),
             history: historyRpc(reg),
@@ -2512,6 +2513,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             onAction: reg.backend
               ? async (action, respond, run) => {
                   try {
+                    // The CURRENT registration, not the one this poller was
+                    // started with: an agent added to a running box
+                    // (`agentbox openclaw <box>`) is a store write, and the
+                    // box's next `agents.list` must already see it. Same for
+                    // a reassigned owner, whose GitHub login gh then uses.
+                    const current =
+                      (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
+                      reg;
                     const result = await executeCloudAction(action, {
                       run,
                       backendName: reg.backend!,
@@ -2523,15 +2532,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
                       controlPlane: opts.controlPlane === true,
                       originUrl: reg.originUrl,
+                      ...(current.ownerUserId ? { ownerUserId: current.ownerUserId } : {}),
                       ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
-                      // The CURRENT registration, not the one this poller was
-                      // started with: an agent added to a running box
-                      // (`agentbox openclaw <box>`) is a store write, and the
-                      // box's next `agents.list` must already see it.
-                      boxAgents: registrationAgents(
-                        (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
-                          reg,
-                      ),
+                      boxAgents: registrationAgents(current),
                       history: historyRpc(reg),
                       mcp: mcpRpc(reg),
                       skills: (method, params) =>
@@ -3066,12 +3069,16 @@ async function handleGitRpc(
   argv.push(...sanitizeGitArgs(params?.args));
   // The GitHub account is the REGISTERED origin's, whatever remote or URL the
   // args name (docs/hub-git-accounts-plan.md).
-  const result = await runHostCommand(
-    argv,
-    GIT_RPC_TIMEOUT_MS,
-    undefined,
-    gitAccountEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? ''),
-  );
+  let gitEnv: NodeJS.ProcessEnv;
+  try {
+    gitEnv = await hubGitEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? '');
+  } catch (err) {
+    if (err instanceof GitHubCredentialError) {
+      return { exitCode: 1, stdout: '', stderr: `${err.message}\n` };
+    }
+    throw err;
+  }
+  const result = await runHostCommand(argv, GIT_RPC_TIMEOUT_MS, undefined, gitEnv);
   // After a successful push, mirror what `git push -u` would have left behind:
   // make the branch track `origin/<branch>` so the in-box `git status` /
   // Claude Code's PR badge see an upstream. Skip per-box scratch branches
@@ -3233,7 +3240,11 @@ async function handleGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(worktree.hostMainRepo, ghOrigin, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
+  return runHostGh(run.args, run.cwd, {
+    host: ghTarget.host,
+    accountFor: ghOrigin ?? '',
+    ...(reg.ownerUserId ? { ownerUserId: reg.ownerUserId } : {}),
+  });
 }
 
 /**

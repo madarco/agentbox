@@ -78,7 +78,15 @@ export {
   type SecurityOverview,
   type Team,
 } from './iam.js';
-export { meSchema, userContract, type Me } from './user.js';
+export {
+  githubLinkSchema,
+  meSchema,
+  userContract,
+  userGitIdentitySchema,
+  type GitHubLink,
+  type Me,
+  type UserGitIdentity,
+} from './user.js';
 export {
   ACTIVITY_EVENT_TYPE_VALUES,
   activityContract,

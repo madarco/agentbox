@@ -279,6 +279,20 @@ export async function ghAccountSpawnEnv(
   if (env === base) return { env: base, cleanup: none };
   const account = gitAccountForRemote(repoUrl, base);
   if (!account) return { env, cleanup: none };
+  return ghTokenSpawnEnv(env, account.host, account.login, account.token);
+}
+
+/**
+ * `base` for a gh spawn that uses `token` on `host` only: a throwaway `0700`
+ * `GH_CONFIG_DIR` whose `hosts.yml` names that host alone, `GH_HOST` set, and
+ * every token variable removed. `cleanup` deletes the folder.
+ */
+export async function ghTokenSpawnEnv(
+  base: NodeJS.ProcessEnv,
+  host: string,
+  login: string,
+  token: string,
+): Promise<GhAccountSpawn> {
   const dir = await mkdtemp(join(tmpdir(), 'agentbox-gh-'));
   const cleanup = (): Promise<void> =>
     rm(dir, { recursive: true, force: true }).catch(() => undefined);
@@ -286,13 +300,13 @@ export async function ghAccountSpawnEnv(
     await chmod(dir, 0o700);
     const q = (v: string): string => JSON.stringify(v);
     const yaml =
-      `${q(account.host)}:\n` +
+      `${q(host)}:\n` +
       `    users:\n` +
-      `        ${q(account.login)}:\n` +
-      `            oauth_token: ${q(account.token)}\n` +
+      `        ${q(login)}:\n` +
+      `            oauth_token: ${q(token)}\n` +
       `    git_protocol: https\n` +
-      `    oauth_token: ${q(account.token)}\n` +
-      `    user: ${q(account.login)}\n`;
+      `    oauth_token: ${q(token)}\n` +
+      `    user: ${q(login)}\n`;
     await writeFile(join(dir, 'hosts.yml'), yaml, { mode: 0o600 });
     // Keep the hub's own gh settings (prompt, pager, aliases); only the
     // credentials are swapped. Extensions live in gh's data dir, untouched.
@@ -302,7 +316,7 @@ export async function ghAccountSpawnEnv(
     await cleanup();
     throw err;
   }
-  const out: NodeJS.ProcessEnv = { ...env, GH_CONFIG_DIR: dir, GH_HOST: account.host };
+  const out: NodeJS.ProcessEnv = { ...base, GH_CONFIG_DIR: dir, GH_HOST: host };
   for (const v of GH_TOKEN_VARS) delete out[v];
   return { env: out, cleanup };
 }

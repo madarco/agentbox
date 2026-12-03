@@ -1,6 +1,15 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { appJwt, GitHubAppLeaser, type GitHubAppConfig } from '../src/github-app.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  appJwt,
+  GitHubAppLeaser,
+  githubAppHost,
+  loadGitHubAppConfig,
+  type GitHubAppConfig,
+} from '../src/github-app.js';
 
 // A throwaway RSA keypair so the test signs/verifies a real RS256 JWT without
 // any GitHub network access.
@@ -66,7 +75,12 @@ describe('GitHubAppLeaser', () => {
       permissions: Record<string, string>;
     };
     expect(body.repositories).toEqual(['widgets']); // single repo, scoped tight
-    expect(body.permissions).toEqual({ contents: 'write', pull_requests: 'write' });
+    // `workflows` lets a push that touches .github/workflows/ through.
+    expect(body.permissions).toEqual({
+      contents: 'write',
+      pull_requests: 'write',
+      workflows: 'write',
+    });
     expect(calls.find((c) => c.url.includes('/repos/acme/widgets/installation'))).toBeTruthy();
   });
 
@@ -111,15 +125,90 @@ describe('GitHubAppLeaser', () => {
     });
 
     it('returns false on a 404 (not installed)', async () => {
-      const fetchImpl = (async () => new Response('no', { status: 404 })) as unknown as typeof fetch;
+      const fetchImpl = (async () =>
+        new Response('no', { status: 404 })) as unknown as typeof fetch;
       const leaser = new GitHubAppLeaser(cfg, { fetchImpl });
       expect(await leaser.isRepoInstalled('acme', 'widgets')).toBe(false);
     });
 
     it('throws on a non-404 error (e.g. 500)', async () => {
-      const fetchImpl = (async () => new Response('boom', { status: 500 })) as unknown as typeof fetch;
+      const fetchImpl = (async () =>
+        new Response('boom', { status: 500 })) as unknown as typeof fetch;
       const leaser = new GitHubAppLeaser(cfg, { fetchImpl });
       await expect(leaser.isRepoInstalled('acme', 'widgets')).rejects.toThrow(/500/);
     });
+  });
+
+  it('never caches a missing installation: installing the App takes effect at once', async () => {
+    let installed = false;
+    const fetchImpl = (async () =>
+      installed
+        ? new Response(JSON.stringify({ id: 7 }), { status: 200 })
+        : new Response('no', { status: 404 })) as unknown as typeof fetch;
+    const leaser = new GitHubAppLeaser(cfg, { fetchImpl });
+    expect(await leaser.isRepoInstalled('acme', 'widgets')).toBe(false);
+    installed = true;
+    expect(await leaser.isRepoInstalled('acme', 'widgets')).toBe(true);
+  });
+
+  it('re-checks a found installation after a few minutes (an uninstall shows)', async () => {
+    let clock = 1_700_000_000_000;
+    let installed = true;
+    const fetchImpl = (async () =>
+      installed
+        ? new Response(JSON.stringify({ id: 7 }), { status: 200 })
+        : new Response('no', { status: 404 })) as unknown as typeof fetch;
+    const leaser = new GitHubAppLeaser(cfg, { fetchImpl, now: () => clock });
+    expect(await leaser.isRepoInstalled('acme', 'widgets')).toBe(true);
+    installed = false;
+    expect(await leaser.isRepoInstalled('acme', 'widgets')).toBe(true);
+    clock += 6 * 60 * 1000;
+    expect(await leaser.isRepoInstalled('acme', 'widgets')).toBe(false);
+  });
+
+  it('says which permission the App lacks when GitHub refuses the token (422)', async () => {
+    const fetchImpl = (async (input: unknown) =>
+      String(input).endsWith('/installation')
+        ? new Response(JSON.stringify({ id: 7 }), { status: 200 })
+        : new Response(
+            '{"message":"The permissions requested are not granted to this installation."}',
+            {
+              status: 422,
+            },
+          )) as unknown as typeof fetch;
+    const leaser = new GitHubAppLeaser(cfg, { fetchImpl });
+    await expect(leaser.leaseRepoToken('acme', 'widgets')).rejects.toThrow(/422.*not granted/);
+  });
+});
+
+describe('loadGitHubAppConfig', () => {
+  const pem = cfg.privateKeyPem;
+
+  it('reads the environment, client id included', () => {
+    const got = loadGitHubAppConfig({
+      GITHUB_APP_ID: '42',
+      GITHUB_APP_PRIVATE_KEY: Buffer.from(pem).toString('base64'),
+      GITHUB_APP_CLIENT_ID: 'Iv23abc',
+    });
+    expect(got).toMatchObject({ appId: '42', clientId: 'Iv23abc', privateKeyPem: pem });
+  });
+
+  it("falls back to the hub's github-app.json (key inline or by path)", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gh-app-'));
+    const keyPath = join(dir, 'app.pem');
+    writeFileSync(keyPath, pem);
+    const file = join(dir, 'github-app.json');
+    writeFileSync(file, JSON.stringify({ appId: 9, clientId: 'Iv1', privateKeyPath: keyPath }));
+    expect(loadGitHubAppConfig({ AGENTBOX_GITHUB_APP_FILE: file })).toMatchObject({
+      appId: '9',
+      clientId: 'Iv1',
+      privateKeyPem: pem,
+    });
+    expect(loadGitHubAppConfig({ AGENTBOX_GITHUB_APP_FILE: join(dir, 'none.json') })).toBeNull();
+  });
+
+  it('names the web host of the API base', () => {
+    expect(githubAppHost({})).toBe('github.com');
+    expect(githubAppHost({ apiBaseUrl: 'https://ghe.acme.io/api/v3' })).toBe('ghe.acme.io');
   });
 });

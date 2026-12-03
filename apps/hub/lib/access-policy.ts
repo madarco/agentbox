@@ -205,6 +205,18 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
   // A member's own account: their profile, second factors and leaving.
   { methods: ['PATCH'], path: '/api/v1/me', level: 'member', why: 'your own name' },
   {
+    methods: ['POST', 'DELETE'],
+    path: '/api/v1/me/github',
+    level: 'member',
+    why: 'your own GitHub link',
+  },
+  {
+    methods: ['PUT'],
+    path: '/api/v1/me/git-identity',
+    level: 'member',
+    why: 'your own commit identity',
+  },
+  {
     methods: ['POST'],
     path: '/api/v1/me/two-factor/disable',
     level: 'member',
