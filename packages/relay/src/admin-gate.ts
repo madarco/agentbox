@@ -36,7 +36,9 @@ export function adminGateAllows(
  */
 export interface RelayDeviceAuth {
   /** The device a token belongs to, or null (unknown, revoked, malformed). */
-  verify(token: string): { id: string; label: string; tenant?: TenantScope } | null;
+  verify(
+    token: string,
+  ): { id: string; label: string; tenant?: TenantScope; userId?: string | null } | null;
   /** Called with the device id the moment it is revoked. Returns an unsubscribe. */
   onRevoked(listener: (deviceId: string) => void): () => void;
   /**

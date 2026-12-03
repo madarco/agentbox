@@ -26,6 +26,8 @@ const CALLERS: Record<string, string | null> = {
   'packages/sandbox-docker/src/relay.ts': 'ownerStampOf',
   'packages/sandbox-cloud/src/plane-register.ts': 'ownerStampOf',
   'apps/hub/app/(boxes)/lib/box-agent-backend.ts': 'registrationFromRecord',
+  // A reassign writes the new owner over the stored registration.
+  'apps/hub/app/(boxes)/lib/assign-backend.ts': 'putRegistration',
   // The store implementations and their RPC: they store what they are given.
   'packages/relay/src/store/store.ts': null,
   'packages/relay/src/store/memory-store.ts': null,

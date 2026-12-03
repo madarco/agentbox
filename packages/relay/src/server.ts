@@ -717,6 +717,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const custodyAdminToken = opts.adminToken ?? '';
   const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
   /** The enrolled device this request's Bearer belongs to, if any. */
+  /** A register body's owner stamp: a device's is its own person, whatever the body says. */
+  const registerOwnerBody = <B extends object>(
+    body: B,
+    device: ReturnType<RelayDeviceAuth['verify']>,
+  ): B => {
+    if (!device) return body;
+    const userId = device.userId ?? undefined;
+    return { ...body, ownerUserId: userId, createdByUserId: userId };
+  };
   const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {
     const b = bearerToken(req);
     return b && deviceAuth ? deviceAuth.verify(b) : null;
@@ -2389,12 +2398,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           typeof body.projectSlug === 'string' && body.projectSlug.length > 0
             ? body.projectSlug
             : undefined,
-        // An enrolled PC does not say whose a box is: the owner comes from the
-        // hub's create path (worker, admin token), never from a device's body.
-        ...mergeRegistrationOrigin(
-          deviceOf(req) ? { ...body, ownerUserId: undefined, createdByUserId: undefined } : body,
-          existingReg,
-        ),
+        // An enrolled PC never says whose a box is in its body: a box it
+        // registers is its own person's, owner and creator alike. A box that
+        // already has an owner keeps it (only a reassign changes one).
+        ...mergeRegistrationOrigin(registerOwnerBody(body, deviceOf(req)), existingReg),
       };
       // A PC registers for the organization it was enrolled in, whatever it says.
       await store.registerBox(reg, deviceOf(req)?.tenant ?? parseTenant(body.tenant));
