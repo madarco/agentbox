@@ -15,7 +15,9 @@ import {
 const sha = (c: string): string => c.repeat(64);
 
 /** A library laid out exactly as the hub's `importSkill` writes it. */
-async function library(skills: { name: string; version: string; bytes: Buffer }[]) {
+async function library(
+  skills: { name: string; version: string; bytes: Buffer; userId?: string }[],
+) {
   const store = new FsCustodyStore({ root: mkdtempSync(join(tmpdir(), 'skrpc-')) });
   await store.put('skills/.seeded', Buffer.from('{}'));
   for (const s of skills) {
@@ -29,6 +31,7 @@ async function library(skills: { name: string; version: string; bytes: Buffer }[
           description: 'd',
           current: s.version,
           updatedAt: new Date().toISOString(),
+          ...(s.userId ? { userId: s.userId } : {}),
           versions: [
             {
               sha256: s.version,
@@ -284,5 +287,54 @@ describe('skill bindings in skills.get (Phase 4)', () => {
       { boxId: 'b2' },
     );
     expect(ok.exitCode).toBe(0);
+  });
+});
+
+describe('skills of the box owner', () => {
+  const lib = () =>
+    library([
+      { name: 'team', version: sha('a'), bytes: Buffer.from('t') },
+      { name: 'alice', version: sha('b'), bytes: Buffer.from('a'), userId: 'user-a' },
+      { name: 'bob', version: sha('c'), bytes: Buffer.from('b'), userId: 'user-b' },
+    ]);
+  const names = (r: { skills: { name: string }[] }) => r.skills.map((s) => s.name).sort();
+
+  it("serves the team skills plus the owner's own, never another person's", async () => {
+    const store = await lib();
+    expect(names(await resolveBoxSkills(store, undefined, { ownerUserId: 'user-a' }))).toEqual([
+      'alice',
+      'team',
+    ]);
+    expect(names(await resolveBoxSkills(store, undefined, { ownerUserId: 'user-b' }))).toEqual([
+      'bob',
+      'team',
+    ]);
+    // A box with no owner (a hub without users) gets the team library.
+    expect(names(await resolveBoxSkills(store, undefined))).toEqual(['team']);
+  });
+
+  it("refuses another person's skill even when the create flags name it", async () => {
+    const store = await lib();
+    const box = { boxId: 'b1', ownerUserId: 'user-a' };
+    expect(names(await resolveBoxSkills(store, { include: ['bob'] }, box))).toEqual([]);
+    const r = await runSkillsRpc(
+      store,
+      undefined,
+      'skills.blob',
+      {
+        name: 'bob',
+        version: sha('c'),
+        offset: 0,
+      },
+      box,
+    );
+    expect(r.exitCode).toBe(1);
+  });
+
+  it('takes the owner from the registration', () => {
+    expect(skillContextForRegistration({ boxId: 'b1', ownerUserId: 'user-a' }).ownerUserId).toBe(
+      'user-a',
+    );
+    expect(skillContextForRegistration({ boxId: 'b1' }).ownerUserId).toBeUndefined();
   });
 });

@@ -57,14 +57,18 @@ const CONTROLS: Partial<Record<Permission, readonly string[]>> = {
   manageSkills: [
     'POST /skills',
     'PATCH /skills/x',
-    'DELETE /skills/x',
     'POST /skills/x/approve',
     'POST /skills/x/refresh',
-    'PUT /skills/x/skill-md',
     'PUT /skill-skips/x',
     'DELETE /skill-skips/x',
     'PUT /skill-bindings',
     'POST /boxes/b/skills/sync',
+  ],
+  manageOwnSkills: [
+    'DELETE /skills/x',
+    'PUT /skills/x/skill-md',
+    'POST /skills/x/team',
+    'DELETE /skills/x/team',
   ],
 };
 /** Held to a stricter rule by the procedure itself than by the gate. */

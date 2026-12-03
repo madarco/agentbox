@@ -120,6 +120,7 @@ import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-s
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
+import { historyBoxes } from './app/(history)/lib/history-boxes';
 import {
   buildContribution,
   ContributionStore,
@@ -209,6 +210,21 @@ async function cachedBoxes(): Promise<Awaited<ReturnType<typeof readState>>['box
   return boxesCache.boxes;
 }
 
+/**
+ * The hub's first owner (`people.firstOwnerId`), cached for a minute: every new
+ * session without a box owner asks. Always null on a hub without users.
+ */
+function cachedFirstOwner(hasUsers: boolean): () => Promise<string | null> {
+  let hit: { at: number; id: string | null } | null = null;
+  return async () => {
+    if (!hasUsers) return null;
+    if (hit && Date.now() - hit.at < 60_000) return hit.id;
+    const { firstOwnerId } = await import('./app/(iam)/lib/people');
+    hit = { at: Date.now(), id: await firstOwnerId() };
+    return hit.id;
+  };
+}
+
 /** Where a box ran: its record, else (a destroyed box) its create row in the activity ledger. */
 async function placementOfBoxId(
   boxId: string,
@@ -224,7 +240,14 @@ async function placementOfBoxId(
   return placementFromLedger(ledger, boxId);
 }
 
-async function openHistoryService(dbPath: string, archiveDir: string): Promise<HistoryService> {
+async function openHistoryService(
+  dbPath: string,
+  archiveDir: string,
+  people: Pick<
+    Parameters<typeof createHistoryService>[0],
+    'ownerOf' | 'hostOwnerOf' | 'defaultUser'
+  >,
+): Promise<HistoryService> {
   const { openSqliteHistoryRepo } = await import('./lib/history-sqlite');
   const { fsHistoryArchive } = await import('./lib/history-archive-fs');
   const retentionDays = await loadEffectiveConfig(homedir())
@@ -253,6 +276,7 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
     // Where a session's box ran (benchmark Phase 3). Without the ledger a
     // destroyed box cannot be told from an unknown one.
     placementOf: (boxId) => placementOfBoxId(boxId, { requireLedger: true }),
+    ...people,
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
@@ -542,9 +566,12 @@ async function openBenchLab(
   });
 }
 
-async function openMemoryService(dbPath: string): Promise<MemoryService> {
+async function openMemoryService(
+  dbPath: string,
+  people: Pick<Parameters<typeof createMemoryService>[0], 'ownerOf' | 'defaultUser'>,
+): Promise<MemoryService> {
   const { openSqliteMemoryRepo } = await import('./lib/history-sqlite');
-  return createMemoryService({ repo: await openSqliteMemoryRepo(dbPath) });
+  return createMemoryService({ repo: await openSqliteMemoryRepo(dbPath), ...people });
 }
 
 /** Parse a positive-int env override; undefined (→ the relay's default) if unset or junk. */
@@ -698,14 +725,36 @@ async function main(): Promise<void> {
   // Session history (docs/agent-history-plan.md). Built before the relay, which
   // ships docker boxes into it in-process and forwards in-box shippers' frames.
   // A failure to open it costs the hub its history, never its boot.
-  const history = await openHistoryService(HISTORY_DB_PATH, HISTORY_ARCHIVE_DIR).catch(
-    (e: unknown) => {
-      process.stdout.write(
-        `agentbox-hub: session history disabled — ${e instanceof Error ? e.message : String(e)}\n`,
-      );
-      return undefined;
+  // Whose a box is, for the person on its sessions and memory versions. The
+  // relay store joins once the daemon exists; until then records answer.
+  globalThis.__AGENTBOX_HUB_BOX_OWNERS = historyBoxes({
+    records: cachedBoxes,
+    registration: async (boxId, organizationId) =>
+      globalThis.__AGENTBOX_BOX_SOURCE?.getBox(
+        boxId,
+        organizationId ? { organizationId, teamId: null } : ALL_ORGANIZATIONS,
+      ),
+    inLedger: async (boxId, organizationId) => {
+      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+      if (!ledger) return false;
+      const rows = await ledger.list({ boxId, limit: 1 }, { organizationId, teamId: null });
+      return rows.length > 0;
     },
-  );
+  });
+  const firstOwner = cachedFirstOwner(bootMode === 'password');
+  const history = await openHistoryService(HISTORY_DB_PATH, HISTORY_ARCHIVE_DIR, {
+    ownerOf: (boxId) =>
+      globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
+    // A host session's computer: its enrolled device's owner.
+    hostOwnerOf: async (hostId) =>
+      globalThis.__AGENTBOX_HUB_DEVICES?.list().find((d) => d.id === hostId)?.userId ?? null,
+    defaultUser: firstOwner,
+  }).catch((e: unknown) => {
+    process.stdout.write(
+      `agentbox-hub: session history disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    return undefined;
+  });
   globalThis.__AGENTBOX_HUB_HISTORY = history;
   // Box claude sessions written into this PC's `~/.claude/projects` (usage
   // dashboard Phase 4a). `history.materialize` is read per project on every write.
@@ -796,7 +845,11 @@ async function main(): Promise<void> {
   openBenchShare(HISTORY_DB_PATH);
   // Agent memory (Phase 4), same db file, own connection.
   const memory = history
-    ? await openMemoryService(HISTORY_DB_PATH).catch((e: unknown) => {
+    ? await openMemoryService(HISTORY_DB_PATH, {
+        ownerOf: (boxId) =>
+          globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
+        defaultUser: firstOwner,
+      }).catch((e: unknown) => {
         process.stdout.write(
           `agentbox-hub: agent memory disabled — ${e instanceof Error ? e.message : String(e)}\n`,
         );
@@ -948,6 +1001,8 @@ async function main(): Promise<void> {
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
     // The backend is built just below; an approval lands long after.
     changed: (names) => globalThis.__AGENTBOX_HUB_BACKEND?.skillsChanged(names),
+    ownerOf: (boxId) =>
+      globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
   });
   // Where this hub's timeline rows go, and where its manager records live. With
   // a control box configured the store (workspaces, tasks, log, managers) is
@@ -993,6 +1048,15 @@ async function main(): Promise<void> {
     }).catch((e: unknown) => {
       warn(`owners: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
     });
+    // After the boxes have owners: a session takes its box's.
+    void history
+      ?.backfillUsers()
+      .then((n) => {
+        if (n > 0) warn(`history: stamped the person on ${String(n)} session(s)`);
+      })
+      .catch((e: unknown) => {
+        warn(`history: person backfill failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
   }
   // Lab benchmark runs: after the backend, which creates and destroys their boxes.
   globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED = benchLabEnabled;

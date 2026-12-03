@@ -28,6 +28,12 @@ export const historySessionSchema = z.object({
   hostId: z.string().nullable(),
   projectRepoUrl: z.string().nullable(),
   account: z.string().nullable().describe(ACCOUNT),
+  user: z
+    .object({ id: z.string(), name: z.string() })
+    .optional()
+    .describe(
+      "The person the session ran for: its box's owner when the hub first saw it, or the owner of the PC that ran a host session. Absent on a hub without user accounts.",
+    ),
   parentSessionId: z.string().nullable(),
   title: z.string().nullable(),
   firstTs: z.string().nullable(),
@@ -64,6 +70,12 @@ export const memoryFileSchema = z.object({
     boxName: z.string().nullable(),
     provider: z.string().nullable(),
     hostId: z.string().nullable(),
+    user: z
+      .object({ id: z.string(), name: z.string() })
+      .optional()
+      .describe(
+        "Who wrote this version: the writing box's owner, or the PC's for a copy imported from a PC. Absent on a hub without user accounts and on versions from before.",
+      ),
   }),
 });
 export type MemoryFile = z.infer<typeof memoryFileSchema>;

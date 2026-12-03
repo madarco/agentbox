@@ -11,7 +11,13 @@ import { hub } from '@/lib/orpc';
 import { redactHostProjectsForRole } from '@/lib/box-redaction';
 import type { HistoryService } from './history';
 import { parseHostSessionsPatch } from './history-host-patch';
-import { memoryFileJson, memoryKeyOf, sessionJson } from './wire';
+import {
+  memoryFileJson,
+  memoryKeyOf,
+  sessionJson,
+  withMemoryUserNames,
+  withSessionUserNames,
+} from './wire';
 
 /** A query parameter the way `URLSearchParams.get` read it: the first value, or null. */
 export function queryParam(v: unknown): string | null {
@@ -99,7 +105,7 @@ export const historyRouter = hub.history.router({
       },
       context.tenant,
     );
-    return { sessions: sessions.map(sessionJson) };
+    return { sessions: await withSessionUserNames(sessions.map(sessionJson)) };
   }),
 
   session: h.session.use(withHistory).handler(async ({ context, input }) => {
@@ -111,7 +117,7 @@ export const historyRouter = hub.history.router({
     const d = await context.history.sessionDetail(key, context.tenant);
     if (!d) throw apiError('not_found', 'session not found');
     return {
-      session: sessionJson(d.session),
+      session: (await withSessionUserNames([sessionJson(d.session)]))[0]!,
       files: d.files,
       turns: d.turns,
       tools: d.tools,
@@ -171,8 +177,8 @@ export const historyRouter = hub.history.router({
     const includeDeleted = deleted === '1' || deleted === 'true';
     return {
       ...key,
-      files: (await context.memory.list(key, context.tenant, { includeDeleted })).map(
-        memoryFileJson,
+      files: await withMemoryUserNames(
+        (await context.memory.list(key, context.tenant, { includeDeleted })).map(memoryFileJson),
       ),
     };
   }),
@@ -190,7 +196,7 @@ export const historyRouter = hub.history.router({
     const path = memoryPath(p);
     const versions = await context.memory.versions(key, path, context.tenant);
     if (versions.length === 0) throw apiError('not_found', `no memory file ${path}`);
-    return { ...key, path, versions: versions.map(memoryFileJson) };
+    return { ...key, path, versions: await withMemoryUserNames(versions.map(memoryFileJson)) };
   }),
 
   memoryFile: h.memoryFile.use(withMemory).handler(async ({ context, input }) => {
@@ -211,7 +217,7 @@ export const historyRouter = hub.history.router({
     }
     return {
       ...key,
-      file: memoryFileJson(hit.view),
+      file: (await withMemoryUserNames([memoryFileJson(hit.view)]))[0]!,
       content: hit.bytes.toString('base64'),
     };
   }),

@@ -14,6 +14,10 @@
  * into Next routes and can't be a relay dependency, and the relay can't import
  * the hub. `test/skills-rpc.test.ts` pins this reader to that layout.
  *
+ * Owner-scoped: a library skill may be one person's (`userId` in its meta); a
+ * box gets the team skills (no `userId`) plus its owner's, never another
+ * person's. The owner is the registration's, which only a reassign changes.
+ *
  * Box-scoped: a box sees only the skills its selection resolves to, and
  * `skills.blob` refuses any (name, version) outside that set, so a box can't
  * enumerate or read the rest of the library. Unprompted and not worktree-scoped,
@@ -41,6 +45,8 @@ import type { BoxRegistration, HostActionResult, SkillSelection } from './types.
 export interface BoxSkillContext {
   boxId?: string;
   projectKey?: string;
+  /** The box's owner: its own skills join the team ones. Absent = team skills only. */
+  ownerUserId?: string;
   workspaceId?: () => Promise<string | undefined>;
 }
 
@@ -76,6 +82,12 @@ interface MetaVersion {
 interface Meta {
   current?: unknown;
   versions?: unknown;
+  userId?: unknown;
+}
+
+/** A box owned by `ownerUserId` may get this skill: a team one, or its owner's own. */
+export function skillMetaForOwner(meta: Meta, ownerUserId: string | undefined): boolean {
+  return typeof meta.userId !== 'string' || meta.userId === '' || meta.userId === ownerUserId;
 }
 
 /**
@@ -95,6 +107,7 @@ export function skillContextForRegistration(
     | 'originMachineLabel'
     | 'originFolder'
     | 'worktrees'
+    | 'ownerUserId'
   >,
 ): BoxSkillContext {
   const projectKey = reg.repoKey ?? repoKey(reg.originUrl);
@@ -111,6 +124,7 @@ export function skillContextForRegistration(
   return {
     boxId: reg.boxId,
     ...(projectKey ? { projectKey } : {}),
+    ...(reg.ownerUserId ? { ownerUserId: reg.ownerUserId } : {}),
     workspaceId: async () => (await readWorkspaceForBox(key))?.id,
   };
 }
@@ -159,6 +173,13 @@ export async function resolveBoxSkills(
   // A skipped skill is never delivered, whatever the bindings or create flags say.
   const skips = await readSkips(custody);
   for (const n of Object.keys(skips.skipped)) names.delete(n);
+  // Another person's own skill is not this box's to get, nor to bind.
+  const metas = new Map<string, Meta>();
+  for (const n of names) {
+    const meta = await readMeta(custody, n);
+    if (meta && skillMetaForOwner(meta, box.ownerUserId)) metas.set(n, meta);
+    else names.delete(n);
+  }
   const bindings = await readBindings(custody);
   const ctx: SkillBindingContext = {
     ...(box.boxId ? { boxId: box.boxId } : {}),
@@ -170,7 +191,7 @@ export async function resolveBoxSkills(
   }
   const skills: BoxSkill[] = [];
   for (const name of resolveSkillNames([...names].sort(), bindings, ctx, selection)) {
-    const meta = await readMeta(custody, name);
+    const meta = metas.get(name);
     if (!meta || typeof meta.current !== 'string' || !SHA_RE.test(meta.current)) continue;
     const versions = Array.isArray(meta.versions) ? (meta.versions as MetaVersion[]) : [];
     const cur = versions.find((v) => v.sha256 === meta.current);

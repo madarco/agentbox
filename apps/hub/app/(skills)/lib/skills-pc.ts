@@ -29,6 +29,7 @@ import {
   SkillsError,
   type SkillsStore,
   type SkillSummary,
+  type SkillWriter,
 } from './skills';
 import { assertNotSkipped } from './skill-skips';
 
@@ -121,7 +122,7 @@ export interface PcSkillsBackend {
   pullSkills(
     machineId: string,
     names: string[],
-    opts?: { allowFindings?: boolean },
+    opts?: { allowFindings?: boolean; writer?: SkillWriter },
   ): Promise<PullResult[]>;
   sendSkills(
     machineId: string,
@@ -413,6 +414,7 @@ export function createPcSkillsBackend(deps: PcSkillsBackendDeps): PcSkillsBacken
             },
             body: Readable.from([tar]),
             ...(max !== undefined ? { maxBytes: max } : {}),
+            ...(opts.writer ? { writer: opts.writer } : {}),
           });
           if (res.currentChanged) changed.push(name);
           else if (res.blobReplaced) repaired.push(name);
