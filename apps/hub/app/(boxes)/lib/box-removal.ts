@@ -30,7 +30,10 @@ export interface RemovalBox {
   id: string;
   name: string;
   ownerUserId?: string;
-  agents: string[];
+  /** The agents it runs; absent on a box from before per-agent selection, which runs all. */
+  agents?: string[];
+  /** Logins of agents it does not run but borrows (`--model-auth`), consumed under `accounts`. */
+  borrowed?: string[];
   /** agent -> account; an agent not named runs on `default`. */
   accounts: Record<string, string>;
 }
@@ -40,6 +43,8 @@ export interface BoxRemovalDeps {
   boxes(organizationId?: string): Promise<RemovalBox[]>;
   /** Whether `agent` declares a login file. */
   hasCredential(agent: string): boolean;
+  /** Every agent that declares a login (a box with no `agents` runs them all). */
+  credentialAgents(): string[];
   accounts(): Promise<AccountsFile>;
   /** This hub's record of the box (what a provider is driven with). */
   record(boxId: string): Promise<BoxRecord | undefined>;
@@ -63,10 +68,16 @@ export interface BoxRemovalDeps {
   };
 }
 
-/** The accounts `t` owns, per agent (ids), as phase 6 counts them. */
+/** The accounts `t` owns, per agent (ids), as phase 6 counts them: the start's snapshot when there is one. */
 export function accountsOf(t: RemovalTarget, file: AccountsFile): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   if (!t.firstOwnerId) return out;
+  // What they owned at the start: a plan run again after the subscriptions
+  // step deleted the rows still finds them.
+  if (t.ownedAccounts) {
+    for (const [agent, ids] of Object.entries(t.ownedAccounts)) out.set(agent, new Set(ids));
+    return out;
+  }
   const add = (agent: string, id: string) => {
     const set = out.get(agent) ?? new Set<string>();
     set.add(id);
@@ -94,7 +105,11 @@ export function boxLoginsRemovalStep(deps: BoxRemovalDeps): RemovalStepDef {
       const mine = accountsOf(t, await deps.accounts());
       const items: PlannedItem[] = [];
       for (const box of await deps.boxes(t.organizationId)) {
-        for (const agent of box.agents) {
+        const agents = new Set([
+          ...(box.agents ?? deps.credentialAgents()),
+          ...(box.borrowed ?? []),
+        ]);
+        for (const agent of agents) {
           // An agent with no login of its own (a service agent) has nothing to lose.
           if (!deps.hasCredential(agent)) continue;
           const account = box.accounts[agent] ?? 'default';
@@ -212,18 +227,27 @@ function mergeBoxes(regs: BoxRegistration[], records: BoxRecord[]): RemovalBox[]
       id: r.id,
       name: r.name ?? r.id,
       ...(r.ownerUserId ? { ownerUserId: r.ownerUserId } : {}),
-      agents: r.agents ?? [],
+      ...(r.agents ? { agents: [...r.agents] } : {}),
+      ...(r.borrowedCredentials?.length ? { borrowed: [...r.borrowedCredentials] } : {}),
       accounts: { ...(r.accounts ?? {}) },
     });
   }
   for (const g of regs) {
     const seen = byId.get(g.boxId);
     const owner = g.ownerUserId ?? seen?.ownerUserId;
+    // Either side naming no agents means the box runs them all.
+    const agents =
+      seen && !seen.agents
+        ? undefined
+        : g.agents
+          ? [...new Set([...(seen?.agents ?? []), ...g.agents])]
+          : seen?.agents;
     byId.set(g.boxId, {
       id: g.boxId,
       name: seen?.name ?? g.name ?? g.boxId,
       ...(owner ? { ownerUserId: owner } : {}),
-      agents: [...new Set([...(seen?.agents ?? []), ...(g.agents ?? [])])],
+      ...(agents ? { agents } : {}),
+      ...(seen?.borrowed ? { borrowed: seen.borrowed } : {}),
       accounts: { ...(g.accounts ?? {}), ...(seen?.accounts ?? {}) },
     });
   }
@@ -232,14 +256,19 @@ function mergeBoxes(regs: BoxRegistration[], records: BoxRecord[]): RemovalBox[]
 
 /** The hub's own deps, built on first use (this module is also loaded by tests). */
 export async function hubBoxRemovalDeps(): Promise<BoxRemovalDeps> {
-  const [{ findAgentSpec, readAccounts, readState, mutateState }, relay, access, login, restart] =
-    await Promise.all([
-      import('@agentbox/sandbox-core'),
-      import('@agentbox/relay'),
-      import('./box-access'),
-      import('./box-login'),
-      import('./agent-restart'),
-    ]);
+  const [
+    { agentIds, findAgentSpec, readAccounts, readState, mutateState },
+    relay,
+    access,
+    login,
+    restart,
+  ] = await Promise.all([
+    import('@agentbox/sandbox-core'),
+    import('@agentbox/relay'),
+    import('./box-access'),
+    import('./box-login'),
+    import('./agent-restart'),
+  ]);
   const store = (): NonNullable<typeof globalThis.__AGENTBOX_BOX_SOURCE> => {
     const s = globalThis.__AGENTBOX_BOX_SOURCE;
     if (!s) throw new Error('the hub has no box store yet');
@@ -264,6 +293,7 @@ export async function hubBoxRemovalDeps(): Promise<BoxRemovalDeps> {
       return mergeBoxes(regs, records);
     },
     hasCredential: (agent) => Boolean(findAgentSpec(agent)?.credential),
+    credentialAgents: () => agentIds().filter((a) => Boolean(findAgentSpec(a)?.credential)),
     accounts: () => readAccounts(),
     record: async (id) => (await readState()).boxes.find((b) => b.id === id),
     provider: (record) => access.providerForBox(record),

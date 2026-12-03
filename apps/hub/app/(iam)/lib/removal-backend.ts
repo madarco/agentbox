@@ -5,7 +5,13 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { rm } from 'node:fs/promises';
-import { findAgentSpec, readAccounts, resolveAgentSpec, STATE_DIR } from '@agentbox/sandbox-core';
+import {
+  agentIds,
+  findAgentSpec,
+  readAccounts,
+  resolveAgentSpec,
+  STATE_DIR,
+} from '@agentbox/sandbox-core';
 import type { Removal } from '@agentbox/hub-api';
 import { getAuthDb } from '@/lib/db/index';
 import { accessRemovalStep } from './removal-access';
@@ -17,7 +23,9 @@ import {
   removalSteps,
   type RemovalResult,
   type RemovalSlice,
+  type RemovalTarget,
 } from './removal';
+import { accountOwnedBy } from '@agentbox/core';
 import { subscriptionsRemovalStep } from '../../(subscriptions)/lib/subscription-removal';
 import { forgetPersonalChoices } from '../../(subscriptions)/lib/account-owners';
 import {
@@ -55,6 +63,7 @@ const managers = (): Promise<ManagerRemovalDeps> => (managerDeps ??= hubManagerR
 const lazyBox: BoxRemovalDeps = {
   boxes: async (org) => (await boxes()).boxes(org),
   hasCredential: (agent) => Boolean(findAgentSpec(agent)?.credential),
+  credentialAgents: () => agentIds().filter((a) => Boolean(findAgentSpec(a)?.credential)),
   accounts: async () => (await boxes()).accounts(),
   record: async (id) => (await boxes()).record(id),
   provider: async (r) => (await boxes()).provider(r),
@@ -144,6 +153,17 @@ function registerHubSteps(): void {
   registerRemovalStep(approvalsRemovalStep(lazyBox));
 }
 
+/** The accounts `t` owns now, per agent (phase 6's `accountOwnedBy`). */
+async function ownedAccounts(t: RemovalTarget): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  if (!t.firstOwnerId) return out;
+  for (const row of (await readAccounts()).accounts) {
+    if (!accountOwnedBy(row, t.userId, t.firstOwnerId)) continue;
+    (out[row.agent] ??= []).push(row.id);
+  }
+  return out;
+}
+
 /** The hub backend's removal slice. */
 export function createHubRemovalSlice(deps: { notify(): void }): RemovalSlice {
   registerHubSteps();
@@ -151,6 +171,7 @@ export function createHubRemovalSlice(deps: { notify(): void }): RemovalSlice {
     store: fileRemovalStore(join(STATE_DIR, 'hub', 'removals')),
     keysFingerprint: () => hubKeysFingerprint(),
     rotateCommand: ROTATE_COMMAND,
+    snapshot: async (t) => ({ ...t, ownedAccounts: await ownedAccounts(t) }),
     notify: deps.notify,
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });

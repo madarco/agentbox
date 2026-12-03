@@ -55,8 +55,8 @@ describe('the subscriptions a removal deletes', () => {
   it("a member's own rows only", async () => {
     const ids = (await subs().plan(target('u_b'))).map((i) => i.id);
     expect(ids).toEqual([
-      'account:claude/work_2',
-      'account:claude/b_default',
+      'account:claude/work_2@x',
+      'account:claude/b_default@x',
       'custody',
       'choices',
       'copies',
@@ -67,7 +67,13 @@ describe('the subscriptions a removal deletes', () => {
     const ids = (
       await subs({ claude: '/home/x/.agentbox/claude-credentials.json' }).plan(target('u_first'))
     ).map((i) => i.id);
-    expect(ids).toEqual(['account:claude/work', 'default:claude', 'custody', 'choices', 'copies']);
+    expect(ids).toEqual([
+      'account:claude/work@x',
+      'default:claude',
+      'custody',
+      'choices',
+      'copies',
+    ]);
   });
 
   it('nothing on a hub without users', async () => {
@@ -155,5 +161,62 @@ describe('the GitHub a removal drops', () => {
       false,
     );
     expect(r.ok && r.accounts[0]!.addedByUserId).toBe('u_c');
+  });
+});
+
+describe('review fixes', () => {
+  it('a box with no agents field runs every agent, and a borrowed login counts too', async () => {
+    const boxes = [
+      // From before per-agent selection: runs them all.
+      { id: 'old', name: 'old', accounts: { claude: 'b_default' } },
+      // Runs openclaw on codex's login (`--model-auth codex`).
+      {
+        id: 'svc',
+        name: 'svc',
+        agents: ['openclaw'],
+        borrowed: ['codex'],
+        accounts: { codex: 'b_codex' },
+      },
+    ];
+    const deps = {
+      boxes: async () => boxes,
+      accounts: async () => ({ version: 1, accounts: [] }),
+      hasCredential: (a: string) => a !== 'openclaw',
+      credentialAgents: () => ['claude', 'codex'],
+    } as unknown as Parameters<typeof boxLoginsRemovalStep>[0];
+    // The accounts come from the start's snapshot: the rows are already gone.
+    const t = { ...target('u_b'), ownedAccounts: { claude: ['b_default'], codex: ['b_codex'] } };
+    expect((await boxLoginsRemovalStep(deps).plan(t)).map((i) => i.id)).toEqual([
+      'login:old:claude',
+      'login:svc:codex',
+    ]);
+  });
+
+  it('deletes only the very row that was theirs', async () => {
+    const file: AccountsFile = {
+      version: 1,
+      accounts: [
+        { agent: 'claude', id: 'work_2', kind: 'login', createdAt: 'later', ownerUserId: 'u_b' },
+      ],
+    };
+    const removed: string[] = [];
+    const step = subscriptionsRemovalStep({
+      accounts: async () => file,
+      removeAccount: async (a, id) => (removed.push(`${a}/${id}`), { ok: true }),
+      defaultBackups: async () => ({}),
+      custodyList: async () => [],
+      custodyDelete: async () => {},
+      forgetChoices: async () => false,
+      stateDir: '/x',
+      removeFile: async () => {},
+    });
+    // Planned when the row was created at `x`; it was deleted and made again since.
+    const out = await step.run!(
+      target('u_b'),
+      { id: 'account:claude/work_2@x', label: '' },
+      { wake: false },
+    );
+    expect(out).toMatchObject({ skipped: expect.stringMatching(/another account/) });
+    expect(removed).toEqual([]);
   });
 });

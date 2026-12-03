@@ -6,7 +6,7 @@ import { apiError, type Removal } from '@agentbox/hub-api';
 import type { AuthDb } from '@/lib/db/index';
 import { firstOwnerId } from './people';
 import { accessRemovalStep } from './removal-access';
-import type { RemovalResult, RemovalSlice, RemovalTarget } from './removal';
+import type { RemovalResult, RemovalSlice, RemovalStepDef, RemovalTarget } from './removal';
 
 export async function removalTarget(
   authDb: AuthDb,
@@ -42,11 +42,19 @@ export function unwrapRemoval(r: RemovalResult): Removal {
   throw apiError(r.code, r.error);
 }
 
-/** No backend (the vercel profile): only the access step runs, at once. */
-export async function accessOnly(authDb: AuthDb, target: RemovalTarget): Promise<void> {
-  const step = accessRemovalStep({
+/** No backend (the vercel profile): only the access step runs, at once; a retry is an error. */
+export async function accessOnly(
+  authDb: AuthDb,
+  target: RemovalTarget,
+  step: RemovalStepDef = accessRemovalStep({
     authDb: () => Promise.resolve(authDb),
     devices: () => [],
-  });
-  await step.run!(target, { id: 'membership', label: 'membership' }, { wake: false });
+  }),
+): Promise<void> {
+  const out = await step.run!(target, { id: 'membership', label: 'membership' }, { wake: false });
+  // With no job to retry it, a half-done access step is the caller's error: a
+  // pending invitation left behind would be a way back in.
+  if (out && typeof out === 'object' && 'retry' in out) {
+    throw apiError('internal', `The member was removed, but not all of it finished: ${out.retry}`);
+  }
 }

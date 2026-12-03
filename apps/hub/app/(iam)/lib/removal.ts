@@ -32,6 +32,11 @@ export interface RemovalTarget {
    * those are theirs too. Kept here because dropping the membership changes it.
    */
   firstOwnerId: string | null;
+  /**
+   * The accounts they owned when the removal started (agent -> ids), so a step
+   * planned again later (after the subscriptions are deleted) still knows them.
+   */
+  ownedAccounts?: Record<string, string[]>;
 }
 
 export interface PlannedItem {
@@ -111,6 +116,18 @@ export interface RemovalDeps {
   now?(): number;
   /** Steps to run; default the registered ones. */
   steps?: () => readonly RemovalStepDef[];
+  /** Fill what the target must remember from the start (its accounts). */
+  snapshot?(t: RemovalTarget): Promise<RemovalTarget>;
+}
+
+/** A newer removal of the same person, or their re-invite, took over: this run stops. */
+class Superseded extends Error {}
+
+/** The access step refused before changing anything (the last owner). */
+class AccessRefused extends Error {
+  constructor(readonly cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+  }
 }
 
 export class RemovalConflictError extends Error {}
@@ -249,6 +266,7 @@ export function createRemovalBackend(deps: RemovalDeps) {
       }
       for (const item of step.items) {
         if (item.status === 'done' || item.status === 'skipped') continue;
+        await assertCurrent(rec);
         if (!def.run) {
           item.status = 'done';
           continue;
@@ -271,7 +289,7 @@ export function createRemovalBackend(deps: RemovalDeps) {
             else delete item.note;
           }
         } catch (err) {
-          if (rethrow) throw err;
+          if (rethrow) throw new AccessRefused(err);
           item.status = 'retry';
           item.note = errText(err);
         }
@@ -283,7 +301,18 @@ export function createRemovalBackend(deps: RemovalDeps) {
     }
   }
 
+  /**
+   * `rec` is still the person's job on disk: not closed by a re-invite, and not
+   * replaced by a newer removal (one file per person). Otherwise a run in
+   * flight stops before it touches anything more, and never writes over it.
+   */
+  async function assertCurrent(rec: RemovalRecord): Promise<void> {
+    const now = await deps.store.read(rec.target.userId);
+    if (now && (now.superseded || now.startedAt !== rec.startedAt)) throw new Superseded();
+  }
+
   async function save(rec: RemovalRecord): Promise<void> {
+    await assertCurrent(rec);
     rec.updatedAt = iso();
     await deps.store.write(rec);
     deps.notify?.();
@@ -291,7 +320,13 @@ export function createRemovalBackend(deps: RemovalDeps) {
 
   function track(userId: string, work: Promise<void>): Promise<void> {
     const done = work
-      .catch((err: unknown) => log(`${userId}: ${errText(err)}`))
+      .catch((err: unknown) =>
+        log(
+          err instanceof Superseded
+            ? `${userId}: stopped, a newer removal or a re-invite took over`
+            : `${userId}: ${errText(err)}`,
+        ),
+      )
       .finally(() => running.delete(userId));
     running.set(userId, done);
     return done;
@@ -347,10 +382,11 @@ export function createRemovalBackend(deps: RemovalDeps) {
           }
           await closeSuperseded(existing);
         }
+        const target = deps.snapshot ? await deps.snapshot(t) : t;
         const defs = steps();
-        const planned = await Promise.all(defs.map((d) => planStep(d, t)));
+        const planned = await Promise.all(defs.map((d) => planStep(d, target)));
         const rec: RemovalRecord = {
-          target: t,
+          target,
           self: who.self,
           ...(who.by ? { by: who.by } : {}),
           status: 'running',
@@ -359,13 +395,21 @@ export function createRemovalBackend(deps: RemovalDeps) {
           keysAtStart: deps.keysFingerprint(),
           steps: planned,
         };
+        // On disk before anything changes: a crash past the membership's end
+        // leaves a job the sweep finishes, never a person half removed.
+        rec.updatedAt = iso();
+        await deps.store.write(rec);
         // The access step throws only when it refused before changing anything
         // (the last owner): that is the caller's answer, and nothing is kept.
-        // A failure after the membership is gone is a `retry` item instead.
+        // A failure after the membership is gone is a `retry` item instead, and
+        // a failed save leaves the job on disk for the sweep.
         try {
           await runSteps(rec, { wake: false }, 0, 1, true);
         } catch (err) {
-          await deps.store.remove(t.userId).catch(() => undefined);
+          if (err instanceof AccessRefused) {
+            await deps.store.remove(t.userId).catch(() => undefined);
+            throw err.cause;
+          }
           throw err;
         }
         running.delete(t.userId);

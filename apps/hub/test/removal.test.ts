@@ -109,6 +109,7 @@ function world() {
     },
     pendingApprovals: async () => [],
     hasCredential: (agent: string) => agent === 'claude',
+    credentialAgents: () => ['claude'],
     marks,
   };
   const subscriptionDeps = {
@@ -261,7 +262,7 @@ describe('removing a person', () => {
     const subs = preview.steps.find((s) => s.name === 'subscriptions')!;
     // The owner-less `work` is the first owner's, not B's.
     expect(subs.items.map((i) => i.id)).toEqual([
-      'account:claude/b_default',
+      'account:claude/b_default@2026-12-01T00:00:00Z',
       'custody',
       'choices',
       'copies',

@@ -97,29 +97,37 @@ export async function clearBoxLogin(
   const ownFile = docker && box.credentialFiles?.includes(spec.id);
   if (ownFile) await writeBoxCredentialFile(box, spec.id, '');
   const state = await provider.probeState(box).catch(() => 'unknown');
-  // A paused docker box still holds the login in its agent's memory: unpausing
-  // it for a moment (cheap for docker) ends that session.
+  // While the box runs: delete the file (unless it is the host's, emptied
+  // above) and end the session holding the login in memory.
+  const clearRunning = async (): Promise<void> => {
+    if (!ownFile) {
+      const path = spec.credential!.boxAbsPath;
+      const r = await provider.exec(
+        box,
+        ['bash', '-lc', `rm -f '${path.replace(/'/g, `'\\''`)}'`],
+        { user: 'root' },
+      );
+      if (r.exitCode !== 0) {
+        throw new Error(
+          `could not delete ${path}: ${r.stderr.trim() || `exit ${String(r.exitCode)}`}`,
+        );
+      }
+    }
+    await deps.stopSession(provider, box, agent);
+  };
+  // A paused docker box still holds the login in its agent's memory (and, with
+  // no file of its own, in its config volume): unpausing it for a moment, cheap
+  // for docker, lets both go.
   if (docker && state === 'paused') {
     await provider.resume(box);
     try {
-      await deps.stopSession(provider, box, agent);
+      await clearRunning();
     } finally {
       await provider.pause(box);
     }
     return 'cleared';
   }
   if (state !== 'running') return ownFile ? 'cleared' : 'not-running';
-  if (!ownFile) {
-    const path = spec.credential!.boxAbsPath;
-    const r = await provider.exec(box, ['bash', '-lc', `rm -f '${path.replace(/'/g, `'\\''`)}'`], {
-      user: 'root',
-    });
-    if (r.exitCode !== 0) {
-      throw new Error(
-        `could not delete ${path}: ${r.stderr.trim() || `exit ${String(r.exitCode)}`}`,
-      );
-    }
-  }
-  await deps.stopSession(provider, box, agent);
+  await clearRunning();
   return 'cleared';
 }
