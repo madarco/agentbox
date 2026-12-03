@@ -142,6 +142,20 @@ agentbox create --no-skills                       # none
 
 Without a flag a box gets every library skill. The choice is recorded on the box and applies again when it restarts; a restart also picks up the library's newest versions and drops skills removed from it. Running boxes are updated too (see [Sources and updates](#sources-and-updates)); `agentbox skills update --box <box>` syncs one now, as does `agentbox-ctl skills sync` inside it.
 
+#### Your skills and the team library
+
+On a [hub with accounts](/docs/deployed-hub#who-a-box-belongs-to), a skill belongs to the person who added it: uploaded from their computer, added from git or a marketplace, written in the web editor, or proposed by one of their boxes and approved. Only the boxes that person owns get it. Skills nobody owns form the **team library**, which every box gets. The skills a hub held before it had accounts, and skills added with the admin token or the API key, are team skills. A local hub has no accounts, so every skill is a team skill and nothing changes.
+
+A box therefore gets the team library plus its owner's own skills, narrowed by the bindings and create flags below. Another person's skill never reaches it, even when a create flag names it. When a box changes owner, it pulls the new owner's set and drops the old owner's.
+
+You add versions to and discard your own skills; another person's skill, or a team skill, is refused unless you are an admin. To share one of your skills, ask for it to join the team library; an admin approves with the same call, and every box gets it at its next sync:
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" https://<hub>/api/v1/skills/unslop/team
+```
+
+`GET /api/v1/skills` shows each skill's owner and any pending request.
+
 #### Bindings: per workspace and per project
 
 The hub also keeps **skill bindings**, which turn a library skill on or off for every box of a workspace or a project, on whichever PC or provider the box is created:
