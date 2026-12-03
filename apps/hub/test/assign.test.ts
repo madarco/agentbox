@@ -131,6 +131,42 @@ describe('reassign', () => {
     expect(backend.boxReassigning('b1')).toBe(false);
   });
 
+  it("finishes when the box is not running or its terminals can't be reached", async () => {
+    for (const [detach, note] of [
+      [async () => null, /not running/],
+      [
+        async () => {
+          throw new Error('container is not running');
+        },
+        /could not reach/,
+      ],
+    ] as const) {
+      const backend = createAssignBackend(world({ detachClients: detach }).deps);
+      await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+      await backend.settled('b1');
+      const job = backend.assignStatus('b1')!;
+      expect(job.status).toBe('done');
+      expect(job.steps.at(-1)?.note).toMatch(note);
+    }
+  });
+
+  it('runs one of two reassigns sent at once', async () => {
+    const backend = createAssignBackend(world().deps);
+    const [a, b] = await Promise.all([
+      backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT }),
+      backend.assignBox('b1', {}, { userId: 'u-a', tenant: TENANT }),
+    ]);
+    expect([a.ok, b.ok].sort()).toEqual([false, true]);
+    expect([a, b].find((r) => !r.ok)).toMatchObject({ code: 'reassigning' });
+    await backend.settled('b1');
+  });
+
+  it('tells an operator key to name the member', async () => {
+    const backend = createAssignBackend(world().deps);
+    const res = await backend.assignBox('b1', {}, { userId: null, tenant: TENANT });
+    expect(res).toMatchObject({ ok: false, error: expect.stringMatching(/not a person/) });
+  });
+
   it('leaves the terminals of a box it only knows by registration', async () => {
     const w = world({ getRecord: async () => undefined });
     const backend = createAssignBackend(w.deps);

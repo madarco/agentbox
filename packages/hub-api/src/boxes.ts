@@ -1235,7 +1235,7 @@ export const boxesContract = {
       tags: ['Boxes'],
       summary: 'Reassign a box to a member',
       description:
-        "Makes the box `userId`'s (default: you), so it runs in that person's context and only they attach. Any member of the box's organization may reassign any box; it is logged (`box.assigned` in GET /activity). Runs as a job of steps: change the owner, record it, tell clients, then detach the previous owner's terminals in the box. Follow it with GET /boxes/{id}/assign. Attach is refused until every step has finished. Assigning a box to its current owner does nothing.",
+        "Makes the box `userId`'s (default: you), so it runs in that person's context and only they attach. Any member of the box's organization may reassign any box; it is logged (`box.assigned` in GET /activity). Runs as a job of steps: change the owner, record it, tell clients, then detach every terminal attached to the box (a box that is not running has none). Follow it with GET /boxes/{id}/assign. Attach is refused until every step has finished. Assigning a box to its current owner does nothing.",
       successDescription: 'The reassign started',
     })
     .errors(

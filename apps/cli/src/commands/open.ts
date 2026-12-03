@@ -114,8 +114,9 @@ export const openCommand = new Command('open')
         return;
       }
 
-      await assertMayAttach(box);
       const app = opts.in ?? 'finder';
+      // A folder in the file browser is no session in the box; every other target is.
+      if (app !== 'finder') await assertMayAttach(box);
       if (app === 'claude') {
         await openInClaude(box);
         return;

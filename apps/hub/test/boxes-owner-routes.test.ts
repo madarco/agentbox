@@ -79,6 +79,7 @@ beforeEach(() => {
       };
     },
     assignStatus: () => null,
+    createCheckpoint: async () => ({ ok: true, kind: 'docker', name: 'cp1' }),
   } as unknown as HubBackend;
 });
 afterEach(() => {
@@ -265,5 +266,17 @@ describe("the requester's machine", () => {
     devices([]);
     await call('/boxes', null, body);
     expect(sentRequester()).toEqual(body.requester);
+  });
+});
+
+describe('POST /boxes/{id}/checkpoint', () => {
+  it("lets a member take one, but not change the project's default", async () => {
+    expect((await call('/boxes/owned/checkpoint', 'u-b', {}, 'member')).status).toBe(200);
+    for (const body of [{ setDefault: true }, { replace: true }]) {
+      expect((await call('/boxes/owned/checkpoint', 'u-b', body, 'member')).status).toBe(403);
+    }
+    expect(
+      (await call('/boxes/owned/checkpoint', 'u-a', { setDefault: true }, 'admin')).status,
+    ).toBe(200);
   });
 });

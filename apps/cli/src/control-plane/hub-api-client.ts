@@ -1402,7 +1402,7 @@ export interface BoxAccountSwitchView {
   restarted: boolean;
 }
 
-/** An error carrying the `/api/v1` envelope's code + HTTP status (+ optional details). */
+/** A box's reassign, as `POST`/`GET /boxes/{id}/assign` answer it. */
 export interface HubApiAssignJob {
   jobId: string;
   boxId: string;
@@ -1416,6 +1416,7 @@ export interface HubApiAssignJob {
   steps: Array<{ name: string; ok: boolean; ms: number; note?: string }>;
 }
 
+/** An error carrying the `/api/v1` envelope's code + HTTP status (+ optional details). */
 export class HubApiError extends Error {
   constructor(
     message: string,

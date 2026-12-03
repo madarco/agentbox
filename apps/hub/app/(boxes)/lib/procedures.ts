@@ -146,6 +146,8 @@ const ownerCaller = (context: HubRpcContext): OwnerCaller => ({
  */
 function mayNameMachine(context: HubRpcContext, machineId: string): boolean {
   if (context.actor.kind !== 'session' || !context.userId) return true;
+  // A hub without enrolled computers has no machine anyone could own.
+  if (!globalThis.__AGENTBOX_HUB_DEVICES) return true;
   const device = globalThis.__AGENTBOX_HUB_DEVICES
     ?.list()
     .find((d) => d.id === machineId && d.revokedAt === null);
@@ -549,6 +551,14 @@ export const boxesRouter = hub.boxes.router({
     refuseJobRow(id, 'checkpoint is not available yet', false);
     const backend = await backendForBox(context, id);
     const opts = valueOf(parseCheckpointCreate(bodyOf(context, input.body)));
+    // Taking a checkpoint is box work; making it the project's default (or
+    // overwriting one) is project config, which stays with admins.
+    if ((opts.setDefault || opts.replace) && !isRoleHigherOrEqual(context.role, 'admin')) {
+      throw apiError(
+        'forbidden',
+        'setDefault and replace change the project default: this needs the Admin role',
+      );
+    }
     const res = await backend.createCheckpoint(id, opts, await metaOf(context, backend));
     if (!res.ok) throw refusal(res.error);
     return res;

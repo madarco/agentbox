@@ -716,7 +716,6 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const custody = opts.custody ?? null;
   const custodyAdminToken = opts.adminToken ?? '';
   const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
-  /** The enrolled device this request's Bearer belongs to, if any. */
   /** A register body's owner stamp: a device's is its own person, whatever the body says. */
   const registerOwnerBody = <B extends object>(
     body: B,
@@ -726,6 +725,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     const userId = device.userId ?? undefined;
     return { ...body, ownerUserId: userId, createdByUserId: userId };
   };
+  /** The enrolled device this request's Bearer belongs to, if any. */
   const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {
     const b = bearerToken(req);
     return b && deviceAuth ? deviceAuth.verify(b) : null;
