@@ -144,6 +144,14 @@ export interface CredentialsFanoutDeps {
     agent: CredentialAgentKind,
     account: string,
   ) => Promise<'owned' | 'foreign' | 'unknown'>;
+  /**
+   * Whether box `boxId` must lose its `agent` login (its person was removed
+   * while it was out of reach): its post is never stored or fanned out, and
+   * since the post shows the box is running, `onPendingLoginClear` is told to
+   * delete the login now. Absent: no box is ever marked.
+   */
+  pendingLoginClear?: (boxId: string, agent: CredentialAgentKind) => Promise<boolean>;
+  onPendingLoginClear?: (boxId: string, agent: CredentialAgentKind) => void;
 }
 
 /**
@@ -228,6 +236,8 @@ export class CredentialsFanout {
   ) => Promise<string | undefined>;
   private readonly custody: CredentialCustodyWriter | null;
   private readonly accountOwnership: CredentialsFanoutDeps['accountOwnership'];
+  private readonly pendingLoginClear: NonNullable<CredentialsFanoutDeps['pendingLoginClear']>;
+  private readonly onPendingLoginClear: CredentialsFanoutDeps['onPendingLoginClear'];
   private readonly registeredAccounts: NonNullable<CredentialsFanoutDeps['registeredAccounts']>;
   private readonly ownerArgs: NonNullable<CredentialsFanoutDeps['ownerArgs']>;
   /** Boxes holding another login than their account's, per agent, since when (ms epoch). */
@@ -269,6 +279,8 @@ export class CredentialsFanout {
       });
     this.custody = deps.custody ?? null;
     this.accountOwnership = deps.accountOwnership;
+    this.pendingLoginClear = deps.pendingLoginClear ?? (() => Promise.resolve(false));
+    this.onPendingLoginClear = deps.onPendingLoginClear;
 
     this.accountsLock = deps.accountsLock ?? ((fn) => withAccountsLock(fn));
     this.boxAccountFor = deps.boxAccountFor ?? stateBoxAccount;
@@ -282,6 +294,13 @@ export class CredentialsFanout {
   async handle(sourceBoxId: string, payload: unknown): Promise<CredentialsHandleResult> {
     const update = parseCredentialsUpdate(payload);
     if (!update) return { accepted: false, reason: 'invalid payload' };
+    if (await this.pendingLoginClear(sourceBoxId, update.agent).catch(() => false)) {
+      this.log(
+        `credentials: box ${sourceBoxId} posted a ${update.agent} login it must lose (its person was removed); not stored, clearing it`,
+      );
+      this.onPendingLoginClear?.(sourceBoxId, update.agent);
+      return { accepted: false, reason: 'login being removed' };
+    }
     // Route by the SOURCE box's account (llm-accounts Phase 4): a box on a
     // named account holds that account's login, so it updates that account's
     // copy and fans out to that account's boxes only. ctl never names the

@@ -227,6 +227,10 @@ export function upsertGitAccount(
         source: next.source,
         owners: [...new Set([...a.owners, ...next.owners])].sort(),
         ...(next.lastCheck ? { lastCheck: next.lastCheck } : {}),
+        // The token is the new one's, so the account is whoever added it now.
+        ...((next.addedByUserId ?? a.addedByUserId)
+          ? { addedByUserId: next.addedByUserId ?? a.addedByUserId }
+          : {}),
       });
       merged = true;
       continue;
@@ -251,7 +255,7 @@ export function createGitAccountsBackend(
   /** The add path, shared with the device sign-in. */
   saveGitAccount(
     input: unknown,
-    opts?: { allowDevice?: boolean },
+    opts?: { allowDevice?: boolean; addedByUserId?: string | null },
   ): Promise<AccountResult<GitAccountAddView>>;
 } {
   const d: GitAccountsDeps = { ...defaultDeps(), ...partial };
@@ -329,7 +333,7 @@ export function createGitAccountsBackend(
 
   async function saveGitAccount(
     input: unknown,
-    opts: { allowDevice?: boolean } = {},
+    opts: { allowDevice?: boolean; addedByUserId?: string | null } = {},
   ): Promise<AccountResult<GitAccountAddView>> {
     const off = await inactive();
     if (off) return off;
@@ -358,6 +362,7 @@ export function createGitAccountsBackend(
           source,
           addedAt: at,
           lastCheck: { at, ok: c.access.every((a) => a.ok), login: c.login },
+          ...(opts.addedByUserId ? { addedByUserId: opts.addedByUserId } : {}),
         },
         replace,
       );
@@ -409,7 +414,7 @@ export function createGitAccountsBackend(
       return check(parsed.value.host, parsed.value.token, parsed.value.owners);
     },
 
-    addGitAccount: (input) => saveGitAccount(input),
+    addGitAccount: (input, by) => saveGitAccount(input, { addedByUserId: by ?? null }),
 
     async removeGitAccount(rawHost, login, owner) {
       const off = await inactive();

@@ -223,6 +223,11 @@ export interface AccountBackend {
   removeAccount(
     agent: string,
     id: string,
+    /**
+     * `force`: even while boxes record it (a person's removal: their boxes keep
+     * naming the deleted account, so no refresh of theirs is ever stored).
+     */
+    opts?: { force?: boolean },
   ): Promise<
     AccountResult<{
       volumeRemoved: boolean;

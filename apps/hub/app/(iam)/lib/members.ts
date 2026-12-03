@@ -212,14 +212,44 @@ export async function updateMemberRole(
   return updated;
 }
 
-async function dropMembership(
+export async function dropMembership(
   authDb: AuthDb,
   organizationId: string,
   target: { id: string; userId: string },
   lastOwnerMessage: string,
 ): Promise<void> {
-  const { db, t } = authDb;
   const teamIds = await orgTeamIds(authDb, organizationId);
+  await deleteMembership(authDb, organizationId, target, lastOwnerMessage);
+  await afterMembershipDropped(authDb, organizationId, target.userId, teamIds);
+}
+
+/** Read-only: `memberId` is the organization's last owner (so it cannot go). */
+export async function isLastOwner(
+  authDb: AuthDb,
+  organizationId: string,
+  memberId: string,
+): Promise<boolean> {
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ id: t.member.id })
+    .from(t.member)
+    .where(and(eq(t.member.id, memberId), keepsAnOwner(authDb, organizationId, memberId)))
+    .limit(1);
+  const exists = await db
+    .select({ id: t.member.id })
+    .from(t.member)
+    .where(eq(t.member.id, memberId))
+    .limit(1);
+  return exists.length > 0 && rows.length === 0;
+}
+
+/** Delete the membership row, unless it is the last owner's (a `conflict`, nothing changed). */
+export async function deleteMembership(
+  authDb: AuthDb,
+  organizationId: string,
+  target: { id: string; userId: string },
+  lastOwnerMessage: string,
+): Promise<void> {
   await withOwnerLock(authDb, organizationId, async (adb) => {
     const gone = await adb.db
       .delete(adb.t.member)
@@ -227,25 +257,43 @@ async function dropMembership(
       .returning({ id: adb.t.member.id });
     if (gone.length === 0) throw apiError('conflict', lastOwnerMessage);
   });
-  // Their computers first: a device token outlives the session it was approved
-  // from, so it must stop working before anything else is cleaned up.
-  memberRemoved(target.userId, organizationId);
-  if (teamIds.length > 0) {
-    await db
-      .delete(t.teamMember)
-      .where(and(eq(t.teamMember.userId, target.userId), inArray(t.teamMember.teamId, teamIds)));
-    await syncTeamCounts(authDb, teamIds);
-  }
-  await cancelInvitationsBy(authDb, organizationId, target.userId, null);
-  await forgetTrustedBrowsers(authDb, target.userId);
-  await endSessions(authDb, target.userId, organizationId);
 }
 
-export async function removeMember(
+/**
+ * Everything that follows a membership's end, safe to run again: their
+ * devices, team rows, invitations they made, trusted browsers and sessions.
+ */
+export async function afterMembershipDropped(
+  authDb: AuthDb,
+  organizationId: string,
+  userId: string,
+  teamIds?: string[],
+): Promise<void> {
+  const { db, t } = authDb;
+  const teams = teamIds ?? (await orgTeamIds(authDb, organizationId));
+  // Their computers first: a device token outlives the session it was approved
+  // from, so it must stop working before anything else is cleaned up.
+  memberRemoved(userId, organizationId);
+  if (teams.length > 0) {
+    await db
+      .delete(t.teamMember)
+      .where(and(eq(t.teamMember.userId, userId), inArray(t.teamMember.teamId, teams)));
+    await syncTeamCounts(authDb, teams);
+  }
+  await cancelInvitationsBy(authDb, organizationId, userId, null);
+  await forgetTrustedBrowsers(authDb, userId);
+  await endSessions(authDb, userId, organizationId);
+}
+
+/**
+ * The member `session` may remove: owners anyone, admins admins and members,
+ * never themselves (they leave instead).
+ */
+export async function removableMember(
   authDb: AuthDb,
   session: SignedInSession,
   id: string,
-): Promise<void> {
+): Promise<{ id: string; userId: string }> {
   if (!hasPermission(session.memberRole, 'removeMember')) {
     throw apiError('forbidden', "Your role can't remove members.");
   }
@@ -257,15 +305,14 @@ export async function removeMember(
   if (!canManageMember(session.memberRole, role)) {
     throw apiError('forbidden', "You can't remove that member.");
   }
-  await dropMembership(
-    authDb,
-    session.organizationId,
-    target,
-    "The organization's last owner can't be removed.",
-  );
+  return { id: target.id, userId: target.userId };
 }
 
-export async function leaveOrganization(authDb: AuthDb, session: SignedInSession): Promise<void> {
+/** The caller's own membership in the active organization. */
+export async function ownMembership(
+  authDb: AuthDb,
+  session: SignedInSession,
+): Promise<{ id: string; userId: string }> {
   const { db, t } = authDb;
   const rows = await db
     .select()
@@ -279,10 +326,30 @@ export async function leaveOrganization(authDb: AuthDb, session: SignedInSession
     .limit(1);
   const self = rows[0];
   if (!self) throw apiError('not_found', 'You are not a member of this organization.');
+  return { id: self.id, userId: self.userId };
+}
+
+/** Remove a member at once, without the removal job (tests, and a hub with no backend). */
+export async function removeMember(
+  authDb: AuthDb,
+  session: SignedInSession,
+  id: string,
+): Promise<void> {
+  const target = await removableMember(authDb, session, id);
   await dropMembership(
     authDb,
     session.organizationId,
-    self,
+    target,
+    "The organization's last owner can't be removed.",
+  );
+}
+
+/** Leave at once, without the removal job (tests, and a hub with no backend). */
+export async function leaveOrganization(authDb: AuthDb, session: SignedInSession): Promise<void> {
+  await dropMembership(
+    authDb,
+    session.organizationId,
+    await ownMembership(authDb, session),
     "You are the last owner, so you can't leave. Make someone else an owner first.",
   );
 }

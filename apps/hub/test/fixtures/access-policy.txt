@@ -84,6 +84,7 @@ GET    /api/v1/me/git-identity                                    member
 GET    /api/v1/me/github                                          member
 GET    /api/v1/me/security                                        member
 GET    /api/v1/members                                            member
+GET    /api/v1/members/:id/removal                                member
 GET    /api/v1/open-targets                                       member
 GET    /api/v1/openapi.json                                       public
 GET    /api/v1/organization                                       member
@@ -194,6 +195,8 @@ POST   /api/v1/me/github                                          member
 POST   /api/v1/me/passkeys/authorize                              member
 POST   /api/v1/me/two-factor/backup-codes                         member
 POST   /api/v1/me/two-factor/disable                              member
+POST   /api/v1/members/:id/removal                                admin
+POST   /api/v1/members/:id/removal/rotated                        admin
 POST   /api/v1/members/leave                                      member
 POST   /api/v1/organizations/active                               member
 POST   /api/v1/perf/share/send                                    admin

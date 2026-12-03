@@ -64,6 +64,8 @@ describe('the skills step of a reassign', () => {
       'git-identity',
       'skills',
       'subscriptions',
+      // Multi-user phase 10: a removal's pending login marks go once the box moved.
+      'removal-marks',
     ]);
   });
 

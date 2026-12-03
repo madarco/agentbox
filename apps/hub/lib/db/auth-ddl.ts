@@ -35,6 +35,29 @@ export async function migrateAuthSchema(options: BetterAuthOptions, authDb: Auth
     if (authDb.dialect === 'pg') await (authDb.raw as Pool).query(ddl);
     else (authDb.raw as { exec(sql: string): void }).exec(ddl);
   }
+  await addUserDeactivatedAt(authDb);
+}
+
+/**
+ * `user.deactivatedAt`: when a removal deactivated the person (the row stays).
+ * The hub's own column, not a better-auth field: better-auth would put it in
+ * its sign-up input. Its migrator leaves a column it does not know alone.
+ */
+async function addUserDeactivatedAt(authDb: AuthDb): Promise<void> {
+  if (authDb.dialect === 'pg') {
+    await (authDb.raw as Pool).query(
+      'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "deactivatedAt" TEXT',
+    );
+    return;
+  }
+  const raw = authDb.raw as {
+    exec(sql: string): void;
+    prepare(sql: string): { all(): { name: string }[] };
+  };
+  const cols = raw.prepare('PRAGMA table_info("user")').all();
+  if (!cols.some((c) => c.name === 'deactivatedAt')) {
+    raw.exec('ALTER TABLE "user" ADD COLUMN "deactivatedAt" TEXT');
+  }
 }
 
 /** How long a boot waits for another hub's bootstrap before giving up. */

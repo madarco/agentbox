@@ -1,7 +1,8 @@
 // The reassign slice (assign.ts) wired to this hub: the relay store holds the
 // registration, `state.json` the record, the provider reaches the box's tmux.
 import { ALL_ORGANIZATIONS, isDefaultAccount } from '@agentbox/core';
-import { recordActivity } from '@agentbox/relay';
+import { dropLoginClear, loginClearOf, recordActivity } from '@agentbox/relay';
+import { removalMarksAssignStep } from './box-removal';
 import {
   findAgentSpec,
   mutateState,
@@ -56,6 +57,10 @@ registerAssignStep(
     };
   }),
 );
+
+// After the box moved onto its new owner's subscriptions: the marks of the
+// logins that move replaced go; a blocked agent's and a borrowed login's stay.
+registerAssignStep(removalMarksAssignStep({ of: loginClearOf, drop: dropLoginClear }));
 
 export function createBoxAssignBackend({ handle }: Pick<BoxBackendDeps, 'handle'>) {
   return createAssignBackend({

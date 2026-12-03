@@ -15,6 +15,7 @@
  * Next-aliased `server-only` module does not resolve). Keep it out of the client
  * bundle by discipline: client code imports `auth.client.ts`, never this file.
  */
+import { eq } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
@@ -222,7 +223,10 @@ async function seedEnvAdmin(auth: HubAuth): Promise<string | null> {
   // this never rotates an existing admin's password — changing the env var on a
   // running hub does nothing, by design.
   const existing = await ctx.internalAdapter.findUserByEmail(normalized);
-  if (existing?.user) return existing.user.id;
+  if (existing?.user) {
+    await resetEnvAdminPassword(existing.user.id, password, ctx);
+    return existing.user.id;
+  }
 
   const hash = await ctx.password.hash(password);
   const user = await ctx.internalAdapter.createUser(
@@ -241,6 +245,30 @@ async function seedEnvAdmin(auth: HubAuth): Promise<string | null> {
     password: hash,
   });
   return user.id;
+}
+
+/**
+ * `agentbox hub update --rotate-keys --rotate-admin-password` writes a new
+ * `AGENTBOX_HUB_ADMIN_PASSWORD` with `AGENTBOX_HUB_ADMIN_PASSWORD_RESET` (a
+ * value per rotation): the env admin's stored password becomes the env one,
+ * once per value, and their sessions end. Without the flag the env password
+ * never touches an existing account, as before.
+ */
+async function resetEnvAdminPassword(
+  userId: string,
+  password: string,
+  ctx: Awaited<HubAuth['$context']>,
+): Promise<void> {
+  const reset = process.env.AGENTBOX_HUB_ADMIN_PASSWORD_RESET?.trim();
+  if (!reset) return;
+  const authDb = await getAuthDb();
+  const key = `admin-password-reset:${reset}`;
+  const { db, meta, t } = authDb;
+  const done = await db.select({ key: meta.key }).from(meta).where(eq(meta.key, key)).limit(1);
+  if (done.length > 0) return;
+  await ctx.internalAdapter.updatePassword(userId, await ctx.password.hash(password));
+  await db.delete(t.session).where(eq(t.session.userId, userId));
+  await db.insert(meta).values({ key, value: new Date().toISOString() }).onConflictDoNothing();
 }
 
 /**

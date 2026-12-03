@@ -64,6 +64,7 @@ export type {
   GitAccountsBackend,
 };
 
+import type { RemovalSlice } from '../../app/(iam)/lib/removal';
 export type * from '../../app/(boxes)/lib/backend-types';
 export type * from '../../app/(projects)/lib/backend-types';
 
@@ -87,7 +88,8 @@ export interface HubBackend
     SystemBackend,
     HubSkillsBackend,
     ApprovalsBackend,
-    HostSessionsBackend {}
+    HostSessionsBackend,
+    RemovalSlice {}
 
 export type AccountResult<T> =
   | { ok: true; value: T }

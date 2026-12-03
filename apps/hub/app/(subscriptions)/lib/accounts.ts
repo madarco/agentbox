@@ -739,7 +739,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       return { ok: true, value: await importer.importItems(items) };
     },
 
-    async removeAccount(agent, id) {
+    async removeAccount(agent, id, opts = {}) {
       const spec = specOf(agent);
       if (!spec) return { ok: false, code: 'not_found', error: 'unknown agent' };
       if (isDefaultAccount(id)) {
@@ -755,7 +755,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       // Never while a box records it (#442 review): re-adding the name for
       // another subscription would let that box's refresh overwrite it.
       const inUse = boxesOnAccount(await boxes(), spec.id, id);
-      if (inUse.length > 0) {
+      if (inUse.length > 0 && !opts.force) {
         return {
           ok: false,
           code: 'conflict',

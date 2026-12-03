@@ -1,7 +1,7 @@
 // Start, pause, resume, stop, destroy, rename, and the desktop's prep step.
 import { loadEffectiveConfig } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { deleteJob, readJob } from '@agentbox/relay';
+import { deleteJob, dropLoginClear, readJob } from '@agentbox/relay';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
   autoWriteSshConfig,
@@ -12,6 +12,7 @@ import {
 import { ensureBoxBrowserShowingApp } from '@agentbox/sandbox-docker';
 import { lifecycleHistoryFlush } from '../../(history)/lib/history-flush';
 import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
+import { clearPendingLogins } from './box-removal';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
   errMsg,
@@ -80,11 +81,15 @@ export function createLifecycleBackend(
           // `restoreAgentSessions` on after this returns; a hub-UI/tray start
           // brings the box up and the agent resumes on next attach.
           const state = await provider.probeState(box);
-          if (state === 'running') return;
-          if (state === 'paused') await provider.resume(box);
-          else await provider.start(box);
-          // Refresh the box's SSH-config alias now it's back online (IP may have changed).
-          await hubWriteSshConfig(box, provider);
+          if (state !== 'running') {
+            if (state === 'paused') await provider.resume(box);
+            else await provider.start(box);
+            // Refresh the box's SSH-config alias now it's back online (IP may have changed).
+            await hubWriteSshConfig(box, provider);
+          }
+          // Before anything runs its agent again (the CLI's session restore,
+          // an attach): a login a removal could not reach goes now.
+          await clearPendingLogins(box, provider);
         },
         hydrate,
       ),
@@ -104,6 +109,8 @@ export function createLifecycleBackend(
           await provider.resume(box);
           // Refresh the box's SSH-config alias now it's back online (IP may have changed).
           await hubWriteSshConfig(box, provider);
+          // A resumed snapshot may bring back an agent holding that login: it goes too.
+          await clearPendingLogins(box, provider);
         },
         hydrate,
       ),
@@ -177,6 +184,8 @@ export function createLifecycleBackend(
         await provider.destroy(box, { keepSnapshot: opts?.keepSnapshot });
         // Drop the destroyed box's `~/.agentbox/ssh/config` block (regenerate from state).
         await syncAgentboxSshConfig().catch(() => {});
+        // Its pending login removals (and a blocked agent) went with it.
+        await dropLoginClear(box.id).catch(() => {});
       } catch (err) {
         // The provider teardown FAILED (no creds here, provider unreachable, ...).
         // The resource may still be running, so do NOT reap the registration (keep

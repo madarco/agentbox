@@ -58,6 +58,50 @@ export const memberSchema = z.object({
 });
 export type Member = z.infer<typeof memberSchema>;
 
+// --- removal ---
+
+export const removalItemSchema = z.object({
+  id: z.string().describe('Stable within the step: a box id, an account `agent/id`, a device id'),
+  label: z.string(),
+  status: z.enum(['pending', 'done', 'retry', 'skipped']),
+  note: z.string().optional(),
+});
+export type RemovalItem = z.infer<typeof removalItemSchema>;
+
+export const removalStepSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  status: z
+    .enum(['pending', 'done', 'retry', 'skipped', 'notice'])
+    .describe('`notice`: listed for the remover, nothing is changed'),
+  note: z.string().optional(),
+  items: z.array(removalItemSchema),
+});
+export type RemovalStep = z.infer<typeof removalStepSchema>;
+
+export const removalSchema = z
+  .object({
+    memberId: z.string(),
+    userId: z.string(),
+    name: z.string(),
+    email: z.string(),
+    self: z.boolean().describe('The person is leaving'),
+    by: z.string().optional().describe('Who removed them (a user id)'),
+    status: z
+      .enum(['preview', 'running', 'retry', 'awaiting-rotation', 'done'])
+      .describe(
+        '`preview`: nothing ran yet. `retry`: something could not be reached; the hub retries it. `awaiting-rotation`: everything else is done; rotate the hub keys and confirm.',
+      ),
+    startedAt: isoDate.optional(),
+    updatedAt: isoDate.optional(),
+    finishedAt: isoDate.optional(),
+    steps: z.array(removalStepSchema),
+    rotateCommand: z.string().optional().describe('The command that rotates the shared hub keys'),
+    notes: z.array(z.string()),
+  })
+  .describe("A person's removal from the hub: what it does, or what it did.");
+export type Removal = z.infer<typeof removalSchema>;
+
 // --- teams ---
 
 export const teamSchema = z.object({
@@ -238,6 +282,10 @@ export const iamContract = {
       z.object({
         members: z.array(memberSchema),
         assignableRoles: z.array(memberRoleSchema),
+        removals: z
+          .array(removalSchema)
+          .optional()
+          .describe('Removals that have not finished (to a caller who may remove members)'),
       }),
     ),
 
@@ -267,12 +315,60 @@ export const iamContract = {
       tags: tag('Members'),
       summary: 'Remove a member',
       description:
-        'Owners remove anyone, admins remove admins and members. The last owner cannot be removed. Their sessions end at once.',
+        'Owners remove anyone, admins remove admins and members. The last owner cannot be removed. Their devices, sessions and invitations end at once; the rest runs as a removal job (`removal`, then GET /members/{id}/removal): their subscriptions and the logins in boxes are deleted, the GitHub link removed, their boxes and managers stopped and left unassigned, never destroyed. It ends waiting for the hub keys to be rotated.',
       successDescription: 'Removed',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
     .input(z.object({ id: z.string().min(1, 'id must be a membership id') }))
-    .output(okSchema),
+    .output(okSchema.extend({ removal: removalSchema.optional() })),
+
+  memberRemoval: hubContract
+    .route({
+      method: 'GET',
+      path: '/members/{id}/removal',
+      tags: tag('Members'),
+      summary: 'What removing a member does, or did',
+      description:
+        'Before a removal: the preview, every step with what it will touch (devices, sessions, invitations, subscriptions, the logins in boxes, the GitHub link, boxes and managers to stop and leave unassigned, open tasks, pending approvals). After: the removal job, also once the membership is gone.',
+      successDescription: 'The removal',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found'))
+    .input(z.object({ id: z.string().min(1, 'id must be a membership id') }))
+    .output(z.object({ removal: removalSchema })),
+
+  retryMemberRemoval: hubContract
+    .route({
+      method: 'POST',
+      path: '/members/{id}/removal',
+      successStatus: 202,
+      tags: tag('Members'),
+      summary: 'Retry a removal',
+      description:
+        'Runs every step that has not finished again. `wake`: start a stopped cloud box to clear the login on its disk (otherwise it is cleared when the box next starts).',
+      successDescription: 'The removal',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
+    .input(
+      z.object({
+        id: z.string().min(1, 'id must be a membership id'),
+        wake: z.boolean().optional(),
+      }),
+    )
+    .output(z.object({ removal: removalSchema })),
+
+  confirmMemberRemovalRotation: hubContract
+    .route({
+      method: 'POST',
+      path: '/members/{id}/removal/rotated',
+      tags: tag('Members'),
+      summary: 'Confirm the hub keys were rotated',
+      description:
+        'Ends a removal waiting for the key rotation. Refused (`409`) while this hub still runs with the keys it had when the removal started.',
+      successDescription: 'The removal',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'conflict'))
+    .input(z.object({ id: z.string().min(1, 'id must be a membership id') }))
+    .output(z.object({ removal: removalSchema })),
 
   leaveOrganization: hubContract
     .route({
@@ -280,11 +376,12 @@ export const iamContract = {
       path: '/members/leave',
       tags: tag('Members'),
       summary: 'Leave the organization',
-      description: 'The last owner cannot leave. Ends every session of the caller.',
+      description:
+        'The last owner cannot leave. Ends every session of the caller, then runs the same removal as DELETE /members/{id}: their subscriptions are deleted and their boxes stopped and left unassigned. An owner confirms the key rotation.',
       successDescription: 'Left',
     })
     .errors(apiErrors('unauthorized', 'not_found', 'conflict'))
-    .output(okSchema),
+    .output(okSchema.extend({ removal: removalSchema.optional() })),
 
   // ---------------------------------------------------------------- teams
   teams: hubContract
