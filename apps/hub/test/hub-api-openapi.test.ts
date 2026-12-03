@@ -126,6 +126,8 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   Job: ['owner', 'createdBy'],
   JobListItem: ['owner', 'createdBy'],
   Manager: ['owner', 'createdBy', 'access'],
+  // Approvals come to the box's owner first (multi-user Phase 4).
+  Approval: ['owner', 'mine'],
   // A device's owner (multi-user Phase 2).
   Device: ['user', 'ownerUnconfirmed'],
   // Whose list a task is on, and who added it (multi-user Phase 9).

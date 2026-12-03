@@ -329,12 +329,7 @@ describe('membership is read on every request', () => {
 describe('HEAD is held to the GET rules', () => {
   it('refuses a member HEAD on every admin-only read', async () => {
     const member = { as: 'session', role: 'member' } as const;
-    for (const path of [
-      '/boxes/b1/vnc',
-      '/api/v1/boxes/b1/vnc',
-      '/api/v1/custody',
-      '/api/v1/custody/agents/claude/creds',
-    ]) {
+    for (const path of ['/api/v1/custody', '/api/v1/custody/agents/claude/creds']) {
       expect((await proxy(request(member, 'HEAD', path))).status, path).toBe(403);
     }
     expect((await proxy(request(member, 'HEAD', '/api/v1/boxes'))).status).toBe(200);

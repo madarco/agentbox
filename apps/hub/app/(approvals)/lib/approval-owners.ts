@@ -9,9 +9,11 @@ import { readApprovals } from './approvals-source';
 export async function approvalsForCaller(context: Pick<HubRpcContext, 'tenant' | 'userId'>) {
   const approvals = await readApprovals(context.tenant);
   if (approvals.length === 0) return approvals;
-  const owners = new Map(
-    (await readState({ tenant: context.tenant })).boxes.map((b) => [b.id, b.ownerUserId]),
-  );
+  // Owners are a hint for ordering: approvals still list when the boxes cannot be read.
+  const boxes = await readState({ tenant: context.tenant })
+    .then((s) => s.boxes)
+    .catch(() => []);
+  const owners = new Map(boxes.map((b) => [b.id, b.ownerUserId]));
   const rows: Array<Approval & { ownerUserId?: string }> = approvals.map((a) => {
     const ownerUserId = owners.get(a.boxId);
     return ownerUserId ? { ...a, ownerUserId } : a;

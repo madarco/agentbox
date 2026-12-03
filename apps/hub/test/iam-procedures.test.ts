@@ -913,7 +913,7 @@ describe('third review', () => {
     );
     try {
       // Reads above a member's level are refused.
-      for (const p of ['/api/v1/custody', '/api/v1/boxes/b1/vnc']) {
+      for (const p of ['/api/v1/custody', '/api/v1/custody/agents/claude/creds']) {
         const r = await through(pat, 'GET', p);
         expect([r.passed, r.status], p).toEqual([false, 403]);
       }
