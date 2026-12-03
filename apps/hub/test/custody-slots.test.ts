@@ -130,27 +130,47 @@ describe('/api/v1/custody with users', () => {
     expect(await storedFiles()).toEqual(['users/userA/agents/claude/.credentials.json']);
   });
 
-  it('lets a member write their login and box keys, not hub configuration', async () => {
-    expect((await route.PUT(...request('PUT', 'boxes/b1/ssh/id', A, 'k'))).status).toBe(200);
+  it('lets a member write only their own login, and read what they need', async () => {
+    const admin = { ...A, role: 'admin' };
     for (const path of [
+      'boxes/b1/ssh/id',
       'prepared/hetzner.json',
       'projects/acme__web/seed/env.tar.gz',
       'skills/x/meta.json',
       'agents/claude/accounts/m1/work/.credentials.json',
     ]) {
       expect((await route.PUT(...request('PUT', path, A, 'x'))).status, path).toBe(403);
-      expect(
-        (await route.PUT(...request('PUT', path, { ...A, role: 'admin' }, 'x'))).status,
-        path,
-      ).toBe(200);
+      expect((await route.PUT(...request('PUT', path, admin, 'x'))).status, path).toBe(200);
     }
+    // Box keys, bake records and skills: a member reads them (any member works on any box).
+    for (const path of ['boxes/b1/ssh/id', 'prepared/hetzner.json', 'skills/x/meta.json']) {
+      expect((await route.GET(...request('GET', path, B))).status, path).toBe(200);
+    }
+    // Project secrets and shared accounts: an admin's.
+    for (const path of [
+      'projects/acme__web/seed/env.tar.gz',
+      'agents/claude/accounts/m1/work/.credentials.json',
+    ]) {
+      expect((await route.GET(...request('GET', path, B))).status, path).toBe(403);
+      expect((await blobRoute.GET(...request('GET', path, B))).status, path).toBe(403);
+      expect((await route.GET(...request('GET', path, admin))).status, path).toBe(200);
+    }
+  });
+
+  it('refuses a name that is too long once it is filed under the person', async () => {
+    const long = `agents/claude/${'x'.repeat(300)}`;
+    const r = await route.PUT(...request('PUT', long, A, 'x'));
+    expect(r.status).toBe(400);
   });
 
   // Named accounts stay shared until subscriptions have owners (multi-user phase 6).
   it('keeps a named account in one entry both people read', async () => {
     const path = 'agents/claude/accounts/m1/work/.credentials.json';
     await route.PUT(...request('PUT', path, { ...A, role: 'admin' }, 'work'));
-    const readB = (await (await route.GET(...request('GET', path, B))).json()) as { data: string };
+    const bAdmin = { ...B, role: 'admin' };
+    const readB = (await (await route.GET(...request('GET', path, bAdmin))).json()) as {
+      data: string;
+    };
     expect(Buffer.from(readB.data, 'base64').toString()).toBe('work');
     expect(await storedFiles()).toEqual([path]);
   });
@@ -192,7 +212,7 @@ describe('the one-time upgrade of the shared logins', () => {
     await store.put('agents/codex/auth.json', Buffer.from('old-codex'));
     await store.put('agents/claude/accounts/m1/work/.credentials.json', Buffer.from('work'));
     await store.put('boxes/b1/ssh/id', Buffer.from('k'));
-    expect(await migrateCustodySlots(deps())).toBe('userA');
+    expect(await migrateCustodySlots(deps())).toBe(true);
     expect(await storedFiles()).toEqual([
       'agents/claude/accounts/m1/work/.credentials.json',
       'boxes/b1/ssh/id',
@@ -202,31 +222,60 @@ describe('the one-time upgrade of the shared logins', () => {
     expect((await store.get(`users/userA/${CRED}`))!.data.toString()).toBe('old-claude');
     // Once: a later shared entry is not moved.
     await store.put(CRED, Buffer.from('late'));
-    expect(await migrateCustodySlots(deps())).toBeNull();
+    expect(await migrateCustodySlots(deps())).toBe(true);
     expect((await store.get(CRED))!.data.toString()).toBe('late');
   });
 
-  it('repeats an interrupted run, and keeps a slot that holds other bytes', async () => {
+  it('repeats an interrupted run, and keeps the older login beside a slot that differs', async () => {
     await store.put(CRED, Buffer.from('same'));
     await store.put(`users/userA/${CRED}`, Buffer.from('same'));
     await store.put('agents/codex/auth.json', Buffer.from('old'));
     await store.put('users/userA/agents/codex/auth.json', Buffer.from('newer'));
     const log: string[] = [];
-    await migrateCustodySlots(deps(log));
+    expect(await migrateCustodySlots(deps(log))).toBe(true);
+    expect(await storedFiles()).toEqual([
+      'users/userA/agents/claude/.credentials.json',
+      'users/userA/agents/codex/auth.json',
+      'users/userA/agents/codex/auth.json.unslotted',
+    ]);
+    expect((await store.get('users/userA/agents/codex/auth.json'))!.data.toString()).toBe('newer');
+    expect((await store.get('users/userA/agents/codex/auth.json.unslotted'))!.data.toString()).toBe(
+      'old',
+    );
+    expect(log.join('\n')).toMatch(/kept users\/userA\/agents\/codex\/auth.json/);
+    expect(log.join('\n')).not.toMatch(/newer|\bold\b/);
+  });
+
+  it('logs a failing entry, moves the rest, and leaves the marker for a later run', async () => {
+    await store.put(CRED, Buffer.from('claude'));
+    await store.put('agents/codex/auth.json', Buffer.from('codex'));
+    const log: string[] = [];
+    const flaky = {
+      ...store,
+      list: store.list.bind(store),
+      get: store.get.bind(store),
+      delete: store.delete.bind(store),
+      put: (path: string, data: Buffer) =>
+        path.includes('codex') ? Promise.reject(new Error('disk full')) : store.put(path, data),
+    };
+    expect(await migrateCustodySlots({ ...deps(log), store: flaky })).toBe(false);
+    expect(marks.has('m')).toBe(false);
+    expect(log.join('\n')).toMatch(/could not move agents\/codex\/auth.json/);
     expect(await storedFiles()).toEqual([
       'agents/codex/auth.json',
       'users/userA/agents/claude/.credentials.json',
+    ]);
+    expect(await migrateCustodySlots(deps())).toBe(true);
+    expect(await storedFiles()).toEqual([
+      'users/userA/agents/claude/.credentials.json',
       'users/userA/agents/codex/auth.json',
     ]);
-    expect((await store.get('users/userA/agents/codex/auth.json'))!.data.toString()).toBe('newer');
-    expect(log.join('\n')).toMatch(/kept users\/userA\/agents\/codex\/auth.json/);
-    expect(log.join('\n')).not.toMatch(/newer|old\b/);
   });
 
   it('does nothing on a hub with no owner yet, and leaves no marker', async () => {
     firstOwner = null;
     await store.put(CRED, Buffer.from('x'));
-    expect(await migrateCustodySlots(deps())).toBeNull();
+    expect(await migrateCustodySlots(deps())).toBe(false);
     expect(marks.has('m')).toBe(false);
     expect(await storedFiles()).toEqual([CRED]);
   });

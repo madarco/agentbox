@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { DEFAULT_ORGANIZATION_ID } from '@agentbox/core';
 import { FsCustodyStore } from '../src/custody/fs-store.js';
-import { startRelayServer, type RelayServerHandle } from '../src/server.js';
+import { fanoutCustody, startRelayServer, type RelayServerHandle } from '../src/server.js';
 
 const ADMIN = 'admin-secret';
 const DEVICES: Record<string, { id: string; userId: string | null }> = {
@@ -150,6 +150,11 @@ describe('custody slots over /admin/custody', () => {
     expect(await storedFiles(root)).toEqual([path]);
   });
 
+  it("refuses to list another person's slot by its stored prefix", async () => {
+    const r = await call('GET', '/admin/custody?prefix=users/userA', 'tok-b');
+    expect(r.status).toBe(403);
+  });
+
   it('stores paths as named without custody slots (a hub without users)', async () => {
     const bare = await startRelayServer({
       port: 0,
@@ -169,5 +174,51 @@ describe('custody slots over /admin/custody', () => {
     } finally {
       await bare.close();
     }
+  });
+});
+
+describe('the credential fan-out mirror on a hub with users', () => {
+  const custody = () => {
+    const puts: string[] = [];
+    return {
+      puts,
+      store: {
+        put: (path: string) => {
+          puts.push(path);
+          return Promise.resolve({ path });
+        },
+      } as never,
+    };
+  };
+  const slots = { firstOwner: () => Promise.resolve('userA') };
+  const owners: Record<string, string> = { boxA: 'userA', boxB: 'userB' };
+  const ownerOf = (id: string) => Promise.resolve(owners[id]);
+
+  it("files a first owner's box refresh in the first owner slot", async () => {
+    const c = custody();
+    await fanoutCustody(c.store, slots, ownerOf, () => {})!.put(CRED, Buffer.from('x'), 'boxA');
+    expect(c.puts).toEqual([`users/userA/${CRED}`]);
+  });
+
+  it("never files another owner's box refresh in someone else's slot", async () => {
+    const c = custody();
+    const log: string[] = [];
+    await fanoutCustody(c.store, slots, ownerOf, (l) => log.push(l))!.put(
+      CRED,
+      Buffer.from('x'),
+      'boxB',
+    );
+    expect(c.puts).toEqual([]);
+    expect(log.join('\n')).toMatch(/not recording box boxB/);
+  });
+
+  it('mirrors a shared named account as before, and stores as named without users', async () => {
+    const named = 'agents/claude/accounts/m1/work/.credentials.json';
+    const c = custody();
+    await fanoutCustody(c.store, slots, ownerOf, () => {})!.put(named, Buffer.from('x'), 'boxB');
+    expect(c.puts).toEqual([named]);
+    const bare = custody();
+    await fanoutCustody(bare.store, undefined, ownerOf, () => {})!.put(CRED, Buffer.from('x'));
+    expect(bare.puts).toEqual([CRED]);
   });
 });

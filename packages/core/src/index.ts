@@ -43,6 +43,7 @@ export {
   custodySegments,
   custodySlotOwner,
   custodyStoragePath,
+  custodyStoredPathProblem,
   custodyUnderPrefix,
   isUnslottedAgentLogin,
   slotCustody,

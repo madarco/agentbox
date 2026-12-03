@@ -998,8 +998,9 @@ brings back your own login, never a teammate's.
 - **Named accounts are still shared.** A login added with `agentbox credentials add claude/work`
   belongs to the hub, as before; giving accounts an owner comes in a later release. Pushing or
   removing one needs an admin.
-- **What a member may write.** Their own default logins and box keys. Project secrets and seeds,
-  bake records, the skills library and named accounts need an admin.
+- **What a member may do.** Write their own default logins; read them back, the box keys they
+  need to reach any box, bake records and the skills library. Writing anything else, and reading
+  project secrets or named accounts, needs an admin.
 - **Boxes the hub builds.** A box the control box builds still runs on the first owner's default
   login (or a named account). A create for another member that would need that member's own default
   login is refused with their name and the fix: create it from their computer (`--local`), or pick
@@ -1009,7 +1010,7 @@ brings back your own login, never a teammate's.
   owner (the seeded admin), once, at its first start. A local hub has no accounts and stores logins
   as it always did.
 - **Organizations.** Project seeds and secrets of the default organization stay where they were;
-  any other organization's are kept apart from them.
+  any other organization's are kept apart from them and are not listed to it.
 
 This keeps everyone's logins in their own place; it is not a wall between members. Everyone in the
 organization still holds the shared keys, which read any slot.

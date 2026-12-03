@@ -104,6 +104,8 @@ export async function handleCustodyRequest(
       if (req.method !== 'GET') return { status: 405, body: { error: 'method not allowed' } };
       const rawPrefix = req.query.get('prefix');
       const prefix = rawPrefix ? normalizeCustodyPrefix(rawPrefix) : undefined;
+      const refused = prefix ? custodyAddressProblem(prefix, slot) : null;
+      if (refused) return { status: 403, body: { error: refused } };
       const entries = await store.list(prefix);
       return { status: 200, body: { entries } };
     }

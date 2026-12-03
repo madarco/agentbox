@@ -13,7 +13,7 @@ import type { HubBackend } from '@/lib/boxes/backend-types';
 import { hub } from '@/lib/orpc';
 import { markDefaultProvider } from './provider-default';
 import { systemView } from './system-view';
-import { slotCustody } from '@agentbox/core';
+import { custodyAddressProblem, slotCustody } from '@agentbox/core';
 import { normalizeCustodyPrefix } from './custody-path';
 import { custodySlotFor } from './custody-slots';
 
@@ -274,6 +274,8 @@ export const systemRouter = hub.system.router({
       try {
         // The caller's own slots show under the names it uses (`agents/...`).
         const slot = await custodySlotFor(context);
+        const refused = prefix ? custodyAddressProblem(prefix, slot) : null;
+        if (refused) throw apiError('forbidden', refused);
         return { enabled: true, entries: await slotCustody(custody, slot).list(prefix) };
       } catch (err) {
         throw apiError('internal', err instanceof Error ? err.message : 'custody list failed');

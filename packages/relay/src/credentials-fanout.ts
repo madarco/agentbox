@@ -173,7 +173,8 @@ async function stateLastSwitch(boxId: string, agent: string): Promise<LastSwitch
 
 /** The single write this needs from a custody store (structural: no import cycle). */
 export interface CredentialCustodyWriter {
-  put(path: string, data: Buffer): Promise<unknown>;
+  /** `sourceBoxId`: the box whose refresh this is, so a hub with users can file it by owner. */
+  put(path: string, data: Buffer, sourceBoxId?: string): Promise<unknown>;
 }
 
 export interface CredentialsHandleResult {
@@ -294,7 +295,7 @@ export class CredentialsFanout {
     const stored = lockPath ? await withFileLock(lockPath, store) : await store();
     if (!stored.accepted) return stored;
     const verdict = stored;
-    await this.recordInCustody(agent, account, content);
+    await this.recordInCustody(agent, account, content, sourceBoxId);
     const label = isDefault ? agent : `${agent} account '${account}'`;
     this.log(
       `credentials: accepted ${label} update from box ${sourceBoxId} (${verdict.reason}); fan-out in ${String(this.debounceMs)}ms`,
@@ -358,6 +359,7 @@ export class CredentialsFanout {
     agent: CredentialAgentKind,
     account: string,
     content: string,
+    sourceBoxId: string,
   ): Promise<void> {
     if (!this.custody) return;
     try {
@@ -371,6 +373,7 @@ export class CredentialsFanout {
       await this.custody.put(
         accountCustodyPath(agent, account, spec.credential.boxRelPath, machine),
         Buffer.from(content, 'utf8'),
+        sourceBoxId,
       );
     } catch (err) {
       this.log(

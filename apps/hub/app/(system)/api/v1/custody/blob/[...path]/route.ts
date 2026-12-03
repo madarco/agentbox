@@ -24,28 +24,11 @@ import { authMode } from '@/lib/auth-config';
 import { custodyByteReadAuthorized } from '@/lib/custody-auth';
 import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import { fail, ok } from '@/lib/envelope';
-import { slotCustody } from '@agentbox/core';
 import { normalizeCustodyPathSegments } from '@/app/(system)/lib/custody-path';
-import { custodyAccessProblem, custodySlotOf } from '@/app/(system)/lib/custody-slots';
+import { custodyForRequest } from '@/app/(system)/lib/custody-slots';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-type HubCustody = NonNullable<typeof globalThis.__AGENTBOX_HUB_CUSTODY>;
-
-/** The store as this caller sees it (see the JSON route), or the refusal. */
-async function custodyFor(
-  req: Request,
-  path: string,
-  write: boolean,
-): Promise<HubCustody | Response> {
-  const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
-  if (!custody) return fail('backend_unavailable', 'custody is not enabled on this hub');
-  const slot = await custodySlotOf(req);
-  const refused = custodyAccessProblem(req, path, slot, write);
-  if (refused) return fail('forbidden', refused);
-  return slotCustody(custody, slot);
-}
 
 function byteReadAllowed(req: Request): boolean {
   const provided = req.headers.get('x-agentbox-admin-token') ?? '';
@@ -65,7 +48,7 @@ export async function PUT(
 ): Promise<Response> {
   const norm = normalizeCustodyPathSegments((await ctx.params).path);
   if (!norm.ok) return fail('invalid_request', norm.message);
-  const custody = await custodyFor(req, norm.path, true);
+  const custody = await custodyForRequest(req, norm.path, true);
   if (custody instanceof Response) return custody;
   if (!req.body) return fail('invalid_request', 'expected a request body');
 
@@ -108,7 +91,7 @@ export async function GET(
         : 'reading a custody value is loopback-only on a local hub (custody holds credentials and SSH private keys); read it from the hub machine itself, not over the network',
     );
   }
-  const custody = await custodyFor(req, norm.path, false);
+  const custody = await custodyForRequest(req, norm.path, false);
   if (custody instanceof Response) return custody;
   try {
     const found = await custody.getStream(norm.path);

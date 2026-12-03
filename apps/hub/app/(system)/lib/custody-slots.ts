@@ -5,16 +5,19 @@
 // decides the scope from the request the gate let through.
 import {
   custodyAddressProblem,
+  custodyStoredPathProblem,
   isUnslottedAgentLogin,
+  slotCustody,
   UNSLOTTED_CUSTODY_SCOPE,
   type CustodySlotScope,
 } from '@agentbox/core';
 import { authMode } from '../../../lib/auth-config';
 import type { RequestActor } from '../../../lib/request-actor';
 import { requireOrg } from '../../../lib/request-scope';
+import { fail } from '../../../lib/envelope';
 import { isRoleHigherOrEqual } from '../../../lib/permissions';
 import { authMarker, firstOwnerId } from '../../(iam)/lib/people';
-import { custodyWriteLevel } from './custody-path';
+import { custodyReadLevel, custodyWriteLevel } from './custody-path';
 
 export const CUSTODY_SLOTS_MARKER = 'custody-slots-v1';
 
@@ -32,51 +35,71 @@ export interface CustodySlotMigrationDeps {
   log(line: string): void;
 }
 
+/** Where the upgrade keeps an old shared login whose slot already holds other bytes. */
+export const UNSLOTTED_SUFFIX = '.unslotted';
+
 /**
  * Move every agent's default login stored before person slots
  * (`agents/<agent>/<file>`) into the first owner's slot. Once per database.
- * Copy, check, then delete, so an interrupted run repeats safely. A slot entry
- * that already holds other bytes is kept and the old one left in place, named
- * in the log by hash (never by content). Named accounts are not moved: they
- * stay shared until subscriptions have owners.
+ * Copy, check, then delete, so an interrupted run repeats safely. A slot that
+ * already holds other bytes keeps them, and the old login goes beside it as
+ * `<file>.unslotted` (logged by hash, never by content), so nothing is left
+ * where no request can reach it. An entry that fails is logged and left for
+ * the next run: the marker is written only when every entry moved. Named
+ * accounts are not moved: they stay shared until subscriptions have owners.
+ *
+ * Returns whether the upgrade is done (now or before).
  */
-export async function migrateCustodySlots(deps: CustodySlotMigrationDeps): Promise<string | null> {
-  if (await deps.marker.done()) return null;
+export async function migrateCustodySlots(deps: CustodySlotMigrationDeps): Promise<boolean> {
+  if (await deps.marker.done()) return true;
   const owner = await deps.firstOwner();
-  if (!owner) return null;
+  if (!owner) return false;
   let moved = 0;
+  let failed = 0;
   for (const entry of await deps.store.list('agents')) {
     if (!isUnslottedAgentLogin(entry.path)) continue;
-    const dest = `users/${owner}/${entry.path}`;
-    const found = await deps.store.get(entry.path);
-    if (!found) continue;
-    const existing = (await deps.store.list(dest)).find((e) => e.path === dest);
-    if (existing && existing.sha256 !== found.entry.sha256) {
-      deps.log(
-        `custody: kept ${dest} (sha256 ${existing.sha256.slice(0, 12)}); ${entry.path} ` +
-          `(sha256 ${found.entry.sha256.slice(0, 12)}) was left where it was`,
-      );
-      continue;
-    }
-    if (!existing) {
-      const put = await deps.store.put(dest, found.data);
-      if (put.sha256 !== found.entry.sha256) {
-        throw new Error(`custody: copy of ${entry.path} did not verify`);
+    try {
+      const found = await deps.store.get(entry.path);
+      if (!found) continue;
+      let dest = `users/${owner}/${entry.path}`;
+      const existing = (await deps.store.list(dest)).find((e) => e.path === dest);
+      if (existing && existing.sha256 !== found.entry.sha256) {
+        deps.log(
+          `custody: kept ${dest} (sha256 ${existing.sha256.slice(0, 12)}); the older shared ` +
+            `${entry.path} (sha256 ${found.entry.sha256.slice(0, 12)}) moves to ${dest}${UNSLOTTED_SUFFIX}`,
+        );
+        dest = `${dest}${UNSLOTTED_SUFFIX}`;
       }
+      if (!existing || dest.endsWith(UNSLOTTED_SUFFIX)) {
+        const put = await deps.store.put(dest, found.data);
+        if (put.sha256 !== found.entry.sha256) {
+          throw new Error(`the copy to ${dest} did not verify`);
+        }
+      }
+      await deps.store.delete(entry.path);
+      moved++;
+    } catch (err) {
+      failed++;
+      deps.log(
+        `custody: could not move ${entry.path}, retried on the next request: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
-    await deps.store.delete(entry.path);
-    moved++;
   }
+  if (failed > 0) return false;
   await deps.marker.mark();
   deps.log(
     `custody: ${String(moved)} agent login(s) from before person slots now belong to user ${owner}`,
   );
-  return owner;
+  return true;
 }
 
-let migration: Promise<unknown> | null = null;
+let migration: Promise<boolean> | null = null;
 
-/** Runs {@link migrateCustodySlots} at most once per process (again after a failure). */
+/**
+ * Run {@link migrateCustodySlots} until it is done: once per process when it
+ * succeeds, again on the next call while it is not (no owner yet, or an entry
+ * failed). Never rejects: a failed upgrade must not close custody.
+ */
 export function ensureCustodySlotsMigrated(log: (line: string) => void = () => {}): Promise<void> {
   const store = globalThis.__AGENTBOX_HUB_CUSTODY;
   if (!store || authMode() !== 'password') return Promise.resolve();
@@ -85,10 +108,15 @@ export function ensureCustodySlotsMigrated(log: (line: string) => void = () => {
     firstOwner: () => firstOwnerId(),
     marker: authMarker(CUSTODY_SLOTS_MARKER),
     log,
-  }).catch((err: unknown) => {
-    migration = null;
-    throw err;
-  });
+  })
+    .catch((err: unknown) => {
+      log(`custody: the slot upgrade failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    })
+    .then((done) => {
+      if (!done) migration = null;
+      return done;
+    });
   return migration.then(() => undefined);
 }
 
@@ -127,7 +155,7 @@ export async function custodySlotFor(scope: {
 /**
  * Why `req` may not touch the custody path `path` (as the client named it), or
  * null. A person's own login is theirs; anyone else's slot is refused even to
- * an admin, and a write outside the person scopes needs an admin.
+ * an admin, and the rest needs the role its scope asks for.
  */
 export function custodyAccessProblem(
   req: Request,
@@ -137,11 +165,32 @@ export function custodyAccessProblem(
 ): string | null {
   const refused = custodyAddressProblem(path, slot);
   if (refused) return refused;
-  if (write && custodyWriteLevel(path) === 'admin') {
-    const { role } = requireOrg(req);
-    if (!isRoleHigherOrEqual(role, 'admin')) {
-      return 'writing this custody path needs an admin (members write their own agent logins and box keys)';
-    }
+  const level = write ? custodyWriteLevel(path) : custodyReadLevel(path);
+  if (level === 'admin' && !isRoleHigherOrEqual(requireOrg(req).role, 'admin')) {
+    return write
+      ? 'writing this custody path needs an admin (members write their own agent logins)'
+      : 'reading this custody path needs an admin (project secrets and shared accounts)';
   }
   return null;
+}
+
+type HubCustody = NonNullable<typeof globalThis.__AGENTBOX_HUB_CUSTODY>;
+
+/**
+ * The store as `req`'s caller sees it, for the custody routes: `agents/...` is
+ * the caller's own slot on a hub with users. Or the refusal to send back.
+ */
+export async function custodyForRequest(
+  req: Request,
+  path: string,
+  write: boolean,
+): Promise<HubCustody | Response> {
+  const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
+  if (!custody) return fail('backend_unavailable', 'custody is not enabled on this hub');
+  const slot = await custodySlotOf(req);
+  const refused = custodyAccessProblem(req, path, slot, write);
+  if (refused) return fail('forbidden', refused);
+  const tooLong = custodyStoredPathProblem(path, slot);
+  if (tooLong) return fail('invalid_request', tooLong);
+  return slotCustody(custody, slot);
 }

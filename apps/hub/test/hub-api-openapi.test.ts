@@ -26,6 +26,8 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   // A computer another person holds (multi-user Phase 2).
   'post /devices/approve': ['409'],
   'get /activity': ['401'],
+  // A listing prefix naming another person's slot (multi-user Phase 5).
+  'get /custody': ['403'],
   'get /checkouts': ['500'],
   'put /checkouts': ['403', '500'],
   'get /checkpoints': ['404', '409'],

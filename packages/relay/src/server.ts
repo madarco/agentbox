@@ -134,6 +134,7 @@ import {
   CREDENTIALS_UPDATED_EVENT,
   CredentialsFanout,
   registrationBoxAccount,
+  type CredentialCustodyWriter,
 } from './credentials-fanout.js';
 import {
   CREDENTIALS_ALIVE_EVENT,
@@ -705,7 +706,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ? null
       : new CredentialsFanout({
           log,
-          custody: fanoutCustody(opts.custody ?? null, opts.custodySlots),
+          custody: fanoutCustody(
+            opts.custody ?? null,
+            opts.custodySlots,
+            async (boxId) => (await store.getBox(boxId, ALL_ORGANIZATIONS))?.ownerUserId,
+            log,
+          ),
           // The registration first: it exists before the box's first credential
           // post (state.json is written later on a cloud create), and it is the
           // only record a Store-only box has. Then the PC's own record.
@@ -3915,23 +3921,34 @@ function mergeAgents(
 /**
  * The custody writer the credential fan-out mirrors into. On a hub with users a
  * default login lands in the first owner's slot: the host backup it was just
- * accepted into is theirs too. Routing a refresh to the source box's own owner
- * belongs with subscriptions by owner (multi-user phase 6).
+ * accepted into is theirs too. A refresh from a box of anyone else is not
+ * mirrored at all, so it never lands in another person's slot; filing it under
+ * its own owner belongs with subscriptions by owner (multi-user phase 6). Named
+ * accounts are shared and mirror as before.
  */
-function fanoutCustody(
+export function fanoutCustody(
   custody: CustodyStore | null,
   slots: RelayServerOptions['custodySlots'],
-): { put(path: string, data: Buffer): Promise<unknown> } | null {
+  ownerOfBox: (boxId: string) => Promise<string | undefined>,
+  log: (line: string) => void,
+): CredentialCustodyWriter | null {
   if (!custody) return null;
   if (!slots) return custody;
   return {
-    put: async (path, data) =>
-      custody.put(
-        custodyStoragePath(path, {
-          userId: await slots.firstOwner(),
-          organizationId: DEFAULT_ORGANIZATION_ID,
-        }),
-        data,
-      ),
+    put: async (path, data, sourceBoxId) => {
+      const firstOwner = await slots.firstOwner();
+      const scope = { userId: firstOwner, organizationId: DEFAULT_ORGANIZATION_ID };
+      const stored = custodyStoragePath(path, scope);
+      if (stored !== path && sourceBoxId) {
+        const owner = await ownerOfBox(sourceBoxId);
+        if (owner && owner !== firstOwner) {
+          log(
+            `credentials: not recording box ${sourceBoxId}'s login in custody (its owner is not the hub's first owner)`,
+          );
+          return null;
+        }
+      }
+      return custody.put(stored, data);
+    },
   };
 }

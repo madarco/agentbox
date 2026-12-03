@@ -119,6 +119,20 @@ describe('where a path is stored', () => {
     );
   });
 
+  it('keeps the box-keyed cp cache and outbox where the relay drains them', () => {
+    for (const p of ['projects/acme__web/cp/abc.tar', 'projects/acme__web/cp-out/x.json']) {
+      expect(custodyStoragePath(p, OTHER_ORG)).toBe(p);
+      expect(custodyLogicalPath(p, OTHER_ORG)).toBe(p);
+    }
+  });
+
+  it('hides another organization slot from a person, not from an operator', () => {
+    expect(custodyLogicalPath('orgs/org_9/projects/p/seed/x', A)).toBeNull();
+    expect(custodyLogicalPath('orgs/org_9/projects/p/seed/x', { ...A, operator: true })).toBe(
+      'orgs/org_9/projects/p/seed/x',
+    );
+  });
+
   it('stores everything as named on a hub without users', () => {
     for (const p of ['agents/claude/.credentials.json', 'projects/x/seed/y', 'boxes/b/ssh/k']) {
       expect(custodyStoragePath(p, UNSLOTTED_CUSTODY_SCOPE)).toBe(p);

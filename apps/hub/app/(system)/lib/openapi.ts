@@ -11,7 +11,7 @@ export const plainOperations: PlainOperations = {
           required: true,
           schema: { type: 'string' },
           description:
-            'Custody path, e.g. `agents/claude/.credentials.json` or `boxes/box-abc/ssh/id_ed25519`.',
+            "Custody path, e.g. `agents/claude/.credentials.json` or `boxes/box-abc/ssh/id_ed25519`. On a hub with users, `agents/<agent>/<file>` is the caller's own login (stored in their slot); another person's slot (`users/<id>/...`) is `403` to everyone but the API key or the admin token, and project files and shared named accounts need an admin.",
         },
       ],
       get: {
@@ -31,6 +31,10 @@ export const plainOperations: PlainOperations = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
           '401': {
+            description: 'Error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
+          '403': {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
@@ -72,6 +76,10 @@ export const plainOperations: PlainOperations = {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
+          '403': {
+            description: 'Error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
         },
       },
       delete: {
@@ -85,6 +93,10 @@ export const plainOperations: PlainOperations = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
           '401': {
+            description: 'Error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
+          '403': {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
@@ -125,6 +137,10 @@ export const plainOperations: PlainOperations = {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
+          '403': {
+            description: 'Error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
           '404': {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
@@ -152,6 +168,10 @@ export const plainOperations: PlainOperations = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
           '401': {
+            description: 'Error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
+          '403': {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },

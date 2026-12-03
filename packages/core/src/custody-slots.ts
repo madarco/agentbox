@@ -147,6 +147,17 @@ function isPersonAgentPath(segments: readonly string[]): boolean {
 }
 
 /**
+ * Project files kept per organization: seeds and secrets. The `cp/` cache and
+ * the `cp-out/` outbox are keyed by box and drained by the relay from the
+ * stored path, so they stay where they are for every organization.
+ */
+const UNKEYED_PROJECT_HEADS = new Set(['cp', 'cp-out']);
+
+function isOrgKeyedProjectPath(segments: readonly string[]): boolean {
+  return segments[0] === 'projects' && !UNKEYED_PROJECT_HEADS.has(segments[2] ?? '');
+}
+
+/**
  * Where a path (or listing prefix) a client names is stored for `scope`.
  * Expects a validated path.
  */
@@ -156,7 +167,7 @@ export function custodyStoragePath(logical: string, scope: CustodySlotScope): st
   if (scope.userId && isPersonAgentPath(segments)) {
     return ['users', scope.userId, ...segments].join('/');
   }
-  if (segments[0] === 'projects' && scope.organizationId !== DEFAULT_ORGANIZATION_ID) {
+  if (isOrgKeyedProjectPath(segments) && scope.organizationId !== DEFAULT_ORGANIZATION_ID) {
     return ['orgs', scope.organizationId, ...segments].join('/');
   }
   return segments.join('/');
@@ -167,6 +178,7 @@ export function custodyStoragePath(logical: string, scope: CustodySlotScope): st
  * names the client uses. Null for an entry that the client's own names would
  * otherwise collide with: an unmigrated shared login on a hub with users, or
  * the default organization's projects as seen from another organization.
+ * Another organization's `orgs/` slot is hidden from everyone but an operator.
  * Everything else (another person's slot, `boxes/`, `prepared/`) shows as stored.
  */
 export function custodyLogicalPath(physical: string, scope: CustodySlotScope): string | null {
@@ -177,8 +189,12 @@ export function custodyLogicalPath(physical: string, scope: CustodySlotScope): s
   if (segments[0] === 'orgs' && segments[1] === scope.organizationId) {
     return segments.slice(2).join('/');
   }
+  // Another organization's project files are not listed to a person.
+  if (segments[0] === 'orgs' && !scope.operator) return null;
   if (scope.userId && isPersonAgentPath(segments)) return null;
-  if (segments[0] === 'projects' && scope.organizationId !== DEFAULT_ORGANIZATION_ID) return null;
+  if (isOrgKeyedProjectPath(segments) && scope.organizationId !== DEFAULT_ORGANIZATION_ID) {
+    return null;
+  }
   return segments.join('/');
 }
 
@@ -210,6 +226,17 @@ export function custodyAddressProblem(path: string, scope: CustodySlotScope): st
     return "another organization's project files";
   }
   return null;
+}
+
+/**
+ * Why the stored form of `logical` is not a valid custody path, or null. The
+ * slot prefix adds segments and length, so a name at the limit can be
+ * refused once it is filed under a person or an organization.
+ */
+export function custodyStoredPathProblem(logical: string, scope: CustodySlotScope): string | null {
+  const stored = custodyStoragePath(logical, scope);
+  if (stored === custodySegments(logical).join('/')) return null;
+  return custodyPathProblem(custodySegments(stored));
 }
 
 /** The person a stored path belongs to (`users/<id>/...`), or null for a shared path. */

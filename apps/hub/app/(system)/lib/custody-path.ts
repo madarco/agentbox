@@ -27,14 +27,28 @@ export function normalizeCustodyPrefix(raw: string): CustodyPathResult {
 }
 
 /**
- * The role a write to `path` needs. A person's own login is theirs to write,
- * and a box's keys belong to whoever works on the box (any member). Project
- * secrets, bake records, the skills library and the shared named accounts are
- * hub configuration: admin.
+ * The role a write to `path` needs. A person's own default login is theirs to
+ * write. Everything else is hub configuration or another box's material:
+ * project secrets and seeds, bake records, the skills library, the shared
+ * named accounts and box keys (written by the hub and the creating PC, which
+ * stays an admin until members may create boxes).
  */
 export function custodyWriteLevel(path: string): 'member' | 'admin' {
   const [scope, , third] = custodySegments(path);
-  if (scope === 'users' || scope === 'boxes') return 'member';
+  if (scope === 'users') return 'member';
   if (scope === 'agents' && third !== 'accounts') return 'member';
   return 'admin';
+}
+
+/**
+ * The role reading `path`'s bytes needs. Members read their own login, the box
+ * keys every member uses to reach any box (D1: everyone works on every box),
+ * bake records and the skills library. Project secrets and the shared named
+ * accounts are an admin's.
+ */
+export function custodyReadLevel(path: string): 'member' | 'admin' {
+  const [scope, , third] = custodySegments(path);
+  if (scope === 'projects' || scope === 'orgs') return 'admin';
+  if (scope === 'agents' && third === 'accounts') return 'admin';
+  return 'member';
 }
