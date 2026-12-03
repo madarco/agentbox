@@ -9,7 +9,8 @@ import { timelineMeta } from '@/lib/timeline-actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
 import { redactWorkspaceForRole, redactWorkspacesForRole } from '@/lib/box-redaction';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
-import { hub } from '@/lib/orpc';
+import { hub, type HubRpcContext } from '@/lib/orpc';
+import { withOwnerViews } from '../../(boxes)/lib/box-owner';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 
 // The live registry when this hub has one (plugin agents included), minus the
@@ -101,6 +102,17 @@ const isForce = (force: string | undefined): boolean => force === '1' || force =
 
 const w = hub.workspaces;
 const m = hub.managers;
+
+/** Managers as the caller sees them: owners named, the caller's access added. */
+const managerViews = <T extends { ownerUserId?: string; createdByUserId?: string }>(
+  managers: readonly T[],
+  context: HubRpcContext,
+) => withOwnerViews(managers, context, { access: true });
+
+const managerView = async <T extends { ownerUserId?: string; createdByUserId?: string }>(
+  manager: T,
+  context: HubRpcContext,
+) => (await managerViews([manager], context))[0]!;
 
 export const workspacesRouter = hub.workspaces.router({
   // Workspaces are host-machine state; the hosted path holds none, and an empty
@@ -366,7 +378,7 @@ export const workspacesRouter = hub.workspaces.router({
     .handler(async ({ context, input: { params } }) => {
       const managers = await context.backend.listWorkspaceManagers(params.id);
       if (!managers) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return { managers };
+      return { managers: await managerViews(managers, context) };
     }),
 
   // Runs the agent LOCALLY, in a session the hub owns. A `sessionId` some
@@ -381,11 +393,12 @@ export const workspacesRouter = hub.workspaces.router({
           agent: body.agent,
           ...(body.sessionId ? { sessionId: body.sessionId } : {}),
           ...(body.restart !== undefined ? { restart: body.restart } : {}),
+          ...(context.userId ? { ownerUserId: context.userId } : {}),
         },
         await timelineMeta(context, context.backend, { wsId: params.id }),
       );
       if (!res.ok) throw carrierError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   // A session another machine just opened. With heartbeat, the only manager
@@ -416,11 +429,15 @@ export const workspacesRouter = hub.workspaces.router({
             : {}),
           ...(body.sessionId ? { sessionId: body.sessionId } : {}),
           ...(body.argv ? { argv: body.argv } : {}),
+          // From the caller, never the body: a new record is the caller's.
+          ...(context.userId
+            ? { ownerUserId: context.userId, createdByUserId: context.userId }
+            : {}),
         },
         await timelineMeta(context, context.backend, { wsId: params.id }),
       );
       if (!res.ok) throw managerError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   // `supported: false` means this agent's session format is not one we can resume.
@@ -444,10 +461,13 @@ export const managersRouter = hub.managers.router({
       return next({ context: { backend: backend as HubBackend | null } });
     })
     .handler(async ({ context, input: { query } }) => ({
-      managers: await context.backend!.listManagers({
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
-      }),
+      managers: await managerViews(
+        await context.backend!.listManagers({
+          ...(query.status ? { status: query.status } : {}),
+          ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+        }),
+        context,
+      ),
     })),
 
   // Matched by (agent, sessionId). When no workspace contains `cwd`, one is
@@ -457,6 +477,7 @@ export const managersRouter = hub.managers.router({
     .use(jsonBody)
     .handler(async ({ context, input: { body } }) => {
       const res = await context.backend.detectManager({
+        ...(context.userId ? { ownerUserId: context.userId } : {}),
         agent: body.agent,
         sessionId: body.sessionId,
         cwd: body.cwd,
@@ -485,14 +506,14 @@ export const managersRouter = hub.managers.router({
       }
       return {
         status: res.created ? (201 as const) : (200 as const),
-        body: { manager: res.manager, workspace: res.workspace },
+        body: { manager: await managerView(res.manager, context), workspace: res.workspace },
       };
     }),
 
   get: m.get.use(backendOr404('manager')).handler(async ({ context, input: { params } }) => {
     const manager = await context.backend.getManager(params.id);
     if (!manager) throw apiError('not_found', `unknown manager ${params.id}`);
-    return manager;
+    return managerView(manager, context);
   }),
 
   // Refused (409) while it runs: the record is the only handle on that session
@@ -518,7 +539,7 @@ export const managersRouter = hub.managers.router({
     .handler(async ({ context, input: { params, body } }) => {
       const res = await context.backend.pinManager(params.id, body.pinned);
       if (!res.ok) throw managerError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   resume: m.resume.use(withBackend).handler(async ({ context, input: { params } }) => {
@@ -527,7 +548,7 @@ export const managersRouter = hub.managers.router({
       await timelineMeta(context, context.backend),
     );
     if (!res.ok) throw carrierError(res);
-    return res.manager;
+    return managerView(res.manager, context);
   }),
 
   attach: m.attach.use(withBackend).handler(async ({ context, input: { params } }) => {
@@ -536,7 +557,7 @@ export const managersRouter = hub.managers.router({
       if (res.error === TMUX_MISSING) throw apiError('backend_unavailable', res.error);
       throw managerError(res);
     }
-    return res.manager;
+    return managerView(res.manager, context);
   }),
 
   notes: m.notes
@@ -572,7 +593,7 @@ export const managersRouter = hub.managers.router({
         ...(body.ptyAttach ? { ptyAttach: body.ptyAttach } : {}),
       });
       if (!res.ok) throw managerError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   // Appends one id and can neither move nor remove anything, which is why it is
@@ -604,7 +625,11 @@ export const managersRouter = hub.managers.router({
         await timelineMeta(context, context.backend),
       );
       if (!res.ok) throw carrierError(res);
-      return { delivered: res.delivered, manager: res.manager, event: res.event };
+      return {
+        delivered: res.delivered,
+        manager: await managerView(res.manager, context),
+        event: res.event,
+      };
     }),
 });
 

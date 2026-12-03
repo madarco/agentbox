@@ -237,8 +237,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   // Wrapped here rather than threaded through create()'s many return paths, and
   // best-effort — a bookkeeping miss must never fail a create that succeeded.
   const createBox = hub.create;
-  hub.create = async (input, meta, scope) => {
-    const res = await createBox(input, meta, scope);
+  hub.create = async (input, meta, scope, owner) => {
+    const res = await createBox(input, meta, scope, owner);
     if (res.ok && input.managerId) {
       const attached = await managers
         .attachManagerBox(input.managerId, { boxJobId: res.jobId })

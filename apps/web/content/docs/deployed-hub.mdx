@@ -149,6 +149,25 @@ of an owner invitation.
 **Teams** group members. For now a team is a label: everyone in the organization sees every box.
 The default team cannot be deleted.
 
+### Who a box belongs to
+
+On a hub with accounts every box has an **owner**: the person whose box it is. A box you create
+is yours. You can create one for another member instead, with `agentbox create --owner <user-id>`
+or `ownerUserId` on [`POST /boxes`](/docs/api#creating-a-box). The hub refuses a user who is not
+a member of the organization. Whoever asked is recorded beside the owner as the box's creator. A
+box a manager session asks for belongs to that manager's owner, and a clone belongs to its
+source's owner.
+
+The box page, `agentbox ls` (an OWNER column) and the API show the owner and the creator.
+Re-registering a box (a start, a resume, a hub restart) never changes its owner. Manager sessions
+and create jobs have an owner too.
+
+Ownership is shown, not enforced: every member who could act on a box before still can. Later
+releases will use it to run a box on its owner's subscription and git identity, and to keep
+terminals to the owner. When a hub that already had accounts upgrades, it gives every box, job and
+manager it holds from before owners to its first owner (the seeded admin) once. A local hub has no
+accounts, so its boxes have no owner.
+
 Each person manages their own sign-in under **You > Security** (authenticator app, backup codes,
 passkeys) and their name and password under **You > My profile**. Turning the authenticator app
 off, making new backup codes or adding a passkey asks for the password (and a current code when the

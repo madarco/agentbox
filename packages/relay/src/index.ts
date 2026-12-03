@@ -90,7 +90,7 @@ export {
   handleCredentialsDead,
   parseCredentialsDead,
 } from './credentials-dead.js';
-export { type Store, type PromptRow } from './store/store.js';
+export { type Store, type PromptRow, type UnownedAssigned } from './store/store.js';
 export { MemoryStore, type MemoryStoreParts } from './store/memory-store.js';
 export { gateApproval, type ApprovalGate, type GateDeps, type PromptMode } from './permission.js';
 export { resolveWorktree } from './worktree.js';

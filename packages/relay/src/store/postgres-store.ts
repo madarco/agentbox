@@ -1,10 +1,11 @@
 import {
   DEFAULT_TENANT_SCOPE,
+  OWNER_COLUMNS,
   ensureTenantColumnsPg,
   type TenantFilter,
   type TenantScope,
 } from '@agentbox/core';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 import type { BoxStatusSnapshot } from '../status-store.js';
@@ -12,6 +13,7 @@ import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
 import { RELAY_EVENT_RING_SIZE } from '../types.js';
 import {
   PG_SCHEMA_SQL,
+  STORE_OWNER_TABLES,
   STORE_TENANT_TABLES,
   pgBoxStatus,
   pgBoxes,
@@ -22,7 +24,7 @@ import {
   rowToJob,
   rowToPrompt,
 } from './schema.js';
-import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store, UnownedAssigned } from './store.js';
 import { withPgClient } from './pg-client.js';
 import { tenantWhere } from './tenant.js';
 
@@ -87,7 +89,10 @@ export class PostgresStore implements Store {
   async migrate(): Promise<void> {
     const pool = await this.pool();
     await pool.query(PG_SCHEMA_SQL);
-    await withPgClient(pool, (client) => ensureTenantColumnsPg(client, STORE_TENANT_TABLES));
+    await withPgClient(pool, async (client) => {
+      await ensureTenantColumnsPg(client, STORE_TENANT_TABLES);
+      await ensureTenantColumnsPg(client, STORE_OWNER_TABLES, { columns: OWNER_COLUMNS });
+    });
   }
 
   /** Release the pool (tests / graceful shutdown). No-op for an injected pool. */
@@ -119,10 +124,18 @@ export class PostgresStore implements Store {
         originUrl: reg.originUrl ?? null,
         data: reg,
         registeredAt: new Date(reg.registeredAt),
+        ownerUserId: reg.ownerUserId ?? null,
+        createdByUserId: reg.createdByUserId ?? null,
       })
       .onConflictDoUpdate({
         target: pgBoxes.boxId,
-        set: { token: reg.token, originUrl: reg.originUrl ?? null, data: reg },
+        set: {
+          token: reg.token,
+          originUrl: reg.originUrl ?? null,
+          data: reg,
+          ownerUserId: reg.ownerUserId ?? null,
+          createdByUserId: reg.createdByUserId ?? null,
+        },
       });
   }
 
@@ -183,6 +196,29 @@ export class PostgresStore implements Store {
   async countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
     return db.$count(pgBoxes, tenantWhere(pgBoxes.organizationId, filter));
+  }
+
+  async assignUnowned(userId: string): Promise<UnownedAssigned> {
+    const db = await this.db();
+    const boxes = await db
+      .update(pgBoxes)
+      .set({
+        ownerUserId: userId,
+        data: sql`jsonb_set(${pgBoxes.data}, '{ownerUserId}', to_jsonb(${userId}::text))`,
+      })
+      .where(isNull(pgBoxes.ownerUserId))
+      .returning({ boxId: pgBoxes.boxId });
+    const jobs = await db
+      .update(pgCreateJobs)
+      .set({ ownerUserId: userId })
+      .where(isNull(pgCreateJobs.ownerUserId))
+      .returning({ id: pgCreateJobs.id });
+    const prompts = await db
+      .update(pgPrompts)
+      .set({ ownerUserId: userId })
+      .where(isNull(pgPrompts.ownerUserId))
+      .returning({ id: pgPrompts.id });
+    return { boxes: boxes.length, jobs: jobs.length, prompts: prompts.length };
   }
 
   // --- events ---
@@ -321,6 +357,7 @@ export class PostgresStore implements Store {
         result: row.result ?? null,
         createdAt: new Date(row.createdAt),
         expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
+        ownerUserId: row.ownerUserId ?? null,
       })
       .onConflictDoNothing({ target: pgPrompts.id });
   }
@@ -409,6 +446,8 @@ export class PostgresStore implements Store {
         createdAt: new Date(job.createdAt),
         startedAt: job.startedAt ? new Date(job.startedAt) : null,
         finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
+        ownerUserId: job.ownerUserId ?? null,
+        createdByUserId: job.createdByUserId ?? null,
       })
       .onConflictDoNothing({ target: pgCreateJobs.id });
   }

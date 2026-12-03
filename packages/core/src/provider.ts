@@ -259,6 +259,12 @@ export interface CreateBoxRequest {
    * default one. A box never moves: only the first registration reads it.
    */
   tenant?: TenantScope;
+  /**
+   * Whose box it is and who asked for it, on a hub with users (`BoxOwnerStamp`).
+   * Recorded on the box and its registration; only the first registration reads it.
+   */
+  ownerUserId?: string;
+  createdByUserId?: string;
   withPlaywright?: boolean;
   withEnv?: boolean;
   /** Workspace-relative host file paths to seed into /workspace at create. */

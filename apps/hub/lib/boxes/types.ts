@@ -99,6 +99,23 @@ export interface AgentStatusWire {
   usage?: AgentLiveUsage;
 }
 
+/** A person as a payload names them: their id and display name. */
+export interface UserRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * What the caller may do with a box, computed by the hub so clients do not
+ * repeat the rules. Informational in this release: nothing refuses on it yet.
+ */
+export interface BoxAccess {
+  /** Open a terminal on the box: its owner, a box with no owner, or an operator key. */
+  attach: boolean;
+  /** Make the box theirs: any signed-in member who is not its owner. */
+  reassign: boolean;
+}
+
 export interface Box {
   id: string;
   projectId: string;
@@ -184,6 +201,14 @@ export interface Box {
   // created this box. Like `tasks`, silence means "no data": a box made from the
   // web UI or the tray has no manager, and the hosted path holds none at all.
   managerId?: string;
+  // Whose box it is and who asked for it, as user ids, on a hub with users.
+  // Internal: the boxes procedures turn them into `owner`, `createdBy` and
+  // `access` for the caller (`app/(boxes)/lib/box-owner.ts`) and drop them.
+  ownerUserId?: string;
+  createdByUserId?: string;
+  owner?: UserRef;
+  createdBy?: UserRef;
+  access?: BoxAccess;
   // The box's pull request, from the workspace timeline (matched by box id, else
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":
   // no known PR, no workspace, or the hosted path.

@@ -21,6 +21,8 @@ import {
   type PromptAnswer,
   DEFAULT_TENANT_SCOPE,
   explicitTenant,
+  ownerStampOf,
+  type BoxOwnerStamp,
   type TenantScope,
 } from '@agentbox/core';
 import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@agentbox/relay';
@@ -146,6 +148,7 @@ export function createBoxCreateBackend({
   async function createViaControlPlane(
     input: CreateBoxInput,
     scope: TenantScope,
+    owner: BoxOwnerStamp,
   ): Promise<CreateBoxResult> {
     if (process.env.AGENTBOX_HUB_WORKER !== 'on' || !handle.store.enqueueCreateJob) {
       const what = input.repoUrl ?? `project ${input.projectId ?? '(none)'}`;
@@ -216,6 +219,7 @@ export function createBoxCreateBackend({
         status: 'queued',
         request: mapped.request,
         createdAt: new Date().toISOString(),
+        ...ownerStampOf(owner),
       },
       scope,
     );
@@ -231,7 +235,7 @@ export function createBoxCreateBackend({
   }
 
   return {
-    async create(input, _meta, scope = DEFAULT_TENANT_SCOPE): Promise<CreateBoxResult> {
+    async create(input, _meta, scope = DEFAULT_TENANT_SCOPE, owner = {}): Promise<CreateBoxResult> {
       try {
         // The canonical fork (same route, behavior differs inside): a `repoUrl`
         // (or a projectId with no local folder — a control box's projects are
@@ -286,6 +290,7 @@ export function createBoxCreateBackend({
           return await createViaControlPlane(
             persistent === undefined ? input : { ...input, opts: { ...input.opts, persistent } },
             scope,
+            owner,
           );
         }
         // Provider gate (defense-in-depth: a client could bypass the disabled UI
@@ -490,6 +495,7 @@ export function createBoxCreateBackend({
             persistent,
             ...(o.skills ? { skills: o.skills } : {}),
             ...(explicitTenant(scope) ? { tenant: scope } : {}),
+            ...ownerStampOf(owner),
             resync: o.resync,
             sharedDockerCache: o.sharedDockerCache,
             portless: o.portless,

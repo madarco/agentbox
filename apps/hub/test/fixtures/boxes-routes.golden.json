@@ -1189,7 +1189,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1209,7 +1210,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1350,7 +1352,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1371,7 +1374,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1401,7 +1405,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1417,6 +1422,11 @@
   "body": "{\"jobId\":\"job-1\"}",
   "backend": [
    {
+    "getManager": [
+     "0123456789abcdef"
+    ]
+   },
+   {
     "create": [
      {
       "managerId": "0123456789abcdef",
@@ -1427,7 +1437,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1545,7 +1556,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -2489,6 +2501,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2501,7 +2518,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2518,6 +2537,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2530,7 +2554,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2557,6 +2583,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2569,7 +2600,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2596,6 +2629,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2608,7 +2646,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2636,6 +2676,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2648,7 +2693,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2665,6 +2712,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2677,7 +2729,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2696,6 +2750,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2708,7 +2767,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2770,6 +2831,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2786,7 +2852,9 @@
         "email": "a@example.com"
        }
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -4120,7 +4188,8 @@
        "turn": 3,
        "prompt": "do it"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4144,7 +4213,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4164,7 +4234,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4330,6 +4401,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -4342,7 +4418,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -4607,7 +4685,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4773,6 +4852,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -4785,7 +4869,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -5274,6 +5360,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -5284,7 +5375,9 @@
       "opts": {
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -5503,7 +5596,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -5528,7 +5622,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]

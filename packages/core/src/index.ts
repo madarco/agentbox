@@ -16,13 +16,21 @@ export {
   DEFAULT_TENANT_SCOPE,
   organizationOf,
 } from './tenant.js';
-export type { PgTenantClient, SqliteTenantDb, TenantColumnsOptions } from './tenant-columns.js';
+export type {
+  ColumnSpec,
+  PgTenantClient,
+  SqliteTenantDb,
+  TenantColumnsOptions,
+} from './tenant-columns.js';
 export {
+  OWNER_COLUMNS,
   ensureTenantColumns,
   ensureTenantColumnsPg,
   TENANT_ORGANIZATION_COLUMN,
   TENANT_TEAM_COLUMN,
 } from './tenant-columns.js';
+export type { BoxOwnerStamp } from './box-owner.js';
+export { mergeOwnerStamp, ownerStampOf } from './box-owner.js';
 export { parseProviderWarning, providerWarning } from './provider-warning.js';
 export type { AgentLauncher } from './agent.js';
 export { resolveAgentLauncher } from './agent.js';

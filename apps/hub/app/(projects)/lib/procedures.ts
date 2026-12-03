@@ -18,6 +18,7 @@ import { DEVICE_ID_HEADER } from '@/lib/peer';
 import type { RequestActor } from '@/lib/request-actor';
 import { isMultiRepoProjectId } from './multi-repo-id';
 import { restoreCreateInput } from './restore-create';
+import { resolveCreateOwner } from '../../(boxes)/lib/box-owner';
 import { getProjectSeedStatus, seedSlugsFor } from './seed-status';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
@@ -201,10 +202,15 @@ export const projectsRouter = hub.projects.router({
   restore: p.restore
     .use(withBackend)
     .use(rejectInvalidJson)
-    .handler(async ({ context: { backend, tenant }, input }) => {
+    .handler(async ({ context, input }) => {
+      const { backend, tenant } = context;
       const prepared = await backend.prepareRestore(input.params.id, input.body, tenant);
       if (!prepared.ok) throw actionError(prepared.error);
-      const created = await backend.create(restoreCreateInput(prepared), undefined, tenant);
+      // A backup records no owner: the restored bot is the caller's.
+      const owner = await resolveCreateOwner({
+        caller: { userId: context.userId, organizationId: context.organizationId },
+      });
+      const created = await backend.create(restoreCreateInput(prepared), undefined, tenant, owner);
       if (!created.ok) throw actionError(created.error);
       return {
         jobId: created.jobId,

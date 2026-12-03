@@ -37,6 +37,11 @@ import type { HubContractClient } from './hub-contract-client.js';
  */
 export interface HubApiBox {
   id: string;
+  /** Whose box it is and who asked, on a hub with users (absent elsewhere). */
+  owner?: { id: string; name: string };
+  createdBy?: { id: string; name: string };
+  /** What the caller may do with it, computed by the hub. */
+  access?: { attach: boolean; reassign: boolean };
   /** A box with two or more repos: each one's folder (`.` at /workspace), key and branch. */
   repos?: Array<{ path: string; repoKey?: string; branch: string; primary?: boolean }>;
   /** Named LLM account per agent (`{ claude: 'work' }`); absent = default logins. */
@@ -268,6 +273,8 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
 
 /** Body for `POST /api/v1/boxes` — mirrors the hub's `CreateBoxInput`. */
 export interface HubApiCreateBoxInput {
+  /** The member the box is for (`--owner`); default the caller. */
+  ownerUserId?: string;
   /** Exactly one of projectId / repoUrl / repos; `repos` may narrow a multi-repo projectId. */
   projectId?: string;
   repoUrl?: string;

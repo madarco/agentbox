@@ -483,10 +483,13 @@ function renderTable(
   hub?: HubLinkTarget,
 ): string {
   const color = !!stream.isTTY && !process.env.NO_COLOR;
+  // Only a hub with users names owners; a one-person hub keeps today's columns.
+  const owners = boxes.some((b) => b.owner);
   const header = [
     'N',
     'NAME',
     'STATE',
+    ...(owners ? ['OWNER'] : []),
     'AGENT',
     'SUBSCRIPTION',
     'SHELLS',
@@ -499,6 +502,7 @@ function renderTable(
     plain(typeof b.projectIndex === 'number' ? String(b.projectIndex) : ''),
     plain(boxLabelOf(b)),
     plain(stateCell(b)),
+    ...(owners ? [plain(b.owner?.name ?? '-')] : []),
     // One column for every agent (claude / codex / opencode) — see agentSummary.
     plain(agentSummary(b)),
     plain(subscriptionSummary(b)),

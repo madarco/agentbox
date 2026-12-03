@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
 import { asReturned } from './as-returned.js';
+import { accessSchema, ownerFields } from './owners.js';
 
 // ── shared input pieces ──
 
@@ -503,6 +504,8 @@ export const managerSchema = z
     startedAt: z.string().optional(),
     stoppedAt: z.string().optional(),
     lastExit: z.number().optional(),
+    ...ownerFields,
+    access: accessSchema.optional(),
   })
   .describe('A host agent session that creates and watches boxes. Many per workspace.');
 export type Manager = z.infer<typeof managerSchema>;

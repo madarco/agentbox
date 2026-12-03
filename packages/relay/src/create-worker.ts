@@ -1,5 +1,7 @@
 import {
   ALL_ORGANIZATIONS,
+  ownerStampOf,
+  type BoxOwnerStamp,
   type TenantScope,
   classifyLifecycleError,
   createStepClock,
@@ -51,6 +53,8 @@ export type CreateBoxFn = (
   onStep?: (step: LifecycleStep) => void,
   /** The organization and team the job was enqueued for; the box registers there. */
   tenant?: TenantScope,
+  /** Whose box it is and who asked (the job's stamp); the box registers with it. */
+  owner?: BoxOwnerStamp,
 ) => Promise<{ boxId: string; agentStartError?: string; warnings?: string[] }>;
 
 /**
@@ -125,6 +129,8 @@ export interface CreateBoxDeps {
     opts?: CreateJobRequest['opts'];
     /** The organization and team the box registers under. */
     tenant?: TenantScope;
+    /** Whose box it is and who asked (`BoxOwnerStamp`); recorded and registered. */
+    owner?: BoxOwnerStamp;
     onLog?: (line: string) => void;
     /** Pass to `provider.create` as `onStep`, and mark the agent start with it. */
     onStep?: (step: LifecycleStep) => void;
@@ -482,7 +488,7 @@ async function committedExtras(
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
 export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
-  return async (request, jobId, onStep, tenant) => {
+  return async (request, jobId, onStep, tenant, owner) => {
     const log = deps.logFor?.(jobId) ?? deps.log ?? (() => {});
     const step = onStep ?? (() => {});
     const dir = deps.tmpDir(jobId);
@@ -613,6 +619,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         // with defaults where the user asked for a snapshot / image / env / etc.
         opts: request.opts,
         ...(tenant ? { tenant } : {}),
+        ...(owner && (owner.ownerUserId || owner.createdByUserId) ? { owner } : {}),
         onLog: log,
         onStep: step,
       });
@@ -656,6 +663,7 @@ export async function drainOneCreateJob(
       job.id,
       (s) => clock.begin(s),
       job.tenant,
+      ownerStampOf(job),
     );
     const warned = warnings?.length ? { warnings } : {};
     if (agentStartError) {

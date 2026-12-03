@@ -1,3 +1,4 @@
+import { mergeOwnerStamp } from '@agentbox/core';
 import type { BoxRegistration } from './types.js';
 
 /** A project id as a registration may carry it: a short token, never a path. */
@@ -5,11 +6,21 @@ function projectIdOf(v: unknown): string | undefined {
   return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v) ? v : undefined;
 }
 
+type Stamped =
+  | 'repoKey'
+  | 'originMachineId'
+  | 'originMachineLabel'
+  | 'originFolder'
+  | 'projectId'
+  | 'ownerUserId'
+  | 'createdByUserId';
+
 /**
  * The origin stamp of a (re-)registration. Most re-registers (start, resume,
  * rehydrate) send no origin at all, and one from another PC must not claim the
  * box: the repo key is refreshed when sent, the origin machine is kept from
- * the first registration that named one.
+ * the first registration that named one. The owner likewise: a re-register
+ * never changes it, only a reassign does.
  */
 export function mergeRegistrationOrigin(
   body: {
@@ -18,17 +29,11 @@ export function mergeRegistrationOrigin(
     originMachineLabel?: unknown;
     originFolder?: unknown;
     projectId?: unknown;
+    ownerUserId?: unknown;
+    createdByUserId?: unknown;
   },
-  existing:
-    | Pick<
-        BoxRegistration,
-        'repoKey' | 'originMachineId' | 'originMachineLabel' | 'originFolder' | 'projectId'
-      >
-    | undefined,
-): Pick<
-  BoxRegistration,
-  'repoKey' | 'originMachineId' | 'originMachineLabel' | 'originFolder' | 'projectId'
-> {
+  existing: Pick<BoxRegistration, Stamped> | undefined,
+): Pick<BoxRegistration, Stamped> {
   const str = (v: unknown): string | undefined =>
     typeof v === 'string' && v.length > 0 ? v : undefined;
   const repoKey = str(body.repoKey) ?? existing?.repoKey;
@@ -54,5 +59,6 @@ export function mergeRegistrationOrigin(
     ...(originMachineId ? { originMachineId } : {}),
     ...(originMachineLabel ? { originMachineLabel } : {}),
     ...(originFolder ? { originFolder } : {}),
+    ...mergeOwnerStamp(body, existing),
   };
 }

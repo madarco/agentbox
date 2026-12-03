@@ -950,6 +950,41 @@ async function main(): Promise<void> {
   const sink = await configureTimelineSinkFromConfig({ warn });
   const managerRecords = await configureManagerStoreFromConfig({ warn });
   globalThis.__AGENTBOX_HUB_BACKEND = createHubBackend(daemon.handle);
+  // A hub that has users: rows from before owners go to its first owner, once.
+  if (bootMode === 'password') {
+    const [{ backfillOwners, OWNER_BACKFILL_MARKER }, people, relay, sandboxCore] =
+      await Promise.all([
+        import('./app/(boxes)/lib/owner-backfill'),
+        import('./app/(iam)/lib/people'),
+        import('@agentbox/relay'),
+        import('@agentbox/sandbox-core'),
+      ]);
+    const relayStore = daemon.handle.store;
+    await backfillOwners({
+      firstOwner: () => people.firstOwnerId(),
+      marker: people.authMarker(OWNER_BACKFILL_MARKER),
+      records: async (userId) => {
+        let n = 0;
+        await sandboxCore.mutateState((state) => ({
+          ...state,
+          boxes: state.boxes.map((b) => {
+            if (b.ownerUserId) return b;
+            n++;
+            return { ...b, ownerUserId: userId };
+          }),
+        }));
+        return n;
+      },
+      ...(relayStore.assignUnowned
+        ? { store: (userId: string) => relayStore.assignUnowned!(userId) }
+        : {}),
+      managers: (userId) =>
+        managerRecords.kind === 'remote' ? Promise.resolve(0) : relay.assignUnownedManagers(userId),
+      log: warn,
+    }).catch((e: unknown) => {
+      warn(`owners: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
   // Lab benchmark runs: after the backend, which creates and destroys their boxes.
   globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED = benchLabEnabled;
   await openBenchLab(HISTORY_DB_PATH, globalThis.__AGENTBOX_HUB_BACKEND, perf, perfTurns)

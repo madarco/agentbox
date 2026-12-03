@@ -39,6 +39,24 @@ export const STORE_TENANT_TABLES = [
   'create_jobs',
 ] as const;
 
+/**
+ * The owner columns (`OWNER_COLUMNS` in core), added by `ensureTenantColumns`
+ * with `columns: OWNER_COLUMNS` after the CREATE TABLE statements, like the
+ * tenant ones. A box's are a copy of its registration's `ownerUserId` /
+ * `createdByUserId`, which stay the source of truth.
+ */
+export const STORE_OWNER_TABLES = ['boxes', 'prompts', 'create_jobs'] as const;
+
+const pgOwner = () => ({
+  ownerUserId: pg.text('owner_user_id'),
+  createdByUserId: pg.text('created_by_user_id'),
+});
+
+const sqOwner = () => ({
+  ownerUserId: sq.text('owner_user_id'),
+  createdByUserId: sq.text('created_by_user_id'),
+});
+
 const pgTenant = () => ({
   organizationId: pg.text('organization_id').notNull().default(DEFAULT_ORGANIZATION_ID),
   teamId: pg.text('team_id').default(DEFAULT_TEAM_ID),
@@ -53,6 +71,7 @@ const sqTenant = () => ({
 
 export const pgBoxes = pg.pgTable('boxes', {
   ...pgTenant(),
+  ...pgOwner(),
   boxId: pg.text('box_id').primaryKey(),
   token: pg.text('token').notNull(),
   originUrl: pg.text('origin_url'),
@@ -81,6 +100,7 @@ export const pgBoxStatus = pg.pgTable('box_status', {
 
 export const pgPrompts = pg.pgTable('prompts', {
   ...pgTenant(),
+  ...pgOwner(),
   id: pg.text('id').primaryKey(),
   boxId: pg.text('box_id').notNull(),
   ev: pg.jsonb('ev').$type<PromptAskEvent>().notNull(),
@@ -96,6 +116,7 @@ export const pgPrompts = pg.pgTable('prompts', {
 
 export const pgCreateJobs = pg.pgTable('create_jobs', {
   ...pgTenant(),
+  ...pgOwner(),
   id: pg.text('id').primaryKey(),
   status: pg.text('status').$type<CreateJobRow['status']>().notNull(),
   request: pg.jsonb('request').$type<CreateJobRow['request']>().notNull(),
@@ -169,6 +190,7 @@ export const sqliteBoxes = sq.sqliteTable(
   'boxes',
   {
     ...sqTenant(),
+    ...sqOwner(),
     boxId: sq.text('box_id').primaryKey(),
     token: sq.text('token').notNull(),
     originUrl: sq.text('origin_url'),
@@ -205,6 +227,7 @@ export const sqlitePrompts = sq.sqliteTable(
   'prompts',
   {
     ...sqTenant(),
+    ...sqOwner(),
     id: sq.text('id').primaryKey(),
     boxId: sq.text('box_id').notNull(),
     ev: sq.text('ev', { mode: 'json' }).$type<PromptAskEvent>().notNull(),
@@ -224,6 +247,7 @@ export const sqliteCreateJobs = sq.sqliteTable(
   'create_jobs',
   {
     ...sqTenant(),
+    ...sqOwner(),
     id: sq.text('id').primaryKey(),
     status: sq.text('status').$type<CreateJobRow['status']>().notNull(),
     request: sq.text('request', { mode: 'json' }).$type<CreateJobRow['request']>().notNull(),
@@ -338,6 +362,7 @@ export interface PromptDbRow {
   result: GitRpcResult | null;
   createdAt: DbTimestamp;
   expiresAt: DbTimestamp | null;
+  ownerUserId?: string | null;
 }
 
 export function rowToPrompt(r: PromptDbRow): PromptRow {
@@ -353,6 +378,7 @@ export function rowToPrompt(r: PromptDbRow): PromptRow {
     result: r.result ?? undefined,
     createdAt: toIso(r.createdAt),
     expiresAt: toIsoOrUndefined(r.expiresAt),
+    ...(r.ownerUserId ? { ownerUserId: r.ownerUserId } : {}),
   };
 }
 
@@ -367,6 +393,8 @@ export interface CreateJobDbRow {
   createdAt: DbTimestamp;
   startedAt: DbTimestamp | null;
   finishedAt: DbTimestamp | null;
+  ownerUserId?: string | null;
+  createdByUserId?: string | null;
 }
 
 export function rowToJob(r: CreateJobDbRow): CreateJobRow {
@@ -380,5 +408,7 @@ export function rowToJob(r: CreateJobDbRow): CreateJobRow {
     startedAt: toIsoOrUndefined(r.startedAt),
     finishedAt: toIsoOrUndefined(r.finishedAt),
     tenant: { organizationId: r.organizationId, teamId: r.teamId },
+    ...(r.ownerUserId ? { ownerUserId: r.ownerUserId } : {}),
+    ...(r.createdByUserId ? { createdByUserId: r.createdByUserId } : {}),
   };
 }

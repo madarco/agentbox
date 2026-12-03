@@ -254,8 +254,8 @@ export function withBoxActivity(hub: HubBackend, deps: BackendDeps): HubBackend 
   const gitPushHost = hub.gitPushHost.bind(hub);
   const createCheckpoint = hub.createCheckpoint.bind(hub);
 
-  hub.create = async (input, meta, scope) => {
-    const res = await create(input, meta, scope);
+  hub.create = async (input, meta, scope, owner) => {
+    const res = await create(input, meta, scope, owner);
     if (!res.ok) return res;
     const name = input.name?.trim();
     const provider = canonicalActivityProvider(input.provider, input.opts?.remoteHost);

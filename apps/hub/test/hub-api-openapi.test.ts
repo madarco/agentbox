@@ -113,7 +113,13 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   WorkspaceProject: ['projectId'],
   // multi-repo Phase 6: several repos in one create.
   // Phase 6b: a folder of clones' top agentbox.yaml.
-  CreateBox: ['repos', 'config'],
+  // Owners (multi-user): the member a box is for.
+  CreateBox: ['repos', 'config', 'ownerUserId'],
+  // Owners (multi-user): whose it is, who asked, what the caller may do.
+  Box: ['owner', 'createdBy', 'access'],
+  Job: ['owner', 'createdBy'],
+  JobListItem: ['owner', 'createdBy'],
+  Manager: ['owner', 'createdBy', 'access'],
   // A device's owner (multi-user Phase 2).
   Device: ['user', 'ownerUnconfirmed'],
 };

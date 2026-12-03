@@ -21,6 +21,7 @@ import {
   primaryAgent,
   primaryGitWorktree,
   registrationFromRecord,
+  ownerStampOf,
   resolveSyncTopology,
   RefusalError,
   UserFacingError,
@@ -768,6 +769,7 @@ export function createCloudProvider(
             autoApproveSafeHostActions: box.autoApproveSafeHostActions,
             ...(box.skills ? { skills: box.skills } : {}),
             ...(box.tenant ? { tenant: box.tenant } : {}),
+            ...ownerStampOf(box),
             // Keep the adoption material fresh across resumes. The VM's public
             // IP can change on a stop/start, so prefer the live handle's value
             // over the persisted one.
@@ -1585,6 +1587,7 @@ export function createCloudProvider(
                 autoApproveSafeHostActions,
                 ...(req.skills ? { skills: req.skills } : {}),
                 ...(req.tenant ? { tenant: req.tenant } : {}),
+                ...ownerStampOf(req),
                 // Adoption material: everything a PC needs to rebuild this
                 // box's BoxRecord from the registration alone (`hub adopt`).
                 publicHost: handle.publicHost,
@@ -1684,6 +1687,7 @@ export function createCloudProvider(
               autoApproveSafeHostActions,
               ...(req.skills ? { skills: req.skills } : {}),
               ...(req.tenant ? { tenant: req.tenant } : {}),
+              ...ownerStampOf(req),
               // Repo identity so a thin client can map this box to a local
               // project by origin (Step 4 adoption); best-effort.
               originUrl: registeredOriginUrl,
@@ -1751,6 +1755,7 @@ export function createCloudProvider(
           autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
           ...(req.skills ? { skills: req.skills } : {}),
           ...(req.tenant ? { tenant: req.tenant } : {}),
+          ...ownerStampOf(req),
           persistent: persistent ? true : undefined,
           carry: carrySummary,
           portlessAlias: portlessAliasName,

@@ -1,6 +1,6 @@
 // The create jobs: the local file queue's and, on a control box, the Store's.
 import { ownsQueueJob } from './box-scope';
-import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
+import { DEFAULT_TENANT_SCOPE, ownerStampOf } from '@agentbox/core';
 import { loadQueue, queueLogPath, readJob, writeQueueLoginCode } from '@agentbox/relay';
 import type { HubBackend, JobListItem } from '../../../lib/boxes/backend-types';
 import type { BoxBackendDeps } from './box-access';
@@ -34,6 +34,7 @@ export function createJobsBackend({
           name: cp.request.name,
           agent: cp.request.agent,
           createdAt: cp.createdAt,
+          ...ownerStampOf(cp),
           ...createJobTiming(cp),
         };
       }
@@ -60,6 +61,7 @@ export function createJobsBackend({
         name: job.boxName || undefined,
         agent: job.noAgent ? 'none' : job.agent,
         createdAt: job.createdAt,
+        ...ownerStampOf(job.createOpts),
         ...queueJobTiming(job),
       };
     },
@@ -84,6 +86,7 @@ export function createJobsBackend({
           name: j.boxName || undefined,
           agent: j.noAgent ? 'none' : j.agent,
           createdAt: j.createdAt,
+          ...ownerStampOf(j.createOpts),
           ...queueJobTiming(j),
         });
       }
@@ -98,6 +101,7 @@ export function createJobsBackend({
           name: j.request.name,
           agent: j.request.agent,
           createdAt: j.createdAt,
+          ...ownerStampOf(j),
           ...createJobTiming(j),
         });
       }

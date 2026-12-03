@@ -2388,7 +2388,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           typeof body.projectSlug === 'string' && body.projectSlug.length > 0
             ? body.projectSlug
             : undefined,
-        ...mergeRegistrationOrigin(body, existingReg),
+        // An enrolled PC does not say whose a box is: the owner comes from the
+        // hub's create path (worker, admin token), never from a device's body.
+        ...mergeRegistrationOrigin(
+          deviceOf(req) ? { ...body, ownerUserId: undefined, createdByUserId: undefined } : body,
+          existingReg,
+        ),
       };
       // A PC registers for the organization it was enrolled in, whatever it says.
       await store.registerBox(reg, deviceOf(req)?.tenant ?? parseTenant(body.tenant));

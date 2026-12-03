@@ -173,6 +173,16 @@ export default function BoxDetailPage() {
               ) : box.hasGit === false ? null : (
                 <DRow k="Branch" v={box.branch} mono />
               )}
+              {box.owner ? (
+                <DRow
+                  k="Owner"
+                  v={
+                    box.createdBy && box.createdBy.id !== box.owner.id
+                      ? `${box.owner.name} (created by ${box.createdBy.name})`
+                      : box.owner.name
+                  }
+                />
+              ) : null}
               <DRow k="Agent" v={<AgentLabel agent={box.agent} />} />
               <DRow k="Host" v={box.host} mono />
               {box.status === 'creating' || box.status === 'error' ? null : (
