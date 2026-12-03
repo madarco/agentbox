@@ -62,6 +62,10 @@ const ADDED_SINCE: readonly string[] = [
   'put /projects/{id}/repos',
   'get /projects/{id}/config',
   'put /projects/{id}/config',
+  // Reassign and the attach check (multi-user).
+  'post /boxes/{id}/assign',
+  'get /boxes/{id}/assign',
+  'post /boxes/{id}/attach',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
@@ -134,7 +138,12 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
  */
 const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
   // The signed-in person behind an activity row.
-  ['get /activity', ['properties', 'events', 'items', 'properties'], ['actorUserId']],
+  // And a reassign's previous and new owner.
+  [
+    'get /activity',
+    ['properties', 'events', 'items', 'properties'],
+    ['actorUserId', 'fromUserId', 'toUserId'],
+  ],
 ];
 
 /** Same, for a request body's inline item schema: `[method path, json path to its properties, fields]`. */

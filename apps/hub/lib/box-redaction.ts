@@ -8,12 +8,10 @@
 // (`https://user:token@host/...`) everywhere: a box's `originUrl`, a project's
 // `originUrl`, a workspace project's and a host project's `repoUrl`.
 //
-// - `vncUrl`: the noVNC link with the VNC password in its query (keyboard and
-//   mouse control of the box, which is admin-only: lib/access-policy.ts).
-// - `previewUrls`: token-authed preview URLs of a cloud box.
 // - `originUrl`: only its userinfo.
 //
-// `webUrl` stays: a member opens a box's web page.
+// `webUrl`, `vncUrl` and `previewUrls` stay: every member works on every box of
+// the organization, VNC included (lib/authz.ts).
 import type { Box } from './boxes/types';
 import { isRoleHigherOrEqual, type MemberRole } from './permissions';
 
@@ -36,13 +34,9 @@ export function stripUserinfo(url: string): string {
 
 export function redactBoxForRole<T extends Box>(box: T, role: MemberRole): T {
   if (isRoleHigherOrEqual(role, 'admin')) return box;
-  const out: T = {
-    ...box,
-    vncUrl: box.vncUrl === undefined ? undefined : null,
-    ...(typeof box.originUrl === 'string' ? { originUrl: stripUserinfo(box.originUrl) } : {}),
-  };
-  delete out.previewUrls;
-  return out;
+  return typeof box.originUrl === 'string'
+    ? { ...box, originUrl: stripUserinfo(box.originUrl) }
+    : box;
 }
 
 export function redactBoxesForRole<T extends Box>(boxes: T[], role: MemberRole): T[] {

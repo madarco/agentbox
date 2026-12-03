@@ -176,8 +176,14 @@ function bearerOf(header: string | undefined): string {
 function relayDeviceAuth(devices: DeviceService): {
   verify(token: string): { id: string; label: string; tenant: TenantScope } | null;
   onRevoked(listener: (deviceId: string) => void): () => void;
+  ownerOf(deviceId: string): string | null | undefined;
 } {
   return {
+    // Whose computer it is, for routing an owned box's host requests.
+    ownerOf: (deviceId) => {
+      const d = devices.list().find((x) => x.id === deviceId && x.revokedAt === null);
+      return d ? ((d as { userId?: string | null }).userId ?? null) : undefined;
+    },
     verify: (token) => {
       const d = devices.verifyToken(token);
       return d

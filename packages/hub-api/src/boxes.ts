@@ -20,7 +20,7 @@ import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
-import { accessSchema, ownerFields } from './owners.js';
+import { accessSchema, ownerFields, userRefSchema } from './owners.js';
 
 const isoDate = z.iso.datetime();
 
@@ -895,6 +895,32 @@ export const jobListItemSchema = z
   })
   .describe('One row of GET /jobs — the Job shape without the streamable log path.');
 
+export const assignJobSchema = z
+  .object({
+    jobId: z.string(),
+    boxId: z.string(),
+    status: z.enum(['running', 'done', 'failed']),
+    from: userRefSchema.describe('The previous owner.').optional(),
+    to: userRefSchema.describe('The new owner.'),
+    by: userRefSchema.describe('Who reassigned it (absent for an operator key).').optional(),
+    startedAt: isoDate,
+    finishedAt: isoDate.optional(),
+    error: z.string().describe("A failed step's reason.").optional(),
+    steps: z.array(
+      z.object({
+        name: z
+          .string()
+          .describe(
+            '`owner`, `activity`, `notify`, `detach`; later releases add more (login, git identity, skills).',
+          ),
+        ok: z.boolean(),
+        ms: z.int(),
+        note: z.string().describe('What the step did, or why it did nothing.').optional(),
+      }),
+    ),
+  })
+  .describe('A reassign of a box: a job of steps.');
+
 export const boxesContract = {
   list: hubContract
     .route({
@@ -1200,6 +1226,78 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ ok: z.literal(true) }))),
+  assign: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/assign',
+      inputStructure: 'detailed',
+      successStatus: 202,
+      tags: ['Boxes'],
+      summary: 'Reassign a box to a member',
+      description:
+        "Makes the box `userId`'s (default: you), so it runs in that person's context and only they attach. Any member of the box's organization may reassign any box; it is logged (`box.assigned` in GET /activity). Runs as a job of steps: change the owner, record it, tell clients, then detach the previous owner's terminals in the box. Follow it with GET /boxes/{id}/assign. Attach is refused until every step has finished. Assigning a box to its current owner does nothing.",
+      successDescription: 'The reassign started',
+    })
+    .errors(
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'reassigning',
+        'backend_unavailable',
+      ),
+    )
+    .input(
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z
+            .object({
+              userId: z
+                .string()
+                .min(1)
+                .max(128)
+                .describe('The member who gets the box. Default: the caller.')
+                .optional(),
+            })
+            .optional(),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
+    )
+    .output(asReturned(assignJobSchema)),
+  assignStatus: hubContract
+    .route({
+      method: 'GET',
+      path: '/boxes/{id}/assign',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: "The box's latest reassign",
+      description:
+        'The last reassign of the box this hub ran since it started, with each step. `404` when there was none.',
+      successDescription: 'The reassign',
+    })
+    .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
+    .input(z.object({ params: z.object({ id: z.string() }) }))
+    .output(asReturned(assignJobSchema)),
+  attach: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/attach',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: 'May I attach to this box?',
+      description:
+        "Asked by `agentbox attach`, `shell` and `open` before they open a terminal. Only the box's owner attaches (a box with no owner: anyone). `403 not_box_owner` names the owner in `details.owner`; reassign the box first. `409 reassigning` while a reassign is moving it. Members share the hub's keys, so this keeps two people out of one session; it is not a security boundary.",
+      successDescription: 'Yes',
+    })
+    .errors(
+      apiErrors('unauthorized', 'not_found', 'not_box_owner', 'reassigning', 'backend_unavailable'),
+    )
+    .input(z.object({ params: z.object({ id: z.string() }) }))
+    .output(z.object({ ok: z.literal(true) })),
   account: hubContract
     .route({
       method: 'POST',

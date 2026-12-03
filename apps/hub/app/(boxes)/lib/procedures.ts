@@ -19,12 +19,14 @@ import { boxSkillsStatus } from '@/app/(skills)/lib/skill-boxes';
 import { CUSTODY_UNAVAILABLE, skillsErrorParts } from '@/app/(skills)/lib/http';
 import { backendOrNull, readState } from '@/lib/api-state';
 import { redactBoxesForRole, redactBoxForRole } from '@/lib/box-redaction';
-import type { BoxOpResult, HubBackend } from '@/lib/boxes/backend-types';
+import type { AssignJobView, BoxOpResult, HubBackend } from '@/lib/boxes/backend-types';
+import { can } from '@/lib/authz';
+import { userNames } from '../../(iam)/lib/people';
 import type { Box } from '@/lib/boxes/types';
 import { actionErrorCode } from '@/lib/envelope';
 import { adminProcedure, hub, memberProcedure, type HubRpcContext } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
-import { isRoleHigherOrEqual } from '@/lib/permissions';
+import { isRoleHigherOrEqual, MEMBERS_CREATE_BOXES } from '@/lib/permissions';
 import { timelineMeta } from '@/lib/timeline-actor';
 import { cloneCreateInput } from './clone-create';
 import { resolveCreateOwner, withOwnerViews, type OwnerCaller } from './box-owner';
@@ -127,16 +129,85 @@ function neverCache(context: HubRpcContext): void {
 }
 
 const read = memberProcedure;
-const write = adminProcedure;
+/** Box writes: any member of the box's organization (lib/authz.ts). */
+const write = memberProcedure;
+/** Creating a box (create, clone): admins until MEMBERS_CREATE_BOXES. */
+const creator = MEMBERS_CREATE_BOXES ? memberProcedure : adminProcedure;
 
 const ownerCaller = (context: HubRpcContext): OwnerCaller => ({
   userId: context.userId,
   organizationId: context.organizationId,
 });
 
+/**
+ * Whether a signed-in caller may name `machineId` as the PC a box is built for:
+ * only one of their own enrolled computers. A device caller's id is forced
+ * above; an operator key keeps naming its machine as before.
+ */
+function mayNameMachine(context: HubRpcContext, machineId: string): boolean {
+  if (context.actor.kind !== 'session' || !context.userId) return true;
+  const device = globalThis.__AGENTBOX_HUB_DEVICES
+    ?.list()
+    .find((d) => d.id === machineId && d.revokedAt === null);
+  return (device as { userId?: string | null } | undefined)?.userId === context.userId;
+}
+
 /** Boxes as the caller sees them: owners named, the caller's access added. */
-const boxViews = <T extends Box>(boxes: readonly T[], context: HubRpcContext) =>
-  withOwnerViews(boxes, context, { access: true });
+const boxViews = async <T extends Box>(boxes: readonly T[], context: HubRpcContext) => {
+  const views = await withOwnerViews(boxes, context, { access: true });
+  const backend = backendOrNull();
+  // Nobody attaches while a reassign is moving the box.
+  return views.map((v) =>
+    v.access && backend?.boxReassigning(v.id)
+      ? { ...v, access: { ...v.access, attach: false } }
+      : v,
+  );
+};
+
+/**
+ * Refuse a caller who may not attach to box `id`: someone else owns it
+ * (`not_box_owner`, naming the owner and the way to take it), or a reassign is
+ * moving it.
+ */
+async function assertMayAttach(
+  context: HubRpcContext,
+  backend: HubBackend,
+  id: string,
+): Promise<void> {
+  if (backend.boxReassigning(id)) {
+    throw apiError('reassigning', `box ${id} is being reassigned; try again in a moment`);
+  }
+  const box = (await stateFor(context)).boxes.find((b) => b.id === id);
+  if (!box) throw apiError('not_found', `box ${id} not found`);
+  if (can(context, 'box.attach', { ownerUserId: box.ownerUserId })) return;
+  const [view] = await withOwnerViews([box], context);
+  const owner = view?.owner ?? { id: box.ownerUserId!, name: box.ownerUserId! };
+  const ref = box.name ?? id;
+  throw apiError(
+    'not_box_owner',
+    `box ${ref} is assigned to ${owner.name}; run \`agentbox assign ${ref}\` to take it`,
+    { owner },
+  );
+}
+
+/** A reassign job with its people named. */
+async function assignJobOut(job: AssignJobView) {
+  const ids = [job.to, job.from, job.by].filter((x): x is string => Boolean(x));
+  const names = await userNames(ids).catch(() => new Map<string, string>());
+  const ref = (id: string) => ({ id, name: names.get(id) ?? id });
+  return {
+    jobId: job.jobId,
+    boxId: job.boxId,
+    status: job.status,
+    ...(job.from ? { from: ref(job.from) } : {}),
+    to: ref(job.to),
+    ...(job.by ? { by: ref(job.by) } : {}),
+    startedAt: job.startedAt,
+    ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
+    ...(job.error ? { error: job.error } : {}),
+    steps: job.steps.map((s) => ({ ...s })),
+  };
+}
 
 export const boxesRouter = hub.boxes.router({
   list: read.boxes.list.handler(async ({ context, input }) => {
@@ -158,7 +229,7 @@ export const boxesRouter = hub.boxes.router({
     return { boxes: await boxViews(redactBoxesForRole(boxes, context.role), context) };
   }),
 
-  create: write.boxes.create.handler(async ({ context, input }) => {
+  create: creator.boxes.create.handler(async ({ context, input }) => {
     const backend = requireBackend();
     const body = bodyOf(context, input?.body);
     // What the registry knows (plugin agents included): GET /agents offers them.
@@ -185,7 +256,9 @@ export const boxesRouter = hub.boxes.router({
     const req =
       device && value.requester
         ? { ...value, requester: { ...value.requester, machineId: device } }
-        : value;
+        : value.requester && !mayNameMachine(context, value.requester.machineId)
+          ? { ...value, requester: undefined }
+          : value;
     // A box a manager asks for is its owner's unless the body names another.
     const managerOwner = value.managerId
       ? (await backend.getManager(value.managerId).catch(() => null))?.ownerUserId
@@ -355,9 +428,9 @@ export const boxesRouter = hub.boxes.router({
     const res = await (await backendForBox(context, id)).webUrl(id);
     if (!res.ok) throw refusal(res.error);
     neverCache(context);
-    // The sign-in URL carries the gateway token: never below admin, who opens
-    // the plain URL.
-    const signIn = isRoleHigherOrEqual(context.role, 'admin');
+    // The sign-in URL carries the gateway token: every member works on every
+    // box (lib/authz.ts), so it reaches them too.
+    const signIn = isRoleHigherOrEqual(context.role, 'member');
     return {
       url: res.url,
       signInUrl: signIn ? res.signInUrl : null,
@@ -374,7 +447,7 @@ export const boxesRouter = hub.boxes.router({
     return { ok: true as const };
   }),
 
-  account: write.boxes.account.handler(async ({ context, input }) => {
+  account: adminProcedure.boxes.account.handler(async ({ context, input }) => {
     const { id } = input.params;
     const backend = await backendForBox(context, id);
     const body = input.body as { account?: unknown; agent?: unknown } | null | undefined;
@@ -500,7 +573,7 @@ export const boxesRouter = hub.boxes.router({
     return { mode: res.mode, copied: res.copied, conflicts: res.conflicts };
   }),
 
-  clone: write.boxes.clone.handler(async ({ context, input }) => {
+  clone: creator.boxes.clone.handler(async ({ context, input }) => {
     const { id } = input.params;
     refuseJobRow(id, 'clone is not available yet', false);
     const backend = await backendForBox(context, id);
@@ -547,8 +620,44 @@ export const boxesRouter = hub.boxes.router({
     refuseJobRow(id, 'open-in is not available yet');
     const backend = await backendForBox(context, id);
     const { app } = valueOf(parseOpenIn(bodyOf(context, input.body)));
+    // Opening a terminal or an editor on the box is attaching to it.
+    await assertMayAttach(context, backend, id);
     const res = await backend.openIn(id, app);
     if (!res.ok) throw refusal(res.error);
+    return { ok: true as const };
+  }),
+
+  assign: write.boxes.assign.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'assign is not available yet', false);
+    const backend = await backendForBox(context, id);
+    const body = bodyOf(context, (input as { body?: unknown }).body) as { userId?: unknown } | null;
+    const userId = body?.userId;
+    if (userId !== undefined && (typeof userId !== 'string' || userId.trim().length === 0)) {
+      throw apiError('invalid_request', 'userId must be a user id');
+    }
+    const res = await backend.assignBox(
+      id,
+      typeof userId === 'string' ? { userId: userId.trim() } : {},
+      { userId: context.userId, tenant: context.tenant },
+    );
+    if (!res.ok) throw apiError(res.code, res.error);
+    return assignJobOut(res.job);
+  }),
+
+  assignStatus: read.boxes.assignStatus.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    const backend = await backendForBox(context, id);
+    const job = backend.assignStatus(id);
+    if (!job) throw apiError('not_found', `box ${id} has not been reassigned`);
+    return assignJobOut(job);
+  }),
+
+  attach: write.boxes.attach.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'attach is not available yet');
+    const backend = await backendForBox(context, id);
+    await assertMayAttach(context, backend, id);
     return { ok: true as const };
   }),
 
@@ -564,7 +673,7 @@ export const boxesRouter = hub.boxes.router({
       }
     }),
 
-    sync: write.boxes.skills.sync.handler(async ({ context, input }) => {
+    sync: adminProcedure.boxes.skills.sync.handler(async ({ context, input }) => {
       const backend = await backendForBox(context, input.params.id);
       const [outcome] = await backend
         .syncSkillBoxes({ boxIds: [input.params.id] })
@@ -615,7 +724,7 @@ export const jobsRouter = hub.jobs.router({
     } as JobRow;
   }),
 
-  loginCode: write.jobs.loginCode.handler(async ({ context, input }) => {
+  loginCode: adminProcedure.jobs.loginCode.handler(async ({ context, input }) => {
     const { id } = input.params;
     const backend = requireBackend();
     const { code } = valueOf(parseLoginCode(bodyOf(context, input.body)));

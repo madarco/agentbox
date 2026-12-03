@@ -20,5 +20,7 @@ export interface ApprovalsBackend {
     cancelled?: boolean,
     openedByClient?: boolean,
     filter?: TenantFilter,
+    /** The person answering, recorded on the ledger (`approval.answered`). */
+    answeredBy?: string | null,
   ): Promise<ActionResult>;
 }

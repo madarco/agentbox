@@ -589,7 +589,49 @@ export type PrepareCloneResult =
     }
   | { ok: false; error: string };
 
+// ── reassign (app/(boxes)/lib/assign.ts) ──
+
+export interface AssignBoxInput {
+  /** The member who gets the box; default the caller. */
+  userId?: string;
+}
+
+export interface AssignCaller {
+  userId: string | null;
+  tenant: TenantScope;
+}
+
+export interface AssignStepView {
+  name: string;
+  ok: boolean;
+  ms: number;
+  note?: string;
+}
+
+/** A reassign as the backend keeps it: user ids, which the procedure names. */
+export interface AssignJobView {
+  jobId: string;
+  boxId: string;
+  status: 'running' | 'done' | 'failed';
+  from?: string;
+  to: string;
+  by?: string;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  steps: AssignStepView[];
+}
+
+export type AssignBoxResult =
+  | { ok: true; job: AssignJobView }
+  | { ok: false; code: 'invalid_request' | 'not_found' | 'reassigning'; error: string };
+
 export interface BoxesBackend {
+  // Make a box another member's, as a job of steps; `assignStatus` reads its
+  // latest one, `boxReassigning` holds attach off while one runs.
+  assignBox(id: string, input: AssignBoxInput, caller: AssignCaller): Promise<AssignBoxResult>;
+  assignStatus(id: string): AssignJobView | null;
+  boxReassigning(id: string): boolean;
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
   // — mirrors providers' `?freshness=1`) refreshes each cloud box's `state` with

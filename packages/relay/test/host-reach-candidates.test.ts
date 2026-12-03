@@ -312,6 +312,84 @@ describe('hostReachRouteFor', () => {
     expect(mixed.kind).toBe('refused');
   });
 
+  describe('an owned box', () => {
+    // pc-a is Ada's, pc-b Bo's; pc-c is no device (the hub's own machine).
+    const owners: Record<string, string | null> = { 'pc-a': 'u-a', 'pc-b': 'u-b' };
+    const machineOwner = (id: string) => owners[id];
+    const cp = { sources: ['data.csv'], dest: '/workspace' };
+
+    it("asks only its owner's PCs, origin first", () => {
+      const r = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-a' },
+        'cp.fromHost',
+        cp,
+        checkouts,
+        machineOwner,
+      );
+      expect(r.kind === 'routed' && r.route.candidates.map((c) => c.deviceId)).toEqual(['pc-a']);
+    });
+
+    it("skips the old owner's origin PC after a reassign", () => {
+      const r = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-b' },
+        'cp.fromHost',
+        cp,
+        checkouts,
+        machineOwner,
+      );
+      expect(r.kind === 'routed' && r.route.candidates.map((c) => c.deviceId)).toEqual(['pc-b']);
+    });
+
+    it('goes to the cache when no PC of the owner holds the repo', () => {
+      const r = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-z' },
+        'cp.fromHost',
+        cp,
+        checkouts,
+        machineOwner,
+      );
+      expect(r).toEqual({ kind: 'routed', route: { repoKey: KEY, candidates: [] } });
+    });
+
+    it("refuses an origin-only request whose origin is someone else's now", () => {
+      const r = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-b' },
+        'tool.exec',
+        { tool: 'gh' },
+        checkouts,
+        machineOwner,
+      );
+      expect(r.kind).toBe('refused');
+      const mine = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-a' },
+        'tool.exec',
+        { tool: 'gh' },
+        checkouts,
+        machineOwner,
+      );
+      expect(mine.kind === 'routed' && mine.route.candidates.map((c) => c.deviceId)).toEqual([
+        'pc-a',
+      ]);
+    });
+
+    it('routes as before without device owners, or for a box with no owner', () => {
+      const unowned = hostReachRouteFor(reg, 'cp.fromHost', cp, checkouts, machineOwner);
+      expect(unowned.kind === 'routed' && unowned.route.candidates.map((c) => c.deviceId)).toEqual([
+        'pc-a',
+        'pc-b',
+      ]);
+      const noDevices = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-b' },
+        'cp.fromHost',
+        cp,
+        checkouts,
+      );
+      expect(
+        noDevices.kind === 'routed' && noDevices.route.candidates.map((c) => c.deviceId),
+      ).toEqual(['pc-a', 'pc-b']);
+    });
+  });
+
   it('leaves a box with neither an origin nor a checkout unrouted', () => {
     expect(
       hostReachRouteFor({ boxId: 'old' }, 'cp.fromHost', { sources: ['x'], dest: '/w' }, []),

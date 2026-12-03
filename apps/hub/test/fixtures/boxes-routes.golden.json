@@ -3475,6 +3475,11 @@
   "body": "{\"ok\":true}",
   "backend": [
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "openIn": [
      "b1",
      "vscode"
@@ -4519,6 +4524,11 @@
   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
   "backend": [
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "openIn": [
      "b1",
      "codex"
@@ -4969,6 +4979,11 @@
   "status": 409,
   "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
   "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
    {
     "openIn": [
      "b1",

@@ -8,7 +8,7 @@
 // each exception still matches a route, and records the whole table in
 // `test/fixtures/access-policy.txt` so a new route shows up in review.
 import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
-import { isRoleHigherOrEqual, type MemberRole } from './permissions';
+import { isRoleHigherOrEqual, MEMBERS_CREATE_BOXES, type MemberRole } from './permissions';
 
 export type AccessLevel = 'public' | MemberRole;
 
@@ -96,17 +96,65 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     level: 'admin',
     why: "a project's agentbox.yaml can carry environment values",
   },
+  // Members work on every box of their organization; attaching is the owner's
+  // (lib/authz.ts). Creating waits for per-owner logins and git identity.
+  ...(['/api/v1/boxes', '/api/v1/boxes/:id/clone', '/api/v1/projects/:id/restore'] as const).map(
+    (path): AccessRule => ({
+      methods: ['POST'],
+      path,
+      level: MEMBERS_CREATE_BOXES ? 'member' : 'admin',
+      why: 'creating a box (MEMBERS_CREATE_BOXES)',
+    }),
+  ),
   {
-    methods: ['GET'],
-    path: '/api/v1/boxes/:id/vnc',
+    methods: ['POST'],
+    path: '/api/v1/boxes/:id/account',
     level: 'admin',
-    why: 'VNC is keyboard and mouse control of the box',
+    why: 'moves a box onto another of the hub-wide subscriptions',
   },
   {
-    methods: ['GET'],
-    path: '/boxes/:id/vnc',
+    methods: ['POST'],
+    path: '/api/v1/boxes/:id/skills/sync',
     level: 'admin',
-    why: 'VNC is keyboard and mouse control of the box',
+    why: 'driven from the skills library, which admins manage',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/boxes/:id/:action',
+    level: 'member',
+    why: "a box's lifecycle, rename, agent, checkpoint, backup, upload, open, assign, attach",
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/boxes/:id/git/:op',
+    level: 'member',
+    why: 'git in a box of the organization',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/boxes/:id/:rest*',
+    level: 'member',
+    why: "a box's services",
+  },
+  { methods: ['GET'], path: '/api/v1/boxes/:id/vnc', level: 'member', why: 'VNC into a box' },
+  { methods: ['GET'], path: '/boxes/:id/vnc', level: 'member', why: 'VNC into a box' },
+  {
+    methods: ['POST'],
+    path: '/api/v1/approvals/:id/answer',
+    level: 'member',
+    why: 'any member answers an approval; the answer records who',
+  },
+  {
+    methods: ['POST', 'DELETE'],
+    path: '/api/v1/managers/:rest*',
+    level: 'member',
+    why: 'manager sessions',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/workspaces/:id/managers/:rest*',
+    level: 'member',
+    why: 'starting or registering a manager session',
   },
 
   // Writes a member may make: POSTs that change nothing, and the MCP transport.

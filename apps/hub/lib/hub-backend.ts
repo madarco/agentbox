@@ -19,6 +19,7 @@ import {
   type HydrateFn,
 } from '../app/(boxes)/lib/box-access';
 import { createBoxAgentBackend } from '../app/(boxes)/lib/box-agent-backend';
+import { createBoxAssignBackend } from '../app/(boxes)/lib/assign-backend';
 import { createBoxCheckpointBackend } from '../app/(boxes)/lib/box-checkpoint';
 import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
 import { createBoxGitBackend } from '../app/(boxes)/lib/box-git';
@@ -227,6 +228,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createBoxServicesBackend(boxDeps),
     ...createBoxCheckpointBackend(boxDeps),
     ...createBoxAgentBackend(boxDeps),
+    ...createBoxAssignBackend(boxDeps),
     ...createBoxTransferBackend(boxDeps),
     ...openInBackend,
     listApprovals: (filter) => listApprovals(handle, filter),

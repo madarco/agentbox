@@ -42,12 +42,25 @@ export function hostReachRouteFor(
     | 'originMachineLabel'
     | 'originFolder'
     | 'worktrees'
+    | 'ownerUserId'
   >,
   method: string,
   params: unknown,
   checkouts: readonly CheckoutRecord[],
+  /**
+   * The person an enrolled machine belongs to: a user id, null for a device of
+   * nobody, undefined for a machine that is no device (the hub's own). With it,
+   * an owned box's requests go only to its owner's PCs and machines of nobody.
+   */
+  machineOwner?: (machineId: string) => string | null | undefined,
 ): HostReachRouteResult {
   const box = candidateBoxFromRegistration(reg);
+  const owner = reg.ownerUserId;
+  const someoneElses = (machineId: string): boolean => {
+    if (!owner || !machineOwner) return false;
+    const of = machineOwner(machineId);
+    return typeof of === 'string' && of !== owner;
+  };
   const labelOf = (deviceId: string): string | undefined =>
     deviceId === reg.originMachineId
       ? (reg.originMachineLabel ?? checkouts.find((c) => c.machineId === deviceId)?.label)
@@ -56,6 +69,15 @@ export function hostReachRouteFor(
   const key = box.repos[0]?.repoKey;
   const originOnly = (): HostReachRouteResult => {
     if (!reg.originMachineId) return { kind: 'unrouted' };
+    // Reassigned since: the computer it was made on is no longer its owner's.
+    if (someoneElses(reg.originMachineId)) {
+      return {
+        kind: 'refused',
+        error:
+          'this box was created on a computer of someone who no longer owns it, and this ' +
+          'request can only run there; its owner can run it from their own computer',
+      };
+    }
     const label = labelOf(reg.originMachineId);
     const originFolder = box.repos[0]?.originFolder;
     return {
@@ -111,11 +133,14 @@ export function hostReachRouteFor(
   // the first path's order.
   let ordered: HostReachCandidate[] | undefined;
   let repoKey: string | undefined;
+  let droppedSomeone = false;
   for (const path of paths) {
     const r = hostCandidatesFor(box, path, checkouts, () => true);
     if (!r.ok) return { kind: 'refused', error: r.error };
     repoKey ??= r.repo?.repoKey;
-    const here = r.candidates.map((c): HostReachCandidate => {
+    const mine = r.candidates.filter((c) => !someoneElses(c.machineId));
+    if (mine.length < r.candidates.length) droppedSomeone = true;
+    const here = mine.map((c): HostReachCandidate => {
       const label = labelOf(c.machineId);
       return {
         deviceId: c.machineId,
@@ -128,6 +153,11 @@ export function hostReachRouteFor(
       ordered === undefined
         ? here
         : ordered.filter((c) => here.some((h) => h.deviceId === c.deviceId));
+  }
+  // An owned box whose candidates were all someone else's: none of them, and
+  // the cache answers instead (an empty route goes straight to it).
+  if (ordered && ordered.length === 0 && droppedSomeone) {
+    return { kind: 'routed', route: { candidates: [], ...(repoKey ? { repoKey } : {}) } };
   }
   if (!ordered || ordered.length === 0) {
     // Nothing says which PC holds the files: no origin machine (a box

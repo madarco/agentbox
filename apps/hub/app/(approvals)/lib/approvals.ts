@@ -10,7 +10,7 @@ import {
   type TenantFilter,
 } from '@agentbox/core';
 import { readState } from '@agentbox/sandbox-core';
-import type { PendingApproval, RelayServerHandle } from '@agentbox/relay';
+import { recordActivity, type PendingApproval, type RelayServerHandle } from '@agentbox/relay';
 import type { ActionResult } from '../../../lib/boxes/backend-types';
 import type { Approval } from '../../../lib/boxes/types';
 
@@ -97,6 +97,7 @@ export async function answerApproval(
   cancelled?: boolean,
   openedByClient?: boolean,
   filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  answeredBy?: string | null,
 ): Promise<ActionResult> {
   const entry = handle.prompts.all().find((p) => p.id === id);
   if (!entry || (await visibleApprovals(handle, [entry], filter)).length === 0) {
@@ -108,6 +109,17 @@ export async function answerApproval(
   if (!handle.prompts.resolve(id, answer, cancelled, openedByClient)) {
     return { ok: false, error: 'no pending approval' };
   }
-  handle.subscribers.broadcast(boxId, 'prompt-resolved', { id });
+  handle.subscribers.broadcast(boxId, 'prompt-resolved', {
+    id,
+    ...(answeredBy ? { answeredBy } : {}),
+  });
+  // Any member may answer any approval: the ledger says who did.
+  void recordActivity({
+    type: 'approval.answered',
+    id: `approval:${id}`,
+    actor: 'human',
+    boxId,
+    ...(answeredBy ? { actorUserId: answeredBy } : {}),
+  });
   return { ok: true };
 }

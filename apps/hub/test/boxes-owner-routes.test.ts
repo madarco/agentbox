@@ -16,6 +16,8 @@ vi.mock('../app/(iam)/lib/people', () => ({
 }));
 
 const creates: unknown[][] = [];
+let reassigning = false;
+const assigns: unknown[][] = [];
 const box = (id: string, extra: object = {}) => ({
   id,
   projectId: 'p1',
@@ -38,6 +40,8 @@ const box = (id: string, extra: object = {}) => ({
 
 beforeEach(() => {
   creates.length = 0;
+  assigns.length = 0;
+  reassigning = false;
   globalThis.__AGENTBOX_HUB_BACKEND = {
     create: async (...args: unknown[]) => {
       creates.push(args);
@@ -56,13 +60,32 @@ beforeEach(() => {
       controlPlane: null,
     }),
     listJobs: async () => [{ id: 'j1', status: 'queued', ownerUserId: 'u-a' }],
+    boxInOrganization: async () => true,
+    boxReassigning: () => reassigning,
+    assignBox: async (...args: unknown[]) => {
+      assigns.push(args);
+      return {
+        ok: true,
+        job: {
+          jobId: 'assign-1',
+          boxId: args[0],
+          status: 'running',
+          from: 'u-a',
+          to: 'u-b',
+          by: 'u-b',
+          startedAt: '2026-12-03T00:00:00.000Z',
+          steps: [],
+        },
+      };
+    },
+    assignStatus: () => null,
   } as unknown as HubBackend;
 });
 afterEach(() => {
   globalThis.__AGENTBOX_HUB_BACKEND = undefined;
 });
 
-const call = (path: string, user: string | null, body?: unknown) =>
+const call = (path: string, user: string | null, body?: unknown, role = 'owner') =>
   dispatchBoxes(
     new Request(`http://hub.test/api/v1${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -70,7 +93,7 @@ const call = (path: string, user: string | null, body?: unknown) =>
         'content-type': 'application/json',
         'x-agentbox-actor': user ? 'session' : 'hub-token',
         'x-agentbox-organization': 'org_default',
-        'x-agentbox-role': 'owner',
+        'x-agentbox-role': role,
         ...(user ? { 'x-agentbox-user': user } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -143,5 +166,104 @@ describe('GET /boxes and /jobs owners', () => {
     };
     expect(jobs[0]?.owner).toEqual({ id: 'u-a', name: 'Ada' });
     expect(jobs[0]).not.toHaveProperty('ownerUserId');
+  });
+});
+
+describe('POST /boxes/{id}/attach', () => {
+  it("refuses someone else's box, naming the owner and the way to take it", async () => {
+    const res = await call('/boxes/owned/attach', 'u-b', {}, 'member');
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as {
+      error: { code: string; message: string; details: unknown };
+    };
+    expect(body.error.code).toBe('not_box_owner');
+    expect(body.error.message).toBe(
+      'box owned is assigned to Ada; run `agentbox assign owned` to take it',
+    );
+    expect(body.error.details).toEqual({ owner: { id: 'u-a', name: 'Ada' } });
+  });
+
+  it('lets the owner, anyone on a box with no owner, and an operator key attach', async () => {
+    expect((await call('/boxes/owned/attach', 'u-a', {}, 'member')).status).toBe(200);
+    expect((await call('/boxes/old/attach', 'u-b', {}, 'member')).status).toBe(200);
+    expect((await call('/boxes/owned/attach', null, {})).status).toBe(200);
+  });
+
+  it('refuses everyone while a reassign runs', async () => {
+    reassigning = true;
+    const res = await call('/boxes/owned/attach', 'u-a', {}, 'member');
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('reassigning');
+    const { boxes } = (await (await call('/boxes', 'u-a')).json()) as {
+      boxes: { id: string; access?: { attach: boolean } }[];
+    };
+    expect(boxes.find((b) => b.id === 'owned')?.access?.attach).toBe(false);
+  });
+});
+
+describe('POST /boxes/{id}/assign', () => {
+  it('starts a reassign for a member, to the caller by default, naming the people', async () => {
+    const res = await call('/boxes/owned/assign', 'u-b', {}, 'member');
+    expect(res.status).toBe(202);
+    expect(assigns[0]).toEqual([
+      'owned',
+      {},
+      { userId: 'u-b', tenant: { organizationId: 'org_default', teamId: null } },
+    ]);
+    expect(await res.json()).toMatchObject({
+      jobId: 'assign-1',
+      from: { id: 'u-a', name: 'Ada' },
+      to: { id: 'u-b', name: 'Bo' },
+      by: { id: 'u-b', name: 'Bo' },
+    });
+  });
+
+  it('passes a named member and refuses a malformed one', async () => {
+    await call('/boxes/owned/assign', 'u-b', { userId: 'u-a' }, 'member');
+    expect(assigns[0]?.[1]).toEqual({ userId: 'u-a' });
+    expect((await call('/boxes/owned/assign', 'u-b', { userId: 5 }, 'member')).status).toBe(400);
+  });
+
+  it('answers 404 before any reassign', async () => {
+    expect((await call('/boxes/owned/assign', 'u-b')).status).toBe(404);
+  });
+});
+
+describe("the requester's machine", () => {
+  const body = {
+    repoUrl: 'https://github.com/acme/app.git',
+    agent: 'claude',
+    requester: { machineId: '00000000-0000-4000-8000-000000000001', label: 'laptop' },
+  };
+  afterEach(() => {
+    globalThis.__AGENTBOX_HUB_DEVICES = undefined;
+  });
+  const devices = (rows: object[]) => {
+    globalThis.__AGENTBOX_HUB_DEVICES = {
+      list: () => rows,
+    } as unknown as typeof globalThis.__AGENTBOX_HUB_DEVICES;
+  };
+  const sentRequester = () => (creates[0]?.[0] as { requester?: unknown }).requester;
+
+  it("is kept when it is one of the signed-in caller's computers", async () => {
+    devices([{ id: body.requester.machineId, userId: 'u-b', revokedAt: null }]);
+    expect((await call('/boxes', 'u-b', body)).status).toBe(202);
+    expect(sentRequester()).toEqual(body.requester);
+  });
+
+  it("is dropped when it is someone else's, or no computer at all", async () => {
+    devices([{ id: body.requester.machineId, userId: 'u-a', revokedAt: null }]);
+    await call('/boxes', 'u-b', body);
+    expect(sentRequester()).toBeUndefined();
+    creates.length = 0;
+    devices([]);
+    await call('/boxes', 'u-b', body);
+    expect(sentRequester()).toBeUndefined();
+  });
+
+  it('is kept from an operator key, as before', async () => {
+    devices([]);
+    await call('/boxes', null, body);
+    expect(sentRequester()).toEqual(body.requester);
   });
 });
