@@ -4,16 +4,15 @@ import { HubApiError } from '../src/control-plane/hub-api-client.js';
 const hub = vi.hoisted(() => ({
   answer: (() => Promise.resolve({ ok: true })) as () => Promise<unknown>,
   reachable: true,
-  preferLocal: undefined as boolean | undefined,
+  url: undefined as string | undefined,
 }));
 
 vi.mock('../src/control-plane/with-hub.js', () => ({
-  boxOwningHubIsLocal: (box: { provider?: string }) => (box.provider ?? 'docker') === 'docker',
   withHubClientQuiet: async (
-    opts: { preferLocal?: boolean },
+    opts: { url?: string },
     fn: (client: { attachCheck: () => Promise<unknown> }) => Promise<unknown>,
   ) => {
-    hub.preferLocal = opts.preferLocal;
+    hub.url = opts.url;
     if (!hub.reachable) return { ok: false, error: 'unreachable' };
     return { ok: true, value: await fn({ attachCheck: hub.answer }) };
   },
@@ -21,7 +20,7 @@ vi.mock('../src/control-plane/with-hub.js', () => ({
 
 const { attachVerdict } = await import('../src/lib/attach-gate.js');
 
-const box = { id: 'b1', provider: 'e2b' as const };
+const box = { id: 'b1' };
 
 describe('the attach gate', () => {
   beforeEach(() => {
@@ -29,9 +28,11 @@ describe('the attach gate', () => {
     hub.reachable = true;
   });
 
-  it("lets the owner through and asks the box's own hub", async () => {
+  it("lets the owner through, asking the box's own control box, else the configured hub", async () => {
     expect(await attachVerdict(box)).toEqual({ ok: true });
-    expect(hub.preferLocal).toBe(false);
+    expect(hub.url).toBeUndefined();
+    await attachVerdict({ id: 'b2', cloud: { controlPlaneUrl: 'https://cb.example' } } as never);
+    expect(hub.url).toBe('https://cb.example');
   });
 
   it("stops someone else, with the hub's hint", async () => {

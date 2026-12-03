@@ -7,43 +7,34 @@
 import { log } from '@clack/prompts';
 import type { BoxRecord } from '@agentbox/core';
 import { HubApiError } from '../control-plane/hub-api-client.js';
-import {
-  boxOwningHubIsLocal,
-  withHubClientQuiet,
-  type HubOwned,
-} from '../control-plane/with-hub.js';
+import { withHubClientQuiet } from '../control-plane/with-hub.js';
 
 export type AttachVerdict = { ok: true } | { ok: false; code: string; message: string };
 
 /** The hub's answer for `box`; `ok: true` whenever it gave none. */
-export async function attachVerdict(
-  box: Pick<BoxRecord, 'id' | 'cloud'> & HubOwned,
-): Promise<AttachVerdict> {
-  // The hub that owns the box, as every lifecycle op routes (`withOwningHub`).
-  const res = await withHubClientQuiet(
-    { preferLocal: boxOwningHubIsLocal(box) },
-    async (client) => {
-      try {
-        await client.attachCheck(box.id);
-        return { ok: true } as const;
-      } catch (err) {
-        if (
-          err instanceof HubApiError &&
-          (err.code === 'not_box_owner' || err.code === 'reassigning')
-        ) {
-          return { ok: false, code: err.code, message: err.message } as const;
-        }
-        return { ok: true } as const;
+export async function attachVerdict(box: Pick<BoxRecord, 'id' | 'cloud'>): Promise<AttachVerdict> {
+  // Owners live on the hub with users: the box's own control box, else the
+  // configured one (a control box when there is one, else this machine's hub).
+  const url = box.cloud?.controlPlaneUrl;
+  const res = await withHubClientQuiet(url ? { url } : {}, async (client) => {
+    try {
+      await client.attachCheck(box.id);
+      return { ok: true } as const;
+    } catch (err) {
+      if (
+        err instanceof HubApiError &&
+        (err.code === 'not_box_owner' || err.code === 'reassigning')
+      ) {
+        return { ok: false, code: err.code, message: err.message } as const;
       }
-    },
-  );
+      return { ok: true } as const;
+    }
+  });
   return res.ok ? res.value : { ok: true };
 }
 
 /** Stop the command when the hub says this person may not attach to `box`. */
-export async function assertMayAttach(
-  box: Pick<BoxRecord, 'id' | 'cloud'> & HubOwned,
-): Promise<void> {
+export async function assertMayAttach(box: Pick<BoxRecord, 'id' | 'cloud'>): Promise<void> {
   const verdict = await attachVerdict(box);
   if (verdict.ok) return;
   log.error(verdict.message);
