@@ -68,7 +68,8 @@ export function createBoxAgentBackend({
             const firstOwner = await firstOwnerId();
             if (!firstOwner) return true;
             const row = findAccount(await readAccounts(), agent, account);
-            if (!row) return isDefaultAccount(account) && (box.ownerUserId ?? firstOwner) === firstOwner;
+            if (!row)
+              return isDefaultAccount(account) && (box.ownerUserId ?? firstOwner) === firstOwner;
             return accountOwnedBy(row, box.ownerUserId ?? firstOwner, firstOwner);
           },
           accountInject: async (agent, account) =>

@@ -51,6 +51,7 @@ interface PropagateOpts {
   account?: string;
   box?: string;
   onAccount?: string[];
+  registered?: string[];
 }
 
 /**
@@ -77,7 +78,12 @@ const propagateCommand = new Command('propagate')
   .option('--box <id>', 'push to this box only (it must be on the account)')
   .option(
     '--on-account <id>',
-    "treat this box as on the account even when its local record does not say so (the hub passes the boxes its registrations put there); repeatable",
+    'treat this box as on the account even when its local record does not say so (the hub passes the boxes its registrations put there); repeatable',
+    (v: string, acc: string[] = []) => [...acc, v],
+  )
+  .option(
+    '--registered <box=account>',
+    "the account a box's registration runs this agent on; it wins over this machine's record, either way (repeatable)",
     (v: string, acc: string[] = []) => [...acc, v],
   )
   .option('--json', 'end with a `{"pushed","failed"}` JSON line')
@@ -108,12 +114,22 @@ const propagateCommand = new Command('propagate')
       // The hub routes a refresh by a box's registration; a box it built may
       // not name the account in this machine's record, and would otherwise be
       // treated as on `default` and skipped.
-      const onAccount = new Set(opts.onAccount ?? []);
+      const registered = new Map<string, string>(
+        (opts.onAccount ?? []).map((id) => [id, account] as [string, string]),
+      );
+      for (const pair of opts.registered ?? []) {
+        const eq = pair.indexOf('=');
+        if (eq > 0) registered.set(pair.slice(0, eq), pair.slice(eq + 1));
+      }
+      const onAccount = new Set([...registered].filter(([, a]) => a === account).map(([id]) => id));
+      // A registration's account wins in both directions: a box it puts on
+      // another account (a member's own login) is never a target of this one.
       const state = {
         ...recorded,
-        boxes: recorded.boxes.map((b) =>
-          onAccount.has(b.id) ? { ...b, accounts: { ...b.accounts, [agent]: account } } : b,
-        ),
+        boxes: recorded.boxes.map((b) => {
+          const a = registered.get(b.id);
+          return a === undefined ? b : { ...b, accounts: { ...b.accounts, [agent]: a } };
+        }),
       };
       const sourceBox = state.boxes.find((b) => b.id === opts.sourceBox);
       // The source box's own store already holds the fresh blob: its docker

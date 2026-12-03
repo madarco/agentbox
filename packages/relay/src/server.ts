@@ -29,7 +29,11 @@ import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
 import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
 import { scopedStore } from './store/scoped-store.js';
-import { buildAgentDescriptors, isValidLlmProxyUpstream, readAccounts } from '@agentbox/sandbox-core';
+import {
+  buildAgentDescriptors,
+  isValidLlmProxyUpstream,
+  readAccounts,
+} from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
 import {
@@ -720,7 +724,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           // post (state.json is written later on a cloud create), and it is the
           // only record a Store-only box has. Then the PC's own record.
           boxAccountFor: (boxId, agent) => registrationBoxAccount(store, boxId, agent),
-          registeredOnAccount: (agent, account) => registeredBoxesOnAccount(store, agent, account),
+          registeredAccounts: (agent) => registeredBoxAccounts(store, agent),
           ...(opts.custodySlots
             ? {
                 accountOwnership: accountOwnershipCheck(store, opts.custodySlots),
@@ -3995,13 +3999,26 @@ function accountOwnershipCheck(
   };
 }
 
-/** The boxes whose registration runs `agent` on `account` (`default`: names no account for it). */
+/** The account each registered box runs `agent` on (`default` when it names none). */
+export async function registeredBoxAccounts(
+  store: Store,
+  agent: string,
+): Promise<Record<string, string>> {
+  return Object.fromEntries(
+    (await store.listBoxes(ALL_ORGANIZATIONS)).map((r) => [
+      r.boxId,
+      namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID,
+    ]),
+  );
+}
+
+/** The boxes whose registration runs `agent` on `account`. */
 export async function registeredBoxesOnAccount(
   store: Store,
   agent: string,
   account: string,
 ): Promise<string[]> {
-  return (await store.listBoxes(ALL_ORGANIZATIONS))
-    .filter((r) => (namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID) === account)
-    .map((r) => r.boxId);
+  return Object.entries(await registeredBoxAccounts(store, agent))
+    .filter(([, a]) => a === account)
+    .map(([id]) => id);
 }

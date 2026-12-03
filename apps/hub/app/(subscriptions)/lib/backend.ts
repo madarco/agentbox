@@ -22,24 +22,26 @@ export function createSubscriptionsBackend(
   });
   // A box records its account in state.json AND in its relay registration;
   // a Store-only box has only the latter, and must still block `credentials rm`.
-  // The boxes whose registration names the account: a box the hub built may not
-  // say so in this machine's records, and the propagate run would skip it.
-  const onAccountArgs = async (agent: string, id: string): Promise<string[]> =>
-    (await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []))
-      .filter((r) => (namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID) === id)
-      .flatMap((r) => ['--on-account', r.boxId]);
+  // Each registered box's account for the agent: a box the hub built may not
+  // say so in this machine's records, and a registration wins either way (a
+  // member's box is never handed the first owner's `default`).
+  const registeredArgs = async (agent: string): Promise<string[]> =>
+    (await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => [])).flatMap((r) => [
+      '--registered',
+      `${r.boxId}=${namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID}`,
+    ]);
   const accounts = createAccountBackend({
     limits: accountLimits,
     // On the relay's per-(agent, account) chain: a renew never pushes at the
     // same time as a box's refresh fan-out of that account.
     runPropagate: (agent, id) => {
-      const run = async () => cliPropagate(agent, id, await onAccountArgs(agent, id));
+      const run = async () => cliPropagate(agent, id, await registeredArgs(agent));
       return handle.credentialsFanout
         ? handle.credentialsFanout.runExclusive(agent, id, run)
         : run();
     },
     runPropagateTo: async (agent, id, boxIds) => {
-      const extra = await onAccountArgs(agent, id);
+      const extra = await registeredArgs(agent);
       let exitCode = 0;
       let output = '';
       for (const boxId of boxIds) {

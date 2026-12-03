@@ -99,13 +99,13 @@ export const accountSchema = z.object({
     .object({ id: z.string(), name: z.string() })
     .optional()
     .describe(
-      'Whose subscription it is, on a hub with accounts. A person lists their own; an admin lists everyone\'s.',
+      "Whose subscription it is, on a hub with accounts. A person lists their own; an admin lists everyone's.",
     ),
   name: z
     .string()
     .optional()
     .describe(
-      'The name its owner asked for, when the id had to differ: a second person\'s `work` is `work_2`, and `--account work` from them still finds it.',
+      "The name its owner asked for, when the id had to differ: a second person's `work` is `work_2`, and `--account work` from them still finds it.",
     ),
   personalDefault: z
     .literal(true)
@@ -466,7 +466,9 @@ export const accountsContract = {
         boxIds: z
           .array(z.string())
           .optional()
-          .describe('Push only to these boxes (each must be on the account). Default: every box on it.'),
+          .describe(
+            'Push only to these boxes (each must be on the account). Default: every box on it.',
+          ),
       }),
     )
     .output(asReturned(accountRenewSchema)),

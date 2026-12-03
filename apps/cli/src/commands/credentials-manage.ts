@@ -388,7 +388,10 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
       ? list.accounts.find((a) => a.agent === agent && a.personalDefault)
       : undefined);
   if (!account) throw new Error(`no account ${agent}/${id} (see \`agentbox credentials\`)`);
-  const hubId = account.id;
+  // `default` stays `default`: the hub reads it as the caller's own default
+  // login (the first owner's `default`, anyone else's own row), which an admin's
+  // list cannot tell apart here.
+  const hubId = isDefaultAccount(id) ? id : account.id;
   if (account.kind !== 'login') {
     // A pasted kind is renewed by pasting its new token over it.
     if (!(await addPasted(agent, id, account.kind, true))) process.exitCode = 1;
@@ -424,7 +427,7 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
   if (remote) {
     const results = await pushToRemoteHub(agent);
     const mine = results?.find((r) => r.agent === agent && r.id === localId);
-    if (mine?.hubId && mine.hubId !== hubId) {
+    if (mine?.hubId && mine.hubId !== hubId && !isDefaultAccount(hubId)) {
       // The sign-in was another subscription: it went to the hub on its own,
       // and fanning out `id` would push its old login, not a renewed one.
       throw new Error(
@@ -451,7 +454,9 @@ async function boxIdsOf(refs: readonly string[]): Promise<string[]> {
     );
     if (hits.length !== 1) {
       throw new Error(
-        hits.length === 0 ? `no box ${ref}` : `${ref} matches ${String(hits.length)} boxes; use its id`,
+        hits.length === 0
+          ? `no box ${ref}`
+          : `${ref} matches ${String(hits.length)} boxes; use its id`,
       );
     }
     return hits[0]!.id;

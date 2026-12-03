@@ -299,7 +299,10 @@ describe('CredentialsFanout — custody write-back', () => {
     const fanout = makeWithCustody(async (path) => {
       paths.push(path);
     });
-    await fanout.handle('box-1', payload('codex', JSON.stringify({ tokens: { access: 'x', account_id: 'a' } })));
+    await fanout.handle(
+      'box-1',
+      payload('codex', JSON.stringify({ tokens: { access: 'x', account_id: 'a' } })),
+    );
     expect(paths).toEqual(['agents/codex/auth.json']);
   });
 

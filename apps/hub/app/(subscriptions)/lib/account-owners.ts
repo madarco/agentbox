@@ -37,7 +37,7 @@ import { isRoleHigherOrEqual } from '../../../lib/permissions';
 import type { RequestActor } from '../../../lib/request-actor';
 import { authMode } from '../../../lib/auth-config';
 import { firstOwnerId, userNames } from '../../(iam)/lib/people';
-import type { AccountImportItem, ImportResult } from './account-import';
+import { importItemProblem, type AccountImportItem, type ImportResult } from './account-import';
 
 /** Who is asking, as far as account ownership goes. */
 export interface AccountCaller {
@@ -86,7 +86,8 @@ export async function accountActionProblem(
   store?: AccountStoreOptions,
 ): Promise<string | null> {
   if (!c.firstOwner) return null;
-  const row = findAccount(await readAccounts(store), agent, id) ?? (isDefaultAccount(id) ? {} : null);
+  const row =
+    findAccount(await readAccounts(store), agent, id) ?? (isDefaultAccount(id) ? {} : null);
   if (!row) return null; // the backend answers not_found
   return mayActOn(c, row)
     ? null
@@ -123,7 +124,9 @@ export function idForOwner(
 }
 
 /** Display names for the owners of `rows`, by user id. */
-export async function ownerNamesOf(rows: readonly { ownerUserId?: string }[]): Promise<Map<string, string>> {
+export async function ownerNamesOf(
+  rows: readonly { ownerUserId?: string }[],
+): Promise<Map<string, string>> {
   const ids = rows.map((r) => r.ownerUserId).filter((x): x is string => Boolean(x));
   return userNames(ids).catch(() => new Map<string, string>());
 }
@@ -240,14 +243,21 @@ export async function importForPerson(
   store?: AccountStoreOptions,
 ): Promise<ImportResult[]> {
   const out: ImportResult[] = [];
-  for (const item of items) {
-    let spec;
-    try {
-      spec = resolveAgentSpec(item.agent);
-    } catch {
-      out.push({ agent: item.agent, id: item.id, action: 'refused', reason: 'unknown agent' });
+  for (const raw of items) {
+    // The importer's own checks (agent, id, kind, a real login or a
+    // `{kind, token}` secret): a bad item is refused, never half-written.
+    const problem = importItemProblem(raw);
+    const item = raw;
+    if (problem) {
+      out.push({
+        agent: String(item?.agent ?? ''),
+        id: String(item?.id ?? ''),
+        action: 'refused',
+        reason: problem,
+      });
       continue;
     }
+    const spec = resolveAgentSpec(item.agent);
     if (isDefaultAccount(item.id)) {
       const r = await storePersonalDefaultLogin(spec.id, userId, item.secret, store);
       out.push({
@@ -259,6 +269,8 @@ export async function importForPerson(
       });
       continue;
     }
+    // An id the PC already holds may predate the name rules (inner `-`); a
+    // new name is normalized like any other.
     const n = normalizeAccountName(item.id);
     const wanted = n.name ?? item.id;
     const placed = await serial(async () => {
@@ -339,4 +351,47 @@ export async function backfillAccountOwners(deps: {
   await deps.marker.mark();
   deps.log(`accounts: ${String(n)} account(s) from before owners now belong to user ${owner}`);
   return n;
+}
+
+/**
+ * The account `caller` means by `agent`/`id`: their own row of that id, else
+ * their own row they asked to call that (`work` -> their `work_2`), else (an
+ * admin) another person's row of that id. `default` from someone other than
+ * the first owner is their own default login. `{ create }` when no such row
+ * exists yet: the id a new row of theirs would get. `{ problem }` when the id
+ * is another person's and the caller may not act on it.
+ */
+export function accountMeant(
+  c: AccountCaller,
+  file: AccountsFile,
+  agent: string,
+  id: string,
+):
+  | { id: string; existing: true }
+  | { id: string; create: true; name?: string }
+  | { problem: string } {
+  if (!c.firstOwner) return { id, existing: true };
+  const owner = c.userId ?? c.firstOwner;
+  if (isDefaultAccount(id) && !actsAsFirstOwner(c)) {
+    const own = personalDefaultOf(file, agent, owner);
+    return own
+      ? { id: own.id, existing: true }
+      : { problem: `you have no ${agent} login on this hub yet` };
+  }
+  const exact = findAccount(file, agent, id);
+  if (exact && accountOwnedBy(exact, owner, c.firstOwner)) return { id, existing: true };
+  const named = file.accounts.find(
+    (a) => a.agent === agent && a.name === id && accountOwnedBy(a, owner, c.firstOwner),
+  );
+  if (named) return { id: named.id, existing: true };
+  if (exact) {
+    return c.admin
+      ? { id, existing: true }
+      : {
+          problem: `${agent}/${id} belongs to another person; only its owner or an admin can change it`,
+        };
+  }
+  if (isDefaultAccount(id)) return { id, existing: true };
+  const placed = idForOwner(file, agent, id, owner, c.firstOwner);
+  return { id: placed.id, create: true, ...(placed.name ? { name: placed.name } : {}) };
 }

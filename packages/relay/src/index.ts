@@ -319,6 +319,7 @@ export {
 } from './status-store.js';
 export {
   createRelayServer,
+  registeredBoxAccounts,
   registeredBoxesOnAccount,
   startRelayServer,
   type RelayMode,

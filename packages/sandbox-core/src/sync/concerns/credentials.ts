@@ -316,7 +316,10 @@ export function shouldAcceptBoxCredentialUpdate(
     }
     if (existing !== null && !credentialHasIdentity(spec, existing)) {
       if (!opts.ownerOwnsAccount) return { accept: false, reason: IDENTITY_UNVERIFIABLE };
-    } else if (existing !== null && credentialIdentityMatch(spec, incoming, existing) === undefined) {
+    } else if (
+      existing !== null &&
+      credentialIdentityMatch(spec, incoming, existing) === undefined
+    ) {
       // Both name an owner, but on no common field: nothing proves they agree.
       return { accept: false, reason: IDENTITY_UNVERIFIABLE };
     }

@@ -30,13 +30,11 @@ const { CUSTODY_SLOTS_MARKER, firstOwnerCustody, migrateCustodySlots } =
   await import('../app/(system)/lib/custody-slots');
 const route = await import('../app/(system)/api/v1/custody/[...path]/route');
 const blobRoute = await import('../app/(system)/api/v1/custody/blob/[...path]/route');
-const { resolveOwnerWorkerAccounts, seedHostBackupsFromCustody } = await import(
-  '../lib/hub-worker'
-);
+const { resolveOwnerWorkerAccounts, seedHostBackupsFromCustody } =
+  await import('../lib/hub-worker');
 const { personalDefaultOf } = await import('@agentbox/core');
-const { readAccounts, readAccountSecret, upsertAccount, writeAccountSecret } = await import(
-  '@agentbox/sandbox-core'
-);
+const { readAccounts, readAccountSecret, upsertAccount, writeAccountSecret } =
+  await import('@agentbox/sandbox-core');
 const { STATE_DIR } = await import('@agentbox/sandbox-core');
 
 const CRED = 'agents/claude/.credentials.json';
@@ -363,7 +361,11 @@ describe('seeding a hub-built box from its owner slot', () => {
       ownerUserId: 'userA',
     });
     await expect(
-      resolveOwnerWorkerAccounts({ agents: ['claude'], names: { claude: 'work' }, seedOwner: seed }),
+      resolveOwnerWorkerAccounts({
+        agents: ['claude'],
+        names: { claude: 'work' },
+        seedOwner: seed,
+      }),
     ).rejects.toThrow(/no claude account 'work'/);
     await upsertAccount({
       agent: 'claude',

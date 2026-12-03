@@ -1074,7 +1074,9 @@ async function main(): Promise<void> {
         }),
       )
       .catch((e: unknown) => {
-        warn(`accounts: the owner upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
+        warn(
+          `accounts: the owner upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
       });
     // After the boxes have owners: a session takes its box's.
     void history
@@ -1124,6 +1126,8 @@ async function main(): Promise<void> {
       onLimit: async () =>
         ((await loadEffectiveConfig(homedir())).effective.accounts?.onLimit ?? 'ask') as OnLimit,
       accounts: async () => (await backend.listAccounts()).accounts,
+      firstOwner: async () =>
+        bootMode === 'password' ? (await import('./app/(iam)/lib/people')).firstOwnerId() : null,
       runningBoxes: async () => {
         const own = new Set((await readState()).boxes.map((b) => b.id));
         return (await backend.getData({ tenant: ALL_ORGANIZATIONS })).boxes

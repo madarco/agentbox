@@ -26,15 +26,15 @@ export async function fanOutLogin(
   opts: { preferLocal: boolean; boxIds?: readonly string[] } = { preferLocal: true },
 ): Promise<void> {
   const s = spinner();
-  s.start(`pushing ${agent}/${id} to ${opts.boxIds?.length ? opts.boxIds.join(', ') : 'its boxes'}`);
+  s.start(
+    `pushing ${agent}/${id} to ${opts.boxIds?.length ? opts.boxIds.join(', ') : 'its boxes'}`,
+  );
   const r = await withHubClient(opts, (client) =>
     client.renewAccount(agent, id, opts.boxIds),
-  ).catch(
-    (err: unknown) => {
-      s.stop('fan-out failed');
-      throw err;
-    },
-  );
+  ).catch((err: unknown) => {
+    s.stop('fan-out failed');
+    throw err;
+  });
   if (!r) {
     s.stop('fan-out failed');
     return;

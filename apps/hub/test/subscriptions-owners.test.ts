@@ -241,3 +241,97 @@ describe('the subscriptions step of a reassign', () => {
     expect(w.owner()).toBe('u-a');
   });
 });
+
+describe('the account a caller means', () => {
+  it("their own row by id or by the name they gave it; another person's only for an admin", async () => {
+    await upsertAccount(row('work', 'u-a'));
+    await upsertAccount(row('work_2', 'u-b', { name: 'work' }));
+    await upsertAccount(row('bob_default', 'u-b', { personalDefault: true }));
+    const f = await readAccounts();
+    expect(owners.accountMeant(caller('u-b'), f, 'claude', 'work')).toEqual({
+      id: 'work_2',
+      existing: true,
+    });
+    expect(owners.accountMeant(caller('u-a'), f, 'claude', 'work')).toEqual({
+      id: 'work',
+      existing: true,
+    });
+    expect(owners.accountMeant(caller('u-b'), f, 'claude', 'default')).toEqual({
+      id: 'bob_default',
+      existing: true,
+    });
+    expect(owners.accountMeant(caller('u-c'), f, 'claude', 'work_2')).toMatchObject({
+      problem: expect.stringMatching(/another person/),
+    });
+    expect(owners.accountMeant(caller('u-c', true), f, 'claude', 'work_2')).toEqual({
+      id: 'work_2',
+      existing: true,
+    });
+    // A name nobody has: a new row of theirs.
+    expect(owners.accountMeant(caller('u-b'), f, 'claude', 'home')).toEqual({
+      id: 'home',
+      create: true,
+    });
+    // A name someone else has: a suffixed row of theirs.
+    expect(owners.accountMeant(caller('u-c'), f, 'claude', 'work')).toMatchObject({
+      problem: expect.stringMatching(/another person/),
+    });
+  });
+});
+
+describe('hub-built boxes and the accounts they get', () => {
+  it("never gives the first owner's box another person's account by id", async () => {
+    const { firstOwnersOwnAccounts } = await import('../lib/hub-worker');
+    await upsertAccount(row('work', 'u-b'));
+    await upsertAccount(row('work_2', 'u-a', { name: 'work' }));
+    const seed = { ownerUserId: 'u-a', firstOwner: 'u-a' };
+    expect(await firstOwnersOwnAccounts({ claude: 'work' }, seed)).toEqual({ claude: 'work_2' });
+    expect(await firstOwnersOwnAccounts({ claude: 'default' }, seed)).toEqual({
+      claude: 'default',
+    });
+    await upsertAccount(row('home', 'u-b'));
+    await expect(firstOwnersOwnAccounts({ claude: 'home' }, seed)).rejects.toThrow(
+      /belongs to another person/,
+    );
+    // No users: unchanged.
+    expect(
+      await firstOwnersOwnAccounts({ claude: 'home' }, { ownerUserId: null, firstOwner: null }),
+    ).toEqual({ claude: 'home' });
+  });
+
+  it('lets a cold create, or one with an env key, run on a member without a stored login', async () => {
+    const { resolveOwnerWorkerAccounts } = await import('../lib/hub-worker');
+    const seed = { ownerUserId: 'u-b', firstOwner: 'u-a' };
+    await expect(
+      resolveOwnerWorkerAccounts({ agents: ['claude'], names: undefined, seedOwner: seed }),
+    ).rejects.toThrow(/Bob has no claude login/);
+    const cold = await resolveOwnerWorkerAccounts({
+      agents: ['claude'],
+      names: undefined,
+      seedOwner: seed,
+      startsSession: false,
+    });
+    expect(cold).toEqual({ claude: 'bob_default' });
+    expect(
+      await resolveOwnerWorkerAccounts({
+        agents: ['claude'],
+        names: undefined,
+        seedOwner: seed,
+        envAuth: true,
+      }),
+    ).toEqual({ claude: 'bob_default' });
+  });
+
+  it("refuses a bad item in a person's import instead of storing it", async () => {
+    const results = await owners.importForPerson(
+      'u-b',
+      [
+        { agent: 'claude', id: 'default', kind: 'login', secret: 'garbage', machine: 'm-b' },
+        { agent: 'claude', id: 'Bad Id!', kind: 'login', secret: login('b', 1), machine: 'm-b' },
+      ],
+      'u-a',
+    );
+    expect(results.map((r) => r.action)).toEqual(['refused', 'refused']);
+    expect((await readAccounts()).accounts.some((a) => a.ownerUserId === 'u-b')).toBe(false);
+  });
+});

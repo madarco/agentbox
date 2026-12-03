@@ -10,8 +10,8 @@ import { apiError } from '@agentbox/hub-api';
 import { hub } from '@/lib/orpc';
 import type { AccountResult } from '@/lib/boxes/backend-types';
 import {
-  accountActionProblem,
   accountCallerOf,
+  accountMeant,
   actsAsFirstOwner,
   importForPerson,
   ownerForNewRow,
@@ -21,8 +21,8 @@ import {
   setPersonalChoice,
 } from './account-owners';
 import type { AccountImportItem } from './account-import';
-import { findAccount, accountOwnedBy, type LlmAccount } from '@agentbox/core';
-import { readAccounts } from '@agentbox/sandbox-core';
+import { findAccount, accountOwnedBy } from '@agentbox/core';
+import { readAccounts, upsertAccount } from '@agentbox/sandbox-core';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
 
@@ -60,18 +60,40 @@ const ownMachineOnly = hub.middleware(async ({ context, next }, input: unknown) 
 
 /**
  * An account write (sign-in, renew, remove) needs the account's owner or an
- * admin. Reads `agent`/`id` from the path params as the procedure gets them.
+ * admin, and acts on the row the caller means (their own `work_2` when they
+ * say `work`, their own default login when they say `default`): the handlers
+ * read `context.accountId`. A sign-in for a name the caller does not have yet
+ * creates their row first, so the new login is theirs.
  */
-const ownAccountOnly = hub.middleware(async ({ context, next }, input: unknown) => {
-  const i = input as { agent?: unknown; id?: unknown; params?: { agent?: unknown; id?: unknown } };
-  const agent = i?.params?.agent ?? i?.agent;
-  const id = i?.params?.id ?? i?.id;
-  if (typeof agent === 'string' && typeof id === 'string') {
-    const problem = await accountActionProblem(await accountCallerOf(context), agent, id);
-    if (problem) throw apiError('forbidden', problem);
-  }
-  return next();
-});
+const ownAccount = (creates: boolean) =>
+  hub.middleware(async ({ context, next }, input: unknown) => {
+    const i = input as {
+      agent?: unknown;
+      id?: unknown;
+      params?: { agent?: unknown; id?: unknown };
+    };
+    const agent = i?.params?.agent ?? i?.agent;
+    const id = i?.params?.id ?? i?.id;
+    const none: { accountId: string | undefined } = { accountId: undefined };
+    if (typeof agent !== 'string' || typeof id !== 'string') return next({ context: none });
+    const caller = await accountCallerOf(context);
+    const meant = accountMeant(caller, await readAccounts(), agent, id);
+    if ('problem' in meant) throw apiError('forbidden', meant.problem);
+    if ('create' in meant && creates) {
+      await upsertAccount({
+        agent,
+        id: meant.id,
+        kind: 'login',
+        createdAt: new Date().toISOString(),
+        ...(caller.userId ? { ownerUserId: caller.userId } : {}),
+        ...(meant.name ? { name: meant.name } : {}),
+      });
+    }
+    const resolved: { accountId: string | undefined } = { accountId: meant.id };
+    return next({ context: resolved });
+  });
+const ownAccountOnly = ownAccount(false);
+const ownAccountOrNew = ownAccount(true);
 
 function unwrap<T>(r: AccountResult<T>): T {
   if (!r.ok) throw apiError(r.code, r.error);
@@ -149,15 +171,18 @@ export const accountsRouter = hub.accounts.router({
           caller,
           (input as { ownerUserId?: unknown } | null)?.ownerUserId,
         );
-        // Replacing a token: only on an account the caller may change.
+        // Replacing a token: only on an account the caller may change, by the
+        // name they gave it.
         const b = input as { agent?: unknown; id?: unknown; replace?: unknown } | null;
+        let body = input;
         if (b?.replace === true && typeof b.agent === 'string' && typeof b.id === 'string') {
-          const problem = await accountActionProblem(caller, b.agent, b.id);
-          if (problem) throw apiError('forbidden', problem);
+          const meant = accountMeant(caller, await readAccounts(), b.agent, b.id);
+          if ('problem' in meant) throw apiError('forbidden', meant.problem);
+          body = { ...b, id: meant.id } as typeof input;
         }
         return {
           account: unwrap(
-            await context.backend.addPastedAccount(input, {
+            await context.backend.addPastedAccount(body, {
               ...(ownerUserId ? { userId: ownerUserId } : {}),
               firstOwner: caller.firstOwner,
             }),
@@ -233,17 +258,19 @@ export const accountsRouter = hub.accounts.router({
           if (b.account !== null && typeof b.account !== 'string') {
             throw apiError('invalid_request', 'account must be a string or null');
           }
+          let chosen: string | null = b.account;
           if (typeof b.account === 'string' && b.account !== 'default') {
-            const row: LlmAccount | undefined = findAccount(
-              await readAccounts(),
-              b.agent,
-              b.account,
-            );
+            const meant = accountMeant(caller, await readAccounts(), b.agent, b.account);
+            const row =
+              'existing' in meant
+                ? findAccount(await readAccounts(), b.agent, meant.id)
+                : undefined;
             if (!row || !accountOwnedBy(row, caller.userId, caller.firstOwner)) {
               throw apiError('not_found', `you have no ${b.agent} account '${b.account}'`);
             }
+            chosen = row.id;
           }
-          const mine = await setPersonalChoice(caller.userId!, b.agent, b.account);
+          const mine = await setPersonalChoice(caller.userId!, b.agent, chosen);
           const rows = (await readAccounts()).accounts;
           return {
             defaults: {
@@ -289,7 +316,7 @@ export const accountsRouter = hub.accounts.router({
       orInternal(async () => {
         const boxIds = (input as { boxIds?: unknown }).boxIds;
         return unwrap(
-          await context.backend.renewAccount(input.agent, input.id, {
+          await context.backend.renewAccount(input.agent, context.accountId ?? input.id, {
             ...(Array.isArray(boxIds)
               ? { boxIds: boxIds.filter((x) => typeof x === 'string') }
               : {}),
@@ -302,11 +329,17 @@ export const accountsRouter = hub.accounts.router({
   // which the backend ignores.
   startLogin: a.startLogin
     .use(withBackend)
-    .use(ownAccountOnly)
+    .use(ownAccountOrNew)
     .use(jsonBody)
     .handler(({ context, input }) =>
       orInternal(async () =>
-        unwrap(await context.backend.startAccountLogin(input.agent, input.id, input)),
+        unwrap(
+          await context.backend.startAccountLogin(
+            input.agent,
+            context.accountId ?? input.id,
+            input,
+          ),
+        ),
       ),
     ),
 
@@ -318,7 +351,7 @@ export const accountsRouter = hub.accounts.router({
         unwrap(
           await context.backend.getAccountLogin(
             input.agent,
-            input.id,
+            context.accountId ?? input.id,
             queryParam(input, 'session'),
           ),
         ),
@@ -333,7 +366,7 @@ export const accountsRouter = hub.accounts.router({
         unwrap(
           await context.backend.cancelAccountLogin(
             input.params.agent,
-            input.params.id,
+            context.accountId ?? input.params.id,
             queryParam(input.query, 'session'),
           ),
         ),
@@ -346,7 +379,13 @@ export const accountsRouter = hub.accounts.router({
     .use(jsonBody)
     .handler(({ context, input }) =>
       orInternal(async () =>
-        unwrap(await context.backend.submitAccountLoginCode(input.agent, input.id, input)),
+        unwrap(
+          await context.backend.submitAccountLoginCode(
+            input.agent,
+            context.accountId ?? input.id,
+            input,
+          ),
+        ),
       ),
     ),
 });

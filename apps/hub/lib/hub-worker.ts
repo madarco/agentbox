@@ -91,6 +91,7 @@ import {
   ownerStampOf,
   resolveAgentLauncher,
   resolveOwnerAccount,
+  accountOwnedBy,
   toQueueKind,
   type BoxOwnerStamp,
   type ResolvedCarryEntry,
@@ -100,6 +101,7 @@ import { custodyFirstOwner } from '../app/(system)/lib/custody-slots.js';
 import { userNames } from '../app/(iam)/lib/people.js';
 import { boxCreateGitIdentity } from '../app/(user)/lib/git-identity.js';
 import {
+  ensurePersonalDefault,
   personalChoices,
   storePersonalDefaultLogin,
 } from '../app/(subscriptions)/lib/account-owners.js';
@@ -685,6 +687,14 @@ export async function resolveOwnerWorkerAccounts(o: {
   names: Readonly<Record<string, string>> | undefined;
   seedOwner: SeedOwner;
   store?: AccountStoreOptions;
+  /**
+   * The hub starts the agent (a prompt, a web create). Without it (a cold
+   * create the owner attaches to), or with model auth from an env key, a
+   * missing login is not a refusal: the box runs on the owner's own default
+   * login row, which a sign-in inside the box fills.
+   */
+  startsSession?: boolean;
+  envAuth?: boolean;
 }): Promise<Record<string, string> | null> {
   const owner = seedSlotUser(o.seedOwner);
   if (owner === null || owner === o.seedOwner.firstOwner) return null;
@@ -706,19 +716,58 @@ export async function resolveOwnerWorkerAccounts(o: {
       ...(choices[agent] ? { choice: choices[agent] } : {}),
     });
     const name = await ownerName();
+    const needsLogin = o.startsSession !== false && !o.envAuth;
+    if ('problem' in r && !requested && !needsLogin) {
+      out[agent] = (await ensurePersonalDefault(agent, owner, o.store)).id;
+      continue;
+    }
     if ('problem' in r) {
       throw new Error(
         `not creating the box: it belongs to ${name}, and ${requested ? `${name} has no ${agent} account '${requested}'` : `${name} has no ${agent} login on this hub`}. ` +
           `${name} can push one with \`agentbox hub credentials push\` from their computer, or add one with \`agentbox credentials add\`.`,
       );
     }
-    if ((await readAccountSecret(agent, r.id, o.store)) === null) {
+    if (needsLogin && (await readAccountSecret(agent, r.id, o.store)) === null) {
       throw new Error(
         `not creating the box: ${name}'s ${agent} account '${r.id}' has no login stored on this hub yet; ` +
           `push it with \`agentbox hub credentials push\` from ${name}'s computer.`,
       );
     }
     out[agent] = r.id;
+  }
+  return out;
+}
+
+/**
+ * The first owner's create (today's resolution) on a hub with users: an
+ * account it picked by id must be the first owner's own. Another person's
+ * `work` becomes the first owner's own account of that name (their `work_2`),
+ * else the create fails: a box never runs on someone else's subscription.
+ */
+export async function firstOwnersOwnAccounts(
+  accounts: Record<string, string>,
+  seedOwner: SeedOwner,
+  store?: AccountStoreOptions,
+): Promise<Record<string, string>> {
+  const first = seedOwner.firstOwner;
+  if (!first) return accounts;
+  const file = await readAccounts(store);
+  const out: Record<string, string> = {};
+  for (const [agent, id] of Object.entries(accounts)) {
+    const row = findAccount(file, agent, id);
+    if (!row || isDefaultAccount(id) || accountOwnedBy(row, first, first)) {
+      out[agent] = id;
+      continue;
+    }
+    const own = file.accounts.find(
+      (a) => a.agent === agent && a.name === id && accountOwnedBy(a, first, first),
+    );
+    if (!own) {
+      throw new Error(
+        `not creating the box: ${agent} account '${id}' belongs to another person; a box runs on its owner's subscriptions`,
+      );
+    }
+    out[agent] = own.id;
   }
   return out;
 }
@@ -771,6 +820,8 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         ],
         names: request.opts?.accounts,
         seedOwner,
+        startsSession: Boolean(request.prompt) || request.startAgent === true,
+        envAuth: (request.opts?.borrowCredentials ?? []).some((id) => id.startsWith('env:')),
       });
       if (owned) return owned;
       const accounts = await resolveWorkerAccounts({
@@ -782,7 +833,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         provider: request.provider,
         log,
       });
-      return accounts;
+      return firstOwnersOwnAccounts(accounts, seedOwner);
     },
     /**
      * Resolve a clone URL the worker can authenticate with.
@@ -939,16 +990,21 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
             ],
             names: createOpts?.accounts,
             seedOwner,
+            startsSession: Boolean(prompt) || startAgent === true,
+            envAuth: (createOpts?.borrowCredentials ?? []).some((id) => id.startsWith('env:')),
           })) ??
-          (await resolveWorkerAccounts({
-          agentId: agentSpec?.id,
-          names: createOpts?.accounts,
-          borrowCredentials: createOpts?.borrowCredentials ?? [],
-          requesterMachine: requester?.machineId,
-          startsSession: Boolean(prompt) || startAgent === true,
-          provider,
-          log,
-        }));
+          (await firstOwnersOwnAccounts(
+            await resolveWorkerAccounts({
+              agentId: agentSpec?.id,
+              names: createOpts?.accounts,
+              borrowCredentials: createOpts?.borrowCredentials ?? [],
+              requesterMachine: requester?.machineId,
+              startsSession: Boolean(prompt) || startAgent === true,
+              provider,
+              log,
+            }),
+            seedOwner,
+          ));
       }
       if (Object.keys(accounts).length > 0) {
         log(

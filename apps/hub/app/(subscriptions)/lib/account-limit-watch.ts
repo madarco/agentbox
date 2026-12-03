@@ -8,6 +8,7 @@
 // approval is not raised again until the window resets or the box moves.
 import type { AccountView } from './types';
 import type { SwitchRequest, SwitchResult } from './account-switch';
+import { accountOwnedBy } from '@agentbox/core';
 
 export type OnLimit = 'ask' | 'switch';
 
@@ -28,6 +29,8 @@ export interface WatchedBox {
 }
 
 export interface LimitWatchDeps {
+  /** The hub's first owner (whose an unowned box or account is); absent or null: no users. */
+  firstOwner?(): Promise<string | null>;
   onLimit(): Promise<OnLimit>;
   accounts(): Promise<AccountView[]>;
   /** The boxes running right now. */
@@ -91,6 +94,7 @@ export function createLimitWatch(deps: LimitWatchDeps): {
   const asking = new Set<string>();
 
   /** The box, its account, and the target, as they are now; undefined when it no longer applies. */
+  let firstOwner: string | null = null;
   const plan = (
     views: readonly AccountView[],
     box: WatchedBox,
@@ -99,9 +103,9 @@ export function createLimitWatch(deps: LimitWatchDeps): {
     const current = box.accounts?.[agent] ?? 'default';
     const view = views.find((v) => v.agent === agent && v.id === current);
     if (!view || !usableAtLimit(view)) return undefined;
-    // A box runs on its owner's subscriptions only (a row with no owner is the
-    // hub's first owner's, as is a box with none: both read as absent here).
-    const owned = views.filter((v) => (v.ownerUserId ?? '') === (box.ownerUserId ?? ''));
+    // A box runs on its owner's subscriptions only (a row or a box with no
+    // owner is the hub's first owner's).
+    const owned = views.filter((v) => accountOwnedBy(v, box.ownerUserId, firstOwner));
     const next = nextAccount(owned, agent, current, box.provider, deps.loginSwitchable(agent));
     return { current, view, next };
   };
@@ -117,6 +121,7 @@ export function createLimitWatch(deps: LimitWatchDeps): {
 
   return {
     async tick() {
+      firstOwner = (await deps.firstOwner?.().catch(() => null)) ?? null;
       const views = await deps.accounts().catch(() => [] as AccountView[]);
       if (!views.some(usableAtLimit)) return;
       const mode = await deps.onLimit().catch(() => 'ask' as OnLimit);

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CredentialsFanout } from '../src/credentials-fanout.js';
-import { registeredBoxesOnAccount } from '../src/server.js';
+import { registeredBoxAccounts, registeredBoxesOnAccount } from '../src/server.js';
 import { MemoryStore } from '../src/store/memory-store.js';
 
 const login = (who: string, exp: number) =>
@@ -129,6 +129,9 @@ describe('fan-out by owner', () => {
     const r = await fanout.handle('cloud-work', payload(tampered));
     expect(r).toEqual({ accepted: false, reason: 'identity unverifiable' });
     expect(await snapshot()).toEqual(before);
+    // Flagged, but not re-pushed: the stored copy may be the older one.
+    expect(fanout.loginMismatchesOf('cloud-work').map((m) => m.agent)).toEqual(['claude']);
+    expect(repushes).toEqual([]);
   });
 
   it("drops the refresh of a box reassigned mid-run that still runs on the old owner's account", async () => {
@@ -165,5 +168,11 @@ describe('registeredBoxesOnAccount', () => {
       'b3',
       'b4',
     ]);
+    expect(await registeredBoxAccounts(store, 'claude')).toEqual({
+      b1: 'work',
+      b2: 'work',
+      b3: 'default',
+      b4: 'default',
+    });
   });
 });
