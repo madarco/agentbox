@@ -8,6 +8,11 @@ export interface BoxOwnerStamp {
   ownerUserId?: string;
   /** Who asked for it. Always the caller's own identity, never taken from a request body. */
   createdByUserId?: string;
+  /**
+   * Whose request it carries out, when that is someone else: the author of the
+   * tasks a manager created it for. Set by the hub from the task records.
+   */
+  triggeredByUserId?: string;
 }
 
 const id = (v: unknown): string | undefined =>
@@ -15,13 +20,18 @@ const id = (v: unknown): string | undefined =>
 
 /** The stamp `v` carries, keeping only well-formed ids, as a spreadable object. */
 export function ownerStampOf(
-  v: { ownerUserId?: unknown; createdByUserId?: unknown } | null | undefined,
+  v:
+    | { ownerUserId?: unknown; createdByUserId?: unknown; triggeredByUserId?: unknown }
+    | null
+    | undefined,
 ): BoxOwnerStamp {
   const ownerUserId = id(v?.ownerUserId);
   const createdByUserId = id(v?.createdByUserId);
+  const triggeredByUserId = id(v?.triggeredByUserId);
   return {
     ...(ownerUserId ? { ownerUserId } : {}),
     ...(createdByUserId ? { createdByUserId } : {}),
+    ...(triggeredByUserId ? { triggeredByUserId } : {}),
   };
 }
 
@@ -31,15 +41,25 @@ export function ownerStampOf(
  * without an owner (older than owners) takes the first one a registration names.
  */
 export function mergeOwnerStamp(
-  incoming: { ownerUserId?: unknown; createdByUserId?: unknown } | null | undefined,
+  incoming:
+    | { ownerUserId?: unknown; createdByUserId?: unknown; triggeredByUserId?: unknown }
+    | null
+    | undefined,
   existing: BoxOwnerStamp | null | undefined,
 ): BoxOwnerStamp {
   const kept = ownerStampOf(existing);
   const next = ownerStampOf(incoming);
   if (!kept.ownerUserId) return next;
-  // A row the upgrade gave an owner has no creator: a stamp naming the same
-  // owner may fill it in.
-  return !kept.createdByUserId && next.createdByUserId && next.ownerUserId === kept.ownerUserId
-    ? { ...kept, createdByUserId: next.createdByUserId }
-    : kept;
+  // A row the upgrade gave an owner has no creator (nor trigger): a stamp
+  // naming the same owner may fill them in.
+  if (next.ownerUserId !== kept.ownerUserId) return kept;
+  return {
+    ...kept,
+    ...(!kept.createdByUserId && next.createdByUserId
+      ? { createdByUserId: next.createdByUserId }
+      : {}),
+    ...(!kept.triggeredByUserId && next.triggeredByUserId
+      ? { triggeredByUserId: next.triggeredByUserId }
+      : {}),
+  };
 }

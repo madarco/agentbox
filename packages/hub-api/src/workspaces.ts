@@ -877,7 +877,12 @@ export const workspacesContract = {
           projectId: z.string().optional(),
           boxId: z.string().optional(),
           managerId: z.string().optional(),
-          assigneeUserId: z.string().optional().describe("Only this person's tasks."),
+          assigneeUserId: z
+            .string()
+            .optional()
+            .describe(
+              "Only this person's tasks. `me`: the caller's own list (every task for a caller that is no person); what a manager plans from.",
+            ),
         }),
       }),
     )

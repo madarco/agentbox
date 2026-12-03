@@ -25,6 +25,7 @@ export type ColumnSpec = readonly [string, string];
 export const OWNER_COLUMNS: ColumnSpec[] = [
   ['owner_user_id', 'TEXT'],
   ['created_by_user_id', 'TEXT'],
+  ['triggered_by_user_id', 'TEXT'],
 ];
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;

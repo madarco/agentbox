@@ -39,6 +39,7 @@ export async function preflightTaskAssignment(
   client: HubApiClient,
   projectRoot: string,
   ids: string[],
+  owner?: string,
 ): Promise<string> {
   const workspaces = await client.listWorkspaces();
   const ws =
@@ -50,10 +51,26 @@ export async function preflightTaskAssignment(
       `--tasks needs a workspace: no registered workspace contains ${projectRoot}. Register one with \`agentbox workspace add\`.`,
     );
   }
-  const known = new Set((await client.listTasks(ws.id)).map((t) => t.id));
+  const tasks = await client.listTasks(ws.id);
+  const known = new Map(tasks.map((t) => [t.id, t]));
   const missing = ids.filter((id) => !known.has(id));
   if (missing.length > 0) {
     throw new TaskIdError(`unknown task ${missing.join(', ')} in workspace ${ws.name}`);
+  }
+  // A box runs as its owner, so it takes only tasks on that person's list. Only
+  // a hub with users assigns tasks; ask it for the caller's own list then.
+  const wanted = ids.map((id) => known.get(id)!).filter((t) => t.assigneeUserId);
+  if (wanted.length > 0) {
+    const mine = owner
+      ? null
+      : new Set((await client.listTasks(ws.id, { assigneeUserId: 'me' })).map((t) => t.id));
+    const theirs = wanted.filter((t) => (owner ? t.assigneeUserId !== owner : !mine!.has(t.id)));
+    if (theirs.length > 0) {
+      const who = theirs[0]!.assignee?.name ?? theirs[0]!.assigneeUserId!;
+      throw new TaskIdError(
+        `${theirs.map((t) => t.id).join(', ')} ${theirs.length === 1 ? 'is' : 'are'} on ${who}'s list, and a box runs as its owner: leave ${theirs.length === 1 ? 'it' : 'them'} to their manager, or move ${theirs.length === 1 ? 'it' : 'them'} with \`agentbox tasks update <id> --for <you>\``,
+      );
+    }
   }
   return ws.id;
 }
@@ -88,9 +105,10 @@ export async function preflightOrExit(
   client: HubApiClient,
   projectRoot: string,
   ids: string[],
+  owner?: string,
 ): Promise<string> {
   try {
-    return await preflightTaskAssignment(client, projectRoot, ids);
+    return await preflightTaskAssignment(client, projectRoot, ids, owner);
   } catch (err) {
     if (err instanceof TaskIdError) {
       log.error(err.message);

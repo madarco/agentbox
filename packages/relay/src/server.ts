@@ -724,7 +724,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   ): B => {
     if (!device) return body;
     const userId = device.userId ?? undefined;
-    return { ...body, ownerUserId: userId, createdByUserId: userId };
+    // Nor whose tasks it was made for: only the hub's create path stamps that.
+    return { ...body, ownerUserId: userId, createdByUserId: userId, triggeredByUserId: undefined };
   };
   /** The enrolled device this request's Bearer belongs to, if any. */
   const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {

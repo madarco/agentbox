@@ -133,6 +133,15 @@ export interface BackendDeps {
   projectRoot?(projectId: string): Promise<string | undefined>;
   /** The organization and team a box belongs to; undefined when nothing says (the default). */
   boxTenant?(id: string): Promise<TenantScope | undefined>;
+  /**
+   * Whose box it is (its registration, else this machine's record); undefined
+   * when nothing names an owner. A task goes only to a box of its assignee.
+   */
+  boxOwner?(id: string): Promise<string | undefined>;
+  /** A create job in the store (a control box's jobs are not in the local queue); null when unknown. */
+  storeCreateJob?(id: string): Promise<{ ownerUserId?: string } | null>;
+  /** Display names by user id, for messages; absent on a hub without users. */
+  userNames?(ids: string[]): Promise<Map<string, string>>;
   /** `git diff --shortstat` in a running box; null when the exec fails. */
   boxDiffStat?(box: TimelineBoxFact): Promise<DiffStat | null>;
   /**

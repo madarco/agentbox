@@ -312,6 +312,8 @@ export interface CreateJobRow {
   ownerUserId?: string;
   /** Who enqueued it (the caller's own identity, never a request field). */
   createdByUserId?: string;
+  /** Whose tasks it builds the box for, when not the creator's (set by the hub). */
+  triggeredByUserId?: string;
 }
 
 /**

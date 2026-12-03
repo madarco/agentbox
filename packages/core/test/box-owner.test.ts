@@ -42,5 +42,35 @@ describe('registrationFromRecord', () => {
       createdByUserId: 'u-b',
     });
     expect(registrationFromRecord({})).not.toHaveProperty('ownerUserId');
+    expect(
+      registrationFromRecord({
+        ownerUserId: 'u-a',
+        createdByUserId: 'u-a',
+        triggeredByUserId: 'u-b',
+      }),
+    ).toMatchObject({ triggeredByUserId: 'u-b' });
+  });
+});
+
+describe('the trigger', () => {
+  it('is carried, kept once stored, and filled in only for the same owner', () => {
+    expect(ownerStampOf({ ownerUserId: 'u-a', triggeredByUserId: 'u-b' })).toEqual({
+      ownerUserId: 'u-a',
+      triggeredByUserId: 'u-b',
+    });
+    // A re-registration never replaces it.
+    expect(
+      mergeOwnerStamp(
+        { ownerUserId: 'u-a', triggeredByUserId: 'u-x' },
+        { ownerUserId: 'u-a', triggeredByUserId: 'u-b' },
+      ),
+    ).toEqual({ ownerUserId: 'u-a', triggeredByUserId: 'u-b' });
+    // A row stored without one takes it from a stamp naming the same owner, not another.
+    expect(
+      mergeOwnerStamp({ ownerUserId: 'u-a', triggeredByUserId: 'u-b' }, { ownerUserId: 'u-a' }),
+    ).toEqual({ ownerUserId: 'u-a', triggeredByUserId: 'u-b' });
+    expect(
+      mergeOwnerStamp({ ownerUserId: 'u-x', triggeredByUserId: 'u-b' }, { ownerUserId: 'u-a' }),
+    ).toEqual({ ownerUserId: 'u-a' });
   });
 });

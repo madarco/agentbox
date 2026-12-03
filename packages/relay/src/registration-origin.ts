@@ -13,7 +13,8 @@ type Stamped =
   | 'originFolder'
   | 'projectId'
   | 'ownerUserId'
-  | 'createdByUserId';
+  | 'createdByUserId'
+  | 'triggeredByUserId';
 
 /**
  * The origin stamp of a (re-)registration. Most re-registers (start, resume,
@@ -31,6 +32,7 @@ export function mergeRegistrationOrigin(
     projectId?: unknown;
     ownerUserId?: unknown;
     createdByUserId?: unknown;
+    triggeredByUserId?: unknown;
   },
   existing: Pick<BoxRegistration, Stamped> | undefined,
 ): Pick<BoxRegistration, Stamped> {

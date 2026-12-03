@@ -20,7 +20,7 @@ import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
-import { accessSchema, ownerFields, userRefSchema } from './owners.js';
+import { accessSchema, ownerFields, triggeredByField, userRefSchema } from './owners.js';
 
 const isoDate = z.iso.datetime();
 
@@ -261,6 +261,7 @@ export const boxSchema = z.object({
     )
     .optional(),
   ...ownerFields,
+  ...triggeredByField,
   access: accessSchema.optional(),
   pr: z
     .object({
@@ -568,6 +569,18 @@ export const createBoxSchema = z.object({
       'The manager session this create came from (`POST /managers/detect` returns it). The job is attached to it, so the box reports that `managerId`.',
     )
     .optional(),
+  tasks: z
+    .object({
+      workspaceId: z.string().min(1),
+      ids: z
+        .array(z.string().regex(/^T-\d+$/))
+        .min(1)
+        .max(100),
+    })
+    .describe(
+      "The workspace tasks this box is created for (`agentbox create --tasks`). Each must exist (404) and, on a hub with users, be on the box owner's list (409 otherwise, before anything is enqueued). The author of the first task who is not the caller is recorded as the box's `triggeredBy`. The client still assigns the tasks to the job afterwards.",
+    )
+    .optional(),
   ownerUserId: z
     .string()
     .min(1)
@@ -860,6 +873,7 @@ export const jobSchema = z.object({
     .describe("A failed job's error category, beside the free-text error.")
     .optional(),
   ...ownerFields,
+  ...triggeredByField,
 });
 
 export const jobListItemSchema = z
@@ -892,6 +906,7 @@ export const jobListItemSchema = z
       .optional(),
     warnings: z.array(z.string()).optional(),
     ...ownerFields,
+    ...triggeredByField,
   })
   .describe('One row of GET /jobs — the Job shape without the streamable log path.');
 

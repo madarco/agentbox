@@ -152,8 +152,8 @@ export function withRegisteredAgent(
  * owner: the hub's copy is the one a reassign changes.
  */
 export function ownerOfRegistration(
-  reg: { ownerUserId?: string; createdByUserId?: string } | undefined,
-): Pick<Box, 'ownerUserId' | 'createdByUserId'> {
+  reg: { ownerUserId?: string; createdByUserId?: string; triggeredByUserId?: string } | undefined,
+): Pick<Box, 'ownerUserId' | 'createdByUserId' | 'triggeredByUserId'> {
   return reg?.ownerUserId ? ownerStampOf(reg) : {};
 }
 

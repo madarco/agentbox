@@ -20,6 +20,15 @@ export const ownerFields = {
     .optional(),
 };
 
+/** On a box: whose tasks it was created for. */
+export const triggeredByField = {
+  triggeredBy: userRefSchema
+    .describe(
+      'Whose request it carries out, when that is not its creator: the author of the workspace tasks it was created for (`POST /boxes` with `tasks`). Set by the hub from the task records.',
+    )
+    .optional(),
+};
+
 export const accessSchema = z
   .object({
     attach: z

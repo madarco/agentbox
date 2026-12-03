@@ -126,6 +126,7 @@ export class PostgresStore implements Store {
         registeredAt: new Date(reg.registeredAt),
         ownerUserId: reg.ownerUserId ?? null,
         createdByUserId: reg.createdByUserId ?? null,
+        triggeredByUserId: reg.triggeredByUserId ?? null,
       })
       .onConflictDoUpdate({
         target: pgBoxes.boxId,
@@ -135,6 +136,7 @@ export class PostgresStore implements Store {
           data: reg,
           ownerUserId: reg.ownerUserId ?? null,
           createdByUserId: reg.createdByUserId ?? null,
+          triggeredByUserId: reg.triggeredByUserId ?? null,
         },
       });
   }
@@ -448,6 +450,7 @@ export class PostgresStore implements Store {
         finishedAt: job.finishedAt ? new Date(job.finishedAt) : null,
         ownerUserId: job.ownerUserId ?? null,
         createdByUserId: job.createdByUserId ?? null,
+        triggeredByUserId: job.triggeredByUserId ?? null,
       })
       .onConflictDoNothing({ target: pgCreateJobs.id });
   }

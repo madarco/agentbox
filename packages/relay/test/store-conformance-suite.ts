@@ -370,6 +370,25 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
         expect(claimed?.ownerUserId).toBe('u-a');
       });
 
+      it("keeps a create job's trigger, which the worker registers the box with", async () => {
+        if (!store.enqueueCreateJob || !store.claimNextCreateJob) return;
+        await store.enqueueCreateJob({
+          id: 'jt',
+          status: 'queued',
+          request: { repoUrl: 'https://github.com/acme/widgets.git', provider: 'e2b' },
+          createdAt: new Date().toISOString(),
+          ownerUserId: 'u-a',
+          createdByUserId: 'u-a',
+          triggeredByUserId: 'u-b',
+        });
+        const claimed = await store.claimNextCreateJob('w', ALL_ORGANIZATIONS);
+        expect(claimed?.triggeredByUserId).toBe('u-b');
+        await store.registerBox(
+          makeBox('bt', 't1', { ownerUserId: 'u-a', triggeredByUserId: 'u-b' }),
+        );
+        expect((await store.getBox('bt'))?.triggeredByUserId).toBe('u-b');
+      });
+
       it("keeps a prompt's owner", async () => {
         await store.createPrompt({
           id: 'po',

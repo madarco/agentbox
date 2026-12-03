@@ -201,6 +201,10 @@ const listCommand = new Command('list')
   .option('--status <status>', `only this status (${STATUSES.join(' | ')})`)
   .option('--manager <id>', 'only tasks belonging to this manager')
   .option('--mine', 'only tasks belonging to the agent session running this command')
+  .option(
+    '--for-me',
+    'only tasks on your own list (a hub with users): the ones your manager dispatches',
+  )
   .option('-a, --all', 'include done tasks (hidden by default)')
   .option('--by-box', 'group by box, the way the manager plans them')
   .option('-j, --json', 'print the listing as JSON')
@@ -212,6 +216,7 @@ const listCommand = new Command('list')
         status?: string;
         manager?: string;
         mine?: boolean;
+        forMe?: boolean;
         all?: boolean;
         byBox?: boolean;
         json?: boolean;
@@ -238,6 +243,7 @@ const listCommand = new Command('list')
         }
         const all = await client.listTasks(ws.id, {
           ...(managerId ? { managerId } : {}),
+          ...(opts.forMe ? { assigneeUserId: 'me' } : {}),
           ...(opts.project ? { projectId: opts.project } : {}),
           ...(opts.box ? { boxId: opts.box } : {}),
           ...(status ? { status } : {}),

@@ -30,6 +30,7 @@ import { isRoleHigherOrEqual, MEMBERS_CREATE_BOXES } from '@/lib/permissions';
 import { timelineMeta } from '@/lib/timeline-actor';
 import { cloneCreateInput } from './clone-create';
 import { resolveCreateOwner, withOwnerViews, type OwnerCaller } from './box-owner';
+import { stampForTasks } from '../../(workspaces)/lib/task-dispatch';
 import {
   AGENTS,
   GIT_OPS,
@@ -265,11 +266,13 @@ export const boxesRouter = hub.boxes.router({
     const managerOwner = value.managerId
       ? (await backend.getManager(value.managerId).catch(() => null))?.ownerUserId
       : undefined;
-    const owner = await resolveCreateOwner({
+    const stamp = await resolveCreateOwner({
       caller: ownerCaller(context),
       ...(value.ownerUserId ? { requested: value.ownerUserId } : {}),
       ...(managerOwner ? { inherited: managerOwner } : {}),
     });
+    const tasks = input?.body?.tasks;
+    const owner = tasks ? { ...stamp, ...(await stampForTasks(backend, tasks, stamp)) } : stamp;
     const res = await backend.create(req, await metaOf(context, backend), context.tenant, owner);
     if (!res.ok) throw refusal(res.error);
     return { jobId: res.jobId };
@@ -731,6 +734,7 @@ export const jobsRouter = hub.jobs.router({
       ...(job.errorCategory ? { errorCategory: job.errorCategory } : {}),
       ...(job.owner ? { owner: job.owner } : {}),
       ...(job.createdBy ? { createdBy: job.createdBy } : {}),
+      ...(job.triggeredBy ? { triggeredBy: job.triggeredBy } : {}),
     } as JobRow;
   }),
 

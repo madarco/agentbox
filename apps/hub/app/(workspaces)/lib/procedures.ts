@@ -185,7 +185,7 @@ export const workspacesRouter = hub.workspaces.router({
         ...(query.projectId ? { projectId: query.projectId } : {}),
         ...(query.boxId ? { boxId: query.boxId } : {}),
         ...(query.managerId ? { managerId: query.managerId } : {}),
-        ...(query.assigneeUserId ? { assigneeUserId: query.assigneeUserId } : {}),
+        ...assigneeFilter(query.assigneeUserId, context.userId),
       };
       const tasks = await context.backend.listTasks(params.id, filter);
       if (tasks === null) throw apiError('not_found', `unknown workspace ${params.id}`);
@@ -687,11 +687,24 @@ export const tasksRouter = hub.tasks.router({
           ...(query.projectId ? { projectId: query.projectId } : {}),
           ...(query.boxId ? { boxId: query.boxId } : {}),
           ...(query.managerId ? { managerId: query.managerId } : {}),
-          ...(query.assigneeUserId ? { assigneeUserId: query.assigneeUserId } : {}),
+          ...assigneeFilter(query.assigneeUserId, context.userId),
         }),
       ),
     })),
 });
+
+/**
+ * `?assigneeUserId=` as a filter. `me` is the caller's own list; a caller that
+ * is no person (a hub without users, the API key) has every task, so no filter.
+ */
+function assigneeFilter(
+  raw: string | undefined,
+  userId: string | null,
+): { assigneeUserId?: string } {
+  if (!raw) return {};
+  if (raw === 'me') return userId ? { assigneeUserId: userId } : {};
+  return { assigneeUserId: raw };
+}
 
 function withoutSession(headers: Headers): Headers {
   const h = new Headers(headers);

@@ -159,6 +159,7 @@ export interface CreateBoxOptions {
   /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
   workspacePath: string;
   name?: string;
   /**

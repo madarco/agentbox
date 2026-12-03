@@ -217,6 +217,37 @@ export function createWorkspaceBackend(
     return tasks;
   }
 
+  /** Whose box (or create job) `target` is; undefined when nothing names an owner. */
+  async function ownerOfTarget(target: AssignTarget): Promise<string | undefined> {
+    if ('boxId' in target) return deps.boxOwner?.(target.boxId).catch(() => undefined);
+    const job = (await deps.jobs()).find((j) => j.id === target.boxJobId);
+    if (job?.createOpts.ownerUserId) return job.createOpts.ownerUserId;
+    // A control box's create jobs live in the store, not the local queue.
+    return (await deps.storeCreateJob?.(target.boxJobId).catch(() => null))?.ownerUserId;
+  }
+
+  /**
+   * A task runs as its assignee, so it goes only to a box of theirs: a manager
+   * dispatches its owner's tasks, never a teammate's. Tasks or boxes with no
+   * person (a hub without users, rows older than owners) are not refused.
+   */
+  async function dispatchRefusal(
+    target: AssignTarget,
+    assignees: { id?: string; assigneeUserId?: string }[],
+  ): Promise<string | null> {
+    if (!assignees.some((t) => t.assigneeUserId)) return null;
+    const owner = await ownerOfTarget(target);
+    if (!owner) return null;
+    const wrong = assignees.filter((t) => t.assigneeUserId && t.assigneeUserId !== owner);
+    if (wrong.length === 0) return null;
+    const names = await (deps.userNames?.([owner, wrong[0]!.assigneeUserId!]) ?? null)?.catch(
+      () => null,
+    );
+    const name = (id: string) => names?.get(id) ?? id;
+    const what = wrong.map((t) => t.id ?? 'the task').join(', ');
+    return `${what} ${wrong.length === 1 ? 'is' : 'are'} on ${name(wrong[0]!.assigneeUserId!)}'s list, and this box is ${name(owner)}'s: a task goes only to a box of its assignee. Move the task to this box's owner first, or create a box for its assignee`;
+  }
+
   /**
    * A box id must exist; a job id must be a create job that has not failed.
    *
@@ -235,7 +266,11 @@ export function createWorkspaceBackend(
       return `unknown box ${target.boxId}`;
     }
     const job = (await deps.jobs()).find((j) => j.id === target.boxJobId);
-    if (!job) return elsewhere ? null : `unknown job ${target.boxJobId}`;
+    if (!job) {
+      if (elsewhere) return null;
+      const stored = await deps.storeCreateJob?.(target.boxJobId).catch(() => null);
+      return stored ? null : `unknown job ${target.boxJobId}`;
+    }
     if (job.kind === 'prepare') return `job ${target.boxJobId} is an image bake, not a box create`;
     return null;
   }
@@ -323,10 +358,13 @@ export function createWorkspaceBackend(
       const wrongManager = await managerRefusal(wsId, input.managerId);
       if (wrongManager) return { ok: false, error: wrongManager, invalid: true };
       if (input.boxId || input.boxJobId) {
-        const bad = await validateTarget(
-          input.boxId ? { boxId: input.boxId } : { boxJobId: input.boxJobId! },
-        );
+        const target = input.boxId ? { boxId: input.boxId } : { boxJobId: input.boxJobId! };
+        const bad = await validateTarget(target);
         if (bad) return err(bad);
+        const wrong = await dispatchRefusal(target, [
+          input.assigneeUserId ? { assigneeUserId: input.assigneeUserId } : {},
+        ]);
+        if (wrong) return err(wrong);
       }
       try {
         const task = await addTask(wsId, input);
@@ -358,6 +396,14 @@ export function createWorkspaceBackend(
       if (wrongManager) return { ok: false, error: wrongManager, invalid: true };
       try {
         const prev = await taskBefore(wsId, taskId);
+        // A task already in a box stays its box owner's: move it out first.
+        if (prev && patch.assigneeUserId && (prev.boxId || prev.boxJobId)) {
+          const wrong = await dispatchRefusal(
+            prev.boxId ? { boxId: prev.boxId } : { boxJobId: prev.boxJobId! },
+            [{ id: prev.id, assigneeUserId: patch.assigneeUserId }],
+          );
+          if (wrong) return err(wrong);
+        }
         const task = await patchTask(wsId, taskId, patch);
         if (!task) return err(`unknown task ${taskId}`);
         if (prev && prev.status !== task.status) {
@@ -418,6 +464,12 @@ export function createWorkspaceBackend(
       if (!(await readWorkspace(wsId))) return unknownWorkspace(wsId);
       const bad = await validateTarget(target);
       if (bad) return err(bad);
+      const wanted = new Set(ids);
+      const wrong = await dispatchRefusal(
+        target,
+        (await readTasks(wsId)).filter((t) => wanted.has(t.id)),
+      );
+      if (wrong) return err(wrong);
       try {
         const tasks = await assignTasks(wsId, ids, target);
         deps.notify();
