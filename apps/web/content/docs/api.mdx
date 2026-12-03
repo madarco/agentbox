@@ -792,8 +792,9 @@ the box is for (default: you; with `managerId`, that manager's owner). A user wh
 is not a member of your organization is refused with `400 invalid_request`. The
 box's creator is always the caller, never a body field. `GET /boxes` then
 answers `owner: { id, name }` and `createdBy: { id, name }` on the box, plus
-`access: { attach, reassign }` (what you may do with it, computed for you; for
-now it informs and nothing refuses on it). Jobs carry `owner` and `createdBy`,
+`access: { attach, reassign, manage?, push?, destroy? }`: what you may do with it, computed for
+you, so a client shows or hides its controls without repeating the rules (`manage`, `push` and
+`destroy` are absent from older hubs). Jobs carry `owner` and `createdBy`,
 and managers carry all three. A hub without accounts answers none of them.
 
 **For workspace tasks.** `tasks: { workspaceId, ids }` names the tasks the box is created for (what
