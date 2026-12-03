@@ -2,7 +2,7 @@ import { log } from '@clack/prompts';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
 import type { HubApiAssignJob } from '../control-plane/hub-api-client.js';
-import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
+import { withHubClient } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 
 const POLL_MS = 500;
@@ -28,20 +28,18 @@ export const assignCommand = new Command('assign')
   .action(async (idOrName: string | undefined, opts: { to?: string }) => {
     try {
       const box = await resolveBoxOrExit(idOrName);
-      let job: HubApiAssignJob | undefined;
-      const r = await withOwningHub(box, async (client) => {
-        job = await client.assignBox(box.id, opts.to?.trim() || undefined);
+      // Owners live on the hub with users, as for the attach check: the box's
+      // own control box, else the configured hub.
+      const url = box.cloud?.controlPlaneUrl;
+      const job = await withHubClient(url ? { url } : {}, async (client) => {
+        let j = await client.assignBox(box.id, opts.to?.trim() || undefined);
         const deadline = Date.now() + TIMEOUT_MS;
-        while (job.status === 'running' && Date.now() < deadline) {
+        while (j.status === 'running' && Date.now() < deadline) {
           await new Promise((res) => setTimeout(res, POLL_MS));
-          job = await client.assignStatus(box.id);
+          j = await client.assignStatus(box.id);
         }
+        return j;
       });
-      if (r === undefined) return;
-      if (r === 'not-found') {
-        reportBoxNotOnAnyHub(box);
-        return;
-      }
       if (!job) return;
       const from = job.from ? ` from ${job.from.name}` : '';
       if (job.status === 'done') {
