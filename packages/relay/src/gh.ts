@@ -27,6 +27,7 @@ import {
   ghAccountSpawnEnv,
   ghForeignHost,
   gitAccountForRemote,
+  maskTokens,
 } from './git-accounts.js';
 import { ghHostFromRemote, repoSlugFromRemote } from './git-pat.js';
 import {
@@ -352,7 +353,8 @@ export async function resolveGhTarget(originUrl: string | undefined): Promise<Gh
   // login, which this box's calls will not use, so only ask whether gh exists.
   // A hub with a credential resolver hands each call its own token (the owner's,
   // the App's, an account's), so the default login's state says nothing.
-  if (activeGitHubCredentials()) {
+  const resolver = activeGitHubCredentials();
+  if (resolver && !resolver.defaultOnly()) {
     const host = remoteHostOwner(originUrl)?.host ?? null;
     return {
       host: host && host !== 'github.com' ? host : null,
@@ -602,7 +604,7 @@ export async function runHostGh(
     return {
       exitCode: 1,
       stdout: '',
-      stderr: `relay: could not prepare gh's credentials: ${err instanceof Error ? err.message : String(err)}\n`,
+      stderr: `relay: could not prepare gh's credentials: ${maskTokens(err instanceof Error ? err.message : String(err))}\n`,
     };
   }
   try {

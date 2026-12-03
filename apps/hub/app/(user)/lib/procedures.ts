@@ -3,7 +3,7 @@
 import { eq } from 'drizzle-orm';
 import { apiError, type GitHubLink, type Me, type UserGitIdentity } from '@agentbox/hub-api';
 import { gitIdentityFieldProblem } from '@agentbox/core';
-import { loadGitHubAppConfig, maskTokens } from '@agentbox/relay';
+import { loadGitHubAppConfig, maskTokens } from '@agentbox/relay/control-plane';
 import type { AuthDb } from '@/lib/db/index';
 import { hub } from '@/lib/orpc';
 import { twoFactorRequirementUnmet } from '@/lib/two-factor-requirement';
@@ -38,7 +38,9 @@ export async function describeGitHubLink(
       : {}),
     ...(session ? { pending: session } : {}),
   };
-  if (opts.reach && rec && !rec.needsReauth && app) {
+  // Not while a sign-in is pending: the dialog polls this every few seconds,
+  // and each reach check is several GitHub calls with the person's token.
+  if (opts.reach && rec && !rec.needsReauth && app && session?.state !== 'pending') {
     try {
       const reach = await links.reach(userId);
       if (reach) view.reach = reach.installations;

@@ -89,9 +89,9 @@ function readGitHubAppFile(path: string): GitHubAppConfig | null {
 export function loadGitHubAppConfig(env: NodeJS.ProcessEnv = process.env): GitHubAppConfig | null {
   const appId = env.GITHUB_APP_ID;
   const key = env.GITHUB_APP_PRIVATE_KEY;
-  if (appId && key) {
-    const pem = decodePem(key);
-    if (!pem) return null;
+  const envPem = appId && key ? decodePem(key) : null;
+  if (appId && envPem) {
+    const pem = envPem;
     const apiBaseUrl = env.GITHUB_API_URL || undefined;
     const clientId = env.GITHUB_APP_CLIENT_ID || undefined;
     return {
@@ -152,6 +152,8 @@ export interface GitHubAppLeaserOptions {
   fetchImpl?: FetchLike;
   /** Inject a clock (tests). Defaults to Date.now. */
   now?: () => number;
+  /** Where a one-time warning goes (a missing App permission). Default stderr. */
+  log?: (line: string) => void;
 }
 
 interface CacheEntry {
@@ -179,11 +181,14 @@ export class GitHubAppLeaser {
   private readonly apiBase: string;
   private readonly cache = new Map<string, CacheEntry>();
   private readonly installationIds = new Map<string, { id: number; at: number }>();
+  private readonly warnedNoWorkflows = new Set<number>();
+  private readonly log: (line: string) => void;
 
   constructor(cfg: GitHubAppConfig, opts: GitHubAppLeaserOptions = {}) {
     this.cfg = cfg;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.now = opts.now ?? Date.now;
+    this.log = opts.log ?? ((line) => process.stderr.write(`agentbox: ${line}\n`));
     this.apiBase = (cfg.apiBaseUrl ?? 'https://api.github.com').replace(/\/$/, '');
   }
 
@@ -243,18 +248,34 @@ export class GitHubAppLeaser {
       return { token: cached.token, expiresAt: cached.expiresAt };
     }
     const id = await this.installationId(owner, repo);
-    const jwt = appJwt(this.cfg, this.now());
-    const res = await this.fetchImpl(
-      `${this.apiBase}/app/installations/${String(id)}/access_tokens`,
-      {
+    const mint = (permissions: Record<string, string>): Promise<Response> =>
+      this.fetchImpl(`${this.apiBase}/app/installations/${String(id)}/access_tokens`, {
         method: 'POST',
-        headers: { ...this.headers(jwt), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          repositories: [repo],
-          permissions: INSTALLATION_TOKEN_PERMISSIONS,
-        }),
-      },
-    );
+        headers: {
+          ...this.headers(appJwt(this.cfg, this.now())),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ repositories: [repo], permissions }),
+      });
+    let res = await mint(INSTALLATION_TOKEN_PERMISSIONS);
+    if (res.status === 422) {
+      // The App (or this installation) was not granted `workflows`: every
+      // other push still works without it, so mint without and say so once.
+      const retry = await mint({
+        contents: INSTALLATION_TOKEN_PERMISSIONS.contents,
+        pull_requests: INSTALLATION_TOKEN_PERMISSIONS.pull_requests,
+      });
+      if (retry.ok) {
+        if (!this.warnedNoWorkflows.has(id)) {
+          this.warnedNoWorkflows.add(id);
+          this.log(
+            `GitHub App ${this.cfg.appId} installation ${String(id)} has no "workflows" permission: ` +
+              'pushes that change .github/workflows/ will be refused (the App owner can grant it)',
+          );
+        }
+        res = retry;
+      }
+    }
     if (!res.ok) {
       // 422 names a permission the App itself lacks (e.g. `workflows`): only
       // the App's owner can grant it, so say which.

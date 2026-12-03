@@ -19,16 +19,16 @@
  * stored config. With no resolver installed (a PC's relay, the localhost hub)
  * every call site keeps its old path.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoKey } from '@agentbox/config';
+import { repoKey, STATE_DIR } from '@agentbox/config';
 import {
   activeGitAccountsFile,
   ghAccountSpawnEnv,
   ghTokenSpawnEnv,
   gitAccountEnv,
   gitAccountForRemote,
+  maskTokens,
   type GhAccountSpawn,
 } from './git-accounts.js';
 import type { GitHubAppLeaser } from './github-app.js';
@@ -77,15 +77,16 @@ if (typeof token === 'string' && token.length > 0) {
 }
 `;
 
-let helperWritten: string | null = null;
-
-/** Write the helper once per process (`0700`) and return its path. */
-export function ensureRepoTokenHelper(dir: string = join(tmpdir(), 'agentbox-git-helper')): string {
+/**
+ * Write the helper (`0700`, in a `0700` folder of the hub's own state) when it
+ * is missing, and return its path. Checked on every call, so a cleaned folder
+ * is rewritten instead of failing every git spawn until a restart.
+ */
+export function ensureRepoTokenHelper(dir: string = join(STATE_DIR, 'hub')): string {
   const path = join(dir, GIT_REPO_TOKEN_HELPER_NAME);
-  if (helperWritten === path) return path;
+  if (existsSync(path)) return path;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeFileSync(path, GIT_REPO_TOKEN_HELPER_SOURCE, { mode: 0o700 });
-  helperWritten = path;
   return path;
 }
 
@@ -179,23 +180,60 @@ export class GitHubCredentials {
     return this.deps.env ?? process.env;
   }
 
-  /** The repo's installation token, or null when the App does not reach it. */
+  /** The App serves this repo's host at all (no network). */
+  private appServes(ref: { host: string } | null): boolean {
+    return Boolean(this.deps.leaser && ref && ref.host === this.deps.appHost.toLowerCase());
+  }
+
+  /**
+   * Only the default credential can ever answer: a hub without users and
+   * without an App. Callers keep their old readiness checks then.
+   */
+  defaultOnly(): boolean {
+    return !this.deps.hasUsers() && !this.deps.leaser;
+  }
+
+  /**
+   * The repo's installation token, or null when the App is not installed on
+   * it. A GitHub failure while asking throws a {@link GitHubCredentialError}
+   * (masked), never a raw error.
+   */
   private async appToken(url: string | undefined): Promise<{ key: string; token: string } | null> {
     const ref = repoRef(url);
     const leaser = this.deps.leaser;
-    if (!ref || !leaser || ref.host !== this.deps.appHost.toLowerCase()) return null;
-    if (!(await leaser.isRepoInstalled(ref.owner, ref.repo))) return null;
-    const { token } = await leaser.leaseRepoToken(ref.owner, ref.repo);
-    return { key: `${ref.host}/${ref.owner}/${ref.repo}`, token };
+    if (!ref || !leaser || !this.appServes(ref)) return null;
+    const name = `${ref.host}/${ref.owner}/${ref.repo}`;
+    try {
+      if (!(await leaser.isRepoInstalled(ref.owner, ref.repo))) return null;
+      const { token } = await leaser.leaseRepoToken(ref.owner, ref.repo);
+      return { key: name, token };
+    } catch (err) {
+      throw new GitHubCredentialError(
+        name,
+        `could not get a GitHub App token for ${name}: ${maskTokens(err instanceof Error ? err.message : String(err))}`,
+      );
+    }
+  }
+
+  /** The App token, or null after a GitHub failure when an account can serve instead. */
+  private async appTokenOrAccount(
+    repoUrl: string | undefined,
+    base: NodeJS.ProcessEnv,
+  ): Promise<{ key: string; token: string } | null> {
+    try {
+      return await this.appToken(repoUrl);
+    } catch (err) {
+      if (this.hasAccount(repoUrl, base)) return null;
+      throw err;
+    }
   }
 
   private noCredential(repoUrl: string | undefined): GitHubCredentialError {
     const ref = repoRef(repoUrl);
-    const name = ref ? `${ref.host}/${ref.owner}/${ref.repo}` : (repoUrl ?? '(no repo)');
-    const app =
-      this.deps.leaser && ref && ref.host === this.deps.appHost.toLowerCase()
-        ? `install the hub's GitHub App on ${ref.owner} (or add ${ref.repo} to its installation)`
-        : null;
+    const name = ref ? `${ref.host}/${ref.owner}/${ref.repo}` : repoUrl || '(no repo)';
+    const app = this.appServes(ref)
+      ? `install the hub's GitHub App on ${ref!.owner} (or add ${ref!.repo} to its installation)`
+      : null;
     const account = ref
       ? `add a git account for ${ref.owner} (\`agentbox hub git-account add --owner ${ref.owner}\`)`
       : null;
@@ -216,9 +254,12 @@ export class GitHubCredentials {
    * The env for a git spawn acting for `repoUrl` (a URL the hub trusts: a
    * registered origin, a create request's repo). Throws a
    * {@link GitHubCredentialError} naming the repo when nothing may serve it.
+   * A URL that names no hosted repo (a local path) needs no credential and
+   * keeps the old env.
    */
   async gitEnv(base: NodeJS.ProcessEnv, repoUrl: string | undefined): Promise<GitSpawnCredential> {
-    const app = await this.appToken(repoUrl);
+    if (!repoRef(repoUrl)) return { source: 'default', env: gitAccountEnv(base, repoUrl ?? '') };
+    const app = await this.appTokenOrAccount(repoUrl, base);
     if (app) {
       const host = app.key.split('/')[0]!;
       const helper = (this.deps.helperPath ?? (() => ensureRepoTokenHelper()))();
@@ -236,7 +277,8 @@ export class GitHubCredentials {
 
   /** Whether this hub can reach `repoUrl` at all, for a create's clone check. */
   async reach(repoUrl: string): Promise<GitCredentialSource> {
-    if (await this.appToken(repoUrl).then(Boolean)) return 'app';
+    if (!repoRef(repoUrl)) return 'default';
+    if (await this.appTokenOrAccount(repoUrl, this.env()).then(Boolean)) return 'app';
     if (this.hasAccount(repoUrl, this.env())) return 'account';
     if (!this.deps.hasUsers()) return 'default';
     throw this.noCredential(repoUrl);
@@ -252,8 +294,21 @@ export class GitHubCredentials {
     ownerUserId: string | undefined,
   ): Promise<GhSpawnCredential> {
     const ref = repoRef(repoUrl);
-    const link = ownerUserId ? await this.deps.userLink(ownerUserId) : null;
-    if (ref && link?.token && ref.host === this.deps.appHost.toLowerCase()) {
+    if (!ref) {
+      // No hosted repo to act for: only a hub without users lends its default.
+      if (!this.deps.hasUsers()) {
+        return { ...(await ghAccountSpawnEnv(base, repoUrl)), source: 'default' };
+      }
+      throw new GitHubCredentialError(
+        repoUrl || '(no repo)',
+        'this box has no registered GitHub repo, so the hub runs no gh for it on a hub with users',
+      );
+    }
+    // A user token reaches only repos the App is installed on, so it is used
+    // only where the App also mints a token.
+    const app = await this.appTokenOrAccount(repoUrl, base);
+    const link = ownerUserId && app ? await this.deps.userLink(ownerUserId) : null;
+    if (app && link?.token) {
       const spawn = await ghTokenSpawnEnv(
         gitAccountEnv(base, repoUrl),
         ref.host,
@@ -262,8 +317,7 @@ export class GitHubCredentials {
       );
       return { ...spawn, source: 'user' };
     }
-    const app = await this.appToken(repoUrl);
-    if (app && ref) {
+    if (app) {
       const spawn = await ghTokenSpawnEnv(
         gitAccountEnv(base, repoUrl),
         ref.host,
@@ -313,7 +367,15 @@ export async function hubGitEnv(
 ): Promise<NodeJS.ProcessEnv> {
   const resolver = activeGitHubCredentials();
   if (!resolver) return gitAccountEnv(base, repoUrl ?? '');
-  return (await resolver.gitEnv(base, repoUrl)).env;
+  try {
+    return (await resolver.gitEnv(base, repoUrl)).env;
+  } catch (err) {
+    if (err instanceof GitHubCredentialError) throw err;
+    throw new GitHubCredentialError(
+      repoUrl ?? '',
+      `could not resolve a GitHub credential: ${maskTokens(err instanceof Error ? err.message : String(err))}`,
+    );
+  }
 }
 
 /** Credit line a PR body gets when the App opened it for someone. */

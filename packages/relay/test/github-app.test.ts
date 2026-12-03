@@ -181,6 +181,31 @@ describe('GitHubAppLeaser', () => {
   });
 });
 
+describe('an App without the workflows permission', () => {
+  it('mints without it and warns once, so ordinary pushes keep working', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const logs: string[] = [];
+    const fetchImpl = (async (input: unknown, init?: { body?: string }) => {
+      if (String(input).endsWith('/installation')) {
+        return new Response(JSON.stringify({ id: 7 }), { status: 200 });
+      }
+      const body = JSON.parse(init!.body!) as { permissions: Record<string, string> };
+      bodies.push(body.permissions);
+      if (body.permissions.workflows) return new Response('{}', { status: 422 });
+      return new Response(
+        JSON.stringify({ token: 'ghs_x', expires_at: new Date(Date.now() + 3600e3).toISOString() }),
+        { status: 201 },
+      );
+    }) as unknown as typeof fetch;
+    const leaser = new GitHubAppLeaser(cfg, { fetchImpl, log: (l) => logs.push(l) });
+    expect((await leaser.leaseRepoToken('acme', 'a')).token).toBe('ghs_x');
+    await leaser.leaseRepoToken('acme', 'b');
+    expect(bodies[1]).toEqual({ contents: 'write', pull_requests: 'write' });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/no "workflows" permission/);
+  });
+});
+
 describe('loadGitHubAppConfig', () => {
   const pem = cfg.privateKeyPem;
 
@@ -205,6 +230,14 @@ describe('loadGitHubAppConfig', () => {
       privateKeyPem: pem,
     });
     expect(loadGitHubAppConfig({ AGENTBOX_GITHUB_APP_FILE: join(dir, 'none.json') })).toBeNull();
+    // A broken key in the environment does not hide the file.
+    expect(
+      loadGitHubAppConfig({
+        GITHUB_APP_ID: '1',
+        GITHUB_APP_PRIVATE_KEY: 'not a key',
+        AGENTBOX_GITHUB_APP_FILE: file,
+      }),
+    ).toMatchObject({ appId: '9' });
   });
 
   it('names the web host of the API base', () => {

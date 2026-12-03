@@ -9,7 +9,7 @@ import {
   installGitHubCredentials,
   loadGitHubAppConfig,
   type GitHubAppConfig,
-} from '@agentbox/relay';
+} from '@agentbox/relay/control-plane';
 import { hasUsers, userNames } from '../../(iam)/lib/people';
 import { GitHubLinks } from './github-link';
 

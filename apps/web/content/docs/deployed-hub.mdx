@@ -202,7 +202,12 @@ take it. Its terminal and editor buttons say whose box it is until you reassign 
 **Run for** field to create the box for another member. The Approvals page lists your boxes' first,
 then **Waiting on teammates**, each marked with whose box it is.
 
-Later releases will also run a box on its owner's subscription and git identity. When a hub that already had accounts upgrades, it gives every box, job and
+A box commits, pushes and opens PRs as its owner (see
+[GitHub for a team](#github-for-a-team-the-github-app) and
+[Who the box commits as](#who-the-box-commits-as)); a reassign rewrites its git identity to the new
+owner's.
+
+Later releases will also run a box on its owner's subscription. When a hub that already had accounts upgrades, it gives every box, job and
 manager it holds from before owners to its first owner (the seeded admin) once. A local hub has no
 accounts, so its boxes have no owner.
 
@@ -334,6 +339,62 @@ the API and the logs never show them again.
 This needs a control box (a deployed one or `hub expose`) with `hub.gitAuth=gh`. A local hub uses
 your own `gh` logins already; with `hub.gitAuth=app`, install the GitHub App on the other account's
 repos instead. Replacing the **default** token still takes `hub setup`.
+
+### GitHub for a team: the GitHub App
+
+On a hub with accounts, a box acts on GitHub as **its owner**, whoever started it. The hub reaches
+GitHub through a GitHub App:
+
+- **Clone, fetch and push** use an installation token of the App, minted for that one repo (with
+  `contents`, `pull_requests` and `workflows` write) and kept in memory only. A repo the App is not
+  installed on uses a [per-owner git account](#repos-only-another-github-account-can-read) if one
+  serves its owner. The hub's default token serves only a hub without accounts. When nothing
+  matches, the create (or the push) fails and names the repo. A box with several repos gets one
+  token per repo, so its repos may sit in different organizations or installations.
+- **PRs, comments and `gh`** run with the owner's own GitHub login when they have linked it, so the
+  PR author is that person. Without a link they run as the App, and the PR body ends with
+  `Opened for @<login> by agentbox.` A box never uses another person's login.
+
+Pushes show the App's bot as the pusher; the commits are linked to their author by email, so they
+show the box owner.
+
+**Set up the App for a company organization** (once, by an organization owner on GitHub):
+
+1. GitHub, the organization's **Settings > Developer settings > GitHub Apps > New GitHub App**. Any
+   name; a homepage URL (the hub's address works); **Webhook** off.
+2. Turn **Enable Device Flow** on. No callback URL and no client secret are needed.
+3. Repository permissions: **Contents**, **Pull requests** and **Workflows**: read and write;
+   **Metadata**: read. Without Workflows, a push that changes `.github/workflows/` is refused.
+4. "Where can this GitHub App be installed": **Only on this account** for one organization, or
+   **Any account** to also install it on people's own accounts.
+5. Create it, note the **App ID** and **Client ID**, and generate a **private key** (`.pem`).
+6. **Install App** on the organization, for all repositories or the ones the team uses. Repeat on
+   any other organization or account whose repos boxes should reach.
+7. Give the hub the App: on the control box, write `~/.agentbox/hub/github-app.json` (mode `0600`,
+   the data volume on a deployed hub):
+
+   ```json
+   {
+     "appId": "123456",
+     "clientId": "Iv23li...",
+     "privateKeyPath": "/root/.agentbox/hub/github-app.pem"
+   }
+   ```
+
+   or set `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (the PEM, raw or base64) and
+   `GITHUB_APP_CLIENT_ID` in its environment, which wins over the file. Restart the hub; its log
+   says `GitHub credentials: GitHub App 123456 (github.com), user links on`.
+
+**Each person links their GitHub** under **You > My profile > GitHub > Link GitHub**: the hub shows
+a one-time code to enter at `github.com/login/device`. The profile then lists the installations and
+repos that person reaches through the App, checked live with GitHub each time, so someone removed
+from the GitHub organization loses that access at once. The hub keeps their tokens in a `0600` file
+per person, renews them by itself (the link lasts about six months from the last use) and asks to
+link again if the renewal chain breaks. **Remove** forgets the tokens on the hub; to end the grant
+itself, revoke the App on GitHub under **Settings > Applications > Authorized GitHub Apps**.
+
+A person who can only read a repo can still open PRs on it with their link; the push itself always
+goes through the App.
 
 ### Getting a shell on the control box
 
@@ -606,6 +667,14 @@ agentbox create --provider e2b --local     # force a local build on this machine
 </Callout>
 
 ### Who the box commits as
+
+**On a hub with accounts, a box commits as its owner**, both as author and committer, whoever
+created it: the owner's commit identity from **You > My profile > Commits** (also
+`GET`/`PUT /api/v1/me/git-identity`), else the owner's name with the noreply address of their
+linked GitHub account (`<id>+<login>@users.noreply.github.com`, which GitHub links to them). The
+identity a PC sends counts only when that PC's user is the owner. The hub default and the control
+box's own git config are never used there: when the owner has neither, the create fails and says
+whose identity is missing. The rest of this section is how a hub **without** accounts decides.
 
 A box built on the control box commits as **you**, not as the control box. Every create from the
 CLI sends the project's effective `git config user.name` / `user.email` (a repo-local override

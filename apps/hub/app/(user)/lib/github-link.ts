@@ -10,7 +10,7 @@
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { STATE_DIR, withFileLock } from '@agentbox/config';
-import { maskTokens, type GitHubAppConfig } from '@agentbox/relay';
+import { maskTokens, type GitHubAppConfig } from '@agentbox/relay/control-plane';
 
 /** Refresh when this much or less of the access token's life is left. */
 export const REFRESH_BEFORE_MS = 10 * 60 * 1000;
@@ -103,6 +103,16 @@ export interface DeviceSession {
 
 export interface GitHubReach {
   installations: Array<{ account: string; repositories: string[]; all: boolean }>;
+}
+
+function viewOf(s: DeviceSession): DeviceSession {
+  return {
+    userCode: s.userCode,
+    verificationUri: s.verificationUri,
+    expiresAt: s.expiresAt,
+    state: s.state,
+    ...(s.error ? { error: s.error } : {}),
+  };
 }
 
 export class GitHubLinks {
@@ -309,8 +319,7 @@ export class GitHubLinks {
   session(userId: string): DeviceSession | null {
     const s = this.sessions.get(userId);
     if (!s) return null;
-    const { cancel: _cancel, ...view } = s;
-    return view;
+    return viewOf(s);
   }
 
   /**
@@ -408,8 +417,7 @@ export class GitHubLinks {
       }
     };
     void poll();
-    const { cancel: _c, ...view } = session;
-    return view;
+    return viewOf(session);
   }
 
   private async storeNewLink(userId: string, answer: TokenAnswer): Promise<void> {

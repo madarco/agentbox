@@ -242,6 +242,57 @@ describe('gh credentials per box owner', () => {
     }
   });
 
+  it('a linked owner on a repo the App does not reach uses the account, not their token', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'acct-'));
+    const file = join(dir, 'git-accounts.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        accounts: [{ host: 'github.com', login: 'svc', owners: ['solo'], token: 'ghp_svc' }],
+      }),
+    );
+    const env = { [GIT_ACCOUNTS_FILE_ENV]: file };
+    const cred = await r().ghEnv(env, 'https://github.com/solo/tool', 'alice');
+    try {
+      expect(cred.source).toBe('account');
+      expect(hostsYml(cred.env)).toContain('ghp_svc');
+      expect(hostsYml(cred.env)).not.toContain('ghu_alice_token');
+    } finally {
+      await cred.cleanup();
+    }
+  });
+
+  it('a GitHub failure falls back to an account, and is masked otherwise', async () => {
+    const broken: GitHubCredentialDeps['leaser'] = {
+      isRepoInstalled: () => Promise.reject(new Error('502 from https://x:ghs_secret123@api')),
+      leaseRepoToken: () => Promise.reject(new Error('unused')),
+    };
+    const err = await resolver({ leaser: broken })
+      .gitEnv({}, 'https://github.com/org-a/api')
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GitHubCredentialError);
+    expect(String(err)).not.toContain('ghs_secret123');
+    const dir = mkdtempSync(join(tmpdir(), 'acct-'));
+    const file = join(dir, 'git-accounts.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        accounts: [{ host: 'github.com', login: 'svc', owners: ['org-a'], token: 'ghp_svc' }],
+      }),
+    );
+    const env = { [GIT_ACCOUNTS_FILE_ENV]: file };
+    expect(
+      (await resolver({ leaser: broken, env }).gitEnv(env, 'https://github.com/org-a/api')).source,
+    ).toBe('account');
+  });
+
+  it('a box with no hosted repo: git keeps its env, gh refuses on a hub with users', async () => {
+    expect((await r().gitEnv({ A: '1' }, '/local/path')).env).toEqual({ A: '1' });
+    await expect(r().ghEnv({}, '', 'alice')).rejects.toThrow(/no registered GitHub repo/);
+    const d = await resolver({ hasUsers: () => false }).ghEnv({ GH_TOKEN: 't' }, '', undefined);
+    expect(d.source).toBe('default');
+  });
+
   it('a hub without users keeps the default', async () => {
     const cred = await resolver({ hasUsers: () => false }).ghEnv(
       { GH_TOKEN: 'ghp_hub' },
