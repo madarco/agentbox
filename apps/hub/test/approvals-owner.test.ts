@@ -110,8 +110,12 @@ describe('answering', () => {
       },
     );
     expect(broadcasts).toEqual([['b1', 'prompt-resolved', { id: 'p1', answeredBy: 'u-b' }]]);
-    await new Promise((r) => setTimeout(r, 10));
-    const rows = await ledger.list({ types: ['approval.answered'] }, 'all-organizations');
+    // The ledger write is fire-and-forget: wait for the row rather than a fixed delay.
+    let rows = await ledger.list({ types: ['approval.answered'] }, 'all-organizations');
+    for (let i = 0; i < 200 && rows.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      rows = await ledger.list({ types: ['approval.answered'] }, 'all-organizations');
+    }
     expect(rows.map((r) => [r.boxId, r.actorUserId])).toEqual([['b1', 'u-b']]);
     configureActivityLedger(null);
   });
