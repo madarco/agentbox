@@ -22,15 +22,17 @@ In-repo examples use a local relative path instead; published projects use the U
 
 All top-level keys are optional, and unknown keys are rejected (`additionalProperties: false`). A missing or empty `agentbox.yaml` is completely fine — `create` does not fail without one.
 
-| Key            | Read by                   | Purpose                                                                         |
-| -------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `services`     | supervisor                | Long-running processes (map of name → spec).                                    |
-| `tasks`        | supervisor                | One-shot units that run to completion before dependents.                        |
-| `replacements` | supervisor + host         | Named reusable text-substitution rule-sets — see [replacements](#replacements). |
-| `ide`          | host (`agentbox code`)    | VS Code attach customizations; the supervisor ignores it.                       |
-| `defaults`     | host (`@agentbox/config`) | Project-level AgentBox config defaults.                                         |
+| Key            | Read by                   | Purpose                                                                                  |
+| -------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+| `services`     | supervisor                | Long-running processes (map of name → spec).                                             |
+| `tasks`        | supervisor                | One-shot units that run to completion before dependents.                                 |
+| `replacements` | supervisor + host         | Named reusable text-substitution rule-sets — see [replacements](#replacements).          |
+| `ide`          | host (`agentbox code`)    | VS Code attach customizations; the supervisor ignores it.                                |
+| `defaults`     | host (`@agentbox/config`) | Project-level AgentBox config defaults.                                                  |
+| `include`      | supervisor + host         | Other `agentbox.yaml` files to merge in, e.g. each repo's own — see [include](#include). |
+| `repos`        | host (create)             | The repos the box holds, cloned or linked under `/workspace` — see [repos](#repos).      |
 
-`carry` and `tools` are also declared at the top level but are host-applied and parsed separately — see [carry](#carry) and [tools](#tools) below. Service and task **names** must match `[A-Za-z0-9_-]+`.
+`carry` and `tools` are also declared at the top level but are host-applied and parsed separately — see [carry](#carry) and [tools](#tools) below. Service and task **names** must match `[A-Za-z0-9_-]+`; a unit from an [included](#include) file is addressed as `<folder>:<name>`.
 
 A minimal valid file can be just one task — no web app or port required:
 
@@ -282,6 +284,105 @@ added to a box that is already up (`agentbox openclaw <box>` does this for you).
 </Callout>
 
 See [background and parallel](/docs/background-and-parallel) for running multiple boxes, and [services and tasks](/docs/services-and-tasks) for the DAG model in prose.
+
+## include
+
+A box can hold several repos under `/workspace` (a folder of clones, or a repo with others inside it). The supervisor still reads one file, `/workspace/agentbox.yaml`, and that file has two ways to set them all up: declare every service itself with `cwd: api` / `cwd: web`, or pull in each repo's own file with `include:`:
+
+```yaml
+# /workspace/agentbox.yaml
+include:
+  - api/agentbox.yaml
+  - web/agentbox.yaml
+```
+
+```yaml
+# /workspace/web/agentbox.yaml: the same file the web repo uses on its own
+tasks:
+  install:
+    command: npm ci
+    run_once: true
+services:
+  dev:
+    command: npm run dev -- --port 5173
+    needs: [install, api:dev] # its own install, plus a unit of api/agentbox.yaml
+    ready_when:
+      port: 5173
+```
+
+The rules:
+
+- **Names get the folder as a prefix.** `dev` in `web/agentbox.yaml` runs as `web:dev`: that is the name in `agentbox-ctl status`, `agentbox-ctl logs web:dev`, `agentbox services` and the web UI. A file included from the top folder itself keeps its names as written.
+- **`needs:` crosses files** with the prefixed name (`needs: [api:migrate]`). A bare name in an included file means that file's own unit, or a top-file unit when the file declares none by that name; `:name` always means the top file's unit (`needs: [:dev]` from `web/agentbox.yaml` waits on the top file's `dev`, not its own).
+- **`cwd` resolves against the included file's folder**, and so does the default, so a repo's file behaves the same as when that repo is the whole box. An absolute `cwd` is kept, and a command that hard-codes `/workspace/...` still means `/workspace`.
+- **Box-wide keys come only from the top file**: `ide`, `defaults`, `replacements`, `repos`, `include` and an agent's overlay key. In an included file they are ignored with a warning.
+- **`services`, `tasks`, `carry` and `tools` merge.** A `./src` in an included file's `carry:` is relative to that file's folder; a `tools:` name the top file also requests keeps the top file's entry.
+- **One level, inside `/workspace`.** An included file's own `include:` is ignored with a warning. Paths are relative, without `..`, and may not leave the folder of the top file through a symlink.
+- **A missing included file is a warning**, not a failed boot.
+- **Clashes refuse the start, naming both files**: two services in different files on one port (`expose.port`, an image `ports:` host port, or a `ready_when.port`), or two claiming the box web URL with `expose:`.
+- `agentbox-ctl reload` re-reads every file, so an edit to an included file applies like an edit to the top one.
+
+An image service in an included file defaults its container name to `<folder>-<name>` (`web-db`), since docker names cannot hold a `:`.
+
+## repos
+
+`repos:` lists the repos a box holds. The host reads it when it creates the box; the supervisor ignores it. Only the top `agentbox.yaml` counts: an [included](#include) file's `repos:` is ignored with a warning.
+
+```yaml
+repos:
+  - url: git@github.com:acme/api.git
+    path: api
+    primary: true
+  - url: git@github.com:acme/web.git
+    path: web
+    base: develop # the branch the box branch starts from
+```
+
+| Field     | Required | Meaning                                                                                                           |
+| --------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `url`     | yes      | The repo's URL: ssh, https, or a local path.                                                                      |
+| `path`    | no       | Its folder under `/workspace`, one level, no `..`, unique. Defaults to the repo's name (`web` for `.../web.git`). |
+| `base`    | no       | The branch the box's `agentbox/<box>` branch starts from in that repo. Default: the checkout's current branch.    |
+| `primary` | no       | In a folder of clones, the repo `agentbox git` acts on by default. At most one. Default: the first by path.       |
+
+What the list holds depends on where the file is:
+
+| You create the box from | The file                             | `repos:` lists                    |
+| ----------------------- | ------------------------------------ | --------------------------------- |
+| A folder of clones      | `<folder>/agentbox.yaml`             | every repo                        |
+| A repo                  | the repo's committed `agentbox.yaml` | the extras (the repo is implicit) |
+
+For each entry, a create from your machine uses, in order:
+
+1. The folder at `path`, when it is a checkout of `url`.
+2. Your checkout of that repo anywhere else on this machine, from the checkouts the hub knows about (every `agentbox create` and `agentbox workspace add` reports the folder it ran in).
+3. With no checkout: a cloud box clones `url` on your machine first, with your own git credentials, and seeds the box from that clone. The clone never waits on a prompt: a URL that needs a password or an unknown ssh host key fails the create with git's message. It is kept under `~/.agentbox/repo-clones/<box id>/` while the box lives, so pushes go through it. Destroying the box removes it, unless one of its `agentbox/*` branches has commits its `origin` does not (a `git push --host-only` lands them only there): then the folder is kept and destroy prints its path. A docker box is refused instead: `docker boxes need a local checkout of <repo>; clone it or use a cloud provider`.
+
+A checkout is seeded the usual way, with its uncommitted changes and untracked files. A folder at `path` that is not that repo, or a tracked path of the root repo, is refused rather than replaced.
+
+With `repos:` absent, the box takes every repo it finds in the folder, as before. With it, a repo in the folder that the list does not name is left out of the box, with a warning. `--repo` on the command line replaces the whole list for one box (see the [CLI reference](/docs/cli#several-repos---repo)).
+
+### A repo's own `repos:` needs your approval
+
+A repo's committed `agentbox.yaml` comes from whoever wrote the repo, and its `repos:` would copy or clone repos into the box with your git credentials. So when you create a box from a repo whose file has `repos:`:
+
+- Every entry must be a network URL: `https://`, `ssh://` or `user@host:path`. A local path, a `file://` URL or a `<transport>::` URL is refused (to add a folder on this machine, pass it with `--repo` yourself). The clone itself allows only https and ssh.
+- `create` and the agent commands ask before using them, listing each URL. `--carry-yes` (or `AGENTBOX_CARRY_YES=1`) answers yes, as it does for [`carry:`](#carry); `-y` alone does not. A run with no terminal and no `--carry-yes` is refused. Answering no stops the create.
+- A create from the web UI or the tray that your PC's hub builds from your folder cannot ask, so it is refused with a message that points to the CLI.
+- A box a **control box** builds reads the file from its own clone of the repo, on the hub. An extra whose URL is already a repo of one of your projects there (a multi-repo project lists it, or a box was built from it) is cloned as is. Any other URL needs an approval, which the hub puts in its approvals queue listing every new URL: answer it in the web UI, the tray, `agentbox agent approve <id>`, or the terminal of the `create` / agent command that asked for the box (which asks you there, or approves it with `--carry-yes`). That is the only question: the CLI does not also ask before sending the create. A denied approval, or one left unanswered for 15 minutes, fails the create with a message naming the URLs. The control box reads the file of your **pushed** branch, so a create whose local `repos:` differs from it (an uncommitted or unpushed edit) is refused: commit and push it, or use `--local`.
+
+The top file of a folder of clones is not part of any repo (you wrote it), so its `repos:` is used without a question. A multi-repo project's file stored on the hub is written by an admin, so its repos are not asked about either.
+
+`create` lists every repo and where it comes from before it builds the box:
+
+```
+repos:
+  /workspace      this folder
+  /workspace/web  ~/code/web (checkout)
+  /workspace/lib  cloned from git@github.com:acme/lib.git
+```
+
+On a control box, a create from a folder of clones sends the folder's repos (its `repos:`, else the clones it holds, or `--repo`), its multi-repo project (linked on first use, as `agentbox project link` does) and its top `agentbox.yaml`, which wins over the project's stored file for that box. The hub clones each repo, and each checkout's untracked and `.env` files travel as for one repo; the folder's own `carry:` is not applied there (the CLI warns). `--repo` from inside a repo cannot be built on a control box yet; list the extras in its `repos:` instead, or create the box with `--local`.
 
 ## defaults
 

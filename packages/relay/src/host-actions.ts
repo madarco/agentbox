@@ -14,6 +14,14 @@
  * of hanging. Filling each in is localized to this file.
  */
 
+import {
+  isMultiRepo,
+  primaryWorktree,
+  registeredOriginUrl,
+  repoNotInBoxMessage,
+  resolveProjectWorktree,
+  worktreeLabel,
+} from './worktree.js';
 import { execa } from 'execa';
 import { toHttpsUrl } from './git-pat.js';
 import {
@@ -65,14 +73,22 @@ import {
   ghVerbArgv,
   injectPrCreateHead,
   PR_CREATE_NO_HEAD_REFUSAL,
+  refusePrFillWithoutCheckout,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { gitAccountEnv } from './git-accounts.js';
+import {
+  boxBundleCommand,
+  fillBundlePrerequisites,
+  readBundlePrerequisites,
+} from './push-bundle.js';
 import {
   decideHostInitiatedPush,
   hashRpcParams,
@@ -80,7 +96,15 @@ import {
 } from './host-initiated.js';
 import { buildCpArgv, cpFlags, normalizeCpParams, type CpMethod } from './cp-rpc.js';
 import { captureCpCacheEntry, type CpCacheCaptureDeps } from './cp-cache-capture.js';
-import { askPrompt, type PendingPrompts, type PromptSubscribers } from './prompts.js';
+import {
+  askPrompt,
+  type PendingPrompts,
+  type PromptResolution,
+  type PromptSubscribers,
+} from './prompts.js';
+import { DEFAULT_HOST_ACTION_MAX_AGE_MS } from './host-action-queue.js';
+import { usesLane } from './action-lane.js';
+import type { BoxWorktree, PromptAskEvent } from './types.js';
 import {
   isValidToolName,
   loadGrantedTools,
@@ -111,7 +135,28 @@ import type {
   HostActionResult,
 } from './types.js';
 
+/**
+ * How the runner of one action (the cloud poller, or the control box's inline
+ * `/rpc`) hears about an approval wait: `waiting(true)` while the action is
+ * parked on an approval and does nothing else, `waiting(false)` when it resumes.
+ * `signal` aborts the wait (the poller stopped: box paused, forgotten, relay
+ * closing), which refuses the action without running it.
+ */
+export interface CloudActionRunHooks {
+  signal?: AbortSignal;
+  waiting?: (on: boolean) => void;
+  /** When this host received the action (host clock; see {@link approvalWaitMs}). */
+  receivedAt?: number;
+}
+
 export interface CloudActionExecutorDeps {
+  /** See {@link CloudActionRunHooks}. */
+  run?: CloudActionRunHooks;
+  /**
+   * Set by {@link executeCloudAction} for the gates: the action's queue time and
+   * the hooks that step it out of the box's lane while it waits.
+   */
+  approvalGate?: ApprovalGate;
   /**
    * Session-history RPCs (`history.*`) for this box, bound to its registration.
    * Absent on a path that cannot ingest (the multi-PC host-reach executor).
@@ -184,6 +229,15 @@ export interface CloudActionExecutorDeps {
    * invariant the lease path states in `lease.ts`.
    */
   originUrl?: string;
+  /**
+   * The box's REGISTERED repos (`BoxRegistration.worktrees`), each with its own
+   * origin. When present they alone decide which repo a git or gh RPC acts on
+   * and which remote, account and timeline repo it uses. Absent (a box
+   * registered before cloud registrations listed every repo, or a host-reach
+   * action): the root is `/workspace` and the nested repos are re-read from the
+   * host folder, as before.
+   */
+  worktrees?: readonly BoxWorktree[];
   /** Best-effort logger. */
   log?: (line: string) => void;
 }
@@ -408,7 +462,268 @@ export async function refreshCloudPreviewUrl(
   }
 }
 
+/**
+ * How long a cloud box's approval waits for an answer at most before it is
+ * refused. The in-box bridge expires a call {@link DEFAULT_HOST_ACTION_MAX_AGE_MS}
+ * after the box queued it, so the wait also ends {@link APPROVAL_WORK_MARGIN_MS}
+ * before that: an answer can never land after the box stopped waiting, and an
+ * approved action has room to run (gh and host tools cap at 2 minutes).
+ */
+export const CLOUD_APPROVAL_WAIT_MS = 10 * 60 * 1000;
+const APPROVAL_WORK_MARGIN_MS = 5 * 60 * 1000;
+/** Floor for the wait, so a request is always asked for a while. */
+const APPROVAL_MIN_WAIT_MS = 60 * 1000;
+/** Approvals one box may have waiting at once; more are refused at once. */
+const MAX_WAITING_APPROVALS_PER_BOX = 8;
+
+/**
+ * The wait left for an action the box queued at `createdAt` (box clock).
+ *
+ * The bridge never delivers an action older than its expiry, so an age outside
+ * [0, expiry) can only be clock skew between box and host: the wait then counts
+ * from `receivedAt` (host clock) instead. Skew smaller than that goes unseen.
+ */
+export function approvalWaitMs(
+  createdAt: string | undefined,
+  now = Date.now(),
+  receivedAt?: number,
+): number {
+  const queued = createdAt ? Date.parse(createdAt) : Number.NaN;
+  const plausible =
+    !Number.isNaN(queued) &&
+    now - queued >= 0 &&
+    now - queued < DEFAULT_HOST_ACTION_MAX_AGE_MS + (now - (receivedAt ?? now));
+  const base = plausible ? queued : (receivedAt ?? now);
+  const left = base + DEFAULT_HOST_ACTION_MAX_AGE_MS - APPROVAL_WORK_MARGIN_MS - now;
+  return Math.min(CLOUD_APPROVAL_WAIT_MS, Math.max(APPROVAL_MIN_WAIT_MS, left));
+}
+
+/** Per-box FIFO lock; resolves with its release. */
+const lanes = new Map<string, Promise<void>>();
+async function acquireLane(boxId: string): Promise<() => void> {
+  const prev = lanes.get(boxId) ?? Promise.resolve();
+  let release: () => void = () => {};
+  const mine = new Promise<void>((r) => (release = r));
+  const tail = prev.then(() => mine);
+  lanes.set(boxId, tail);
+  await prev;
+  return () => {
+    release();
+    if (lanes.get(boxId) === tail) lanes.delete(boxId);
+  };
+}
+
+/** Methods a box may retry while the first call still waits for its approval. */
+const DEDUPED_METHODS = new Set(['git.push', 'gh.exec', 'tool.request', 'tool.run']);
+
+interface InFlightGated {
+  result?: Promise<HostActionResult>;
+  /** queued: waiting for the lane; waiting: on an approval; working: running. */
+  phase: 'queued' | 'waiting' | 'working';
+  /** Joiners to tell when the approval wait ends (their runner's hooks). */
+  joiners: CloudActionRunHooks[];
+}
+/** In-flight gated actions, by box + method + params. */
+const inFlightGated = new Map<string, InFlightGated>();
+/** Approvals currently waiting, per box. */
+const waitingPerBox = new Map<string, number>();
+
+/** What a gate needs from the action it guards. See {@link CloudActionExecutorDeps.approvalGate}. */
+export interface ApprovalGate {
+  createdAt?: string;
+  /** A prompt was raised: the action stops holding the box's lane and waits. */
+  beginWait(): void;
+  /** The wait is over; `resume` takes the lane again before the action runs. */
+  endWait(resume: boolean): Promise<void>;
+}
+
+/**
+ * Run one host action of a cloud (or remote-docker) box.
+ *
+ * Work runs one action at a time per box; an action waiting for an approval
+ * steps out of that line so it holds nothing up. A box often retries a call
+ * whose approval is still pending: an identical call (same method and params)
+ * that arrives before the first one has started its work joins it, so the user
+ * sees one approval and the action runs once. Identical calls that arrive while
+ * the first is already running run on their own, as on docker.
+ */
 export async function executeCloudAction(
+  action: HostAction,
+  deps: CloudActionExecutorDeps,
+): Promise<HostActionResult> {
+  if (!usesLane(action.method)) return executeCloudActionOnce(action, deps);
+  const key = DEDUPED_METHODS.has(action.method)
+    ? `${deps.boxId}\0${action.method}\0${JSON.stringify(action.params ?? null)}`
+    : null;
+  const existing = key ? inFlightGated.get(key) : undefined;
+  if (existing && existing.phase !== 'working' && existing.result) {
+    deps.log?.(`${action.method} for box ${deps.boxId}: joining an identical pending request`);
+    if (deps.run) existing.joiners.push(deps.run);
+    if (existing.phase === 'waiting') deps.run?.waiting?.(true);
+    return existing.result;
+  }
+  const entry: InFlightGated | undefined =
+    key && !existing ? { phase: 'queued', joiners: [] } : undefined;
+  if (key && entry) inFlightGated.set(key, entry);
+  const setPhase = (phase: InFlightGated['phase']): void => {
+    if (!entry) return;
+    entry.phase = phase;
+    for (const j of entry.joiners) j.waiting?.(phase === 'waiting');
+  };
+
+  let release: () => void = () => {};
+  const gate: ApprovalGate = {
+    createdAt: action.createdAt,
+    beginWait: () => {
+      release();
+      setPhase('waiting');
+      deps.run?.waiting?.(true);
+    },
+    endWait: async (resume) => {
+      setPhase('working');
+      deps.run?.waiting?.(false);
+      if (resume) release = await acquireLane(deps.boxId);
+    },
+  };
+  const result = (async () => {
+    release = await acquireLane(deps.boxId);
+    setPhase('working');
+    return executeCloudActionOnce(action, { ...deps, approvalGate: gate });
+  })().finally(() => {
+    release();
+    if (key && entry && inFlightGated.get(key) === entry) inFlightGated.delete(key);
+  });
+  if (entry) entry.result = result;
+  return result;
+}
+
+/** An approval's outcome, plus why it ended without an answer. */
+export interface ApprovalVerdict extends PromptResolution {
+  /** Nobody answered in time. */
+  timedOut?: boolean;
+  /** The box went away (paused, stopped, forgotten) while it waited. */
+  stopped?: boolean;
+  /** Too many approvals of this box were already waiting. */
+  overflow?: boolean;
+}
+
+/**
+ * Ask for an approval of a cloud box's host action. Like docker's gates, the
+ * prompt waits in the hub's approvals (web, tray, `agentbox agent approve`) and
+ * on any attached terminal; unlike docker's, it gives up in time for the box
+ * (see {@link approvalWaitMs}), and the action holds no lane while it waits.
+ * An auto-approved request (`AGENTBOX_PROMPT=off`, `autoApproveHostActions`)
+ * raises no prompt and keeps its place.
+ */
+async function askCloudApproval(
+  deps: CloudActionExecutorDeps & { prompts: PendingPrompts; subscribers: PromptSubscribers },
+  params: Omit<PromptAskEvent, 'id'>,
+): Promise<ApprovalVerdict> {
+  const { prompts, subscribers, boxId } = deps;
+  const signal = deps.run?.signal;
+  if (signal?.aborted) return { answer: 'n', cancelled: true, stopped: true };
+  const waitMs = approvalWaitMs(deps.approvalGate?.createdAt, Date.now(), deps.run?.receivedAt);
+  const deadline = Date.now() + waitMs;
+  let id: string | undefined;
+  let why: 'stopped' | 'overflow' | undefined;
+  let counted = false;
+  const withdraw = (reason: 'stopped' | 'overflow'): void => {
+    if (id && prompts.resolve(id, params.defaultAnswer ?? 'n', true)) {
+      why = reason;
+      subscribers.broadcast(boxId, 'prompt-resolved', { id });
+    }
+  };
+  const onAbort = (): void => withdraw('stopped');
+  signal?.addEventListener('abort', onAbort);
+  try {
+    const verdict = await askPrompt(prompts, subscribers, boxId, params, {
+      ttlMs: waitMs,
+      onAsk: (askedId) => {
+        id = askedId;
+        const n = waitingPerBox.get(boxId) ?? 0;
+        if (n >= MAX_WAITING_APPROVALS_PER_BOX) {
+          withdraw('overflow');
+          return;
+        }
+        waitingPerBox.set(boxId, n + 1);
+        counted = true;
+        deps.approvalGate?.beginWait();
+        if (signal?.aborted) onAbort();
+      },
+    });
+    if (why) return { ...verdict, [why]: true };
+    if (verdict.cancelled && Date.now() >= deadline - 50) return { ...verdict, timedOut: true };
+    return verdict;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    if (counted) {
+      const n = (waitingPerBox.get(boxId) ?? 1) - 1;
+      if (n > 0) waitingPerBox.set(boxId, n);
+      else waitingPerBox.delete(boxId);
+      // A refused action does no work, so it does not queue for the lane again
+      // (a stopped runner must not wait behind a long transfer to refuse).
+      await deps.approvalGate?.endWait(why === undefined);
+    }
+  }
+}
+
+const undeliverable = new WeakSet<HostActionResult>();
+
+/**
+ * A refusal produced because the runner stopped (box paused, forgotten, relay
+ * closing). Not worth sending: posting to a paused box's bridge would wake an
+ * auto-resuming backend, and the box's own expiry answers the call.
+ */
+export function isUndeliverable(result: HostActionResult): boolean {
+  return undeliverable.has(result);
+}
+
+/** The refusal a box sees when its approval was not granted. */
+export function approvalRefusal(what: string, verdict: ApprovalVerdict): HostActionResult {
+  const refuse = (stderr: string): HostActionResult => ({ exitCode: 10, stdout: '', stderr });
+  if (verdict.timedOut) {
+    return refuse(
+      `${what}: nobody answered the approval in time, so it did not run. Answer it in the hub ` +
+        '(Approvals), with `agentbox agent approve`, or from an attached terminal, then retry.\n',
+    );
+  }
+  if (verdict.stopped) {
+    const r = refuse(`${what}: the box stopped before the approval was answered; not run.\n`);
+    undeliverable.add(r);
+    return r;
+  }
+  if (verdict.overflow) {
+    return refuse(
+      `${what}: ${String(MAX_WAITING_APPROVALS_PER_BOX)} requests of this box are already ` +
+        'waiting for an approval; answer those first.\n',
+    );
+  }
+  return refuse('denied by user\n');
+}
+
+/**
+ * What a gate does when no terminal is attached to the box, from an env knob
+ * set explicitly: `deny`, `allow`, or `prompt` (wait). Unset means wait, the
+ * same as docker: the approval reaches the hub's list either way.
+ */
+function noSubscriberPolicy(envName: string): 'deny' | 'allow' | 'wait' {
+  const v = (process.env[envName] ?? '').toLowerCase();
+  if (v === 'deny') return 'deny';
+  if (v === 'allow') return 'allow';
+  return 'wait';
+}
+
+function noSubscriberDenial(envName: string): HostActionResult {
+  return {
+    exitCode: 10,
+    stdout: '',
+    stderr:
+      `denied automatically: ${envName}=deny is set on the host and no terminal is attached to ` +
+      `this box. Unset it to have the request wait for an approval in the hub.\n`,
+  };
+}
+
+async function executeCloudActionOnce(
   action: HostAction,
   deps: CloudActionExecutorDeps,
 ): Promise<HostActionResult> {
@@ -454,7 +769,7 @@ export async function executeCloudAction(
         const hostOnly = Boolean((action.params as GitRpcParams | undefined)?.hostOnly);
         // A landing that moved nothing landed nothing; one that did is on its
         // destination branch, as on docker.
-        void cloudTimelineContext(deps).then((ctx) =>
+        void cloudTimelineContext(deps, push.repo).then((ctx) =>
           ctx && !(hostOnly && push.unmoved)
             ? recordBoxGitPush(
                 hostOnly && push.stat ? { ...ctx, branch: push.stat.branch } : ctx,
@@ -476,13 +791,17 @@ export async function executeCloudAction(
     // A push the box made with its own credentials, reported so the timeline
     // gets its row. It executes nothing here (see `recordBoxPushed`), so it is
     // ungated and always answers 0.
-    const ctx = (await cloudTimelineContext(deps)) ?? {
+    const notice = action.params as (GitRpcParams & BoxPushNotice) | undefined;
+    const repo = await cloudRepoOfPath(deps, notice?.path, notice?.toplevel);
+    const ctx = (await cloudTimelineContext(deps, repo)) ?? {
       boxId: deps.boxId,
       ...(deps.boxName ? { boxName: deps.boxName } : {}),
       hostPath: '',
-      ...(deps.originUrl ? { originUrl: deps.originUrl } : {}),
+      ...((repo ? repo.originUrl : deps.originUrl)
+        ? { originUrl: repo ? repo.originUrl : deps.originUrl }
+        : {}),
     };
-    await recordBoxPushed(ctx, (action.params as BoxPushNotice | undefined) ?? {});
+    await recordBoxPushed(ctx, notice ?? {});
     return { exitCode: 0, stdout: '', stderr: '' };
   }
   if (action.method === 'cp.toHost' || action.method === 'cp.fromHost') {
@@ -509,9 +828,10 @@ export async function executeCloudAction(
         const args = Array.isArray(raw)
           ? raw.filter((a): a is string => typeof a === 'string')
           : [];
-        void cloudTimelineContext(deps).then((ctx) =>
-          ctx ? recordBoxGhResult(ctx, args, result) : undefined,
-        );
+        const path = (action.params as GhExecRpcParams | undefined)?.path;
+        void cloudRepoOfPath(deps, path)
+          .then((repo) => cloudTimelineContext(deps, repo))
+          .then((ctx) => (ctx ? recordBoxGhResult(ctx, args, result) : undefined));
       }
       return result;
     });
@@ -534,46 +854,39 @@ export async function executeCloudAction(
 }
 
 /**
- * Cloud-side confirm gate for a write op. Mirrors the prompt / no-subscriber
- * handling in `runGhPrRpc` (`AGENTBOX_GH_NO_SUB` deny/allow/prompt). Returns a
- * ready-to-send denial `HostActionResult` to abort, or `null` to proceed.
+ * Cloud-side confirm gate for a write op (gh, host tools). Waits for an answer
+ * like docker does (see {@link askCloudApproval}). `AGENTBOX_GH_NO_SUB=deny|allow`,
+ * when set, still decides for a box with no terminal attached, as it always
+ * has for every cloud write confirm. Returns a ready-to-send denial
+ * `HostActionResult` to abort, or `null` to proceed.
  */
-async function cloudWriteConfirm(
+export async function cloudWriteConfirm(
   deps: CloudActionExecutorDeps,
   command: string,
   cwd: string | undefined,
   args: string[],
 ): Promise<HostActionResult | null> {
   if (!deps.prompts || !deps.subscribers) return null;
-  const ctx = {
-    kind: 'confirm' as const,
-    message: `Allow ${command} from cloud box ${deps.boxName ?? deps.boxId}?`,
-    detail: args.join(' ').slice(0, 200),
-    defaultAnswer: 'n' as const,
-    context: { command, cwd, argv: args },
-  };
   const hasSubscriber = deps.subscribers.count(deps.boxId) > 0;
   if (!hasSubscriber && process.env['AGENTBOX_PROMPT'] !== 'off') {
-    const noSubMode = (process.env['AGENTBOX_GH_NO_SUB'] ?? 'deny').toLowerCase();
-    if (noSubMode === 'deny') {
-      return {
-        exitCode: 10,
-        stdout: '',
-        stderr:
-          'denied automatically — no attached wrapper to confirm. Attach `agentbox claude` (or similar) and retry, or set AGENTBOX_GH_NO_SUB=allow.\n',
-      };
-    }
-    if (noSubMode === 'allow') {
+    const policy = noSubscriberPolicy('AGENTBOX_GH_NO_SUB');
+    if (policy === 'deny') return noSubscriberDenial('AGENTBOX_GH_NO_SUB');
+    if (policy === 'allow') {
       deps.log?.(`${command} auto-approved (no subscribers, AGENTBOX_GH_NO_SUB=allow)`);
       return null;
     }
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, ctx, {
-      ttlMs: 5 * 60 * 1000,
-    });
-    return verdict.answer === 'y' ? null : { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
   }
-  const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, ctx);
-  return verdict.answer === 'y' ? null : { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+  const verdict = await askCloudApproval(
+    { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
+    {
+      kind: 'confirm',
+      message: `Allow ${command} from cloud box ${deps.boxName ?? deps.boxId}?`,
+      detail: args.join(' ').slice(0, 200),
+      defaultAnswer: 'n',
+      context: { command, cwd, argv: args },
+    },
+  );
+  return verdict.answer === 'y' ? null : approvalRefusal(command, verdict);
 }
 
 /**
@@ -597,6 +910,21 @@ async function runGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  // The repo `gh` acts on is the one the box runs it in (bug 5): its origin
+  // picks the host and account, its folder is the cwd, its branch the head.
+  const repo = await cloudRepoOfPath(deps, params.path);
+  // An extra repo with no recorded remote has nothing to point gh (and its
+  // account) at: refuse, as a push of it does, rather than run on the default.
+  if (repo && repo.branch !== undefined && !repo.originUrl) {
+    return {
+      exitCode: 64,
+      stdout: '',
+      stderr: `gh: no remote is recorded for the repo at ${params.path ?? '/workspace'} in this box, so the host will not run gh for it\n`,
+    };
+  }
+  const ghOrigin = repo ? repo.originUrl : deps.originUrl;
+  const foreign = refuseForeignGhHost(args, ghOrigin);
+  if (foreign) return foreign;
 
   const verb = ghVerbArgv(args);
   const family = verb[0] ?? '';
@@ -610,9 +938,11 @@ async function runGhExecRpc(
     if (inputRefusal) return inputRefusal;
   }
 
-  const ghTarget = await resolveGhTarget(deps.originUrl);
+  const ghTarget = await resolveGhTarget(ghOrigin);
   if (ghTarget.error) return ghTarget.error;
   const lookup = await lookupCloudBox(deps.boxId);
+  const repoDir = repo?.hostPath || lookup.workspacePath;
+  const headBranch = repo?.branch ?? lookup.sanctionedBranch;
 
   const ghRevoked = await refuseIfGhDisabled(lookup.workspacePath);
   if (ghRevoked) return ghRevoked;
@@ -620,8 +950,8 @@ async function runGhExecRpc(
   if (family === 'pr' && op === 'checkout') {
     // Same guard the docker path applies: never check the host repo out onto
     // a branch a box occupies, and never over a dirty tree.
-    const branches = lookup.sanctionedBranch ? [lookup.sanctionedBranch] : [];
-    const guard = await checkoutGuards(lookup.workspacePath, branches);
+    const branches = headBranch ? [headBranch] : [];
+    const guard = await checkoutGuards(repoDir, branches);
     if (guard) return guard;
   }
 
@@ -658,12 +988,14 @@ async function runGhExecRpc(
   let finalArgs = args;
   if (family === 'pr') {
     const head = args.slice(0, args.length - verb.length);
-    const rest = injectPrCreateHead(op, lookup.sanctionedBranch, verb.slice(2));
+    const rest = injectPrCreateHead(op, headBranch, verb.slice(2));
     if (prCreateNeedsHead(op, rest)) return PR_CREATE_NO_HEAD_REFUSAL;
+    const noFill = refusePrFillWithoutCheckout(op, rest, repoDir);
+    if (noFill) return noFill;
     finalArgs = [...head, family, op, ...rest];
   }
-  const run = ghRunContext(lookup.workspacePath, deps.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host });
+  const run = ghRunContext(repoDir, ghOrigin, finalArgs);
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
 }
 
 /**
@@ -837,19 +1169,80 @@ export function cloudHandleOf(
 /** What the timeline hooks need about a cloud box; null when its record is unreadable. */
 async function cloudTimelineContext(
   deps: CloudActionExecutorDeps,
+  repo?: CloudRepo,
 ): Promise<BoxTimelineContext | null> {
   try {
     const lookup = await lookupCloudBox(deps.boxId);
+    const branch = repo?.branch ?? lookup.sanctionedBranch;
+    const originUrl = repo ? repo.originUrl : deps.originUrl;
     return {
       boxId: deps.boxId,
       ...(deps.boxName ? { boxName: deps.boxName } : {}),
-      hostPath: lookup.workspacePath,
-      ...(lookup.sanctionedBranch ? { branch: lookup.sanctionedBranch } : {}),
-      ...(deps.originUrl ? { originUrl: deps.originUrl } : {}),
+      hostPath: repo?.hostPath ?? lookup.workspacePath,
+      ...(branch ? { branch } : {}),
+      ...(originUrl ? { originUrl } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether a cloud registration lists the box's repos: every entry carries the
+ * `listed` mark new records set. Anything else (the single `/workspace` entry
+ * every older registration sends) keeps the old rule, nested repos re-read
+ * from the host folder, or a box registered then could not push its nested
+ * repos. Explicit rather than inferred: a new root repo with no `origin` looks
+ * exactly like the old shape.
+ */
+export function listsEveryRepo(
+  trees: readonly BoxWorktree[] | undefined,
+): trees is readonly BoxWorktree[] {
+  return !!trees && trees.length > 0 && trees.every((w) => w.listed === true);
+}
+
+/** One of a cloud box's repos as the timeline and gh see it; see `GitPushTrace.repo`. */
+interface CloudRepo {
+  hostPath: string;
+  originUrl?: string;
+  /** Set for a repo other than the primary, whose branch is the box's. */
+  branch?: string;
+}
+
+/**
+ * The registered repo a gh call or a push report from `path` belongs to: the
+ * entry `toplevel` names when it is registered, else the one `path` is in,
+ * else the primary. `undefined` when the registration lists no repos (the box
+ * then means its root, as before). gh is project-scoped like on docker, so a
+ * path in no repo is the primary, never a refusal.
+ */
+async function cloudRepoOfPath(
+  deps: CloudActionExecutorDeps,
+  path: string | undefined,
+  toplevel?: string,
+): Promise<CloudRepo | undefined> {
+  const trees = deps.worktrees;
+  if (!listsEveryRepo(trees)) return undefined;
+  const reg = { worktrees: [...trees], originUrl: deps.originUrl };
+  const byTop = toplevel ? trees.find((w) => w.containerPath === toplevel) : undefined;
+  const w = byTop ?? resolveProjectWorktree(reg, path ?? '/workspace');
+  if (!w) return undefined;
+  let workspacePath = '';
+  try {
+    workspacePath = (await lookupCloudBox(deps.boxId)).workspacePath;
+  } catch {
+    /* the entry's own host path is used */
+  }
+  const primary = primaryWorktree(reg);
+  const originUrl = registeredOriginUrl(reg, w);
+  return {
+    hostPath:
+      w.containerPath === '/workspace'
+        ? workspacePath
+        : w.hostMainRepo || join(workspacePath, w.containerPath.slice('/workspace/'.length)),
+    ...(originUrl ? { originUrl } : {}),
+    ...(w !== primary ? { branch: w.sanctionedBranch ?? w.branch } : {}),
+  };
 }
 
 async function lookupCloudBox(boxId: string): Promise<BoxLookup> {
@@ -1120,15 +1513,18 @@ async function runCpRpc(
       method === 'cp.toHost' ? 'safe: contained copy to host' : 'safe: contained copy from host',
     );
   } else if (deps.prompts && deps.subscribers) {
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-      kind: 'confirm',
-      message: `Allow cp (${direction}) on ${boxName}?`,
-      detail,
-      defaultAnswer: 'n',
-      context: { command: method, argv: contextArgv },
-    });
+    const verdict = await askCloudApproval(
+      { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
+      {
+        kind: 'confirm',
+        message: `Allow cp (${direction}) on ${boxName}?`,
+        detail,
+        defaultAnswer: 'n',
+        context: { command: method, argv: contextArgv },
+      },
+    );
     if (verdict.answer !== 'y') {
-      return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+      return approvalRefusal(`cp (${direction})`, verdict);
     }
   }
   // Converge on the docker path: re-shell the installed `agentbox cp`. Its
@@ -1192,15 +1588,18 @@ async function runCheckpointRpc(
     deps.subscribers &&
     deps.subscribers.count(deps.boxId) > 0
   ) {
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-      kind: 'confirm',
-      message: `Create checkpoint on ${deps.boxName ?? deps.boxId}? The vercel box will stop and reboot.`,
-      detail: params.name ? `checkpoint: ${params.name}` : '(auto-named)',
-      defaultAnswer: 'n',
-      context: { command: 'checkpoint create', argv: params.name ? [params.name] : [] },
-    });
+    const verdict = await askCloudApproval(
+      { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
+      {
+        kind: 'confirm',
+        message: `Create checkpoint on ${deps.boxName ?? deps.boxId}? The vercel box will stop and reboot.`,
+        detail: params.name ? `checkpoint: ${params.name}` : '(auto-named)',
+        defaultAnswer: 'n',
+        context: { command: 'checkpoint create', argv: params.name ? [params.name] : [] },
+      },
+    );
     if (verdict.answer !== 'y') {
-      return { exitCode: 10, stdout: '', stderr: 'checkpoint denied by user\n' };
+      return approvalRefusal('checkpoint create', verdict);
     }
   } else if (
     deps.backendName === 'vercel' &&
@@ -1279,18 +1678,21 @@ async function runDownloadRpc(
   // the user's own project, and the box decides what overwrites it. Being
   // "contained in the project folder" is exactly what makes it destructive.
   if (deps.prompts && deps.subscribers) {
-    const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-      kind: 'confirm',
-      message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
-      detail: workspaceDownloadWarning(hostDst),
-      defaultAnswer: 'n',
-      context: {
-        command: action.method,
-        argv: params.hostPath ? [params.hostPath] : [],
+    const verdict = await askCloudApproval(
+      { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
+      {
+        kind: 'confirm',
+        message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
+        detail: workspaceDownloadWarning(hostDst),
+        defaultAnswer: 'n',
+        context: {
+          command: action.method,
+          argv: params.hostPath ? [params.hostPath] : [],
+        },
       },
-    });
+    );
     if (verdict.answer !== 'y') {
-      return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
+      return approvalRefusal(`download (${kind})`, verdict);
     }
   } else {
     return {
@@ -1351,10 +1753,11 @@ async function runDownloadRpc(
  * in a `finally` — so `dir` is a throwaway repo we initialize per call and
  * `remote` is the registered origin URL.
  *
- * A scratch repo is enough because `git bundle create <file> <branch>` is
- * self-contained: it carries the branch's full history with no prerequisites, so
- * unbundling into an empty repo yields a pushable ref. Nothing needs to persist
- * between pushes, which is why the hub keeps no per-project clones.
+ * A scratch repo is enough because the push bundle declares the commits it
+ * builds on, and the host fetches those from `remote` at depth 1 before taking
+ * the bundle (`push-bundle.ts`; the box clone is shallow, so its bundle cannot
+ * carry the full history). Nothing needs to persist between pushes, which is why
+ * the hub keeps no per-project clones.
  */
 export interface HostGitRepo {
   dir: string;
@@ -1433,6 +1836,12 @@ interface GitPushTrace {
   tips?: PushedTips;
   /** Git printed no ref update, so the push moved nothing. */
   unmoved?: boolean;
+  /**
+   * The repo the push acted on, for its timeline row: host folder, origin and,
+   * for a repo other than the primary, its branch (the box-level sanctioned
+   * branch is the primary's).
+   */
+  repo?: { hostPath: string; originUrl?: string; branch?: string };
 }
 
 /**
@@ -1451,15 +1860,61 @@ interface GitPushTrace {
  * always has; a repo OUTSIDE `/workspace` is refused rather than quietly pushing
  * the root branch in its place.
  */
+export type CloudGitTarget =
+  | {
+      ok: true;
+      containerPath: string;
+      hostRepoDir: string;
+      /** The registered entry, when the registration lists the box's repos. */
+      worktree?: BoxWorktree;
+    }
+  | { ok: false; error: string };
+
 export function resolveCloudGitTarget(args: {
   probe: { exitCode: number; top: string } | null;
   workspacePath: string;
   hostNested: readonly string[];
-}): { ok: true; containerPath: string; hostRepoDir: string } | { ok: false; error: string } {
+  /** For the refusal text, which reads the same as the docker relay's. */
+  boxName: string;
+  /**
+   * The box's registered repos. When set they replace `hostNested` and the
+   * `/workspace` root: a repo is the box's only when it is registered, and a
+   * path in no repo means the primary (the first clone in a folder of clones).
+   */
+  registered?: readonly BoxWorktree[];
+}): CloudGitTarget {
+  const top =
+    args.probe && args.probe.exitCode === 0
+      ? posix.normalize(args.probe.top).replace(/(.)\/+$/, '$1')
+      : null;
+  if (args.registered && args.registered.length > 0) {
+    const trees = args.registered;
+    const hostDirOf = (w: BoxWorktree): string => {
+      if (w.containerPath === '/workspace') return args.workspacePath;
+      const rel = w.containerPath.slice('/workspace/'.length);
+      return w.hostMainRepo || join(args.workspacePath, rel);
+    };
+    const pick = (w: BoxWorktree): CloudGitTarget => ({
+      ok: true,
+      containerPath: w.containerPath,
+      hostRepoDir: hostDirOf(w),
+      worktree: w,
+    });
+    if (top === null) return pick(primaryWorktree({ worktrees: [...trees] }) ?? trees[0]!);
+    const match = trees.find((w) => w.containerPath === top);
+    if (match) return pick(match);
+    return {
+      ok: false,
+      error:
+        repoNotInBoxMessage(
+          top || 'this path',
+          args.boxName,
+          trees.map((w) => w.containerPath),
+        ) + ` Push it from inside the box with its own credentials.`,
+    };
+  }
   const root = { ok: true as const, containerPath: '/workspace', hostRepoDir: args.workspacePath };
-  if (!args.probe || args.probe.exitCode !== 0) return root;
-  const top = posix.normalize(args.probe.top).replace(/\/+$/, '');
-  if (top === '/workspace') return root;
+  if (top === null || top === '/workspace') return root;
   if (!top.startsWith('/workspace/')) {
     return {
       ok: false,
@@ -1471,10 +1926,12 @@ export function resolveCloudGitTarget(args: {
     return {
       ok: false,
       error:
-        `${top} is not a repo this box was seeded with from a host checkout` +
-        (args.workspacePath ? ` (${args.workspacePath})` : '') +
-        `, so its branch has nowhere safe to go. Push it from inside the box with its own credentials, ` +
-        `or run it from the machine that created the box.`,
+        repoNotInBoxMessage(top, args.boxName, [
+          '/workspace',
+          ...args.hostNested.map((n) => `/workspace/${n}`),
+        ]) +
+        (args.workspacePath ? '' : ' This host has no checkout of the project.') +
+        ` Push it from inside the box with its own credentials, or run it from the machine that created the box.`,
     };
   }
   return { ok: true, containerPath: top, hostRepoDir: join(args.workspacePath, rel) };
@@ -1502,8 +1959,12 @@ async function runGitRpc(
   // path and the toplevel are the BOX's answers, so a nested repo is accepted
   // only when the host has it as a seeded repo (see resolveCloudGitTarget).
   const requestedPath = params.path ?? '/workspace';
+  const registered = listsEveryRepo(deps.worktrees) ? deps.worktrees : undefined;
   let probe: { exitCode: number; top: string } | null = null;
-  if (requestedPath !== '/workspace') {
+  // `/workspace` is the root repo, unless the box has none there (a folder of
+  // clones), where the box's own answer decides.
+  const rootRegistered = !registered || registered.some((w) => w.containerPath === '/workspace');
+  if (requestedPath !== '/workspace' || !rootRegistered) {
     const r = await backend.exec(
       handle,
       `git -C ${shellQuote(requestedPath)} rev-parse --show-toplevel`,
@@ -1511,7 +1972,7 @@ async function runGitRpc(
     probe = { exitCode: r.exitCode, top: (r.stdout ?? '').trim() };
   }
   const hostNested =
-    probe && lookup.workspacePath.length > 0 && existsSync(lookup.workspacePath)
+    !registered && probe && lookup.workspacePath.length > 0 && existsSync(lookup.workspacePath)
       ? (await detectGitRepos(lookup.workspacePath))
           .filter((r) => r.kind === 'nested')
           .map((r) => r.relPathFromWorkspace)
@@ -1520,9 +1981,34 @@ async function runGitRpc(
     probe,
     workspacePath: lookup.workspacePath,
     hostNested,
+    boxName: deps.boxName ?? deps.boxId,
+    ...(registered ? { registered } : {}),
   });
   if (!target.ok) return { exitCode: 64, stdout: '', stderr: `${target.error}\n` };
   const { containerPath, hostRepoDir } = target;
+  // The remote, account and timeline repo of THIS repo: its registered origin,
+  // the box's for the primary. An extra with none recorded gets none, so a
+  // checkout-less push of it fails closed instead of pushing the primary's.
+  const repoOrigin = target.worktree
+    ? registeredOriginUrl(
+        { worktrees: registered ? [...registered] : undefined, originUrl: deps.originUrl },
+        target.worktree,
+      )
+    : deps.originUrl;
+  const repoDeps: CloudActionExecutorDeps = { ...deps, originUrl: repoOrigin };
+  trace.repo = {
+    hostPath: hostRepoDir,
+    ...(repoOrigin ? { originUrl: repoOrigin } : {}),
+    ...(target.worktree &&
+    target.worktree !== primaryWorktree({ worktrees: registered ? [...registered] : undefined })
+      ? { branch: target.worktree.sanctionedBranch ?? target.worktree.branch }
+      : {}),
+  };
+  // Approvals name the repo only on a box with several.
+  const repoSuffix =
+    target.worktree && registered && isMultiRepo({ worktrees: [...registered] })
+      ? ` in ${worktreeLabel(target.worktree)}`
+      : '';
 
   // 1. Resolve the box's current branch (the per-box `agentbox/<name>`).
   const branchProbe = await backend.exec(
@@ -1641,7 +2127,7 @@ async function runGitRpc(
       deps.boxId,
       {
         kind: 'confirm',
-        message: `git push to ${branch} on ${deps.boxName ?? deps.boxId}`,
+        message: `git push to ${branch}${repoSuffix} on ${deps.boxName ?? deps.boxId}`,
         context: { command: 'git push', cwd: containerPath, argv: params.args },
       },
       'safe: ordinary push',
@@ -1689,65 +2175,39 @@ async function runGitRpc(
     deps.prompts &&
     deps.subscribers
   ) {
-    // Cloud-specific fallback: when no SSE subscriber is attached the prompt
-    // would block indefinitely (the user has nothing to answer in). Choose
-    // up-front whether to auto-deny (default) or auto-approve based on env
-    // — same env knob shape as `AGENTBOX_PROMPT`. The decision is bounded
-    // by `AGENTBOX_GIT_PUSH_NO_SUB`: 'deny' (default), 'allow', or 'prompt'
-    // (block anyway, legacy behavior).
+    // Waits for an answer like docker (see askCloudApproval).
+    // `AGENTBOX_GIT_PUSH_NO_SUB=deny|allow`, when set, still decides for a box
+    // with no terminal attached.
     const hasSubscriber = deps.subscribers.count(deps.boxId) > 0;
+    let approved = false;
     if (!hasSubscriber && process.env['AGENTBOX_PROMPT'] !== 'off') {
-      const noSubMode = (process.env['AGENTBOX_GIT_PUSH_NO_SUB'] ?? 'deny').toLowerCase();
-      if (noSubMode === 'deny') {
-        return {
-          exitCode: 10,
-          stdout: '',
-          stderr:
-            'denied automatically — no attached wrapper to confirm. Attach `agentbox claude` (or similar) and retry, or set AGENTBOX_GIT_PUSH_NO_SUB=allow.\n',
-        };
-      }
-      if (noSubMode === 'allow') {
+      const policy = noSubscriberPolicy('AGENTBOX_GIT_PUSH_NO_SUB');
+      if (policy === 'deny') return noSubscriberDenial('AGENTBOX_GIT_PUSH_NO_SUB');
+      if (policy === 'allow') {
         deps.log?.('git.push auto-approved (no subscribers, AGENTBOX_GIT_PUSH_NO_SUB=allow)');
-        // Fall through to the actual push.
-      } else {
-        // 'prompt' or anything else: legacy blocking behavior with a TTL so
-        // a never-attaching user doesn't wedge the executor forever.
-        const verdict = await askPrompt(
-          deps.prompts,
-          deps.subscribers,
-          deps.boxId,
-          {
-            kind: 'confirm',
-            message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
-            detail:
-              `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
-            defaultAnswer: 'n',
-            context: { command: 'git push', cwd: containerPath, argv: params.args },
-          },
-          { ttlMs: 5 * 60 * 1000 },
-        );
-        if (verdict.answer !== 'y') {
-          return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
-        }
+        approved = true;
       }
-    } else {
-      const verdict = await askPrompt(deps.prompts, deps.subscribers, deps.boxId, {
-        kind: 'confirm',
-        message: `Allow git push from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
-        detail: `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
-        defaultAnswer: 'n',
-        context: { command: 'git push', cwd: containerPath, argv: params.args },
-      });
-      if (verdict.answer !== 'y') {
-        return { exitCode: 10, stdout: '', stderr: 'denied by user\n' };
-      }
+    }
+    if (!approved) {
+      const verdict = await askCloudApproval(
+        { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
+        {
+          kind: 'confirm',
+          message: `Allow git push${repoSuffix} from cloud box ${deps.boxName ?? deps.boxId}? It ${destructiveWhy ?? 'needs confirmation'}.`,
+          detail:
+            `${resolveRemote(params.remote)} ${branch} ${(params.args ?? []).join(' ')}`.trim(),
+          defaultAnswer: 'n',
+          context: { command: 'git push', cwd: containerPath, argv: params.args },
+        },
+      );
+      if (verdict.answer !== 'y') return approvalRefusal('git push', verdict);
     }
   }
 
   const remoteName = resolveRemote(params.remote);
   let repo: HostGitRepo;
   try {
-    repo = await resolveHostGitRepo(hostRepoDir, deps, remoteName);
+    repo = await resolveHostGitRepo(hostRepoDir, repoDeps, remoteName);
   } catch (err) {
     return {
       exitCode: 64,
@@ -1766,18 +2226,6 @@ async function runGitRpc(
   const remoteBundle = '/tmp/agentbox-rpc.bundle';
   try {
     if (action.method === 'git.push') {
-      // 2a. Bundle the per-box branch inside the sandbox.
-      const make = await backend.exec(
-        handle,
-        `git -C ${shellQuote(containerPath)} bundle create ${shellQuote(remoteBundle)} ${shellQuote(branch)}`,
-      );
-      if (make.exitCode !== 0) {
-        return {
-          exitCode: make.exitCode,
-          stdout: '',
-          stderr: `bundle create failed: ${make.stderr || make.stdout}`,
-        };
-      }
       // A scratch repo is deleted after the push, so there is nothing to read
       // the diff from later. The old tip must be read before step 4 moves it.
       if (!repo.scratch && !trace.hostInitiated) {
@@ -1785,8 +2233,44 @@ async function runGitRpc(
         const before = await readRefTip(repo.dir, ref);
         trace.stat = { repo: repo.dir, ref, branch, ...(before ? { before } : {}) };
       }
-      // 2b. Download to host tmp.
-      await backend.downloadFile(handle, remoteBundle, hostBundle);
+      // 2. Bundle the per-box branch inside the sandbox, download it, and give
+      //    the host repo the commits it builds on (see push-bundle.ts). A thin
+      //    bundle's base is the box's view of the remote; when the remote no
+      //    longer has it, the shallow boundary (which came from the remote's
+      //    clone) is the base instead.
+      let based: Awaited<ReturnType<typeof fillBundlePrerequisites>> = { ok: true };
+      for (const thin of [true, false]) {
+        const make = await backend.exec(
+          handle,
+          boxBundleCommand({
+            containerPath,
+            bundlePath: remoteBundle,
+            branch,
+            remoteName,
+            thin,
+          }),
+        );
+        if (make.exitCode !== 0) {
+          return {
+            exitCode: make.exitCode,
+            stdout: '',
+            stderr: `bundle create failed: ${make.stderr || make.stdout}`,
+          };
+        }
+        await backend.downloadFile(handle, remoteBundle, hostBundle);
+        based = await fillBundlePrerequisites({
+          repoDir: repo.dir,
+          remote: repo.remote,
+          prerequisites: await readBundlePrerequisites(hostBundle),
+          scratch: repo.scratch,
+          env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+        });
+        if (based.ok || !based.retryable) break;
+        deps.log?.(`git.push: ${based.error}${thin ? '; retrying from the shallow boundary' : ''}`);
+      }
+      if (!based.ok) {
+        return { exitCode: 1, stdout: '', stderr: `${based.error}\n` };
+      }
       // 3. Fast-forward the host repo's per-box branch ref to the sandbox tip.
       //    In a scratch repo this is what materializes the branch at all.
       const fetch = await execa(
@@ -1810,7 +2294,12 @@ async function runGitRpc(
       const remote = repo.remote;
       const argv = ['-C', repo.dir, 'push', remote, branch];
       argv.push(...sanitizeGitArgs(params.args));
-      const push = await execa('git', argv, { reject: false });
+      // The GitHub account is the REGISTERED origin's, never one the args name
+      // (docs/hub-git-accounts-plan.md).
+      const push = await execa('git', argv, {
+        reject: false,
+        env: gitAccountEnv(process.env, repoOrigin ?? ''),
+      });
       let pushStderr = push.stderr ?? '';
       // A scratch repo has no old tip to read, but git says what it moved; the
       // box measures from that instead of from its default branch.
@@ -1865,7 +2354,10 @@ async function runGitRpc(
     const fetchArgs = repo.scratch
       ? ['-C', repo.dir, 'fetch', repo.remote, '+refs/heads/*:refs/remotes/origin/*', '--tags']
       : ['-C', repo.dir, 'fetch', repo.remote];
-    const hostFetch = await execa('git', fetchArgs, { reject: false });
+    const hostFetch = await execa('git', fetchArgs, {
+      reject: false,
+      env: gitAccountEnv(process.env, repoOrigin ?? ''),
+    });
     if (hostFetch.exitCode !== 0) {
       return {
         exitCode: hostFetch.exitCode ?? 1,

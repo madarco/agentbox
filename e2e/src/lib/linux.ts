@@ -50,6 +50,8 @@ export async function runLinuxTarget(o: {
   scenarios: string[];
   keep: boolean;
   judge: boolean;
+  /** The test repos, forwarded so the worker uses the same ones. */
+  repos: [string, string];
 }): Promise<ScenarioResult[]> {
   prepareLinuxSsh();
   const log = join(o.runDir, 'linux-worker.log');
@@ -103,6 +105,7 @@ export async function runLinuxTarget(o: {
     '--no-tray',
     o.keep ? '--keep' : '',
     o.judge ? '' : '--no-judge',
+    `--repo ${o.repos[0]} --repo2 ${o.repos[1]}`,
   ].join(' ');
   const r = await run('ssh', ['-F', join(E2E_HOME, '.ssh', 'config'), LINUX_VM_ALIAS, worker], {
     log,

@@ -130,6 +130,11 @@ mix in.
 agentbox open mybox     # pull /workspace to a host folder and open it
 ```
 
+A project is usually one repo. A folder of clones (`shop/api`, `shop/web`) can be
+one **multi-repo project** instead: link it with `agentbox project link` and the hub
+keeps it as one project, with its repos and its own `agentbox.yaml`. A repo can
+belong to several projects. See [Multi-repo projects](/docs/cli#multi-repo-projects).
+
 How projects get in: [Teleport a project](/docs/teleport-a-project). Moving work
 back and pushing: [Sync &amp; git](/docs/sync-and-git).
 

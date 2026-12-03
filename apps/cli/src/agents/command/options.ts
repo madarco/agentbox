@@ -15,6 +15,7 @@ import { ATTACH_IN_HELP, INLINE_HELP, NO_ATTACH_HELP } from '../../commands/_att
 import type { AgentCliSpec } from '@agentbox/cli-kit';
 import { modelAuthHelp } from '../../lib/model-auth-gate.js';
 import { LOCATION_OPTION, SIZE_OPTION } from '../../lib/cloud-sizing.js';
+import { REPO_FLAG_HELP } from '../../lib/box-repos-cli.js';
 
 /** Flags shared by the create action and both subcommands. */
 export interface AgentCreateOptions {
@@ -78,6 +79,8 @@ export interface AgentCreateOptions {
   location?: string;
   fromBranch?: string;
   useBranch?: string;
+  /** `--repo <source>`, repeatable: the box's repos, instead of `repos:`. */
+  repo?: string[];
   viaHub?: boolean;
   local?: boolean;
   url?: string;
@@ -225,6 +228,7 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
       '-b, --use-branch <name>',
       'reuse an existing branch directly instead of forking agentbox/<box-name>. Commits/pushes flow straight to it. Docker fails if the host already has it checked out. Mutually exclusive with --from-branch.',
     )
+    .option('--repo <source>', REPO_FLAG_HELP, collectRepeatable)
     .option(
       '--via-hub',
       'force building this cloud box on the control box (then adopt + attach here). When a control box is configured this is already the default for foreground cloud runs (cloud.viaHub). Ignored for docker.',

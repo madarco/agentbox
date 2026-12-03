@@ -12,6 +12,7 @@ import {
   boxCarriedHostPaths,
   boxWorkspacePath,
   executeCloudAction,
+  isUndeliverable,
   refreshCloudPreviewUrl,
   resolveHostPath,
 } from './host-actions.js';
@@ -26,6 +27,8 @@ import { describeCpCacheEntries, lookupCpCache, serveCpFromCache } from './cp-ca
 import { cpOutboxPrefix, listCpOutbox, parkCpOutbox, removeCpOutboxItem } from './cp-outbox.js';
 import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
+import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
+import { scopedStore } from './store/scoped-store.js';
 import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
@@ -40,6 +43,10 @@ import {
   upstreamRef,
   accountIdProblem,
   namedAccounts,
+  ALL_ORGANIZATIONS,
+  DEFAULT_ORGANIZATION_ID,
+  type TenantFilter,
+  type TenantScope,
 } from '@agentbox/core';
 import {
   checkoutGuards,
@@ -48,20 +55,39 @@ import {
   ghVerbArgv,
   injectPrCreateHead,
   PR_CREATE_NO_HEAD_REFUSAL,
+  refusePrFillWithoutCheckout,
   prCreateNeedsHead,
   refuseBlockedGhCall,
+  refuseForeignGhHost,
   refuseCheckoutByDefault,
   refuseGhApiInput,
   resolveGhTarget,
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { gitAccountEnv } from './git-accounts.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
 import { gateApproval, type GateDeps, type PromptMode } from './permission.js';
-import { resolveWorktree, hostRepoUnavailableReason } from './worktree.js';
-import { adminGateAllows, timingSafeEqualStr, type RelayDeviceAuth } from './admin-gate.js';
+import {
+  hostRepoUnavailableReason,
+  foreignRepoRefusal,
+  noWorktreeMessage,
+  resolveGitTarget,
+  registeredOriginUrl,
+  resolveProjectWorktree,
+  sanitizeWorktrees,
+  isMultiRepo,
+  worktreeLabel,
+  type GitTarget,
+} from './worktree.js';
+import {
+  adminGateAllows,
+  isLocalRequest,
+  timingSafeEqualStr,
+  type RelayDeviceAuth,
+} from './admin-gate.js';
 import {
   handleCustodyBlobRequest,
   handleCustodyRequest,
@@ -77,6 +103,7 @@ import {
   isValidToolName,
   loadGrantedTools,
   resolveProjectToolsFile,
+  stripRepoUrlCredentials,
   writeToolGrant,
 } from '@agentbox/config';
 import {
@@ -149,6 +176,7 @@ import type {
   GitRpcParams,
   GitRpcResult,
   HostAction,
+  HostActionResult,
   PostEventBody,
   PostRpcBody,
   PromptAnswerBody,
@@ -287,7 +315,7 @@ export interface RelayServerOptions {
    * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
    * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
    */
-  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot) => void;
+  onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot, tenant: TenantScope) => void;
 }
 
 export interface RelayServerHandle {
@@ -367,6 +395,19 @@ const CHECKPOINT_RPC_TIMEOUT_MS = 600_000; // capturing node_modules/build trees
 const DOWNLOAD_RPC_TIMEOUT_MS = 600_000; // claude/workspace pulls over rsync can take minutes.
 const CP_RPC_TIMEOUT_MS = 300_000; // single-file/dir cp; tar pipe through docker exec.
 const SSE_HEARTBEAT_MS = 15_000; // every 15s; wrapper reconnects if it sees no traffic for ~30s.
+/** The `/admin/*` routes a device of a non-default organization may call. */
+const TENANT_DEVICE_ROUTES: ReadonlySet<string> = new Set([
+  'POST /admin/register-box',
+  'POST /admin/forget-box',
+  'POST /admin/stop-poller',
+  'GET /admin/box-status',
+  'GET /admin/events',
+  'GET /admin/registry',
+  'GET /admin/prompts',
+  'GET /admin/prompts/stream',
+  'POST /admin/prompts/answer',
+]);
+
 /** Default hold for an idle `/admin/hostreach/poll` — under Caddy's 30s idle default. */
 const DEFAULT_HOSTREACH_WAIT_MS = 25_000;
 /** Ceiling for a client-requested hold, for the same proxy reason. */
@@ -464,36 +505,33 @@ function bearerToken(req: IncomingMessage): string {
   return m ? m[1]!.trim() : '';
 }
 
-function isLoopbackAddress(addr: string | undefined): boolean {
-  if (!addr) return false;
-  return (
-    addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr.startsWith('127.')
-  );
-}
-
 /**
  * Build the relay HTTP server. Routes:
  *   POST /events                — bearer auth (box token), appends to ring buffer.
  *   POST /rpc                   — bearer auth; dispatches git.push/fetch, cp.*, download.*, checkpoint.create on the host.
- *   POST /admin/register-box    — loopback only.
- *   POST /admin/forget-box      — loopback only.
- *   POST /admin/stop-poller     — loopback only; stops one box's CloudBoxPoller, keeps the registration.
- *   GET  /admin/box-status      — loopback only; query `box`; latest snapshot.
- *   GET  /admin/events          — loopback only; query `box`, `since`.
- *   GET  /admin/registry        — loopback only; list registered boxes (token redacted).
- *   GET  /admin/prompts         — loopback only; query `boxId`; one-shot list of pending host-action approvals.
- *   GET  /admin/prompts/stream  — loopback only; SSE; pushes prompt-ask/prompt-resolved/notice-set/notice-clear/ping events.
- *   POST /admin/prompts/answer  — loopback only; resolves a pending prompt by id.
- *   POST /admin/host-initiated/mint — loopback only; mints a one-time token scoped to (boxId, method).
- *   POST /admin/notices/set     — loopback only; sets an informational box notice (returns {id}).
- *   POST /admin/notices/clear   — loopback only; clears a box notice by id.
+ *   POST /admin/register-box    — local only.
+ *   POST /admin/forget-box      — local only.
+ *   POST /admin/stop-poller     — local only; stops one box's CloudBoxPoller, keeps the registration.
+ *   GET  /admin/box-status      — local only; query `box`; latest snapshot.
+ *   GET  /admin/events          — local only; query `box`, `since`.
+ *   GET  /admin/registry        — local only; list registered boxes (token redacted).
+ *   GET  /admin/prompts         — local only; query `boxId`; one-shot list of pending host-action approvals.
+ *   GET  /admin/prompts/stream  — local only; SSE; pushes prompt-ask/prompt-resolved/notice-set/notice-clear/ping events.
+ *   POST /admin/prompts/answer  — local only; resolves a pending prompt by id.
+ *   POST /admin/host-initiated/mint — local only; mints a one-time token scoped to (boxId, method).
+ *   POST /admin/notices/set     — local only; sets an informational box notice (returns {id}).
+ *   POST /admin/notices/clear   — local only; clears a box notice by id.
  *   GET  /healthz               — liveness + capability probe (no auth); reports {pid, cliEntry}.
  */
 export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const log = opts.logger ?? (() => {});
-  const notifyBoxStatus = (boxId: string, snapshot: BoxStatusSnapshot): void => {
+  const notifyBoxStatus = (
+    boxId: string,
+    snapshot: BoxStatusSnapshot,
+    tenant: TenantScope,
+  ): void => {
     try {
-      opts.onBoxStatus?.(boxId, snapshot);
+      opts.onBoxStatus?.(boxId, snapshot, tenant);
     } catch (e) {
       log(`box-status hook failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -501,7 +539,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const registry = new BoxRegistry();
   const historyRelay =
     opts.history && (opts.mode ?? 'host') !== 'box'
-      ? new HistoryRelay({ sink: opts.history, listBoxes: () => store.listBoxes(), log })
+      ? new HistoryRelay({
+          sink: opts.history,
+          // History ships from every box the relay holds, whichever organization.
+          listBoxes: () => store.listBoxes(ALL_ORGANIZATIONS),
+          tenantOf: (boxId) => tenantOfBox(store, boxId),
+          log,
+        })
       : null;
   historyRelay?.start();
   const memoryRelay =
@@ -509,6 +553,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ? new MemoryRelay({
           ...(opts.memory ? { sink: opts.memory } : {}),
           ...(historyRelay ? { redact: (b: Uint8Array) => historyRelay.redact(b) } : {}),
+          tenantOf: (boxId) => tenantOfBox(store, boxId),
           log,
         })
       : null;
@@ -532,6 +577,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   // `prompts`/`subscribers` are read when a proposal is made, long after setup.
   const mcpScope = (reg: BoxRegistration) => async (): Promise<McpBoxScope> => ({
     kind: 'box',
+    tenant: await tenantOfBox(store, reg.boxId),
     boxId: reg.boxId,
     boxName: reg.name,
     ...mcpIdentity(reg),
@@ -668,7 +714,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const custodyAdminToken = opts.adminToken ?? '';
   const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
   /** The enrolled device this request's Bearer belongs to, if any. */
-  const deviceOf = (req: IncomingMessage): { id: string; label: string } | null => {
+  const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {
     const b = bearerToken(req);
     return b && deviceAuth ? deviceAuth.verify(b) : null;
   };
@@ -679,6 +725,39 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
    */
   const adminBearer = (req: IncomingMessage): string =>
     deviceOf(req) ? custodyAdminToken : bearerToken(req);
+  /** The store behind an admin surface: a device's own organization's, else all of it. */
+  const adminStore = (req: IncomingMessage): Store => {
+    const tenant = deviceOf(req)?.tenant;
+    return tenant ? scopedStore(store, tenant) : store;
+  };
+  /** Which rows an `/admin/*` request may touch: a device's organization's, else every one. */
+  const adminFilter = (req: IncomingMessage): TenantFilter =>
+    deviceOf(req)?.tenant ?? ALL_ORGANIZATIONS;
+  /** Whether a device may act on box `boxId`: a box registered elsewhere is not its. */
+  const adminSeesBox = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
+    const tenant = deviceOf(req)?.tenant;
+    if (!tenant) return true;
+    return (await tenantOfBox(store, boxId)).organizationId === tenant.organizationId;
+  };
+  /**
+   * Like adminSeesBox for the prompts under `boxId`: a create job's approval
+   * carries its organization (its box id is a job id no box record has), and
+   * that tag decides; otherwise the box's own organization does.
+   */
+  const adminSeesPromptsOf = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
+    const tenant = deviceOf(req)?.tenant;
+    if (!tenant) return true;
+    const tagged = prompts.organizationOfBox(boxId);
+    if (tagged) return tagged === tenant.organizationId;
+    return adminSeesBox(req, boxId);
+  };
+  /** A registration overwrites by id: never another organization's, by a device. */
+  const adminMayRegister = async (req: IncomingMessage, boxId: string): Promise<boolean> => {
+    const tenant = deviceOf(req)?.tenant;
+    if (!tenant) return true;
+    const held = await boxOwner(store, boxId);
+    return !held || held.organizationId === tenant.organizationId;
+  };
   const custodyMaxBodyBytes =
     typeof opts.custodyMaxBodyBytes === 'number' && opts.custodyMaxBodyBytes > 0
       ? opts.custodyMaxBodyBytes
@@ -760,8 +839,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // caller reclaim (kill by `pid`) and respawn instead of reusing it.
       send(res, 200, {
         ok: true,
-        boxes: await store.countBoxes(),
-        events: await store.countEvents(),
+        boxes: await store.countBoxes(ALL_ORGANIZATIONS),
+        events: await store.countEvents(ALL_ORGANIZATIONS),
         pid: process.pid,
         // True when a Next UI is delegated here (the embedded hub) vs a bare relay.
         // Lets `agentbox hub` distinguish "a hub already runs" from "a lean relay
@@ -1216,6 +1295,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     // hosted plane. Runs before the loopback rejection below.
     if (isRemoteBoxesPath(url.pathname)) {
       const bodyText = req.method === 'POST' ? await readRawBody(req) : '';
+      if (req.method === 'DELETE') {
+        const boxId = decodeURIComponent(url.pathname.split('/').pop() ?? '');
+        if (!(await adminSeesBox(req, boxId))) {
+          send(res, 404, { error: 'no such box' });
+          return;
+        }
+      }
       const remoteRes = await handleRemoteBoxesRequest(
         {
           method: req.method ?? 'GET',
@@ -1224,7 +1310,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bodyText,
           query: url.searchParams,
         },
-        { store, adminToken: custodyAdminToken, custody, readJobLog: readCreateJobLog, log },
+        {
+          store: adminStore(req),
+          adminToken: custodyAdminToken,
+          custody,
+          readJobLog: readCreateJobLog,
+          log,
+        },
       );
       if (remoteRes) {
         send(res, remoteRes.status, remoteRes.body ?? null);
@@ -1247,12 +1339,16 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bodyText,
         },
         {
-          store,
+          store: adminStore(req),
           adminToken: custodyAdminToken,
           log,
           // Same gate and normalization as a box's own POST, so a hook sees one shape.
           onSetStatus: (boxId, snapshot) => {
-            if (isValidBoxStatus(snapshot)) notifyBoxStatus(boxId, normalizeBoxStatus(snapshot));
+            if (!isValidBoxStatus(snapshot)) return;
+            const status = normalizeBoxStatus(snapshot);
+            void tenantOfBox(store, boxId)
+              .then((t) => notifyBoxStatus(boxId, status, t))
+              .catch(() => {});
           },
         },
       );
@@ -1275,9 +1371,22 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 404, { error: 'not found', route });
         return;
       }
-      const loopback = isLoopbackAddress(req.socket.remoteAddress);
-      if (!adminGateAllows(loopback, adminBearer(req), custodyAdminToken)) {
-        send(res, 403, { error: 'admin endpoints are loopback-only' });
+      // A tunnel or proxy on this host connects from loopback too: only a
+      // request that is local end to end skips the bearer.
+      const local = isLocalRequest(req.socket.remoteAddress, req.headers);
+      if (!adminGateAllows(local, adminBearer(req), custodyAdminToken)) {
+        send(res, 403, { error: 'admin endpoints need a local request or the admin bearer' });
+        return;
+      }
+      // A device of another organization than the hub's own gets the routes that
+      // are about its boxes, scoped; the rest drive the hub itself.
+      const tenant = local ? undefined : deviceOf(req)?.tenant;
+      if (
+        tenant &&
+        tenant.organizationId !== DEFAULT_ORGANIZATION_ID &&
+        !TENANT_DEVICE_ROUTES.has(route)
+      ) {
+        send(res, 403, { error: 'not available to a device of this organization' });
         return;
       }
     }
@@ -1302,8 +1411,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // broadcast below all carry the keyed agent map even when the box's
         // baked ctl still posts the old named blocks.
         const snapshot = normalizeBoxStatus(body.payload);
-        await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
-        notifyBoxStatus(reg.boxId, snapshot);
+        const tenant = await tenantOfBox(store, reg.boxId);
+        await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+        notifyBoxStatus(reg.boxId, snapshot, tenant);
         // Push it to attached wrappers. The durable file only serves a footer on
         // THIS machine; a box owned by a remote hub has no such file on the
         // user's laptop, so the stream is the only way its footer learns the
@@ -1340,12 +1450,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 202, { ok: true, recorded: verdict.recorded });
         return;
       }
-      const ev = await store.appendEvent({
-        boxId: reg.boxId,
-        type: body.type,
-        ts: typeof body.ts === 'string' ? body.ts : undefined,
-        payload: body.payload,
-      });
+      const ev = await store.appendEvent(
+        {
+          boxId: reg.boxId,
+          type: body.type,
+          ts: typeof body.ts === 'string' ? body.ts : undefined,
+          payload: body.payload,
+        },
+        await tenantOfBox(store, reg.boxId),
+      );
       log(`event ${String(ev.id)} box=${reg.boxId} type=${body.type}`);
       send(res, 202, { id: ev.id });
       return;
@@ -1421,15 +1534,23 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // untouched — and it answers 0 either way: a row is not worth failing a
         // push that already succeeded.
         const notice = body.params as (GitRpcParams & BoxPushNotice) | undefined;
-        const tree = resolveWorktree(reg, notice?.path ?? '/workspace');
+        // A cloud registration lists only `/workspace` until it records every
+        // repo, so a seeded nested repo there keeps the row it always had.
+        const pushedTarget = resolveGitTarget(reg, notice);
+        const tree = pushedTarget.ok
+          ? pushedTarget.worktree
+          : reg.kind === 'cloud'
+            ? resolveProjectWorktree(reg, notice?.path ?? '/workspace')
+            : null;
         const sanctioned = tree?.sanctionedBranch ?? tree?.branch;
+        const pushedOrigin = await hostOriginUrl(reg, tree);
         void recordBoxPushed(
           {
             boxId: reg.boxId,
             boxName: reg.name,
             hostPath: tree?.hostMainRepo ?? '',
             ...(sanctioned ? { branch: sanctioned } : {}),
-            ...(reg.originUrl ? { originUrl: reg.originUrl } : {}),
+            ...(pushedOrigin ? { originUrl: pushedOrigin } : {}),
           },
           notice ?? {},
         );
@@ -1458,16 +1579,39 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
             controlPlane: opts.controlPlane === true,
             originUrl: reg.originUrl,
+            ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
             boxAgents: registrationAgents(reg),
             history: historyRpc(reg),
             mcp: mcpRpc(reg),
             skills: (method, params) =>
               runSkillsRpc(custody, reg.skills, method, params, skillContextForRegistration(reg)),
             log,
+            // The poller answers an executor failure with its message; this path
+            // must too, or the box sees a bare 500.
+          }).catch((err: unknown): HostActionResult => {
+            const msg = err instanceof Error ? err.message : String(err);
+            log(`${body.method} for box ${reg.boxId} failed: ${msg}`);
+            return {
+              exitCode: 1,
+              stdout: '',
+              stderr: `host action handler crashed: ${msg}\n`,
+            };
           });
           send(res, result.exitCode === 0 ? 200 : 500, result);
           return;
         }
+        // A repo the box was not created with is refused here, before any
+        // gate, so it is never offered for approval and never pushed as the
+        // root branch. A box with no matching worktree at all keeps its old
+        // path (the gate, then the executor's "no worktree" error).
+        const gitParams = body.params as GitRpcParams | undefined;
+        const foreignRepo = foreignRepoRefusal(reg, gitParams);
+        if (foreignRepo) {
+          send(res, 500, { exitCode: 64, stdout: '', stderr: `${foreignRepo}\n` });
+          return;
+        }
+        const gitTarget: GitTarget = resolveGitTarget(reg, gitParams);
+        const targetTree = gitTarget.ok ? gitTarget.worktree : null;
         // Only `push` mutates the user's remote; fetch is read-only and noisy.
         // Publishing commits is the whole point of agentbox, so an ordinary
         // push runs silently to ANY branch; only the irreversible asks (see
@@ -1492,7 +1636,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                 ),
             }).hostInitiated;
             const saveResult = await handleGitSaveToHost(reg, hostOnlyParams);
-            const landTree = resolveWorktree(reg, hostOnlyParams.path ?? '/workspace');
+            const landTree = targetTree;
             const landSrc = landTree ? (landTree.sanctionedBranch ?? landTree.branch) : undefined;
             const landDest = landSrc ? resolveLandDest(landSrc, hostOnlyParams.as) : undefined;
             // Landing a branch on itself moves nothing: the box's commits are in
@@ -1523,7 +1667,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             return;
           }
           const params = body.params as GitRpcParams | undefined;
-          const worktree = resolveWorktree(reg, params?.path ?? '/workspace');
+          const worktree = targetTree;
           // The docker relay chooses the branch it pushes — the worktree's
           // host-selected `sanctionedBranch` (updated by `agentbox git
           // checkout`), falling back to the create-time `branch` — and then
@@ -1544,7 +1688,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               reg.boxId,
               {
                 kind: 'confirm',
-                message: `git push to ${dockerPushBranch ?? '(unregistered branch)'} from box ${reg.name}`,
+                message: `git push to ${dockerPushBranch ?? '(unregistered branch)'}${repoSuffix(reg, worktree)} from box ${reg.name}`,
                 context: { command: 'git push', cwd: params?.path, argv: params?.args },
               },
               'safe: ordinary push',
@@ -1590,7 +1734,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           if (!bypassPushGate && !decision.hostInitiated) {
             const gate = await gateApproval(gateDeps, reg.boxId, 'git.push', body.params, {
               kind: 'confirm',
-              message: `Allow git push from box ${reg.name}? It ${destructiveWhy ?? 'needs confirmation'}.`,
+              message: `Allow git push${repoSuffix(reg, worktree)} from box ${reg.name}? It ${destructiveWhy ?? 'needs confirmation'}.`,
               detail:
                 `${resolveRemote(params?.remote)} ${dockerPushBranch ?? ''} ${(params?.args ?? []).join(' ')}`.trim(),
               defaultAnswer: 'n',
@@ -1613,10 +1757,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           }
         }
         const pushParams = body.params as GitRpcParams | undefined;
-        const pushTree =
-          body.method === 'git.push'
-            ? resolveWorktree(reg, pushParams?.path ?? '/workspace')
-            : undefined;
+        const pushTree = body.method === 'git.push' ? targetTree : undefined;
         const pushBranch = pushTree ? (pushTree.sanctionedBranch ?? pushTree.branch) : undefined;
         // The old tip has to be read before the push moves it; only for a push
         // the timeline hook will record (a host-initiated one is the hub's).
@@ -1657,12 +1798,19 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // the command. Handing it out is therefore the decision, so anything
         // but the box's own scratch branch asks.
         const params = body.params as GitRpcParams | undefined;
-        const worktree = resolveWorktree(reg, params?.path ?? '/workspace');
+        const leaseRefusal = foreignRepoRefusal(reg, params);
+        if (leaseRefusal) {
+          send(res, 500, { exitCode: 64, stdout: '', stderr: `${leaseRefusal}\n` });
+          return;
+        }
+        const leaseTarget = resolveGitTarget(reg, params);
+        const worktree = leaseTarget.ok ? leaseTarget.worktree : null;
+        const leaseOrigin = await hostOriginUrl(reg, worktree);
         const isAgentboxBranch = isScratchBranch(worktree?.branch);
         if (!isAgentboxBranch) {
           const gate = await gateApproval(gateDeps, reg.boxId, 'git.lease-token', body.params, {
             kind: 'confirm',
-            message: `Allow box ${reg.name} to lease a push token for ${reg.originUrl ?? 'its repo'}?`,
+            message: `Allow box ${reg.name} to lease a push token for ${leaseOrigin ?? 'its repo'}?`,
             detail: `branch ${worktree?.branch ?? '(unregistered)'}`,
             defaultAnswer: 'n',
             context: { command: 'git lease-token', cwd: params?.path },
@@ -1676,7 +1824,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             return;
           }
         }
-        const result = await leaseTokenResult(leaser, reg);
+        const result = await leaseTokenResult(leaser, reg, leaseOrigin);
         send(res, result.exitCode === 0 ? 200 : 500, result);
         return;
       }
@@ -1912,7 +2060,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           hostInitiatedTokens,
         );
         const ghTree =
-          result.exitCode === 0 ? resolveWorktree(reg, ghParams?.path ?? '/workspace') : undefined;
+          result.exitCode === 0
+            ? resolveProjectWorktree(reg, ghParams?.path ?? '/workspace')
+            : undefined;
+        const ghOrigin = ghTree ? await hostOriginUrl(reg, ghTree) : undefined;
         if (ghTree) {
           void recordBoxGhResult(
             {
@@ -1920,7 +2071,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
               boxName: reg.name,
               hostPath: ghTree.hostMainRepo,
               branch: ghTree.sanctionedBranch ?? ghTree.branch,
-              ...(reg.originUrl ? { originUrl: reg.originUrl } : {}),
+              ...(ghOrigin ? { originUrl: ghOrigin } : {}),
             },
             Array.isArray(ghParams?.args)
               ? ghParams.args.filter((a): a is string => typeof a === 'string')
@@ -2013,7 +2164,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // The box already opened the link in its own browser; this RPC is
         // just a notification. Record the event and answer at once — never
         // block the box on the host user's decision.
-        await store.appendEvent({ boxId: reg.boxId, type: 'browser-open', payload: { url } });
+        await store.appendEvent(
+          { boxId: reg.boxId, type: 'browser-open', payload: { url } },
+          await tenantOfBox(store, reg.boxId),
+        );
         send(res, 200, { exitCode: 0, stdout: '', stderr: '' });
         // Mirror the link to the host browser. Part of the safe host-action
         // subset (`box.autoApproveSafeHostActions`), so it normally just opens
@@ -2052,11 +2206,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         }
         return;
       }
-      await store.appendEvent({
-        boxId: reg.boxId,
-        type: 'rpc-unknown',
-        payload: { method: body.method },
-      });
+      await store.appendEvent(
+        {
+          boxId: reg.boxId,
+          type: 'rpc-unknown',
+          payload: { method: body.method },
+        },
+        await tenantOfBox(store, reg.boxId),
+      );
       send(res, 501, { error: 'rpc method not implemented', method: body.method });
       return;
     }
@@ -2070,7 +2227,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const reg = await authBox(req, res);
       if (!reg) return;
       const promptId = decodeURIComponent(url.pathname.slice('/rpc/status/'.length));
-      const row = await store.getPrompt(promptId);
+      const row = await store.getPrompt(promptId, ALL_ORGANIZATIONS);
       if (!row || row.boxId !== reg.boxId) {
         send(res, 404, { error: 'no such prompt', promptId });
         return;
@@ -2090,7 +2247,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // polls sequentially so there is no concurrent first-execute race here.
       const cached = row.result;
       const result = cached ?? (await dispatchApprovedAction(reg, row.method, row.params));
-      if (!cached) await store.setPromptResult(promptId, result);
+      if (!cached) await store.setPromptResult(promptId, result, ALL_ORGANIZATIONS);
       send(res, 200, { status: 'done', result });
       return;
     }
@@ -2119,7 +2276,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           ? Math.trunc(body.projectIndex)
           : undefined;
       const kind = body.kind === 'cloud' ? 'cloud' : 'docker';
-      const existingReg = await store.getBox(body.boxId).catch(() => undefined);
+      if (!(await adminMayRegister(req, body.boxId))) {
+        send(res, 403, { error: 'the box is registered by another organization' });
+        return;
+      }
+      const existingReg = await store.getBox(body.boxId, ALL_ORGANIZATIONS).catch(() => undefined);
       const skillSelection = parseSkillSelection(body.skills);
       const reg: BoxRegistration = {
         boxId: body.boxId,
@@ -2205,7 +2366,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             : undefined,
         ...mergeRegistrationOrigin(body, existingReg),
       };
-      await store.registerBox(reg);
+      // A PC registers for the organization it was enrolled in, whatever it says.
+      await store.registerBox(reg, deviceOf(req)?.tenant ?? parseTenant(body.tenant));
       log(
         `registered ${kind} box ${reg.boxId} (${reg.name})` +
           (worktrees && worktrees.length > 0
@@ -2218,6 +2380,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       if (kind === 'cloud' && reg.previewUrl && reg.bridgeToken) {
         try {
           const set = await getPollers();
+          let statusWrites = Promise.resolve();
           set.start(reg.boxId, {
             boxId: reg.boxId,
             previewUrl: reg.previewUrl,
@@ -2243,19 +2406,32 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                   );
                   continue;
                 }
-                await store.appendEvent({
-                  boxId: reg.boxId,
-                  type: ev.type,
-                  payload: ev.payload,
-                  ts: ev.ts,
-                });
+                await store.appendEvent(
+                  {
+                    boxId: reg.boxId,
+                    type: ev.type,
+                    payload: ev.payload,
+                    ts: ev.ts,
+                  },
+                  await tenantOfBox(store, reg.boxId),
+                );
               }
             },
             onStatus: (status) => {
               if (isValidBoxStatus(status)) {
                 const snapshot = normalizeBoxStatus(status);
-                void store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot);
-                notifyBoxStatus(reg.boxId, snapshot);
+                // One after another, so a slow lookup cannot store an old status last.
+                statusWrites = statusWrites
+                  .then(async () => {
+                    const tenant = await tenantOfBox(store, reg.boxId);
+                    notifyBoxStatus(reg.boxId, snapshot, tenant);
+                    await store.setStatus(reg.boxId, reg.name, reg.projectIndex, snapshot, tenant);
+                  })
+                  .catch((err: unknown) => {
+                    log(
+                      `box-status box=${reg.boxId} not stored: ${err instanceof Error ? err.message : String(err)}`,
+                    );
+                  });
                 // Same reason as the direct-POST path above: this is the only
                 // status source an attached footer has for a cloud box.
                 subscribers.broadcast(reg.boxId, BOX_STATUS_EVENT, snapshot);
@@ -2266,9 +2442,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             // No backend name → no executor; the poller's default respond
             // already returns a "no executor" error so the box unblocks.
             onAction: reg.backend
-              ? async (action, respond) => {
+              ? async (action, respond, run) => {
                   try {
                     const result = await executeCloudAction(action, {
+                      run,
                       backendName: reg.backend!,
                       boxId: reg.boxId,
                       boxName: reg.name,
@@ -2278,12 +2455,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
                       controlPlane: opts.controlPlane === true,
                       originUrl: reg.originUrl,
+                      ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
                       // The CURRENT registration, not the one this poller was
                       // started with: an agent added to a running box
                       // (`agentbox openclaw <box>`) is a store write, and the
                       // box's next `agents.list` must already see it.
                       boxAgents: registrationAgents(
-                        (await store.getBox(reg.boxId).catch(() => undefined)) ?? reg,
+                        (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
+                          reg,
                       ),
                       history: historyRpc(reg),
                       mcp: mcpRpc(reg),
@@ -2297,6 +2476,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                         ),
                       log,
                     });
+                    if (isUndeliverable(result)) return;
                     await respond(result);
                   } catch (err) {
                     await respond({
@@ -2332,8 +2512,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'expected {boxId}' });
         return;
       }
-      const existed = await store.forgetBox(body.boxId);
-      await store.deleteStatus(body.boxId);
+      if (!(await adminSeesBox(req, body.boxId))) {
+        send(res, 204, null);
+        return;
+      }
+      const existed = await store.forgetBox(body.boxId, ALL_ORGANIZATIONS);
+      await store.deleteStatus(body.boxId, ALL_ORGANIZATIONS);
       if (pollers) await pollers.stop(body.boxId);
       log(`forgot box ${body.boxId} (existed=${String(existed)})`);
       send(res, 204, null);
@@ -2350,14 +2534,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // `list`/the hub keep showing the box. This only silences the poller,
       // which has nothing to talk to while the box is paused — and on an
       // auto-resuming backend (e2b) would otherwise wake it right back up.
-      if (pollers) await pollers.stop(body.boxId);
+      if (pollers && (await adminSeesBox(req, body.boxId))) await pollers.stop(body.boxId);
       send(res, 204, null);
       return;
     }
 
     if (route === 'GET /admin/box-status') {
       const box = url.searchParams.get('box') ?? '';
-      const status = box ? await store.getStatus(box) : undefined;
+      const status = box ? await store.getStatus(box, adminFilter(req)) : undefined;
       if (!status) {
         send(res, 404, { error: 'no status for box', box });
         return;
@@ -2369,7 +2553,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (route === 'GET /admin/events') {
       const since = Number.parseInt(url.searchParams.get('since') ?? '0', 10) || 0;
       const box = url.searchParams.get('box') ?? undefined;
-      const list = await store.listEvents(since, box ?? undefined);
+      const list = await store.listEvents(since, box ?? undefined, adminFilter(req));
       send(res, 200, { events: list });
       return;
     }
@@ -2377,7 +2561,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     if (route === 'GET /admin/registry') {
       // Redact tokens; callers on the admin path don't need them and we don't
       // want them showing up in logs if someone curls this.
-      const redacted = (await store.listBoxes()).map((r) => ({
+      const redacted = (await store.listBoxes(adminFilter(req))).map((r) => ({
         boxId: r.boxId,
         name: r.name,
         registeredAt: r.registeredAt,
@@ -2401,10 +2585,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 400, { error: 'missing boxId query param' });
         return;
       }
+      if (!(await adminSeesPromptsOf(req, boxId))) {
+        send(res, 404, { error: 'no such box' });
+        return;
+      }
       // Poll mode parks prompts in the store; block mode keeps them in-process.
       const pending =
         promptMode === 'poll'
-          ? (await store.listPendingPrompts(boxId)).map((r) => r.ev)
+          ? (await store.listPendingPrompts(boxId, ALL_ORGANIZATIONS)).map((r) => r.ev)
           : prompts.forBox(boxId);
       send(res, 200, { prompts: pending });
       return;
@@ -2419,6 +2607,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const boxId = url.searchParams.get('boxId') ?? '';
       if (boxId.length === 0) {
         send(res, 400, { error: 'missing boxId query param' });
+        return;
+      }
+      if (!(await adminSeesPromptsOf(req, boxId))) {
+        send(res, 404, { error: 'no such box' });
         return;
       }
       res.statusCode = 200;
@@ -2467,8 +2659,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // Poll mode: the answer lands on the store row; the box's /rpc/status
       // poll picks it up and runs (or denies) the parked action.
       if (promptMode === 'poll') {
-        const row = await store.getPrompt(body.id);
-        const hit = await store.answerPrompt(body.id, body.answer, body.cancelled);
+        const row = await store.getPrompt(body.id, adminFilter(req));
+        const hit = await store.answerPrompt(
+          body.id,
+          body.answer,
+          body.cancelled,
+          adminFilter(req),
+        );
         if (!hit) {
           send(res, 404, { error: 'no pending prompt with that id' });
           return;
@@ -2482,6 +2679,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // can target the prompt-resolved broadcast (other wrappers clear their
       // stale footer).
       const targetBox = prompts.boxFor(body.id);
+      const tagged = prompts.organizationFor(body.id);
+      const tenant = deviceOf(req)?.tenant;
+      const sees = tagged
+        ? !tenant || tagged === tenant.organizationId
+        : !targetBox || (await adminSeesBox(req, targetBox));
+      if (!sees) {
+        send(res, 404, { error: 'no pending prompt with that id' });
+        return;
+      }
       const hit = prompts.resolve(body.id, body.answer, body.cancelled, body.openedByClient);
       if (!hit) {
         // Already answered (idempotent) or never existed.
@@ -2616,7 +2822,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       return handleGitRpc(reg, method, params as GitRpcParams | undefined);
     }
     if (method === 'git.lease-token') {
-      return leaseTokenResult(leaser, reg);
+      const target = resolveGitTarget(reg, params as GitRpcParams | undefined);
+      return leaseTokenResult(
+        leaser,
+        reg,
+        await hostOriginUrl(reg, target.ok ? target.worktree : null),
+      );
     }
     return {
       exitCode: 64,
@@ -2634,7 +2845,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       send(res, 401, { error: 'missing bearer token' });
       return null;
     }
-    const match = await store.authenticateBox(token);
+    const match = await store.authenticateBox(token, ALL_ORGANIZATIONS);
     if (!match) {
       send(res, 401, { error: 'unknown box token' });
       return null;
@@ -2683,27 +2894,30 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   };
 }
 
-function sanitizeWorktrees(input: BoxWorktree[] | undefined): BoxWorktree[] | undefined {
-  if (!Array.isArray(input)) return undefined;
-  const out: BoxWorktree[] = [];
-  for (const w of input) {
-    if (
-      w &&
-      typeof w.containerPath === 'string' &&
-      typeof w.hostMainRepo === 'string' &&
-      typeof w.branch === 'string'
-    ) {
-      out.push({
-        containerPath: w.containerPath,
-        hostMainRepo: w.hostMainRepo,
-        branch: w.branch,
-        ...(typeof w.sanctionedBranch === 'string' && w.sanctionedBranch.length > 0
-          ? { sanctionedBranch: w.sanctionedBranch }
-          : {}),
-      });
-    }
-  }
-  return out;
+/**
+ * The remote a worktree acts on, as the host knows it: the registered one
+ * (`registeredOriginUrl`), else, for a nested repo registered before entries
+ * carried an origin, its host repo's own `origin`. With no worktree, the
+ * registration's, as before. Never a URL the box sent.
+ */
+async function hostOriginUrl(
+  reg: BoxRegistration,
+  w: BoxWorktree | null | undefined,
+): Promise<string | undefined> {
+  if (!w) return reg.originUrl;
+  const registered = registeredOriginUrl(reg, w);
+  if (registered || !w.hostMainRepo || !existsSync(w.hostMainRepo)) return registered;
+  const r = await runHostCommand(['git', '-C', w.hostMainRepo, 'remote', 'get-url', 'origin']);
+  const url = r.exitCode === 0 ? r.stdout.trim() : '';
+  return url ? stripRepoUrlCredentials(url) : undefined;
+}
+
+/**
+ * Where an approval names the repo: nothing on a box with one repo (its text
+ * stays exactly as it was), ` in <dir>` on a box with several.
+ */
+function repoSuffix(reg: BoxRegistration, w: BoxWorktree | null | undefined): string {
+  return w && isMultiRepo(reg) ? ` in ${worktreeLabel(w)}` : '';
 }
 
 /**
@@ -2719,15 +2933,9 @@ async function handleGitSaveToHost(
   reg: BoxRegistration,
   params: GitRpcParams | undefined,
 ): Promise<GitRpcResult> {
-  const containerPath = params?.path ?? '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
-  if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
-  }
+  const target = resolveGitTarget(reg, params);
+  if (!target.ok) return { exitCode: 64, stdout: '', stderr: target.error };
+  const worktree = target.worktree;
   // Land the branch the box is actually on (its host-sanctioned branch, updated
   // by `agentbox git checkout`), matching what `git.push` publishes — not the
   // stale create-time scratch ref.
@@ -2768,15 +2976,9 @@ async function handleGitRpc(
   method: 'git.push' | 'git.fetch',
   params: GitRpcParams | undefined,
 ): Promise<GitRpcResult> {
-  const containerPath = params?.path ?? '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
-  if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
-  }
+  const target = resolveGitTarget(reg, params);
+  if (!target.ok) return { exitCode: 64, stdout: '', stderr: target.error };
+  const worktree = target.worktree;
   // A worker-created (hub) box registered its `hostMainRepo` as the create-time
   // seed clone (a temp dir deleted after create), so `git -C <that>` would fail
   // cryptically. Reject fail-closed with a clear message instead.
@@ -2794,7 +2996,14 @@ async function handleGitRpc(
   const pushBranch = worktree.sanctionedBranch ?? worktree.branch;
   const argv = ['git', '-C', worktree.hostMainRepo, op, remote, pushBranch];
   argv.push(...sanitizeGitArgs(params?.args));
-  const result = await runHostCommand(argv);
+  // The GitHub account is the REGISTERED origin's, whatever remote or URL the
+  // args name (docs/hub-git-accounts-plan.md).
+  const result = await runHostCommand(
+    argv,
+    GIT_RPC_TIMEOUT_MS,
+    undefined,
+    gitAccountEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? ''),
+  );
   // After a successful push, mirror what `git push -u` would have left behind:
   // make the branch track `origin/<branch>` so the in-box `git status` /
   // Claude Code's PR badge see an upstream. Skip per-box scratch branches
@@ -2845,6 +3054,13 @@ async function handleGhExecRpc(
 
   const blocked = refuseBlockedGhCall(args);
   if (blocked) return blocked;
+  // gh acts on the repo the box runs it in: that entry's registered origin.
+  const ghOrigin = await hostOriginUrl(
+    reg,
+    resolveProjectWorktree(reg, params?.path ?? '/workspace'),
+  );
+  const foreign = refuseForeignGhHost(args, ghOrigin);
+  if (foreign) return foreign;
 
   // Read the verb past any leading global flags, so `gh -R o/r pr checkout`
   // is still recognised as a checkout.
@@ -2861,20 +3077,16 @@ async function handleGhExecRpc(
   }
 
   const containerPath = params?.path ?? '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
+  const worktree = resolveProjectWorktree(reg, containerPath);
   if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
+    return { exitCode: 64, stdout: '', stderr: noWorktreeMessage(reg.boxId, containerPath) };
   }
   // `tools.gh.enabled: false` revokes the built-in grant. Per call, layered,
   // and before any host probe, so a revoked gh never surfaces as a prompt.
   const ghRevoked = await refuseIfGhDisabled(worktree.hostMainRepo);
   if (ghRevoked) return ghRevoked;
 
-  const ghTarget = await resolveGhTarget(reg.originUrl);
+  const ghTarget = await resolveGhTarget(ghOrigin);
   if (ghTarget.error) return ghTarget.error;
 
   if (family === 'pr' && op === 'checkout') {
@@ -2948,10 +3160,12 @@ async function handleGhExecRpc(
       verb.slice(2),
     );
     if (prCreateNeedsHead(op, rest)) return PR_CREATE_NO_HEAD_REFUSAL;
+    const noFill = refusePrFillWithoutCheckout(op, rest, worktree.hostMainRepo);
+    if (noFill) return noFill;
     finalArgs = [...head, family, op, ...rest];
   }
-  const run = ghRunContext(worktree.hostMainRepo, reg.originUrl, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host });
+  const run = ghRunContext(worktree.hostMainRepo, ghOrigin, finalArgs);
+  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
 }
 
 /**
@@ -2979,13 +3193,9 @@ async function handleToolRpc(
   subscribers: PromptSubscribers,
 ): Promise<GitRpcResult> {
   const containerPath = typeof params?.['path'] === 'string' ? params['path'] : '/workspace';
-  const worktree = resolveWorktree(reg, containerPath);
+  const worktree = resolveProjectWorktree(reg, containerPath);
   if (!worktree) {
-    return {
-      exitCode: 64,
-      stdout: '',
-      stderr: `no worktree registered for box ${reg.boxId} matching ${containerPath}`,
-    };
+    return { exitCode: 64, stdout: '', stderr: noWorktreeMessage(reg.boxId, containerPath) };
   }
   const cwd = worktree.hostMainRepo;
 
@@ -3486,6 +3696,7 @@ function runHostCommand(
   argv: string[],
   timeoutMs: number = GIT_RPC_TIMEOUT_MS,
   cwd?: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<GitRpcResult> {
   return new Promise<GitRpcResult>((resolve) => {
     const [cmd, ...rest] = argv;
@@ -3494,7 +3705,7 @@ function runHostCommand(
       return;
     }
     const child = spawn(cmd, rest, {
-      env: process.env,
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
       // Default to the relay daemon's CWD when unset (legacy behaviour); callers
       // that know the box pass its workspace so relative host paths + project

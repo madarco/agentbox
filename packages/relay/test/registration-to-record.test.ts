@@ -214,6 +214,19 @@ describe('agents.list for a box adopted on another PC', () => {
     ]);
   });
 
+  it('an adopted record keeps the listed mark, so its re-registration still lists every repo', () => {
+    const rec = registrationToBoxRecord(
+      reg({
+        worktrees: [
+          { containerPath: '/workspace', hostMainRepo: '/x', branch: 'agentbox/b', listed: true },
+          { containerPath: '/workspace/web', hostMainRepo: '/x/web', branch: 'agentbox/b' },
+        ],
+      }),
+      { controlPlaneUrl: 'https://hub.example', freshToken, projectRoot: '/p' },
+    );
+    expect(rec.gitWorktrees?.map((w) => w.listed)).toEqual([true, undefined]);
+  });
+
   it("treats 'none' as agentless in both helpers", () => {
     expect(registrationAgents({ agent: 'none' })).toBeUndefined();
   });
@@ -258,5 +271,101 @@ describe('the LLM proxy travels with an adopted box (#446 review B1)', () => {
       existing,
     });
     expect(rec.llmProxy).toEqual(llmProxy);
+  });
+});
+
+describe('registrationToBoxRecord rebuilds every registered repo', () => {
+  it('maps each worktree under the local checkout, with its origin', () => {
+    const rec = registrationToBoxRecord(
+      reg({
+        worktrees: [
+          {
+            containerPath: '/workspace',
+            hostMainRepo: '/tmp/clone',
+            branch: 'agentbox/brave-otter',
+          },
+          {
+            containerPath: '/workspace/web',
+            hostMainRepo: '/tmp/clone/web',
+            branch: 'agentbox/brave-otter',
+            sanctionedBranch: 'feat/x',
+            originUrl: 'git@github.com:o/web.git',
+          },
+        ],
+      }),
+      { controlPlaneUrl: 'https://hub.example', freshToken, projectRoot: '/Users/me/app' },
+    );
+    expect(rec.gitWorktrees).toEqual([
+      {
+        kind: 'root',
+        branch: 'agentbox/brave-otter',
+        sanctionedBranch: 'agentbox/brave-otter',
+        containerPath: '/workspace',
+        hostMainRepo: '/Users/me/app',
+        gitWorktreePath: '',
+        relPathFromWorkspace: '',
+      },
+      {
+        kind: 'nested',
+        branch: 'agentbox/brave-otter',
+        sanctionedBranch: 'feat/x',
+        containerPath: '/workspace/web',
+        hostMainRepo: '/Users/me/app/web',
+        gitWorktreePath: '',
+        relPathFromWorkspace: 'web',
+        originUrl: 'git@github.com:o/web.git',
+      },
+    ]);
+  });
+});
+
+describe('registrationToBoxRecord for a folder of clones', () => {
+  it('puts the primary at the checkout and the other clones beside it', () => {
+    const rec = registrationToBoxRecord(
+      reg({
+        worktrees: [
+          { containerPath: '/workspace/api', hostMainRepo: '/x/api', branch: 'agentbox/b' },
+          { containerPath: '/workspace/web', hostMainRepo: '/x/web', branch: 'agentbox/b' },
+        ],
+      }),
+      { controlPlaneUrl: 'https://hub.example', freshToken, projectRoot: '/Users/me/ws/api' },
+    );
+    expect(rec.gitWorktrees?.map((w) => [w.containerPath, w.hostMainRepo])).toEqual([
+      ['/workspace/api', '/Users/me/ws/api'],
+      ['/workspace/web', '/Users/me/ws/web'],
+    ]);
+  });
+});
+
+describe('the multi-repo project id (multi-repo plan §3.5)', () => {
+  it('rides the record, so every re-registration sends it again', async () => {
+    const { registrationFromRecord } = await import('@agentbox/core');
+    const rec = registrationToBoxRecord(reg({ projectId: 'mr-00000000000000aa' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+    });
+    expect(rec.projectId).toBe('mr-00000000000000aa');
+    expect(registrationFromRecord(rec).projectId).toBe('mr-00000000000000aa');
+    // A registration that does not name it keeps the existing record's.
+    const again = registrationToBoxRecord(reg(), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+      existing: rec,
+    });
+    expect(again.projectId).toBe('mr-00000000000000aa');
+  });
+
+  it('an existing record without one never gains one from a registration', () => {
+    const rec = registrationToBoxRecord(reg(), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+    });
+    expect(rec.projectId).toBeUndefined();
+    const again = registrationToBoxRecord(reg({ projectId: 'mr-00000000000000aa' }), {
+      controlPlaneUrl: 'https://hub.example',
+      freshToken,
+      existing: rec,
+    });
+    expect(again.projectId).toBeUndefined();
   });
 });

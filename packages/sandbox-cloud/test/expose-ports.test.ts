@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readExposedServicePorts } from '../src/expose-ports.js';
 
-async function withWorkspace(yaml: string | undefined, fn: (root: string) => Promise<void>): Promise<void> {
+async function withWorkspace(
+  yaml: string | undefined,
+  fn: (root: string) => Promise<void>,
+): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'agentbox-expose-'));
   try {
     if (yaml !== undefined) {
@@ -107,6 +110,21 @@ describe('readExposedServicePorts', () => {
       ].join('\n'),
       async (root) => {
         expect(await readExposedServicePorts(root)).toEqual([8080]);
+      },
+    );
+  });
+
+  it('follows include: and skips paths that leave the workspace', async () => {
+    await withWorkspace(
+      'include: [web/agentbox.yaml, ../x/agentbox.yaml, missing/agentbox.yaml]\n',
+      async (root) => {
+        await mkdir(join(root, 'web'));
+        await writeFile(
+          join(root, 'web', 'agentbox.yaml'),
+          'services:\n  dev:\n    command: x\n    expose:\n      port: 5173\n',
+          'utf8',
+        );
+        expect(await readExposedServicePorts(root)).toEqual([5173]);
       },
     );
   });

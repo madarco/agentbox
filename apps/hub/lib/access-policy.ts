@@ -1,0 +1,278 @@
+// Which role each request needs, decided once in proxy.ts for every route the
+// gate covers: `/api/v1`, `/api/rpc`, `/api/events`, `/api/jobs`, `/api/mcp`, and
+// the pages (which have no writes of their own).
+//
+// The rule is the method: a read (GET, HEAD, OPTIONS) needs a member, a write
+// an admin. ACCESS_EXCEPTIONS lists every route that differs, with why.
+// `test/access-policy.test.ts` checks that every route.ts is decided and that
+// each exception still matches a route, and records the whole table in
+// `test/fixtures/access-policy.txt` so a new route shows up in review.
+import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
+import { isRoleHigherOrEqual, type MemberRole } from './permissions';
+
+export type AccessLevel = 'public' | MemberRole;
+
+export interface AccessRule {
+  /** Upper-case methods, or `*` for all. */
+  methods: readonly string[] | '*';
+  /** `/api/v1/boxes/:id/vnc`; `:name*` matches the rest of the path (one segment or more). */
+  path: string;
+  level: MemberRole;
+  why: string;
+}
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
+  // Owner only: enrolling a computer hands out a hub credential.
+  {
+    methods: ['POST'],
+    path: '/api/v1/devices/approve',
+    level: 'owner',
+    why: 'approving a device mints a hub credential',
+  },
+  { methods: ['POST'], path: '/api/v1/devices/deny', level: 'owner', why: 'device enrollment' },
+  {
+    methods: ['DELETE'],
+    path: '/api/v1/devices/pending',
+    level: 'owner',
+    why: 'device enrollment',
+  },
+
+  // Reads a member may not make: secrets, credentials, and control of a box.
+  {
+    methods: ['GET'],
+    path: '/api/v1/devices/pending',
+    level: 'admin',
+    why: 'the codes waiting for enrollment',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/custody',
+    level: 'admin',
+    why: 'custody holds agent credentials, project secrets and SSH keys',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/custody/:path*',
+    level: 'admin',
+    why: 'custody bytes (entries and blobs)',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/accounts/:agent/:id/login',
+    level: 'admin',
+    why: 'an LLM login in progress (its URL and code)',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/settings/git-accounts/login/:session',
+    level: 'admin',
+    why: 'a GitHub sign-in in progress (its device code)',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/folders',
+    level: 'admin',
+    why: "the folder names on the hub's own machine",
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/projects/:id/config',
+    level: 'admin',
+    why: "a project's agentbox.yaml can carry environment values",
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/boxes/:id/vnc',
+    level: 'admin',
+    why: 'VNC is keyboard and mouse control of the box',
+  },
+  {
+    methods: ['GET'],
+    path: '/boxes/:id/vnc',
+    level: 'admin',
+    why: 'VNC is keyboard and mouse control of the box',
+  },
+
+  // Writes a member may make: POSTs that change nothing, and the MCP transport.
+  {
+    methods: ['POST'],
+    path: '/api/v1/projects/:id/create-preflight',
+    level: 'member',
+    why: 'read-only: checks a create before it is submitted',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/providers/:id/size-check',
+    level: 'member',
+    why: 'read-only: checks a size is offered',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/settings/git-accounts/check',
+    level: 'member',
+    why: 'read-only: checks the token in the body against GitHub',
+  },
+  // A member's own account: their profile, second factors and leaving.
+  { methods: ['PATCH'], path: '/api/v1/me', level: 'member', why: 'your own name' },
+  {
+    methods: ['POST'],
+    path: '/api/v1/me/two-factor/disable',
+    level: 'member',
+    why: 'your own second factor',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/me/two-factor/backup-codes',
+    level: 'member',
+    why: 'your own backup codes',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/me/passkeys/authorize',
+    level: 'member',
+    why: 'confirming your password before adding your own passkey',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/members/leave',
+    level: 'member',
+    why: 'leaving gives up access',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/organizations/active',
+    level: 'member',
+    why: 'switching between organizations you belong to',
+  },
+  // Owner only: roles. Admins invite and remove admins and members (the default).
+  {
+    methods: ['PATCH'],
+    path: '/api/v1/members/:id',
+    level: 'owner',
+    why: 'changing a role',
+  },
+  {
+    methods: ['GET'],
+    path: '/api/v1/invitations',
+    level: 'admin',
+    why: 'who was invited, by whom: the invitation managers only',
+  },
+  {
+    methods: '*',
+    path: '/api/mcp',
+    level: 'member',
+    why: 'the MCP transport: its tools read, and their proposals wait for an approval',
+  },
+];
+
+function segments(path: string): string[] {
+  return path.split('/').filter(Boolean);
+}
+
+/** Whether `pattern` (`/a/:id/b`, `/a/:rest*`) matches `pathname`. */
+export function pathMatches(pattern: string, pathname: string): boolean {
+  const p = segments(pattern);
+  const s = segments(pathname);
+  for (let i = 0; i < p.length; i++) {
+    const seg = p[i]!;
+    if (seg.startsWith(':') && seg.endsWith('*')) return s.length > i;
+    if (i >= s.length) return false;
+    if (!seg.startsWith(':') && seg !== s[i]) return false;
+  }
+  return p.length === s.length;
+}
+
+function ruleFor(method: string, pathname: string): AccessRule | undefined {
+  // Next answers HEAD by running the GET handler (headers included, such as a
+  // redirect's location), so a GET rule must hold for HEAD too.
+  const upper = method.toUpperCase();
+  const m = upper === 'HEAD' ? 'GET' : upper;
+  return ACCESS_EXCEPTIONS.find(
+    (r) => (r.methods === '*' || r.methods.includes(m)) && pathMatches(r.path, pathname),
+  );
+}
+
+let rpcIndex: Map<string, { method: string; path: string }> | undefined;
+
+/** `/api/rpc/devices/list` -> the REST method and path of the same procedure. */
+function restOfRpc(pathname: string): { method: string; path: string } | undefined {
+  rpcIndex ??= new Map(
+    contractRoutes(hubApiContract).map((r) => [
+      `/api/rpc${r.rpcPath}`,
+      // `{id}` stands for one segment, which `:id` in a rule matches.
+      { method: r.method, path: `/api/v1${r.path.replace(/\{[^}]+\}/g, '_')}` },
+    ]),
+  );
+  return rpcIndex.get(pathname);
+}
+
+/**
+ * The least role a request needs. `publicPath` (from `lib/api-surface.ts`)
+ * needs none. An `/api/rpc` call needs what its REST twin needs; an unknown
+ * procedure needs an admin (oRPC then answers 404).
+ */
+export function requiredLevel(
+  method: string,
+  pathname: string,
+  opts: { publicPath?: boolean } = {},
+): AccessLevel {
+  if (opts.publicPath) return 'public';
+  if (pathname === '/api/rpc' || pathname.startsWith('/api/rpc/')) {
+    const rest = restOfRpc(pathname);
+    return rest ? requiredLevel(rest.method, rest.path) : 'admin';
+  }
+  const rule = ruleFor(method, pathname);
+  if (rule) return rule.level;
+  return READ_METHODS.has(method.toUpperCase()) ? 'member' : 'admin';
+}
+
+/** Whether `role` may make the request. */
+export function roleAllows(role: MemberRole, level: AccessLevel): boolean {
+  return level === 'public' || isRoleHigherOrEqual(role, level);
+}
+
+/**
+ * Writes left open to someone who owes their organization a second factor:
+ * setting one up (better-auth's `/api/auth/*` is outside the gate anyway),
+ * their own profile, leaving, joining, switching, and lifting the requirement
+ * (`PATCH /organization` refuses anything else in that state itself).
+ */
+const OPEN_WHILE_TWO_FACTOR_OWED: readonly { method: string; path: string }[] = [
+  { method: 'PATCH', path: '/api/v1/me' },
+  { method: 'POST', path: '/api/v1/me/two-factor/disable' },
+  { method: 'POST', path: '/api/v1/me/two-factor/backup-codes' },
+  { method: 'POST', path: '/api/v1/me/passkeys/authorize' },
+  { method: 'POST', path: '/api/v1/members/leave' },
+  { method: 'POST', path: '/api/v1/invitations/accept' },
+  { method: 'POST', path: '/api/v1/organizations/active' },
+  { method: 'PATCH', path: '/api/v1/organization' },
+];
+
+/**
+ * What happens to a request of someone owing a second factor:
+ * - `refuse`: every write but the ones above, and every read above a member's
+ *   level (custody, VNC, logins in progress): until they enrol they act as a
+ *   member, the least they could be;
+ * - `as-member`: everything else goes through with the role lowered to member,
+ *   so payload redaction and links follow that role too;
+ * - `as-is`: the writes above keep the real role (an owner lifting the
+ *   requirement needs to be an owner).
+ * RPC calls are decided by their REST twin.
+ */
+export function twoFactorOwedDecision(
+  method: string,
+  pathname: string,
+): 'refuse' | 'as-member' | 'as-is' {
+  if (pathname === '/api/rpc' || pathname.startsWith('/api/rpc/')) {
+    const rest = restOfRpc(pathname);
+    return rest ? twoFactorOwedDecision(rest.method, rest.path) : 'refuse';
+  }
+  const m = method.toUpperCase();
+  if (OPEN_WHILE_TWO_FACTOR_OWED.some((r) => r.method === m && pathMatches(r.path, pathname))) {
+    return 'as-is';
+  }
+  if (!READ_METHODS.has(m)) return 'refuse';
+  return requiredLevel(m, pathname) === 'member' ? 'as-member' : 'refuse';
+}

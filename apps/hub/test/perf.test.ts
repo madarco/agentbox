@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxResources } from '@agentbox/core';
-import { createPerfService, foldSample, minuteOf } from '../lib/backend/perf';
+import { createPerfService, foldSample, minuteOf } from '../app/(benchmarks)/lib/perf';
 import { openSqlitePerfRepo } from '../lib/perf-sqlite';
 
 const T0 = Date.parse('2026-11-28T10:00:00Z');

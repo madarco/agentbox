@@ -5,5 +5,6 @@ export {
   detectGitRepos,
   GitWorktreeError,
   pickFreshBranch,
+  pickFreshBranchAcross,
   type DetectedGitRepo,
 } from '@agentbox/sandbox-core';

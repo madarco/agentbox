@@ -2,6 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
+import {
+  DEFAULT_TENANT_SCOPE,
+  ensureTenantColumns,
+  type SqliteTenantDb,
+  type TenantFilter,
+  type TenantScope,
+} from '@agentbox/core';
 import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, or } from 'drizzle-orm';
 import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 import type { BoxStatusSnapshot } from '../status-store.js';
@@ -9,6 +16,7 @@ import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
 import { RELAY_EVENT_RING_SIZE } from '../types.js';
 import {
   SQLITE_SCHEMA_SQL,
+  STORE_TENANT_TABLES,
   rowToEvent,
   rowToJob,
   rowToPrompt,
@@ -19,6 +27,7 @@ import {
   sqlitePrompts,
 } from './schema.js';
 import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import { tenantWhere } from './tenant.js';
 
 /**
  * SQLite-backed {@link Store} — the control box's default (a single always-on
@@ -122,6 +131,7 @@ export class SqliteStore implements Store {
       // write into a short wait instead of an immediate SQLITE_BUSY throw.
       raw.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
       raw.exec(SQLITE_SCHEMA_SQL);
+      ensureTenantColumns(raw as unknown as SqliteTenantDb, STORE_TENANT_TABLES);
       this.raw = raw;
       return drizzle(async (sql, params, method) => {
         const stmt = raw.prepare(sql);
@@ -160,11 +170,17 @@ export class SqliteStore implements Store {
 
   // --- boxes ---
 
-  async registerBox(reg: BoxRegistration): Promise<void> {
+  async registerBox(
+    reg: BoxRegistration,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<void> {
     const db = await this.db();
+    // A re-registration keeps the box's organization: a box never moves.
     await db
       .insert(sqliteBoxes)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         boxId: reg.boxId,
         token: reg.token,
         originUrl: reg.originUrl ?? null,
@@ -177,57 +193,78 @@ export class SqliteStore implements Store {
       });
   }
 
-  async getBox(boxId: string): Promise<BoxRegistration | undefined> {
+  async getBox(
+    boxId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<BoxRegistration | undefined> {
     const db = await this.db();
     const rows = await db
       .select({ data: sqliteBoxes.data })
       .from(sqliteBoxes)
-      .where(eq(sqliteBoxes.boxId, boxId));
+      .where(and(eq(sqliteBoxes.boxId, boxId), tenantWhere(sqliteBoxes.organizationId, filter)));
     return rows[0]?.data;
   }
 
-  async authenticateBox(token: string): Promise<BoxRegistration | null> {
+  async authenticateBox(
+    token: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<BoxRegistration | null> {
     if (token.length === 0) return null;
     const db = await this.db();
     const rows = await db
       .select({ data: sqliteBoxes.data })
       .from(sqliteBoxes)
-      .where(eq(sqliteBoxes.token, token))
+      .where(and(eq(sqliteBoxes.token, token), tenantWhere(sqliteBoxes.organizationId, filter)))
       .limit(1);
     return rows[0]?.data ?? null;
   }
 
-  async listBoxes(): Promise<BoxRegistration[]> {
+  async listBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<BoxRegistration[]> {
     const db = await this.db();
     const rows = await db
       .select({ data: sqliteBoxes.data })
       .from(sqliteBoxes)
+      .where(tenantWhere(sqliteBoxes.organizationId, filter))
       .orderBy(asc(sqliteBoxes.registeredAt));
     return rows.map((r) => r.data);
   }
 
-  async forgetBox(boxId: string): Promise<boolean> {
+  async forgetBox(boxId: string, filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<boolean> {
     const db = await this.db();
     const rows = await db
       .delete(sqliteBoxes)
-      .where(eq(sqliteBoxes.boxId, boxId))
+      .where(and(eq(sqliteBoxes.boxId, boxId), tenantWhere(sqliteBoxes.organizationId, filter)))
       .returning({ boxId: sqliteBoxes.boxId });
     return rows.length > 0;
   }
 
-  async countBoxes(): Promise<number> {
+  async boxTenant(boxId: string): Promise<TenantScope | undefined> {
     const db = await this.db();
-    return db.$count(sqliteBoxes);
+    const rows = await db
+      .select({ organizationId: sqliteBoxes.organizationId, teamId: sqliteBoxes.teamId })
+      .from(sqliteBoxes)
+      .where(eq(sqliteBoxes.boxId, boxId));
+    return rows[0];
+  }
+
+  async countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
+    const db = await this.db();
+    return db.$count(sqliteBoxes, tenantWhere(sqliteBoxes.organizationId, filter));
   }
 
   // --- events ---
 
-  async appendEvent(input: Omit<RelayEvent, 'id' | 'receivedAt'>): Promise<RelayEvent> {
+  async appendEvent(
+    input: Omit<RelayEvent, 'id' | 'receivedAt'>,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<RelayEvent> {
     const db = await this.db();
     const receivedAt = new Date().toISOString();
     const rows = await db
       .insert(sqliteEvents)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         boxId: input.boxId,
         type: input.type,
         ts: input.ts ?? null,
@@ -250,19 +287,24 @@ export class SqliteStore implements Store {
     };
   }
 
-  async listEvents(since: number, boxId?: string): Promise<RelayEvent[]> {
+  async listEvents(
+    since: number,
+    boxId?: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<RelayEvent[]> {
     const db = await this.db();
-    const where =
-      boxId === undefined
-        ? gt(sqliteEvents.id, since)
-        : and(gt(sqliteEvents.id, since), eq(sqliteEvents.boxId, boxId));
+    const where = and(
+      gt(sqliteEvents.id, since),
+      boxId === undefined ? undefined : eq(sqliteEvents.boxId, boxId),
+      tenantWhere(sqliteEvents.organizationId, filter),
+    );
     const rows = await db.select().from(sqliteEvents).where(where).orderBy(asc(sqliteEvents.id));
     return rows.map(rowToEvent);
   }
 
-  async countEvents(): Promise<number> {
+  async countEvents(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
-    return db.$count(sqliteEvents);
+    return db.$count(sqliteEvents, tenantWhere(sqliteEvents.organizationId, filter));
   }
 
   // --- status ---
@@ -272,47 +314,70 @@ export class SqliteStore implements Store {
     name: string,
     projectIndex: number | undefined,
     status: BoxStatusSnapshot,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
   ): Promise<void> {
     const db = await this.db();
     const updatedAt = new Date().toISOString();
     await db
       .insert(sqliteBoxStatus)
-      .values({ boxId, name, projectIndex: projectIndex ?? null, status, updatedAt })
+      .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
+        boxId,
+        name,
+        projectIndex: projectIndex ?? null,
+        status,
+        updatedAt,
+      })
       .onConflictDoUpdate({
         target: sqliteBoxStatus.boxId,
         set: { name, projectIndex: projectIndex ?? null, status, updatedAt },
       });
   }
 
-  async getStatus(boxId: string): Promise<BoxStatusSnapshot | undefined> {
+  async getStatus(
+    boxId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<BoxStatusSnapshot | undefined> {
     const db = await this.db();
     const rows = await db
       .select({ status: sqliteBoxStatus.status })
       .from(sqliteBoxStatus)
-      .where(eq(sqliteBoxStatus.boxId, boxId));
+      .where(
+        and(eq(sqliteBoxStatus.boxId, boxId), tenantWhere(sqliteBoxStatus.organizationId, filter)),
+      );
     return rows[0]?.status;
   }
 
-  async deleteStatus(boxId: string): Promise<void> {
+  async deleteStatus(boxId: string, filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<void> {
     const db = await this.db();
-    await db.delete(sqliteBoxStatus).where(eq(sqliteBoxStatus.boxId, boxId));
+    await db
+      .delete(sqliteBoxStatus)
+      .where(
+        and(eq(sqliteBoxStatus.boxId, boxId), tenantWhere(sqliteBoxStatus.organizationId, filter)),
+      );
   }
 
   /** All box status snapshots in one query (see PostgresStore.listStatuses). */
-  async listStatuses(): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
+  async listStatuses(
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>> {
     const db = await this.db();
     return db
       .select({ boxId: sqliteBoxStatus.boxId, status: sqliteBoxStatus.status })
-      .from(sqliteBoxStatus);
+      .from(sqliteBoxStatus)
+      .where(tenantWhere(sqliteBoxStatus.organizationId, filter));
   }
 
   // --- prompt mailbox ---
 
-  async createPrompt(row: PromptRow): Promise<void> {
+  async createPrompt(row: PromptRow, scope: TenantScope = DEFAULT_TENANT_SCOPE): Promise<void> {
     const db = await this.db();
     await db
       .insert(sqlitePrompts)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         id: row.id,
         boxId: row.boxId,
         ev: row.ev,
@@ -328,44 +393,86 @@ export class SqliteStore implements Store {
       .onConflictDoNothing({ target: sqlitePrompts.id });
   }
 
-  async getPrompt(promptId: string): Promise<PromptRow | null> {
-    const db = await this.db();
-    const rows = await db.select().from(sqlitePrompts).where(eq(sqlitePrompts.id, promptId));
-    return rows[0] ? rowToPrompt(rows[0]) : null;
-  }
-
-  async answerPrompt(promptId: string, answer: 'y' | 'n', cancelled?: boolean): Promise<boolean> {
-    const db = await this.db();
-    const rows = await db
-      .update(sqlitePrompts)
-      .set({ status: 'answered', answer, cancelled: cancelled ?? null })
-      .where(and(eq(sqlitePrompts.id, promptId), eq(sqlitePrompts.status, 'pending')))
-      .returning({ id: sqlitePrompts.id });
-    return rows.length > 0;
-  }
-
-  async listPendingPrompts(boxId: string): Promise<PromptRow[]> {
+  async getPrompt(
+    promptId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<PromptRow | null> {
     const db = await this.db();
     const rows = await db
       .select()
       .from(sqlitePrompts)
-      .where(and(eq(sqlitePrompts.boxId, boxId), eq(sqlitePrompts.status, 'pending')))
+      .where(
+        and(eq(sqlitePrompts.id, promptId), tenantWhere(sqlitePrompts.organizationId, filter)),
+      );
+    return rows[0] ? rowToPrompt(rows[0]) : null;
+  }
+
+  async answerPrompt(
+    promptId: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<boolean> {
+    const db = await this.db();
+    const rows = await db
+      .update(sqlitePrompts)
+      .set({ status: 'answered', answer, cancelled: cancelled ?? null })
+      .where(
+        and(
+          eq(sqlitePrompts.id, promptId),
+          eq(sqlitePrompts.status, 'pending'),
+          tenantWhere(sqlitePrompts.organizationId, filter),
+        ),
+      )
+      .returning({ id: sqlitePrompts.id });
+    return rows.length > 0;
+  }
+
+  async listPendingPrompts(
+    boxId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<PromptRow[]> {
+    const db = await this.db();
+    const rows = await db
+      .select()
+      .from(sqlitePrompts)
+      .where(
+        and(
+          eq(sqlitePrompts.boxId, boxId),
+          eq(sqlitePrompts.status, 'pending'),
+          tenantWhere(sqlitePrompts.organizationId, filter),
+        ),
+      )
       .orderBy(asc(sqlitePrompts.createdAt));
     return rows.map(rowToPrompt);
   }
 
-  async setPromptResult(promptId: string, result: GitRpcResult): Promise<void> {
+  async setPromptResult(
+    promptId: string,
+    result: GitRpcResult,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<void> {
     const db = await this.db();
-    await db.update(sqlitePrompts).set({ result }).where(eq(sqlitePrompts.id, promptId));
+    await db
+      .update(sqlitePrompts)
+      .set({ result })
+      .where(
+        and(eq(sqlitePrompts.id, promptId), tenantWhere(sqlitePrompts.organizationId, filter)),
+      );
   }
 
   // --- box-create job queue ---
 
-  async enqueueCreateJob(job: CreateJobRow): Promise<void> {
+  async enqueueCreateJob(
+    job: CreateJobRow,
+    scope: TenantScope = DEFAULT_TENANT_SCOPE,
+  ): Promise<void> {
     const db = await this.db();
     await db
       .insert(sqliteCreateJobs)
       .values({
+        organizationId: scope.organizationId,
+        teamId: scope.teamId,
         id: job.id,
         status: job.status,
         request: job.request,
@@ -378,26 +485,46 @@ export class SqliteStore implements Store {
       .onConflictDoNothing({ target: sqliteCreateJobs.id });
   }
 
-  async getCreateJob(id: string): Promise<CreateJobRow | null> {
+  async getCreateJob(
+    id: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<CreateJobRow | null> {
     const db = await this.db();
-    const rows = await db.select().from(sqliteCreateJobs).where(eq(sqliteCreateJobs.id, id));
+    const rows = await db
+      .select()
+      .from(sqliteCreateJobs)
+      .where(
+        and(eq(sqliteCreateJobs.id, id), tenantWhere(sqliteCreateJobs.organizationId, filter)),
+      );
     return rows[0] ? rowToJob(rows[0]) : null;
   }
 
-  async listCreateJobs(opts?: {
-    limit?: number;
-    status?: Array<CreateJobRow['status']>;
-  }): Promise<CreateJobRow[]> {
+  async listCreateJobs(
+    opts?: {
+      limit?: number;
+      status?: Array<CreateJobRow['status']>;
+    },
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<CreateJobRow[]> {
     const db = await this.db();
-    const base = db.select().from(sqliteCreateJobs);
-    const filtered = opts?.status?.length
-      ? base.where(inArray(sqliteCreateJobs.status, opts.status))
-      : base;
-    const rows = await filtered.orderBy(desc(sqliteCreateJobs.createdAt)).limit(opts?.limit ?? 100);
+    const rows = await db
+      .select()
+      .from(sqliteCreateJobs)
+      .where(
+        and(
+          opts?.status?.length ? inArray(sqliteCreateJobs.status, opts.status) : undefined,
+          tenantWhere(sqliteCreateJobs.organizationId, filter),
+        ),
+      )
+      .orderBy(desc(sqliteCreateJobs.createdAt))
+      .limit(opts?.limit ?? 100);
     return rows.map(rowToJob);
   }
 
-  async claimNextCreateJob(workerId: string): Promise<CreateJobRow | null> {
+  async claimNextCreateJob(
+    workerId: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<CreateJobRow | null> {
     const db = await this.db();
     // No SKIP LOCKED in SQLite — but the claim is one statement, and node:sqlite
     // executes it synchronously, so no second claimer can interleave between the
@@ -405,7 +532,12 @@ export class SqliteStore implements Store {
     const oldestQueued = db
       .select({ id: sqliteCreateJobs.id })
       .from(sqliteCreateJobs)
-      .where(eq(sqliteCreateJobs.status, 'queued'))
+      .where(
+        and(
+          eq(sqliteCreateJobs.status, 'queued'),
+          tenantWhere(sqliteCreateJobs.organizationId, filter),
+        ),
+      )
       .orderBy(asc(sqliteCreateJobs.createdAt))
       .limit(1);
     const rows = await db
@@ -420,36 +552,49 @@ export class SqliteStore implements Store {
     id: string,
     status: 'done' | 'failed',
     result: CreateJobResult,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
   ): Promise<void> {
     const db = await this.db();
     await db
       .update(sqliteCreateJobs)
       .set({ status, result, finishedAt: new Date().toISOString() })
-      .where(eq(sqliteCreateJobs.id, id));
+      .where(
+        and(eq(sqliteCreateJobs.id, id), tenantWhere(sqliteCreateJobs.organizationId, filter)),
+      );
   }
 
   // --- retention (ISO strings compare lexicographically, matching the columns) ---
 
-  async prunePrompts(beforeIso: string): Promise<number> {
+  async prunePrompts(
+    beforeIso: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<number> {
     const db = await this.db();
     const rows = await db
       .delete(sqlitePrompts)
       .where(
-        or(
-          and(eq(sqlitePrompts.status, 'answered'), lt(sqlitePrompts.createdAt, beforeIso)),
-          and(isNotNull(sqlitePrompts.expiresAt), lt(sqlitePrompts.expiresAt, beforeIso)),
+        and(
+          or(
+            and(eq(sqlitePrompts.status, 'answered'), lt(sqlitePrompts.createdAt, beforeIso)),
+            and(isNotNull(sqlitePrompts.expiresAt), lt(sqlitePrompts.expiresAt, beforeIso)),
+          ),
+          tenantWhere(sqlitePrompts.organizationId, filter),
         ),
       )
       .returning({ id: sqlitePrompts.id });
     return rows.length;
   }
 
-  async pruneCreateJobs(beforeIso: string): Promise<number> {
+  async pruneCreateJobs(
+    beforeIso: string,
+    filter: TenantFilter = DEFAULT_TENANT_SCOPE,
+  ): Promise<number> {
     const db = await this.db();
     const rows = await db
       .delete(sqliteCreateJobs)
       .where(
         and(
+          tenantWhere(sqliteCreateJobs.organizationId, filter),
           inArray(sqliteCreateJobs.status, ['done', 'failed']),
           isNotNull(sqliteCreateJobs.finishedAt),
           lt(sqliteCreateJobs.finishedAt, beforeIso),

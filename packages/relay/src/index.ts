@@ -99,6 +99,9 @@ export {
   drainOneCreateJob,
   drainCreateJobs,
   makeControlPlaneCreateBox,
+  clonePlan,
+  carryIntoRepo,
+  type ClonePlanEntry,
   cloneRepoWithLfs,
   type CreateBoxFn,
   type CreateBoxDeps,
@@ -107,6 +110,7 @@ export {
 export {
   PORTABLE_CREATE_OPT_KEYS,
   type CreateJobRequest,
+  type CreateJobRepo,
   type CreateJobRequestOpts,
   type CreateJobResult,
   type CreateJobRow,
@@ -121,6 +125,39 @@ export {
   type GhRemoteHost,
   type ParsedGitRemote,
 } from './git-pat.js';
+export {
+  GIT_ACCOUNT_PIN_ENV,
+  GIT_ACCOUNTS_FILE_ENV,
+  GIT_CREDENTIAL_HELPER_SOURCE,
+  OVERBROAD_SCOPES,
+  activateGitAccounts,
+  activeGitAccountsFile,
+  deactivateGitAccounts,
+  editGitAccounts,
+  findGitAccount,
+  gitAccountEnv,
+  gitAccountForRemote,
+  gitAccountHostProblem,
+  gitAccountOwnerProblem,
+  gitAccountPin,
+  gitAccountPinEnv,
+  gitAccountView,
+  githubApiBase,
+  ghAccountSpawnEnv,
+  ghForeignHost,
+  maskTokens,
+  normalizeGitHost,
+  overbroadScopes,
+  readGitAccountsSync,
+  refreshGitAccountHelperEnv,
+  remoteHostOwner,
+  type GitAccount,
+  type GitAccountCheck,
+  type GitAccountSource,
+  type GitAccountsFile,
+  type GhAccountSpawn,
+  type GitAccountView,
+} from './git-accounts.js';
 export {
   handleRelayRequest,
   type ControlPlaneDeps,
@@ -426,3 +463,5 @@ export {
   skillContextForRegistration,
 } from './skills-rpc.js';
 export type { BoxSkill, BoxSkillContext, BoxSkillsRecord, SkillsGetResult } from './skills-rpc.js';
+export { isLocalRequest, isLoopbackAddress } from './admin-gate.js';
+export { tenantOfBox } from './box-tenant.js';

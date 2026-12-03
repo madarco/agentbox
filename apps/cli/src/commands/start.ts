@@ -3,11 +3,8 @@ import { autoWriteSshConfig } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { restoreAgentSessions } from '../agent-sessions.js';
 import { resolveBoxOrExit } from '../box-ref.js';
-import {
-  boxOwningHubIsLocal,
-  reportBoxNotOnAnyHub,
-  withOwningHub,
-} from '../control-plane/with-hub.js';
+import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -23,15 +20,17 @@ export const startCommand = new Command('start')
     try {
       const box = await resolveBoxOrExit(idOrName);
       // The box's compute lifecycle runs through the hub `/api/v1` in both modes,
-      // routed to the hub that OWNS the box (local for docker/remote-docker, the
-      // configured hub for cloud) with a retry on the other hub — see withOwningHub.
+      // routed to the hub that OWNS the box (see boxOwningHubIsLocal) with a retry on
+      // the other hub.
       const r = await withOwningHub(box, (client) => client.lifecycle(box.id, 'start'));
       if (r === undefined) return; // hub error; withOwningHub reported + set the exit code
       if (r === 'not-found') {
         reportBoxNotOnAnyHub(box);
         return;
       }
-      const label = boxOwningHubIsLocal(box) ? (box.container ?? box.name) : box.name;
+      const label = isDockerProvider(box.provider ?? 'docker')
+        ? (box.container ?? box.name)
+        : box.name;
       process.stdout.write(`started ${label}\n`);
 
       // Client-side IO follow-up, kept on the direct IO plane (see the plan's

@@ -87,9 +87,79 @@ When it finishes, open `https://<ip>.sslip.io`, sign in with those credentials, 
   itself open. `hub setup`, `hub deploy` and `hub expose` all stop if you cancel it. To script a
   deploy, pre-seed `AGENTBOX_HUB_ADMIN_EMAIL`, `AGENTBOX_HUB_ADMIN_PASSWORD` and
   `BETTER_AUTH_SECRET` in `~/.agentbox/control-plane/control-plane.env` and the prompt is skipped.
-  There is **no signup page** — that seeded admin is the only account, and changing the env vars
-  later does not rotate its password.
+  There is **no signup page**: the seeded admin is the first account, everyone else joins through an
+  invitation (below), and changing the env vars later does not rotate the admin's password.
 </Callout>
+
+### The organization and its owner
+
+A deployed hub has one **organization**, named "Default", with one **team**. The seeded admin is
+its **owner**. A hub that already had accounts before this arrived keeps them when it upgrades:
+the accounts, their passwords and their signed-in browsers stay as they were, and every account
+that was there becomes an owner of the organization. Renaming the organization survives updates,
+and a restart never changes who belongs to it, except that the seeded admin is made an owner again
+if it no longer is a member.
+
+Each account has a role in the organization. An **owner** does everything, including members and
+enrolled computers. An **admin** makes every other change: boxes, projects, approvals, settings.
+A **member** reads: they see the boxes, projects, approvals, usage and history and open a box's web
+page, but every change is refused, and custody, sign-ins in progress and VNC stay closed to them. The
+pages hide or switch off the controls a role cannot use and say which role they need.
+A role change or a removal applies to that person's next request. The API key acts as an owner and
+an enrolled computer as an admin; see [Roles](/docs/api#roles) for the full table.
+
+The hub's sign-in also supports **two-factor sign-in** with an authenticator app (with one-time
+backup codes) and **passkeys**. Once an account has an authenticator app, its password alone no
+longer signs it in, on any of the hub's sign-in paths. Passkeys need the hub on https: a Vercel hub
+always is, and a VPS hub offers them only when `BETTER_AUTH_URL` is an `https://` address. To turn
+them on for a control box, add its address to `~/.agentbox/control-plane/control-plane.env` and
+run `agentbox hub update`:
+
+```sh
+BETTER_AUTH_URL=https://<ip>.sslip.io
+```
+
+On plain http the passkey endpoints answer 404. A passkey must verify you (a PIN or a biometric)
+each time it is used: a security key with no PIN set cannot be added or used.
+
+### Members, teams and invitations
+
+Owners and admins add people from **Team > Members** (or **Team > Invitations**): enter an email,
+pick a role and a team, and choose how long the link works (1, 7 or 30 days). The hub sends no
+email, so it shows you a link to copy and send yourself. The person opens it, picks a name and a
+password, and is signed in. Someone who already has an account enters its password instead. The
+link is shown only once (the hub keeps a hash of it); if it is lost, **New link** makes another and
+the old one stops working. A link works once, and **Revoke** stops it at once.
+
+| Role   | Can                                                                                |
+| ------ | ---------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and enrolled devices.        |
+| Admin  | Every write on boxes, projects and settings; invite and remove admins and members. |
+| Member | Read boxes, projects, approvals, usage and history; change nothing.                |
+
+Only an owner changes roles, and an admin cannot invite or make owners. The organization always
+keeps an owner: the last one cannot be removed, demoted, or leave. Removing someone signs them out
+of every browser at once and they cannot sign in again until they accept a new invitation; their
+boxes keep running. Removing or demoting someone also cancels the
+pending invitations they made that their role no longer allows, and an admin never sees the link
+of an owner invitation.
+
+**Teams** group members. For now a team is a label: everyone in the organization sees every box.
+The default team cannot be deleted.
+
+Each person manages their own sign-in under **You > Security** (authenticator app, backup codes,
+passkeys) and their name and password under **You > My profile**. Turning the authenticator app
+off, making new backup codes or adding a passkey asks for the password (and a current code when the
+authenticator app is on). Changing the password signs out every other session and forgets every
+browser that was trusted to skip the code.
+
+An owner can **require two-step sign-in** for everyone from **Team > Organization**, once they
+have it themselves. Members without an authenticator app or a passkey are then sent to Security
+and can read but not change anything until they set one up (the hub refuses their writes on every
+route, the API included); nobody is signed out. Someone whose only
+second step is a passkey must then sign in with it, not with the password: turning the requirement
+on signs them out everywhere, so they do. A local hub has
+no accounts and shows none of these pages.
 
 The deploy also mints a headless **API key** (`AGENTBOX_HUB_API_KEY`) and records it alongside the other deploy secrets in `~/.agentbox/control-plane/control-plane.env` (mode `0600`). It's the `Authorization: Bearer` credential for the hub's public [REST API](/docs/api) on the control box — so scripts and the menu-bar app can call `/api/v1` on the deployed hub without a browser login. It gates only `/api/v1`, never the web UI (that still needs your admin password).
 
@@ -143,6 +213,69 @@ The box runs `git push`, the hub pulls the branch out of it as a git bundle, and
 GitHub rejects it (a revoked or expired token). The hub reads the token when it starts, and
 `hub update` does not send a new one: re-running `hub setup` is the only way to replace it today.
 
+### Repos cloned through an ssh host alias
+
+A remote like `git@github-work:org/repo.git` uses a host alias from your `~/.ssh/config`
+(`Host github-work` / `HostName github.com`), usually to pick a second key for a second account.
+Only your machine can resolve that alias. So the CLI expands it before it talks to the control box:
+the box is cloned, pushed, linked to its pull requests and grouped in its workspace under
+`git@github.com:org/repo.git`. Your own checkout keeps the alias, so pushes made on your machine
+still use the key it selects. A remote whose host is real (including the
+`Host github.com` / `HostName ssh.github.com` / `Port 443` setup) is sent unchanged. GitLab and
+Bitbucket aliases are expanded the same way.
+
+The control box uses **its own** GitHub credential on the real host, not your second key. If that
+credential cannot read the repo, the create stops before any box is built, and the error names the
+alias and the real host. Build that box on your machine instead:
+
+```bash
+agentbox create --provider e2b --local
+```
+
+Workspaces and boxes registered by an older CLI keep the alias until their next rescan or
+registration. To reach a second account's repos from the control box, give it that account (next
+section) instead of the ssh key.
+
+### Repos only another GitHub account can read
+
+The control box's default token serves every repo it can read. For repos owned by someone only
+your **other** GitHub account can reach (say `acme/*`, readable by `second-user`), add that account
+for those owners:
+
+```bash
+agentbox hub git-account add --owner acme      # GitHub device sign-in, run by the hub
+agentbox hub git-account ls                    # host, login, owners, source, last check
+agentbox hub git-account rm second-user        # or: rm --owner acme
+```
+
+The default way is a device sign-in the hub runs: the CLI prints a one-time code and
+`https://github.com/login/device`; open it in any browser, sign in as the account that owns those
+repos, and enter the code (it expires after 15 minutes; Ctrl-C cancels). Two other ways:
+
+- `--token-stdin`: pipe a classic or fine-grained token (`... | agentbox hub git-account add --owner acme --token-stdin`).
+- `--gh-user <login>`: send this PC's `gh` token for `<login>` (`gh auth login` added it). The
+  CLI shows the login, its scopes and the hub it goes to, and always asks first.
+
+Before saving, the hub checks the token: it shows the login and its scopes (warning about
+`admin:org`, `delete_repo` and the like), and tries to read the repos of those owners it already
+knows. A repo it cannot read is a warning, usually a sign-in as the wrong account. Every repo of a
+listed owner (case does not matter) then uses that account for clone, fetch, push, Git LFS and
+`gh`, PR sync included; everything else keeps the default token. One owner belongs to one account
+per host: adding an owner another account serves is refused unless you pass `--replace`, and
+adding the same login again replaces its token. `--host <ghes-host>` adds an account on a GitHub
+Enterprise Server.
+
+The account is chosen from the repo the box was **registered** with, never from what the box asks
+for: a box on a repo of the default account cannot use the other account's token, even by naming
+an `acme/*` URL. A box's `gh` calls stay on its own repo's GitHub host: one that names another
+host (a full URL, `--hostname`, `-R host/owner/repo`) is refused. Tokens are kept in a `0600` file
+on the control box's data volume, separate from `secrets.env`, so `hub update` keeps them. The CLI,
+the API and the logs never show them again.
+
+This needs a control box (a deployed one or `hub expose`) with `hub.gitAuth=gh`. A local hub uses
+your own `gh` logins already; with `hub.gitAuth=app`, install the GitHub App on the other account's
+repos instead. Replacing the **default** token still takes `hub setup`.
+
 ### Getting a shell on the control box
 
 The deploy mints a dedicated SSH key for the VPS (`~/.agentbox/control-plane/ssh/<stamp>/`) — it's the **only** key that machine trusts — and adds a `Host agentbox-hub` entry to AgentBox's [managed SSH config](/docs/configuration#ssh), so you can just:
@@ -192,6 +325,8 @@ agentbox hub update --ref my-branch     # switch to building from source
 The default matching _your CLI's_ version is deliberate: that parity is what makes the shared bake records line up (see the snapshot note above). You rarely have to remember it — **`agentbox self-update` offers this update as its last step** whenever a control box is configured and behind, so both sides move together. Decline it with `--skip-hub`, or run `hub update` on its own whenever you like.
 
 An update re-runs the whole configuration a deploy does — it re-ships the compose stack, regenerates `.env` and the Caddy config, and re-pushes provider secrets — because a newer hub can need new env keys or a different internal port. The hub migrates its own auth + store on boot, so there is no separate migration step.
+
+Provider secrets are **merged** into the control box's own `secrets.env`, never written over it: the update replaces only the provider keys it uploads (all of one provider's keys at once, so switching Daytona from a JWT to an API key on your laptop does not leave the old JWT behind) and keeps every other line, including keys the hub wrote itself and lines you added by hand. A provider your laptop has no credentials for keeps whatever the control box already has, and its scope or endpoint keys (`VERCEL_TEAM_ID`, `DAYTONA_API_URL`, …) do not travel without its token or API key. The merge runs only after the new image has built, so an update that fails at the build leaves the file untouched.
 
 <Callout type="info" title="It also repairs a stale firewall">
   Only `:22` is locked to the IP that deployed the box (`:80`/`:443` stay open so boxes anywhere can
@@ -251,6 +386,8 @@ agentbox hub expose --public-url https://hub.example.com   # your own proxy/DNS
 
 By default the hub binds `0.0.0.0` so your LAN can reach it. `--bind 127.0.0.1` keeps it loopback-only, which only makes sense together with a tunnel.
 
+A tunnel connects to the hub from this machine's loopback, so the hub does not treat loopback alone as "local": the internal `/admin/*` routes skip the admin token only when the request names this machine in `Host` (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) and carries no tunnel or proxy headers. Anything arriving through the tunnel needs the admin token, like any other remote caller. If you put your own reverse proxy in front instead (`--public-url`), have it keep the public `Host` or add `X-Forwarded-For` (Caddy and most proxies do by default; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), and do not expose the hub port through a plain TCP forward.
+
 ### Surviving a reboot
 
 `hub expose` installs an autostart unit — a launchd agent on macOS, a systemd user unit on Linux — that runs `agentbox hub start` on login/boot. The unit carries no secrets and no flags: it just starts the hub, which reads how it was exposed from `~/.agentbox/control-plane/deploy.json` and comes back in the same mode, tunnel included. Skip it with `--no-autostart`.
@@ -271,7 +408,7 @@ Like the VPS path, it refuses while the hub still has boxes registered unless yo
 
 The control box's resident worker provisions boxes with **your provider credentials**, so it needs them — and these are separate from agent logins (see [credentials and secrets](#credentials-and-secrets)). Two ways to get them there:
 
-**1. At deploy time (automatic).** Configure the provider on your laptop the normal way first (e.g. `agentbox daytona login`, which writes to `~/.agentbox/secrets.env`), then deploy — the deploy copies a **filtered** set of provider keys into the VPS (never the whole file):
+**1. At deploy time (automatic).** Configure the provider on your laptop the normal way first (e.g. `agentbox daytona login`, which writes to `~/.agentbox/secrets.env`), then deploy — the deploy copies a **filtered** set of provider keys into the VPS (never the whole file), merging them into the VPS's `secrets.env` so keys already there are kept:
 
 `HCLOUD_TOKEN` · `E2B_API_KEY` · `DAYTONA_API_KEY` / `DAYTONA_JWT_TOKEN` / `DAYTONA_ORGANIZATION_ID` · `VERCEL_TOKEN` / `VERCEL_TEAM_ID` / `VERCEL_PROJECT_ID` · `DIGITALOCEAN_TOKEN` (plus any endpoint/region overrides you set — `HCLOUD_ENDPOINT`, `E2B_DOMAIN`, `DAYTONA_API_URL` / `DAYTONA_TARGET`, `DIGITALOCEAN_API_URL`)
 
@@ -306,6 +443,8 @@ Your **own** remote machines can join the same model: `agentbox remote-docker sh
 ### Workspaces, tasks and the timeline live on the control box
 
 The store behind `agentbox workspace`, `agentbox tasks` and the timeline belongs to the hub that owns the boxes, so with a control box configured it is **there** — every workspace, task and manager-registration call from your laptop goes to it, and the tray reads the same one. Your folders stay yours: the scan runs on your machine and the record maps each host to its own path, so `agentbox tasks list` in a checkout resolves the same workspace a second machine's checkout of the same repos does.
+
+**Multi-repo projects live there too.** A project that holds several repos (a folder of clones on your computer) is a record on the hub with its own id, linked to your folder by `agentbox project link`, or created in the web UI from repo URLs (**New project → Several repos**). The control box has no folder to read its `agentbox.yaml` from, so the project keeps one on the hub: edit it from the **agentbox.yaml** button on the project's page, or move it with `agentbox project config push | pull` (see [Multi-repo projects](/docs/cli#multi-repo-projects)). Keeping it in step with the file in your folder is explicit, never automatic. A box created on the control box from a multi-repo project (**New box** on its page, or `POST /api/v1/boxes` with its id) clones each repo into `/workspace/<folder>` with the GitHub account that serves it, writes the stored `agentbox.yaml` on top, and pushes each repo to its own origin. The **New box** form lists the project's repos, all ticked: untick one to leave it out of that box. `agentbox create` or an agent command run in the container folder does the same: the CLI links the folder to its project (the first time), then sends the folder's repos and its own `agentbox.yaml`, which wins over the stored one for that box; each checkout's untracked and `.env` files travel as for a single repo. A repo whose committed `agentbox.yaml` lists extra repos (`repos:`) the organization has never used asks first: the approval shows up in the approvals queue (web, tray, `agentbox agent approve`, or the terminal that asked for the box), and a no, or no answer within 15 minutes, fails the create. See [A repo's own `repos:`](/docs/agentbox-yaml#a-repos-own-repos-needs-your-approval).
 
 **Managers stay on your machine.** A manager is a coding agent running in a folder, so the control box never starts one: `agentbox manager start | resume | stop | attach | sessions | message` go to the hub on the machine with the folder, which opens the tmux session there and registers it on the box. `manager list` and `manager status` come from the box and show every machine's managers, each with the `host` it runs on; the machine running one reports its status, title and turn every 30 seconds so the box's row stays live. An op sent to the wrong hub answers `409 wrong_host` naming the right one, and the CLI and the tray retry against `agentbox hub target --local`.
 
@@ -363,7 +502,11 @@ checkout and no `~/.agentbox/projects/<hash>/config.yaml` for your repo, so ever
 `box.size<Provider>` and `box.<provider>Location`, the default checkpoint, the per-provider image
 pin, `--snapshot`, `--image`, `-b`, `--with-env`, `--vnc`, the per-provider knobs like
 `box.vercelTimeoutMs`, and your `<agent>.sessionName` — is resolved here and sent with the request.
-Anything **not** sent is not "use the project's value": it is the provider's default.
+Anything **not** sent is not "use the project's value": it is the provider's default. The one
+exception is the checkpoint: with no `--snapshot` and no configured default, the control box uses
+its own default for the repo, if you set one there (see
+[checkpoints on a control box](/docs/checkpoints-and-pausing#checkpoints-on-a-control-box)). An
+explicit `--snapshot` the control box does not have fails the create.
 
 A few options cannot cross, and the CLI says so rather than letting them vanish:
 

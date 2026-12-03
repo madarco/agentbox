@@ -92,6 +92,16 @@ export function sanitizeGitArgs(args: unknown): string[] {
 export interface GitRpcParams {
   /** Container path identifying which worktree to run against. Defaults to /workspace. */
   path?: string;
+  /**
+   * The box's own `git rev-parse --show-toplevel` for `path`, `''` when `path`
+   * is not inside a repo. The relay refuses a toplevel that is not one of the
+   * box's registered repos, so a push from a repo the host never seeded (a
+   * clone two levels down, a `git init` in the box) is not silently taken for
+   * the root. It can only narrow the target, never pick one: the target still
+   * comes from `path`, which is what a host-initiated token is bound to.
+   * Absent from a ctl that predates it.
+   */
+  toplevel?: string;
   /** Remote name; defaults to 'origin'. */
   remote?: string;
   /** Extra argv tail appended after the standard args (e.g. ['--set-upstream', 'origin', 'branch']). */

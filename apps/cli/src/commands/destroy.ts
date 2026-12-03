@@ -8,11 +8,14 @@ import {
   syncAgentboxSshConfig,
 } from '@agentbox/sandbox-core';
 import { portlessUnalias } from '@agentbox/sandbox-docker';
+import { repoClonesDir, unpushedCloneBranches } from '@agentbox/sandbox-cloud';
+import { existsSync } from 'node:fs';
 import type { BoxRecord } from '@agentbox/core';
 import { Command } from 'commander';
 import { collect } from '../lib/collect.js';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { boxOwningHubIsLocal, withOwningHub } from '../control-plane/with-hub.js';
+import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { withOwningHub } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 
 interface DestroyOptions {
@@ -244,9 +247,8 @@ async function destroyOne(box: BoxRecord, opts: DestroyOptions): Promise<Destroy
   // The hub's destroy route tears down the provider resource AND reaps the
   // store/custody registration (`hub-backend.ts`), so this is one call in both
   // modes — no separate control-box reap. `keepSnapshot` travels on the body.
-  // `withOwningHub` runs it against the hub that OWNS the box (local for
-  // docker/remote-docker, configured for cloud) and retries the other distinct
-  // hub on `not_found` — so a bare `not_found` never drops a record no hub owns.
+  // `withOwningHub` runs it against the hub that OWNS the box and retries the other
+  // distinct hub on `not_found` — so a bare `not_found` never drops a record no hub owns.
   const providerName = box.provider ?? 'docker';
   const r = await withOwningHub(box, (client) =>
     client.destroy(box.id, { keepSnapshot: opts.keepSnapshot }),
@@ -284,9 +286,21 @@ async function destroyOne(box: BoxRecord, opts: DestroyOptions): Promise<Destroy
   await syncAgentboxSshConfig().catch(() => {});
 
   process.stdout.write(
-    boxOwningHubIsLocal(box)
+    isDockerProvider(providerName)
       ? `destroyed ${box.container ?? box.name}\n`
       : `destroyed ${box.name} (${providerName} sandbox ${box.cloud?.sandboxId ?? '<unknown>'})\n`,
   );
+  // The provider keeps a host clone that holds commits found nowhere else (a
+  // `git push --host-only` lands them only there); the hub ran the destroy, so
+  // say it here, on the machine whose disk the clone is on.
+  const clones = repoClonesDir(box.id);
+  if (existsSync(clones)) {
+    const unpushed = await unpushedCloneBranches(clones).catch(() => [] as string[]);
+    if (unpushed.length > 0) {
+      log.warn(
+        `kept ${clones}: ${unpushed.join(', ')} has commits its origin does not; push them or delete the folder`,
+      );
+    }
+  }
   return 'destroyed';
 }

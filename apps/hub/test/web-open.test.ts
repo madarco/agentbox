@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { webOpenTarget } from '../lib/boxes/web-open';
+import { webOpenTarget } from '../app/(boxes)/lib/web-open';
 
 /**
  * Both cases below were shipped wrong once, and neither is visible in a

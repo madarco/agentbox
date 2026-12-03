@@ -163,12 +163,30 @@ export {
   type MachineRef,
 } from './machine-id.js';
 export {
+  CP_WORKER_CLONE_PREFIX,
+  HUB_WORKER_CLONE_PREFIX,
+  deriveRepoLabel,
+  isEphemeralWorkerClone,
+  isHubWorkerClone,
+  originForLabel,
+  projectBaseName,
+  projectNames,
+  type ProjectNameSource,
+} from './project-name.js';
+export {
   custodySlugCandidates,
   custodySlugForRepoKey,
+  expandRemoteUrl,
   legacyProjectSlugFromOriginUrl,
   legacySeedMatches,
   localRepoPath,
+  normalizeProjectSubdir,
+  stripRepoUrlCredentials,
   ownerRepoFromOriginUrl,
+  parseSshRemote,
   repoKey,
+  sshHostOfRemote,
   type RepoKeyOptions,
+  type ResolvedSshHost,
+  type SshRemote,
 } from './repo-key.js';

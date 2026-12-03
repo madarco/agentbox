@@ -1,3 +1,4 @@
+import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import {
   appendFile,
   mkdtemp,
@@ -11,12 +12,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { HistoryFileRow, HistorySessionRow } from '../lib/backend/history';
+import type { HistoryFileRow, HistorySessionRow } from '../app/(history)/lib/history';
 import {
   createSessionMaterializer,
   hostPathFor,
+  isHubOwnedFolder,
   materializeTargets,
-} from '../lib/backend/history-materialize';
+} from '../app/(history)/lib/history-materialize';
 
 const SID = '0123abcd-1111-2222-3333-444455556666';
 
@@ -41,6 +43,7 @@ function sessionRow(p: Partial<HistorySessionRow> = {}): HistorySessionRow {
     parserVersion: 1,
     createdAt: 0,
     updatedAt: 0,
+    ...DEFAULT_TENANT_SCOPE,
     ...p,
   };
 }
@@ -58,6 +61,7 @@ function fileRow(id: number, path: string, bytes: Buffer): HistoryFileRow {
     parseState: null,
     child: path.includes('/subagents/'),
     updatedAt: 0,
+    ...DEFAULT_TENANT_SCOPE,
   };
 }
 
@@ -148,6 +152,14 @@ describe('hostPathFor', () => {
     );
     expect(hostPathFor(claude!, 'projects/-workspace/../../etc/x.jsonl', '/x')).toBeNull();
     expect(hostPathFor(claude!, 'todos/x.jsonl', '/x')).toBeNull();
+  });
+});
+
+describe('isHubOwnedFolder', () => {
+  it('is true for the lab project and false for a folder beside the hub dir', () => {
+    expect(isHubOwnedFolder('/h/.agentbox/hub/bench-lab/project', '/h/.agentbox/hub')).toBe(true);
+    expect(isHubOwnedFolder('/h/.agentbox/hub-mine', '/h/.agentbox/hub')).toBe(false);
+    expect(isHubOwnedFolder('/h/code/app', '/h/.agentbox/hub')).toBe(false);
   });
 });
 

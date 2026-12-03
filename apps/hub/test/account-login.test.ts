@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
@@ -45,7 +46,7 @@ import {
   createAccountLoginBackend,
   remoteScratchVolumes,
   signinScratchSession,
-} from '../lib/backend/account-login';
+} from '../app/(subscriptions)/lib/account-login';
 
 let dir: string;
 let renews: string[];
@@ -107,6 +108,21 @@ function backend(spawnWorker: (s: string) => number | undefined = fakeWorker) {
     // The fakes run in this process: any live pid is "the worker".
     isWorker: (pid) => loginWorkerAlive(pid),
   });
+}
+
+/**
+ * A process with a worker's command line. Ready once it printed: on Linux
+ * `/proc/<pid>/cmdline` can still read empty when `spawn` returns, and the
+ * product never reads it that early (a worker writes its own pid when it runs).
+ */
+function spawnWorkerProcess(session: string): { child: ChildProcess; ready: Promise<unknown> } {
+  const child = spawn(
+    process.execPath,
+    ['-e', "console.log('up'); setInterval(() => {}, 1000)", '_account-login-worker', session],
+    { stdio: ['ignore', 'pipe', 'ignore'] },
+  );
+  stops.push(() => child.kill('SIGKILL'));
+  return { child, ready: once(child.stdout!, 'data') };
 }
 
 const waitUntil = async (fn: () => Promise<boolean>, ms = 2_000): Promise<void> => {
@@ -242,33 +258,30 @@ describe('hub-driven sign-in (POST/GET …/login, …/login/code)', () => {
   });
 
   it('cancel stops the worker (identified by its command line)', async () => {
-    let child: ReturnType<typeof spawn> | undefined;
+    let child: ChildProcess | undefined;
     const b = createAccountLoginBackend({
       scratchVolumes: NO_DOCKER,
       renew: () => Promise.resolve({ ok: true, value: { pushed: 0, failed: 0, output: [] } }),
       spawnWorker: (s) => {
-        child = spawn(
-          process.execPath,
-          ['-e', 'setInterval(() => {}, 1000)', '_account-login-worker', s],
-          { stdio: 'ignore' },
+        const worker = spawnWorkerProcess(s);
+        child = worker.child;
+        const pid = child.pid!;
+        void worker.ready.then(() =>
+          writeAccountLoginState(s, { phase: 'awaiting-code', url: 'https://x', pid }, dir),
         );
-        stops.push(() => child!.kill('SIGKILL'));
-        writeAccountLoginState(
-          s,
-          { phase: 'awaiting-code', url: 'https://x', pid: child.pid! },
-          dir,
-        );
-        return child.pid;
+        return pid;
       },
       store: { path: join(dir, 'accounts.json'), stateDir: dir, specs: AGENT_SYNC_SPECS },
       stateDir: dir,
-      startWaitMs: 2_000,
+      startWaitMs: 10_000,
       pollMs: 10,
     });
-    await b.startAccountLogin('claude', 'work', {});
+    const start = await b.startAccountLogin('claude', 'work', {});
+    expect(start.ok && start.value.state).toBe('awaiting-code');
     const r = await b.cancelAccountLogin('claude', 'work');
     expect(r.ok && r.value.state).toBe('error');
-  });
+    expect(child!.signalCode).toBe('SIGTERM');
+  }, 20_000);
 
   it('a hub that could not start the worker answers why and keeps no session', async () => {
     const b = backend(() => {
@@ -376,13 +389,9 @@ describe('review #529', () => {
     expect(child.signalCode).toBeNull();
   });
 
-  it('isAccountLoginWorker matches only a worker for that session', () => {
-    const child = spawn(
-      process.execPath,
-      ['-e', 'setInterval(() => {}, 1000)', '_account-login-worker', 'abcdef0123456789'],
-      { stdio: 'ignore' },
-    );
-    stops.push(() => child.kill('SIGKILL'));
+  it('isAccountLoginWorker matches only a worker for that session', async () => {
+    const { child, ready } = spawnWorkerProcess('abcdef0123456789');
+    await ready;
     expect(isAccountLoginWorker(child.pid!, 'abcdef0123456789')).toBe(true);
     expect(isAccountLoginWorker(child.pid!, 'ffffffffffffffff')).toBe(false);
     expect(isAccountLoginWorker(process.pid, 'abcdef0123456789')).toBe(false);

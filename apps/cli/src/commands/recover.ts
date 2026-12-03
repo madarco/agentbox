@@ -125,17 +125,64 @@ async function tryPullKeyFromCustody(box: BoxRecord): Promise<boolean> {
   }
 }
 
-/** Read the box's checked-out branch, best-effort (adopted boxes only). */
-async function readBoxBranch(box: BoxRecord): Promise<string | undefined> {
+/**
+ * Lists `/workspace` and every `/workspace/<dir>` that is a repo of its own,
+ * one `<path>\t<branch>` line each. A first-level dir that only belongs to the
+ * root repo has no `.git` of its own and is skipped.
+ */
+const LIST_BOX_REPOS_SCRIPT = [
+  'for d in /workspace /workspace/*/; do',
+  '  d="${d%/}"',
+  '  [ -d "$d/.git" ] || continue',
+  '  b="$(git -C "$d" branch --show-current 2>/dev/null)" || b=""',
+  '  printf \'%s\\t%s\\n\' "$d" "$b"',
+  'done',
+  'true',
+].join('\n');
+
+/**
+ * The record's repo list from {@link LIST_BOX_REPOS_SCRIPT}'s output. Only the
+ * box-visible path and branch are knowable; the host repo paths are not, and
+ * the box's own `origin` is never recorded as a registered remote (the box
+ * could have rewritten it).
+ */
+export function parseBoxRepos(stdout: string): NonNullable<BoxRecord['gitWorktrees']> {
+  const out: NonNullable<BoxRecord['gitWorktrees']> = [];
+  for (const line of stdout.split('\n')) {
+    const [path, branch] = line.split('\t');
+    if (!path || branch === undefined) continue;
+    if (path !== '/workspace' && !/^\/workspace\/[^/]+$/.test(path)) continue;
+    // A repo on no branch (a detached HEAD) cannot be recorded; with one
+    // missing the list would be wrong (a root left out reads as a folder of
+    // clones), so record none and keep the old single-root handling.
+    if (!branch) return [];
+    const rel = path === '/workspace' ? '' : path.slice('/workspace/'.length);
+    // A dir name the box chose: never `.`/`..`, never a control character (a
+    // name with an embedded newline and tab could forge a line of its own).
+    if (rel === '.' || rel === '..' || /[\x00-\x1f\x7f]/.test(rel)) continue;
+    if (/[\x00-\x1f\x7f]/.test(branch)) continue;
+    out.push({
+      kind: rel ? 'nested' : 'root',
+      branch,
+      containerPath: path,
+      hostMainRepo: '',
+      gitWorktreePath: '',
+      relPathFromWorkspace: rel,
+    });
+  }
+  // Root first, then the clones by name: the record order a create writes.
+  return out.sort((a, b) =>
+    a.kind !== b.kind ? (a.kind === 'root' ? -1 : 1) : a.containerPath < b.containerPath ? -1 : 1,
+  );
+}
+
+async function readBoxRepos(box: BoxRecord): Promise<NonNullable<BoxRecord['gitWorktrees']>> {
   try {
     const provider = await providerForBox(box);
-    const r = await provider.exec(box, ['git', '-C', '/workspace', 'branch', '--show-current'], {
-      user: 'vscode',
-    });
-    const branch = r.exitCode === 0 ? r.stdout.trim() : '';
-    return branch.length > 0 ? branch : undefined;
+    const r = await provider.exec(box, ['bash', '-c', LIST_BOX_REPOS_SCRIPT], { user: 'vscode' });
+    return r.exitCode === 0 ? parseBoxRepos(r.stdout) : [];
   } catch {
-    return undefined;
+    return [];
   }
 }
 
@@ -318,21 +365,10 @@ async function adoptUnknownBox(
   // the box, so that is what is read.
   const serviceAgents = await readBoxServiceAgents(record);
   if (serviceAgents.length > 0) record.agents = serviceAgents;
-  const branch = await readBoxBranch(record);
-  if (branch) {
-    // Best-effort: only the box-visible branch + path are knowable from the
-    // box. Host-repo paths can't be reconstructed (warned below).
-    record.gitWorktrees = [
-      {
-        kind: 'root',
-        branch,
-        containerPath: '/workspace',
-        hostMainRepo: '',
-        gitWorktreePath: '',
-        relPathFromWorkspace: '',
-      },
-    ];
-  }
+  // Best-effort: every repo in the box, root and clones, with the branch it is
+  // on. Host-repo paths can't be reconstructed (warned below).
+  const repos = await readBoxRepos(record);
+  if (repos.length > 0) record.gitWorktrees = repos;
   await recordBox(record);
   log.success(`adopted ${record.name} (${provider} sandbox ${sb.sandboxId})`);
   log.warn(

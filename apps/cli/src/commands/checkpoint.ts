@@ -11,9 +11,17 @@ import { resolveBoxOrExit } from '../box-ref.js';
 import type {
   HubApiCheckpointCreate,
   HubApiCheckpointItem,
+  HubApiCheckpointListing,
+  HubApiCheckpointRemove,
   HubApiClient,
 } from '../control-plane/hub-api-client.js';
-import { boxOwningHubIsLocal, withHubClient, withOwningHub } from '../control-plane/with-hub.js';
+import {
+  boxOwningHubIsLocal,
+  withHubClient,
+  withHubTargetQuiet,
+  withOwningHub,
+} from '../control-plane/with-hub.js';
+import { projectRepoRef } from '../control-plane/project-subdir.js';
 import { handleLifecycleError } from './_errors.js';
 import { listProviderDescriptors, resolveProviderDescriptor } from '@agentbox/sandbox-core';
 
@@ -26,16 +34,14 @@ import { listProviderDescriptors, resolveProviderDescriptor } from '@agentbox/sa
  *
  * WHICH HUB: `create` is box-scoped, so it uses `withOwningHub` (docker/
  * remote-docker → local hub, cloud → the configured hub). `ls` / `rm` /
- * `set-default` are project-scoped and prefer the LOCAL hub (`preferLocal`), which
- * is the same hub docker `create` writes to AND the only one whose store the
- * project's path resolves against: checkpoint stores are keyed by a hash of the
- * project's ABSOLUTE PATH, which only matches the local filesystem — a remote
- * control box hashes a different path, so listing by this machine's project root
- * there would find nothing anyway. On a co-located hub (local or `hub expose`d —
- * both the same machine) `preferLocal` IS the one hub, so this is identical to the
- * default there. (Cloud checkpoints created on a genuinely-remote control box are
- * not listable from a thin laptop by path — an accepted cross-machine limitation
- * of path-hash-keyed stores, not a routing gap.)
+ * `set-default` are project-scoped and read TWO stores: the LOCAL hub's, keyed by
+ * this project's absolute path (docker, and cloud boxes built here), and, when a
+ * distinct remote control box is configured, that hub's checkpoints of the boxes
+ * its worker built from this project's REPO (+ folder in it), keyed by the repo
+ * because the worker builds from throwaway clones (docs/hub-checkpoints-plan.md).
+ * Every row says where it lives; `rm` / `set-default` refuse a name found in both
+ * without `--local` / `--hub`. A checkpoint on the hub gets a HUB default (per
+ * repo + provider), not a project-config pointer.
  */
 
 /**
@@ -115,9 +121,13 @@ const createSub = new Command('create')
         log.success(
           `checkpoint ${info.name} (${info.kind})` +
             (info.dir ? ` -> ${info.dir}` : ` (${info.provider} snapshot)`) +
-            (info.setDefaultKey ? '  [project default]' : ''),
+            (info.repo
+              ? ` for ${info.repo}${info.subdir ? ` (${info.subdir})` : ''} on the hub`
+              : '') +
+            (info.setDefaultKey ? '  [project default]' : '') +
+            (info.defaultStore === 'hub' ? "  [the hub's default for this repo]" : ''),
         );
-        if (!info.setDefaultKey) {
+        if (!info.setDefaultKey && info.defaultStore !== 'hub') {
           const hint =
             providerName === 'docker'
               ? `agentbox checkpoint set-default ${info.name}`
@@ -136,6 +146,8 @@ const createSub = new Command('create')
       // it locally; standalone `set-default` still does). Skipped for a local-owned
       // box (docker/remote-docker), whose hub IS this machine so the write already
       // landed here. Idempotent + best-effort.
+      // A hub default (a worker-built box) is not mirrored: the hub holds it and
+      // clears it on `rm`; a copy here would outrank it and dangle.
       if (r === 'ok' && created?.setDefaultKey && !boxOwningHubIsLocal(box)) {
         const projectRoot = box.projectRoot ?? (await findProjectRoot(box.workspacePath)).root;
         await setConfigValue('project', created.setDefaultKey, created.ref, projectRoot).catch(
@@ -148,161 +160,452 @@ const createSub = new Command('create')
   });
 
 /** One checkpoint row, marked ` *default` when the server resolved it as the default. */
-function itemRow(c: HubApiCheckpointItem): string {
+function itemRow(c: HubApiCheckpointItem, where?: string): string {
   const label = c.provider === 'docker' ? `docker (${c.kind})` : `${c.provider} (${c.kind})`;
   const flag = c.isDefault ? ' *default' : '';
-  return `${c.name}  ${label}  from ${c.sourceBoxName}  ${c.createdAt}${flag}`;
+  return `${c.name}  ${label}  from ${c.sourceBoxName}  ${c.createdAt}${flag}${where ? `  [${where}]` : ''}`;
+}
+
+/**
+ * The hub that owns this project's cloud boxes, when it is NOT the local hub (a
+ * remote control box), and the repo + folder it keys their checkpoints by
+ * (docs/hub-checkpoints-plan.md). Null when there is no distinct remote hub or
+ * the project has no origin: then the local hub is the only store.
+ */
+interface RepoHub {
+  target: { url: string; apiKey: string };
+  host: string;
+  repo: string;
+  subdir?: string;
+}
+async function resolveRepoHub(projectRoot: string | undefined): Promise<RepoHub | null> {
+  const { resolveHubApiTarget } = await import('./control-plane.js');
+  const [remote, local] = await Promise.all([
+    resolveHubApiTarget(undefined, { quiet: true, preferLocal: false }).catch(() => null),
+    resolveHubApiTarget(undefined, { quiet: true, preferLocal: true }).catch(() => null),
+  ]);
+  if (!remote || (local && local.url === remote.url)) return null;
+  const ref = projectRoot ? await projectRepoRef(projectRoot) : { repo: '' };
+  if (!ref) return null;
+  let host = remote.url;
+  try {
+    host = new URL(remote.url).host;
+  } catch {
+    // keep the raw URL
+  }
+  return { target: remote, host, repo: ref.repo, ...(ref.subdir ? { subdir: ref.subdir } : {}) };
+}
+
+/**
+ * The cloud checkpoints of the multi-repo project a folder of clones is linked
+ * to, from the hub that builds its boxes (the control box when one is set, else
+ * this machine's). Filed by the project and repo set, never by the folder's
+ * path, so the path listing never has them. `host` names a remote hub.
+ */
+async function projectCheckpoints(
+  folder: string,
+): Promise<{ host?: string; groups: HubApiCheckpointListing['projects'] } | undefined> {
+  const { resolveHubApiTarget } = await import('./control-plane.js');
+  const { folderProjectId } = await import('../control-plane/hub-repos.js');
+  const [target, local] = await Promise.all([
+    resolveHubApiTarget(undefined, { quiet: true, preferLocal: false }).catch(() => null),
+    resolveHubApiTarget(undefined, { quiet: true, preferLocal: true }).catch(() => null),
+  ]);
+  if (!target) return undefined;
+  const r = await withHubTargetQuiet(target, async (client) => {
+    const projectId = await folderProjectId(client, folder);
+    return projectId ? (await client.listCheckpoints({ projectId })).projects : undefined;
+  });
+  if (!r.ok || !r.value) return undefined;
+  let host: string | undefined;
+  if (!local || local.url !== target.url) {
+    try {
+      host = new URL(target.url).host;
+    } catch {
+      host = target.url;
+    }
+  }
+  return { ...(host ? { host } : {}), groups: r.value };
+}
+
+/** Run `fn` against the repo hub; a failure is reported as a warning and yields undefined. */
+async function onRepoHub<T>(
+  hub: RepoHub,
+  fn: (client: HubApiClient) => Promise<T>,
+): Promise<T | undefined> {
+  const r = await withHubTargetQuiet(hub.target, fn);
+  if (r.ok) return r.value;
+  // An older hub answers a `?repo=` query with invalid_request (project required).
+  const old = /project is required/i.test(r.error);
+  log.warn(
+    old
+      ? `the hub at ${hub.host} does not list checkpoints by repo yet (upgrade it: \`agentbox hub update\`)`
+      : `the hub at ${hub.host}: ${r.error}`,
+  );
+  return undefined;
 }
 
 const lsSub = new Command('ls')
-  .description("List this project's checkpoints (both docker and cloud); -g for all projects")
+  .description(
+    "List this project's checkpoints (both docker and cloud, on this machine and on the hub that owns its cloud boxes); -g for all projects",
+  )
   .option('-g, --global', 'include checkpoints from all projects')
   .action(async (opts: { global?: boolean }) => {
     try {
       const project = opts.global ? undefined : (await findProjectRoot(process.cwd())).root;
+      const repoHub = await resolveRepoHub(project);
+      const where = (local: boolean): string | undefined =>
+        repoHub ? (local ? 'local' : `hub ${repoHub.host}`) : undefined;
+      const remote = repoHub
+        ? await onRepoHub(repoHub, (client) =>
+            opts.global
+              ? client.listCheckpoints({ global: true })
+              : client.listCheckpoints({
+                  repo: repoHub.repo,
+                  ...(repoHub.subdir ? { subdir: repoHub.subdir } : {}),
+                }),
+          )
+        : undefined;
+      const ofProject = project && !opts.global ? await projectCheckpoints(project) : undefined;
       await withHubClient({ preferLocal: true }, async (client) => {
         const listing = await client.listCheckpoints({ project, global: opts.global });
         if (opts.global) {
-          if (listing.projects.every((p) => p.items.length === 0)) {
+          const groups = [
+            ...listing.projects.map((p) => ({ p, local: true })),
+            ...(remote?.projects ?? []).map((p) => ({ p, local: false })),
+          ].filter(({ p }) => p.items.length > 0);
+          if (groups.length === 0) {
             process.stdout.write('no checkpoints found\n');
             return;
           }
           let first = true;
-          for (const p of listing.projects) {
-            if (p.items.length === 0) continue;
-            const loc = p.projectRoot ?? '(project config not found)';
-            process.stdout.write(`${first ? '' : '\n'}${p.label}  (${loc})\n`);
+          for (const { p, local } of groups) {
+            // A repo group's label already names the repo (and folder).
+            const loc = p.repo
+              ? undefined
+              : p.unmatched
+                ? `unmatched, remove with --segment ${p.segment}`
+                : (p.projectRoot ?? '(project config not found)');
+            const at = where(local);
+            process.stdout.write(
+              `${first ? '' : '\n'}${p.label}${loc ? `  (${loc})` : ''}${at ? `  [${at}]` : ''}\n`,
+            );
             first = false;
             for (const c of p.items) process.stdout.write(`  ${itemRow(c)}\n`);
           }
           return;
         }
-        const items = listing.projects[0]?.items ?? [];
-        if (items.length === 0) {
+        const rows = [
+          ...(listing.projects[0]?.items ?? []).map((c) => itemRow(c, where(true))),
+          ...(remote?.projects[0]?.items ?? []).map((c) => itemRow(c, where(false))),
+          ...(ofProject?.groups ?? []).flatMap((g) =>
+            g.items.map((c) =>
+              itemRow(
+                c,
+                [ofProject?.host && `hub ${ofProject.host}`, g.label].filter(Boolean).join(', '),
+              ),
+            ),
+          ),
+        ];
+        if (rows.length === 0) {
           process.stdout.write(`no checkpoints for ${project ?? '(this project)'}\n`);
           return;
         }
-        for (const c of items) process.stdout.write(`${itemRow(c)}\n`);
+        for (const row of rows) process.stdout.write(`${row}\n`);
       });
     } catch (err) {
       handleLifecycleError(err);
     }
   });
 
-/** Whether the hub's listing for this project has a checkpoint `ref` (optionally for `provider`). */
-async function checkpointExists(
-  client: HubApiClient,
-  project: string,
+/** The rows named `ref` (optionally for `provider`) in a listing's first project. */
+function matching(
+  listing: { projects: { items: HubApiCheckpointItem[] }[] } | undefined,
   ref: string,
   provider?: string,
-): Promise<boolean> {
-  const listing = await client.listCheckpoints({ project });
-  const items = listing.projects[0]?.items ?? [];
-  return items.some((c) => c.name === ref && (provider === undefined || c.provider === provider));
+): HubApiCheckpointItem[] {
+  return (listing?.projects[0]?.items ?? []).filter(
+    (c) => c.name === ref && (provider === undefined || c.provider === provider),
+  );
+}
+
+/**
+ * Where `ref` lives: this machine's store (by path) and/or the repo hub's (by
+ * repo). Refuses (returns an error string) a name found in both without
+ * `--local` / `--hub`, so `rm` and `set-default` never act on the wrong one.
+ */
+async function locateCheckpoint(
+  client: HubApiClient,
+  projectRoot: string,
+  repoHub: RepoHub | null,
+  ref: string,
+  opts: { provider?: string; local?: boolean; hub?: boolean },
+): Promise<
+  | { at: 'local'; rows: HubApiCheckpointItem[] }
+  | { at: 'hub'; rows: HubApiCheckpointItem[]; hub: RepoHub }
+  | { error: string }
+> {
+  if (opts.local && opts.hub) return { error: 'pass either --local or --hub, not both' };
+  if (opts.hub && !repoHub) {
+    return { error: 'no remote hub owns this project (or it has no origin); drop --hub' };
+  }
+  const local = opts.hub
+    ? []
+    : matching(await client.listCheckpoints({ project: projectRoot }), ref, opts.provider);
+  const remote =
+    repoHub && !opts.local
+      ? matching(
+          await onRepoHub(repoHub, (c) =>
+            c.listCheckpoints({
+              repo: repoHub.repo,
+              ...(repoHub.subdir ? { subdir: repoHub.subdir } : {}),
+            }),
+          ),
+          ref,
+          opts.provider,
+        )
+      : [];
+  if (local.length > 0 && remote.length > 0) {
+    return {
+      error: `checkpoint ${ref} exists both on this machine and on the hub at ${repoHub?.host ?? ''}; pass --local or --hub`,
+    };
+  }
+  if (remote.length > 0 && repoHub) return { at: 'hub', rows: remote, hub: repoHub };
+  if (local.length > 0) return { at: 'local', rows: local };
+  return { error: `checkpoint not found: ${ref} (see \`agentbox checkpoint ls\`)` };
 }
 
 const setDefaultSub = new Command('set-default')
-  .description('Pin a checkpoint as the project default (box.defaultCheckpoint)')
+  .description(
+    'Pin a checkpoint as the project default (box.defaultCheckpoint), or as the hub default for this repo when the checkpoint lives on the hub',
+  )
   .argument('[ref]', 'checkpoint name (omit with --clear)')
   .option('--clear', 'unset the project default instead of setting one')
   .option(
     '--provider <name>',
     'set the default for only this provider; without it, sets the cross-provider fallback',
   )
-  .action(async (ref: string | undefined, opts: { clear?: boolean; provider?: string }) => {
-    try {
-      const projectRoot = (await findProjectRoot(process.cwd())).root;
-      const providerArg = opts.provider as ProviderKind | undefined;
-      if (providerArg !== undefined && !checkpointProviders().includes(providerArg)) {
-        throw new Error(
-          `unknown provider '${opts.provider ?? ''}' (known: ${checkpointProviders().join(', ')})`,
-        );
-      }
-      const configKey = defaultCheckpointConfigKey(providerArg);
-      // Only BUILT-IN providers have a `box.defaultCheckpoint<P>` key; for a
-      // plugin, `defaultCheckpointConfigKey` falls back to the generic
-      // `box.defaultCheckpoint`, which EVERY provider without its own default
-      // reads. Writing that silently under a `--provider` flag would hand a
-      // plugin's snapshot to docker boxes, so say so instead of implying a
-      // per-provider write happened.
-      const perProvider = configKey !== 'box.defaultCheckpoint';
-      if (providerArg !== undefined && !perProvider) {
-        log.warn(
-          `${providerArg} is a plugin provider, which has no per-provider default key — ` +
-            `this sets the cross-provider ${configKey}, used by every provider without its own default.`,
-        );
-      }
-      const label =
-        providerArg && perProvider
-          ? `${providerArg} default checkpoint`
-          : 'project default checkpoint';
-      if (opts.clear) {
-        if (ref !== undefined) throw new Error('pass either a <ref> or --clear, not both');
-        // Pure local config write — no hub round-trip needed to CLEAR a pointer.
-        const rr = await unsetConfigValue('project', configKey, projectRoot);
-        process.stdout.write(
-          rr.existed
-            ? `cleared ${label}   (wrote ${rr.path})\n`
-            : `no ${label} was set   (${rr.path})\n`,
-        );
-        return;
-      }
-      if (ref === undefined)
-        throw new Error('missing <ref> (or pass --clear to unset the default)');
-      // Validate the ref against the hub's listing (agrees with `ls`/`rm`), then
-      // write the pointer into the LOCAL project config (there is no config route;
-      // for a co-located hub the store the hub lists IS this machine's).
-      await withHubClient({ preferLocal: true }, async (client) => {
-        const exists = await checkpointExists(client, projectRoot, ref, providerArg);
-        if (!exists) {
-          // Don't throw a plain Error here — withHubClient's mapper would render it
-          // as a "can't reach the hub" transport failure. Report + set the exit
-          // code directly (the ref genuinely resolved to nothing).
-          log.error(`checkpoint not found: ${ref} (see \`agentbox checkpoint ls\`)`);
-          process.exitCode = 2;
+  .option('--local', "use this machine's checkpoint (when the name also exists on the hub)")
+  .option('--hub', "use the hub's checkpoint for this repo (when the name also exists here)")
+  .action(
+    async (
+      ref: string | undefined,
+      opts: { clear?: boolean; provider?: string; local?: boolean; hub?: boolean },
+    ) => {
+      try {
+        const projectRoot = (await findProjectRoot(process.cwd())).root;
+        const providerArg = opts.provider as ProviderKind | undefined;
+        if (providerArg !== undefined && !checkpointProviders().includes(providerArg)) {
+          throw new Error(
+            `unknown provider '${opts.provider ?? ''}' (known: ${checkpointProviders().join(', ')})`,
+          );
+        }
+        const configKey = defaultCheckpointConfigKey(providerArg);
+        // Only BUILT-IN providers have a `box.defaultCheckpoint<P>` key; for a
+        // plugin, `defaultCheckpointConfigKey` falls back to the generic
+        // `box.defaultCheckpoint`, which EVERY provider without its own default
+        // reads. Writing that silently under a `--provider` flag would hand a
+        // plugin's snapshot to docker boxes, so say so instead of implying a
+        // per-provider write happened.
+        const perProvider = configKey !== 'box.defaultCheckpoint';
+        const label =
+          providerArg && perProvider
+            ? `${providerArg} default checkpoint`
+            : 'project default checkpoint';
+        if (opts.clear) {
+          if (ref !== undefined) throw new Error('pass either a <ref> or --clear, not both');
+          if (opts.hub) {
+            // The hub's default for this repo + provider.
+            if (!providerArg) throw new Error('--clear --hub needs --provider');
+            const repoHub = await resolveRepoHub(projectRoot);
+            if (!repoHub) throw new Error('no remote hub owns this project (or it has no origin)');
+            const res = await onRepoHub(repoHub, (c) =>
+              c.setCheckpointDefault({
+                repo: repoHub.repo,
+                ...(repoHub.subdir ? { subdir: repoHub.subdir } : {}),
+                provider: providerArg,
+                ref: null,
+              }),
+            );
+            if (!res) {
+              process.exitCode = 1;
+              return;
+            }
+            process.stdout.write(
+              res.previous
+                ? `cleared the hub's ${providerArg} default for ${res.repo} (was ${res.previous})\n`
+                : `the hub had no ${providerArg} default for ${res.repo}\n`,
+            );
+            return;
+          }
+          // Pure local config write — no hub round-trip needed to CLEAR a pointer.
+          const rr = await unsetConfigValue('project', configKey, projectRoot);
+          process.stdout.write(
+            rr.existed
+              ? `cleared ${label}   (wrote ${rr.path})\n`
+              : `no ${label} was set   (${rr.path})\n`,
+          );
           return;
         }
-        const rr = await setConfigValue('project', configKey, ref, projectRoot);
-        process.stdout.write(`${label} = ${ref}   (wrote ${rr.path})\n`);
-      });
-    } catch (err) {
-      handleLifecycleError(err);
-    }
-  });
+        if (ref === undefined)
+          throw new Error('missing <ref> (or pass --clear to unset the default)');
+        const repoHub = await resolveRepoHub(projectRoot);
+        // Validate the ref against the listings (agree with `ls`/`rm`). A ref on
+        // the hub becomes the hub's default for this repo; a local one is written
+        // into the LOCAL project config (there is no config route).
+        await withHubClient({ preferLocal: true }, async (client) => {
+          const found = await locateCheckpoint(client, projectRoot, repoHub, ref, {
+            ...(providerArg ? { provider: providerArg } : {}),
+            ...(opts.local ? { local: true } : {}),
+            ...(opts.hub ? { hub: true } : {}),
+          });
+          if ('error' in found) {
+            // Don't throw a plain Error here — withHubClient's mapper would render it
+            // as a "can't reach the hub" transport failure.
+            log.error(found.error);
+            process.exitCode = 2;
+            return;
+          }
+          if (found.at === 'hub') {
+            const providers = [...new Set(found.rows.map((c) => c.provider))];
+            const provider = providerArg ?? (providers.length === 1 ? providers[0] : undefined);
+            if (!provider) {
+              log.error(
+                `checkpoint ${ref} exists on the hub for ${providers.join(', ')}; pass --provider`,
+              );
+              process.exitCode = 2;
+              return;
+            }
+            const hub = found.hub;
+            const res = await onRepoHub(hub, (c) =>
+              c.setCheckpointDefault({
+                repo: hub.repo,
+                ...(hub.subdir ? { subdir: hub.subdir } : {}),
+                provider,
+                ref,
+              }),
+            );
+            if (!res) {
+              process.exitCode = 1;
+              return;
+            }
+            process.stdout.write(
+              `the hub's ${provider} default for ${res.repo}${res.subdir ? ` (${res.subdir})` : ''} = ${ref}   (hub ${hub.host})\n`,
+            );
+            return;
+          }
+          if (providerArg !== undefined && !perProvider) {
+            log.warn(
+              `${providerArg} is a plugin provider, which has no per-provider default key — ` +
+                `this sets the cross-provider ${configKey}, used by every provider without its own default.`,
+            );
+          }
+          const rr = await setConfigValue('project', configKey, ref, projectRoot);
+          process.stdout.write(`${label} = ${ref}   (wrote ${rr.path})\n`);
+        });
+      } catch (err) {
+        handleLifecycleError(err);
+      }
+    },
+  );
 
 const rmSub = new Command('rm')
-  .description('Delete a checkpoint (any provider that has it)')
+  .description(
+    'Delete a checkpoint (any provider that has it), here or on the hub that owns this project',
+  )
   .argument('<ref>', 'checkpoint name')
   .option('-y, --yes', 'skip the confirmation prompt')
   .option('--provider <name>', "delete only from this provider's store (default: all)")
-  .action(async (ref: string, opts: { yes?: boolean; provider?: string }) => {
-    try {
-      const projectRoot = (await findProjectRoot(process.cwd())).root;
-      if (!opts.yes) {
-        const ok = await confirm({ message: `Delete checkpoint ${ref}?`, initialValue: false });
-        if (!ok) {
-          log.info('cancelled');
+  .option('--local', "delete this machine's checkpoint (when the name also exists on the hub)")
+  .option('--hub', "delete the hub's checkpoint for this repo (when the name also exists here)")
+  .option(
+    '--segment <segment>',
+    'delete from an unmatched store group listed by `ls -g` (with --hub for one on the hub)',
+  )
+  .action(
+    async (
+      ref: string,
+      opts: { yes?: boolean; provider?: string; local?: boolean; hub?: boolean; segment?: string },
+    ) => {
+      try {
+        const projectRoot = (await findProjectRoot(process.cwd())).root;
+        if (!opts.yes) {
+          const ok = await confirm({ message: `Delete checkpoint ${ref}?`, initialValue: false });
+          if (!ok) {
+            log.info('cancelled');
+            return;
+          }
+        }
+        const report = (res: HubApiCheckpointRemove, where: string): void => {
+          for (const p of res.removed) {
+            process.stdout.write(`removed ${p} checkpoint ${ref}${where ? `  [${where}]` : ''}\n`);
+          }
+          for (const key of res.clearedKeys) log.info(`cleared project ${key} (was ${ref})`);
+          for (const p of res.clearedHubDefaults ?? []) {
+            log.info(`cleared the hub's ${p} default (was ${ref})`);
+          }
+          for (const key of res.warnedKeys) {
+            log.warn(
+              `${key} = ${ref} is set outside the per-project config (global or agentbox.yaml defaults) — clear it manually`,
+            );
+          }
+        };
+        const provider = opts.provider !== undefined ? { provider: opts.provider } : {};
+        if (opts.segment) {
+          const repoHub = opts.hub ? await resolveRepoHub(undefined) : null;
+          if (opts.hub && !repoHub) throw new Error('no remote hub is configured; drop --hub');
+          if (repoHub) {
+            const res = await onRepoHub(repoHub, (c) =>
+              c.deleteCheckpoint({ segment: opts.segment ?? '', ref, ...provider }),
+            );
+            if (res) report(res, `hub ${repoHub.host}`);
+            else process.exitCode = 1;
+            return;
+          }
+          await withHubClient({ preferLocal: true }, async (client) => {
+            report(
+              await client.deleteCheckpoint({ segment: opts.segment ?? '', ref, ...provider }),
+              '',
+            );
+          });
           return;
         }
-      }
-      await withHubClient({ preferLocal: true }, async (client) => {
-        const res = await client.deleteCheckpoint({
-          project: projectRoot,
-          ref,
-          provider: opts.provider,
-        });
-        for (const p of res.removed) process.stdout.write(`removed ${p} checkpoint ${ref}\n`);
-        for (const key of res.clearedKeys) log.info(`cleared project ${key} (was ${ref})`);
-        for (const key of res.warnedKeys) {
-          log.warn(
-            `${key} = ${ref} is set outside the per-project config (global or agentbox.yaml defaults) — clear it manually`,
+        const repoHub = await resolveRepoHub(projectRoot);
+        await withHubClient({ preferLocal: true }, async (client) => {
+          const found = await locateCheckpoint(client, projectRoot, repoHub, ref, {
+            ...provider,
+            ...(opts.local ? { local: true } : {}),
+            ...(opts.hub ? { hub: true } : {}),
+          });
+          if ('error' in found) {
+            log.error(found.error);
+            process.exitCode = 2;
+            return;
+          }
+          if (found.at === 'hub') {
+            const hub = found.hub;
+            const res = await onRepoHub(hub, (c) =>
+              c.deleteCheckpoint({
+                repo: hub.repo,
+                ...(hub.subdir ? { subdir: hub.subdir } : {}),
+                ref,
+                ...provider,
+              }),
+            );
+            if (res) report(res, `hub ${hub.host}`);
+            else process.exitCode = 1;
+            return;
+          }
+          report(
+            await client.deleteCheckpoint({ project: projectRoot, ref, ...provider }),
+            repoHub ? 'local' : '',
           );
-        }
-      });
-    } catch (err) {
-      handleLifecycleError(err);
-    }
-  });
+        });
+      } catch (err) {
+        handleLifecycleError(err);
+      }
+    },
+  );
 
 export const checkpointCommand = new Command('checkpoint')
   .alias('checkpoints')

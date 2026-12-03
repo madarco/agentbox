@@ -9,15 +9,19 @@ import {
 } from '@agentbox/relay';
 import { LIFECYCLE_ERROR_CATEGORIES, LIFECYCLE_STEPS } from '@agentbox/core';
 import {
-  ACTIVITY_EVENT_TYPES,
+  ACTIVITY_EVENT_TYPE_VALUES,
   LIFECYCLE_ERROR_CATEGORY_NAMES,
   LIFECYCLE_STEP_NAMES,
-} from '../app/(dashboard)/api/v1/lib/openapi';
-import { activityBoxContext, sweepActivityPrs, withBoxActivity } from '../lib/backend/activity';
-import { GET as getActivity } from '../app/(dashboard)/api/v1/activity/route';
-import { backgroundSettled } from '../lib/backend/background';
-import { measurePushResult } from '../lib/backend/push-measure';
-import type { BackendDeps, GhExec, TimelineBoxFact } from '../lib/backend/deps';
+} from '@agentbox/hub-api';
+import {
+  activityBoxContext,
+  sweepActivityPrs,
+  withBoxActivity,
+} from '../app/(approvals)/lib/activity';
+import { GET as getActivity } from '../app/(approvals)/api/v1/activity/route';
+import { backgroundSettled } from '../lib/background';
+import { measurePushResult } from '../app/(boxes)/lib/push-measure';
+import type { BackendDeps, GhExec, TimelineBoxFact } from '../lib/backend-deps';
 import type { HubBackend } from '../lib/boxes/backend-types';
 
 let store: ActivityStore;
@@ -330,7 +334,7 @@ describe('GET /api/v1/activity', () => {
   });
 
   it('documents exactly the ledger types', () => {
-    expect(ACTIVITY_EVENT_TYPES).toEqual([...ACTIVITY_TYPES]);
+    expect([...ACTIVITY_EVENT_TYPE_VALUES]).toEqual([...ACTIVITY_TYPES]);
   });
 
   it("documents exactly core's step names and error categories", () => {
@@ -340,6 +344,45 @@ describe('GET /api/v1/activity', () => {
 });
 
 describe('the PR sweep for boxes outside a workspace', () => {
+  it("files another organization's PRs under it", async () => {
+    const other = { organizationId: 'org_other', teamId: null };
+    await store.append(
+      [
+        {
+          id: 'w-other',
+          type: 'git.push',
+          at: new Date(Date.now() - 86_400_000).toISOString(),
+          boxId: 'box-o',
+          branch: 'agentbox/o',
+          repoUrl: 'git@github.com:acme/o.git',
+          projectKey: 'github.com/acme/o',
+          source: 'live',
+        },
+      ],
+      other,
+    );
+    const gh: GhExec = async () => ({
+      exitCode: 0,
+      stderr: '',
+      stdout: JSON.stringify([
+        {
+          number: 1,
+          title: 't',
+          url: 'https://github.com/acme/o/pull/1',
+          headRefName: 'agentbox/o',
+          baseRefName: 'main',
+          state: 'OPEN',
+          createdAt: new Date().toISOString(),
+        },
+      ]),
+    });
+    expect(await sweepActivityPrs({ ledger: store, gh })).toBe(1);
+    expect(await store.list({ types: ['pr.opened'] })).toEqual([]);
+    expect((await store.list({ types: ['pr.opened'] }, other)).map((e) => e.boxId)).toEqual([
+      'box-o',
+    ]);
+  });
+
   it('records the PRs of the branches the ledger knows, once, under the sync keys', async () => {
     await store.append([
       {

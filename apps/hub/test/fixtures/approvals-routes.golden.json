@@ -1,0 +1,1588 @@
+[
+  {
+    "call": "no backend: GET /approvals",
+    "status": 200,
+    "body": {
+      "approvals": []
+    }
+  },
+  {
+    "call": "no backend: POST /approvals/p1/answer",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "no backend: POST /approvals/p1/answer",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "hub backend unavailable (run the hub server)"
+      }
+    }
+  },
+  {
+    "call": "list: GET /approvals",
+    "status": 200,
+    "body": {
+      "approvals": [
+        {
+          "id": "p1",
+          "boxId": "box1",
+          "kind": "confirm",
+          "message": "approve p1?",
+          "detail": "git push origin main",
+          "defaultAnswer": "y",
+          "createdAt": 1796040000000
+        },
+        {
+          "id": "p2",
+          "boxId": "box1",
+          "kind": "confirm",
+          "message": "approve p2?",
+          "command": "git push",
+          "cwd": "/workspace",
+          "argv": ["git", "push"],
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000
+        },
+        {
+          "id": "p3",
+          "boxId": "box2",
+          "kind": "open-link",
+          "message": "open a link",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000,
+          "url": "https://example.com/pr/1"
+        },
+        {
+          "id": "p4",
+          "boxId": "box2",
+          "kind": "open-link",
+          "message": "open a link",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000,
+          "url": "https://example.com/pr/2",
+          "autoOpen": true
+        },
+        {
+          "id": "p5",
+          "boxId": "box3",
+          "kind": "select",
+          "message": "pick one",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000
+        }
+      ]
+    }
+  },
+  {
+    "call": "list ignores a query: GET /approvals?box=box1",
+    "status": 200,
+    "body": {
+      "approvals": [
+        {
+          "id": "p1",
+          "boxId": "box1",
+          "kind": "confirm",
+          "message": "approve p1?",
+          "detail": "git push origin main",
+          "defaultAnswer": "y",
+          "createdAt": 1796040000000
+        },
+        {
+          "id": "p2",
+          "boxId": "box1",
+          "kind": "confirm",
+          "message": "approve p2?",
+          "command": "git push",
+          "cwd": "/workspace",
+          "argv": ["git", "push"],
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000
+        },
+        {
+          "id": "p3",
+          "boxId": "box2",
+          "kind": "open-link",
+          "message": "open a link",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000,
+          "url": "https://example.com/pr/1"
+        },
+        {
+          "id": "p4",
+          "boxId": "box2",
+          "kind": "open-link",
+          "message": "open a link",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000,
+          "url": "https://example.com/pr/2",
+          "autoOpen": true
+        },
+        {
+          "id": "p5",
+          "boxId": "box3",
+          "kind": "select",
+          "message": "pick one",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000
+        }
+      ]
+    }
+  },
+  {
+    "call": "unparseable body: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body is not valid JSON"
+      }
+    }
+  },
+  {
+    "call": "empty body: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "answer must be 'y' or 'n'"
+      }
+    }
+  },
+  {
+    "call": "array body: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "null body: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "string body: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "number body: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "body must be a JSON object"
+      }
+    }
+  },
+  {
+    "call": "missing answer: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "answer must be 'y' or 'n'"
+      }
+    }
+  },
+  {
+    "call": "wrong answer: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "answer must be 'y' or 'n'"
+      }
+    }
+  },
+  {
+    "call": "answer not a string: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "answer must be 'y' or 'n'"
+      }
+    }
+  },
+  {
+    "call": "openedByClient not a boolean: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "openedByClient must be a boolean when present"
+      }
+    }
+  },
+  {
+    "call": "cancelled not a boolean: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "cancelled must be a boolean when present"
+      }
+    }
+  },
+  {
+    "call": "both flags wrong: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "openedByClient must be a boolean when present"
+      }
+    }
+  },
+  {
+    "call": "answer wrong and a flag wrong: POST /approvals/p1/answer",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "answer must be 'y' or 'n'"
+      }
+    }
+  },
+  {
+    "call": "unknown id: POST /approvals/nope/answer",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no pending approval"
+      }
+    }
+  },
+  {
+    "call": "encoded id: POST /approvals/a%20b/answer",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no pending approval"
+      }
+    }
+  },
+  {
+    "call": "approve: POST /approvals/p1/answer",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "approve again: POST /approvals/p1/answer",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "not_found",
+        "message": "no pending approval"
+      }
+    }
+  },
+  {
+    "call": "deny with cancelled false: POST /approvals/p2/answer",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "claim a link, text/plain: POST /approvals/p3/answer",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "dismiss: POST /approvals/p4/answer",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  {
+    "call": "list after answers: GET /approvals",
+    "status": 200,
+    "body": {
+      "approvals": [
+        {
+          "id": "p5",
+          "boxId": "box3",
+          "kind": "select",
+          "message": "pick one",
+          "defaultAnswer": "n",
+          "createdAt": 1796040000000
+        }
+      ]
+    }
+  },
+  {
+    "call": "resolutions",
+    "status": 0,
+    "body": {
+      "p1": {
+        "answer": "y"
+      },
+      "p2": {
+        "answer": "n"
+      },
+      "p3": {
+        "answer": "y",
+        "openedByClient": true
+      },
+      "p4": {
+        "answer": "n",
+        "cancelled": true
+      }
+    }
+  },
+  {
+    "call": "no ledger: GET /activity",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the activity ledger is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "no ledger, bad query: GET /activity?limit=0",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the activity ledger is not enabled on this hub"
+      }
+    }
+  },
+  {
+    "call": "all: GET /activity",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "since iso: GET /activity?since=2026-11-26",
+    "status": 200,
+    "body": {
+      "since": "2026-11-26T00:00:00.000Z",
+      "until": null,
+      "events": [
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "since and until: GET /activity?since=2026-11-25T00:00:00Z&until=2026-11-28T09:00:00.000Z",
+    "status": 200,
+    "body": {
+      "since": "2026-11-25T00:00:00.000Z",
+      "until": "2026-11-28T09:00:00.000Z",
+      "events": [
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "since duration: GET /activity?since=3d",
+    "status": 200,
+    "body": {
+      "since": "2026-11-27T12:00:00.000Z",
+      "until": null,
+      "events": [
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "until duration: GET /activity?until=2d",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": "2026-11-28T12:00:00.000Z",
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "blank since: GET /activity?since=%20&until=",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "bad since: GET /activity?since=7",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since must be an ISO-8601 time or a duration like 7d"
+      }
+    }
+  },
+  {
+    "call": "bad until: GET /activity?until=yesterday",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "until must be an ISO-8601 time or a duration like 7d"
+      }
+    }
+  },
+  {
+    "call": "types: GET /activity?type=box.created,%20git.push,,",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "unknown type: GET /activity?type=box.paused,box.exploded",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "type: unknown event type \"box.exploded\"",
+        "details": {
+          "types": [
+            "box.created",
+            "box.ready",
+            "box.failed",
+            "box.started",
+            "box.stopped",
+            "box.paused",
+            "box.resumed",
+            "box.destroyed",
+            "box.checkpointed",
+            "box.op-failed",
+            "git.push",
+            "pr.opened",
+            "pr.ready",
+            "pr.merged",
+            "pr.closed"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "call": "repeated type: GET /activity?type=git.push&type=pr.opened",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "box: GET /activity?box=box2",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "blank box: GET /activity?box=%20",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "order desc, limit 2: GET /activity?order=desc&limit=2",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "call": "order asc, limit 2: GET /activity?order=asc&limit=2",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "call": "order padded: GET /activity?order=%20desc%20&limit=1",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "call": "bad order: GET /activity?order=up",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "order must be asc or desc"
+      }
+    }
+  },
+  {
+    "call": "limit 0: GET /activity?limit=0",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 50000"
+      }
+    }
+  },
+  {
+    "call": "limit too big: GET /activity?limit=50001",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 50000"
+      }
+    }
+  },
+  {
+    "call": "limit max: GET /activity?limit=50000",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "limit not a number: GET /activity?limit=ten",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 50000"
+      }
+    }
+  },
+  {
+    "call": "limit fractional: GET /activity?limit=1.5",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 50000"
+      }
+    }
+  },
+  {
+    "call": "limit blank: GET /activity?limit=",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        },
+        {
+          "id": "a2",
+          "type": "box.ready",
+          "at": "2026-11-20T10:05:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "durationMs": 1234,
+          "steps": [
+            {
+              "step": "provision",
+              "ms": 1000,
+              "ok": true
+            },
+            {
+              "step": "register",
+              "ms": 234,
+              "ok": true
+            }
+          ]
+        },
+        {
+          "id": "a3",
+          "type": "git.push",
+          "at": "2026-11-25T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "branch": "agentbox/smoke",
+          "commits": 3,
+          "filesChanged": 4,
+          "additions": 50,
+          "deletions": 2,
+          "hostOnly": false
+        },
+        {
+          "id": "a4",
+          "type": "pr.opened",
+          "at": "2026-11-26T09:00:00.000Z",
+          "source": "live",
+          "actor": "github",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7,
+            "url": "https://github.com/acme/storefront/pull/7"
+          }
+        },
+        {
+          "id": "a5",
+          "type": "pr.merged",
+          "at": "2026-11-27T09:00:00.000Z",
+          "source": "backfill",
+          "boxId": "box1",
+          "pr": {
+            "repo": "acme/storefront",
+            "number": 7
+          }
+        },
+        {
+          "id": "a6",
+          "type": "box.op-failed",
+          "at": "2026-11-28T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2",
+          "errorCategory": "network",
+          "op": "pause"
+        },
+        {
+          "id": "a7",
+          "type": "box.resumed",
+          "at": "2026-11-29T09:00:00.000Z",
+          "source": "live",
+          "boxId": "box2"
+        },
+        {
+          "id": "a8",
+          "type": "git.push",
+          "at": "2026-11-30T11:00:00.000Z",
+          "source": "live",
+          "boxId": "box1",
+          "hostOnly": true
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "call": "limit negative: GET /activity?limit=-1",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "limit must be an integer from 1 to 50000"
+      }
+    }
+  },
+  {
+    "call": "two errors: since first: GET /activity?since=x&order=up",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "since must be an ISO-8601 time or a duration like 7d"
+      }
+    }
+  },
+  {
+    "call": "two errors: type before order: GET /activity?order=up&type=nope",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "type: unknown event type \"nope\"",
+        "details": {
+          "types": [
+            "box.created",
+            "box.ready",
+            "box.failed",
+            "box.started",
+            "box.stopped",
+            "box.paused",
+            "box.resumed",
+            "box.destroyed",
+            "box.checkpointed",
+            "box.op-failed",
+            "git.push",
+            "pr.opened",
+            "pr.ready",
+            "pr.merged",
+            "pr.closed"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "call": "two errors: order before limit: GET /activity?limit=0&order=up",
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "order must be asc or desc"
+      }
+    }
+  },
+  {
+    "call": "unknown param: GET /activity?foo=bar&limit=1",
+    "status": 200,
+    "body": {
+      "since": null,
+      "until": null,
+      "events": [
+        {
+          "id": "a1",
+          "type": "box.created",
+          "at": "2026-11-20T10:00:00.000Z",
+          "source": "live",
+          "actor": "human",
+          "boxId": "box1",
+          "boxName": "smoke",
+          "provider": "docker",
+          "agent": "claude",
+          "account": "claude/work",
+          "repoUrl": "git@github.com:acme/storefront.git",
+          "projectKey": "github.com/acme/storefront",
+          "workspaceId": "w1",
+          "managerId": "m1",
+          "jobId": "j1",
+          "size": "cx23",
+          "location": "nbg1",
+          "landedLocation": "nbg1"
+        }
+      ],
+      "truncated": true
+    }
+  },
+  {
+    "call": "failing ledger: GET /activity",
+    "status": 503,
+    "body": {
+      "error": {
+        "code": "backend_unavailable",
+        "message": "the activity ledger could not be read: pg down"
+      }
+    }
+  }
+]

@@ -1,6 +1,7 @@
 // The live summary slice (docs/agent-live-status-plan.md, Phase 3): the store's
 // live row, the box join (reported session id, else the latest binding), the
 // payload enrichment and the 30s per-box notify throttle.
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -9,9 +10,9 @@ import {
   type HistoryFrame,
   type HistoryRecord,
 } from '@agentbox/core';
-import { createHistoryService, type HistoryArchive } from '../lib/backend/history';
+import { createHistoryService, type HistoryArchive } from '../app/(history)/lib/history';
 import { openSqliteHistoryRepo } from '../lib/history-sqlite';
-import { createLiveStatus, currentSessionKey, liveUsage } from '../lib/backend/live-status';
+import { createLiveStatus, currentSessionKey, liveUsage } from '../app/(boxes)/lib/live-status';
 import type { Box } from '../lib/boxes/types';
 
 // A stand-in agent whose lines ARE records: the real parsers have their own tests.
@@ -101,7 +102,7 @@ describe('live summary store', () => {
       usage('m2', 20, '2026-11-24T10:00:03Z', 0.25),
       { kind: 'context', tokens: 1234 },
     ]);
-    let row = (await repo.liveRow(`${AGENT}:sess-a`))!;
+    let row = (await repo.liveRow(`${AGENT}:sess-a`, ALL_ORGANIZATIONS))!;
     expect(row.activity).toBe('Bash: npm test');
     expect(liveUsage(row)).toEqual({
       input: 30,
@@ -113,10 +114,10 @@ describe('live summary store', () => {
       updatedAt: '2026-11-24T10:00:03Z',
     });
     await ship('b1', 'sess-a', [{ kind: 'activity', text: 'add GET /time', plan: true }]);
-    row = (await repo.liveRow(`${AGENT}:sess-a`))!;
+    row = (await repo.liveRow(`${AGENT}:sess-a`, ALL_ORGANIZATIONS))!;
     expect(row.plan).toBe('add GET /time');
     await ship('b1', 'sess-a', [{ kind: 'activity', text: '', plan: true }]);
-    expect((await repo.liveRow(`${AGENT}:sess-a`))!.plan).toBeNull();
+    expect((await repo.liveRow(`${AGENT}:sess-a`, ALL_ORGANIZATIONS))!.plan).toBeNull();
   });
 
   it("prefers the agent's own cumulative totals over the usage sum", async () => {
@@ -134,7 +135,7 @@ describe('live summary store', () => {
       },
       { kind: 'context', tokens: 6500, window: 258400 },
     ]);
-    expect(liveUsage((await repo.liveRow(`${AGENT}:sess-t`))!)).toEqual({
+    expect(liveUsage((await repo.liveRow(`${AGENT}:sess-t`, ALL_ORGANIZATIONS))!)).toEqual({
       input: 500,
       output: 50,
       cacheRead: 9000,
@@ -290,7 +291,7 @@ describe('live status slice', () => {
   it('a file reset clears the live row', async () => {
     const { repo, svc, ship } = await rig();
     await ship('b1', 'rw', [{ kind: 'activity', text: 'stale line' }]);
-    expect((await repo.liveRow(`${AGENT}:rw`))?.activity).toBe('stale line');
+    expect((await repo.liveRow(`${AGENT}:rw`, ALL_ORGANIZATIONS))?.activity).toBe('stale line');
     const data = Buffer.from(`${JSON.stringify({ kind: 'turn', role: 'user', text: 'new' })}\n`);
     const r = await svc.ingest({
       origin: { boxId: 'b1', boxName: 'b1', provider: 'docker' },
@@ -303,7 +304,7 @@ describe('live status slice', () => {
       reset: true,
     });
     expect(r.ok).toBe(true);
-    expect((await repo.liveRow(`${AGENT}:rw`))?.activity ?? null).toBeNull();
+    expect((await repo.liveRow(`${AGENT}:rw`, ALL_ORGANIZATIONS))?.activity ?? null).toBeNull();
   });
 
   it('without a reported session id, a newer session of the box still notifies', async () => {

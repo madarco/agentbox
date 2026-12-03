@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { projectBaseName } from '@agentbox/config';
 import { workspaceProjectId, workspaceProjectIds } from '@agentbox/relay';
 import {
   HUB_WORKER_CLONE_PREFIX,
   deriveRepoLabel,
   isHubWorkerClone,
+  isLabRegistration,
+  registrationNameSource,
   registrationProjectKey,
-} from '../lib/boxes/project-key';
+} from '../app/(projects)/lib/project-key';
 
 const CLONE = `/tmp/${HUB_WORKER_CLONE_PREFIX}f9d4a8ab-e57d-428c-9464-f5eca4bef594`;
 
@@ -117,5 +120,45 @@ describe('deriveRepoLabel', () => {
 
   it('passes an unrecognizable remote through', () => {
     expect(deriveRepoLabel('weird')).toBe('weird');
+  });
+});
+
+describe('the /workspace a PC sends for a box it adopted with no checkout', () => {
+  const adopted = {
+    name: 'wispy-fox',
+    originUrl: 'https://github.com/o/r.git',
+    worktrees: [{ hostMainRepo: '/workspace' }],
+  };
+
+  it('is the path inside the box, so the repo keys and names the project', () => {
+    const reg = { ...adopted, backend: 'e2b' };
+    const onHub = { ...adopted, backend: 'e2b', worktrees: [{ hostMainRepo: CLONE }] };
+    expect(registrationProjectKey(reg)).toEqual(registrationProjectKey(onHub));
+    expect(projectBaseName(registrationNameSource(reg))).toBe('o/r');
+  });
+
+  it('groups by repo even when an older CLI stamped it as the origin folder', () => {
+    const stamped = { ...adopted, backend: 'e2b', originFolder: '/workspace' };
+    expect(projectBaseName(registrationNameSource(stamped))).toBe('o/r');
+  });
+
+  it('stays a folder for a docker box', () => {
+    expect(projectBaseName(registrationNameSource({ ...adopted, backend: 'docker' }))).toBe(
+      'workspace',
+    );
+  });
+});
+
+describe('a lab box registered by another machine', () => {
+  it('is recognised, and named after the lab rather than its `project` folder', () => {
+    const reg = {
+      name: 'lab-1',
+      worktrees: [{ hostMainRepo: '/Users/u/.agentbox/hub/bench-lab/project' }],
+    };
+    expect(isLabRegistration(reg)).toBe(true);
+    expect(projectBaseName(registrationNameSource(reg))).toBe('bench-lab');
+    expect(isLabRegistration({ name: 'b', worktrees: [{ hostMainRepo: '/u/app/project' }] })).toBe(
+      false,
+    );
   });
 });

@@ -81,7 +81,8 @@ export function resolveCarryFlags(args: {
  * secrets. `-y` alone deliberately does not answer this question.
  */
 export async function runCarryGate(args: CarryGateArgs): Promise<CarryGateResult> {
-  const { items, replacements } = await loadCarrySpec(args.projectRoot);
+  const { items, replacements, warnings } = await loadCarrySpec(args.projectRoot);
+  for (const w of warnings) log.warn(`carry: ${w}`);
   if (items.length === 0) return { decision: 'approve', entries: [] };
 
   const cfg = await loadEffectiveConfig(args.projectRoot);

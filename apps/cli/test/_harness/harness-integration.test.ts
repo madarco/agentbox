@@ -89,16 +89,17 @@ describe.skipIf(!hasPty)('drive harness integration', () => {
     // the screen and assert it contains the expected echo.
     const wait = await execa(
       'pnpm',
-      ['drive', 'wait', sessionId, '--text', 'echo: hello', '--timeout', '5000'],
-      { cwd: REPO_ROOT, reject: false, timeout: 10_000 },
+      ['drive', 'wait', sessionId, '--text', 'echo: hello', '--timeout', '15000'],
+      { cwd: REPO_ROOT, reject: false, timeout: 20_000 },
     );
     expect(wait.exitCode, `wait stderr: ${wait.stderr}`).toBe(0);
     const screen = await execa('pnpm', ['drive', 'screen', sessionId], {
       cwd: REPO_ROOT,
       reject: false,
-      timeout: 5_000,
+      timeout: 10_000,
     });
     expect(screen.exitCode).toBe(0);
     expect(screen.stdout).toMatch(/echo: hello/);
-  });
+    // Three pnpm subprocesses: longer than vitest's 5 s default on a loaded runner.
+  }, 40_000);
 });

@@ -36,9 +36,23 @@ const spec =
 
 const set = (...v: string[]): ReadonlySet<string> => new Set(v);
 
+/**
+ * A docker box's size: a coarse label of the machine the engine runs on, the
+ * chip family, the docker VM's vCPUs and its memory in GB (`apple-m3-8c-8g`,
+ * `x86-16c-32g`). Hubs that know it send it (older ones send no size); nothing
+ * finer (no model name, no host name).
+ */
+export const DOCKER_MACHINE_RE =
+  /^(apple-m[1-9](?:-pro|-max|-ultra)?|x86|arm)-([1-9]\d{0,2})c-([1-9]\d{0,3})g$/;
+
+const dockerMachine = (size: string): boolean => {
+  const m = DOCKER_MACHINE_RE.exec(size);
+  return !!m && Number(m[2]) <= 256 && Number(m[3]) <= 2048;
+};
+
 /** `null` = the provider reports none: any value is shown as other. */
 export const BENCH_CATALOG: Record<string, Allow> = {
-  docker: { sizes: null, locations: set('local') },
+  docker: { sizes: dockerMachine, locations: set('local') },
   'remote-docker': { sizes: null, locations: null },
   host: { sizes: null, locations: null },
   hetzner: {
@@ -135,6 +149,11 @@ export const BENCH_CATALOG: Record<string, Allow> = {
       'dxb1',
     ),
   },
+  // Community provider plugins (no regions). islo and tenki size a box by
+  // `cpu-memory[-disk]` in GB; Sprites have fixed resources and no size.
+  islo: { sizes: spec({ cpu: 16, mem: 64, disk: 200 }), locations: null },
+  sprites: { sizes: null, locations: null },
+  tenki: { sizes: spec({ cpu: 16, mem: 64, disk: 1000 }), locations: null },
 };
 
 const allowed = (v: string, a: Allow['sizes']): boolean =>
@@ -149,6 +168,35 @@ export function displaySize(provider: string, size: string | null): string | nul
 export function displayLocation(provider: string, location: string | null): string | null {
   if (location === null) return null;
   return allowed(location, BENCH_CATALOG[provider]?.locations ?? null) ? location : 'other';
+}
+
+const CHIP: Record<string, string> = { x86: 'x86', arm: 'Arm' };
+
+/** Boxes with no size to name: your own machine, or a plugin with fixed resources. */
+const NO_SIZE = new Set(['docker', 'remote-docker', 'sprites']);
+export const hasNoSize = (provider: string): boolean => NO_SIZE.has(provider);
+
+/**
+ * A displayed size as people read it: a docker machine label spelled out
+ * (`apple-m3-pro-12c-18g` is "Apple M3 Pro, 12 vCPU, 18 GB"), anything else as is.
+ */
+export function sizeLabel(provider: string, size: string | null): string | null {
+  if (size === null || provider !== 'docker') return size;
+  const m = DOCKER_MACHINE_RE.exec(size);
+  if (!m) return size;
+  const chip =
+    (Object.hasOwn(CHIP, m[1]!) ? CHIP[m[1]!] : undefined) ??
+    m[1]!
+      .split('-')
+      .map((w) =>
+        w === 'apple'
+          ? 'Apple'
+          : w.length <= 2
+            ? w.toUpperCase()
+            : w[0]!.toUpperCase() + w.slice(1),
+      )
+      .join(' ');
+  return `${chip}, ${m[2]} vCPU, ${m[3]} GB`;
 }
 
 /** A model as the page shows it: a public id that is already canonical, else `other`. */
@@ -171,7 +219,16 @@ type Row = Record<string, unknown> & {
  * one `other` cell instead of a new row each.
  */
 export function displayRow(section: BenchSection, raw: unknown): { key: string; row: unknown } {
-  const r = raw as Row;
+  // The docker engine's runtime and host are not shown yet: dropped here, so one
+  // address still counts as one capped hub per displayed cell. Filters that show
+  // them must keep that cap per displayed cell, not per engine variant.
+  const {
+    runtime: _runtime,
+    host: _host,
+    ...r
+  } = raw as Row & { runtime?: unknown; host?: unknown };
+  void _runtime;
+  void _host;
   const size = displaySize(r.provider, r.size);
   const location = displayLocation(r.provider, r.location);
   switch (section) {

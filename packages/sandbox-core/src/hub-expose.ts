@@ -23,6 +23,18 @@ export const EXPOSED_HUB_PROFILE = 'hetzner';
 export const EXPOSED_HUB_ENV = 'AGENTBOX_HUB_EXPOSED';
 
 /**
+ * True in a deployed control box (its hub, or a child it spawned), whose home is
+ * a server's and nobody's agent config. Keyed on the create worker and not on
+ * `AGENTBOX_HUB_PROFILE`: `agentbox create` merges `control-plane.env` into the
+ * env of a PC's CLI, so the profile reads `hetzner` there too.
+ */
+export function isDeployedHubProcess(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return env.AGENTBOX_HUB_WORKER === 'on' && env[EXPOSED_HUB_ENV] !== '1';
+}
+
+/**
  * Parse an `.env`-style file body into a map. Same shape as the CLI's env-file
  * reader; duplicated here (one tiny regex) so sandbox-core needs no CLI import.
  */
@@ -90,6 +102,7 @@ export function buildExposedHubEnv(
 const CONTROL_PLANE_HUB_IDENTITY_ENV = [
   'AGENTBOX_HUB_PROFILE',
   EXPOSED_HUB_ENV,
+  'AGENTBOX_HUB_WORKER',
   'AGENTBOX_HUB_AUTH',
   'AGENTBOX_HUB_API_KEY',
   'AGENTBOX_HUB_PUBLIC_URL',

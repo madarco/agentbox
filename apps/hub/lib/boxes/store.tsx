@@ -4,7 +4,7 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { Box, HubState, Project } from './types';
 
 // Read-only data context. The dashboard layout (a server component) reads the
-// host state and passes it in as `data`; a lifecycle server action +
+// host state and passes it in as `data`; a lifecycle call +
 // router.refresh() re-runs the layout, so the context always reflects the
 // latest server render (no client-side mutation, no mock store).
 interface HubContextValue {

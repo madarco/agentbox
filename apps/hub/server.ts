@@ -14,8 +14,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import next from 'next';
-import { BUILT_IN_DEFAULTS, loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
-import { primaryAgent } from '@agentbox/core';
+import {
+  BUILT_IN_DEFAULTS,
+  isProviderKind,
+  loadEffectiveConfig,
+  tryGetMachineId,
+} from '@agentbox/config';
+import { ALL_ORGANIZATIONS, primaryAgent, type TenantScope } from '@agentbox/core';
 import {
   makeStore,
   FsCustodyStore,
@@ -37,15 +42,18 @@ import {
   readState,
   registryRefForSha,
   benchLabEnabled,
+  listProviderDescriptors,
   readSecretsEnvValue,
   writeManagedSecrets,
+  isDeployedHubProcess,
 } from '@agentbox/sandbox-core';
-import { createHubBackend, listProviderSandboxes } from './lib/hub-backend';
+import { createHubBackend } from './lib/hub-backend';
+import { listProviderSandboxes } from './app/(system)/lib/prune';
 import type { HubBackend } from './lib/boxes/backend-types';
-import { HEARTBEAT_INTERVAL_MS } from './lib/backend/managers';
+import { HEARTBEAT_INTERVAL_MS } from './app/(workspaces)/lib/managers';
 import { startManagerHeartbeats } from './lib/manager-heartbeat';
 import { startPtyJanitor } from './lib/pty-janitor';
-import { createLimitWatch, type OnLimit } from './lib/backend/account-limit-watch';
+import { createLimitWatch, type OnLimit } from './app/(subscriptions)/lib/account-limit-watch';
 import {
   askPrompt,
   askMcpApproval,
@@ -53,58 +61,68 @@ import {
   configureTimelineSinkFromConfig,
   type RelayServerHandle,
   ensureActivityBackfill,
+  isLocalRequest,
   openActivityLedger,
   resolveControlBox,
 } from '@agentbox/relay';
-import { startActivityPrSweep } from './lib/backend/activity';
-import { defaultGhExec } from './lib/backend/github-prs';
+import { startActivityPrSweep } from './app/(approvals)/lib/activity';
+import { defaultGhExec } from './app/(workspaces)/lib/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
-import { configureHubGitCredentials } from './lib/git-auth';
+import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
 import { cloudBackendLoader } from './lib/provider-importers';
 import {
   DEVICE_ID_HEADER,
+  DEVICE_ORGANIZATION_HEADER,
+  DEVICE_TEAM_HEADER,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
-  isLoopbackAddress,
   sourceAddress,
 } from './lib/peer';
-import { createDeviceService, type DeviceService } from './lib/backend/devices';
-import { borrowingAgentIds, subscriptionOf } from './lib/backend/accounts';
+import { createDeviceService, type DeviceService } from './app/(devices)/lib/devices';
+import { stripGateHeaders } from './lib/request-scope';
+import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
   createHistoryService,
   type BoxPlacement,
   type HistoryService,
-} from './lib/backend/history';
-import { createMemoryService, type MemoryService } from './lib/backend/history-memory';
-import { createPerfService, type PerfService } from './lib/backend/perf';
-import { createPerfTurnsService, type PerfTurnsService } from './lib/backend/perf-turns';
-import { placementFromLedger, placementOfBox } from './lib/backend/perf-placement';
+} from './app/(history)/lib/history';
+import { createMemoryService, type MemoryService } from './app/(history)/lib/history-memory';
+import { createPerfService, type PerfService } from './app/(benchmarks)/lib/perf';
+import { createPerfTurnsService, type PerfTurnsService } from './app/(benchmarks)/lib/perf-turns';
+import { placementFromLedger, placementOfBox } from './app/(benchmarks)/lib/perf-placement';
 import {
   createBenchShareService,
   fileBenchShareStore,
   type BenchShareConfig,
   type BenchSource,
   type BoxPlace,
-} from './lib/backend/bench-share';
-import { createSessionMaterializer } from './lib/backend/history-materialize';
+} from './app/(benchmarks)/lib/bench-share';
+import { createSessionMaterializer } from './app/(history)/lib/history-materialize';
+import { hubRunsOnPc } from './app/(skills)/lib/skills-pc';
 import {
   createLabService,
   type LabConfig,
   type LabScheduleConfig,
   type LabService,
-} from './lib/backend/bench-lab';
+} from './app/(benchmarks)/lib/bench-lab';
 import { ensureLabProjectDir } from './lib/bench-lab-project';
-import { createLabSender } from './lib/backend/bench-lab-send';
-import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/backend/mcp';
-import { historyMcpTools } from './lib/backend/mcp-history';
-import { skillsMcpTools } from './lib/backend/mcp-skills';
-import { createSkillProposals } from './lib/backend/skill-proposals';
+import { createLabSender } from './app/(benchmarks)/lib/bench-lab-send';
+import { pluginCell } from './app/(benchmarks)/lib/bench-lab-matrix';
+import {
+  createDockerMachine,
+  engineClassFromFacts,
+  type EngineClass,
+} from './app/(benchmarks)/lib/docker-machine';
+import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-server';
+import { historyMcpTools } from './app/(history)/lib/mcp-history';
+import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
+import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import {
   buildContribution,
   ContributionStore,
   createContributionPusher,
-} from './lib/backend/usage-contrib';
+} from './app/(usage)/lib/usage-contrib';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = Number.parseInt(process.env.AGENTBOX_HUB_PORT ?? '8787', 10);
@@ -154,13 +172,19 @@ function bearerOf(header: string | undefined): string {
 
 /** The devices service in the relay's terms (it carries no hub types). */
 function relayDeviceAuth(devices: DeviceService): {
-  verify(token: string): { id: string; label: string } | null;
+  verify(token: string): { id: string; label: string; tenant: TenantScope } | null;
   onRevoked(listener: (deviceId: string) => void): () => void;
 } {
   return {
     verify: (token) => {
       const d = devices.verifyToken(token);
-      return d ? { id: d.id, label: d.label } : null;
+      return d
+        ? {
+            id: d.id,
+            label: d.label,
+            tenant: { organizationId: d.organizationId, teamId: d.teamId },
+          }
+        : null;
     },
     onRevoked: (l) => devices.onRevoked(l),
   };
@@ -264,7 +288,7 @@ async function benchPlaceOf(boxId: string): Promise<BoxPlace | null> {
 
 /** The anonymous benchmark sender (benchmark Phase 5); idle while bench.share is off. */
 function openBenchShare(dbPath: string): void {
-  let labRefsRepo: Promise<import('./lib/backend/bench-lab').LabRepo> | null = null;
+  let labRefsRepo: Promise<import('./app/(benchmarks)/lib/bench-lab').LabRepo> | null = null;
   let source: Promise<BenchSource | null> | null = null;
   const service = createBenchShareService({
     store: fileBenchShareStore(path.join(path.dirname(dbPath), 'bench-share.json')),
@@ -277,6 +301,12 @@ function openBenchShare(dbPath: string): void {
         })),
     ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
     placeOf: benchPlaceOf,
+    dockerMachine: () => dockerMachine.machine(),
+    remoteBoxes: async () =>
+      (await cachedBoxes())
+        .filter((b) => placementOfBox(b).provider === 'remote-docker' && b.cloud?.sandboxId)
+        .map((b) => b.id),
+    remoteEngine: remoteEngineOf,
     config: benchShareConfig,
     retentionDays: perfRetentionDays,
     // Lab boxes are our own synthetic runs, never user data. Read from the lab
@@ -285,7 +315,7 @@ function openBenchShare(dbPath: string): void {
     exclude: async () => {
       labRefsRepo ??= import('./lib/bench-lab-sqlite').then((m) => m.openSqliteLabRepo(dbPath));
       try {
-        return (await labRefsRepo).labRefs();
+        return (await labRefsRepo).labRefs(ALL_ORGANIZATIONS);
       } catch (e) {
         labRefsRepo = null;
         throw e;
@@ -333,7 +363,25 @@ async function benchLabSettings(): Promise<LabConfig & LabScheduleConfig> {
     retentionDays: g?.retentionDays ?? d.retentionDays,
     schedule: g?.schedule ?? d.schedule,
     at: g?.at ?? d.at,
+    role: g?.role ?? d.role,
   };
+}
+
+/** The docker engine's machine label and this hub's lab role (docker-machine.ts). */
+const dockerMachine = createDockerMachine();
+
+/**
+ * A remote-docker box's engine class (runtime, host), probed over its host's
+ * SSH. Only the two enums are kept: the host's docker info and DMI vendor text
+ * never leave this function.
+ */
+async function remoteEngineOf(boxId: string): Promise<EngineClass | null> {
+  const box = (await cachedBoxes()).find((b) => b.id === boxId);
+  const sandboxId = box?.cloud?.sandboxId;
+  if (!sandboxId) return null;
+  const { probeHostFacts } = await import('@agentbox/sandbox-remote-docker');
+  const facts = await probeHostFacts(sandboxId);
+  return facts ? engineClassFromFacts(facts) : null;
 }
 
 /** Lab benchmark runs (docs/bench-lab-plan.md, Phase 1); needs the backend. */
@@ -360,8 +408,14 @@ async function openBenchLab(
     })().finally(() => {
       registering = null;
     }));
+  // The lab measures its own boxes by id, whichever organization's they are.
   const turnRows = (boxId: string, sinceMs: number) =>
-    perfTurns?.rows({ sinceMs, untilMs: Date.now() + 60_000, boxId }) ?? {
+    perfTurns?.rows({
+      sinceMs,
+      untilMs: Date.now() + 60_000,
+      boxId,
+      tenant: ALL_ORGANIZATIONS,
+    }) ?? {
       turns: [],
       errors: [],
     };
@@ -370,6 +424,7 @@ async function openBenchLab(
       boxId,
       Math.max(sinceMs, Date.now() - perf.retentionDays * 86_400_000),
       Date.now() + 60_000,
+      ALL_ORGANIZATIONS,
     ) ?? null;
   const repo = await openSqliteLabRepo(dbPath);
   let source: Promise<BenchSource | null> | null = null;
@@ -384,6 +439,7 @@ async function openBenchLab(
         })),
     ledger: () => globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
     placeOf: benchPlaceOf,
+    dockerMachine: () => dockerMachine.machine(),
     enabled: benchLabEnabled,
     endpoint: async () =>
       (await loadEffectiveConfig(homedir())).layers.global.values.bench?.lab?.endpoint,
@@ -391,7 +447,7 @@ async function openBenchLab(
     token: () =>
       readSecretsEnvValue('AGENTBOX_BENCH_LAB_TOKEN') ?? process.env.AGENTBOX_BENCH_LAB_TOKEN,
     unbuilt: () => {
-      const done = repo.listRuns(50).filter((r) => r.state !== 'running');
+      const done = repo.listRuns(50, ALL_ORGANIZATIONS).filter((r) => r.state !== 'running');
       const built = repo.sendStates(done.map((r) => r.id));
       return done
         .filter((r) => !built.has(r.id))
@@ -435,10 +491,10 @@ async function openBenchLab(
             carrySkip: true,
           },
         }),
-      getJob: (id) => backend.getJob(id),
+      getJob: (id) => backend.getJob(id, ALL_ORGANIZATIONS),
       destroy: (id) => backend.destroy(id),
       boxes: async () =>
-        (await backend.getData()).boxes
+        (await backend.getData({ tenant: ALL_ORGANIZATIONS })).boxes
           .filter((b) => !b.id.startsWith('job:'))
           .map((b) => ({ id: b.id, ...(b.name ? { name: b.name } : {}) })),
       sandboxes: (provider) => listProviderSandboxes(provider),
@@ -455,6 +511,15 @@ async function openBenchLab(
     },
     config: benchLabSettings,
     schedule: benchLabSettings,
+    dockerMachine: () => dockerMachine.machine(),
+    remoteEngine: remoteEngineOf,
+    matrixContext: async (role) => ({
+      role: await dockerMachine.role(role),
+      // Plugin providers (not in the built-in table), each at its default.
+      plugins: listProviderDescriptors()
+        .filter((d) => !isProviderKind(d.name))
+        .map((d) => pluginCell({ id: d.name, sizes: d.sizes, regions: d.regions })),
+    }),
     enabled: benchLabEnabled,
     sizesOf: (provider) => {
       const d = resolveProviderDescriptor(provider);
@@ -559,6 +624,8 @@ async function main(): Promise<void> {
       'agentbox-hub: no GitHub token stored — git push/clone will only work if a GitHub App is configured (hub.gitAuth=app)\n',
     );
   }
+  // Per-owner GitHub accounts: same timing constraint as above.
+  await activateHubGitAccounts((line) => process.stdout.write(`agentbox-hub: ${line}\n`));
 
   // The relay resolves cloud backends (git push / download / gh pr head probe)
   // through an injected loader — its own bundle carries no provider packages and
@@ -611,12 +678,14 @@ async function main(): Promise<void> {
   globalThis.__AGENTBOX_HUB_HISTORY = history;
   // Box claude sessions written into this PC's `~/.claude/projects` (usage
   // dashboard Phase 4a). `history.materialize` is read per project on every write.
-  const materializer = history
-    ? createSessionMaterializer({
-        history,
-        log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
-      })
-    : undefined;
+  // Only where this machine is a PC: nobody runs claude in a deployed hub's home.
+  const materializer =
+    history && hubRunsOnPc()
+      ? createSessionMaterializer({
+          history,
+          log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+        })
+      : undefined;
   materializer?.start();
   // The activity ledger (usage dashboard Phase 1). Opened before the relay,
   // whose push and create-job hooks and autopause loop write to it. Like
@@ -741,7 +810,11 @@ async function main(): Promise<void> {
   };
   globalThis.__AGENTBOX_HUB_MCP = {
     handle: (message, opts) =>
-      mcpServer.handle(message, { ...hubMcpScope, skillBytes: opts?.skillBytes === true }),
+      mcpServer.handle(message, {
+        ...hubMcpScope,
+        skillBytes: opts?.skillBytes === true,
+        ...(opts?.tenant ? { tenant: opts.tenant } : {}),
+      }),
   };
 
   const daemon = await startRelayDaemon({
@@ -755,7 +828,9 @@ async function main(): Promise<void> {
     ...(history ? { history } : {}),
     ...(memory ? { memory } : {}),
     mcp: (scope, message) => mcpServer.handle(message, scope),
-    ...(perf ? { onBoxStatus: (boxId, snapshot) => perf.ingest(boxId, snapshot) } : {}),
+    ...(perf
+      ? { onBoxStatus: (boxId, snapshot, tenant) => perf.ingest(boxId, snapshot, tenant) }
+      : {}),
     // A device token is accepted wherever a PC used the shared admin token.
     ...(devices ? { deviceAuth: relayDeviceAuth(devices) } : {}),
     // Custody carries project seed tars, which dwarf the relay's 1 MiB
@@ -785,10 +860,11 @@ async function main(): Promise<void> {
       // Stamp the loopback verdict for the peer-gated Next routes (custody
       // byte-read). We own the socket here, so req.socket.remoteAddress is the real
       // peer; STRIP any client-supplied copy first so a remote caller can't forge
-      // "I'm loopback", then set it only when the peer truly is loopback. Absence
-      // (the delete) means non-loopback — fail-closed. See lib/peer.ts.
+      // "I'm loopback", then set it only when the request is local end to end
+      // (a tunnel connects from loopback too; same rule as the relay's /admin/*
+      // gate). Absence (the delete) means non-local — fail-closed. See lib/peer.ts.
       delete req.headers[PEER_LOOPBACK_HEADER];
-      if (isLoopbackAddress(req.socket.remoteAddress)) {
+      if (isLocalRequest(req.socket.remoteAddress, req.headers)) {
         req.headers[PEER_LOOPBACK_HEADER] = '1';
       }
       // Same strip-then-stamp for the device a Bearer belongs to: the gate
@@ -800,8 +876,17 @@ async function main(): Promise<void> {
         Array.isArray(xff) ? xff.join(',') : xff,
       );
       delete req.headers[DEVICE_ID_HEADER];
+      delete req.headers[DEVICE_ORGANIZATION_HEADER];
+      delete req.headers[DEVICE_TEAM_HEADER];
+      // proxy.ts overwrites these on what it gates; the paths outside its
+      // matcher must not receive a client's copy either.
+      stripGateHeaders(req.headers);
       const device = devices?.verifyToken(bearerOf(req.headers.authorization));
-      if (device) req.headers[DEVICE_ID_HEADER] = device.id;
+      if (device) {
+        req.headers[DEVICE_ID_HEADER] = device.id;
+        req.headers[DEVICE_ORGANIZATION_HEADER] = device.organizationId;
+        if (device.teamId) req.headers[DEVICE_TEAM_HEADER] = device.teamId;
+      }
       void handle(req, res);
     },
   });
@@ -878,7 +963,7 @@ async function main(): Promise<void> {
       accounts: async () => (await backend.listAccounts()).accounts,
       runningBoxes: async () => {
         const own = new Set((await readState()).boxes.map((b) => b.id));
-        return (await backend.getData()).boxes
+        return (await backend.getData({ tenant: ALL_ORGANIZATIONS })).boxes
           .filter((b) => b.status === 'running')
           .map((b) => ({
             owned: own.has(b.id),
@@ -985,7 +1070,8 @@ async function main(): Promise<void> {
         return null; // no deploy record on this machine (a plain hub)
       }
     },
-    hostCarried: () => collectHostCarried(AGENT_SYNC_SPECS),
+    hostCarried: () =>
+      collectHostCarried(AGENT_SYNC_SPECS, { agentConfig: !isDeployedHubProcess() }),
     // The agent picker's catalog. `visibleAgentSpecs()` (not AGENT_SYNC_SPECS)
     // because this one is asked on a human's behalf: it drops the `example`
     // canary that exists only to exercise the registry seam.
@@ -1023,6 +1109,8 @@ async function main(): Promise<void> {
     const { startHubWorker } = await import('./lib/hub-worker');
     worker = startHubWorker({
       store: daemon.handle.store,
+      // A committed `repos:` naming a new repo asks the approvals queue.
+      prompts: daemon.handle.prompts,
       log: (line) => process.stdout.write(`agentbox-hub-worker: ${line}\n`),
       publicUrl: process.env.AGENTBOX_HUB_PUBLIC_URL,
       adminCidr: process.env.AGENTBOX_HUB_ADMIN_CIDR,

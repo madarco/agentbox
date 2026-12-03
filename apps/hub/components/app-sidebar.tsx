@@ -4,13 +4,16 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { useId, useState, type ReactNode } from 'react';
-import { AddProjectButton } from '@/app/(dashboard)/boxes/components/add-project-modal';
+import { AddProjectButton } from '@/app/(projects)/components/add-project-button';
+import { loginOf, OrgSwitcher, useIdentity } from '@/app/(iam)/components/identity';
 import { Icons, type Icon } from '@/components/icons';
+import { PixelAvatar } from '@/components/pixel';
 import { useSidebarCollapsed } from '@/components/shell-state';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
-import { useAccounts } from '@/lib/accounts-client';
+import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { signOut } from '@/lib/auth.client';
 import { useStore } from '@/lib/boxes/store';
+import { hasPermission } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
 const itemClass = (active: boolean | undefined, sub?: boolean) =>
@@ -133,7 +136,8 @@ function NavGroup({
   const pathname = usePathname();
   const router = useRouter();
   const collapsed = useSidebarCollapsed();
-  const within = onRoute(pathname, to);
+  // Its own items, not every path under `to`: /settings/members belongs to the Team group.
+  const within = items.some((it) => onRoute(pathname, it.to, it.exact));
   // A manual toggle holds until the user navigates into or out of the group
   // (state adjusted during render, React's pattern for resetting on a prop change).
   const [open, setOpen] = useState(within);
@@ -196,26 +200,10 @@ const SETTINGS: SubItem[] = [
   { to: '/settings/system', label: 'System' },
 ];
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const s = parts.length > 1 ? parts[0]![0]! + parts[parts.length - 1]![0]! : name.slice(0, 2);
-  return s.toUpperCase() || '?';
-}
-
-function UserAvatar({ name, size }: { name: string; size: number }) {
-  return (
-    <span
-      className="grid flex-none place-items-center rounded-full bg-primary font-mono font-semibold text-primary-foreground"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
-      aria-hidden="true"
-    >
-      {initials(name)}
-    </span>
-  );
-}
-
 function HubHeader() {
   const { state } = useStore();
+  const identity = useIdentity();
+  if (identity) return <OrgSwitcher />;
   const mode = state.authMode === 'password' ? 'remote hub' : 'local hub';
   return (
     <Link
@@ -244,7 +232,11 @@ function NavUser() {
   const router = useRouter();
   const { state } = useStore();
   const { theme, setTheme } = useTheme();
-  const { name, login } = state.user;
+  const identity = useIdentity();
+  // A hub with users shows who signed in; a local hub the machine's own user.
+  const name = identity ? identity.user.name || identity.user.email : state.user.name;
+  const login = identity ? loginOf(identity.user.email) : state.user.login;
+  const handle = identity ? identity.user.email : `@${login}`;
   return (
     <Popover
       align="start"
@@ -259,10 +251,10 @@ function NavUser() {
           title={name}
           className="sb-center flex h-12 w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left transition-colors hover:bg-sidebar-hover"
         >
-          <UserAvatar name={name} size={32} />
+          <PixelAvatar login={login} name={name} size={32} />
           <span className="sb-hide grid min-w-0 flex-1 leading-tight">
             <span className="truncate text-sm font-medium">{name}</span>
-            <span className="truncate font-mono text-[11px] text-muted-foreground">@{login}</span>
+            <span className="truncate font-mono text-[11px] text-muted-foreground">{handle}</span>
           </span>
           <Icons.chevUD className="sb-hide size-4 text-muted-foreground" />
         </button>
@@ -271,13 +263,36 @@ function NavUser() {
       {(close) => (
         <div>
           <div className="flex items-center gap-2 px-2 py-1.5">
-            <UserAvatar name={name} size={32} />
+            <PixelAvatar login={login} name={name} size={32} />
             <div className="grid leading-tight">
               <span className="text-sm font-medium">{name}</span>
-              <span className="text-xs text-muted-foreground">@{login}</span>
+              <span className="text-xs text-muted-foreground">{handle}</span>
             </div>
           </div>
           <MenuSeparator />
+          {identity ? (
+            <>
+              <MenuItem
+                icon={Icons.user}
+                onClick={() => {
+                  close();
+                  router.push('/settings/profile');
+                }}
+              >
+                My profile
+              </MenuItem>
+              <MenuItem
+                icon={Icons.lock}
+                onClick={() => {
+                  close();
+                  router.push('/settings/security');
+                }}
+              >
+                Security
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
           <MenuLabel>Theme</MenuLabel>
           {THEMES.map((t) => (
             <MenuItem
@@ -329,6 +344,7 @@ export function AppSidebar() {
       : it,
   );
   const pathname = usePathname();
+  const identity = useIdentity();
   const dashActive = pathname === '/' || pathname.startsWith('/boxes');
 
   return (
@@ -367,10 +383,56 @@ export function AppSidebar() {
           />
         </SideGroup>
 
-        {/* Multi-user slot: the Team group (Members, Triggers, Team settings) and
-            the "My profile" group go here once the hub has users and teams
-            (docs/hub-redesign-plan.md, Phase 2). Until then Settings is one group. */}
+        {identity ? (
+          <SideGroup label="Team">
+            <SideItem
+              active={onRoute(pathname, '/settings/members')}
+              to="/settings/members"
+              icon={Icons.users}
+              label="Members"
+            />
+            <SideItem
+              active={onRoute(pathname, '/settings/teams')}
+              to="/settings/teams"
+              icon={Icons.layout}
+              label="Teams"
+            />
+            {hasPermission(identity.role, 'inviteMembers') ? (
+              <SideItem
+                active={onRoute(pathname, '/settings/invitations')}
+                to="/settings/invitations"
+                icon={Icons.mail}
+                label="Invitations"
+              />
+            ) : null}
+            {hasPermission(identity.role, 'viewOrganizationSettings') ? (
+              <SideItem
+                active={onRoute(pathname, '/settings/organization')}
+                to="/settings/organization"
+                icon={Icons.shield}
+                label="Organization"
+              />
+            ) : null}
+          </SideGroup>
+        ) : null}
+
         <SideGroup label="You">
+          {identity ? (
+            <>
+              <SideItem
+                active={onRoute(pathname, '/settings/profile')}
+                to="/settings/profile"
+                icon={Icons.user}
+                label="My profile"
+              />
+              <SideItem
+                active={onRoute(pathname, '/settings/security')}
+                to="/settings/security"
+                icon={Icons.lock}
+                label="Security"
+              />
+            </>
+          ) : null}
           <NavGroup to="/settings" icon={Icons.settings} label="Settings" items={settingsItems} />
         </SideGroup>
 

@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityEvent } from '@agentbox/relay';
 import type { BoxResources } from '@agentbox/core';
-import { createPerfService, foldSample, minuteOf } from '../lib/backend/perf';
-import { rankingGroups } from '../lib/backend/perf-report';
+import { createPerfService, foldSample, minuteOf } from '../app/(benchmarks)/lib/perf';
+import { rankingGroups } from '../app/(benchmarks)/lib/perf-report';
 import { openSqlitePerfRepo } from '../lib/perf-sqlite';
 
 // The share route writes the hub machine's global config: record what it was handed.
 const { writes } = vi.hoisted(() => ({ writes: [] as unknown[][] }));
-vi.mock('@agentbox/config', () => ({
+vi.mock('@agentbox/config', async (orig) => ({
+  ...(await orig<typeof import('@agentbox/config')>()),
   setConfigValue: (...args: unknown[]) => {
     writes.push(args);
     return Promise.resolve({});
   },
 }));
-const ranking = await import('../app/(dashboard)/api/v1/perf/ranking/route');
-const share = await import('../app/(dashboard)/api/v1/perf/share/route');
+const ranking = await import('../app/(benchmarks)/api/v1/perf/ranking/route');
+const share = await import('../app/(benchmarks)/api/v1/perf/share/route');
 
 const T0 = Date.parse('2026-11-28T10:00:00Z');
 

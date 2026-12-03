@@ -17,6 +17,7 @@ import {
   stageAgentStaticForUpload,
   stageAgentsStaticForUpload,
   AGENTS_STATIC_BOX_DIR,
+  isDeployedHubProcess,
   type AgentStaticStage,
 } from '@agentbox/sandbox-core';
 import { agentCloudModule } from './agent-cloud-module.js';
@@ -43,6 +44,10 @@ export async function stageAllAgentStatic(
     hostHome?: string;
   } = {},
 ): Promise<AgentStaticStage[]> {
+  // A deployed hub's home is a server's, not a user's: whatever `~/.claude` holds
+  // there (its own runtime files) is not config a box should receive.
+  if (isDeployedHubProcess()) return [];
+
   const wanted = opts.agents ? new Set<string>(opts.agents) : undefined;
   const specs = AGENT_SYNC_SPECS.filter((spec) => !wanted || wanted.has(spec.id));
 

@@ -11,6 +11,7 @@ import {
   type Redactor,
   type ShipStats,
   type ShippedAgent,
+  type TenantScope,
 } from '@agentbox/core';
 import { AGENT_SYNC_SPECS, findBox, readState } from '@agentbox/sandbox-core';
 import type { BoxRegistration } from '../types.js';
@@ -43,6 +44,8 @@ const CAPTURE_TTL_MS = 60_000;
 export interface HistoryRelayDeps {
   sink: HistoryIngestSink;
   listBoxes(): Promise<BoxRegistration[]>;
+  /** The box's organization (`tenantOfBox`); absent = the default. */
+  tenantOf?: (boxId: string) => Promise<TenantScope>;
   log(line: string): void;
   intervalMs?: number;
   /** Tests: docker CLI and project-config seams. */
@@ -198,11 +201,14 @@ export class HistoryRelay {
       return { ok: false, code: 'disabled', message: 'history.capture is off for this project' };
     }
     const red = (await this.hostRedactor()).redact(Buffer.from(frame.data, 'base64'));
-    return this.deps.sink.ingest({
-      ...frame,
-      origin: originOf(reg),
-      data: red.hits > 0 ? Buffer.from(red.bytes).toString('base64') : frame.data,
-    });
+    return this.deps.sink.ingest(
+      {
+        ...frame,
+        origin: originOf(reg),
+        data: red.hits > 0 ? Buffer.from(red.bytes).toString('base64') : frame.data,
+      },
+      await this.deps.tenantOf?.(reg.boxId),
+    );
   }
 
   /** One pass over every docker box. Never overlaps itself. */
@@ -275,7 +281,10 @@ export class HistoryRelay {
           origin: originOf(reg),
           agents: shippedAgents(),
           source,
-          sink: this.deps.sink,
+          sink: {
+            ingest: async (frame) =>
+              this.deps.sink.ingest(frame, await this.deps.tenantOf?.(reg.boxId)),
+          },
           // Delegates, so a refreshed secret list reaches a long-lived shipper.
           redactor: { redact: (b) => this.redactor.redact(b) },
           // In-process sink: no transport cap, so frames are as big as the hub

@@ -349,6 +349,9 @@ in-box `git push` itself reached the hub and landed (`git ls-remote`).
   true autonomous auto-approve is the per-box `box.autoApproveHostActions` opt-in (checked earlier in
   `askPrompt`, before the subscriber count), not the env knob. The knobs still apply on a plain
   localhost hub (floor 0).
+- (Since `fix/cloud-approvals-wait`: cloud gates always park, with a TTL counted from the box's
+  queue time, and the `*_NO_SUB` knobs apply only when set. The notes below describe the state
+  before that.)
 - **Parked prompts have NO TTL — the box waits INDEFINITELY (a decision worth stating, not fixed
   here).** The normal has-subscriber/durable-subscriber `askPrompt` call sites (git.push:1449,
   gh.pr:523/594, cp:1002, download:1064) pass **no `ttlMs`**, so the parked in-box RPC blocks until

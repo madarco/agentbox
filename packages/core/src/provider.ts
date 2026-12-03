@@ -6,6 +6,7 @@
  * `provider` discriminator (or, for `create`, from config/flags) and calls it.
  */
 
+import type { TenantScope } from './tenant.js';
 import type { LlmProxyRecord } from './box-record.js';
 import type { BoxRecord, ProviderName, SkillSelection, SshTargetRecord } from './box-record.js';
 import type { InboundPolicy } from './cloud-backend.js';
@@ -111,6 +112,29 @@ export interface ResolvedCarryEntry {
   replace?: ReplaceRule[];
 }
 
+/**
+ * One repo of a box as the host resolved it. `folder` is the host checkout
+ * the box is seeded from; without one the cloud seed clones `url` on the host
+ * first (docker refuses that case before it gets here).
+ */
+export interface BoxRepoSource {
+  /** `''` for the root repo at `/workspace` (root layout), else one folder name. */
+  path: string;
+  /** Host checkout to seed from. */
+  folder?: string;
+  /** The origin as declared, for a clone and for the summary. */
+  url?: string;
+  /** Branch the box branch starts from in this repo. Absent: the checkout's HEAD. */
+  base?: string;
+  /** Where the repo comes from, for the create summary. */
+  from: 'folder' | 'checkout' | 'clone';
+  /**
+   * Named by a committed `repos:` (a repo's own file, so not the user's):
+   * the host clone allows only https and ssh transports.
+   */
+  untrusted?: boolean;
+}
+
 export interface CreateBoxRequest {
   workspacePath: string;
   name?: string;
@@ -127,6 +151,16 @@ export interface CreateBoxRequest {
    * Registered as the box's origin machine, so host-reach goes to that PC.
    */
   requester?: { machineId: string; label?: string; folder?: string };
+  /**
+   * The multi-repo project the box is built for (a hub worker's several-repo
+   * create). Recorded on the box and registered with it.
+   */
+  projectId?: string;
+  /**
+   * A folder of clones: the repo (its folder under `/workspace`) that is the
+   * box's primary. Absent: the first by name (docs/plans/multi-repo-plan.md §3.1).
+   */
+  primaryRepo?: string;
   /**
    * What to derive the default name from when `name` is absent and
    * `workspacePath` is not a meaningful identity — specifically a control box's
@@ -199,6 +233,17 @@ export interface CreateBoxRequest {
   /** Start from this checkpoint ref instead of a cold image. */
   checkpointRef?: string;
   /**
+   * The checkpoint store key to resolve `checkpointRef` in and to record on the
+   * box (`BoxRecord.checkpointScope`). Absent = `projectRoot`. Set only by a hub
+   * worker (docs/hub-checkpoints-plan.md).
+   */
+  checkpointScope?: string;
+  /**
+   * `checkpointRef` was asked for explicitly: a ref that is not found refuses the
+   * create before anything is provisioned, instead of falling back to the base.
+   */
+  checkpointRequired?: boolean;
+  /**
    * Create this box as PERSISTENT (always-on). Absent → the provider falls back
    * to the effective `box.persistent`, so a caller with no flag to forward
    * (the queue worker's config-override path) still gets the right answer.
@@ -209,6 +254,11 @@ export interface CreateBoxRequest {
    * `--no-skills`). Absent = all. Recorded on the box and its registration.
    */
   skills?: SkillSelection;
+  /**
+   * The organization and team the box registers under, when it is not the
+   * default one. A box never moves: only the first registration reads it.
+   */
+  tenant?: TenantScope;
   withPlaywright?: boolean;
   withEnv?: boolean;
   /** Workspace-relative host file paths to seed into /workspace at create. */
@@ -247,6 +297,13 @@ export interface CreateBoxRequest {
    * any provider work — the provider trusts whatever it gets here.
    */
   fromBranch?: string;
+  /**
+   * The repos the box holds, resolved on the host from `--repo` or the top
+   * `agentbox.yaml`'s `repos:` (multi-repo Phase 5). Absent: the provider scans
+   * the workspace folder as before. Present: exactly these, in this order (the
+   * first is the primary when there is no root repo).
+   */
+  repos?: BoxRepoSource[];
   /**
    * Reuse an existing branch directly instead of forking a fresh
    * `agentbox/<name>` branch. The box checks out `<useBranch>` as-is (root

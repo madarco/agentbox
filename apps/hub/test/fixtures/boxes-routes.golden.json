@@ -1,0 +1,5496 @@
+[
+ {
+  "call": "GET /boxes [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?live=1 [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?live=true [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?live=1&live=0 [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=alpha [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=b2 [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=1 [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=1&project=/src/app [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=2&project=/nope [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref= [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=nope [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?ref=b1&ref=b2 [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes?unknown=1 [no backend]",
+  "status": 200,
+  "body": "{\"boxes\":[]}"
+ },
+ {
+  "call": "GET /boxes/b1 [no backend]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: b1\"}}"
+ },
+ {
+  "call": "GET /boxes/b2 [no backend]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: b2\"}}"
+ },
+ {
+  "call": "GET /boxes/nope [no backend]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: nope\"}}"
+ },
+ {
+  "call": "GET /boxes/job%3Aj9 [no backend]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: job:j9\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/agent [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/branches [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/nope/branches [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/git [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&tail=5 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&tail=-5 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&tail=x [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?daemon=1 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?daemon=1&follow=1 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?follow=1 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/job%3Aj9/logs?daemon=1 [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; logs are not available yet\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/perf [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"the perf store is not enabled on this hub\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/services [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/skills [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"custody is not enabled on this hub\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=60 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=abc [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=0 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=60&ttl=abc [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?loopback=1 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?loopback=yes [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/job%3Aj9/vnc [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; its desktop is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "GET /boxes/b1/web [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes/job%3Aj9/web [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; it has no URL yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "GET /jobs [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /jobs/j1 [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/start [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/start {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/start [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; start is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/destroy [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/destroy {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/destroy [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/account [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/agent [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/backup [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; backup is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/checkpoint [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; checkpoint is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/clone [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; clone is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/checkout [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/branch [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/pull [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/push [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/push-host [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/open [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/open [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; open-in is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename [no backend]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"displayName is required (string; empty string clears the label)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename {nope [no backend]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/rename [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; rename is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/services/restart [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; services are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/skills/sync [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/upload [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/upload {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/upload [no backend]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; sync is not available yet\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code {nope [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/nope [no backend]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown action: nope\",\"details\":{\"allowed\":[\"start\",\"pause\",\"resume\",\"stop\",\"destroy\",\"screen\"]}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/nope [no backend]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown git op: nope\",\"details\":{\"allowed\":[\"checkout\",\"branch\",\"pull\",\"push\",\"push-host\"]}}}"
+ },
+ {
+  "call": "GET /jobs/j1/logs [no backend]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}"
+ },
+ {
+  "call": "GET /boxes",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "backend": [
+   {
+    "getData": [
+     {
+      "live": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?live=1",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "backend": [
+   {
+    "getData": [
+     {
+      "live": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?live=true",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "backend": [
+   {
+    "getData": [
+     {
+      "live": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?live=1&live=0",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "backend": [
+   {
+    "getData": [
+     {
+      "live": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=alpha",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=b2",
+  "status": 200,
+  "body": "{\"boxes\":[{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"}]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=1",
+  "status": 200,
+  "body": "{\"boxes\":[]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=1&project=/src/app",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=2&project=/nope",
+  "status": 200,
+  "body": "{\"boxes\":[]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=",
+  "status": 200,
+  "body": "{\"boxes\":[]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=nope",
+  "status": 200,
+  "body": "{\"boxes\":[]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=b1&ref=b2",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?unknown=1",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "backend": [
+   {
+    "getData": [
+     {
+      "live": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1",
+  "status": 200,
+  "body": "{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://user:tok@github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b2",
+  "status": 200,
+  "body": "{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/nope",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: nope\"}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/job%3Aj9",
+  "status": 200,
+  "body": "{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/agent",
+  "status": 200,
+  "body": "{\"agents\":{\"claude\":{\"state\":\"idle\",\"updatedAt\":\"x\"}},\"claude\":{\"state\":\"idle\",\"updatedAt\":\"x\"}}",
+  "backend": [
+   {
+    "getAgentState": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/branches",
+  "status": 200,
+  "body": "{\"current\":\"main\",\"branches\":[\"main\",\"origin/main\"]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
+   {
+    "listBranches": [
+     "p1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/nope/branches",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown box nope\"}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/git",
+  "status": 200,
+  "body": "{\"ok\":true,\"branch\":\"agentbox/b1\",\"dirty\":true,\"ahead\":1,\"behind\":0}",
+  "backend": [
+   {
+    "getGit": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"service is required (or pass daemon=1 for the ctl-daemon log)\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web",
+  "status": 200,
+  "body": "{\"output\":\"line 1\\nline 2\\n\"}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&tail=5",
+  "status": 200,
+  "body": "{\"output\":\"line 1\\nline 2\\n\"}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 5,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&tail=-5",
+  "status": 200,
+  "body": "{\"output\":\"line 1\\nline 2\\n\"}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&tail=x",
+  "status": 200,
+  "body": "{\"output\":\"line 1\\nline 2\\n\"}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?daemon=1",
+  "status": 200,
+  "body": "{\"output\":\"line 1\\nline 2\\n\"}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "tail": 200,
+      "daemon": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?daemon=1&follow=1",
+  "status": 200,
+  "body": "event: open\ndata: {}\n\nevent: log\ndata: \"a\"\n\nevent: log\ndata: \"b\"\n\nevent: end\ndata: {\"status\":\"done\"}\n\n",
+  "cacheControl": "no-cache, no-transform",
+  "backend": [
+   {
+    "boxLogAttach": [
+     "b1",
+     {
+      "tail": 200,
+      "daemon": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?follow=1",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"service is required (or pass daemon=1 for the ctl-daemon log)\"}}"
+ },
+ {
+  "call": "GET /boxes/job%3Aj9/logs?daemon=1",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; logs are not available yet\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/perf",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"the perf store is not enabled on this hub\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/services",
+  "status": 200,
+  "body": "{\"source\":\"live\",\"services\":[{\"name\":\"web\",\"state\":\"running\",\"pid\":12,\"restarts\":0,\"lastExitCode\":null,\"blockedOn\":[],\"command\":\"pnpm dev\",\"probed\":true}],\"tasks\":[{\"name\":\"install\",\"state\":\"done\"}],\"ports\":[{\"port\":3000,\"service\":null}]}",
+  "backend": [
+   {
+    "getServices": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/skills",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"skills\":[]}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc",
+  "status": 200,
+  "body": "{\"url\":\"https://vnc.example/?password=p\",\"ttl\":60}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=60",
+  "status": 200,
+  "body": "{\"url\":\"https://vnc.example/?password=p\",\"ttl\":60}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "ttl": 60,
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=abc",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ttl must be a whole number of seconds, got 'abc'\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=0",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ttl must be between 1 and 86400 seconds, got 0\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/vnc?ttl=60&ttl=abc",
+  "status": 200,
+  "body": "{\"url\":\"https://vnc.example/?password=p\",\"ttl\":60}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "ttl": 60,
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc?loopback=1",
+  "status": 200,
+  "body": "{\"url\":\"https://vnc.example/?password=p\",\"ttl\":60}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "loopback": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc?loopback=yes",
+  "status": 200,
+  "body": "{\"url\":\"https://vnc.example/?password=p\",\"ttl\":60}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/job%3Aj9/vnc",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; its desktop is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "GET /boxes/b1/web",
+  "status": 200,
+  "body": "{\"url\":\"http://127.0.0.1:3000/\",\"signInUrl\":\"http://127.0.0.1:3000/#token=gw\",\"signInPending\":false}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "webUrl": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/job%3Aj9/web",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; it has no URL yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "GET /jobs",
+  "status": 200,
+  "body": "{\"jobs\":[{\"id\":\"j1\",\"status\":\"failed\",\"error\":\"boom\",\"provider\":\"docker\",\"name\":\"alpha\",\"agent\":\"none\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"startedAt\":\"2026-01-01T00:00:01.000Z\",\"finishedAt\":\"2026-01-01T00:00:02.000Z\",\"steps\":[{\"step\":\"provision\",\"ms\":12,\"ok\":false}],\"errorCategory\":\"unknown\"},{\"id\":\"j2\",\"status\":\"queued\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"warnings\":[\"w\"]}]}",
+  "backend": [
+   {
+    "listJobs": []
+   }
+  ]
+ },
+ {
+  "call": "GET /jobs/j1",
+  "status": 200,
+  "body": "{\"id\":\"j1\",\"status\":\"running\",\"boxId\":\"b1\",\"login\":{\"required\":true,\"phase\":\"awaiting-code\",\"url\":\"https://x.example/auth\"},\"warnings\":[\"no checkpoint\"],\"provider\":\"docker\",\"name\":\"alpha\",\"agent\":\"claude-code\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"startedAt\":\"2026-01-01T00:00:01.000Z\",\"steps\":[{\"step\":\"provision\",\"ms\":12,\"ok\":true}]}",
+  "backend": [
+   {
+    "getJob": [
+     "j1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":null,\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "backend": [
+   {
+    "getData": [
+     {
+      "live": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes?ref=alpha {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
+  "status": 200,
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":null,\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1 {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
+  "status": 200,
+  "body": "{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":null,\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b2 {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
+  "status": 200,
+  "body": "{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/web {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
+  "status": 200,
+  "body": "{\"url\":\"http://127.0.0.1:3000/\",\"signInUrl\":null,\"signInPending\":false}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "webUrl": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
+ },
+ {
+  "call": "POST /boxes    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
+ },
+ {
+  "call": "POST /boxes {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
+ },
+ {
+  "call": "POST /boxes {}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"none\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "none"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"openclaw\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{\"got\":\"openclaw\"}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"nope\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{\"got\":\"nope\"}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{\"got\":5}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{}}}"
+ },
+ {
+  "call": "POST /boxes {\"agent\":\"claude\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"\",\"repoUrl\":\"\",\"agent\":\"claude\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"one of projectId, repoUrl or repos is required\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"repoUrl\":\"https://github.com/o/r\",\"agent\":\"claude\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"send exactly one of projectId or repoUrl, not both\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":5,\"repoUrl\":\"https://github.com/o/r\",\"agent\":\"claude\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"projectId must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"repoUrl\":5,\"agent\":\"claude\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoUrl must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":5}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"name\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"prompt\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"prompt must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"fromBranch\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"fromBranch must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"setupWizard\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"setupWizard must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"agentArgs\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentArgs must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"startAgent\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"startAgent must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"foreground\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"foreground must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"managerId\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"managerId must be a manager id (16 hex)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"repoKey\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoKey must be a repo key (host/path or local:…)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"requester\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"requester must be an object\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"repoUrlAsWritten\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoUrlAsWritten must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"projectSubdir\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"projectSubdir must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"Bad Name\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":\"Bad Name\"}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"docker:host-1\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude",
+      "provider": "docker:host-1"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"plugin\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude",
+      "provider": "plugin"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":null}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":null}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"agentArgs\":[\"a\",5]}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentArgs must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"agentArgs\":[]}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"managerId\":\"xyz\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"managerId must be a manager id (16 hex)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"managerId\":\"0123456789abcdef\",\"repoKey\":\"github.com/o/r\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "managerId": "0123456789abcdef",
+      "projectId": "p1",
+      "agent": "claude"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"repoUrlAsWritten\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoUrlAsWritten too long (max 1024 chars)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"r\",\"agent\":\"claude\",\"projectSubdir\":\"../x\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"projectSubdir must be a relative folder inside the repo (no '..', at most 512 chars)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"r\",\"agent\":\"claude\",\"requester\":{}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"requester.machineId must be a machine id (a lowercase UUID)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"r\",\"agent\":\"claude\",\"requester\":{\"machineId\":\"A1B2C3D4-0000-0000-0000-000000000000\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"requester.machineId must be a machine id (a lowercase UUID)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"r\",\"agent\":\"claude\",\"requester\":{\"machineId\":\"a1b2c3d4-0000-0000-0000-000000000000\",\"label\":5}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"requester.label must be a string (max 255)\"}}"
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"r\",\"agent\":\"claude\",\"requester\":{\"machineId\":\"a1b2c3d4-0000-0000-0000-000000000000\",\"folder\":\"rel\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"requester.folder must be an absolute path\"}}"
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"https://github.com/o/r\",\"repoUrlAsWritten\":\"git@work:o/r\",\"repoKey\":\"github.com/o/r\",\"projectSubdir\":\"apps/x/\",\"requester\":{\"machineId\":\"a1b2c3d4-0000-0000-0000-000000000000\",\"label\":\"mac\",\"folder\":\"/src\"},\"agent\":\"codex\",\"provider\":\"hetzner\",\"name\":\"n\",\"prompt\":\"do it\",\"agentArgs\":[\"--x\"],\"startAgent\":true,\"foreground\":false,\"fromBranch\":\"main\",\"setupWizard\":true,\"unknownKey\":\"ignored\",\"opts\":{\"image\":\"i\",\"snapshot\":\"s1\",\"snapshotSource\":\"flag\",\"hostSnapshot\":true,\"withEnv\":true,\"envFiles\":[\".env\"],\"vnc\":false,\"persistent\":true,\"skills\":{\"none\":false,\"include\":[\"a-skill\"],\"exclude\":[\"b\"]},\"borrowCredentials\":[\"codex\"],\"accounts\":{\"claude\":\"work\"},\"llmProxy\":\"forward\",\"gitIdentity\":{\"name\":\" Ada \",\"email\":\"a@example.com\"},\"bundleDepth\":3,\"gitPushMode\":\"lease\",\"carry\":[{\"src\":\"/a\"}],\"promptAnswers\":[{\"id\":\"carry:1\",\"value\":\"yes\"}],\"providerOptions\":{\"size\":\"cx23\",\"swap\":true,\"timeoutMs\":5},\"size\":\"cx23\",\"unknownOpt\":1}}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "requester": {
+       "machineId": "a1b2c3d4-0000-0000-0000-000000000000",
+       "label": "mac",
+       "folder": "/src"
+      },
+      "projectSubdir": "apps/x",
+      "repoUrlAsWritten": "git@work:o/r",
+      "repoKey": "github.com/o/r",
+      "repoUrl": "https://github.com/o/r",
+      "agent": "codex",
+      "provider": "hetzner",
+      "name": "n",
+      "prompt": "do it",
+      "agentArgs": [
+       "--x"
+      ],
+      "startAgent": true,
+      "foreground": false,
+      "fromBranch": "main",
+      "setupWizard": true,
+      "opts": {
+       "image": "i",
+       "snapshot": "s1",
+       "size": "cx23",
+       "hostSnapshot": true,
+       "withEnv": true,
+       "vnc": false,
+       "persistent": true,
+       "snapshotSource": "flag",
+       "providerOptions": {
+        "size": "cx23",
+        "swap": true,
+        "timeoutMs": 5
+       },
+       "bundleDepth": 3,
+       "envFiles": [
+        ".env"
+       ],
+       "gitPushMode": "lease",
+       "carry": [
+        {
+         "src": "/a"
+        }
+       ],
+       "borrowCredentials": [
+        "codex"
+       ],
+       "skills": {
+        "include": [
+         "a-skill"
+        ],
+        "exclude": [
+         "b"
+        ]
+       },
+       "accounts": {
+        "claude": "work"
+       },
+       "llmProxy": "forward",
+       "gitIdentity": {
+        "name": "Ada",
+        "email": "a@example.com"
+       },
+       "promptAnswers": [
+        {
+         "id": "carry:1",
+         "value": "yes"
+        }
+       ]
+      }
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"image\":5}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.image must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"vnc\":\"yes\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.vnc must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"snapshot\":\"../x\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.snapshot must be a checkpoint name\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"snapshotSource\":\"other\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.snapshotSource must be one of flag, default\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"providerOptions\":[]}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.providerOptions must be an object\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"providerOptions\":{\"extraInboundCidrs\":\"x\"}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.providerOptions.extraInboundCidrs is set by the hub, not the client\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"providerOptions\":{\"nope\":1}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.providerOptions.nope is not a known provider option\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"providerOptions\":{\"size\":{}}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.providerOptions.size must be a string, number or boolean\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"bundleDepth\":\"x\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.bundleDepth must be a number\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"envFiles\":\"x\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.envFiles must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"gitPushMode\":\"x\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.gitPushMode must be one of auto, relay, lease, direct\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"carry\":{}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.carry must be an array\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"borrowCredentials\":[1]}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.borrowCredentials must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"skills\":[]}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.skills must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"skills\":{\"none\":\"x\"}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.skills.none must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"skills\":{\"include\":[\"Bad Name\"]}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.skills.include: invalid skill name 'Bad Name'\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"skills\":{\"exclude\":\"x\"}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.skills.exclude must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"accounts\":[]}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.accounts must be an object of { agent: account }\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"accounts\":{\"claude\":\"Bad Name\"}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.accounts.claude must be an account name\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"llmProxy\":\"reverse\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.llmProxy must be 'off' or 'forward'\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"gitIdentity\":\"x\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.gitIdentity must be an object of { name, email }\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"gitIdentity\":{\"name\":\"a\\nb\",\"email\":\"x\"}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.gitIdentity.name must not contain newlines or control characters\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"gitIdentity\":{\"name\":\"a\"}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.gitIdentity.email must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"promptAnswers\":{}}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.promptAnswers must be an array\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"opts\":{\"promptAnswers\":[{\"id\":\"x\"}]}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"opts.promptAnswers[0] must be { id: string, value: string }\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/start [no body]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start {nope [not json]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start [] [array]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start null [null]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start \"y\" [string]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start 5 [number]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/start {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; start is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/start {\"ignored\":1}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy [no body]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/destroy [] [array]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy null [null]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy \"y\" [string]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy 5 [number]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/destroy {}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "job:j9",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy {\"keepSnapshot\":true}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": true
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy {\"keepSnapshot\":\"yes\"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/account {}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"home\"}",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"agent\":\"claude\",\"from\":\"work\",\"to\":\"home\",\"how\":\"login\",\"restarted\":false}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "home"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"home\",\"agent\":\"claude\"}",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"agent\":\"claude\",\"from\":\"work\",\"to\":\"home\",\"how\":\"login\",\"restarted\":false}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "home",
+      "agent": "claude"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"home\",\"agent\":\"\"}",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"agent\":\"claude\",\"from\":\"work\",\"to\":\"home\",\"how\":\"login\",\"restarted\":false}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "home"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"home\",\"agent\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"\\\"agent\\\" must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"account\\\": \\\"<account id>\\\", \\\"agent\\\"?: \\\"<agent>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/agent {}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent {\"agent\":\"openclaw\"}",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"agents\":[\"claude\",\"openclaw\"]}",
+  "backend": [
+   {
+    "addBoxAgent": [
+     "b1",
+     "openclaw"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/agent {\"agent\":\"\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/agent {\"agent\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be {\\\"agent\\\": \\\"<agent id>\\\"}\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup [no body]",
+  "status": 200,
+  "body": "{\"ok\":true,\"bot\":\"alpha\",\"stamp\":\"2026\",\"dir\":\"/x/bots/alpha/2026\",\"agent\":\"openclaw\",\"state\":true,\"databases\":[\"db.sqlite\"],\"files\":4,\"pruned\":[],\"wroteGitignore\":false}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/backup    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true,\"bot\":\"alpha\",\"stamp\":\"2026\",\"dir\":\"/x/bots/alpha/2026\",\"agent\":\"openclaw\",\"state\":true,\"databases\":[\"db.sqlite\"],\"files\":4,\"pruned\":[],\"wroteGitignore\":false}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/backup {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup null [null]",
+  "status": 200,
+  "body": "{\"ok\":true,\"bot\":\"alpha\",\"stamp\":\"2026\",\"dir\":\"/x/bots/alpha/2026\",\"agent\":\"openclaw\",\"state\":true,\"databases\":[\"db.sqlite\"],\"files\":4,\"pruned\":[],\"wroteGitignore\":false}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/backup \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true,\"bot\":\"alpha\",\"stamp\":\"2026\",\"dir\":\"/x/bots/alpha/2026\",\"agent\":\"openclaw\",\"state\":true,\"databases\":[\"db.sqlite\"],\"files\":4,\"pruned\":[],\"wroteGitignore\":false}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/backup {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; backup is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"name\":\"n\",\"keep\":2,\"agent\":\"openclaw\",\"all\":true,\"extra\":1}",
+  "status": 200,
+  "body": "{\"ok\":true,\"bot\":\"alpha\",\"stamp\":\"2026\",\"dir\":\"/x/bots/alpha/2026\",\"agent\":\"openclaw\",\"state\":true,\"databases\":[\"db.sqlite\"],\"files\":4,\"pruned\":[],\"wroteGitignore\":false}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {
+      "name": "n",
+      "keep": 2,
+      "agent": "openclaw",
+      "all": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"name\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"keep\":\"x\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"keep must be a number\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"keep\":0}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"keep must be a positive integer\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"keep\":1.5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"keep must be a positive integer\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"agent\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/backup {\"all\":\"x\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"all must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint [no body]",
+  "status": 200,
+  "body": "{\"ok\":true,\"name\":\"cp1\",\"kind\":\"layered\",\"ref\":\"cp1\",\"provider\":\"docker\",\"dir\":\"/x/cp1\"}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true,\"name\":\"cp1\",\"kind\":\"layered\",\"ref\":\"cp1\",\"provider\":\"docker\",\"dir\":\"/x/cp1\"}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint null [null]",
+  "status": 200,
+  "body": "{\"ok\":true,\"name\":\"cp1\",\"kind\":\"layered\",\"ref\":\"cp1\",\"provider\":\"docker\",\"dir\":\"/x/cp1\"}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true,\"name\":\"cp1\",\"kind\":\"layered\",\"ref\":\"cp1\",\"provider\":\"docker\",\"dir\":\"/x/cp1\"}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/checkpoint {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; checkpoint is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {\"name\":\"n\",\"merged\":true,\"setDefault\":false,\"replace\":true,\"extra\":1}",
+  "status": 200,
+  "body": "{\"ok\":true,\"name\":\"cp1\",\"kind\":\"layered\",\"ref\":\"cp1\",\"provider\":\"docker\",\"dir\":\"/x/cp1\"}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {
+      "name": "n",
+      "merged": true,
+      "setDefault": false,
+      "replace": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {\"name\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {\"merged\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"merged must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {\"setDefault\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"setDefault must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {\"replace\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"replace must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone [no body]",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone    [blank]",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone null [null]",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {} [empty object]",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/clone {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; clone is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"name\":\" n \",\"provider\":\"hetzner\",\"into\":\"/x\",\"all\":true,\"persistent\":false}",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {
+      "name": "n",
+      "provider": "hetzner",
+      "into": "/x",
+      "all": true,
+      "persistent": false
+     }
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"name\":null,\"provider\":null,\"into\":null}",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"name\":\"\",\"into\":\"C:\\\\x\"}",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {
+      "into": "C:\\x"
+     }
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"name\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"provider\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"into\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"into must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"into\":\"rel/x\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"into must be an absolute path (got \\\"rel/x\\\") — it names a directory on the hub's machine, which has no notion of your working directory\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"all\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"all must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"persistent\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"persistent must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"gitIdentity\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"gitIdentity must be an object of { name, email }\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"gitIdentity\":{\"name\":\"\",\"email\":\"x\"}}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"gitIdentity.name must not be empty\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/clone {\"gitIdentity\":{\"name\":\" A \",\"email\":\" a@example.com \"}}",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5,\"agent\":\"openclaw\",\"persistent\":true}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {
+      "gitIdentity": {
+       "name": "A",
+       "email": "a@example.com"
+      }
+     }
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true,
+       "gitIdentity": {
+        "name": "A",
+        "email": "a@example.com"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"branch is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"branch is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"branch is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/checkout {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\"x\"}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"out\",\"stderr\":\"err\"}",
+  "backend": [
+   {
+    "gitCheckout": [
+     "b1",
+     "x",
+     null,
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\"x\",\"args\":[\"--\",\"f\"]}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"out\",\"stderr\":\"err\"}",
+  "backend": [
+   {
+    "gitCheckout": [
+     "b1",
+     "x",
+     [
+      "--",
+      "f"
+     ],
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\"x\",\"args\":[]}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"out\",\"stderr\":\"err\"}",
+  "backend": [
+   {
+    "gitCheckout": [
+     "b1",
+     "x",
+     null,
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\" \"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"branch is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"branch is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\"x\",\"args\":\"f\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"args must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/branch {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {\"name\":\"x\"}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"out\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitNewBranch": [
+     "b1",
+     {
+      "name": "x"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {\"name\":\"x\",\"from\":\"main\"}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"out\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitNewBranch": [
+     "b1",
+     {
+      "name": "x",
+      "from": "main"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {\"name\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {\"name\":\"x\",\"from\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"from must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull [no body]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPull": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/pull    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPull": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPull": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/pull {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {\"remote\":\"origin\",\"ffOnly\":true,\"args\":[\"--tags\"]}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPull": [
+     "b1",
+     {
+      "remote": "origin",
+      "ffOnly": true,
+      "args": [
+       "--tags"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {\"remote\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"remote must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {\"ffOnly\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ffOnly must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {\"args\":[5]}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"args must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push [no body]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"pushed\"}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"pushed\"}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"pushed\"}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/push {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push {\"remote\":\"origin\",\"force\":true,\"args\":[\"--tags\"]}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"pushed\"}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {
+      "remote": "origin",
+      "force": true,
+      "args": [
+       "--tags"
+      ]
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push {\"remote\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"remote must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push {\"force\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"force must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push {\"args\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"args must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host [no body]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/push-host {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; git ops are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {\"as\":\"x\",\"force\":true,\"args\":[\"--tags\"]}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"\"}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {
+      "as": "x",
+      "force": true,
+      "args": [
+       "--tags"
+      ]
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {\"as\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"as must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {\"force\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"force must be a boolean\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {\"args\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"args must be an array of strings\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"app must be one of claude, codex, herdr, cmux, vscode, iterm2, finder\",\"details\":{}}}"
+ },
+ {
+  "call": "POST /boxes/b1/open    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"app must be one of claude, codex, herdr, cmux, vscode, iterm2, finder\",\"details\":{}}}"
+ },
+ {
+  "call": "POST /boxes/b1/open {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/open {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"app must be one of claude, codex, herdr, cmux, vscode, iterm2, finder\",\"details\":{}}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/open {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; open-in is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/open {\"app\":\"vscode\"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "openIn": [
+     "b1",
+     "vscode"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/open {\"app\":\"nope\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"app must be one of claude, codex, herdr, cmux, vscode, iterm2, finder\",\"details\":{\"got\":\"nope\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/open {\"app\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"app must be one of claude, codex, herdr, cmux, vscode, iterm2, finder\",\"details\":{\"got\":5}}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"displayName is required (string; empty string clears the label)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"displayName is required (string; empty string clears the label)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"displayName is required (string; empty string clears the label)\"}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/rename {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; rename is not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":\"My box\"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "rename": [
+     "b1",
+     "My box"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":\"\"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "rename": [
+     "b1",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"displayName is required (string; empty string clears the label)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"displayName too long (max 60 chars)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":\" xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "rename": [
+     "b1",
+     " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/services/restart [no body]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "restartService": [
+     "b1",
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/services/restart    [blank]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "restartService": [
+     "b1",
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {} [empty object]",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "restartService": [
+     "b1",
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/services/restart {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; services are not available yet\",\"details\":{\"jobId\":\"j9\"}}}"
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {\"name\":\"web\"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "restartService": [
+     "b1",
+     "web"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {\"name\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync [no body]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync    [blank]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync {nope [not json]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync [] [array]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync null [null]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync \"y\" [string]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync 5 [number]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync {} [empty object]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/skills/sync {}",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "job:j9"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync {\"ignored\":1}",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"status\":\"synced\",\"skills\":2}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload [no body]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload    [blank]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/upload [] [array]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload null [null]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload \"y\" [string]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload 5 [number]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload {} [empty object]",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/upload {}",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box job:j9 is still being created; sync is not available yet\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/upload {\"all\":true}",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload {\"all\":\"yes\"}",
+  "status": 200,
+  "body": "{\"mode\":\"files\",\"copied\":3,\"conflicts\":[\"a.txt\"]}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /jobs/j1/login-code [no body]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"code is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code    [blank]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"code is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code {nope [not json]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code [] [array]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code null [null]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code \"y\" [string]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code 5 [number]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code {} [empty object]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"code is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code {}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"code is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code {\"code\":\" abc \"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "submitLoginCode": [
+     "j1",
+     "abc"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /jobs/j1/login-code {\"code\":\" \"}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"code is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /jobs/j1/login-code {\"code\":5}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"code is required (non-empty string)\"}}"
+ },
+ {
+  "call": "POST /boxes/b1/pause",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "pause": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/resume",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "resume": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/stop",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "stop": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/screen",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "screen": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/nope",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown action: nope\",\"details\":{\"allowed\":[\"start\",\"pause\",\"resume\",\"stop\",\"destroy\",\"screen\"]}}}"
+ },
+ {
+  "call": "POST /boxes/b1/git/nope {}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown git op: nope\",\"details\":{\"allowed\":[\"checkout\",\"branch\",\"pull\",\"push\",\"push-host\"]}}}"
+ },
+ {
+  "call": "POST /boxes/job%3Aj9/git/nope {}",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown git op: nope\",\"details\":{\"allowed\":[\"checkout\",\"branch\",\"pull\",\"push\",\"push-host\"]}}}"
+ },
+ {
+  "call": "POST /boxes/b1/stop {\"x-agentbox-session\":\"claude:abc-1\",\"x-agentbox-session-turn\":\"3;do%20it\"}",
+  "status": 200,
+  "body": "{\"ok\":true}",
+  "backend": [
+   {
+    "stop": [
+     "b1",
+     {
+      "session": {
+       "agent": "claude",
+       "sessionId": "abc-1",
+       "turn": 3,
+       "prompt": "do it"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push {} {\"x-agentbox-session\":\"claude:abc-1\",\"x-agentbox-session-turn\":\"3;do%20it\"}",
+  "status": 200,
+  "body": "{\"ok\":true,\"stdout\":\"\",\"stderr\":\"pushed\"}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {},
+     {
+      "session": {
+       "agent": "claude",
+       "sessionId": "abc-1",
+       "turn": 3,
+       "prompt": "do it"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\"} {\"x-agentbox-session\":\"claude:abc-1\",\"x-agentbox-session-turn\":\"3;do%20it\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude"
+     },
+     {
+      "session": {
+       "agent": "claude",
+       "sessionId": "abc-1",
+       "turn": 3,
+       "prompt": "do it"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"repoUrl\":\"r\",\"agent\":\"claude\",\"requester\":{\"machineId\":\"a1b2c3d4-0000-0000-0000-000000000000\",\"label\":\"mac\"}} {\"x-agentbox-actor\":\"device:dev-1\",\"x-agentbox-device-id\":\"dev-1\"}",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "requester": {
+       "machineId": "dev-1",
+       "label": "mac"
+      },
+      "repoUrl": "r",
+      "agent": "claude"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\"} [create: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start {} [start: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/pause {} [pause: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "pause": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/resume {} [resume: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "resume": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/stop {} [stop: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "stop": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/screen {} [screen: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "screen": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy {} [destroy: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/backup {} [backupBox: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {} [createCheckpoint: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {} [prepareClone: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {} [create: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\"x\"} [gitCheckout: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "gitCheckout": [
+     "b1",
+     "x",
+     null,
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {\"name\":\"x\"} [gitNewBranch: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "gitNewBranch": [
+     "b1",
+     {
+      "name": "x"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {} [gitPull: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "gitPull": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push {} [gitPush: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {} [gitPushHost: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/open {\"app\":\"codex\"} [openIn: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "openIn": [
+     "b1",
+     "codex"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":\"x\"} [rename: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "rename": [
+     "b1",
+     "x"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {\"name\":\"web\"} [restartService: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "restartService": [
+     "b1",
+     "web"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload {} [uploadBox: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /jobs/j1/login-code {\"code\":\"x\"} [submitLoginCode: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "submitLoginCode": [
+     "j1",
+     "x"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/branches [listBranches: box b1 not found]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
+   {
+    "listBranches": [
+     "p1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/git [getGit: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "getGit": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web [boxLogSnapshot: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&follow=1 [boxLogAttach: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "boxLogAttach": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc [vncUrl: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/web [webUrl: box b1 not found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
+  "backend": [
+   {
+    "webUrl": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\"} [create: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "claude"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/start {} [start: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "start": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/pause {} [pause: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "pause": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/resume {} [resume: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "resume": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/stop {} [stop: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "stop": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/screen {} [screen: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "screen": [
+     "b1",
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/destroy {} [destroy: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "destroy": [
+     "b1",
+     {
+      "keepSnapshot": false
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/backup {} [backupBox: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "backupBox": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {} [createCheckpoint: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {} [prepareClone: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {} [create: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "openclaw",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "vnc": true,
+       "persistent": true,
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/checkout {\"branch\":\"x\"} [gitCheckout: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "gitCheckout": [
+     "b1",
+     "x",
+     null,
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/branch {\"name\":\"x\"} [gitNewBranch: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "gitNewBranch": [
+     "b1",
+     {
+      "name": "x"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/pull {} [gitPull: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "gitPull": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push {} [gitPush: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "gitPush": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {} [gitPushHost: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/open {\"app\":\"codex\"} [openIn: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "openIn": [
+     "b1",
+     "codex"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/rename {\"displayName\":\"x\"} [rename: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "rename": [
+     "b1",
+     "x"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/services/restart {\"name\":\"web\"} [restartService: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "restartService": [
+     "b1",
+     "web"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/upload {} [uploadBox: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "uploadBox": [
+     "b1",
+     {
+      "all": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /jobs/j1/login-code {\"code\":\"x\"} [submitLoginCode: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "submitLoginCode": [
+     "j1",
+     "x"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/branches [listBranches: provider said no]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
+   {
+    "listBranches": [
+     "p1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/git [getGit: provider said no]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "getGit": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web [boxLogSnapshot: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web&follow=1 [boxLogAttach: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "boxLogAttach": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc [vncUrl: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/web [webUrl: provider said no]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
+  "backend": [
+   {
+    "webUrl": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/git/push-host {} [exit code]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"no checkout\",\"details\":{\"exitCode\":64}}}",
+  "backend": [
+   {
+    "gitPushHost": [
+     "b1",
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web [exit code]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"no such service\",\"details\":{\"exitCode\":3}}}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/logs?service=web [no stdout]",
+  "status": 200,
+  "body": "{\"output\":\"\"}",
+  "backend": [
+   {
+    "boxLogSnapshot": [
+     "b1",
+     {
+      "service": "web",
+      "tail": 200,
+      "daemon": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/git [no message]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"could not read git status\"}}",
+  "backend": [
+   {
+    "getGit": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/git [detached]",
+  "status": 200,
+  "body": "{\"ok\":true,\"dirty\":false,\"ahead\":0,\"behind\":0}",
+  "backend": [
+   {
+    "getGit": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/vnc [no ttl]",
+  "status": 200,
+  "body": "{\"url\":\"http://127.0.0.1:6080/\"}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "vncUrl": [
+     "b1",
+     {
+      "loopback": false
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/web [pending]",
+  "status": 200,
+  "body": "{\"url\":\"http://x/\",\"signInUrl\":null,\"signInPending\":true}",
+  "cacheControl": "no-store",
+  "backend": [
+   {
+    "webUrl": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/services [unavailable]",
+  "status": 200,
+  "body": "{\"source\":\"unavailable\",\"services\":[],\"tasks\":[],\"ports\":[],\"error\":\"x\"}",
+  "backend": [
+   {
+    "getServices": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/agent [unknown]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: b1\"}}",
+  "backend": [
+   {
+    "getAgentState": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/agent [no snapshot]",
+  "status": 200,
+  "body": "{\"agents\":{},\"claude\":null}",
+  "backend": [
+   {
+    "getAgentState": [
+     "b1"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/agent {\"agent\":\"x\"} [not_found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: b1\"}}",
+  "backend": [
+   {
+    "addBoxAgent": [
+     "b1",
+     "x"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/agent {\"agent\":\"x\"} [invalid]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"unknown agent x\"}}",
+  "backend": [
+   {
+    "addBoxAgent": [
+     "b1",
+     "x"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"x\"} [not_found]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: b1\"}}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"x\"} [invalid]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"invalid error\"}}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"x\"} [refused]",
+  "status": 409,
+  "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"refused error\"}}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/account {\"account\":\"x\"} [error]",
+  "status": 500,
+  "body": "{\"error\":{\"code\":\"internal\",\"message\":\"error error\"}}",
+  "backend": [
+   {
+    "switchBoxAccount": [
+     "b1",
+     {
+      "account": "x"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/clone {} [agentless]",
+  "status": 200,
+  "body": "{\"jobId\":\"job-1\",\"name\":\"alpha-clone\",\"workspace\":\"/x/clone\",\"provider\":\"docker\",\"files\":5}",
+  "backend": [
+   {
+    "prepareClone": [
+     "b1",
+     {}
+    ]
+   },
+   {
+    "create": [
+     {
+      "projectId": "p2",
+      "provider": "docker",
+      "agent": "none",
+      "name": "alpha-clone",
+      "foreground": true,
+      "opts": {
+       "carryYes": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/checkpoint {} [by repo]",
+  "status": 200,
+  "body": "{\"ok\":true,\"name\":\"s\",\"kind\":\"snapshot\",\"ref\":\"s\",\"provider\":\"hetzner\",\"defaultStore\":\"hub\",\"repo\":\"github.com/o/r\",\"subdir\":\"apps/x\"}",
+  "backend": [
+   {
+    "createCheckpoint": [
+     "b1",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes/b1/skills/sync [no outcome]",
+  "status": 500,
+  "body": "{\"error\":{\"code\":\"internal\",\"message\":\"Value is not JSON serializable\"}}",
+  "backend": [
+   {
+    "syncSkillBoxes": [
+     {
+      "boxIds": [
+       "b1"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /jobs/nope",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"job not found: nope\"}}",
+  "backend": [
+   {
+    "getJob": [
+     "nope"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /jobs/nope/logs",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"job not found: nope\"}}",
+  "backend": [
+   {
+    "getJob": [
+     "nope"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /jobs/j2 [failed]",
+  "status": 200,
+  "body": "{\"id\":\"j2\",\"status\":\"failed\",\"error\":\"boom\",\"finishedAt\":\"f\",\"errorCategory\":\"unknown\"}",
+  "backend": [
+   {
+    "getJob": [
+     "j2"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /jobs/j3/logs [stream]",
+  "status": 200,
+  "body": "event: open\ndata: {\"id\":\"j3\"}\n\nevent: log\ndata: \"one\"\n\nevent: log\ndata: \"two\"\n\nevent: log\ndata: \"partial\"\n\nevent: end\ndata: {\"status\":\"done\"}\n\n",
+  "cacheControl": "no-cache, no-transform",
+  "backend": [
+   {
+    "getJob": [
+     "j3"
+    ]
+   },
+   {
+    "getJob": [
+     "j3"
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /jobs [none]",
+  "status": 200,
+  "body": "{\"jobs\":[]}",
+  "backend": [
+   {
+    "listJobs": []
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/skills [recorded]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"recordedAt\":\"2026-01-01T00:00:00.000Z\",\"skills\":[{\"name\":\"gone\",\"version\":\"v1\",\"behind\":true}]}"
+ },
+ {
+  "call": "GET /boxes/b1/skills [store fails]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"skills\":[]}"
+ },
+ {
+  "call": "GET /boxes/b1/perf [perf]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"buckets\":[{\"minute\":60000,\"cpu\":1}],\"scores\":[{\"at\":1,\"score\":2}]}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?since=2026-01-01T00:00:00Z&until=2026-01-01T01:00:00Z [perf]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"buckets\":[{\"minute\":60000,\"cpu\":1}],\"scores\":[{\"at\":1,\"score\":2}]}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?since=x [perf]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"since and until must be ISO-8601 times or durations like 7d\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?until=x [perf]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"since and until must be ISO-8601 times or durations like 7d\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?since=30m [perf]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"buckets\":[{\"minute\":60000,\"cpu\":1}],\"scores\":[{\"at\":1,\"score\":2}]}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?since=30m&since=x [perf]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"buckets\":[{\"minute\":60000,\"cpu\":1}],\"scores\":[{\"at\":1,\"score\":2}]}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?minTokens=10 [perf]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"buckets\":[{\"minute\":60000,\"cpu\":1}],\"scores\":[{\"at\":1,\"score\":2}]}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?minTokens=x [perf]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"minTokens must be a non-negative integer\"}}"
+ },
+ {
+  "call": "GET /boxes/b1/perf?minTokens=-1 [perf]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"minTokens must be a non-negative integer\"}}"
+ },
+ {
+  "call": "GET /boxes/b2/perf [perf, quiet box]",
+  "status": 200,
+  "body": "{\"boxId\":\"b2\",\"buckets\":[],\"scores\":[]}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/nope/perf [perf, unknown box]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: nope\"}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/perf?minTokens=10 [perf with turns]",
+  "status": 200,
+  "body": "{\"boxId\":\"b1\",\"buckets\":[{\"minute\":60000,\"cpu\":1,\"agentShare\":null}],\"scores\":[{\"at\":1,\"score\":2}],\"minTokens\":10,\"throughput\":{\"min\":10},\"turns\":[{\"at\":1,\"tokens\":300}]}"
+ },
+ {
+  "call": "GET /boxes/nope/perf [perf with turns, unknown box]",
+  "status": 404,
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box not found: nope\"}}",
+  "backend": [
+   {
+    "getData": [
+     null
+    ]
+   }
+  ]
+ },
+ {
+  "call": "GET /boxes/b1/perf [perf store fails]",
+  "status": 503,
+  "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"the perf store could not be read: database is locked\"}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"openclaw\"} [registry]",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "openclaw"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"codex\"} [registry]",
+  "status": 400,
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, openclaw, none\",\"details\":{\"got\":\"codex\"}}}"
+ },
+ {
+  "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"none\"} [registry]",
+  "status": 202,
+  "body": "{\"jobId\":\"job-1\"}",
+  "backend": [
+   {
+    "create": [
+     {
+      "projectId": "p1",
+      "agent": "none"
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
+    ]
+   }
+  ]
+ }
+]

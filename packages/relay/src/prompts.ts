@@ -22,6 +22,7 @@ interface PendingPromptEntry {
   boxId: string;
   resolve: (r: PromptResolution) => void;
   createdAt: string;
+  organizationId?: string;
 }
 
 /**
@@ -50,6 +51,11 @@ export interface PendingApproval {
   boxId: string;
   ev: PromptAskEvent;
   createdAt: string;
+  /**
+   * The organization that may see it, when its `boxId` names no box yet (a
+   * create job's approval, keyed by the job id). Absent: the box's.
+   */
+  organizationId?: string;
 }
 
 /**
@@ -107,13 +113,18 @@ export class PendingPrompts {
     this.autoApprove?.audit(boxId, params, reason);
   }
 
-  add(boxId: string, ev: PromptAskEvent): Promise<PromptResolution> {
+  add(
+    boxId: string,
+    ev: PromptAskEvent,
+    opts: { organizationId?: string } = {},
+  ): Promise<PromptResolution> {
     const settled = new Promise<PromptResolution>((resolve) => {
       this.entries.set(ev.id, {
         ev,
         boxId,
         resolve,
         createdAt: new Date().toISOString(),
+        ...(opts.organizationId ? { organizationId: opts.organizationId } : {}),
       });
       this.onChange?.();
     });
@@ -174,9 +185,31 @@ export class PendingPrompts {
   all(): PendingApproval[] {
     const out: PendingApproval[] = [];
     for (const entry of this.entries.values()) {
-      out.push({ id: entry.ev.id, boxId: entry.boxId, ev: entry.ev, createdAt: entry.createdAt });
+      out.push({
+        id: entry.ev.id,
+        boxId: entry.boxId,
+        ev: entry.ev,
+        createdAt: entry.createdAt,
+        ...(entry.organizationId ? { organizationId: entry.organizationId } : {}),
+      });
     }
     return out;
+  }
+
+  /** The organization a pending prompt was tagged with (a create job's), if any. */
+  organizationFor(id: string): string | undefined {
+    return this.entries.get(id)?.organizationId;
+  }
+
+  /**
+   * The organization the prompts under `boxId` were tagged with: set for a
+   * create job's approval, whose "box id" is a job id no box record carries.
+   */
+  organizationOfBox(boxId: string): string | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.boxId === boxId && entry.organizationId) return entry.organizationId;
+    }
+    return undefined;
   }
 
   /** boxId that owns a pending prompt id, or null when unknown. */
@@ -256,10 +289,10 @@ export class PromptSubscribers {
    * Set a process-wide floor added to every box's {@link count}. This is how the
    * always-on hub declares itself the *durable subscriber*: when the floor is 1,
    * a pending prompt is always answerable (the web UI + `/api/v1/approvals/:id/
-   * answer` never go away), so a host-action gate (e.g. git.push) parks the
-   * prompt instead of auto-denying when no wrapper is attached. Gated to the
-   * control-box profile by the caller — a plain local hub keeps floor 0 (the
-   * user is present; an unattended local box shouldn't wedge on a blocked push).
+   * answer` never go away). Gated to the control-box profile by the caller; a
+   * plain local hub keeps floor 0. Cloud gates no longer depend on it: they wait
+   * for an answer (with a timeout) whether or not anyone is subscribed, and read
+   * the count only to apply an explicitly set `*_NO_SUB` knob.
    */
   setDurableFloor(n: number): void {
     this.durableFloor = Math.max(0, n);
@@ -268,11 +301,10 @@ export class PromptSubscribers {
   /**
    * How many subscribers a box has: raw SSE writers + callback listeners + the
    * durable floor. The host-action no-subscriber gate reads this to decide
-   * whether a confirm can be surfaced-and-answered (park) or must fall back to
-   * its `*_NO_SUB` policy (auto-deny by default). Counting listeners is
+   * whether an explicitly set `*_NO_SUB` knob applies (no one attached). Counting listeners is
    * load-bearing: the footer moved from a `ServerResponse` on `/admin/prompts/
    * stream` to a callback on the `/api/v1` stream, so a `forBox().length` check
-   * would no longer see an attached footer and would silently auto-deny.
+   * would no longer see an attached footer and would apply the knob to it.
    */
   count(boxId: string): number {
     const responses = this.byBox.get(boxId)?.size ?? 0;
@@ -337,6 +369,8 @@ export async function askPrompt(
      * for itself (a skill entering the library reaches every later box).
      */
     noAutoApprove?: boolean;
+    /** Called with the prompt's id once it is raised (not when auto-answered). */
+    onAsk?: (id: string) => void;
   },
 ): Promise<PromptResolution> {
   if (process.env.AGENTBOX_PROMPT === 'off' && !opts?.noAutoApprove) {
@@ -351,6 +385,7 @@ export async function askPrompt(
   const ev: PromptAskEvent = { id: randomUUID(), ...params };
   const promise = prompts.add(boxId, ev);
   subscribers.broadcast(boxId, 'prompt-ask', ev);
+  opts?.onAsk?.(ev.id);
   if (opts?.ttlMs !== undefined && opts.ttlMs > 0) {
     const timer = setTimeout(() => {
       if (prompts.resolve(ev.id, params.defaultAnswer ?? 'n', true)) {

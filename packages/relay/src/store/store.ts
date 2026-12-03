@@ -1,4 +1,6 @@
 import type {
+  TenantFilter,
+  TenantScope,
   GitIdentity,
   LifecycleErrorCategory,
   LlmProxyRecord,
@@ -35,10 +37,46 @@ export interface PromptRow {
   expiresAt?: string;
 }
 
+/** One repo of a several-repo create (docs/plans/multi-repo-plan.md §4.3). */
+export interface CreateJobRepo {
+  /** Credential-free origin, checked by the hub at enqueue. */
+  url: string;
+  /** Its folder under `/workspace`, one segment. */
+  path: string;
+  /** Branch or tag the box branch forks from (default: the repo's HEAD). */
+  base?: string;
+  /** The box's primary repo (its `Box.branch`, `originUrl`). Exactly one entry has it. */
+  primary?: true;
+}
+
 /** What `POST /remote/boxes` asks the control plane to create. */
 export interface CreateJobRequest {
-  /** Repo origin URL the new box's workspace is cloned from (via a leased token). */
+  /**
+   * Repo origin URL the new box's workspace is cloned from (via a leased token).
+   * With `repos`, the primary's URL, so readers that know one repo still work.
+   */
   repoUrl: string;
+  /**
+   * Several repos, each cloned into `/workspace/<path>` (the folder layout, no
+   * repo at `/workspace`). Absent: `repoUrl` alone, cloned at the root.
+   */
+  repos?: CreateJobRepo[];
+  /**
+   * The multi-repo project the box belongs to (an `mr-` id). Stamped on the
+   * box's registration so the hub groups it there, and keys its checkpoints.
+   */
+  projectId?: string;
+  /**
+   * `repos` is a subset of the project's list, decided when the job was queued
+   * (the project's list may change before it runs). Labels its checkpoints.
+   */
+  projectSubset?: true;
+  /**
+   * The box's top `agentbox.yaml`, sent by a PC creating from its folder of
+   * clones (multi-repo plan §4.4): written instead of the project's stored
+   * file. Only with `repos`.
+   */
+  config?: string;
   /**
    * `repoUrl`'s repo key as the REQUESTING machine computed it, its
    * `~/.ssh/config` aliases expanded. The PC filed the seed under this key's
@@ -46,12 +84,27 @@ export interface CreateJobRequest {
    */
   repoKey?: string;
   /**
+   * The origin exactly as the requesting PC's checkout spells it, when that is
+   * an `~/.ssh/config` alias and `repoUrl` carries the PC's expansion
+   * (`git@github-work:o/r` vs `git@github.com:o/r`). The hub cannot resolve the
+   * alias; it names it when the clone fails, since the alias usually selects a
+   * key the hub's credential is not. See docs/ssh-alias-remotes-plan.md.
+   */
+  repoUrlAsWritten?: string;
+  /**
    * The PC that asked for the box (its machine id, label and checkout), so the
    * box registers with that PC as its origin machine rather than none: the
    * worker builds from a throwaway clone. The hub takes `machineId` from the
    * caller's verified device token when there is one.
    */
   requester?: { machineId: string; label?: string; folder?: string };
+  /**
+   * The project's folder inside the repo (`packages/api`), when the requester's
+   * project root is not the repo's top level. Part of the box's checkpoint key,
+   * so two projects of one repo never see each other's checkpoints. Absent =
+   * the repo root (and what an older client sends). docs/hub-checkpoints-plan.md.
+   */
+  projectSubdir?: string;
   /** Cloud provider to create the box on (e.g. 'e2b', 'vercel', 'daytona', 'hetzner'). */
   provider: string;
   /** Base branch to fork the box's `agentbox/<name>` branch from (default: repo HEAD). */
@@ -102,6 +155,7 @@ export interface CreateJobRequest {
  */
 export const PORTABLE_CREATE_OPT_KEYS = [
   'snapshot',
+  'snapshotSource',
   'image',
   'withPlaywright',
   'withEnv',
@@ -128,6 +182,13 @@ export type PortableCreateOptKey = (typeof PORTABLE_CREATE_OPT_KEYS)[number];
 export interface CreateJobRequestOpts {
   /** Start from this checkpoint (CLI `--snapshot`). */
   snapshot?: string;
+  /**
+   * Where `snapshot` came from: the `--snapshot` flag (`flag`: a ref the hub
+   * cannot find fails the create) or the PC's configured default (`default`: a
+   * missing ref falls back to the base image, with a warning). Absent (an older
+   * client) is treated as `default`.
+   */
+  snapshotSource?: 'flag' | 'default';
   /** Box image override (`--image`). */
   image?: string;
   withPlaywright?: boolean;
@@ -217,6 +278,11 @@ export interface CreateJobResult {
   errorCategory?: LifecycleErrorCategory;
   /** Per-step timings, in order. */
   steps?: StepTiming[];
+  /**
+   * Things the create did differently from what was asked, for the requester to
+   * print (a configured default checkpoint the hub does not have, …).
+   */
+  warnings?: string[];
 }
 
 /** A durable box-creation job (the hosted plane's create queue). */
@@ -231,6 +297,8 @@ export interface CreateJobRow {
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
+  /** The organization and team the job was enqueued for, so its box registers there. */
+  tenant?: TenantScope;
 }
 
 /**
@@ -254,6 +322,13 @@ export interface CreateJobRow {
  * a SQL round-trip without change. Phase 0 covers boxes + events + status; the
  * prompt mailbox (Phase 2), host-initiated tokens (Phase 3), and the box-create
  * job queue (Phase 5) extend this interface in their own phases.
+ *
+ * Tenancy: every method takes a trailing, optional scope. A write that adds a
+ * row stamps its `TenantScope`; every other call takes a `TenantFilter` and
+ * only sees rows of that organization. Both default to `DEFAULT_TENANT_SCOPE`,
+ * so the relay and the box daemons, which pass nothing, behave as before. A
+ * read across organizations names `ALL_ORGANIZATIONS`. Teams are stamped and
+ * never filtered on. Row ids (box, event, prompt, job) stay globally unique.
  */
 export interface Store {
   /**
@@ -264,19 +339,32 @@ export interface Store {
   migrate?(): Promise<void>;
 
   // --- boxes (was BoxRegistry) ---
-  registerBox(reg: BoxRegistration): Promise<void>;
-  getBox(boxId: string): Promise<BoxRegistration | undefined>;
+  registerBox(reg: BoxRegistration, scope?: TenantScope): Promise<void>;
+  getBox(boxId: string, filter?: TenantFilter): Promise<BoxRegistration | undefined>;
   /** Returns the registration whose token matches, or null. */
-  authenticateBox(token: string): Promise<BoxRegistration | null>;
-  listBoxes(): Promise<BoxRegistration[]>;
-  forgetBox(boxId: string): Promise<boolean>;
-  countBoxes(): Promise<number>;
+  authenticateBox(token: string, filter?: TenantFilter): Promise<BoxRegistration | null>;
+  listBoxes(filter?: TenantFilter): Promise<BoxRegistration[]>;
+  forgetBox(boxId: string, filter?: TenantFilter): Promise<boolean>;
+  countBoxes(filter?: TenantFilter): Promise<number>;
+  /**
+   * The organization and team a box is registered under, in whichever
+   * organization; undefined for a box the store does not know. Optional: a
+   * remote plane may predate it (`tenantOfBox` then answers the default).
+   */
+  boxTenant?(boxId: string): Promise<TenantScope | undefined>;
 
   // --- events (was EventBuffer) ---
-  appendEvent(input: Omit<RelayEvent, 'id' | 'receivedAt'>): Promise<RelayEvent>;
+  /**
+   * The event cap trims the oldest rows of every organization: it bounds the
+   * table, not one tenant's share of it.
+   */
+  appendEvent(
+    input: Omit<RelayEvent, 'id' | 'receivedAt'>,
+    scope?: TenantScope,
+  ): Promise<RelayEvent>;
   /** Events with id > since. If `boxId` is given, filters to that box. */
-  listEvents(since: number, boxId?: string): Promise<RelayEvent[]>;
-  countEvents(): Promise<number>;
+  listEvents(since: number, boxId?: string, filter?: TenantFilter): Promise<RelayEvent[]>;
+  countEvents(filter?: TenantFilter): Promise<number>;
 
   // --- status (was BoxStatusStore) ---
   setStatus(
@@ -284,48 +372,62 @@ export interface Store {
     name: string,
     projectIndex: number | undefined,
     status: BoxStatusSnapshot,
+    scope?: TenantScope,
   ): Promise<void>;
-  getStatus(boxId: string): Promise<BoxStatusSnapshot | undefined>;
-  deleteStatus(boxId: string): Promise<void>;
+  getStatus(boxId: string, filter?: TenantFilter): Promise<BoxStatusSnapshot | undefined>;
+  deleteStatus(boxId: string, filter?: TenantFilter): Promise<void>;
   /**
    * Every box's latest status snapshot in one round-trip (avoids N+1 over
    * `listBoxes` + per-box `getStatus`). The hub UI renders every box's live
    * status from this; promoted onto the interface in phase 4 so the hub can
    * read statuses without knowing the concrete backend.
    */
-  listStatuses(): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>>;
+  listStatuses(filter?: TenantFilter): Promise<Array<{ boxId: string; status: BoxStatusSnapshot }>>;
 
   // --- prompt mailbox (poll-mode approvals; Phase 2) ---
-  createPrompt(row: PromptRow): Promise<void>;
-  getPrompt(promptId: string): Promise<PromptRow | null>;
+  createPrompt(row: PromptRow, scope?: TenantScope): Promise<void>;
+  getPrompt(promptId: string, filter?: TenantFilter): Promise<PromptRow | null>;
   /** pending → answered. Idempotent: returns true only on the first transition. */
-  answerPrompt(promptId: string, answer: 'y' | 'n', cancelled?: boolean): Promise<boolean>;
-  listPendingPrompts(boxId: string): Promise<PromptRow[]>;
+  answerPrompt(
+    promptId: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    filter?: TenantFilter,
+  ): Promise<boolean>;
+  listPendingPrompts(boxId: string, filter?: TenantFilter): Promise<PromptRow[]>;
   /** Cache the executed result of an approved action (idempotent re-polls). */
-  setPromptResult(promptId: string, result: GitRpcResult): Promise<void>;
+  setPromptResult(promptId: string, result: GitRpcResult, filter?: TenantFilter): Promise<void>;
 
   // --- box-create job queue (Phase 5; hosted plane only, hence optional —
   // the federated laptop's RemoteStore omits these, only the plane creates boxes) ---
-  enqueueCreateJob?(job: CreateJobRow): Promise<void>;
-  getCreateJob?(id: string): Promise<CreateJobRow | null>;
+  enqueueCreateJob?(job: CreateJobRow, scope?: TenantScope): Promise<void>;
+  getCreateJob?(id: string, filter?: TenantFilter): Promise<CreateJobRow | null>;
   /**
    * Recent jobs, newest first. The plane's queue is otherwise only addressable
    * by id, so a PC that enqueued a background run has no way to see what else is
    * in flight — `agentbox queue list` would show only its own local jobs.
    */
-  listCreateJobs?(opts?: {
-    limit?: number;
-    status?: Array<CreateJobRow['status']>;
-  }): Promise<CreateJobRow[]>;
+  listCreateJobs?(
+    opts?: {
+      limit?: number;
+      status?: Array<CreateJobRow['status']>;
+    },
+    filter?: TenantFilter,
+  ): Promise<CreateJobRow[]>;
   /** Atomically claim the oldest queued job (→ running), or null when none. */
-  claimNextCreateJob?(workerId: string): Promise<CreateJobRow | null>;
-  completeCreateJob?(id: string, status: 'done' | 'failed', result: CreateJobResult): Promise<void>;
+  claimNextCreateJob?(workerId: string, filter?: TenantFilter): Promise<CreateJobRow | null>;
+  completeCreateJob?(
+    id: string,
+    status: 'done' | 'failed',
+    result: CreateJobResult,
+    filter?: TenantFilter,
+  ): Promise<void>;
 
   // --- retention (durable stores only; the laptop's memory is process-lifetime).
   // A resident control box runs forever, so answered prompts + finished jobs must
   // be swept or the tables only grow. Both return the number of rows removed. ---
   /** Delete answered prompts (and expired-past-`expires_at` rows) older than `beforeIso`. */
-  prunePrompts?(beforeIso: string): Promise<number>;
+  prunePrompts?(beforeIso: string, filter?: TenantFilter): Promise<number>;
   /** Delete done/failed create jobs whose `finishedAt` is older than `beforeIso`. */
-  pruneCreateJobs?(beforeIso: string): Promise<number>;
+  pruneCreateJobs?(beforeIso: string, filter?: TenantFilter): Promise<number>;
 }

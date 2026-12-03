@@ -4,13 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceAdd } from './_workspace-input';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import { backgroundSettled } from '../lib/backend/background';
-import { createManagerBackend } from '../lib/backend/managers';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
-import { createTimelineBackend, withBoxTimeline } from '../lib/backend/timeline';
+import { backgroundSettled } from '../lib/background';
+import { createManagerBackend } from '../app/(workspaces)/lib/managers';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
+import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
 import { recordCreateJobRowTimeline } from '../lib/hub-worker';
-import { parseTimelineEvent } from '../app/(dashboard)/api/v1/lib/validate';
-import type { BackendDeps, TimelineBoxFact } from '../lib/backend/deps';
+import type { BackendDeps, TimelineBoxFact } from '../lib/backend-deps';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import {
   configureTimelineSink,
@@ -122,47 +121,6 @@ describe('recording a forwarded event', () => {
       at,
     });
     expect(res && 'event' in res ? res.event?.at : null).toBe(at);
-  });
-});
-
-describe('the forwarded-event body', () => {
-  const base = { type: 'box.ready', actor: 'hub' };
-
-  it('accepts every actor a forwarder may claim, and no other', () => {
-    // `human` is one of them: a person acts on the machine that holds the
-    // folder, and forwarding is the only way that row reaches the control box.
-    for (const actor of ['box', 'hub', 'manager', 'human']) {
-      expect(parseTimelineEvent({ ...base, actor }).ok).toBe(true);
-    }
-    for (const actor of ['github', 'nobody']) {
-      const parsed = parseTimelineEvent({ ...base, actor });
-      expect(parsed.ok).toBe(false);
-      expect(parsed.ok ? '' : parsed.message).toContain('actor must be one of');
-    }
-  });
-
-  it('accepts only a known event type', () => {
-    expect(parseTimelineEvent({ ...base, type: 'box.exploded' }).ok).toBe(false);
-    expect(parseTimelineEvent({ ...base, type: 'git.push' }).ok).toBe(true);
-  });
-
-  it('drops a client id and normalizes the time', () => {
-    const parsed = parseTimelineEvent({ ...base, id: 'forged', at: '2026-09-01T10:00:00Z' });
-    if (!parsed.ok) throw new Error(parsed.message);
-    expect(parsed.value).not.toHaveProperty('id');
-    expect(parsed.value.at).toBe('2026-09-01T10:00:00.000Z');
-  });
-
-  it('checks the shapes it carries', () => {
-    expect(parseTimelineEvent({ ...base, taskIds: [1] }).ok).toBe(false);
-    expect(parseTimelineEvent({ ...base, task: { id: 'nope', title: 'x' } }).ok).toBe(false);
-    expect(parseTimelineEvent({ ...base, pr: { repo: 'o/r' } }).ok).toBe(false);
-    const ok = parseTimelineEvent({
-      ...base,
-      task: { id: 'T-3', title: 'x', to: 'done' },
-      taskIds: ['T-3'],
-    });
-    expect(ok.ok).toBe(true);
   });
 });
 

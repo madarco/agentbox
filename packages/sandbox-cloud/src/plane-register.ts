@@ -10,7 +10,7 @@
  * `apps/cli/src/control-plane/ensure-repo-installed.ts`.
  */
 import { execa } from 'execa';
-import type { LlmProxyRecord, SkillSelection } from '@agentbox/core';
+import type { LlmProxyRecord, SkillSelection, TenantScope } from '@agentbox/core';
 import { registrationOrigin } from '@agentbox/sandbox-core';
 
 export interface RegisterBoxWithPlaneArgs {
@@ -39,6 +39,11 @@ export interface RegisterBoxWithPlaneArgs {
     hostMainRepo: string;
     branch: string;
     sanctionedBranch?: string;
+    /** This repo's own remote (credential-free) and its key; see `BoxWorktree`. */
+    originUrl?: string;
+    repoKey?: string;
+    /** See `GitWorktreeRecord.listed`. */
+    listed?: boolean;
   }>;
   bridgeToken?: string;
   previewUrl?: string;
@@ -49,6 +54,8 @@ export interface RegisterBoxWithPlaneArgs {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection from the create flags (`BoxRecord.skills`). */
   skills?: SkillSelection;
+  /** See `CreateBoxRequest.tenant` in @agentbox/core. */
+  tenant?: TenantScope;
   /**
    * Public VM IP/host for direct-SSH backends. A PC adopting this box
    * (`agentbox hub adopt`) rebuilds its SSH target from this — the registration
@@ -85,6 +92,8 @@ export interface RegisterBoxWithPlaneArgs {
   repoKey?: string;
   /** The PC the box is built for (CreateBoxRequest.requester). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The multi-repo project a hub built the box for (CreateBoxRequest.projectId). */
+  projectId?: string;
 }
 
 /** Read the host workspace's `origin` remote URL (the box's push target). */
@@ -129,6 +138,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
       autoApproveHostActions: args.autoApproveHostActions,
       autoApproveSafeHostActions: args.autoApproveSafeHostActions,
       ...(args.skills ? { skills: args.skills } : {}),
+      ...(args.tenant ? { tenant: args.tenant } : {}),
       publicHost: args.publicHost,
       ...(args.sandboxClass ? { sandboxClass: args.sandboxClass } : {}),
       image: args.image,
@@ -140,6 +150,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
         : {}),
       ...(args.llmProxy ? { llmProxy: args.llmProxy } : {}),
       projectSlug: args.projectSlug,
+      ...(args.projectId ? { projectId: args.projectId } : {}),
     }),
   });
   if (!res.ok) {

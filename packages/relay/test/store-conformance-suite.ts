@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ALL_ORGANIZATIONS, DEFAULT_TENANT_SCOPE, type TenantScope } from '@agentbox/core';
 import type { Store } from '../src/store/store.js';
 import type { BoxRegistration } from '../src/types.js';
 
@@ -23,6 +24,8 @@ export function makeBox(
     ...over,
   };
 }
+
+const OTHER_ORG: TenantScope = { organizationId: 'org_other', teamId: null };
 
 export function runStoreConformance(name: string, setup: () => Promise<Store>): void {
   describe(`Store conformance: ${name}`, () => {
@@ -72,7 +75,9 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
             kind: 'cloud',
             backend: 'daytona',
             projectIndex: 3,
-            worktrees: [{ containerPath: '/workspace', hostMainRepo: '/repo', branch: 'agentbox/b1' }],
+            worktrees: [
+              { containerPath: '/workspace', hostMainRepo: '/repo', branch: 'agentbox/b1' },
+            ],
             autoApproveHostActions: true,
           }),
         );
@@ -162,7 +167,11 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
 
         // Result caching round-trips.
         await store.setPromptResult('p1', { exitCode: 0, stdout: 'ok', stderr: '' });
-        expect((await store.getPrompt('p1'))?.result).toEqual({ exitCode: 0, stdout: 'ok', stderr: '' });
+        expect((await store.getPrompt('p1'))?.result).toEqual({
+          exitCode: 0,
+          stdout: 'ok',
+          stderr: '',
+        });
       });
 
       it('records a cancelled denial', async () => {
@@ -183,7 +192,12 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
       });
 
       it('enqueues, claims atomically (oldest first, once), and completes', async () => {
-        if (!store.enqueueCreateJob || !store.claimNextCreateJob || !store.completeCreateJob || !store.getCreateJob) {
+        if (
+          !store.enqueueCreateJob ||
+          !store.claimNextCreateJob ||
+          !store.completeCreateJob ||
+          !store.getCreateJob
+        ) {
           return; // store without create-job support (e.g. RemoteStore)
         }
         await store.enqueueCreateJob(job('j1'));
@@ -228,6 +242,103 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
         const finished = await store.listCreateJobs({ status: ['done', 'failed'] });
         expect(finished.map((j) => j.id)).toEqual(['j1']);
         expect(finished[0]?.result?.boxId).toBe('box-1');
+      });
+    });
+
+    describe('organizations', () => {
+      it('a row written for one organization is invisible to another', async () => {
+        await store.registerBox(makeBox('b1', 'tok-1'));
+        await store.registerBox(makeBox('b2', 'tok-2'), OTHER_ORG);
+        expect((await store.listBoxes()).map((b) => b.boxId)).toEqual(['b1']);
+        expect((await store.listBoxes(OTHER_ORG)).map((b) => b.boxId)).toEqual(['b2']);
+        expect((await store.listBoxes(ALL_ORGANIZATIONS)).map((b) => b.boxId).sort()).toEqual([
+          'b1',
+          'b2',
+        ]);
+        expect(await store.getBox('b2')).toBeUndefined();
+        expect((await store.getBox('b2', OTHER_ORG))?.boxId).toBe('b2');
+        expect(await store.authenticateBox('tok-2')).toBeNull();
+        expect((await store.authenticateBox('tok-2', ALL_ORGANIZATIONS))?.boxId).toBe('b2');
+        expect(await store.countBoxes()).toBe(1);
+        expect(await store.countBoxes(ALL_ORGANIZATIONS)).toBe(2);
+        // A forget of another organization's box is a no-op.
+        expect(await store.forgetBox('b2')).toBe(false);
+        expect(await store.forgetBox('b2', OTHER_ORG)).toBe(true);
+      });
+
+      it('a re-registration keeps the box in its organization', async () => {
+        await store.registerBox(makeBox('b1', 'tok-1'), OTHER_ORG);
+        await store.registerBox(makeBox('b1', 'tok-1b'));
+        expect(await store.getBox('b1')).toBeUndefined();
+        expect((await store.getBox('b1', OTHER_ORG))?.token).toBe('tok-1b');
+      });
+
+      it('names the organization a box is registered under', async () => {
+        await store.registerBox(makeBox('b1', 'tok-1'));
+        await store.registerBox(makeBox('b2', 'tok-2'), OTHER_ORG);
+        expect(await store.boxTenant?.('b1')).toEqual(DEFAULT_TENANT_SCOPE);
+        expect(await store.boxTenant?.('b2')).toEqual(OTHER_ORG);
+        expect(await store.boxTenant?.('missing')).toBeUndefined();
+      });
+
+      it('scopes events and statuses', async () => {
+        await store.appendEvent({ boxId: 'b1', type: 'a' });
+        await store.appendEvent({ boxId: 'b2', type: 'b' }, OTHER_ORG);
+        expect((await store.listEvents(0)).map((e) => e.type)).toEqual(['a']);
+        expect((await store.listEvents(0, undefined, OTHER_ORG)).map((e) => e.type)).toEqual(['b']);
+        expect((await store.listEvents(0, 'b2', ALL_ORGANIZATIONS)).map((e) => e.type)).toEqual([
+          'b',
+        ]);
+        expect(await store.countEvents(ALL_ORGANIZATIONS)).toBe(2);
+
+        const snap = { ts: new Date().toISOString(), agents: {} } as never;
+        await store.setStatus('b2', 'b2', undefined, snap, OTHER_ORG);
+        expect(await store.getStatus('b2')).toBeUndefined();
+        expect(await store.listStatuses()).toEqual([]);
+        expect((await store.listStatuses(OTHER_ORG)).map((s) => s.boxId)).toEqual(['b2']);
+        await store.deleteStatus('b2');
+        expect(await store.getStatus('b2', OTHER_ORG)).toBeDefined();
+        await store.deleteStatus('b2', OTHER_ORG);
+        expect(await store.getStatus('b2', OTHER_ORG)).toBeUndefined();
+      });
+
+      it('scopes the prompt mailbox', async () => {
+        const row = {
+          id: 'p1',
+          boxId: 'b1',
+          ev: { id: 'p1', message: 'push?' },
+          method: 'git.push',
+          params: {},
+          status: 'pending' as const,
+          createdAt: new Date().toISOString(),
+        } as never;
+        await store.createPrompt(row, OTHER_ORG);
+        expect(await store.getPrompt('p1')).toBeNull();
+        expect(await store.listPendingPrompts('b1')).toEqual([]);
+        expect(await store.answerPrompt('p1', 'y')).toBe(false);
+        expect(await store.answerPrompt('p1', 'y', undefined, OTHER_ORG)).toBe(true);
+        expect((await store.getPrompt('p1', OTHER_ORG))?.answer).toBe('y');
+      });
+
+      it('scopes the create queue; the worker claims across organizations', async () => {
+        if (!store.enqueueCreateJob || !store.claimNextCreateJob || !store.completeCreateJob)
+          return;
+        const job = {
+          id: 'jx',
+          status: 'queued' as const,
+          request: { repoUrl: 'https://github.com/acme/widgets.git', provider: 'e2b' },
+          createdAt: new Date().toISOString(),
+        };
+        await store.enqueueCreateJob(job, OTHER_ORG);
+        expect(await store.getCreateJob?.('jx')).toBeNull();
+        expect(await store.listCreateJobs?.()).toEqual([]);
+        expect(await store.claimNextCreateJob('w', DEFAULT_TENANT_SCOPE)).toBeNull();
+        const claimed = await store.claimNextCreateJob('w', ALL_ORGANIZATIONS);
+        expect(claimed?.id).toBe('jx');
+        // The worker registers the box where the job was asked for.
+        expect(claimed?.tenant).toEqual(OTHER_ORG);
+        await store.completeCreateJob('jx', 'done', { boxId: 'b' }, ALL_ORGANIZATIONS);
+        expect((await store.getCreateJob?.('jx', OTHER_ORG))?.status).toBe('done');
       });
     });
   });

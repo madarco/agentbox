@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TimelineBoxFact } from '../lib/backend/deps';
-import { assignLanes } from '../lib/backend/timeline-lanes';
+import type { TimelineBoxFact } from '../lib/backend-deps';
+import { assignLanes } from '../app/(workspaces)/lib/timeline-lanes';
 import type { TimelineItem, TimelineLiveItem } from '../lib/boxes/backend-types';
 
 let seq = 0;

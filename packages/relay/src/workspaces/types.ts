@@ -21,6 +21,11 @@ export interface WorkspaceProject {
   name: string;
   /** The `origin` remote, as the scanning host spelled it. */
   repoUrl?: string;
+  /**
+   * A multi-repo project (a container folder of clones) is the hub record this
+   * names (`mr-` id, docs/plans/multi-repo-plan.md §3.5); `id` is then the same.
+   */
+  projectId?: string;
 }
 
 /** Where one machine keeps a workspace's folders. */

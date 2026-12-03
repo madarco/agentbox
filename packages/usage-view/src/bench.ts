@@ -10,6 +10,17 @@
 import { z } from 'zod';
 import { AGENT_IDS, PROVIDER_IDS } from './schema.js';
 
+/**
+ * Community provider plugins the benchmark knows by name. Any other plugin is
+ * sent as `other`, with no size or location. Not in `PROVIDER_IDS`: usage shares
+ * do not know them.
+ */
+export const BENCH_PLUGIN_PROVIDERS = ['islo', 'sprites', 'tenki'] as const;
+
+/** Every provider a submission may name: the built-ins, the known plugins, `host` and `other`. */
+export const BENCH_PROVIDERS = [...PROVIDER_IDS, ...BENCH_PLUGIN_PROVIDERS] as const;
+export type BenchProvider = (typeof BENCH_PROVIDERS)[number];
+
 export const BENCH_VERSION = 1 as const;
 /** Largest body the receiver reads; a realistic busy day is a small fraction of it (tested). */
 export const BENCH_MAX_BYTES = 256 * 1024;
@@ -187,13 +198,46 @@ export const BENCH_MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const BENCH_SUBMITTER_RE = /^[A-Za-z0-9_-]{22}$/;
 
+/**
+ * What a docker engine runs on (docker and remote-docker rows only, both
+ * optional so a hub from before them stays valid): the container `runtime`, and
+ * the `host` class, `local` for a desktop runtime or bare metal and `datacenter`
+ * for a Linux VM whose DMI vendor is a cloud (the vendor is never sent). The
+ * chip family is in the docker row's size label (`apple-m3-8c-8g`).
+ */
+export const BENCH_RUNTIMES = [
+  'docker-desktop',
+  'orbstack',
+  'colima',
+  'rancher-desktop',
+  'podman',
+  'wsl2',
+  'native',
+  'native-vm',
+] as const;
+export const BENCH_HOSTS = ['local', 'datacenter'] as const;
+export type BenchRuntime = (typeof BENCH_RUNTIMES)[number];
+export type BenchHost = (typeof BENCH_HOSTS)[number];
+
+const engine = {
+  runtime: z.enum(BENCH_RUNTIMES).optional(),
+  host: z.enum(BENCH_HOSTS).optional(),
+};
+
 const placement = {
-  provider: z.enum(PROVIDER_IDS),
+  provider: z.enum(BENCH_PROVIDERS),
   size: z.string().regex(BENCH_SIZE_RE).nullable(),
   location: z.string().regex(BENCH_LOCATION_RE).nullable(),
+  ...engine,
   agent: z.enum(BENCH_AGENTS),
   work: z.enum(WORK_BUCKETS),
 };
+
+/** `runtime` and `host` describe a docker engine: no other provider carries them. */
+const engineOnlyOnDocker = (r: { provider: string; runtime?: string; host?: string }) =>
+  (r.runtime === undefined && r.host === undefined) ||
+  r.provider === 'docker' ||
+  r.provider === 'remote-docker';
 
 /**
  * Plausibility caps for one hub's row of one day. Generous for a real hub, and
@@ -231,6 +275,7 @@ function rowSchemas(caps: RowCaps) {
       steps: z.partialRecord(z.enum(BENCH_STEPS), hist('ms')),
     })
     .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(engineOnlyOnDocker, 'only docker rows carry runtime or host')
     .refine(
       (r) =>
         within(r.total, r.ok) &&
@@ -253,6 +298,7 @@ function rowSchemas(caps: RowCaps) {
       fatal: count.max(caps.turns),
     })
     .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(engineOnlyOnDocker, 'only docker rows carry runtime or host')
     .refine(
       (r) => r.measured <= r.turns && within(r.tps, r.measured) && within(r.ttft, r.turns),
       'counts are not consistent',
@@ -271,6 +317,7 @@ function rowSchemas(caps: RowCaps) {
       psiMem: hist('pct').optional(),
     })
     .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(engineOnlyOnDocker, 'only docker rows carry runtime or host')
     .refine(
       (r) =>
         (['steal', 'iow', 'throttle', 'psiCpu', 'psiIo', 'psiMem'] as const).every((k) =>
@@ -285,15 +332,17 @@ function rowSchemas(caps: RowCaps) {
    */
   const machines = z
     .strictObject({
-      provider: z.enum(PROVIDER_IDS),
+      provider: z.enum(BENCH_PROVIDERS),
       size: z.string().regex(BENCH_SIZE_RE).nullable(),
       location: z.string().regex(BENCH_LOCATION_RE).nullable(),
+      ...engine,
       boxes: count.min(1).max(caps.boxes),
       score: hist('score').optional(),
       ioW: hist('mbps').optional(),
       ioR: hist('mbps').optional(),
     })
     .refine(otherHasNoPlace, 'provider other carries no size or location')
+    .refine(engineOnlyOnDocker, 'only docker rows carry runtime or host')
     .refine(
       (r) => within(r.score, r.boxes) && within(r.ioW, r.boxes) && within(r.ioR, r.boxes),
       'counts are not consistent',
@@ -319,9 +368,10 @@ const lhist = (kind: HistKind) => z.array(nn).length(BENCH_EDGES[kind].length + 
 const lcounts = <T extends readonly [string, ...string[]]>(keys: T) =>
   z.partialRecord(z.enum(keys), nn);
 const rollupPlace = {
-  provider: z.enum(PROVIDER_IDS),
+  provider: z.enum(BENCH_PROVIDERS),
   size: z.string().regex(BENCH_SIZE_RE).nullable(),
   location: z.string().regex(BENCH_LOCATION_RE).nullable(),
+  ...engine,
 };
 export const BENCH_ROLLUP_ROWS = {
   boot: z.strictObject({
@@ -368,16 +418,27 @@ export type BenchTurnRow = z.infer<typeof BenchTurnRow>;
 export type BenchResourceRow = z.infer<typeof BenchResourceRow>;
 export type BenchMachineRow = z.infer<typeof BenchMachineRow>;
 
-type Keyed = { provider: string; size: string | null; location: string | null; agent: string };
+type Keyed = {
+  provider: string;
+  size: string | null;
+  location: string | null;
+  runtime?: string;
+  host?: string;
+  agent: string;
+};
+
+/** The engine fields join a key only when set, so every key from before them is unchanged. */
+const eng = (r: { runtime?: string; host?: string }): unknown[] =>
+  r.runtime === undefined && r.host === undefined ? [] : [r.runtime ?? null, r.host ?? null];
 
 export const bootKey = (r: Keyed & { work: string }): string =>
-  JSON.stringify([r.provider, r.size, r.location, r.agent, r.work]);
+  JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, ...eng(r)]);
 export const turnKey = (r: Keyed & { work: string; model: string }): string =>
-  JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, r.model]);
+  JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, r.model, ...eng(r)]);
 export const resourceKey = (r: Keyed & { work: string; state: string }): string =>
-  JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, r.state]);
+  JSON.stringify([r.provider, r.size, r.location, r.agent, r.work, r.state, ...eng(r)]);
 export const machineKey = (r: Omit<Keyed, 'agent'>): string =>
-  JSON.stringify([r.provider, r.size, r.location]);
+  JSON.stringify([r.provider, r.size, r.location, ...eng(r)]);
 
 function unique<T extends z.ZodType>(
   row: T,

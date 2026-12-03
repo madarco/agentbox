@@ -4,6 +4,7 @@ import {
   ghVerbArgv,
   injectPrCreateHead,
   prCreateNeedsHead,
+  refusePrFillWithoutCheckout,
   refuseBlockedGhCall,
   refuseCheckoutByDefault,
   refuseGhApiInput,
@@ -257,5 +258,27 @@ describe('GraphQL mutations', () => {
 
   it('leaves graphql queries alone', () => {
     expect(ghDestructiveTarget(['api', 'graphql', '-f', 'query={ viewer { login } }'])).toBeNull();
+  });
+});
+
+describe('refusePrFillWithoutCheckout', () => {
+  it('refuses every fill spelling where gh has no checkout, and nothing else', async () => {
+    const { mkdtempSync, mkdirSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const plain = mkdtempSync(join(tmpdir(), 'gh-fill-'));
+    const repo = mkdtempSync(join(tmpdir(), 'gh-fill-repo-'));
+    mkdirSync(join(repo, '.git'));
+    for (const f of ['--fill', '-f', '--fill-first', '--fill-verbose']) {
+      const r = refusePrFillWithoutCheckout('create', [f], plain);
+      expect(r?.exitCode).toBe(65);
+      expect(r?.stderr).toMatch(/--title and --body/);
+      expect(refusePrFillWithoutCheckout('create', [f], '/no/such/dir')).not.toBeNull();
+    }
+    expect(refusePrFillWithoutCheckout('create', ['--fill'], repo)).toBeNull();
+    expect(
+      refusePrFillWithoutCheckout('create', ['--title', 't', '--body', 'b'], plain),
+    ).toBeNull();
+    expect(refusePrFillWithoutCheckout('view', ['--fill'], plain)).toBeNull();
   });
 });

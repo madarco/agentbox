@@ -43,6 +43,17 @@ export interface WorkspaceView extends Workspace {
 
 export type BoxStatus = 'running' | 'paused' | 'stopped' | 'creating' | 'error';
 
+/** One repo of a multi-repo box (`Box.repos`). */
+export interface BoxRepoView {
+  /** `.` for the repo at /workspace, else its folder under it. */
+  path: string;
+  repoKey?: string;
+  /** Its host-sanctioned branch, else its create-time one. */
+  branch: string;
+  primary?: true;
+  pr?: BoxPr;
+}
+
 export interface BoxPr {
   /** `owner/name`. */
   repo: string;
@@ -91,6 +102,8 @@ export interface AgentStatusWire {
 export interface Box {
   id: string;
   projectId: string;
+  /** What to call the project: its card's `name`, unique over the listing. */
+  projectName?: string;
   repo: string;
   branch: string;
   task: string;
@@ -175,6 +188,10 @@ export interface Box {
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":
   // no known PR, no workspace, or the hosted path.
   pr?: BoxPr;
+  // One entry per repo, ONLY on a box with two or more (multi-repo-plan §5);
+  // absent on a single-repo box, whose `branch`/`pr` say it all. `branch`/`pr`
+  // above stay the primary's.
+  repos?: BoxRepoView[];
   // The box's agent declares a state backup (`AgentSyncSpec.stateBackup`), so
   // `POST /boxes/{id}/backup` captures its IDENTITY and not merely a workspace.
   // True for a service bot (openclaw); absent for a coding-agent box, whose
@@ -291,6 +308,15 @@ export interface Project {
    */
   workspaceId?: string;
   /**
+   * `multi-repo`: a hub record holding several repos (`mr-` id,
+   * docs/plans/multi-repo-plan.md §3.5). Absent on a repo project.
+   */
+  kind?: 'multi-repo';
+  /** A multi-repo project's repos; `repo` and `originUrl` are the primary's. */
+  repos?: { url: string; path: string; primary?: true }[];
+  /** A multi-repo project's container folder per machine id. */
+  hosts?: Record<string, { folder: string; label?: string; seenAt: string }>;
+  /**
    * The host repo's currently checked-out branch (`git rev-parse --abbrev-ref HEAD`),
    * i.e. the base a new box would fork from. `null` when detached, unavailable, or on
    * the hosted/Postgres path (no local host repo). Only the localhost hub populates it.
@@ -368,7 +394,7 @@ export interface Approval {
 }
 
 // A provider the box could be created on. `configured` = usable on this host
-// (docker always; a cloud provider needs its base baked — see hub-backend). The
+// (docker always; a cloud provider needs its base baked — see app/(system)/lib/provider-list.ts). The
 // modal disables unconfigured options and shows `reason`.
 /** Answer to `POST /api/v1/providers/{id}/size-check`. */
 export interface ProviderSizeCheck {
@@ -393,6 +419,8 @@ export interface ProviderOption {
   id: string;
   label: string;
   configured: boolean;
+  /** Set on the row this hub's `box.provider` names; absent on every other row. */
+  default?: boolean;
   // ── the provider's declarative descriptor, straight through ──
   // Sourced from a sync snapshot (the built-in table, or `~/.agentbox/plugins.json`
   // for a community provider), so these are always present and cost nothing to

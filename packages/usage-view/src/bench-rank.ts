@@ -4,6 +4,7 @@
 // rollup of many hubs, and the hub's Benchmarks page, which builds them from
 // that hub's own samples (`localRankings`). Pure.
 import { isDefaultSize, listPrice } from './bench-prices.js';
+import { providerPriced } from './bench-providers.js';
 
 export type RankMetric = 'boot' | 'cpu' | 'io' | 'cost';
 
@@ -66,8 +67,12 @@ export type Rankings = Record<RankMetric, Ranking>;
 export const rankedProvider = (p: string): boolean =>
   p !== 'host' && p !== 'other' && p !== 'unknown';
 
-/** Bring-your-own machines have no list price. */
-export const pricedProvider = (p: string): boolean => p !== 'docker' && p !== 'remote-docker';
+/**
+ * Providers a box has a list price on: what each provider page's billing says
+ * (not docker or remote-docker, islo or Sprites). Unknown names are priced only
+ * if `listPrice` knows them.
+ */
+export const pricedProvider = (p: string): boolean => providerPriced(p);
 
 /** Sort the bars best first for `metric`. */
 export function rank(metric: RankMetric, bars: RankBar[], hidden: number): Ranking {

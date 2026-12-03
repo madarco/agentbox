@@ -11,6 +11,17 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Added
+
+- **Pixel art in the hub web UI.** A live strip of running boxes in the top bar, a pixel footer, pixel empty states and avatar, square status dots.
+
+### Fixed
+
+- **One project name in the CLI, hub and tray.** Boxes with no local folder show their repo, same-named folders get their parent (`app/src`), and the lab benchmark folder is no longer listed as a project.
+- **Creates on a control box no longer fail with `spawn rsync ENOENT`.** A deployed hub stops writing claude sessions into its own home and never copies that home's agent config into a box.
+- **`-i` runs honor `--from-branch` and `--use-branch`.**
+- **Hetzner and DigitalOcean checkpoints keep files written just before the capture.**
+
 ## [0.34.0] - 2026-11-30
 
 ### Added

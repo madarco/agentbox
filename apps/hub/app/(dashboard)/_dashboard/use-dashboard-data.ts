@@ -1,14 +1,14 @@
 'use client';
 
-// The Dashboard's two reads beyond the store: the week from
-// GET /api/v1/usage/stats and the last two days of the activity ledger from
-// GET /api/v1/activity. Pure REST client; refreshed every minute while the tab
+// The Dashboard's two reads beyond the store: the week (usage.stats) and the
+// last two days of the activity ledger (activity.list). Refreshed every minute while the tab
 // is visible. Either can fail on its own (an older hub, a hub with the ledger
 // off) and the cards that need it say so instead of drawing zeros.
 
 import type { UsageStats } from '@agentbox/usage-view';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DashActivity } from '@/lib/dashboard-view';
+import { hubRpc } from '@/lib/orpc-client';
 
 const REFRESH_MS = 60_000;
 
@@ -23,13 +23,6 @@ function browserZone(): string {
   } catch {
     return 'UTC';
   }
-}
-
-async function getJson<T>(url: string): Promise<T> {
-  const r = await fetch(url, { credentials: 'same-origin' });
-  const body = (await r.json().catch(() => ({}))) as T & { error?: { message?: string } };
-  if (!r.ok) throw new Error(body.error?.message ?? `request failed (${String(r.status)})`);
-  return body;
 }
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -50,16 +43,15 @@ export function useDashboardData(): {
   const load = useCallback(async () => {
     const mine = ++seq.current;
     const tz = browserZone();
-    const q = new URLSearchParams({ range: '7d', since: '7d', tz });
     const [s, a] = await Promise.allSettled([
-      getJson<UsageStats>(`/api/v1/usage/stats?${q.toString()}`),
+      hubRpc.usage.stats({ range: '7d', since: '7d', tz }),
       // 48 h back so the lanes know the state the 12 h window opens in.
-      getJson<{ events: DashActivity[] }>('/api/v1/activity?since=48h&order=desc&limit=2000'),
+      hubRpc.activity.list({ since: '48h', order: 'desc', limit: '2000' }),
     ]);
     if (mine !== seq.current) return;
     setStats(
       s.status === 'fulfilled'
-        ? { data: s.value, error: null }
+        ? { data: s.value as unknown as UsageStats, error: null }
         : (prev) => ({ data: prev.data, error: fail(s.reason) }),
     );
     setActivity(

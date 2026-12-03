@@ -8,6 +8,7 @@ import {
   resolveBoxImage,
   resolveDefaultCheckpoint,
   agentSettings,
+  projectBaseName,
 } from '@agentbox/config';
 import {
   buildShellSessionAttachArgv,
@@ -114,14 +115,22 @@ function providerSupportsKeepAlive(provider: BoxRecord['provider']): boolean {
   return provider === 'vercel' || provider === 'e2b';
 }
 
+/** What the sidebar groups a box under. */
+function projectGroup(b: DashboardBox): string | undefined {
+  return b.projectKey ?? b.projectRoot;
+}
+
 /**
  * Sidebar / switch order: group by project (so the global view doesn't
  * interleave per-project indices), then projectIndex, then name.
  */
-function sortBoxes(boxes: ListedBox[]): ListedBox[] {
+function sortBoxes(boxes: DashboardBox[]): DashboardBox[] {
   return [...boxes].sort((a, b) => {
-    const ap = a.projectRoot ?? '';
-    const bp = b.projectRoot ?? '';
+    const an = a.projectName ?? a.projectRoot ?? '';
+    const bn = b.projectName ?? b.projectRoot ?? '';
+    if (an !== bn) return an.localeCompare(bn);
+    const ap = projectGroup(a) ?? '';
+    const bp = projectGroup(b) ?? '';
     if (ap !== bp) return ap.localeCompare(bp);
     const ai = a.projectIndex ?? Number.POSITIVE_INFINITY;
     const bi = b.projectIndex ?? Number.POSITIVE_INFINITY;
@@ -130,7 +139,7 @@ function sortBoxes(boxes: ListedBox[]): ListedBox[] {
   });
 }
 
-function scoped(all: boolean, projectRoot: string, boxes: ListedBox[]): ListedBox[] {
+function scoped(all: boolean, projectRoot: string, boxes: DashboardBox[]): DashboardBox[] {
   return sortBoxes(all ? boxes : boxes.filter((b) => b.projectRoot === projectRoot));
 }
 
@@ -165,7 +174,7 @@ function resolveAgent(b: ListedBox): { activity?: string; sessionTitle?: string 
   return { activity: b.claudeActivity, sessionTitle: b.claudeSessionTitle };
 }
 
-function toSidebar(b: ListedBox): SidebarBox {
+function toSidebar(b: DashboardBox): SidebarBox {
   const agent = resolveAgent(b);
   return {
     id: b.id,
@@ -174,7 +183,16 @@ function toSidebar(b: ListedBox): SidebarBox {
     activity: agent.activity,
     sessionTitle: agent.sessionTitle,
     index: b.projectIndex,
-    project: b.projectRoot,
+    project: projectGroup(b),
+    projectName:
+      b.projectName ??
+      (b.projectRoot
+        ? projectBaseName({
+            folder: b.projectRoot,
+            originUrl: b.originUrl,
+            fallback: b.projectRoot,
+          })
+        : undefined),
     // Only claude's hooks carry a question payload today; gated on
     // `claudeActivity === 'question'` upstream (lifecycle.listBoxes) so it is
     // undefined otherwise.

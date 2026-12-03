@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { benchProviderName } from '@agentbox/usage-view';
-import { mbps, ms, score, usdHour } from '@/lib/bench/format';
+import { benchProviderName, pluginOf } from '@agentbox/usage-view';
+import { mbps, ms, noPrice, score, usdHour } from '@/lib/bench/format';
 import { providerHref } from '@/lib/bench/meta';
 import { sourceLine, type ProviderView } from '@/lib/bench/provider';
 
@@ -48,6 +48,11 @@ export function ComparisonTable({
                       {benchProviderName(v.id)}
                     </Link>
                   )}
+                  {pluginOf(v.id) ? (
+                    <span className="ml-2 font-mono text-[10px] uppercase tracking-wide text-fd-muted-foreground">
+                      plugin
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-3 py-2 font-mono text-[13px] tabular-nums">
                   {v.headline.boot ? ms(v.headline.boot.value) : dash}
@@ -62,7 +67,9 @@ export function ComparisonTable({
                   {v.price ? (
                     usdHour(v.price.usdPerHour)
                   ) : (
-                    <span className="font-sans text-fd-muted-foreground">your machine</span>
+                    <span className="font-sans text-fd-muted-foreground">
+                      {noPrice(v.id).value === 'Own machine' ? 'your machine' : 'no list price'}
+                    </span>
                   )}
                 </td>
                 <td className="px-3 py-2 font-mono text-[12px] text-fd-muted-foreground">

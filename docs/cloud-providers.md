@@ -381,7 +381,7 @@ Two mechanisms do that, and both key off the same `base.contextSha256`:
 
 The PC's hub UI follows the same principle: with a control box configured
 it **mirrors** that box's provider rows (`lib/remote-hub.ts` +
-`lib/boxes/provider-origin.ts`) instead of reporting local bakes nothing
+`app/(system)/lib/provider-origin.ts`) instead of reporting local bakes nothing
 will boot. An unreachable box renders as `unknown`, never as local state
 under a control-box label.
 
@@ -712,7 +712,12 @@ supported" error so the in-box RPC unblocks):
 
 - `git.push` / `git.fetch` — bundle pull-back through the host's main
   repo (lets the host's SSH keys do the real push without ever sending
-  them into the sandbox).
+  them into the sandbox). On a control box there is no checkout, so the push
+  goes through an empty scratch repo. The box clone is shallow, so the box
+  bundles its branch against its view of the remote (falling back to its
+  shallow boundary) and the host fetches the bundle's prerequisites from the
+  registered origin at depth 1 before taking the bundle
+  (`packages/relay/src/push-bundle.ts`).
 - `cp.toHost` / `cp.fromHost` — via `uploadToCloudBox` /
   `downloadFromCloudBox` from sandbox-cloud, gated by `askPrompt`. On a
   **control box** these are brokered instead of executed: the files are on the
@@ -1023,6 +1028,11 @@ Map to Hetzner's `create_image` API (`type: snapshot`). Defaults to
 `docker commit`'s default. Optional opt-in pause (powdoff → snapshot
 → poweron) is gated on `CloudBackend.createSnapshot` signature
 extension (open follow-up).
+
+The image is of the live disk, so `createSnapshot` (hetzner and
+digitalocean) runs `sudo sync` over ssh right before the image call;
+without it a file written seconds earlier is missing from the restore. A
+failed flush refuses the checkpoint. A powered-off box skips it.
 
 Manifests share the same on-disk layout as Daytona:
 `~/.agentbox/cloud-checkpoints/hetzner/<projectSegment>/<name>/manifest.json`.

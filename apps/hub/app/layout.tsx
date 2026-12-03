@@ -33,6 +33,17 @@ const instrumentSerif = localFont({
   display: 'swap',
 });
 
+// The pixel layer's labels (`.pxl-strip`, the footer line).
+const pixelifySans = localFont({
+  src: [
+    { path: './fonts/pixelify-sans-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/pixelify-sans-latin-500-normal.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/pixelify-sans-latin-600-normal.woff2', weight: '600', style: 'normal' },
+  ],
+  variable: '--font-pixelify-sans',
+  display: 'swap',
+});
+
 // Collapsed sidebar before first paint, so a reload does not animate it shut.
 // The theme's own pre-paint script comes from next-themes.
 const SIDEBAR_SCRIPT = `try{if(localStorage.getItem('hub-sidebar')==='collapsed')document.documentElement.classList.add('sb-collapsed')}catch(e){}`;
@@ -52,7 +63,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: SIDEBAR_SCRIPT }} />
       </head>
       <body
-        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} ${instrumentSerif.variable} font-sans antialiased`}
+        className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} ${instrumentSerif.variable} ${pixelifySans.variable} font-sans antialiased`}
       >
         {/* Saved choice per browser (`hub-theme`), else the OS preference. */}
         <ThemeProvider

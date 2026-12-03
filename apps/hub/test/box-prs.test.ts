@@ -5,9 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspaceAdd } from './_workspace-input';
 import { appendTimelineEvent, readTimeline, type TimelineEvent } from '@agentbox/relay';
 import { assertTempHome } from '../../../scripts/test-home.js';
-import { createBoxPrLookup, indexTimelinePrs, prForBox } from '../lib/backend/box-prs';
-import { createWorkspaceBackend } from '../lib/backend/workspaces';
-import type { BackendDeps } from '../lib/backend/deps';
+import {
+  createBoxPrLookup,
+  indexTimelinePrs,
+  prForBox,
+  prForRepo,
+  prIsOfRepo,
+  reposWithPrs,
+} from '../app/(boxes)/lib/box-prs';
+import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
+import type { BackendDeps } from '../lib/backend-deps';
 import type { Box } from '../lib/boxes/types';
 
 let seq = 0;
@@ -195,5 +202,60 @@ describe('createBoxPrLookup', () => {
     const lookup = createBoxPrLookup({ readEvents: () => Promise.reject(new Error('EIO')) });
     const prOf = await lookup.resolver(new Map([['p1', ws.id]]));
     expect(prOf(box())).toBeUndefined();
+  });
+});
+
+describe('per-repo PRs (a box with several repos)', () => {
+  // Two repos, one box branch each: the same `agentbox/one` name in both, which
+  // is what new boxes get. Only the PR's repo tells them apart.
+  const repos = [
+    { path: '.', repoKey: 'github.com/o/r', branch: 'agentbox/one', primary: true as const },
+    { path: 'web', repoKey: 'github.com/o/web', branch: 'agentbox/one' },
+  ];
+  const webPr = (n: number, type: 'pr.opened' | 'pr.merged' = 'pr.opened') =>
+    prEv(type, n, 'agentbox/one', {
+      pr: {
+        repo: 'O/Web',
+        number: n,
+        title: 'x',
+        url: `https://github.com/o/web/pull/${String(n)}`,
+        base: 'main',
+        head: 'agentbox/one',
+      },
+    });
+
+  it('matches each repo by (repoKey, branch) and keeps Box.pr the primary repo', () => {
+    const idx = indexTimelinePrs([prEv('pr.opened', 5, 'agentbox/one'), webPr(9)]);
+    const indexes = new Map([['w1', idx]]);
+    const b = box({ repos });
+    expect(prForBox(b, indexes, 'w1')?.number).toBe(5);
+    const out = reposWithPrs(b, indexes, 'w1');
+    expect(out?.map((r) => [r.path, r.pr?.number])).toEqual([
+      ['.', 5],
+      ['web', 9],
+    ]);
+    expect(prForRepo(b, repos[1]!, indexes, 'w1')).toEqual({
+      repo: 'O/Web',
+      number: 9,
+      url: 'https://github.com/o/web/pull/9',
+      state: 'open',
+    });
+  });
+
+  it('a box-id match is filtered by repo too', () => {
+    const idx = indexTimelinePrs([webPr(9), prEv('pr.opened', 5, 'other', { boxId: 'box1' })]);
+    const out = reposWithPrs(box({ repos }), new Map([['w1', idx]]), 'w1');
+    expect(out?.map((r) => r.pr?.number)).toEqual([5, 9]);
+  });
+
+  it('no repoKey, no PR; a single-repo box has no repos and keeps the old match', () => {
+    const idx = indexTimelinePrs([webPr(9)]);
+    const indexes = new Map([['w1', idx]]);
+    expect(prForRepo(box(), { branch: 'agentbox/one' }, indexes, 'w1')).toBeUndefined();
+    expect(reposWithPrs(box(), indexes, 'w1')).toBeUndefined();
+    expect(prForBox(box(), indexes, 'w1')?.number).toBe(9);
+    expect(prIsOfRepo('github.com/o/web', 'o/web')).toBe(true);
+    expect(prIsOfRepo('github.com/o/web', 'x/o/web')).toBe(false);
+    expect(prIsOfRepo('github.com/o/webapp', 'o/web')).toBe(false);
   });
 });

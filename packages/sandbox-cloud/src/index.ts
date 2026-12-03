@@ -153,7 +153,11 @@ export {
 export {
   CLOUD_CHECKPOINTS_ROOT,
   CLOUD_SNAPSHOT_NAME_PREFIX,
+  REPO_CHECKPOINT_SCOPE_PREFIX,
   baseFreshnessFromFingerprints,
+  checkpointScopeOf,
+  cloudCheckpointSegment,
+  isRepoCheckpointScope,
   withSkillsFreshness,
   cloudSnapshotName,
   currentCloudBaseFingerprint,
@@ -234,3 +238,4 @@ export {
 export { stageAllAgentStatic } from './sync/agent-static-all.js';
 export type { AgentStaticStage } from '@agentbox/sandbox-core';
 export { looksLikeOwnBaseName, staleBasePinWarning } from './stale-base-pin.js';
+export { repoClonesDir, unpushedCloneBranches } from './repo-clones.js';

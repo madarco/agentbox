@@ -28,8 +28,8 @@ export function isDockerProvider(name: string): boolean {
  *     laptop can't run with the laptop off, which is the whole point of a control
  *     box, so once one is configured the fleet routes through the hub instead.
  *
- * Mirrors {@link isDockerProvider}'s docker + remote-docker pairing, matching
- * `boxOwningHubIsLocal` in with-hub.ts (both are "runs on a local engine").
+ * Mirrors {@link isDockerProvider}'s docker + remote-docker pairing, the
+ * family `boxOwningHubIsLocal` in with-hub.ts starts from.
  */
 export function dockerProvidersHidden(effective: EffectiveConfig): boolean {
   const mode = effective.hub.mode;

@@ -6,8 +6,11 @@ import {
   BENCH_STEPS,
   BENCH_LAB_LIMITS,
   BENCH_LAB_ROW_CAPS,
+  BenchBootRow,
   BenchLabSubmission,
+  displayRow,
   BenchSubmission,
+  bootKey,
   parseBenchLabBody,
   emptyHist,
   histAdd,
@@ -20,7 +23,6 @@ import {
   mergeBenchDays,
   parseBenchBody,
   workBucket,
-  type BenchBootRow,
   type BenchDay,
 } from '../src/index.js';
 
@@ -322,5 +324,65 @@ describe('BenchLabSubmission', () => {
     expect(() =>
       parseBenchLabBody(JSON.stringify(lab()).replace('"v":1', '"__proto__":{},"v":1')),
     ).toThrow(/forbidden/);
+  });
+});
+
+describe('docker engine fields (runtime, host)', () => {
+  const dockerBoot = (over: Partial<BenchBootRow> = {}): BenchBootRow =>
+    boot({ provider: 'docker', size: 'apple-m3-8c-8g', location: 'local', ...over });
+
+  it('are optional: a row without them, as an older hub sends, stays valid', () => {
+    expect(BenchSubmission.parse(submission([day('2026-11-27')])).days).toHaveLength(1);
+    expect(BenchBootRow.parse(dockerBoot())).not.toHaveProperty('runtime');
+  });
+
+  it('take the enums on docker and remote-docker rows, in user data and lab runs', () => {
+    const r = dockerBoot({ runtime: 'orbstack', host: 'local' });
+    expect(BenchBootRow.parse(r)).toMatchObject({ runtime: 'orbstack', host: 'local' });
+    expect(
+      BenchBootRow.parse(
+        boot({
+          provider: 'remote-docker',
+          size: null,
+          location: null,
+          runtime: 'native-vm',
+          host: 'datacenter',
+        }),
+      ),
+    ).toMatchObject({ runtime: 'native-vm', host: 'datacenter' });
+    const sub = submission([day('2026-11-27', { boot: [r] })]);
+    expect(BenchSubmission.parse(sub).days[0]!.boot[0]).toMatchObject({ runtime: 'orbstack' });
+    const lab = {
+      v: 1,
+      run: { id: 'run_8f3a9c2e1b', day: '2026-11-28' },
+      day: { boot: [r], turns: [], resources: [], machines: [] },
+    };
+    expect(parseBenchLabBody(JSON.stringify(lab)).day.boot[0]).toMatchObject({ host: 'local' });
+  });
+
+  it('refuses a value off the enum, and the fields on any other provider', () => {
+    expect(() => BenchBootRow.parse(dockerBoot({ runtime: 'lxd' as never }))).toThrow();
+    expect(() => BenchBootRow.parse(dockerBoot({ host: 'hetzner' as never }))).toThrow();
+    expect(() => BenchBootRow.parse(boot({ provider: 'hetzner', runtime: 'native-vm' }))).toThrow();
+    expect(() => BenchBootRow.parse(boot({ provider: 'hetzner', host: 'datacenter' }))).toThrow();
+  });
+
+  it('are not shown yet: the display row drops them, one capped cell per displayed cell', () => {
+    const a = displayRow('boot', dockerBoot({ runtime: 'colima', host: 'local' }));
+    const b = displayRow('boot', dockerBoot({ runtime: 'orbstack', host: 'datacenter' }));
+    expect(a.key).toBe(b.key);
+    expect(a.row).not.toHaveProperty('runtime');
+    expect(a.row).not.toHaveProperty('host');
+  });
+
+  it('join a row key only when set, so every key from before is unchanged', () => {
+    const plain = dockerBoot();
+    expect(bootKey(plain)).toBe(
+      JSON.stringify(['docker', 'apple-m3-8c-8g', 'local', plain.agent, plain.work]),
+    );
+    expect(bootKey(dockerBoot({ runtime: 'colima' }))).not.toBe(bootKey(plain));
+    expect(bootKey(dockerBoot({ runtime: 'colima', host: 'local' }))).not.toBe(
+      bootKey(dockerBoot({ runtime: 'colima', host: 'datacenter' })),
+    );
   });
 });

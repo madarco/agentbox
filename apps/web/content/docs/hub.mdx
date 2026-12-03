@@ -99,8 +99,10 @@ a cookie (30 days) and strips it from the address, so from then on a plain
   configured yet show up disabled (set them up under **Settings → Sandbox
   providers**, below). The **Provider** and **Agent** pickers open on whatever that
   project's last box was created with — from here, the tray, or the CLI — falling
-  back to Docker and Claude, and to Docker again when the remembered provider isn't
-  set up on this host. Pick a **Base branch** to fork the box from a ref other than
+  back to Claude and the hub's own default provider (`box.provider` in its global
+  config), or the first provider set up on it when that one isn't. The same fallback
+  applies when the remembered provider isn't set up on this host. On a control box,
+  which lists no local Docker, that is `Docker (hub)` unless you configured another. Pick a **Base branch** to fork the box from a ref other than
   the project's current HEAD (like `--from-branch`). Under **Advanced**, pick a
   **Size** to give the box
   more CPU and RAM than the provider's default — the choices come from the provider
@@ -354,6 +356,10 @@ A password-profile hub also has a **Settings → Devices** page (`/settings/devi
 `agentbox hub login`, each with its own token, plus the codes waiting for your
 approval. A local hub needs no login and shows none. See
 [Using the hub from another computer](/docs/deployed-hub#using-the-hub-from-another-computer).
+
+It also has a **Team** group in the sidebar (Members, Teams, Invitations and the Organization
+settings), **My profile** and **Security** under **You**, and an organization switcher in the
+sidebar header. See [Members, teams and invitations](/docs/deployed-hub#members-teams-and-invitations).
 
 <Callout type="info" title="Requirements">
   AgentBox, the hub included, needs **Node ≥ 22.12**. On an older Node, `agentbox` stops with a

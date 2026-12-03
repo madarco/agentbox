@@ -1,7 +1,9 @@
 # Box sources: carry + repos, several repos per box — plan
 
 Status: **accepted** (2026-11-21; the open questions are settled in §8 Decisions, deferred work in
-§9 Backlog). Design only; no product code ships with this doc. Multi-PC Phase 3. Phase 1 below is the single-repo shortcut multi-PC Phase 4 (route box→host requests to the
+§9 Backlog). **Phases 2-7 are replaced** by [`plans/multi-repo-plan.md`](./plans/multi-repo-plan.md)
+(2026-12-02), which also supersedes Decision 1 (`include:` instead of "primary yaml only") and does not adopt the
+`BoxSources` record of §2.1. Phase 1 is done; Phase 5b stays here, on that plan's create API. Design only; no product code ships with this doc. Multi-PC Phase 3. Phase 1 below is the single-repo shortcut multi-PC Phase 4 (route box→host requests to the
 right PC) needs; multi-repo comes after it.
 
 Related: [`workspaces-remote-hub-plan.md`](./workspaces-remote-hub-plan.md) (repo-URL workspace
@@ -140,7 +142,7 @@ which is wrong on a case-sensitive filesystem.
 | A13 | Box payload `repo`, `branch`, `pr`, `projectId`, `projectRoot` (`apps/hub/lib/boxes/types.ts:54-122`); `branch` = `gitWorktrees[0]` (`apps/hub/lib/hub-backend.ts:399`) | one repo/branch/PR per box |
 | A14 | timeline facts: `boxFactOf` reads `gitWorktrees[0]` (`box-facts.ts:34`); `timeline-hooks.ts:306` the same | one branch for PR matching |
 | A15 | `registrationProjectKey` (`project-key.ts`) uses `worktrees[0].hostMainRepo` | one project card per box |
-| A16 | checkpoint names hash `projectRoot` (docker `checkpoint.ts:38`, cloud `checkpoint.ts:102`, remote-docker `index.ts:46`) | a checkpoint belongs to a folder on one PC |
+| A16 | checkpoint names hash `projectRoot` (docker `checkpoint.ts:38`, cloud `checkpoint.ts:102`, remote-docker `index.ts:46`) | a checkpoint belongs to a folder on one PC. Boxes a hub **worker** builds now key their cloud checkpoints by repo (+ subfolder) instead ([`hub-checkpoints-plan.md`](./hub-checkpoints-plan.md)); everything else is still path-keyed |
 | A17 | cp: `boxWorkspacePath(boxId)` (`host-actions.ts:891`) resolves relative paths against the one folder; cache prefix is one slug (`cp-cache.ts:42`) | one host folder answers every relative path |
 | A18 | custody seed `projects/<slug>/seed/` (`custody-seed.ts`) | carry + untracked + env belong to one repo |
 | A19 | `hasGit` = "any worktree" (`hub-backend.ts:577`, `:528` probe of the project root) | git-ness of a box is one fact |
@@ -680,7 +682,7 @@ not re-copied from PC B's home, and the log says so.
 | # | Item | Why deferred | Touches |
 |---|---|---|---|
 | B1 | Fold `WorkspaceRecord.hosts[*].projectRoots` into the checkouts registry, so one store answers "where is repo R on machine M" and the workspace keeps only its project list | Decision 5: two stores side by side are fine while the registry proves itself; folding means migrating workspace records again right after #418 re-keyed them | `packages/relay/src/workspaces/types.ts` (`WorkspaceHost`), `workspace-store.ts` (`workspaceForBox`, `findWorkspaceContaining`), the CLI scan in `apps/cli/src/commands/workspace.ts` |
-| B2 | Re-key checkpoint names by the primary `repoKey` instead of `hashProjectPath(projectRoot)`, so PC B can list and restore PC A's checkpoints | Decision 6: not needed for multi-PC Stage 1, where teleport means re-attach | `packages/sandbox-docker/src/checkpoint.ts:38`, `packages/sandbox-cloud/src/checkpoint.ts:102`, `packages/sandbox-remote-docker/src/index.ts:46`, `box.defaultCheckpoint*` lookups |
+| B2 | Re-key checkpoint names by the primary `repoKey` instead of `hashProjectPath(projectRoot)`, so PC B can list and restore PC A's checkpoints. **Partly done** for boxes a hub worker builds ([`hub-checkpoints-plan.md`](./hub-checkpoints-plan.md): the `repo:` checkpoint scope); PC-built boxes stay path-keyed | Decision 6: not needed for multi-PC Stage 1, where teleport means re-attach | `packages/sandbox-docker/src/checkpoint.ts:38`, `packages/sandbox-cloud/src/checkpoint.ts:102`, `packages/sandbox-remote-docker/src/index.ts:46`, `box.defaultCheckpoint*` lookups |
 | B3 | Managed mirror under `~/.agentbox/repos/<repoKey>` so a docker box can include a repo the PC has never cloned | Decision 3: refuse first, add the mirror once multi-repo docker works with real checkouts | `packages/sandbox-docker/src/create.ts` (repo resolution), checkouts registry (the mirror reports as a checkout) |
 | B4 | ~~Carry-only boxes from the hub~~: moved into the plan as Phase 5b (Decision 7) | | |
 | B5 | `agentbox git push|pull --all` across a multi-repo box | Not needed for v1 (§5) | `apps/cli/src/commands/git.ts`, the git route |

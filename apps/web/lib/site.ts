@@ -4,14 +4,14 @@
 export const SITE = {
   url: 'https://agent-box.sh',
   name: 'AgentBox',
-  title: 'AgentBox — Teleport for agents',
+  title: 'AgentBox: from local sandboxes to software factory',
   description:
-    'AgentBox teleports your project into an isolated VM — local or in the cloud — and runs Claude Code, Codex, OpenCode, or Pi inside it. Checkpointed, parallel, on hardware you control.',
+    'Run Claude Code, Codex and OpenCode in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted.',
   twitterCreator: '@madarco',
   ogImage: {
     url: '/cover.jpg',
     width: 1586,
     height: 992,
-    alt: 'AgentBox — one command teleport for coding agents',
+    alt: 'AgentBox: multiple agents, single command, full isolation',
   },
 } as const;

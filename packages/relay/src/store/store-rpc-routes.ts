@@ -15,6 +15,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import type { Store } from './store.js';
+import { BoxOfAnotherOrganizationError } from '../box-tenant.js';
 import { applyStoreOp, isStoreRpcMethod, type StoreRpcRequest } from './store-rpc.js';
 
 /** Structurally identical to `RelayResponse` in `core/handler.ts` (kept local to avoid a cycle). */
@@ -96,7 +97,15 @@ export async function handleStoreRpcRequest(
   if (!isStoreRpcMethod(body.method)) {
     return { status: 400, body: { error: `unknown store op: ${body.method}` } };
   }
-  const result = await applyStoreOp(deps.store, body.method, body.args);
+  let result: unknown;
+  try {
+    result = await applyStoreOp(deps.store, body.method, body.args);
+  } catch (err) {
+    if (err instanceof BoxOfAnotherOrganizationError) {
+      return { status: 403, body: { error: err.message } };
+    }
+    throw err;
+  }
   const [boxId, , , snapshot] = body.args as [unknown, unknown, unknown, unknown];
   if (
     body.method === 'setStatus' &&

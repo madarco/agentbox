@@ -36,6 +36,9 @@ services:
       # Unset → /api/v1 stays browser-session-cookie only (the deploy sets it).
       AGENTBOX_HUB_API_KEY: ${AGENTBOX_HUB_API_KEY:-}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      # The hub's public https URL (e.g. https://<ip>.sslip.io). Pins the auth
+      # base URL and is what turns passkeys on; empty means unset.
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
       AGENTBOX_HUB_ADMIN_EMAIL: ${AGENTBOX_HUB_ADMIN_EMAIL:-}
       AGENTBOX_HUB_ADMIN_PASSWORD: ${AGENTBOX_HUB_ADMIN_PASSWORD:-}
       GITHUB_APP_ID: ${GITHUB_APP_ID:-}

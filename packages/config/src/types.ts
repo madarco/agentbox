@@ -458,6 +458,8 @@ export interface UserConfig {
       at?: number;
       /** Where the hub posts its lab runs (testing: a local site's `/api/bench/lab`). */
       endpoint?: string;
+      /** Which cells the presets give this hub: `auto` (detected), `server` (clouds) or `local` (docker + plugins). */
+      role?: 'auto' | 'server' | 'local';
     };
   };
 }
@@ -674,6 +676,7 @@ export interface EffectiveConfig {
       schedule: 'off' | 'daily' | 'monthly';
       at: number;
       endpoint: string;
+      role: 'auto' | 'server' | 'local';
     };
   };
 }
@@ -911,6 +914,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
       schedule: 'off',
       at: 3,
       endpoint: 'https://agent-box.sh/api/bench/lab',
+      role: 'auto',
     },
   },
 };
@@ -1819,6 +1823,15 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     advanced: true,
     description:
       "Where the hub posts its lab runs (owner-only, AGENTBOX_BENCH_LAB). Default `https://agent-box.sh/api/bench/lab`; for testing, a local or preview site's `/api/bench/lab`. Must be https (http only for localhost). Read from the hub machine's GLOBAL config.",
+  },
+  {
+    key: 'bench.lab.role',
+    hidden: true,
+    type: 'enum',
+    enumValues: ['auto', 'server', 'local'] as const,
+    advanced: true,
+    description:
+      'Which cells the lab presets give this hub (owner-only, AGENTBOX_BENCH_LAB): `server` the cloud providers, `local` docker (sized as this machine, e.g. `apple-m3-8c-8g`) and the installed plugin providers. `auto` (default): a deployed or exposed hub is a server; otherwise macOS and Windows are local, and Linux is local only with Docker Desktop. Explicit cells run whatever the role.',
   },
 ];
 

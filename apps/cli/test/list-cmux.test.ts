@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HubApiBox } from '../src/control-plane/hub-api-client.js';
+import { hubBoxProjectName, type HubApiBox } from '../src/control-plane/hub-api-client.js';
 import {
   cmuxEmptyMessage,
   cmuxStatusCell,
@@ -136,6 +136,24 @@ describe('renderCmuxRows', () => {
     ]);
   });
 
+  it('groups by project id under the name the hub sent', () => {
+    const hubBox = (name: string, n: number) =>
+      box({
+        name,
+        projectId: 'p1',
+        projectName: 'o/r',
+        projectRoot: `/tmp/agentbox-hub-worker-${String(n)}`,
+        state: 'paused',
+      });
+    expect(renderCmuxRows([hubBox('a', 1), hubBox('b', 2)], false, 40).split('\n')).toEqual([
+      '── o/r ──',
+      'a',
+      '  [paused]',
+      'b',
+      '  [paused]',
+    ]);
+  });
+
   it('tail-truncates a long name to the panel width, keeping the suffix', () => {
     const rows = renderCmuxRows(
       [
@@ -186,6 +204,33 @@ describe('renderCmuxRows', () => {
   it('does not hyperlink names by default (cmux)', () => {
     const rows = renderCmuxRows([box({ name: 'api', claudeActivity: 'idle' })], false, 40);
     expect(rows).not.toContain('agentbox://');
+  });
+});
+
+describe('hubBoxProjectName against a hub that sends none', () => {
+  const originUrl = 'https://github.com/o/r.git';
+  it('takes the folder, or the repo for a worker clone and an adopted box', () => {
+    expect(hubBoxProjectName(box({ projectRoot: '/u/app', originUrl }))).toBe('app');
+    expect(hubBoxProjectName(box({ projectRoot: '/tmp/agentbox-hub-worker-1', originUrl }))).toBe(
+      'o/r',
+    );
+    expect(hubBoxProjectName(box({ provider: 'e2b', projectRoot: '/workspace', originUrl }))).toBe(
+      'o/r',
+    );
+    expect(hubBoxProjectName(box({ projectRoot: '/workspace', originUrl }))).toBe('workspace');
+    expect(hubBoxProjectName(box({}))).toBeUndefined();
+  });
+
+  it('keeps two adopted repos apart although they share a project id', () => {
+    const adopted = (repo: string) =>
+      box({
+        provider: 'e2b',
+        projectId: 'hash-of-/workspace',
+        projectRoot: '/workspace',
+        originUrl: `https://github.com/o/${repo}`,
+      });
+    const rows = renderCmuxRows([adopted('a'), adopted('b')], false, 40);
+    expect(rows.split('\n').filter((l) => l.startsWith('──'))).toEqual(['── o/a ──', '── o/b ──']);
   });
 });
 

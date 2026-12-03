@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import './pixel.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -264,10 +265,11 @@ button {
 }
 
 /* status badge variants */
+/* square, like the pixel layer's sprites */
 .badge-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: 0;
   flex: none;
 }
 .badge-run {

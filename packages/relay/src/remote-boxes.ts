@@ -10,12 +10,13 @@
  * store without the create-job queue → 501.
  */
 
+import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import type { CustodyStore } from './custody/store.js';
-import type { CreateJobRequest, Store } from './store/store.js';
+import type { CreateJobRequest, CreateJobRow, Store } from './store/store.js';
 
 /** Structurally identical to `RelayResponse` in `core/handler.ts` (kept local to avoid a cycle). */
 export interface RemoteBoxesResponse {
@@ -76,6 +77,13 @@ export function isSafeJobId(id: string): boolean {
 /** True when `path` addresses the create-queue surface. */
 export function isRemoteBoxesPath(path: string): boolean {
   return path === REMOTE_BOXES_PREFIX || path.startsWith(`${REMOTE_BOXES_PREFIX}/`);
+}
+
+/** A job as this surface answers it: without the tenant, which only the worker reads. */
+function jobBody(row: CreateJobRow): CreateJobRow {
+  const job = { ...row };
+  delete job.tenant;
+  return job;
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
@@ -159,8 +167,8 @@ export async function handleRemoteBoxesRequest(
     if (!store.listCreateJobs) {
       return { status: 501, body: { error: 'create-job queue not available on this store' } };
     }
-    const jobs = await store.listCreateJobs({ limit: 100 });
-    return { status: 200, body: { jobs } };
+    const jobs = await store.listCreateJobs({ limit: 100 }, ALL_ORGANIZATIONS);
+    return { status: 200, body: { jobs: jobs.map(jobBody) } };
   }
 
   // A job's progress log, by byte offset. The worker's per-step lines (clone,
@@ -187,8 +195,10 @@ export async function handleRemoteBoxesRequest(
       return { status: 501, body: { error: 'create-job queue not available on this store' } };
     }
     const id = decodeURIComponent(req.path.slice(`${REMOTE_BOXES_PREFIX}/`.length));
-    const job = await store.getCreateJob(id);
-    return job ? { status: 200, body: job } : { status: 404, body: { error: 'no such job' } };
+    const job = await store.getCreateJob(id, ALL_ORGANIZATIONS);
+    return job
+      ? { status: 200, body: jobBody(job) }
+      : { status: 404, body: { error: 'no such job' } };
   }
 
   // Reap a control-plane box's state from the control box: registration + status
@@ -199,9 +209,9 @@ export async function handleRemoteBoxesRequest(
   if (req.method === 'DELETE' && req.path.startsWith(`${REMOTE_BOXES_PREFIX}/`)) {
     const boxId = decodeURIComponent(req.path.slice(`${REMOTE_BOXES_PREFIX}/`.length));
     if (boxId.length === 0) return { status: 404, body: { error: 'no such box' } };
-    const reg = await store.getBox(boxId);
-    const existed = await store.forgetBox(boxId);
-    await store.deleteStatus(boxId);
+    const reg = await store.getBox(boxId, ALL_ORGANIZATIONS);
+    const existed = await store.forgetBox(boxId, ALL_ORGANIZATIONS);
+    await store.deleteStatus(boxId, ALL_ORGANIZATIONS);
     let custodyRemoved = 0;
     if (deps.custody) {
       // Keyed by sandboxId on disk + in custody; fall back to boxId for

@@ -22,10 +22,13 @@ import {
   tryGetMachineId,
   withFileLock,
 } from '@agentbox/config';
-import { createAccountImporter, resolveHubCreateAccounts } from './backend/account-import.js';
+import {
+  createAccountImporter,
+  resolveHubCreateAccounts,
+} from '../app/(subscriptions)/lib/account-import.js';
 import {
   cloneRepoWithLfs,
-  drainCreateJobs,
+  drainOneCreateJob,
   FsCustodyStore,
   GitHubAppLeaser,
   loadGitHubAppConfig,
@@ -47,6 +50,8 @@ import {
   jobDurationMs,
   recordActivity,
   timelineSink,
+  gitAccountForRemote,
+  type GitHubAppConfig,
 } from '@agentbox/relay';
 import {
   accountDefaults,
@@ -72,20 +77,39 @@ import {
 } from '@agentbox/sandbox-cloud';
 import {
   ACCOUNTS_CUSTODY_SEGMENT,
+  ALL_ORGANIZATIONS,
+  DEFAULT_TENANT_SCOPE,
   accountIdProblem,
   accountSecretPath,
+  explicitTenant,
   findAccount,
   isDefaultAccount,
   resolveAgentLauncher,
   toQueueKind,
   type ResolvedCarryEntry,
 } from '@agentbox/core';
-import { createGitIdentity } from './backend/git-identity.js';
+import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
+import {
+  projectScopeInfo,
+  rememberRepoScope,
+  repoSetScopeInfo,
+  repoScopeInfo,
+  repoScopeLabel,
+  resolveWorkerCheckpoint,
+} from '../app/(projects)/lib/checkpoints.js';
+import { setRelayNotice } from '@agentbox/sandbox-docker';
 import { hydratePreparedFromCustody } from './prepared-hydrate.js';
-import { HUB_WORKER_CLONE_PREFIX } from './boxes/project-key.js';
-import { createStartsSession, resolveCreateAgentSpec } from './boxes/create-agent.js';
+import { HUB_WORKER_CLONE_PREFIX } from '../app/(projects)/lib/project-key.js';
+import {
+  createMultiRepoStore,
+  type MultiRepoStore,
+} from '../app/(projects)/lib/multi-repo-store.js';
+import { isKnownRepo, readCommittedRepos } from '../app/(projects)/lib/committed-repos.js';
+import type { PendingPrompts } from '@agentbox/relay';
+import { randomUUID } from 'node:crypto';
+import { createStartsSession, resolveCreateAgentSpec } from '../app/(boxes)/lib/create-agent.js';
 import { isRuntimeProviderName, loadProviderModuleByName } from './provider-importers.js';
-import type { QueueAgentKind } from '@agentbox/core';
+import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
 
 const execFileAsync = promisify(execFile);
 
@@ -344,6 +368,34 @@ async function mirrorBoxSshToCustody(
   }
 }
 
+/**
+ * The URL the create worker clones `repoUrl` from (see `leaseRemoteUrl`). A repo
+ * whose owner has a hub GitHub account clones through that account (the
+ * credential helper, pinned by `cloneRepoWithLfs`), whether or not an App is
+ * configured. Accounts are only active in `hub.gitAuth=gh` mode, so an `app`
+ * hub always leases from its App. Otherwise unchanged: the App when one is
+ * configured, else plain HTTPS through the credential helper.
+ */
+export async function hubCloneUrl(
+  repoUrl: string,
+  deps: {
+    appConfig?: () => GitHubAppConfig | null;
+    leaseToken?: (cfg: GitHubAppConfig, owner: string, repo: string) => Promise<string>;
+  } = {},
+): Promise<string> {
+  if (gitAccountForRemote(repoUrl)) return toHttpsUrl(repoUrl);
+  const appCfg = (deps.appConfig ?? loadGitHubAppConfig)();
+  if (!appCfg) return toHttpsUrl(repoUrl);
+  const { path } = parseGitRemote(repoUrl);
+  const [owner, repo] = path.replace(/\.git$/, '').split('/');
+  if (!owner || !repo) throw new Error(`cannot derive owner/repo from ${repoUrl}`);
+  const lease =
+    deps.leaseToken ??
+    (async (cfg: GitHubAppConfig, o: string, r: string) =>
+      (await new GitHubAppLeaser(cfg).leaseRepoToken(o, r)).token);
+  return toAuthedHttpsUrl(repoUrl, await lease(appCfg, owner, repo));
+}
+
 export interface HubWorkerOptions {
   store: Store;
   log: (line: string) => void;
@@ -365,6 +417,94 @@ export interface HubWorkerOptions {
    * `AGENTBOX_HUB_WORKER_MOCK=1`.
    */
   mockCreate?: boolean;
+  /** The multi-repo project records (tests); default: the hub's own store. */
+  multiRepoStore?: MultiRepoStore;
+  /**
+   * The hub's approvals mailbox: a committed `repos:` naming a repo the
+   * organization does not have yet asks there. Absent: such a create fails.
+   */
+  prompts?: PendingPrompts;
+  /** How long that approval waits before it counts as denied. Default 15 minutes. */
+  repoApprovalTimeoutMs?: number;
+  /**
+   * Called when the running job starts waiting for that approval, so the
+   * worker loop parks it and goes on with the queue (startHubWorker).
+   */
+  onApprovalWait?: () => void;
+  /** The approval ids jobs are waiting on, so a stopping worker can deny them. */
+  openApprovals?: Set<string>;
+}
+
+const REPO_APPROVAL_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Ask the approvals queue to clone the `urls` a repo's committed agentbox.yaml
+ * names (multi-repo plan §4.1). The job has no box yet, so the approval is
+ * keyed by the job id (the id the hub later promotes to the box id) and
+ * carries the job's organization. Unanswered by the deadline: denied.
+ */
+export async function askRepoApproval(
+  prompts: PendingPrompts,
+  args: {
+    jobId: string;
+    repoUrl: string;
+    urls: readonly string[];
+    organizationId?: string;
+    timeoutMs?: number;
+    log: (line: string) => void;
+    /** Called once the approval is up and the job starts waiting on it. */
+    onWait?: () => void;
+    /** Holds the id while it is open (see denyOpenApprovals). */
+    open?: Set<string>;
+  },
+): Promise<boolean> {
+  const id = randomUUID();
+  args.open?.add(id);
+  const list = args.urls.join(', ');
+  const settled = prompts.add(
+    args.jobId,
+    {
+      id,
+      kind: 'confirm',
+      message: `Clone ${String(args.urls.length)} repo(s) that ${args.repoUrl}'s agentbox.yaml adds to the box?`,
+      detail: `repos: ${list}`,
+      defaultAnswer: 'n',
+      context: { command: 'create', argv: [...args.urls] },
+    },
+    args.organizationId ? { organizationId: args.organizationId } : {},
+  );
+  args.log(
+    `waiting for approval ${id}: ${args.repoUrl}'s agentbox.yaml adds ${list} (answer in the web UI, the tray, or \`agentbox agent approve ${id}\`)`,
+  );
+  args.onWait?.();
+  const timeoutMs = args.timeoutMs ?? REPO_APPROVAL_TIMEOUT_MS;
+  const timer = setTimeout(() => {
+    if (prompts.resolve(id, 'n', true)) args.log(`approval ${id} expired`);
+  }, timeoutMs);
+  timer.unref?.();
+  try {
+    const r = await settled;
+    return r.answer === 'y' && r.cancelled !== true;
+  } finally {
+    clearTimeout(timer);
+    args.open?.delete(id);
+  }
+}
+
+/**
+ * Deny every approval a job of this worker still waits on. The approval lives
+ * only in this process, so a job parked on one would otherwise stay `running`
+ * after a restart; denied, it fails now, naming its URLs.
+ */
+export function denyOpenApprovals(
+  prompts: PendingPrompts | undefined,
+  open: Set<string>,
+  log: (line: string) => void,
+): void {
+  if (!prompts) return;
+  for (const id of [...open]) {
+    if (prompts.resolve(id, 'n', true)) log(`worker: approval ${id} denied: the hub is stopping`);
+  }
 }
 
 /**
@@ -386,6 +526,7 @@ async function applySeedFromCustody(
   dest: string,
   log: (l: string) => void,
   repoKey?: string,
+  carryStageDir = `${dest}.carry`,
 ): Promise<{
   files: number;
   capturedAt?: string;
@@ -402,13 +543,13 @@ async function applySeedFromCustody(
     repoKeys: [repoKey],
     get: async (slug, rel) => (await custody.get(`projects/${slug}/seed/${rel}`))?.data ?? null,
     dest,
-    carryStageDir: `${dest}.carry`,
+    carryStageDir,
     log,
   });
 }
 
 // `hydratePreparedFromCustody` now lives in ./prepared-hydrate.js so the
-// settings/freshness path (hub-backend.ts) can reuse the exact adoption logic.
+// settings/freshness path (app/(system)/lib/provider-freshness.ts) can reuse the exact adoption logic.
 
 export interface HubWorkerHandle {
   stop: () => Promise<void>;
@@ -431,6 +572,20 @@ function makeJobLogger(log: (line: string) => void): (jobId: string) => (line: s
       /* the log file is a convenience; never fail a create over it */
     }
   };
+}
+
+/**
+ * A free-text name as a box name basis: lowercase letters, digits and single
+ * dashes, at most 40 characters. Null when nothing is left.
+ */
+export function boxNameSlug(name: string): string | null {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+  return slug || null;
 }
 
 /** Build the worker's `CreateBoxFn` (exported for the offline smoke/tests). */
@@ -463,6 +618,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
   }
 
   const extraInboundCidrs = opts.adminCidr ? [opts.adminCidr] : undefined;
+  const multiRepoStore = opts.multiRepoStore ?? createMultiRepoStore();
 
   return makeControlPlaneCreateBox({
     // Before the lease and the clone: a box whose account this hub cannot seed
@@ -498,15 +654,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
      * ssh transport, which has no key and no `known_hosts` here and so dies at
      * host-key verification before the helper is ever consulted.
      */
-    leaseRemoteUrl: async (repoUrl) => {
-      const appCfg = loadGitHubAppConfig();
-      if (!appCfg) return toHttpsUrl(repoUrl);
-      const { path } = parseGitRemote(repoUrl);
-      const [owner, repo] = path.replace(/\.git$/, '').split('/');
-      if (!owner || !repo) throw new Error(`cannot derive owner/repo from ${repoUrl}`);
-      const { token } = await new GitHubAppLeaser(appCfg).leaseRepoToken(owner, repo);
-      return toAuthedHttpsUrl(repoUrl, token);
-    },
+    leaseRemoteUrl: (repoUrl) => hubCloneUrl(repoUrl),
     // The third argument is what `origin` is scrubbed back to once the leased
     // token has been used, and it becomes the box's registered `originUrl` —
     // which on a control box IS the push target (`host-actions.ts` trusts only
@@ -522,8 +670,13 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       repoUrl,
       repoKey,
       requester,
+      projectSubdir,
+      repos,
+      projectId,
+      projectSubset,
       carry,
       provider,
+      tenant,
       agent,
       prompt,
       agentArgs,
@@ -537,6 +690,12 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // as a provider option (the CLI does the same, via buildProviderOptions).
       const { name: providerName, remoteHost } = parseProviderSpec(provider);
       if (!isRuntimeProviderName(providerName)) throw new Error(`unknown provider ${provider}`);
+      // Host folders of the PC that sent them; nothing this machine can seed from.
+      if ((createOpts as { localRepos?: unknown } | undefined)?.localRepos) {
+        throw new Error(
+          'a box with several repos (--repo / repos:) cannot be built on a control box yet; create it on your PC with --local',
+        );
+      }
       if (remoteHost) {
         const rd = await import('@agentbox/sandbox-remote-docker');
         if (!rd.getHostAlias(remoteHost)) {
@@ -548,6 +707,63 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // Resolved BEFORE the provider is loaded, so an unknown agent fails the
       // job here rather than after a box has been built for it.
       const agentSpec = resolveCreateAgentSpec(agent);
+      // The checkpoint, keyed by the repo this box is built from (+ the project's
+      // folder in it), never by the throwaway clone: docs/hub-checkpoints-plan.md.
+      // Also before the provider loads, so an explicit `--snapshot` this hub does
+      // not have fails the job before anything is provisioned. An origin with no
+      // repo identity keeps the old path-keyed lookup.
+      // A multi-repo project's boxes are keyed by the project and the job's
+      // repo set (`project:<id>/<set>`), never by their primary repo: a box of
+      // api alone and one of api + web are different trees, and an edit to the
+      // project's list starts a new set. Both come from the job, fixed when it
+      // was queued; the record (read in the job's organization) gives the name.
+      const project = projectId
+        ? await multiRepoStore.get(projectId, tenant ?? ALL_ORGANIZATIONS)
+        : null;
+      if (projectId && !project) throw new Error(`project not found: ${projectId}`);
+      // A one-off set of repos is keyed by the set, never by its primary: a
+      // folder of clones and a single-repo tree must not share checkpoints.
+      const jobOrg = tenant?.organizationId;
+      const scopeInfo =
+        project && repos?.length
+          ? projectScopeInfo(project, repos, projectSubset === true)
+          : repos?.length
+            ? repoSetScopeInfo(repos, jobOrg)
+            : repoScopeInfo(repoUrl, projectSubdir);
+      let checkpoint: { ref?: string; required: boolean; scope?: string } = {
+        ...(createOpts?.snapshot ? { ref: createOpts.snapshot } : {}),
+        required: false,
+      };
+      const warnings: string[] = [];
+      if (scopeInfo) {
+        await rememberRepoScope(scopeInfo).catch(() => {});
+        const resolved = await resolveWorkerCheckpoint({
+          info: scopeInfo,
+          provider: providerName,
+          ...(createOpts?.snapshot ? { snapshot: createOpts.snapshot } : {}),
+          ...(createOpts?.snapshotSource ? { snapshotSource: createOpts.snapshotSource } : {}),
+          adopt: {
+            findBox: async (id) => (await readState()).boxes.find((b) => b.id === id) ?? null,
+            backends: [providerName],
+            onError: log,
+          },
+        });
+        if (!resolved.ok) throw new Error(resolved.error);
+        checkpoint = {
+          ...(resolved.ref ? { ref: resolved.ref } : {}),
+          required: resolved.required,
+          scope: scopeInfo.scope,
+        };
+        if (resolved.ref) {
+          log(
+            `checkpoint: ${resolved.ref} (${resolved.source === 'hub-default' ? "this hub's default" : resolved.source === 'flag' ? '--snapshot' : 'the project default'} for ${repoScopeLabel(scopeInfo)})`,
+          );
+        }
+        for (const w of resolved.warnings) {
+          log(`warning: ${w}`);
+          warnings.push(w);
+        }
+      }
       const mod = await loadProviderModuleByName(providerName);
       if (mod.ensureCredentials) await mod.ensureCredentials();
       // Seed agent creds from custody just before create, so provider.create's
@@ -584,7 +800,11 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // the provider to derive a default name from it produces
       // `agentbox-hub-worker-<uuid>-<id>` — a box named after a directory that no
       // longer exists, telling nobody which project it is. Name it after the repo.
-      const nameBasis = boxNameBasisFromOriginUrl(repoUrl);
+      // A project's name is free text ("My Shop"); the basis becomes a branch
+      // and a provider resource name, so only its slug is used.
+      const nameBasis =
+        (project ? boxNameSlug(project.name) : null) ?? boxNameBasisFromOriginUrl(repoUrl);
+      const primaryRepo = repos?.find((r) => r.primary)?.path;
       const created = await mod.provider.create({
         workspacePath,
         name,
@@ -593,6 +813,10 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // and cp cache were filed in (this hub cannot expand the PC's aliases).
         ...(repoKey ? { repoKey } : {}),
         ...(requester ? { requester } : {}),
+        // The project the box belongs to, registered with it, and the repo of
+        // a folder of clones that is its primary.
+        ...(projectId ? { projectId } : {}),
+        ...(primaryRepo ? { primaryRepo } : {}),
         // Approved `carry:` entries, staged from custody beside the clone. The
         // provider's own applyCarry takes it from here — placeholder rendering
         // included, now with a real box context — so a hub-built box gets the
@@ -613,7 +837,9 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // honors them instead of silently building with defaults — the machine
         // that asked is the only one with the project's config, so anything
         // missing here is the provider's default, not the project's choice.
-        ...(createOpts?.snapshot ? { checkpointRef: createOpts.snapshot } : {}),
+        ...(checkpoint.ref ? { checkpointRef: checkpoint.ref } : {}),
+        ...(checkpoint.scope ? { checkpointScope: checkpoint.scope } : {}),
+        ...(checkpoint.required ? { checkpointRequired: true } : {}),
         ...(createOpts?.useBranch ? { useBranch: createOpts.useBranch } : {}),
         ...(createOpts?.imageRegistry ? { imageRegistry: createOpts.imageRegistry } : {}),
         // This control box's own setting, never the client's: it names the
@@ -630,6 +856,8 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // here; without this the box registers with no selection and gets the
         // whole library.
         ...(createOpts?.skills ? { skills: createOpts.skills } : {}),
+        // The job's organization: the box registers, and its record says so.
+        ...(explicitTenant(tenant) ? { tenant } : {}),
         ...(createOpts?.bundleDepth !== undefined ? { bundleDepth: createOpts.bundleDepth } : {}),
         ...(createOpts?.build ? { allowPull: false } : {}),
         ...(createOpts?.credentialSync !== undefined
@@ -676,6 +904,17 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         ...(onStep ? { onStep } : {}),
       });
       await mirrorBoxSshToCustody(custody, providerName, created.record.cloud?.sandboxId, log);
+      // A create that did not start from what was asked says so on the box too
+      // (attached sessions show relay notices), not only in a job log.
+      if (warnings.length > 0) {
+        await setRelayNotice(
+          created.record.id,
+          'checkpoint',
+          warnings.join(' '),
+          30 * 60_000,
+        ).catch(() => null);
+      }
+      const warned = warnings.length > 0 ? { warnings } : {};
 
       // Background `-i`: a seed prompt means run the agent fully on the control
       // box (create + start detached), so the laptop can be off from submit on.
@@ -716,13 +955,43 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
-          return { id: created.record.id, agentStartError: msg };
+          return { id: created.record.id, agentStartError: msg, ...warned };
         }
       }
-      return { id: created.record.id };
+      return { id: created.record.id, ...warned };
     },
-    fetchSeedMaterial: (repoUrl, dest, repoKey) =>
-      applySeedFromCustody(custody, repoUrl, dest, log, repoKey),
+    fetchSeedMaterial: (repoUrl, dest, repoKey, carryStageDir) =>
+      applySeedFromCustody(custody, repoUrl, dest, log, repoKey, carryStageDir),
+    // A committed `repos:` in the cloned primary (multi-repo plan §4.1): extras
+    // the organization already has pass; any other URL asks the approvals queue.
+    committedRepos: (dir, repoUrl) => readCommittedRepos(dir, repoUrl, (m) => log(`warning: ${m}`)),
+    knownRepo: (url, tenant) =>
+      isKnownRepo(url, {
+        projects: () => multiRepoStore.list(tenant ?? DEFAULT_TENANT_SCOPE),
+        boxes: () => opts.store.listBoxes(tenant ?? DEFAULT_TENANT_SCOPE),
+      }),
+    ...(opts.prompts
+      ? {
+          approveRepos: ({ jobId, repoUrl, urls, tenant, log: jobLog }) =>
+            askRepoApproval(opts.prompts!, {
+              jobId,
+              repoUrl,
+              urls,
+              organizationId: (tenant ?? DEFAULT_TENANT_SCOPE).organizationId,
+              ...(opts.repoApprovalTimeoutMs !== undefined
+                ? { timeoutMs: opts.repoApprovalTimeoutMs }
+                : {}),
+              log: jobLog,
+              // Releases the queue while this job waits for a human.
+              ...(opts.onApprovalWait ? { onWait: opts.onApprovalWait } : {}),
+              ...(opts.openApprovals ? { open: opts.openApprovals } : {}),
+            }),
+        }
+      : {}),
+    // The project's stored agentbox.yaml (multi-repo plan §4.4), read when the
+    // job runs: an edit saved while it queued is the one the box gets.
+    projectConfig: async (projectId, tenant) =>
+      (await multiRepoStore.get(projectId, tenant ?? ALL_ORGANIZATIONS))?.config ?? null,
     tmpDir: (jobId) => join(tmpdir(), `${HUB_WORKER_CLONE_PREFIX}${jobId}`),
     cleanup: async (dir) => {
       // The carry staging dir is a sibling of the clone (see applySeedFromCustody),
@@ -747,14 +1016,17 @@ export async function recordCreateJobRowTimeline(
   id: string,
   status: 'done' | 'failed',
   result: CreateJobResult,
+  filter?: TenantFilter,
 ): Promise<void> {
   try {
-    const job = await store.getCreateJob?.(id);
+    const job = await store.getCreateJob?.(id, filter);
     if (!job) return;
     const ws = await timelineSink()
       .workspaceFor({ originUrl: job.request.repoUrl })
       .catch(() => null);
-    const reg = result.boxId ? await store.getBox(result.boxId).catch(() => undefined) : undefined;
+    const reg = result.boxId
+      ? await store.getBox(result.boxId, ALL_ORGANIZATIONS).catch(() => undefined)
+      : undefined;
     // The worker's own record of the box: `provider.create` ran on this machine.
     const record = result.boxId
       ? (await readState().catch(() => null))?.boxes.find((b) => b.id === result.boxId)
@@ -782,6 +1054,7 @@ export async function recordCreateJobRowTimeline(
       type: ready ? 'box.ready' : 'box.failed',
       actor: 'hub',
       jobId: id,
+      ...(job.tenant ? { tenant: job.tenant } : {}),
       ...(result.boxId ? { boxId: result.boxId } : {}),
       ...(name ? { boxName: name } : {}),
       ...(job.request.agent && job.request.agent !== 'none' ? { agent: job.request.agent } : {}),
@@ -833,18 +1106,64 @@ function storeWithCreateTimeline(store: Store): Store {
         id: string,
         status: 'done' | 'failed',
         result: CreateJobResult,
+        filter?: TenantFilter,
       ): Promise<void> => {
-        await complete.call(target, id, status, result);
+        await complete.call(target, id, status, result, filter);
         if (status === 'done' && result.boxId) {
           await recordBoxReady(result.boxId).catch(() => {});
         }
-        await recordCreateJobRowTimeline(target, id, status, result);
+        await recordCreateJobRowTimeline(target, id, status, result, filter);
       };
     },
   });
 }
 
 /** Start the resident worker loop. Returns a handle to stop it on shutdown. */
+/**
+ * Drain the create queue one job at a time, except that a job waiting for a
+ * human (a committed `repos:` approval, up to 15 minutes) must not hold every
+ * other create behind it: when the running job signals that wait
+ * (`onApprovalWait`), it is parked and the next one is claimed. A parked job
+ * finishes on its own once answered; shutdown denies its approval and waits
+ * for it to fail (startHubWorker's stop).
+ */
+export function parkingDrainer(store: Store, workerId: string, log: (line: string) => void) {
+  let release: (() => void) | null = null;
+  const parked = new Set<Promise<unknown>>();
+  return {
+    parked,
+    onApprovalWait: (): void => release?.(),
+    async drain(createBox: CreateBoxFn, max = 10, stopped = () => false): Promise<number> {
+      let processed = 0;
+      while (processed < max && !stopped()) {
+        const parkedSignal = new Promise<'parked'>((r) => {
+          release = () => r('parked');
+        });
+        const run = drainOneCreateJob(store, createBox, workerId);
+        const first = await Promise.race([run, parkedSignal]);
+        release = null;
+        if (first === 'parked') {
+          const p: Promise<unknown> = run
+            .then((id) => {
+              if (id) log(`worker: parked create job ${id} finished`);
+            })
+            .catch((err: unknown) => {
+              log(`worker: parked job error: ${err instanceof Error ? err.message : String(err)}`);
+            })
+            .finally(() => parked.delete(p));
+          parked.add(p);
+          log('worker: a create job is waiting for an approval; going on with the queue');
+          processed++;
+          continue;
+        }
+        if (!first) break;
+        processed++;
+      }
+      return processed;
+    },
+  };
+}
+
 export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
   const { log } = opts;
   const store = storeWithCreateTimeline(opts.store);
@@ -852,8 +1171,14 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     log('worker: store has no create-job queue; not starting');
     return { stop: () => Promise.resolve() };
   }
-  const createBox = makeHubCreateBox(opts);
   const workerId = `hub-${hostname()}`;
+  const drainer = parkingDrainer(store, workerId, log);
+  const openApprovals = new Set<string>();
+  const createBox = makeHubCreateBox({
+    ...opts,
+    onApprovalWait: drainer.onApprovalWait,
+    openApprovals,
+  });
   const intervalMs = opts.intervalMs ?? 5000;
   let ticking = false;
   let stopped = false;
@@ -863,7 +1188,7 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     if (ticking) return;
     ticking = true;
     try {
-      const n = await drainCreateJobs(store, createBox, workerId);
+      const n = await drainer.drain(createBox, 10, () => stopped);
       if (n > 0) log(`worker: processed ${String(n)} create job(s)`);
     } catch (err) {
       log(`worker: tick error: ${err instanceof Error ? err.message : String(err)}`);
@@ -883,7 +1208,11 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
     stop: async () => {
       stopped = true;
       clearInterval(timer);
+      denyOpenApprovals(opts.prompts, openApprovals, log);
       await inFlight.catch(() => {});
+      // Again: a job of that last tick may have asked since.
+      denyOpenApprovals(opts.prompts, openApprovals, log);
+      await Promise.all([...drainer.parked]);
     },
   };
 }

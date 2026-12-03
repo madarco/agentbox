@@ -11,18 +11,28 @@
  * ({@link custodySlugCandidates}) so custody written before the change keeps
  * answering; writers write the new slug only.
  */
-import { basename } from 'node:path';
 import {
   custodySlugForRepoKey,
+  expandRemoteUrl,
   getMachineLabel,
+  isEphemeralWorkerClone,
   ownerRepoFromOriginUrl,
   repoKey,
+  sshHostOfRemote,
   tryGetMachineId,
+  type ResolvedSshHost,
 } from '@agentbox/config';
+import type { BoxRecord } from '@agentbox/core';
+import { BOX_WORKSPACE } from './box-git.js';
 import { resolveSshConfigTarget } from './ssh-config-probe.js';
 
 export {
+  CP_WORKER_CLONE_PREFIX,
+  HUB_WORKER_CLONE_PREFIX,
   custodySlugCandidates,
+  deriveRepoLabel,
+  isEphemeralWorkerClone,
+  isHubWorkerClone,
   legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
 } from '@agentbox/config';
@@ -97,17 +107,79 @@ export async function registrationOrigin(args: {
   return out;
 }
 
+/**
+ * The folder on this machine a box's record names, if any. A cloud box adopted
+ * with no local checkout records `/workspace` and no `projectRoot`: that is its
+ * path INSIDE the box, shared by every such box and possibly an unrelated folder
+ * here (`registrationToBoxRecord`).
+ */
+export function recordHostFolder(
+  b: Pick<BoxRecord, 'projectRoot' | 'workspacePath' | 'cloud'>,
+): string | undefined {
+  if (b.projectRoot) return b.projectRoot;
+  return b.cloud && b.workspacePath === BOX_WORKSPACE ? undefined : b.workspacePath || undefined;
+}
+
 /** Short-lived: the hub is a long-running process and ssh config can change. */
 const SSH_HOST_TTL_MS = 60_000;
-const sshHostCache = new Map<string, { host: string | null; at: number }>();
+// Promises, so a burst (a workspace scan maps origins in parallel) shares one
+// `ssh -G` per host instead of spawning one each.
+const sshHostCache = new Map<string, { target: Promise<ResolvedSshHost | null>; at: number }>();
 
-async function sshHostname(host: string): Promise<string | null> {
+function sshTarget(host: string): Promise<ResolvedSshHost | null> {
   const hit = sshHostCache.get(host);
-  if (hit && Date.now() - hit.at < SSH_HOST_TTL_MS) return hit.host;
-  const target = await resolveSshConfigTarget(host).catch(() => null);
-  const resolved = target?.host.trim() || null;
-  sshHostCache.set(host, { host: resolved, at: Date.now() });
-  return resolved;
+  if (hit && Date.now() - hit.at < SSH_HOST_TTL_MS) return hit.target;
+  const target = resolveSshConfigTarget(host)
+    .catch(() => null)
+    .then((t): ResolvedSshHost | null => {
+      const resolved = t?.host.trim();
+      return resolved ? { host: resolved, ...(t?.port ? { port: t.port } : {}) } : null;
+    });
+  sshHostCache.set(host, { target, at: Date.now() });
+  return target;
+}
+
+/**
+ * `originUrl` with this machine's `~/.ssh/config` alias expanded
+ * (`expandRemoteUrl` in `@agentbox/config`): what a hub, a box or another PC
+ * can use, since the alias means something only here. Byte for byte when the
+ * host is real. On a control box it is always the input: the hub never runs
+ * `ssh -G` (`resolveSshConfigTarget` refuses there).
+ */
+export async function expandRemoteUrlAtEdge(
+  originUrl: string,
+  deps: { resolveHost?: (host: string) => Promise<ResolvedSshHost | null> } = {},
+): Promise<string> {
+  const host = sshHostOfRemote(originUrl);
+  if (host === undefined) return originUrl;
+  const target = await (deps.resolveHost ?? sshTarget)(host);
+  return expandRemoteUrl(originUrl, () => target);
+}
+
+/** A remote whose host is an ssh alias on this machine, and what it expands to. */
+export interface RemoteAlias {
+  /** The URL exactly as the checkout's `origin` spells it. */
+  asWritten: string;
+  /** The same remote on the real host (see {@link expandRemoteUrlAtEdge}). */
+  expanded: string;
+  /** The alias (`github-work`). */
+  alias: string;
+  /** The real host it resolves to (`github.com`). */
+  host: string;
+}
+
+/** {@link RemoteAlias} for `originUrl`, or null when its host is real. */
+export async function remoteAliasOf(
+  originUrl: string | undefined | null,
+  deps: { resolveHost?: (host: string) => Promise<ResolvedSshHost | null> } = {},
+): Promise<RemoteAlias | null> {
+  if (!originUrl) return null;
+  const expanded = await expandRemoteUrlAtEdge(originUrl, deps);
+  if (expanded === originUrl) return null;
+  const alias = sshHostOfRemote(originUrl);
+  const host = sshHostOfRemote(expanded);
+  if (!alias || !host) return null;
+  return { asWritten: originUrl, expanded, alias, host };
 }
 
 /**
@@ -128,67 +200,20 @@ export async function repoKeyAtEdge(
 ): Promise<string | undefined> {
   if (!originUrl) return undefined;
   const machineId = tryGetMachineId();
-  let sshHost: string | undefined;
-  // First pass only learns which host (if any) ssh config applies to.
-  repoKey(originUrl, {
-    expandHost: (h) => {
-      sshHost = h;
-      return null;
-    },
-  });
-  const expanded = sshHost === undefined ? null : await (deps.resolveHost ?? sshHostname)(sshHost);
-  return repoKey(originUrl, {
-    expandHost: () => expanded,
-    ...(machineId ? { machineId } : {}),
-  });
-}
-
-/**
- * Prefix of the per-job clone a control box builds every box from
- * (`$TMPDIR/agentbox-hub-worker-<jobId>`), deleted the moment the create
- * returns. Exported so the producer (`hub-worker.ts`'s `tmpDir`) and every
- * consumer can't drift — a rename on one side silently resurrects the ghost
- * project cards this is used to filter out.
- *
- * Lives here, in a package both `apps/hub` and `apps/cli` depend on, because
- * both sides have to recognize the path: the hub to key a project by its repo
- * instead of a directory that no longer exists, the CLI to avoid printing that
- * directory in `agentbox ls`.
- */
-export const HUB_WORKER_CLONE_PREFIX = 'agentbox-hub-worker-';
-
-/**
- * Prefix of the per-job clone the Postgres control-plane worker (`agentbox
- * control-plane worker`, `$TMPDIR/agentbox-cp-worker-<jobId>`) builds from and
- * deletes the same way.
- */
-export const CP_WORKER_CLONE_PREFIX = 'agentbox-cp-worker-';
-
-/**
- * True for EITHER worker's throwaway per-job clone: a folder that is gone once
- * the create returns, so no machine can be asked for files from it later.
- */
-export function isEphemeralWorkerClone(dir: string): boolean {
-  const name = basename(dir);
-  return name.startsWith(HUB_WORKER_CLONE_PREFIX) || name.startsWith(CP_WORKER_CLONE_PREFIX);
-}
-
-/**
- * True for a control box's throwaway per-job checkout.
- *
- * Deliberately a NAME test, not an existence test: during the minute a create is
- * running the directory is still there, and a PC-created box's `hostMainRepo`
- * legitimately doesn't exist on the control box while still being a real,
- * durable folder on the PC that we do want to group by.
- */
-export function isHubWorkerClone(dir: string): boolean {
-  return basename(dir).startsWith(HUB_WORKER_CLONE_PREFIX);
-}
-
-/** `owner/repo` from a clone URL, else the URL unchanged. */
-export function deriveRepoLabel(originUrl: string): string {
-  const parsed = ownerRepoFromOriginUrl(originUrl);
-  return parsed ? `${parsed.owner}/${parsed.repo}` : originUrl;
+  // The one expansion path, so the key and the `repoUrl` sent beside it agree.
+  const resolveHost = deps.resolveHost;
+  const expanded = await expandRemoteUrlAtEdge(
+    originUrl,
+    resolveHost
+      ? {
+          resolveHost: async (h) => {
+            const host = await resolveHost(h);
+            return host ? { host } : null;
+          },
+        }
+      : {},
+  );
+  return repoKey(expanded, machineId ? { machineId } : {});
 }
 
 /**

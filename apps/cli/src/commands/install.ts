@@ -79,6 +79,7 @@ import { installHerdrCommand } from './install-herdr.js';
 import { installPortlessCommand } from './install-portless.js';
 import { runPortlessInstallStep, shouldReaskAfterPick } from '../install-portless-step.js';
 import { installCodexCommand } from './install-codex.js';
+import { installClaudeCommand } from './install-claude.js';
 import { installCodexPlugin } from '@agentbox/agent-codex/cli';
 import { resolveDevRepoRoot } from '../lib/source-checkout.js';
 import {
@@ -970,4 +971,7 @@ installCommand.addCommand(installCmuxCommand);
 installCommand.addCommand(installHerdrCommand);
 installCommand.addCommand(installPortlessCommand);
 installCommand.addCommand(installCodexCommand);
+// Dormant while it is test-driven: runnable by name, out of `install --help`
+// and not part of the setup wizard.
+installCommand.addCommand(installClaudeCommand, { hidden: true });
 installCommand.addCommand(installAppCommand);

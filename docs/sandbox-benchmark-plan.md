@@ -803,6 +803,8 @@ nothing else from the workspace, and it depends only on zod). `BenchSubmission`:
   work score bucket: `unknown`, `0-99`, `100-199`, `200-399`, `400-799`, `800+`); turns add `model`
   (a public model family's id with no routing prefix or fine-tune suffix, else `other`: a custom model name can carry an organization's name), resources add `state` (`boot`, `agent`, `idle`: what the
   box was doing that minute, so a benchmark never compares a building box with an idle one).
+- Docker and remote-docker rows also carry the machine label as `size` (docker only) and the
+  optional `runtime` and `host`: see "Privacy: what a docker row says about its machine" below.
 - `BootRow`: `ok` and `failed` counts, `failedBy` (lifecycle error category → n), `failedAt` (step →
   n), `total` (boot time histogram over successful creates: the sum of the steps, minus
   `agent-relogin`, which is a human's wait) and `steps` (step → histogram).
@@ -1120,6 +1122,34 @@ Review of the follow-up (`/code-review medium`), all fixed:
   15-minute backoff), it was not stopped by boot tasks or a restarting service, a null Hetzner
   location lost its price, sizes with leading zeros made duplicate cells, and dead label code and
   repeated scans in the view.
+
+### Privacy: what a docker row says about its machine (2026-11-29)
+
+Docker boxes run on the user's own machine, so a docker row needs something to compare by, and
+that is the one place a submission says anything about the submitter's hardware. Three values,
+all coarse, all computed on the hub, and only on `docker` and `remote-docker` rows (user data and
+lab runs alike; the schema refuses them on any other provider):
+
+- **`size`, the machine label**: `<chip>-<vCPUs>c-<GB>g`, e.g. `apple-m3-8c-8g`,
+  `apple-m3-pro-11c-18g`, `x86-8c-16g`. The chip is the family only (`apple-m1` to `apple-m9`
+  with `-pro`/`-max`/`-ultra`, else `x86` or `arm` from the architecture); vCPUs and GB are the
+  docker engine's (on a Mac, its VM's), rounded. Matches
+  `^(apple-m[1-9](-pro|-max|-ultra)?|x86|arm)-\d+c-\d+g$`. Never the CPU model string, a
+  serial, the host name or the engine's name. A remote-docker row has no size.
+- **`runtime`** (optional): `docker-desktop`, `orbstack`, `colima`, `rancher-desktop`, `podman`,
+  `wsl2`, `native` (a native dockerd on bare metal) or `native-vm` (a native dockerd in a VM).
+  From `docker info` (OperatingSystem, Name, KernelVersion) and, on Linux,
+  `systemd-detect-virt`. Absent when nothing decides it.
+- **`host`** (optional): `local` (a desktop runtime or bare metal) or `datacenter` (a Linux VM
+  whose DMI vendor, `/sys/class/dmi/id`, names a public cloud, or an `amazon` hypervisor). Only
+  the class is sent: the vendor string, product name and asset tag are read on the hub (for a
+  remote-docker box, over its host's SSH) and dropped there.
+
+No disk type, kernel version, OS release or hypervisor name is sent. The fields are optional, so a
+hub from before them stays valid, and they join a row's key only when set, so every older key is
+unchanged. A day is sent with the docker machine recorded on that day (hourly), not the one the
+VM was resized to since; a remote-docker box's class is probed while it is alive (at most daily)
+and kept for the days a run can still send.
 
 ## Open questions for the owner
 

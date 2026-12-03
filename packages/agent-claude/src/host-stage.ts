@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import {
   emptyResult,
   findBrokenSymlinks,
+  isDeployedHubProcess,
   makeCleanup,
   mkStageDir,
   pathExists,
@@ -96,7 +97,8 @@ async function buildBoxClaudeJsonFromHost(opts: {
   const { hostHome, hostWorkspace } = opts;
   const hostClaudeJson = join(hostHome, '.claude.json');
   let working: unknown;
-  if (await pathExists(hostClaudeJson)) {
+  // A deployed hub's home is not a user's: the box gets the defaults.
+  if (!isDeployedHubProcess() && (await pathExists(hostClaudeJson))) {
     try {
       working = JSON.parse(await readFile(hostClaudeJson, 'utf8'));
     } catch {

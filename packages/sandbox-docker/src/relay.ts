@@ -1,3 +1,4 @@
+import type { TenantScope } from '@agentbox/core';
 import { spawn } from 'node:child_process';
 import { registrationFromRecord, type BoxRecord, type LlmProxyRecord } from '@agentbox/core';
 import { randomBytes } from 'node:crypto';
@@ -683,6 +684,8 @@ export interface RegisterBoxArgs {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection from the create flags (`BoxRecord.skills`). */
   skills?: SkillSelection;
+  /** See `CreateBoxRequest.tenant` in @agentbox/core. */
+  tenant?: TenantScope;
   /**
    * The box repo's origin remote URL. The hosted control plane resolves
    * owner/repo from this when leasing a GitHub-App push token. Absent for
@@ -707,6 +710,8 @@ export interface RegisterBoxArgs {
   originFolder?: string;
   /** The PC the box is built for (CreateBoxRequest.requester). */
   requester?: { machineId: string; label?: string; folder?: string };
+  /** The multi-repo project a hub built the box for (`BoxRecord.projectId`). */
+  projectId?: string;
   /**
    * The agent the box was created for. The relay's `agents.list` hands a
    * `surface: 'service'` agent's units only to a box that runs it; a
@@ -733,6 +738,9 @@ export async function registerBoxWithRelay(args: RegisterBoxArgs): Promise<Regis
     hostMainRepo: w.hostMainRepo,
     branch: w.branch,
     ...(w.sanctionedBranch ? { sanctionedBranch: w.sanctionedBranch } : {}),
+    ...(w.originUrl ? { originUrl: w.originUrl } : {}),
+    ...(w.repoKey ? { repoKey: w.repoKey } : {}),
+    ...(w.listed ? { listed: true } : {}),
   }));
   // Only a registration that names the repo stamps where it came from; the
   // relay keeps the first stamp across the many re-registrations that don't.
@@ -773,11 +781,13 @@ export async function registerBoxWithRelay(args: RegisterBoxArgs): Promise<Regis
     autoApproveHostActions: args.autoApproveHostActions,
     autoApproveSafeHostActions: args.autoApproveSafeHostActions,
     ...(args.skills ? { skills: args.skills } : {}),
+    ...(args.tenant ? { tenant: args.tenant } : {}),
     originUrl: args.originUrl,
     agent: args.agent,
     ...(args.agents && args.agents.length > 0 ? { agents: args.agents } : {}),
     ...(args.accounts && Object.keys(args.accounts).length > 0 ? { accounts: args.accounts } : {}),
     ...(args.llmProxy ? { llmProxy: args.llmProxy } : {}),
+    ...(args.projectId ? { projectId: args.projectId } : {}),
   });
   return origin;
 }

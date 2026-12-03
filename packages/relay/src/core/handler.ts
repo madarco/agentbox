@@ -1,3 +1,4 @@
+import { parseTenant, tenantOfBox } from '../box-tenant.js';
 import { parseSkillSelection } from '../skills-rpc.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { GitHubAppLeaser } from '../github-app.js';
@@ -6,11 +7,16 @@ import { gateApproval } from '../permission.js';
 import { isValidBoxStatus, normalizeBoxStatus } from '../status-store.js';
 import type { Store } from '../store/store.js';
 import { handleStoreRpcRequest } from '../store/store-rpc-routes.js';
-import { resolveWorktree } from '../worktree.js';
+import {
+  entryOriginUrl,
+  foreignRepoRefusal,
+  resolveGitTarget,
+  sanitizeWorktrees,
+} from '../worktree.js';
 import { handleCustodyRequest, type CustodyRouteDeps } from '../custody/routes.js';
 import { handleRemoteBoxesRequest } from '../remote-boxes.js';
 import type { CustodyStore } from '../custody/store.js';
-import { isScratchBranch } from '@agentbox/core';
+import { ALL_ORGANIZATIONS, isScratchBranch } from '@agentbox/core';
 import { mergeRegistrationOrigin } from '../registration-origin.js';
 import type {
   BoxRegistration,
@@ -127,8 +133,8 @@ export async function handleRelayRequest(
   if (req.method === 'GET' && req.path === '/healthz') {
     return ok({
       ok: true,
-      boxes: await store.countBoxes(),
-      events: await store.countEvents(),
+      boxes: await store.countBoxes(ALL_ORGANIZATIONS),
+      events: await store.countEvents(ALL_ORGANIZATIONS),
       controlPlane: true,
     });
   }
@@ -147,8 +153,9 @@ export async function handleRelayRequest(
 
   // --- box endpoints (per-box bearer) ---
   if (req.method === 'POST' && req.path === '/events') {
-    const reg = await store.authenticateBox(req.bearer);
+    const reg = await store.authenticateBox(req.bearer, ALL_ORGANIZATIONS);
     if (!reg) return err(401, 'unknown box token');
+    const tenant = await tenantOfBox(store, reg.boxId);
     const body = parseJson<PostEventBody>(req.bodyText);
     if (!body || typeof body.type !== 'string' || body.type.length === 0) {
       return err(400, 'missing "type" string');
@@ -161,20 +168,24 @@ export async function handleRelayRequest(
         reg.name,
         reg.projectIndex,
         normalizeBoxStatus(body.payload),
+        tenant,
       );
       return ok({ ok: true }, 202);
     }
-    const ev = await store.appendEvent({
-      boxId: reg.boxId,
-      type: body.type,
-      ts: typeof body.ts === 'string' ? body.ts : undefined,
-      payload: body.payload,
-    });
+    const ev = await store.appendEvent(
+      {
+        boxId: reg.boxId,
+        type: body.type,
+        ts: typeof body.ts === 'string' ? body.ts : undefined,
+        payload: body.payload,
+      },
+      tenant,
+    );
     return ok({ id: ev.id }, 202);
   }
 
   if (req.method === 'POST' && req.path === '/rpc') {
-    const reg = await store.authenticateBox(req.bearer);
+    const reg = await store.authenticateBox(req.bearer, ALL_ORGANIZATIONS);
     if (!reg) return err(401, 'unknown box token');
     const body = parseJson<PostRpcBody>(req.bodyText);
     if (!body || typeof body.method !== 'string' || body.method.length === 0) {
@@ -185,10 +196,10 @@ export async function handleRelayRequest(
   }
 
   if (req.method === 'GET' && req.path.startsWith('/rpc/status/')) {
-    const reg = await store.authenticateBox(req.bearer);
+    const reg = await store.authenticateBox(req.bearer, ALL_ORGANIZATIONS);
     if (!reg) return err(401, 'unknown box token');
     const promptId = decodeURIComponent(req.path.slice('/rpc/status/'.length));
-    const row = await store.getPrompt(promptId);
+    const row = await store.getPrompt(promptId, ALL_ORGANIZATIONS);
     if (!row || row.boxId !== reg.boxId) return err(404, 'no such prompt');
     if (row.status === 'pending') return ok({ status: 'pending' });
     if (row.answer !== 'y' || row.cancelled) {
@@ -198,8 +209,8 @@ export async function handleRelayRequest(
       });
     }
     const cached = row.result;
-    const result = cached ?? (await runApproved(reg, row.method, leaser));
-    if (!cached) await store.setPromptResult(promptId, result);
+    const result = cached ?? (await runApproved(reg, row.method, row.params, leaser));
+    if (!cached) await store.setPromptResult(promptId, result, ALL_ORGANIZATIONS);
     return ok({ status: 'done', result });
   }
 
@@ -209,7 +220,7 @@ export async function handleRelayRequest(
     if (!body || !body.boxId || !body.token || typeof body.name !== 'string') {
       return err(400, 'expected {boxId, token, name}');
     }
-    const existingReg = await store.getBox(body.boxId).catch(() => undefined);
+    const existingReg = await store.getBox(body.boxId, ALL_ORGANIZATIONS).catch(() => undefined);
     const skillSelection = parseSkillSelection(body.skills);
     const reg: BoxRegistration = {
       boxId: body.boxId,
@@ -225,7 +236,7 @@ export async function handleRelayRequest(
         typeof body.projectIndex === 'number' && body.projectIndex > 0
           ? Math.trunc(body.projectIndex)
           : undefined,
-      worktrees: Array.isArray(body.worktrees) ? body.worktrees : undefined,
+      worktrees: sanitizeWorktrees(body.worktrees),
       previewUrl: body.previewUrl || undefined,
       previewToken: body.previewToken || undefined,
       bridgeToken: body.bridgeToken || undefined,
@@ -237,7 +248,7 @@ export async function handleRelayRequest(
       ...(body.agent || existingReg?.agent ? { agent: body.agent || existingReg?.agent } : {}),
       ...mergeRegistrationOrigin(body, existingReg),
     };
-    await store.registerBox(reg);
+    await store.registerBox(reg, parseTenant(body.tenant));
     log(`registered ${reg.kind ?? 'docker'} box ${reg.boxId} (${reg.name})`);
     return ok(null, 204);
   }
@@ -245,21 +256,21 @@ export async function handleRelayRequest(
   if (req.method === 'POST' && req.path === '/admin/forget-box') {
     const body = parseJson<{ boxId?: string }>(req.bodyText);
     if (!body?.boxId) return err(400, 'expected {boxId}');
-    await store.forgetBox(body.boxId);
-    await store.deleteStatus(body.boxId);
+    await store.forgetBox(body.boxId, ALL_ORGANIZATIONS);
+    await store.deleteStatus(body.boxId, ALL_ORGANIZATIONS);
     return ok(null, 204);
   }
 
   if (req.method === 'GET' && req.path === '/admin/box-status') {
     const box = req.query.get('box') ?? '';
-    const status = box ? await store.getStatus(box) : undefined;
+    const status = box ? await store.getStatus(box, ALL_ORGANIZATIONS) : undefined;
     return status ? ok(status) : err(404, 'no status for box');
   }
 
   if (req.method === 'GET' && req.path === '/admin/events') {
     const since = Number.parseInt(req.query.get('since') ?? '0', 10) || 0;
     const box = req.query.get('box') ?? undefined;
-    return ok({ events: await store.listEvents(since, box ?? undefined) });
+    return ok({ events: await store.listEvents(since, box ?? undefined, ALL_ORGANIZATIONS) });
   }
 
   if (req.method === 'GET' && req.path === '/admin/app/repo-installed') {
@@ -278,7 +289,7 @@ export async function handleRelayRequest(
   }
 
   if (req.method === 'GET' && req.path === '/admin/registry') {
-    const redacted = (await store.listBoxes()).map((r) => ({
+    const redacted = (await store.listBoxes(ALL_ORGANIZATIONS)).map((r) => ({
       boxId: r.boxId,
       name: r.name,
       kind: r.kind,
@@ -292,7 +303,7 @@ export async function handleRelayRequest(
   if (req.method === 'GET' && req.path === '/admin/prompts') {
     const boxId = req.query.get('boxId') ?? '';
     if (boxId.length === 0) return err(400, 'missing boxId query param');
-    const pending = (await store.listPendingPrompts(boxId)).map((r) => r.ev);
+    const pending = (await store.listPendingPrompts(boxId, ALL_ORGANIZATIONS)).map((r) => r.ev);
     return ok({ prompts: pending });
   }
 
@@ -301,7 +312,7 @@ export async function handleRelayRequest(
     if (!body?.id || (body.answer !== 'y' && body.answer !== 'n')) {
       return err(400, 'expected {id, answer:"y"|"n", cancelled?}');
     }
-    const hit = await store.answerPrompt(body.id, body.answer, body.cancelled);
+    const hit = await store.answerPrompt(body.id, body.answer, body.cancelled, ALL_ORGANIZATIONS);
     return hit ? ok(null, 204) : err(404, 'no pending prompt with that id');
   }
 
@@ -340,7 +351,10 @@ async function dispatchRpc(
 ): Promise<RelayResponse> {
   if (method === 'git.lease-token') {
     const p = params as GitRpcParams | undefined;
-    const worktree = resolveWorktree(reg, p?.path ?? '/workspace');
+    const refusal = foreignRepoRefusal(reg, p);
+    if (refusal) return ok({ exitCode: 64, stdout: '', stderr: `${refusal}\n` }, 500);
+    const leaseTarget = resolveGitTarget(reg, p);
+    const worktree = leaseTarget.ok ? leaseTarget.worktree : null;
     // Lease-token grants a *repo-scoped* push token — the box can then push any
     // branch with it, so (unlike the relay-driven git.push, where the relay
     // picks the exact branch) the sanctioned-branch auto-approve does NOT apply
@@ -355,7 +369,7 @@ async function dispatchRpc(
         params,
         {
           kind: 'confirm',
-          message: `Allow box ${reg.name} to lease a push token for ${reg.originUrl ?? 'its repo'}?`,
+          message: `Allow box ${reg.name} to lease a push token for ${entryOriginUrl(reg, worktree) ?? 'its repo'}?`,
           detail: `branch ${worktree?.branch ?? '(unregistered)'}`,
           defaultAnswer: 'n',
           context: { command: 'git lease-token', cwd: p?.path },
@@ -366,7 +380,7 @@ async function dispatchRpc(
         return ok({ exitCode: 10, stdout: '', stderr: 'denied by user\n' }, 500);
       }
     }
-    const result = await leaseTokenResult(deps.leaser, reg);
+    const result = await leaseTokenResult(deps.leaser, reg, entryOriginUrl(reg, worktree));
     return ok(result, result.exitCode === 0 ? 200 : 500);
   }
 
@@ -374,11 +388,14 @@ async function dispatchRpc(
     // The box already opened it locally; just record the event (no host mirror).
     const p = params as { url?: unknown } | undefined;
     if (typeof p?.url === 'string') {
-      await deps.store.appendEvent({
-        boxId: reg.boxId,
-        type: 'browser-open',
-        payload: { url: p.url },
-      });
+      await deps.store.appendEvent(
+        {
+          boxId: reg.boxId,
+          type: 'browser-open',
+          payload: { url: p.url },
+        },
+        await tenantOfBox(deps.store, reg.boxId),
+      );
     }
     return ok({ exitCode: 0, stdout: '', stderr: '' });
   }
@@ -401,8 +418,12 @@ async function dispatchRpc(
 async function runApproved(
   reg: BoxRegistration,
   method: string,
+  params: unknown,
   leaser: GitHubAppLeaser | null,
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  if (method === 'git.lease-token') return leaseTokenResult(leaser, reg);
+  if (method === 'git.lease-token') {
+    const target = resolveGitTarget(reg, params as GitRpcParams | undefined);
+    return leaseTokenResult(leaser, reg, entryOriginUrl(reg, target.ok ? target.worktree : null));
+  }
   return { exitCode: 64, stdout: '', stderr: `relay: no approved-action executor for ${method}\n` };
 }

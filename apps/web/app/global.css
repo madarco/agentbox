@@ -107,15 +107,9 @@ kbd {
   font-family: var(--font-agb-mono), 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
-/* Brand lockup + version pill in the docs top bar (mirrors the mockup). */
-.agb-logo {
-  width: 20px;
-  height: 20px;
-  display: inline-block;
-  vertical-align: middle;
-  margin-right: 4px;
-}
-
+/* Brand lockup + version pill in the docs top bar (mirrors the mockup; the
+ * pixel mark, the Pixelify lettering and the pill's notches are in
+ * app/docs/pixel.css). */
 .agb-brand {
   font-family: var(--font-agb-mono), 'IBM Plex Mono', monospace;
   font-weight: 600;
@@ -130,7 +124,6 @@ kbd {
 .agb-ver {
   color: var(--agb-accent);
   border: 1px solid var(--color-fd-border);
-  border-radius: 999px;
   padding: 3px 10px;
   font-size: 11.5px;
   font-family: var(--font-agb-mono), 'IBM Plex Mono', monospace;
@@ -164,34 +157,25 @@ kbd {
   background: rgba(20, 22, 26, 0.8);
 }
 
-/* Sidebar shares the body background (paper), not white. */
+/* Sidebar shares the body background (paper), not white. Its dashed right
+ * rule is in app/docs/pixel.css. */
 #nd-sidebar {
-  background: var(--color-fd-background);
-  border-right: 1px solid var(--agb-line);
-}
-
-.dark #nd-sidebar {
-  border-right-color: var(--color-fd-border);
+  background-color: var(--color-fd-background);
 }
 
 /* "On this page" stays sans; sidebar group labels go mono (below). */
 #nd-toc {
   font-family: var(--font-agb-sans), 'IBM Plex Sans', system-ui, sans-serif;
-  border-left: 1px solid var(--agb-line);
   padding-left: 22px;
 }
 
-.dark #nd-toc {
-  border-left-color: var(--color-fd-border);
-}
-
-/* Sidebar group separators (e.g. "Getting started") — uppercase mono, like the mockup. */
-#nd-sidebar p {
-  font-family: var(--font-agb-mono), 'IBM Plex Mono', monospace !important;
-  font-size: 11px !important;
-  letter-spacing: 0.1em;
-  text-transform: uppercase !important;
-  color: var(--agb-faint);
+/* Sidebar group separators (e.g. "Getting started") — Pixelify, like the mockup. */
+#nd-sidebar p,
+#nd-sidebar-mobile p {
+  font-family: var(--font-agb-pixel), var(--font-agb-mono), monospace !important;
+  font-size: 14.5px !important;
+  letter-spacing: 0;
+  color: var(--color-fd-foreground);
 }
 
 /* Breadcrumb above the page title (mono, faint), like the mockup. */
@@ -218,11 +202,19 @@ kbd {
   font-weight: 500;
 }
 
+/* The light theme's ink-2 is near the dark page's own colour. */
+.dark #nd-page .agb-crumbs .cur {
+  color: var(--color-fd-foreground);
+}
+
+.dark #nd-page .agb-crumbs .sep {
+  color: var(--color-fd-border);
+}
+
 /* Search box near the top of the sidebar — white field, aligned with the
  * content's first line (the breadcrumb), like the mockup. */
 .agb-search {
   background: var(--agb-panel);
-  border: 1px solid var(--agb-line);
   margin-top: 40px;
   margin-bottom: 18px;
 }
@@ -236,19 +228,6 @@ kbd {
 
 .dark .agb-search {
   background: var(--color-fd-card);
-  border-color: var(--color-fd-border);
-}
-
-/* Callout: outline icon (not filled) + rounded accent bar, like the mockup. */
-#nd-page .prose div.rounded-xl:has(> svg.lucide) > svg.lucide {
-  fill: none;
-  color: var(--callout-color);
-}
-
-#nd-page .prose div.rounded-xl:has(> svg.lucide) > div:first-child {
-  width: 3px;
-  background: var(--callout-color);
-  border-radius: 999px;
 }
 
 /* Figure: screenshot or a dashed placeholder (replaced once a src is added). */
@@ -259,8 +238,6 @@ kbd {
 #nd-page .agb-figure img {
   width: 100%;
   display: block;
-  border: 1px solid var(--agb-line);
-  border-radius: 10px;
 }
 
 #nd-page .agb-figure-ph {
@@ -285,7 +262,6 @@ kbd {
   color: var(--agb-muted);
 }
 
-.dark #nd-page .agb-figure img,
 .dark #nd-page .agb-figure-ph {
   border-color: var(--color-fd-border);
 }
@@ -318,6 +294,10 @@ kbd {
   color: var(--agb-ink-2);
 }
 
+.dark #nd-page h1 + p {
+  color: var(--color-fd-muted-foreground);
+}
+
 #nd-page .prose {
   counter-reset: agb-sec;
 }
@@ -335,6 +315,10 @@ kbd {
   color: var(--agb-muted);
 }
 
+.dark #nd-page .agb-doc-meta {
+  border-bottom-color: var(--color-fd-border);
+}
+
 #nd-page .agb-doc-meta span {
   display: inline-flex;
   align-items: center;
@@ -345,7 +329,6 @@ kbd {
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--agb-accent);
   flex: none;
 }
@@ -364,18 +347,16 @@ kbd {
   letter-spacing: -0.02em;
   margin: 46px 0 16px;
   display: flex;
-  align-items: baseline;
+  /* the number tile stays beside the first line when a heading wraps */
+  align-items: flex-start;
   gap: 12px;
 }
 
-/* Accent leading-zero section numbers (01, 02, …), like the mockup. */
+/* Leading-zero section numbers (01, 02, …), drawn as pixel tiles in
+ * app/docs/pixel.css. */
 #nd-page .prose h2::before {
   counter-increment: agb-sec;
   content: counter(agb-sec, decimal-leading-zero);
-  font-family: var(--font-agb-mono), 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--agb-accent);
   flex: none;
 }
 
@@ -412,7 +393,6 @@ kbd {
   font-size: 0.88em;
   background: var(--agb-line-2);
   border: 1px solid var(--agb-line);
-  border-radius: 5px;
   padding: 1px 6px;
   color: var(--agb-ink);
 }

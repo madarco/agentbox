@@ -3,6 +3,8 @@
 // Tailwind utilities over `bench-*` colors that each app maps onto its own theme
 // in an `@theme inline` block, and each app `@source`s this file.
 import { useEffect, useState } from 'react';
+import { hasNoSize, sizeLabel } from '../bench-catalog.js';
+import { benchProviderName } from '../bench-providers.js';
 import { sourcesLabel, type RankBar, type RankMetric, type Ranking } from '../bench-rank.js';
 
 const METRICS: Array<{
@@ -41,22 +43,13 @@ const METRICS: Array<{
     id: 'cost',
     label: 'Cost',
     caption:
-      'List price per hour of the size on each bar (the busiest size the hubs ran that has a public price), fully busy. Not what anyone paid. Docker and remote Docker run on your own machine and are left out. Lower is better.',
+      'List price per hour of the size on each bar (the busiest size the hubs ran that has a public price), fully busy. Not what anyone paid. Docker and remote Docker run on your own machine, and islo and Sprites publish no per-box price, so they are left out. Lower is better.',
     unit: 'USD per hour',
     best: 'Cheapest',
   },
 ];
 
-const PROVIDER_LABEL: Record<string, string> = {
-  docker: 'Docker',
-  hetzner: 'Hetzner',
-  daytona: 'Daytona',
-  vercel: 'Vercel',
-  e2b: 'E2B',
-  'remote-docker': 'Remote Docker',
-  digitalocean: 'DigitalOcean',
-};
-const providerName = (p: string): string => PROVIDER_LABEL[p] ?? p;
+const providerName = benchProviderName;
 
 function fmt(metric: RankMetric, v: number): string {
   switch (metric) {
@@ -100,10 +93,7 @@ function axisLabel(metric: RankMetric, t: number, step: number): string {
 
 /** A machine you bring has no size; a cloud box with none named ran the provider's default. */
 const placeOf = (b: RankBar): string =>
-  [
-    b.size ?? (b.provider === 'docker' || b.provider === 'remote-docker' ? null : 'default size'),
-    b.location,
-  ]
+  [sizeLabel(b.provider, b.size) ?? (hasNoSize(b.provider) ? null : 'default size'), b.location]
     .filter(Boolean)
     .join(' · ');
 

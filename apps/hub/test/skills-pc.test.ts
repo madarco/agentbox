@@ -5,20 +5,19 @@ import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { executePcSkillsAction, isPcSkillsMethod } from '@agentbox/relay';
 import { treeHash, writeTar, type AgentSkillDirs } from '@agentbox/sandbox-core';
-import { importSkill, readSkillMeta } from '../lib/backend/skills';
+import { importSkill, readSkillMeta } from '../app/(skills)/lib/skills';
 import {
   createPcSkillsBackend,
   hubRunsOnPc,
   parseExport,
   type PcReach,
-} from '../lib/backend/skills-pc';
-import { skillMachineActAuthorized, skillMachineCompareAuthorized } from '../lib/skill-auth';
+} from '../app/(skills)/lib/skills-pc';
 import {
-  rowMoves,
-  statusLabel,
-  syncPlan,
-} from '../app/(dashboard)/settings/skills/components/pc-sync';
-import type { CompareRow } from '../app/(dashboard)/settings/skills/components/api';
+  skillMachineActAuthorized,
+  skillMachineCompareAuthorized,
+} from '../app/(skills)/lib/skill-auth';
+import { rowMoves, statusLabel, syncPlan } from '../app/(skills)/components/pc-sync';
+import type { CompareRow } from '../app/(skills)/components/api';
 import { memStore } from './_skills-mem-store';
 
 const AGENTS: AgentSkillDirs[] = [
@@ -340,6 +339,7 @@ describe('who may act on a machine', () => {
     providedToken: '',
     isLoopback: false,
     actor: { kind: 'api-key' } as const,
+    role: 'owner' as const,
   };
   it('refuses an enrolled device token on a password hub', () => {
     expect(
@@ -349,6 +349,12 @@ describe('who may act on a machine', () => {
   it('accepts the admin token and the owner session', () => {
     expect(skillMachineActAuthorized({ ...base, providedToken: 'admin-secret' })).toBe(true);
     expect(skillMachineActAuthorized({ ...base, actor: { kind: 'session' } as const })).toBe(true);
+    // A signed-in admin or member does not act on the owner's PC.
+    for (const role of ['admin', 'member'] as const) {
+      expect(
+        skillMachineActAuthorized({ ...base, role, actor: { kind: 'session' } as const }),
+      ).toBe(false);
+    }
   });
   it('a token hub: loopback only', () => {
     expect(skillMachineActAuthorized({ ...base, mode: 'token', isLoopback: true })).toBe(true);
@@ -363,6 +369,7 @@ describe('who may compare with a machine', () => {
     providedToken: '',
     isLoopback: false,
     machineId: 'pc-1',
+    role: 'owner' as const,
   };
   const device = (deviceId: string) => ({ kind: 'device' as const, deviceId });
 

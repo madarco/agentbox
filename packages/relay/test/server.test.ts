@@ -576,6 +576,59 @@ describe('relay prompt flow', () => {
     });
   });
 
+  describe('push approval text', () => {
+    /** Park a destructive push from `path` and return the prompt it raised. */
+    async function askedFor(
+      worktrees: Array<{ containerPath: string; hostMainRepo: string; branch: string }>,
+      path: string,
+    ): Promise<{ message: string; detail?: string }> {
+      const reg = await fetchJson(handle, 'POST', '/admin/register-box', {
+        body: { boxId: 'b9', token: 't9', name: 'box-nine', worktrees },
+      });
+      expect(reg.status).toBe(204);
+      const rpc = fetchJson(handle, 'POST', '/rpc', {
+        token: 't9',
+        body: { method: 'git.push', params: { path, args: ['--delete', 'gone'] } },
+      });
+      let ev: { id: string; message: string; detail?: string } | undefined;
+      for (let i = 0; i < 500 && !ev; i++) {
+        ev = handle.prompts.forBox('b9')[0];
+        if (!ev) await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(ev).toBeDefined();
+      await fetchJson(handle, 'POST', '/admin/prompts/answer', {
+        body: { id: ev!.id, answer: 'n' },
+      });
+      await rpc;
+      return { message: ev!.message, ...(ev!.detail ? { detail: ev!.detail } : {}) };
+    }
+
+    it('a box with one repo asks exactly as before', async () => {
+      const asked = await askedFor(
+        [{ containerPath: '/workspace', hostMainRepo: '/tmp/none', branch: 'agentbox/nine' }],
+        '/workspace',
+      );
+      expect(asked.message).toBe('Allow git push from box box-nine? It deletes a remote ref.');
+    });
+
+    it('a box with several repos names the one being pushed', async () => {
+      const asked = await askedFor(
+        [
+          { containerPath: '/workspace', hostMainRepo: '/tmp/none', branch: 'agentbox/nine' },
+          {
+            containerPath: '/workspace/web',
+            hostMainRepo: '/tmp/none-web',
+            branch: 'agentbox/nine',
+          },
+        ],
+        '/workspace/web',
+      );
+      expect(asked.message).toBe(
+        'Allow git push in web from box box-nine? It deletes a remote ref.',
+      );
+    });
+  });
+
   it('GET /admin/prompts lists pending host-action approvals with their context', async () => {
     await register(handle, 'b1', 't1', 'box-one');
 

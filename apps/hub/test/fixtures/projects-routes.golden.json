@@ -1,0 +1,1944 @@
+[
+  {
+    "call": "unavailable: GET /projects",
+    "status": 200,
+    "body": "{\"projects\":[]}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: POST /projects",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: DELETE /projects/p1",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: GET /projects/p1/branches",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: GET /projects/p1/bots",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: POST /projects/p1/restore",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: POST /projects/p1/create-preflight",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: GET /projects/p1/seed",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project p1\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: GET /checkouts?repoKey=bad",
+    "status": 200,
+    "body": "{\"checkouts\":[]}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: PUT /checkouts",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: GET /checkpoints",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: DELETE /checkpoints",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unavailable: PUT /checkpoints/default",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "list: GET /projects",
+    "status": 200,
+    "body": "{\"projects\":[{\"id\":\"p1\",\"name\":\"web\",\"repo\":\"web\",\"defaultBranch\":\"main\",\"provider\":\"docker\",\"createdAt\":1700000000000,\"lastProvider\":\"hetzner\",\"lastAgent\":\"claude\",\"lastUsedAt\":1700000100000,\"currentBranch\":\"main\",\"needsSetup\":false,\"originUrl\":\"git@github.com:acme/web.git\",\"custodySlugs\":[\"github.com__acme__web\",\"acme__web\"],\"workspaceId\":\"0123456789abcdef\"},{\"id\":\"p2\",\"name\":\"api\",\"repo\":\"api\",\"defaultBranch\":\"dev\",\"provider\":\"hetzner\",\"createdAt\":1690000000000,\"originUrl\":\"https://github.com/acme/api\",\"projectSlug\":\"acme__api\",\"custodySlugs\":[\"acme__api\"]}]}",
+    "backend": []
+  },
+  {
+    "call": "bad json: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "empty: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"path (register a folder) or parent + name (create one) is required\"}}",
+    "backend": []
+  },
+  {
+    "call": "array: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "string: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "null: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "wrong-typed path: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"path (register a folder) or parent + name (create one) is required\"}}",
+    "backend": []
+  },
+  {
+    "call": "both shapes: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"send either { path } or { parent, name }, not both\"}}",
+    "backend": []
+  },
+  {
+    "call": "parent missing: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"parent is required (absolute directory path)\"}}",
+    "backend": []
+  },
+  {
+    "call": "parent wrong type: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"parent is required (absolute directory path)\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad name: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a single folder name (letters, digits, . _ -; no leading dot, no slashes)\"}}",
+    "backend": []
+  },
+  {
+    "call": "name missing: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a single folder name (letters, digits, . _ -; no leading dot, no slashes)\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad git: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"git must be a boolean\"}}",
+    "backend": []
+  },
+  {
+    "call": "register refused: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"not a directory: /srv/fail\"}}",
+    "backend": [
+      {
+        "addProject": [
+          "/srv/fail"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "register: POST /projects",
+    "status": 200,
+    "body": "{\"ok\":true,\"id\":\"p3\",\"path\":\"/srv/a\"}",
+    "backend": [
+      {
+        "addProject": [
+          "/srv/a"
+        ]
+      },
+      {
+        "recordLocalCheckouts": [
+          [
+            "/srv/a"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "call": "create refused: POST /projects",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"/srv/taken/x already exists\"}}",
+    "backend": [
+      {
+        "createProject": [
+          {
+            "parent": "/srv/taken",
+            "name": "x",
+            "git": false
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "create: POST /projects",
+    "status": 200,
+    "body": "{\"ok\":true,\"id\":\"p4\",\"path\":\"/srv/new\"}",
+    "backend": [
+      {
+        "createProject": [
+          {
+            "parent": "/srv",
+            "name": "new",
+            "git": true
+          }
+        ]
+      },
+      {
+        "recordLocalCheckouts": [
+          [
+            "/srv/new"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "call": "create no git: POST /projects",
+    "status": 200,
+    "body": "{\"ok\":true,\"id\":\"p4\",\"path\":\"/srv/new2\"}",
+    "backend": [
+      {
+        "createProject": [
+          {
+            "parent": "/srv",
+            "name": "new2",
+            "git": false
+          }
+        ]
+      },
+      {
+        "recordLocalCheckouts": [
+          [
+            "/srv/new2"
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unknown: DELETE /projects/nope",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project nope\"}}",
+    "backend": [
+      {
+        "multiRepoProjectOfFolderId": [
+          "nope",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "has boxes: DELETE /projects/p1",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"project has boxes; delete them first\"}}",
+    "backend": [
+      {
+        "removeProject": [
+          "p1"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "removed: DELETE /projects/p2",
+    "status": 200,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "removeProject": [
+          "p2"
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unknown: GET /projects/nope/branches",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project nope\"}}",
+    "backend": []
+  },
+  {
+    "call": "branches: GET /projects/p1/branches",
+    "status": 200,
+    "body": "{\"current\":\"main\",\"branches\":[\"main\",\"origin/dev\"]}",
+    "backend": [
+      {
+        "listBranches": [
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "detached: GET /projects/p1/branches",
+    "status": 200,
+    "body": "{\"current\":null,\"branches\":[]}",
+    "backend": [
+      {
+        "listBranches": [
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "not a repo: GET /projects/p1/branches",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"not a git repository\"}}",
+    "backend": [
+      {
+        "listBranches": [
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unknown: GET /projects/nope/seed",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project nope\"}}",
+    "backend": []
+  },
+  {
+    "call": "no custody: GET /projects/p1/seed",
+    "status": 200,
+    "body": "{\"custodyAvailable\":false,\"seed\":null}",
+    "backend": []
+  },
+  {
+    "call": "nothing pushed: GET /projects/p1/seed",
+    "status": 200,
+    "body": "{\"custodyAvailable\":true,\"seed\":null}",
+    "backend": []
+  },
+  {
+    "call": "seed: GET /projects/p2/seed",
+    "status": 200,
+    "body": "{\"custodyAvailable\":true,\"seed\":{\"slug\":\"acme__api\",\"originUrl\":\"https://github.com/acme/api\",\"baseBranch\":\"dev\",\"repoHeadSha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedAt\":\"2026-11-30T09:59:00.000Z\",\"hasEnv\":true,\"hasUntracked\":true,\"totalBytes\":2680,\"entries\":[{\"name\":\"manifest.json\",\"size\":120,\"sha256\":\"sha-120\",\"updatedAt\":\"2026-11-30T10:00:00.000Z\"},{\"name\":\"untracked.tar.gz\",\"size\":2048,\"sha256\":\"sha-2048\",\"updatedAt\":\"2026-11-30T10:00:00.000Z\"},{\"name\":\"env.tar.gz\",\"size\":512,\"sha256\":\"sha-512\",\"updatedAt\":\"2026-11-30T10:00:00.000Z\"}]}}",
+    "backend": []
+  },
+  {
+    "call": "unknown: GET /projects/p9/bots",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project p9\"}}",
+    "backend": [
+      {
+        "listBots": [
+          "p9",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "bots: GET /projects/p1/bots",
+    "status": 200,
+    "body": "{\"bots\":[{\"bot\":\"claw\",\"latest\":\"20261130-1000\",\"backups\":[{\"stamp\":\"20261130-1000\",\"agent\":\"openclaw\",\"state\":true,\"boxName\":\"claw\",\"provider\":\"docker\"},{\"stamp\":\"20261129-1000\",\"state\":false}]},{\"bot\":\"empty\",\"backups\":[]}]}",
+    "backend": [
+      {
+        "listBots": [
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "bad json: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "empty: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"bot is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "array: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "bot missing: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"bot is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "bot blank: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"bot is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "stamp wrong type: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"stamp must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "name wrong type: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "provider wrong type: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "into wrong type: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"into must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "into relative: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"into must be an absolute path\"}}",
+    "backend": []
+  },
+  {
+    "call": "force wrong type: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"force must be a boolean\"}}",
+    "backend": []
+  },
+  {
+    "call": "persistent wrong type: POST /projects/p1/restore",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"persistent must be a boolean\"}}",
+    "backend": []
+  },
+  {
+    "call": "unknown project: POST /projects/p1/restore",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project p1\"}}",
+    "backend": [
+      {
+        "prepareRestore": [
+          "p1",
+          {
+            "bot": "claw"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "refused: POST /projects/p1/restore",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"box claw is still running; stop or destroy it\"}}",
+    "backend": [
+      {
+        "prepareRestore": [
+          "p1",
+          {
+            "bot": "claw",
+            "force": false
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "create refused: POST /projects/p1/restore",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider docker is not configured\"}}",
+    "backend": [
+      {
+        "prepareRestore": [
+          "p1",
+          {
+            "bot": "claw"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      },
+      {
+        "create": [
+          {
+            "projectId": "p7",
+            "provider": "docker",
+            "agent": "openclaw",
+            "name": "claw",
+            "foreground": true,
+            "opts": {
+              "persistent": true,
+              "restore": {
+                "bundleDir": "/srv/web/.agentbox/bots/claw/20261130-1000",
+                "agent": "openclaw"
+              },
+              "carryYes": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "restored: POST /projects/p1/restore",
+    "status": 200,
+    "body": "{\"jobId\":\"job-1\",\"name\":\"claw\",\"workspace\":\"/srv/web/.agentbox/bots/claw/workspace\",\"provider\":\"docker\",\"bot\":\"claw\",\"stamp\":\"20261130-1000\",\"agent\":\"openclaw\",\"files\":12,\"persistent\":true}",
+    "backend": [
+      {
+        "prepareRestore": [
+          "p1",
+          {
+            "bot": "claw",
+            "stamp": "20261130-1000",
+            "name": "claw2",
+            "provider": "docker",
+            "into": "/srv/claw2",
+            "force": true,
+            "persistent": true
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      },
+      {
+        "create": [
+          {
+            "projectId": "p7",
+            "provider": "docker",
+            "agent": "openclaw",
+            "name": "claw",
+            "foreground": true,
+            "opts": {
+              "persistent": true,
+              "restore": {
+                "bundleDir": "/srv/web/.agentbox/bots/claw/20261130-1000",
+                "agent": "openclaw"
+              },
+              "carryYes": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "restored, persistence unset: POST /projects/p1/restore",
+    "status": 200,
+    "body": "{\"jobId\":\"job-1\",\"name\":\"claw\",\"workspace\":\"/srv/web/.agentbox/bots/claw/workspace\",\"provider\":\"docker\",\"bot\":\"claw\",\"stamp\":\"20261130-1000\",\"agent\":\"openclaw\",\"files\":12}",
+    "backend": [
+      {
+        "prepareRestore": [
+          "p1",
+          {
+            "bot": "claw",
+            "into": ""
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      },
+      {
+        "create": [
+          {
+            "projectId": "p7",
+            "provider": "docker",
+            "agent": "openclaw",
+            "name": "claw",
+            "foreground": true,
+            "opts": {
+              "restore": {
+                "bundleDir": "/srv/web/.agentbox/bots/claw/20261130-1000",
+                "agent": "openclaw"
+              },
+              "carryYes": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "bad json: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "empty: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "non-object: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "agent missing: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "agent blank: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "agent wrong type: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent is required (string)\"}}",
+    "backend": []
+  },
+  {
+    "call": "provider wrong type: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "carryAsk wrong type: POST /projects/p1/create-preflight",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"carryAsk must be a boolean\"}}",
+    "backend": []
+  },
+  {
+    "call": "preflight: POST /projects/p1/create-preflight",
+    "status": 200,
+    "body": "{\"prompts\":[{\"id\":\"carry:abc\",\"topic\":\"carry\",\"kind\":\"select\",\"title\":\"Copy these files?\",\"body\":\"Two files\",\"choices\":[{\"value\":\"yes\",\"label\":\"Yes\"}],\"detail\":{\"type\":\"file-table\",\"summary\":\"2 files\",\"rows\":[{\"path\":\".env\"}]},\"required\":true,\"fallback\":{\"value\":\"no\",\"reason\":\"nobody answered\"}}],\"unavailable\":[{\"topic\":\"model-auth\",\"reason\":\"no host login here\"}]}",
+    "backend": [
+      {
+        "createPreflight": [
+          {
+            "agent": "claude",
+            "provider": "hetzner",
+            "carryAsk": true,
+            "projectId": "p1"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "preflight minimal: POST /projects/p1/create-preflight",
+    "status": 200,
+    "body": "{\"prompts\":[{\"id\":\"carry:abc\",\"topic\":\"carry\",\"kind\":\"select\",\"title\":\"Copy these files?\",\"body\":\"Two files\",\"choices\":[{\"value\":\"yes\",\"label\":\"Yes\"}],\"detail\":{\"type\":\"file-table\",\"summary\":\"2 files\",\"rows\":[{\"path\":\".env\"}]},\"required\":true,\"fallback\":{\"value\":\"no\",\"reason\":\"nobody answered\"}}],\"unavailable\":[{\"topic\":\"model-auth\",\"reason\":\"no host login here\"}]}",
+    "backend": [
+      {
+        "createPreflight": [
+          {
+            "agent": "none",
+            "projectId": "p1"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unknown project: POST /projects/nope/create-preflight",
+    "status": 200,
+    "body": "{\"prompts\":[{\"id\":\"carry:abc\",\"topic\":\"carry\",\"kind\":\"select\",\"title\":\"Copy these files?\",\"body\":\"Two files\",\"choices\":[{\"value\":\"yes\",\"label\":\"Yes\"}],\"detail\":{\"type\":\"file-table\",\"summary\":\"2 files\",\"rows\":[{\"path\":\".env\"}]},\"required\":true,\"fallback\":{\"value\":\"no\",\"reason\":\"nobody answered\"}}],\"unavailable\":[{\"topic\":\"model-auth\",\"reason\":\"no host login here\"}]}",
+    "backend": [
+      {
+        "createPreflight": [
+          {
+            "agent": "claude",
+            "projectId": "nope"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "list: GET /checkouts",
+    "status": 200,
+    "body": "{\"checkouts\":[]}",
+    "backend": [
+      {
+        "listCheckouts": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "bad repoKey: GET /checkouts?repoKey=https://x/y",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoKey must be a repo key (host/path or local:…)\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad machineId: GET /checkouts?machineId=laptop",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"machineId must be a machine id (a lowercase UUID)\"}}",
+    "backend": []
+  },
+  {
+    "call": "filtered: GET /checkouts?repoKey=github.com%2Facme%2Fweb&machineId=0f1e2d3c-4b5a-4968-8776-655443322110",
+    "status": 200,
+    "body": "{\"checkouts\":[{\"repoKey\":\"github.com/acme/web\",\"machineId\":\"0f1e2d3c-4b5a-4968-8776-655443322110\",\"folder\":\"/srv/web\",\"label\":\"laptop\",\"seenAt\":\"2026-11-30T10:00:00.000Z\",\"head\":\"main\"}]}",
+    "backend": [
+      {
+        "listCheckouts": [
+          {
+            "repoKey": "github.com/acme/web",
+            "machineId": "0f1e2d3c-4b5a-4968-8776-655443322110"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "empty filters: GET /checkouts?repoKey=&machineId=",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoKey must be a repo key (host/path or local:…)\"}}",
+    "backend": []
+  },
+  {
+    "call": "unreadable: GET /checkouts",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"/home/u/.agentbox/checkouts.json: not valid JSON\"}}",
+    "backend": [
+      {
+        "listCheckouts": [
+          {}
+        ]
+      }
+    ]
+  },
+  {
+    "call": "bad json: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "empty: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"machineId is required (a lowercase UUID); a hostname alone is not accepted\"}}",
+    "backend": []
+  },
+  {
+    "call": "non-object: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "machineId missing: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"machineId is required (a lowercase UUID); a hostname alone is not accepted\"}}",
+    "backend": []
+  },
+  {
+    "call": "machineId hostname: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"machineId is required (a lowercase UUID); a hostname alone is not accepted\"}}",
+    "backend": []
+  },
+  {
+    "call": "label missing: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"label is required (the reporting machine’s hostname)\"}}",
+    "backend": []
+  },
+  {
+    "call": "label blank: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"label is required (the reporting machine’s hostname)\"}}",
+    "backend": []
+  },
+  {
+    "call": "entries not array: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"entries must be an array\"}}",
+    "backend": []
+  },
+  {
+    "call": "entry not object: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"each of entries must be an object\"}}",
+    "backend": []
+  },
+  {
+    "call": "entry bad key: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"entries[].repoKey must be a repo key (host/path or local:…)\"}}",
+    "backend": []
+  },
+  {
+    "call": "entry relative folder: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"entries[].folder must be an absolute path\"}}",
+    "backend": []
+  },
+  {
+    "call": "entry bad head: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"entries[].head must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "removed not array: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"removed must be an array\"}}",
+    "backend": []
+  },
+  {
+    "call": "too many: PUT /checkouts",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"too many entries (max 500)\"}}",
+    "backend": []
+  },
+  {
+    "call": "another device: PUT /checkouts",
+    "status": 403,
+    "body": "{\"error\":{\"code\":\"forbidden\",\"message\":\"a device can only report its own checkouts\"}}",
+    "backend": []
+  },
+  {
+    "call": "store error: PUT /checkouts",
+    "status": 500,
+    "body": "{\"error\":{\"code\":\"internal\",\"message\":\"checkouts.json: not valid JSON\"}}",
+    "backend": [
+      {
+        "reportCheckouts": [
+          {
+            "machineId": "0f1e2d3c-4b5a-4968-8776-655443322110",
+            "label": "laptop",
+            "entries": [
+              {
+                "repoKey": "github.com/acme/web",
+                "folder": "/srv/web",
+                "head": "main"
+              },
+              {
+                "repoKey": "local:abc:/srv/x",
+                "folder": "/srv/x"
+              }
+            ],
+            "removed": [
+              {
+                "repoKey": "github.com/acme/old",
+                "folder": "/srv/old"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "reported: PUT /checkouts",
+    "status": 200,
+    "body": "{\"checkouts\":[{\"repoKey\":\"github.com/acme/web\",\"machineId\":\"0f1e2d3c-4b5a-4968-8776-655443322110\",\"folder\":\"/srv/web\",\"label\":\"laptop\",\"seenAt\":\"2026-11-30T10:00:00.000Z\",\"head\":\"main\"}]}",
+    "backend": [
+      {
+        "reportCheckouts": [
+          {
+            "machineId": "0f1e2d3c-4b5a-4968-8776-655443322110",
+            "label": "laptop",
+            "entries": [
+              {
+                "repoKey": "github.com/acme/web",
+                "folder": "/srv/web",
+                "head": "main"
+              },
+              {
+                "repoKey": "local:abc:/srv/x",
+                "folder": "/srv/x"
+              }
+            ],
+            "removed": [
+              {
+                "repoKey": "github.com/acme/old",
+                "folder": "/srv/old"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "entries absent: PUT /checkouts",
+    "status": 200,
+    "body": "{\"checkouts\":[{\"repoKey\":\"github.com/acme/web\",\"machineId\":\"0f1e2d3c-4b5a-4968-8776-655443322110\",\"folder\":\"/srv/web\",\"label\":\"laptop\",\"seenAt\":\"2026-11-30T10:00:00.000Z\",\"head\":\"main\"}]}",
+    "backend": [
+      {
+        "reportCheckouts": [
+          {
+            "machineId": "0f1e2d3c-4b5a-4968-8776-655443322110",
+            "label": "laptop",
+            "entries": [],
+            "removed": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "no scope: GET /checkpoints",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"project is required (an absolute project root), or repo (a repo URL), or projectId (a multi-repo project), or pass global=1\"}}",
+    "backend": []
+  },
+  {
+    "call": "segment only: GET /checkpoints?segment=0123456789abcdef-web",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"project is required (an absolute project root), or repo (a repo URL), or projectId (a multi-repo project), or pass global=1\"}}",
+    "backend": []
+  },
+  {
+    "call": "two scopes: GET /checkpoints?project=/srv/web&repo=x",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"send exactly one of project (an absolute project root) or repo (a repo URL)\"}}",
+    "backend": []
+  },
+  {
+    "call": "repo too long: GET /checkpoints?repo=rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repo too long (max 1024 chars)\"}}",
+    "backend": []
+  },
+  {
+    "call": "subdir without repo: GET /checkpoints?project=/srv/web&subdir=app",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"subdir is only valid with repo\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad subdir: GET /checkpoints?repo=x&subdir=../up",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"subdir must be a relative folder inside the repo (no '..', at most 512 chars)\"}}",
+    "backend": []
+  },
+  {
+    "call": "throws: GET /checkpoints?project=/nope",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project /nope\"}}",
+    "backend": [
+      {
+        "listCheckpoints": [
+          {
+            "project": "/nope"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "global: GET /checkpoints?global=1",
+    "status": 200,
+    "body": "{\"projects\":[{\"segment\":\"0123456789abcdef-web\",\"projectRoot\":\"/srv/web\",\"label\":\"web\",\"items\":[{\"name\":\"base\",\"provider\":\"docker\",\"kind\":\"merged\",\"sourceBoxName\":\"b1\",\"createdAt\":\"2026-11-30T10:00:00.000Z\",\"isDefault\":true}]},{\"segment\":\"fedcba9876543210-api\",\"label\":\"api\",\"repo\":\"github.com/acme/api\",\"subdir\":\"svc\",\"items\":[]},{\"segment\":\"aaaaaaaaaaaaaaaa-old\",\"label\":\"old\",\"unmatched\":true,\"items\":[]}]}",
+    "backend": [
+      {
+        "listCheckpoints": [
+          {
+            "global": true
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "global wins: GET /checkpoints?global=1&project=x&repo=y",
+    "status": 200,
+    "body": "{\"projects\":[{\"segment\":\"0123456789abcdef-web\",\"projectRoot\":\"/srv/web\",\"label\":\"web\",\"items\":[{\"name\":\"base\",\"provider\":\"docker\",\"kind\":\"merged\",\"sourceBoxName\":\"b1\",\"createdAt\":\"2026-11-30T10:00:00.000Z\",\"isDefault\":true}]},{\"segment\":\"fedcba9876543210-api\",\"label\":\"api\",\"repo\":\"github.com/acme/api\",\"subdir\":\"svc\",\"items\":[]},{\"segment\":\"aaaaaaaaaaaaaaaa-old\",\"label\":\"old\",\"unmatched\":true,\"items\":[]}]}",
+    "backend": [
+      {
+        "listCheckpoints": [
+          {
+            "global": true
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "project: GET /checkpoints?project=/srv/web",
+    "status": 200,
+    "body": "{\"projects\":[{\"segment\":\"0123456789abcdef-web\",\"projectRoot\":\"/srv/web\",\"label\":\"web\",\"items\":[{\"name\":\"base\",\"provider\":\"docker\",\"kind\":\"merged\",\"sourceBoxName\":\"b1\",\"createdAt\":\"2026-11-30T10:00:00.000Z\",\"isDefault\":true}]},{\"segment\":\"fedcba9876543210-api\",\"label\":\"api\",\"repo\":\"github.com/acme/api\",\"subdir\":\"svc\",\"items\":[]},{\"segment\":\"aaaaaaaaaaaaaaaa-old\",\"label\":\"old\",\"unmatched\":true,\"items\":[]}]}",
+    "backend": [
+      {
+        "listCheckpoints": [
+          {
+            "project": "/srv/web"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repo: GET /checkpoints?repo=git%40github.com%3Aacme%2Fapi.git&subdir=svc%2F",
+    "status": 200,
+    "body": "{\"projects\":[{\"segment\":\"0123456789abcdef-web\",\"projectRoot\":\"/srv/web\",\"label\":\"web\",\"items\":[{\"name\":\"base\",\"provider\":\"docker\",\"kind\":\"merged\",\"sourceBoxName\":\"b1\",\"createdAt\":\"2026-11-30T10:00:00.000Z\",\"isDefault\":true}]},{\"segment\":\"fedcba9876543210-api\",\"label\":\"api\",\"repo\":\"github.com/acme/api\",\"subdir\":\"svc\",\"items\":[]},{\"segment\":\"aaaaaaaaaaaaaaaa-old\",\"label\":\"old\",\"unmatched\":true,\"items\":[]}]}",
+    "backend": [
+      {
+        "listCheckpoints": [
+          {
+            "repo": "git@github.com:acme/api.git",
+            "subdir": "svc"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "conflict: GET /checkpoints?repo=x",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"disk on fire\"}}",
+    "backend": [
+      {
+        "listCheckpoints": [
+          {
+            "repo": "x"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "no scope: DELETE /checkpoints?ref=base",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"send exactly one of project (an absolute project root), repo (a repo URL) or segment\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad segment: DELETE /checkpoints?segment=web&ref=base",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"segment must be a checkpoint store segment (<hash>-<name>)\"}}",
+    "backend": []
+  },
+  {
+    "call": "ref missing: DELETE /checkpoints?project=/srv/web",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ref is required (the checkpoint name)\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad ref: DELETE /checkpoints?project=/srv/web&ref=..",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ref is not a checkpoint name\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad provider: DELETE /checkpoints?project=/srv/web&ref=base&provider=Docker",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider is not a provider name\"}}",
+    "backend": []
+  },
+  {
+    "call": "not found: DELETE /checkpoints?project=/srv/web&ref=x",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"checkpoint x not found\"}}",
+    "backend": [
+      {
+        "removeCheckpoint": [
+          {
+            "project": "/srv/web",
+            "ref": "x"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "conflict: DELETE /checkpoints?repo=x&ref=base",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"checkpoint base is in use\"}}",
+    "backend": [
+      {
+        "removeCheckpoint": [
+          {
+            "repo": "x",
+            "ref": "base"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "removed: DELETE /checkpoints?repo=x&subdir=svc&ref=base&provider=hetzner",
+    "status": 200,
+    "body": "{\"ok\":true,\"removed\":[\"docker\",\"hetzner\"],\"clearedKeys\":[\"box.defaultCheckpointDocker\"],\"warnedKeys\":[],\"clearedHubDefaults\":[\"hetzner\"]}",
+    "backend": [
+      {
+        "removeCheckpoint": [
+          {
+            "repo": "x",
+            "subdir": "svc",
+            "ref": "base",
+            "provider": "hetzner"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "segment: DELETE /checkpoints?segment=0123456789abcdef-web&ref=base&provider=",
+    "status": 200,
+    "body": "{\"ok\":true,\"removed\":[],\"clearedKeys\":[],\"warnedKeys\":[]}",
+    "backend": [
+      {
+        "removeCheckpoint": [
+          {
+            "segment": "0123456789abcdef-web",
+            "ref": "base"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "bad json: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "empty: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repo is required (a repo URL, max 1024 chars)\"}}",
+    "backend": []
+  },
+  {
+    "call": "non-object: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body must be a JSON object\"}}",
+    "backend": []
+  },
+  {
+    "call": "repo missing: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repo is required (a repo URL, max 1024 chars)\"}}",
+    "backend": []
+  },
+  {
+    "call": "provider missing: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider is required (a provider name)\"}}",
+    "backend": []
+  },
+  {
+    "call": "docker: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"docker checkpoints are not stored by repo\"}}",
+    "backend": []
+  },
+  {
+    "call": "ref missing: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ref must be a checkpoint name, or null to clear the default\"}}",
+    "backend": []
+  },
+  {
+    "call": "ref wrong type: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"ref must be a checkpoint name, or null to clear the default\"}}",
+    "backend": []
+  },
+  {
+    "call": "bad subdir: PUT /checkpoints/default",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"subdir must be a string\"}}",
+    "backend": []
+  },
+  {
+    "call": "not found: PUT /checkpoints/default",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"no checkpoint named x for hetzner\"}}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "provider": "hetzner",
+            "ref": "x"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "set: PUT /checkpoints/default",
+    "status": 200,
+    "body": "{\"ok\":true,\"provider\":\"hetzner\",\"ref\":\"base\",\"repo\":\"github.com/acme/api\",\"subdir\":\"svc\",\"previous\":\"old\"}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "subdir": "svc",
+            "provider": "hetzner",
+            "ref": "base"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "cleared: PUT /checkpoints/default",
+    "status": 200,
+    "body": "{\"ok\":true,\"provider\":\"hetzner\",\"ref\":null,\"repo\":\"github.com/acme/api\"}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "provider": "hetzner",
+            "ref": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unavailable: POST /projects/multi-repo",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "provider": "hetzner",
+            "ref": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unavailable: PUT /projects/mr-0/repos",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "provider": "hetzner",
+            "ref": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unavailable: GET /projects/mr-0/config",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "provider": "hetzner",
+            "ref": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "unavailable: PUT /projects/mr-0/config",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": [
+      {
+        "setCheckpointDefault": [
+          {
+            "repo": "x",
+            "provider": "hetzner",
+            "ref": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "get repo project: GET /projects/p1",
+    "status": 200,
+    "body": "{\"id\":\"p1\",\"name\":\"web\",\"repo\":\"web\",\"defaultBranch\":\"main\",\"provider\":\"docker\",\"createdAt\":1700000000000,\"lastProvider\":\"hetzner\",\"lastAgent\":\"claude\",\"lastUsedAt\":1700000100000,\"currentBranch\":\"main\",\"needsSetup\":false,\"originUrl\":\"git@github.com:acme/web.git\",\"custodySlugs\":[\"github.com__acme__web\",\"acme__web\"],\"workspaceId\":\"0123456789abcdef\"}",
+    "backend": []
+  },
+  {
+    "call": "get unknown: GET /projects/nope",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project nope\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr bad json: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr empty: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"name is required\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr no repos: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repos must be a list of { url, path?, primary? }\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr zero repos: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"a project needs at least one repo\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr repos not a list: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repos must be a list of { url, path?, primary? }\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr url missing: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"every repo needs a url\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr credential: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"remove the credentials from the repo URL\"}}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "https://x:tok@github.com/acme/api.git"
+              }
+            ]
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr local path: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"a local path is not a repo URL: /srv/api\"}}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "/srv/api"
+              }
+            ]
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr same folder: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"two repos use the folder \\\"api\\\"\"}}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "git@github.com:acme/api.git"
+              },
+              {
+                "url": "git@github.com:other/api.git"
+              }
+            ]
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr two primaries: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"only one repo can be the primary\"}}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "git@github.com:acme/api.git",
+                "primary": true
+              },
+              {
+                "url": "https://github.com/acme/web.git",
+                "primary": true
+              }
+            ]
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr bad folder: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"folder \\\"a/b\\\" must be one folder name (letters, digits, . _ -; no leading dot, no slashes)\"}}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "git@github.com:acme/api.git",
+                "path": "a/b"
+              }
+            ]
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr created: POST /projects/multi-repo",
+    "status": 200,
+    "body": "{\"project\":{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\"},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"site\",\"primary\":true}],\"hosts\":{},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":true}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "git@github.com:acme/api.git"
+              },
+              {
+                "url": "https://github.com/acme/web.git",
+                "path": "site",
+                "primary": true
+              }
+            ]
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr bad machine: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"host.machineId is not a machine id\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr relative folder: POST /projects/multi-repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"host.folder must be an absolute path\"}}",
+    "backend": []
+  },
+  {
+    "call": "mr linked: POST /projects/multi-repo",
+    "status": 200,
+    "body": "{\"project\":{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\"},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"site\",\"primary\":true}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":false}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "shop",
+            "repos": [
+              {
+                "url": "git@github.com:acme/api.git"
+              },
+              {
+                "url": "https://github.com/acme/web.git"
+              }
+            ],
+            "host": {
+              "machineId": "0f1e2d3c-4b5a-4968-8776-655443322110",
+              "folder": "/home/u/shop",
+              "label": "laptop"
+            }
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr linked again: POST /projects/multi-repo",
+    "status": 200,
+    "body": "{\"project\":{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\"},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"site\",\"primary\":true}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"},\"created\":false}",
+    "backend": [
+      {
+        "createMultiRepoProject": [
+          {
+            "name": "renamed",
+            "repos": [
+              {
+                "url": "git@github.com:acme/api.git"
+              }
+            ],
+            "host": {
+              "machineId": "0f1e2d3c-4b5a-4968-8776-655443322110",
+              "folder": "/home/u/shop",
+              "label": "laptop"
+            }
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "mr other device: POST /projects/multi-repo",
+    "status": 403,
+    "body": "{\"error\":{\"code\":\"forbidden\",\"message\":\"a device can only link its own folders\"}}",
+    "backend": []
+  },
+  {
+    "call": "get multi-repo: GET /projects/mr-0000000000000001",
+    "status": 200,
+    "body": "{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"kind\":\"multi-repo\",\"repo\":\"site\",\"defaultBranch\":\"main\",\"provider\":\"docker\",\"createdAt\":1}",
+    "backend": []
+  },
+  {
+    "call": "repos of a repo project: PUT /projects/p1/repos",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"a repo project's repo is its own\"}}",
+    "backend": []
+  },
+  {
+    "call": "repos unknown: PUT /projects/mr-00000000000000ff/repos",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project mr-00000000000000ff\"}}",
+    "backend": [
+      {
+        "setMultiRepoProjectRepos": [
+          "mr-00000000000000ff",
+          [
+            {
+              "url": "git@github.com:acme/api.git"
+            }
+          ],
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repos missing: PUT /projects/mr-0000000000000001/repos",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repos must be a list of { url, path?, primary? }\"}}",
+    "backend": []
+  },
+  {
+    "call": "repos ok: PUT /projects/mr-0000000000000001/repos",
+    "status": 200,
+    "body": "{\"id\":\"mr-0000000000000001\",\"name\":\"shop\",\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\",\"primary\":true}],\"hosts\":{\"0f1e2d3c-4b5a-4968-8776-655443322110\":{\"folder\":\"/home/u/shop\",\"label\":\"laptop\",\"seenAt\":\"2026-12-02T10:00:00.000Z\"}},\"createdAt\":\"2026-12-02T10:00:00.000Z\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"}",
+    "backend": [
+      {
+        "setMultiRepoProjectRepos": [
+          "mr-0000000000000001",
+          [
+            {
+              "url": "git@github.com:acme/api.git",
+              "primary": true
+            }
+          ],
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config of a repo project: GET /projects/p1/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"a repo project's agentbox.yaml is the one committed in its repo\"}}",
+    "backend": []
+  },
+  {
+    "call": "config unknown: GET /projects/mr-00000000000000ff/config",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project mr-00000000000000ff\"}}",
+    "backend": [
+      {
+        "getProjectConfig": [
+          "mr-00000000000000ff",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config empty: GET /projects/mr-0000000000000001/config",
+    "status": 200,
+    "body": "{\"config\":null}",
+    "backend": [
+      {
+        "getProjectConfig": [
+          "mr-0000000000000001",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put repo project: PUT /projects/p1/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"a repo project's agentbox.yaml is the one committed in its repo\"}}",
+    "backend": []
+  },
+  {
+    "call": "config put missing: PUT /projects/mr-0000000000000001/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"config is required (a string; empty clears it)\"}}",
+    "backend": []
+  },
+  {
+    "call": "config put not a string: PUT /projects/mr-0000000000000001/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"config is required (a string; empty clears it)\"}}",
+    "backend": []
+  },
+  {
+    "call": "config put bad yaml: PUT /projects/mr-0000000000000001/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\\n\\nservices: [\\n\\n^\\n\"}}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "services: [\n",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put not a mapping: PUT /projects/mr-0000000000000001/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentbox.yaml must be a mapping at the top (services:, tasks:, ...)\"}}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "- a\n",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put too big: PUT /projects/mr-0000000000000001/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agentbox.yaml is too large (65539 bytes, max 65536)\"}}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "# xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put bad repos: PUT /projects/mr-0000000000000001/config",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repos: must be a list of { url, path?, primary? }\"}}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "repos: 5\n",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put ok: PUT /projects/mr-0000000000000001/config",
+    "status": 200,
+    "body": "{\"config\":\"services:\\n  web:\\n    command: pnpm dev\\nservice: {}\\n\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\",\"warnings\":[\"unknown top-level key \\\"service\\\" (typo, or written by a newer agentbox)\"]}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "services:\n  web:\n    command: pnpm dev\nservice: {}\n",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put new repos: PUT /projects/mr-0000000000000001/config",
+    "status": 200,
+    "body": "{\"config\":\"repos:\\n  - url: git@github.com:acme/api.git\\n    path: api\\n  - url: https://github.com/acme/web.git\\n    path: web\\n\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\",\"warnings\":[],\"repos\":[{\"url\":\"git@github.com:acme/api.git\",\"path\":\"api\",\"primary\":true},{\"url\":\"https://github.com/acme/web.git\",\"path\":\"web\"}]}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "repos:\n  - url: git@github.com:acme/api.git\n    path: api\n  - url: https://github.com/acme/web.git\n    path: web\n",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config get stored: GET /projects/mr-0000000000000001/config",
+    "status": 200,
+    "body": "{\"config\":\"repos:\\n  - url: git@github.com:acme/api.git\\n    path: api\\n  - url: https://github.com/acme/web.git\\n    path: web\\n\",\"updatedAt\":\"2026-12-02T10:00:00.000Z\"}",
+    "backend": [
+      {
+        "getProjectConfig": [
+          "mr-0000000000000001",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "config put clear: PUT /projects/mr-0000000000000001/config",
+    "status": 200,
+    "body": "{\"config\":null,\"warnings\":[]}",
+    "backend": [
+      {
+        "setProjectConfig": [
+          "mr-0000000000000001",
+          "",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "delete with boxes: DELETE /projects/mr-0000000000000001",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"project has boxes; delete them first\"}}",
+    "backend": []
+  },
+  {
+    "call": "delete: DELETE /projects/mr-0000000000000001",
+    "status": 200,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "removeMultiRepoProject": [
+          "mr-0000000000000001",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "delete again: DELETE /projects/mr-0000000000000001",
+    "status": 404,
+    "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project mr-0000000000000001\"}}",
+    "backend": []
+  }
+]

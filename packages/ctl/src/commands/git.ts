@@ -132,8 +132,11 @@ async function notifyPushed(
   tips: { before: string; after: string },
 ): Promise<void> {
   if (!tips.after) return;
+  const path = opts.cwd ?? process.cwd();
   const params = {
-    path: opts.cwd ?? process.cwd(),
+    path,
+    // Best-effort like the rest of the report: an unreadable toplevel is left out.
+    toplevel: await repoToplevel(path).catch(() => undefined),
     branch,
     ...(tips.before ? { before: tips.before } : {}),
     after: tips.after,
@@ -216,6 +219,52 @@ function captureGit(args: string[], cwd: string): Promise<string> {
 }
 
 /**
+ * The repo `path` is in, as the box sees it: `git rev-parse --show-toplevel`,
+ * or `''` when git says `path` is not inside a repo. The relay refuses a
+ * toplevel that is not one of the box's registered repos (see
+ * `GitRpcParams.toplevel`) and reads `''` as "the primary". Any OTHER failure
+ * (an ownership check, a broken repo, no git) throws: answering `''` there
+ * would send a push from an unknown repo to the primary.
+ */
+export function repoToplevel(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('git', ['rev-parse', '--show-toplevel'], {
+      cwd: path,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
+    child.stderr.on('data', (c: Buffer) => (err += c.toString('utf8')));
+    child.on('close', (code) => {
+      if (code === 0) resolve(out.trim());
+      else if (/not a git repository/i.test(err)) resolve('');
+      else
+        reject(
+          new Error(
+            `could not tell which repo ${path} is in: ${err.trim() || `exit ${String(code)}`}`,
+          ),
+        );
+    });
+    child.on('error', (e) =>
+      reject(new Error(`could not tell which repo ${path} is in: ${e.message}`)),
+    );
+  });
+}
+
+/** {@link buildParams} plus the box's toplevel for the params' path. */
+export async function buildRepoParams(opts: PushOptions, extra: string[]): Promise<GitRpcParams> {
+  const params = buildParams(opts, extra);
+  try {
+    params.toplevel = await repoToplevel(params.path ?? process.cwd());
+  } catch (err) {
+    process.stderr.write(`agentbox-ctl git: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+  return params;
+}
+
+/**
  * What `pull` merges: the remote-tracking ref for the branch the box is on.
  *
  * The upstream if the branch has one, else `<remote>/<branch>`, else
@@ -260,7 +309,7 @@ export async function resolveMergeTarget(
 async function leaseAndPush(opts: CommonOptions, extra: string[]): Promise<number> {
   const prefix = 'agentbox-ctl git';
   const cwd = opts.cwd ?? process.cwd();
-  const lease = await postRpcAwait('git.lease-token', buildParams(opts, []), {
+  const lease = await postRpcAwait('git.lease-token', await buildRepoParams(opts, []), {
     errorPrefix: prefix,
   });
   if (lease.exitCode !== 0) {
@@ -371,7 +420,7 @@ export const gitCommand = new Command('git')
         const code =
           process.env.AGENTBOX_GIT_LEASE === '1'
             ? await leaseAndPush(opts, args)
-            : await postRpcAndExit('git.push', buildParams(opts, args), {
+            : await postRpcAndExit('git.push', await buildRepoParams(opts, args), {
                 errorPrefix: 'agentbox-ctl git',
               });
         process.exit(code);
@@ -393,7 +442,7 @@ export const gitCommand = new Command('git')
         if (isDirectMode()) {
           process.exit(await runDirectNetworkOp('fetch', opts, args));
         }
-        const code = await postRpcAndExit('git.fetch', buildParams(opts, args), {
+        const code = await postRpcAndExit('git.fetch', await buildRepoParams(opts, args), {
           errorPrefix: 'agentbox-ctl git',
         });
         process.exit(code);
@@ -420,7 +469,7 @@ export const gitCommand = new Command('git')
         // merge below is a local op either way.
         const fetchCode = isDirectMode()
           ? await runDirectNetworkOp('fetch', opts, fetchArgs)
-          : await postRpcAndExit('git.fetch', buildParams(opts, fetchArgs), {
+          : await postRpcAndExit('git.fetch', await buildRepoParams(opts, fetchArgs), {
               errorPrefix: 'agentbox-ctl git',
             });
         if (fetchCode !== 0) process.exit(fetchCode);

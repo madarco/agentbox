@@ -7,9 +7,10 @@ import { Fragment, useEffect, useState } from 'react';
 import { CommandPalette } from '@/components/command-palette';
 import { Icons } from '@/components/icons';
 import { toggleNav, toggleSidebar } from '@/components/shell-state';
-import { SubsIndicator } from '@/components/subs-indicator';
+import { SubsIndicator } from '@/app/(subscriptions)/components/subs-indicator';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
+import { LiveStrip, Px } from '@/components/pixel';
 import { Separator } from '@/components/ui/separator';
 import { useStore } from '@/lib/boxes/store';
 import { cn, safeDecode } from '@/lib/utils';
@@ -121,7 +122,7 @@ function ThemeToggle() {
       title={dark ? 'Light mode' : 'Dark mode'}
       onClick={() => setTheme(dark ? 'light' : 'dark')}
     >
-      {dark ? <Icons.sun /> : <Icons.moon />}
+      <Px name={dark ? 'sun' : 'moon'} u={2} />
     </Button>
   );
 }
@@ -151,7 +152,7 @@ export function Topbar() {
   }, []);
 
   return (
-    <header className="sticky top-[var(--banner-h,0px)] z-30 flex h-14 flex-none items-center gap-2 rounded-t-xl border-b border-border bg-background/80 px-4 backdrop-blur-md max-md:rounded-none">
+    <header className="sticky top-[var(--banner-h,0px)] z-30 flex h-14 flex-none items-center gap-2 pxl-rule rounded-t-xl border-b border-transparent bg-background/80 px-4 backdrop-blur-md max-md:rounded-none">
       <Button
         variant="ghost"
         size="icon-xs"
@@ -164,6 +165,7 @@ export function Topbar() {
       <Separator vertical className="mr-1" />
       <Breadcrumbs />
       <span className="flex-1" />
+      <LiveStrip />
       <button
         type="button"
         onClick={() => setCmdk(true)}

@@ -18,7 +18,12 @@
  * a surfaced reason) rather than failing.
  */
 import { getMachineLabel, tryGetMachineId, type EffectiveConfig } from '@agentbox/config';
-import { DEFAULT_ENV_PATTERNS, projectSlugAtEdge, repoKeyAtEdge } from '@agentbox/sandbox-core';
+import {
+  DEFAULT_ENV_PATTERNS,
+  projectSlugAtEdge,
+  remoteAliasOf,
+  repoKeyAtEdge,
+} from '@agentbox/sandbox-core';
 import { realpath } from 'node:fs/promises';
 import {
   adminCustodySink,
@@ -30,6 +35,10 @@ import {
 } from '@agentbox/sandbox-cloud';
 import { hubCanRunEngine, unsharedHostReason } from './remote-docker-share.js';
 import { remoteHubConfigured } from './remote-hub.js';
+import { projectSubdirOf } from './project-subdir.js';
+import { hubRepoSetOf, type HubRepoSet } from './hub-repos.js';
+import { BoxReposError } from '../lib/box-repos.js';
+import { ReposConfigError } from '@agentbox/ctl';
 
 export interface CreateTargetInput {
   /** Bare provider name (post `parseProviderSpec`). */
@@ -45,11 +54,20 @@ export interface CreateTargetInput {
   forceLocal?: boolean;
   /** `--url` override for the control box. */
   urlFlag?: string;
+  /** `--repo` flags: from a folder of clones, they pick the repos the hub clones. */
+  repoFlags?: readonly string[];
 }
 
 export type CreateTarget =
   | { where: 'local'; fellBackReason?: string }
-  | { where: 'remote'; repoUrl: string; custody: { url: string; adminToken: string } }
+  | {
+      where: 'remote';
+      /** The origin the control box clones; with `repoSet`, its primary's. */
+      repoUrl: string;
+      custody: { url: string; adminToken: string };
+      /** A folder of clones: the repos, project and top file the hub gets instead. */
+      repoSet?: HubRepoSet;
+    }
   /** `--via-hub` with a prerequisite missing — the caller aborts with this message. */
   | { where: 'error'; message: string };
 
@@ -81,7 +99,20 @@ export async function resolveCreateTarget(input: CreateTargetInput): Promise<Cre
 
   // Remote is wanted (default-for-cloud or forced). Gather the two things the
   // control-box worker needs: a git origin to clone, and an admin token.
-  const repoUrl = await readGitOriginUrl(projectRoot).catch(() => undefined);
+  const origin = await readGitOriginUrl(projectRoot).catch(() => undefined);
+  // A folder of clones has no origin of its own: the hub clones each repo.
+  let repoSet: HubRepoSet | null = null;
+  if (!origin) {
+    try {
+      repoSet = await hubRepoSetOf(projectRoot, input.repoFlags);
+    } catch (err) {
+      if (err instanceof BoxReposError || err instanceof ReposConfigError) {
+        return { where: 'error', message: err.message };
+      }
+      throw err;
+    }
+  }
+  const repoUrl = origin ?? repoSet?.repos[0]?.url;
   if (!repoUrl) {
     if (forceHub) {
       return {
@@ -112,7 +143,7 @@ export async function resolveCreateTarget(input: CreateTargetInput): Promise<Cre
       fellBackReason: 'no control-box credential (run `agentbox hub login`)',
     };
   }
-  return { where: 'remote', repoUrl, custody };
+  return { where: 'remote', repoUrl, custody, ...(repoSet ? { repoSet } : {}) };
 }
 
 /**
@@ -195,18 +226,40 @@ export async function pushCreateSeed(args: {
  * checkout), so the box registers with THIS PC as its origin machine and its
  * host-reach copies come here first. The worker builds from a throwaway clone
  * and would otherwise record no origin at all.
+ *
+ * An origin spelled with an `~/.ssh/config` alias also overrides `repoUrl` with
+ * the expanded URL, and sends the alias form as `repoUrlAsWritten`: the hub
+ * cannot resolve the alias, and an older hub that ignores the new field still
+ * clones the real host (docs/ssh-alias-remotes-plan.md, Phase 1). Spread it
+ * AFTER `repoUrl` in the body.
  */
 export async function hubCreateIdentity(
   repoUrl: string,
   projectRoot: string,
+  onLog?: (line: string) => void,
 ): Promise<{
+  repoUrl: string;
+  repoUrlAsWritten?: string;
   repoKey?: string;
   requester?: { machineId: string; label: string; folder: string };
+  projectSubdir?: string;
 }> {
   const repoKey = await repoKeyAtEdge(repoUrl);
+  const alias = await remoteAliasOf(repoUrl);
+  if (alias) {
+    onLog?.(
+      `origin uses ssh alias ${alias.alias} (${alias.host}): the control box clones ${alias.expanded} with its own credential`,
+    );
+  }
   const machineId = tryGetMachineId();
   const folder = await realpath(projectRoot).catch(() => projectRoot);
+  // Part of the box's checkpoint key on the hub: two projects of one repo keep
+  // separate checkpoints. An older hub ignores the field.
+  const projectSubdir = await projectSubdirOf(projectRoot);
   return {
+    ...(projectSubdir ? { projectSubdir } : {}),
+    repoUrl: alias ? alias.expanded : repoUrl,
+    ...(alias ? { repoUrlAsWritten: alias.asWritten } : {}),
     ...(repoKey ? { repoKey } : {}),
     ...(machineId ? { requester: { machineId, label: getMachineLabel(), folder } } : {}),
   };

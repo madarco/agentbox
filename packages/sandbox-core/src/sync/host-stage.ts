@@ -24,8 +24,8 @@
  *   - `warnings`: non-fatal user-facing messages (the codex Keychain landmine
  *     surfaces here).
  *
- * Requires `rsync` and `tar` on the host. macOS + every common Linux distro
- * ship both.
+ * Requires `rsync` and `tar` on the host. macOS ships both; a minimal Linux may
+ * lack `rsync`, which `stageRsync` reports by name.
  */
 
 import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
@@ -114,6 +114,12 @@ export const RSYNC_VANISHED_EXIT = 24;
  */
 export async function stageRsync(args: readonly string[]): Promise<void> {
   const r = await execa('rsync', args, { reject: false });
+  if (r.code === 'ENOENT') {
+    throw new Error(
+      'rsync is not installed on this machine; it is needed to copy the agent config into the box. Install it (e.g. `apt-get install rsync`) and retry.',
+      { cause: r },
+    );
+  }
   if (r.exitCode === 0 || r.exitCode === RSYNC_VANISHED_EXIT) return;
   throw r;
 }

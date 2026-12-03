@@ -1,10 +1,7 @@
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import {
-  boxOwningHubIsLocal,
-  reportBoxNotOnAnyHub,
-  withOwningHub,
-} from '../control-plane/with-hub.js';
+import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 
 export const stopCommand = new Command('stop')
@@ -26,7 +23,9 @@ export const stopCommand = new Command('stop')
         reportBoxNotOnAnyHub(box);
         return;
       }
-      const label = boxOwningHubIsLocal(box) ? (box.container ?? box.name) : box.name;
+      const label = isDockerProvider(box.provider ?? 'docker')
+        ? (box.container ?? box.name)
+        : box.name;
       process.stdout.write(`stopped ${label}\nrestart with: agentbox start ${box.name}\n`);
     } catch (err) {
       handleLifecycleError(err);

@@ -48,7 +48,7 @@ capture/restore mechanics, with code pointers. Source of truth:
 5. **Seed `/workspace`** — `seedWorkspace(...)` in `in-box-git.ts` runs as
    user `vscode` inside the container:
    ```
-   git -C <hostMainRepo> worktree add -b agentbox/<name>[--<sub>] <containerPath> HEAD
+   git -C <hostMainRepo> worktree add -b agentbox/<name> <worktree path> HEAD   # same branch in every repo
    git -C <hostMainRepo> config extensions.worktreeConfig true
    git -C <containerPath> config --worktree commit.gpgsign false
    ```
@@ -113,6 +113,12 @@ cold, without baking anything into the base image. Code: `checkpoint.ts`
 > ops route to the box's **owning** hub; the project checkpoint store is keyed by the
 > absolute project root, so listing/removing resolves on the machine that holds it.
 > The `docker commit` mechanics below are what the hub backend runs behind those routes.
+>
+> **Boxes a hub worker builds** (a control box cloning the repo into a throwaway folder) key their
+> cloud checkpoints by the repo (+ the project's folder in it) instead of the path: the store
+> functions take a *checkpoint scope* string that is either the absolute project root (unchanged) or
+> `repo:<repoProjectKey>/<name>[/<subdir>]`. See [`hub-checkpoints-plan.md`](./hub-checkpoints-plan.md)
+> for the key, the no-silent-fallback rule for `--snapshot`, hub repo defaults and the migration.
 
 ### Storage model
 
@@ -136,13 +142,19 @@ cold, without baking anything into the base image. Code: `checkpoint.ts`
    ```
    apt-get clean
    rm -rf /var/lib/apt/lists/*
-   rm -rf /tmp/* /var/tmp/*
+   rm -rf /tmp/* /var/tmp/*          # not claude-*
    truncate -s0 /var/log/**/*.log
    : > /root/.bash_history /home/vscode/.bash_history
    ```
    Caches under `~/.npm`/`~/.cache` and `/var/lib/docker` are intentionally
    kept (warm state worth carrying). Best-effort: every step `2>/dev/null ||
    true`; cleanup failure never blocks the commit.
+   No step deletes or truncates through a mount: the host `.git` is mounted at
+   its host path, so a repo under `/tmp` is inside the sweep. The script reads
+   `/proc/self/mountinfo`, skips every entry that is or contains a mount, and
+   skips the sweep when it can't read it. The host refuses to run an older baked
+   script (no `AGENTBOX_CLEANUP_MOUNT_SAFE` line) in a box with a mount under a
+   swept dir, and captures without the cleanup (`cleanupCommand`).
 2. **Type selection** — `--merged`, or auto when the source box's chain
    depth `>= checkpoint.maxLayers` (default 3, caps image-layer growth).
 3. **Layered (default)**: `docker commit <ctr> <ckpt-tag>`. New layer on top

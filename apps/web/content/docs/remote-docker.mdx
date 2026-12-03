@@ -180,7 +180,8 @@ back to `docker`.
 
 **From another computer.** A `docker:hub` box shows in `agentbox ls` on every
 enrolled computer with its real provider and state, and the hub-side actions work
-from all of them (the web UI, the tray, start/stop, `agentbox git …`). Attaching,
+from all of them (the web UI, the tray, start/stop/pause/destroy, checkpoints,
+services and logs, `agentbox git …`): they run on the control box, which owns the box. Attaching,
 shells and `cp` talk to the box **directly**, through the control box's SSH, and
 that access belongs to the computer that deployed the control box alone (it is
 root on the control box, firewalled to that computer). So from any other computer

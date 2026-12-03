@@ -28,6 +28,7 @@ import {
   removeCloudCheckpointDir,
   resolveCloudCheckpoint,
   writeCloudCheckpointManifest,
+  checkpointScopeOf,
 } from '@agentbox/sandbox-cloud';
 import { readCliStamp } from '@agentbox/sandbox-core';
 import { daytonaBackend } from './backend.js';
@@ -37,7 +38,8 @@ const BACKEND_NAME = 'daytona';
 export function makeDaytonaCheckpoint(cloudProvider: Provider): ProviderCheckpoint {
   return {
     async create(box: BoxRecord, name: string) {
-      if (!box.projectRoot) {
+      const scope = checkpointScopeOf(box);
+      if (!scope) {
         throw new Error(
           'cloud checkpoint requires the box to have a project root (run `agentbox checkpoint` from inside the project)',
         );
@@ -48,7 +50,7 @@ export function makeDaytonaCheckpoint(cloudProvider: Provider): ProviderCheckpoi
       }
       const handle = { sandboxId, sandboxClass: box.cloud?.sandboxClass };
       // Unique per capture — see the name-reuse note above.
-      const snapshotName = `${cloudSnapshotName(box.projectRoot, name)}-${Math.floor(Date.now() / 1000).toString(36)}`;
+      const snapshotName = `${cloudSnapshotName(scope, name)}-${Math.floor(Date.now() / 1000).toString(36)}`;
 
       await daytonaBackend.createSnapshot?.(handle, snapshotName);
 
@@ -57,7 +59,7 @@ export function makeDaytonaCheckpoint(cloudProvider: Provider): ProviderCheckpoi
       // preview URLs) — without it the box looks up but answers nothing.
       await cloudProvider.reconnect(box);
 
-      const info = await writeCloudCheckpointManifest(box.projectRoot, BACKEND_NAME, name, {
+      const info = await writeCloudCheckpointManifest(scope, BACKEND_NAME, name, {
         snapshotName,
         sourceBoxId: box.id,
         sourceBoxName: box.name,

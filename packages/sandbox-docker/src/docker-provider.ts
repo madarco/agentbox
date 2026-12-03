@@ -69,6 +69,7 @@ export const dockerProvider: Provider = {
       checkpointRef: req.checkpointRef,
       fromBranch: req.fromBranch,
       useBranch: req.useBranch,
+      ...(req.repos ? { repos: req.repos } : {}),
       resyncOnStart: req.resyncOnStart,
       image: req.image,
       allowPull: req.allowPull,
@@ -83,6 +84,7 @@ export const dockerProvider: Provider = {
       // The library skill selection: same lesson as `agents` above — a hub or
       // control-plane create arrives only as a CreateBoxRequest.
       ...(req.skills ? { skills: req.skills } : {}),
+      ...(req.tenant ? { tenant: req.tenant } : {}),
       ...(req.accounts ? { accounts: req.accounts } : {}),
       ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
       ...(req.gitIdentity ? { gitIdentity: req.gitIdentity } : {}),
@@ -205,7 +207,11 @@ export const dockerProvider: Provider = {
   },
 
   async exec(box: BoxRecord, argv: string[], opts?: ExecOptions): Promise<ExecResult> {
-    const r = await execInBox(box.container, argv, opts?.user ? { user: opts.user } : {});
+    // `cwd` matters: a box with several repos runs git in each repo's folder.
+    const r = await execInBox(box.container, argv, {
+      ...(opts?.user ? { user: opts.user } : {}),
+      ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+    });
     return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
   },
 

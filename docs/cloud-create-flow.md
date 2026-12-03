@@ -78,6 +78,15 @@ Routed through `daytonaProvider` → `createCloudProvider(daytonaBackend)`
 All implemented in `packages/sandbox-cloud/src/workspace-seed.ts`. For a git
 workspace, **per repo** (root + any 1st-level nested repos):
 
+With several repos: the root's untracked carry-over leaves the nested clones
+out (each is seeded as a repo of its own), and the box's root `.git/info/exclude`
+gets `/<dir>/` for each so the root's `git status` does not list them. A folder
+of clones (no root repo) first tars the folder's own files, without the clones,
+then seeds each clone. The seed returns the repos it cloned; create records them
+as `gitWorktrees` (each with its own `originUrl`/`repoKey`) and registers them, and
+resync and the relay's cloud executor act on that list, not on a re-scan of the
+host folder.
+
 1. On host: `git stash create` → SHA of a one-off commit holding staged +
    tracked-modified changes (without disturbing your worktree).
 2. Park that SHA under `refs/agentbox-carryover/stash` (a temp host-side ref)

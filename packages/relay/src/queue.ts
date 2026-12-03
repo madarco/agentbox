@@ -1,8 +1,10 @@
 import type {
+  BoxRepoSource,
   LifecycleErrorCategory,
   LlmProxyRecord,
   ResolvedGitIdentity,
   SkillSelection,
+  TenantScope,
   StepTiming,
 } from '@agentbox/core';
 import { recordCreateJobTimeline } from './timeline-hooks.js';
@@ -247,6 +249,8 @@ export interface QueueJobCreateOpts {
   borrowCredentials?: string[];
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
   skills?: SkillSelection;
+  /** The organization and team that asked for the box, when not the default (`BoxRecord.tenant`). */
+  tenant?: TenantScope;
   /** Named LLM account per agent (`--account`), resolved before enqueue. */
   accounts?: Record<string, string>;
   /** The hub egress proxy (`--llm-proxy`), resolved before enqueue. */
@@ -285,6 +289,12 @@ export interface QueueJobCreateOpts {
   bundleDepth?: number;
   /** `-b`/`--use-branch`: reuse an existing branch instead of forking agentbox/<name>. */
   useBranch?: string;
+  /**
+   * The box's repos as the submitting PC resolved them (`--repo` / `repos:`).
+   * Host folders on THIS machine, so only a local hub honours them. Absent: the
+   * worker reads the workspace's `repos:` itself, else scans the folder.
+   */
+  localRepos?: BoxRepoSource[];
   /** `git.pushMode` (`--dangerously-with-credentials` → 'direct'); cloud only. */
   gitPushMode?: GitPushMode;
   /** `--size`: VM size for cloud providers (hetzner type / daytona cpu-mem-disk / vercel vCPU). */

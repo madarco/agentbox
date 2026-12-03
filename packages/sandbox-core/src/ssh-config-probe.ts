@@ -14,6 +14,7 @@
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { execa } from 'execa';
+import { isControlBoxProcess } from './device-allowlist.js';
 
 export interface SshConfigTarget {
   /** The real hostname/IP ssh would dial (`hostname` in `ssh -G`). */
@@ -41,6 +42,10 @@ async function fileExists(path: string): Promise<boolean> {
  * what the user wrote as possible.
  */
 export async function resolveSshConfigTarget(destination: string): Promise<SshConfigTarget | null> {
+  // A control box's ssh config is not the user's: an alias the PC meant would
+  // resolve to itself here, or to something else entirely. The PC expands and
+  // sends the result (docs/ssh-alias-remotes-plan.md), so the hub never asks.
+  if (isControlBoxProcess()) return null;
   let stdout: string;
   try {
     const res = await execa('ssh', ['-G', '--', destination], { reject: false, timeout: 10_000 });

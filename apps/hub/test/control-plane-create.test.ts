@@ -3,7 +3,7 @@ import { PORTABLE_CREATE_OPT_KEYS, type PortableCreateOptKey } from '@agentbox/r
 import {
   controlPlaneCreateRequest,
   type ControlPlaneCreateInput,
-} from '../lib/boxes/control-plane-create';
+} from '../app/(boxes)/lib/control-plane-create';
 
 const REPO = 'https://github.com/acme/widgets.git';
 
@@ -26,6 +26,17 @@ describe('controlPlaneCreateRequest', () => {
       REPO,
     );
     expect(m.ok && m.request.repoKey).toBe('github.com/acme/widgets');
+  });
+
+  it('carries the alias form of an expanded repoUrl, and drops a redundant one', () => {
+    const m = controlPlaneCreateRequest(
+      { provider: 'e2b', repoUrlAsWritten: 'git@github-second:acme/widgets.git' },
+      'git@github.com:acme/widgets.git',
+    );
+    expect(m.ok && m.request.repoUrl).toBe('git@github.com:acme/widgets.git');
+    expect(m.ok && m.request.repoUrlAsWritten).toBe('git@github-second:acme/widgets.git');
+    const same = controlPlaneCreateRequest({ provider: 'e2b', repoUrlAsWritten: REPO }, REPO);
+    expect(same.ok && 'repoUrlAsWritten' in same.request).toBe(false);
   });
 
   it('carries the requesting PC so the box records an origin machine', () => {
@@ -264,6 +275,7 @@ describe('the portable key list is the mapping', () => {
   // test — which is the point: the list and the mapping cannot drift apart.
   const SAMPLE: Record<PortableCreateOptKey, unknown> = {
     snapshot: 'warm-1',
+    snapshotSource: 'flag',
     image: 'ghcr.io/acme/box:dev',
     withPlaywright: true,
     withEnv: true,

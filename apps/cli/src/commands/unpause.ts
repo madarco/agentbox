@@ -3,11 +3,8 @@ import { autoWriteSshConfig } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { restoreAgentSessions } from '../agent-sessions.js';
 import { resolveBoxOrExit } from '../box-ref.js';
-import {
-  boxOwningHubIsLocal,
-  reportBoxNotOnAnyHub,
-  withOwningHub,
-} from '../control-plane/with-hub.js';
+import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -30,7 +27,9 @@ export const unpauseCommand = new Command('unpause')
         reportBoxNotOnAnyHub(box);
         return;
       }
-      const label = boxOwningHubIsLocal(box) ? (box.container ?? box.name) : box.name;
+      const label = isDockerProvider(box.provider ?? 'docker')
+        ? (box.container ?? box.name)
+        : box.name;
       process.stdout.write(`unpaused ${label}\n`);
 
       // A docker/remote-docker unpause is a cgroup thaw — the agent tmux session
@@ -40,7 +39,7 @@ export const unpauseCommand = new Command('unpause')
       // THIS machine's ssh alias (a cloud box's public IP can change on resume).
       // Both are client-side IO, re-resolving from the stable sandbox id;
       // best-effort, never throw.
-      if (!boxOwningHubIsLocal(box)) {
+      if (!isDockerProvider(box.provider ?? 'docker')) {
         const provider = await providerForBox(box);
         const cfg = await loadEffectiveConfig(box.workspacePath);
         await autoWriteSshConfig(box, provider, cfg.effective.ssh.autoConfig, (m) =>

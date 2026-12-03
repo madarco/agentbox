@@ -286,6 +286,9 @@ export function safeReturnPath(raw: string | null): string {
     const base = 'http://hub.invalid';
     const u = new URL(raw, base);
     if (u.origin !== base) return '/';
+    // Normalising can leave a path that the browser reads as another host:
+    // `/.//evil`, `/a/..//evil` and `/%2e//evil` all become `//evil`.
+    if (u.pathname.startsWith('//') || u.pathname.startsWith('/\\')) return '/';
     return u.pathname + u.search + u.hash;
   } catch {
     return '/';

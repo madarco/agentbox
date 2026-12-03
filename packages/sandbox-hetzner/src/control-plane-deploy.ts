@@ -9,8 +9,9 @@
  *   2. cloud-init — stock Ubuntu boots, installs Docker + git (+ clones the repo
  *      in source mode).
  *   3. over ssh (as root): scp the secret `.env` + a Caddy compose overlay (+ the
- *      whole compose stack in package mode), then `docker compose up -d --build`
- *      (the app + Caddy, all in-compose).
+ *      whole compose stack in package mode), `docker compose build`, merge the
+ *      provider secrets into the data volume's `secrets.env`, then
+ *      `docker compose up -d` (the app + Caddy, all in-compose).
  *   4. poll `https://<domain>/healthz` until the cert + app are live.
  * Secrets ride scp (per-deploy key), never cloud-init user-data (cloud metadata).
  *
@@ -32,6 +33,15 @@ import { resolveHubDeployAssets } from './hub-deploy-assets.js';
 import { mintSshKey } from './ssh-key.js';
 import { scpUpload, sshExec, waitForSsh, type SshTargetArgs } from './ssh-cli.js';
 import { withHetznerRetry } from './retry.js';
+import {
+  filterProviderSecrets,
+  HUB_GIT_TOKEN_KEY,
+  installControlPlaneSecrets,
+  shQuote,
+} from './control-plane-secrets.js';
+
+// Re-exported for this module's existing importers (and its tests).
+export { filterProviderSecrets, PROVIDER_SECRET_KEYS } from './control-plane-secrets.js';
 import { defaultServerTypeFor } from './placement-rules.js';
 
 export interface ControlPlaneHetznerDeployOptions {
@@ -78,45 +88,6 @@ const REMOTE_REPO_DIR = '/opt/agentbox';
 // across `compose up` / VPS reboots.
 const REMOTE_DATA_DIR = '/opt/agentbox/hub-data';
 
-/** Single-quote a value for a remote `sh -c` command line. */
-function shQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-// Provider credentials the resident worker needs to provision cloud boxes. Only
-// these keys are copied from the host `~/.agentbox/secrets.env` — never the whole
-// file (it may hold unrelated secrets). This is the exact set each provider's
-// `env-loader.ts` reads (`E2B_KEYS`/`HETZNER_KEYS`/`DAYTONA_KEYS`/`VERCEL_KEYS`/
-// `DIGITALOCEAN_KEYS`) MINUS `VERCEL_AUTH_SOURCE` (see below) — that's the source
-// of truth; `test/provider-secret-keys.test.ts` fails if this drifts from it (it
-// once carried `DAYTONA_ORG_ID`, but the real key is `DAYTONA_ORGANIZATION_ID`, so
-// JWT-mode Daytona shipped with no org id and failed at create). The parallel
-// `PROVIDER_CRED_KEYS` in apps/hub (the "configured" badge) is a required-key
-// subset of this; a key missing here shows the provider "not configured" remotely.
-export const PROVIDER_SECRET_KEYS = [
-  'HCLOUD_TOKEN',
-  'HCLOUD_ENDPOINT',
-  'E2B_API_KEY',
-  'E2B_DOMAIN',
-  'DAYTONA_API_KEY',
-  'DAYTONA_JWT_TOKEN',
-  'DAYTONA_ORGANIZATION_ID',
-  'DAYTONA_API_URL',
-  'DAYTONA_TARGET',
-  // Vercel: only the ACCESS-TOKEN keys travel. A CLI-login setup keeps the token
-  // in the Vercel CLI store (not secrets.env) and marks it with
-  // VERCEL_AUTH_SOURCE — deliberately NOT copied, since there's no vercel CLI on
-  // the control box, so copying the marker without a token would falsely show
-  // "configured" and then fail at create time. Set a VERCEL_TOKEN (or use the hub
-  // Settings form) to run vercel from the control box.
-  'VERCEL_TOKEN',
-  'VERCEL_OIDC_TOKEN',
-  'VERCEL_TEAM_ID',
-  'VERCEL_PROJECT_ID',
-  'DIGITALOCEAN_TOKEN',
-  'DIGITALOCEAN_API_URL',
-] as const;
-
 /**
  * Split the hub's GitHub token out of the compose `.env`.
  *
@@ -141,20 +112,6 @@ export function splitHubGitToken(envContent: string): { env: string; token: stri
     kept.push(line);
   }
   return { env: kept.join('\n'), token };
-}
-
-/** Filter a `secrets.env` body down to just the allowlisted provider-cred lines. Pure — unit-testable. */
-export function filterProviderSecrets(body: string): string {
-  const allow = new Set<string>(PROVIDER_SECRET_KEYS);
-  const out: string[] = [];
-  for (const line of body.split(/\r?\n/)) {
-    const stripped = line.startsWith('export ') ? line.slice('export '.length) : line;
-    const eq = stripped.indexOf('=');
-    if (eq <= 0) continue;
-    const key = stripped.slice(0, eq).trim();
-    if (allow.has(key)) out.push(`${key}=${stripped.slice(eq + 1)}`);
-  }
-  return out.length > 0 ? out.join('\n') + '\n' : '';
 }
 
 /**
@@ -457,8 +414,9 @@ export interface ApplyControlPlaneOptions {
 
 /**
  * Configure and (re)start the hub on a VPS that already exists: ship the compose
- * stack, generate `.env` + the Caddyfile, push provider secrets and migrated
- * config, `docker compose up -d --build`, and wait for public HTTPS.
+ * stack, generate `.env` + the Caddyfile, push migrated config, build, merge
+ * the provider secrets, `docker compose up -d`, and wait for
+ * public HTTPS.
  *
  * Split out of the deploy because an **update** has to redo every one of these:
  * a new version can add `.env` keys, move the container port Caddy proxies to,
@@ -520,28 +478,30 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
   // The hub's own git credential travels with the provider secrets, not in the
   // compose env — see `splitHubGitToken`.
   const { env: composeEnv, token: hubGitToken } = splitHubGitToken(opts.envContent);
-  const dataSecrets = hubGitToken ? `${providerSecrets}GH_TOKEN=${hubGitToken}\n` : providerSecrets;
+  const dataSecrets = hubGitToken
+    ? `${providerSecrets}${HUB_GIT_TOKEN_KEY}=${hubGitToken}\n`
+    : providerSecrets;
   log(
     hubGitToken
       ? 'git auth: shipping the hub GitHub token to the VPS data volume (hub.gitAuth=gh)'
-      : 'git auth: no GitHub token in the deploy env — the hub will need a GitHub App (hub.gitAuth=app)',
+      : 'git auth: no GitHub token in the deploy env — the hub keeps any token already on the control box, else it needs a GitHub App (hub.gitAuth=app)',
   );
 
-  // Stage the secret env + Caddy config locally, then scp them up.
+  // Stage the compose env + Caddy config locally, then scp them up. The data
+  // volume's secrets.env is NOT among them: it is merged in after the image
+  // builds, below.
   const staging = join(tmpdir(), `agentbox-cp-deploy-${stamp}`);
   await mkdir(staging, { recursive: true });
   try {
     const envLocal = join(staging, 'control-plane.env');
     const caddyLocal = join(staging, 'Caddyfile');
     const composeLocal = join(staging, 'docker-compose.caddy.yml');
-    const secretsLocal = join(staging, 'secrets.env');
     await writeFile(envLocal, composeEnv + hubEnvExtra, { mode: 0o600 });
     await writeFile(caddyLocal, caddyfile(domain, appPort));
     await writeFile(composeLocal, CADDY_COMPOSE);
-    await writeFile(secretsLocal, dataSecrets, { mode: 0o600 });
     log('creating the persistent data dir on the VPS…');
     await sshExec(target, `mkdir -p ${REMOTE_DATA_DIR} && chmod 700 ${REMOTE_DATA_DIR}`);
-    log('uploading env + provider secrets + Caddy config…');
+    log('uploading env + Caddy config…');
     await scpUpload(target, envLocal, `${REMOTE_APP_DIR}/.env`);
     await scpUpload(target, caddyLocal, `${REMOTE_APP_DIR}/Caddyfile`);
     await scpUpload(target, composeLocal, `${REMOTE_APP_DIR}/docker-compose.caddy.yml`);
@@ -552,10 +512,6 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
         await scpUpload(target, localPath, `${REMOTE_APP_DIR}/${name}`);
       }
     }
-    // Provider creds live in the data volume (read as ~/.agentbox/secrets.env),
-    // NOT in the compose env — so they're never in `docker inspect`/compose logs.
-    await scpUpload(target, secretsLocal, `${REMOTE_DATA_DIR}/secrets.env`);
-
     // Migrate the handful of config keys the control box needs (see
     // MIGRATED_CONFIG_KEYS). Read-modify-write against the VPS's existing file:
     // the hub writes this same config itself, so generating a fresh one would
@@ -583,16 +539,48 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
 
   await ensureSelfDockerHost(target, log);
 
+  // Build first, on its own, so a build that fails (the usual way an update
+  // fails) leaves the running hub and its data volume exactly as they were.
   log(
     source.kind === 'package'
-      ? 'installing + starting the control plane (docker compose up --build)…'
-      : 'building + starting the control plane (docker compose up --build)…',
+      ? 'installing the control plane (docker compose build)…'
+      : 'building the control plane (docker compose build)…',
   );
-  const up = await sshExec(
-    target,
-    `cd ${REMOTE_APP_DIR} && docker compose ${composeFileArgs(source)} up -d --build`,
-    { timeoutMs: 25 * 60_000, onLine: log },
+  const files = composeFileArgs(source);
+  const build = await sshExec(target, `cd ${REMOTE_APP_DIR} && docker compose ${files} build`, {
+    timeoutMs: 25 * 60_000,
+    onLine: log,
+  });
+  if (build.exitCode !== 0) {
+    throw new Error(
+      `docker compose build failed (exit ${String(build.exitCode)}); the running hub and its secrets.env were not touched (the new compose files, .env and config are already on the VPS — rerun the update once the build is fixed): ${build.stderr || build.stdout}`,
+    );
+  }
+
+  // Provider creds live in the data volume (read as ~/.agentbox/secrets.env),
+  // NOT in the compose env — so they're never in `docker inspect`/compose logs.
+  // Merged into the box's copy, which the hub writes too (see
+  // control-plane-secrets.ts), right before the new container boots and reads it.
+  const wroteSecrets = await installControlPlaneSecrets(
+    {
+      exec: (cmd) => sshExec(target, cmd),
+      upload: (local, remote) => scpUpload(target, local, remote),
+    },
+    `${REMOTE_DATA_DIR}/secrets.env`,
+    dataSecrets,
   );
+  log(
+    wroteSecrets
+      ? 'merged provider secrets into the control box secrets.env (other keys kept)'
+      : 'control box secrets.env already up to date',
+  );
+
+  log('starting the control plane (docker compose up)…');
+  const up = await sshExec(target, `cd ${REMOTE_APP_DIR} && docker compose ${files} up -d`, {
+    // Still 25 min: a first deploy pulls caddy and creates volumes here.
+    timeoutMs: 25 * 60_000,
+    onLine: log,
+  });
   if (up.exitCode !== 0) {
     throw new Error(
       `docker compose up failed (exit ${String(up.exitCode)}): ${up.stderr || up.stdout}`,
@@ -667,7 +655,7 @@ async function assertAppStable(
 /**
  * Merge the `hub` entry into the control box's own host registry, preserving any
  * hosts a PC has shared with it. Runs on the VPS as a one-liner argument, so it
- * must stay free of single quotes (see `quoteForRemote`).
+ * must stay free of single quotes (see `shQuote`).
  */
 const MERGE_SELF_HOST_PY = [
   'import json,os,datetime',
@@ -688,11 +676,6 @@ const MERGE_SELF_HOST_PY = [
   'os.close(f)',
 ].join('\n');
 
-/** Single-quote a string for a remote `sh -c` argument. */
-function quoteForRemote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 async function ensureSelfDockerHost(
   target: SshTargetArgs,
   log: (line: string) => void,
@@ -711,7 +694,7 @@ async function ensureSelfDockerHost(
     // Merge, never clobber: the hub writes this file too (hosts shared from a PC).
     // python3 (stock on Ubuntu) rather than node — the VPS host runs docker, not
     // a node runtime, and the hub container is not up yet at this point.
-    `AGENTBOX_SELF_KEY=${containerKey} AGENTBOX_REG=${registry} python3 -c ${quoteForRemote(MERGE_SELF_HOST_PY)}`,
+    `AGENTBOX_SELF_KEY=${containerKey} AGENTBOX_REG=${registry} python3 -c ${shQuote(MERGE_SELF_HOST_PY)}`,
   ].join(' && ');
   const res = await sshExec(target, script, { timeoutMs: 60_000 });
   if (res.exitCode !== 0) {
@@ -858,8 +841,9 @@ export interface ControlPlaneUpdateOptions {
  * whole configuration is the only way an update stays equivalent to a redeploy.
  * The hub self-migrates its auth + store on boot, so there is no migrate step.
  *
- * The data volume (`/opt/agentbox/hub-data`) is never touched, so the store,
- * logins, custody and box SSH keys survive.
+ * The data volume (`/opt/agentbox/hub-data`) is kept, so the store, logins,
+ * custody and box SSH keys survive. Its `config.yaml` and `secrets.env` are
+ * merged into (only the keys the deploy manages change), never replaced.
  */
 export async function updateControlPlaneOnHetzner(opts: ControlPlaneUpdateOptions): Promise<void> {
   const log = opts.onLog ?? (() => {});

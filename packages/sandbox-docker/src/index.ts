@@ -409,6 +409,7 @@ export {
   dockerVolumeName,
   launchDockerdDaemon,
   SHARED_DOCKER_CACHE_VOLUME,
+  staleDockerRuntimeWipeScript,
   type DockerdLaunchResult,
 } from './dockerd.js';
 

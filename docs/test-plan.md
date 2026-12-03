@@ -2,7 +2,7 @@
 
 > Part of the AgentBox docs. Start at [CLAUDE.md](../CLAUDE.md). Anything hub- or control-box-shaped is covered separately in [`hub-testing.md`](./hub-testing.md).
 
-The regression check before a release is **`pnpm e2e`**: 8 real-life scenarios run against the packed CLI on every provider and on a Linux host. The design, the isolation rules and the targets are in [`release-e2e-plan.md`](./release-e2e-plan.md); the code is in [`e2e/`](../e2e). This page is the short version plus the map from the old per-command checklist IDs to where each check lives now. The IDs are still cited in other docs and in step `covers:` lists, and each run's `summary.json` records them.
+The regression check before a release is **`pnpm e2e`**: 9 real-life scenarios run against the packed CLI on every provider and on a Linux host. The design, the isolation rules and the targets are in [`release-e2e-plan.md`](./release-e2e-plan.md); the code is in [`e2e/`](../e2e). This page is the short version plus the map from the old per-command checklist IDs to where each check lives now. The IDs are still cited in other docs and in step `covers:` lists, and each run's `summary.json` records them.
 
 ## Running it
 
@@ -15,7 +15,7 @@ pnpm e2e --help
 
 The report is `e2e/runs/<sha>-<run>/report.html`. A stable release needs a green run of the released commit (the `/release-notes` gate checks for it).
 
-Prerequisites: Docker running; `gh` logged in with access to `madarco/agentbox-test-repo`; cloud logins in `~/.agentbox/secrets.env`; for `docker@linux` and `remote-docker`, the Hetzner test VM (`scripts/hub-test-vm.sh up && creds`). The run never touches your own `~/.agentbox`, hub or boxes; see "Isolation" in the plan for the one thing it can't isolate (never run `agentbox prune` during a run).
+Prerequisites: Docker running; `gh` logged in with access to `madarco/agentbox-test-repo` and, for S9, `madarco/test` (`--repo` / `--repo2` pick others); cloud logins in `~/.agentbox/secrets.env`; for `docker@linux` and `remote-docker`, the Hetzner test VM (`scripts/hub-test-vm.sh up && creds`). The run never touches your own `~/.agentbox`, hub or boxes; see "Isolation" in the plan for the one thing it can't isolate (never run `agentbox prune` during a run).
 
 ## The scenarios
 
@@ -29,6 +29,7 @@ Prerequisites: Docker running; `gh` logged in with access to `madarco/agentbox-t
 | S6 | openclaw: ready + URL, real gateway token, run-env, backup → destroy → restore with the same identity | docker, hetzner, remote-docker |
 | S7 | Workspace over two projects, a task's box, its merged PR on the timeline, a hub-run manager answering a message | docker@mac |
 | S8 | Dashboard (PTY), `shell`, hub web UI (screenshot), menu-bar app (AX driver), judged by the AI judge | docker@mac |
+| S9 | Multi-repo boxes: a folder of two clones (services from both, `git push` of both, per-repo `git status`, `pr create --repo`), `--repo <folder>`, `repos:` naming a never-cloned repo, checkpoint restore, `repos[]` in `/api/v1/boxes` | every target (`--repo` on docker; the never-cloned clone on the clouds, its refusal on docker) |
 
 ## Where each checklist ID lives
 
@@ -48,6 +49,7 @@ Prerequisites: Docker running; `gh` logged in with access to `madarco/agentbox-t
 | TOOLS-001..005, TOOLS-007, TOOLS-009 | S5 |
 | CLAW-001, CLAW-002, CLAW-005, CLAW-006 | S6 |
 | DASH-001..003, SHELL-001 | S8 |
+| MREPO-001 (folder of clones: layout, services, push, status, PR), MREPO-002 (`--repo <folder>`), MREPO-003 (`repos:` with no checkout), MREPO-004 (checkpoint), MREPO-005 (hub `repos[]`) | S9 |
 | XPROV-001 (several providers against one hub) | the full `--targets all` run |
 
 **In unit tests** (pure logic; no box needed): CFG-001..007 (`packages/config/test`), CTL-003..005, CTL-011, CTL-014..016 (`packages/ctl/test`), CREATE-016 (carry resolver), RELAY-007, REL-EXT-001..005 (`packages/relay/test`), BOOT-003/004 (`pnpm build`, `pnpm lint`, `pnpm test`).

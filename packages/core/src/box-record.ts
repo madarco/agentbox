@@ -5,6 +5,7 @@
  * live flat (Docker, for historical reasons) or under `cloud` (cloud backends).
  */
 
+import type { TenantScope } from './tenant.js';
 import type { InboundPolicy } from './cloud-backend.js';
 import type { BoxRuntimeState } from './provider.js';
 import type { SyncTopology } from './sync/types.js';
@@ -312,6 +313,32 @@ export interface GitWorktreeRecord {
   sanctionedBranch?: string;
   /** Workspace-relative path the repo was found at (empty string for root). */
   relPathFromWorkspace: string;
+  /**
+   * This repo's `origin`, credential-free, recorded by the host at create. Push,
+   * lease, account pin and gh act on THIS repo's remote. Absent on records
+   * written before it existed: a root entry then uses the box's `originUrl`.
+   */
+  originUrl?: string;
+  /** `repoKey` of `originUrl`, computed on the machine that recorded it. */
+  repoKey?: string;
+  /**
+   * Set on every entry of a list that names ALL the box's repos (a cloud box
+   * recorded since multi-repo Phase 3). A cloud registration without it is the
+   * old single `/workspace` entry, whose nested repos are re-read from the
+   * host folder.
+   */
+  listed?: boolean;
+}
+
+/**
+ * The box's primary repo: the `kind: 'root'` entry, else (a folder of clones,
+ * where `/workspace` is not a repo) the first recorded entry. Creates record
+ * repos in a stable order, so the primary never changes by itself.
+ */
+export function primaryGitWorktree<T extends { kind: 'root' | 'nested' }>(
+  worktrees: readonly T[] | undefined,
+): T | undefined {
+  return worktrees?.find((w) => w.kind === 'root') ?? worktrees?.[0];
 }
 
 /** A box's choice of the hub's library skills, from its create flags. */
@@ -429,6 +456,11 @@ export interface BoxRecord {
    */
   skills?: SkillSelection;
   /**
+   * The organization and team the box is registered under, when it is not the
+   * default one. A box never moves: this is what a registry rebuilt from the records restores.
+   */
+  tenant?: TenantScope;
+  /**
    * Resolved `box.persistent` at create time (`--persistent`). A persistent box
    * is always-on: autopause never pauses it, the cloud keepalive never lets it
    * lapse, `prune` skips it, `destroy` asks even under `-y`, and the relay's
@@ -492,6 +524,14 @@ export interface BoxRecord {
   dockerCacheShared?: boolean;
   /** Absolute host path of the project this box belongs to. */
   projectRoot?: string;
+  /**
+   * The key this box's cloud checkpoints are stored and looked up under, when it
+   * is not `projectRoot`: a hub worker builds from a throwaway clone, so it sets
+   * a repo scope (`repo:<key>/<name>[/<subdir>]`) computed from the origin it
+   * registered. Hub-side state the box cannot write. Absent = `projectRoot`
+   * (docs/hub-checkpoints-plan.md).
+   */
+  checkpointScope?: string;
   /** Monotonic 1-based index within `projectRoot`. Never recycled. */
   projectIndex?: number;
   /** The checkpoint image tag this box was started from. Docker only. */
@@ -563,6 +603,12 @@ export interface BoxRecord {
   originMachineId?: string;
   originMachineLabel?: string;
   originFolder?: string;
+  /**
+   * The multi-repo project a hub built the box for (`mr-…`;
+   * docs/plans/multi-repo-plan.md §3.5). Registered with the box, so the hub
+   * groups it there although it has no origin folder.
+   */
+  projectId?: string;
   /**
    * The NAMED LLM account each agent runs on, chosen at create
    * (docs/llm-accounts-plan.md, Phase 3). An agent absent here runs on its
@@ -688,7 +734,9 @@ export function registrationFromRecord(
     | 'originMachineId'
     | 'originMachineLabel'
     | 'originFolder'
+    | 'projectId'
     | 'skills'
+    | 'tenant'
     | 'accounts'
     | 'llmProxy'
   >,
@@ -700,7 +748,9 @@ export function registrationFromRecord(
   originMachineId?: string;
   originMachineLabel?: string;
   originFolder?: string;
+  projectId?: string;
   skills?: BoxRecord['skills'];
+  tenant?: TenantScope;
   accounts?: Record<string, string>;
   llmProxy?: BoxRecord['llmProxy'];
 } {
@@ -718,7 +768,9 @@ export function registrationFromRecord(
           ...(box.originFolder ? { originFolder: box.originFolder } : {}),
         }
       : {}),
+    ...(box.projectId ? { projectId: box.projectId } : {}),
     ...(box.skills ? { skills: box.skills } : {}),
+    ...(box.tenant ? { tenant: box.tenant } : {}),
     ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),
     ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
   };

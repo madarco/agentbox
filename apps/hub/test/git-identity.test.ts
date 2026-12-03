@@ -18,13 +18,13 @@ import { gitIdentityFieldProblem as coreRule } from '@agentbox/core';
 import {
   gitIdentityFieldProblem as browserRule,
   parseCreateBox,
-} from '../app/(dashboard)/api/v1/lib/validate';
+} from '../app/(boxes)/lib/input';
 import {
   createGitIdentity,
   createGitIdentityBackend,
   readHubGitIdentity,
-} from '../lib/backend/git-identity';
-import { controlPlaneCreateRequest } from '../lib/boxes/control-plane-create';
+} from '../app/(system)/lib/git-identity';
+import { controlPlaneCreateRequest } from '../app/(boxes)/lib/control-plane-create';
 
 const ADA = { name: 'Ada Lovelace', email: 'ada@example.com' };
 const TEAM = { name: 'Team Bot', email: 'bot@example.com' };
@@ -115,7 +115,7 @@ describe('the identity a hub-built box gets', () => {
     const src = (f: string) => readFileSync(join(__dirname, '..', 'lib', f), 'utf8');
     // The folder path once forwarded only the request's identity, so a web or
     // tray create from a project folder on the hub skipped the hub default.
-    expect(src('hub-backend.ts')).toContain('await createGitIdentity(o.gitIdentity)');
+    expect(src('../app/(boxes)/lib/create.ts')).toContain('await createGitIdentity(o.gitIdentity)');
     expect(src('hub-worker.ts')).toContain('await createGitIdentity(createOpts?.gitIdentity)');
   });
 

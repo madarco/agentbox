@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { BENCH_LAB_RUN_RE, parseBenchLabBody } from '@agentbox/usage-view';
 import type { ActivityEvent } from '@agentbox/relay';
-import type { LabCellRow, LabRunRow } from '../lib/backend/bench-lab';
+import type { LabCellRow, LabRunRow } from '../app/(benchmarks)/lib/bench-lab';
 import {
   buildLabSubmission,
   createLabSender,
   runRefs,
   type LabSendDeps,
   type LabSendRow,
-} from '../lib/backend/bench-lab-send';
-import type { BenchSource } from '../lib/backend/bench-share';
+} from '../app/(benchmarks)/lib/bench-lab-send';
+import type { BenchSource } from '../app/(benchmarks)/lib/bench-share';
 import { openSqliteLabRepo } from '../lib/bench-lab-sqlite';
 
 const T0 = Date.parse('2026-11-29T15:00:00Z');
@@ -207,6 +207,66 @@ describe('the lab submission', () => {
     // No box, job or run-box name anywhere in the body.
     const text = JSON.stringify(sub);
     for (const s of ['box-a', 'job-a', 'bl-0e9c7e3a', 'user-box']) expect(text).not.toContain(s);
+  });
+
+  it("docker rows carry the hub's machine label as their size, no other provider's do", async () => {
+    const sub = (await buildLabSubmission(
+      run,
+      cells,
+      deps({
+        repo: null as never,
+        dockerMachine: async () => ({
+          label: 'apple-m3-8c-8g',
+          runtime: 'docker-desktop',
+          host: 'local',
+        }),
+      }),
+    ))!;
+    const docker = [
+      ...sub.day.boot,
+      ...sub.day.turns,
+      ...sub.day.machines,
+      ...sub.day.resources,
+    ].filter((r) => r.provider === 'docker');
+    expect(docker.length).toBeGreaterThan(0);
+    expect(new Set(docker.map((r) => r.size))).toEqual(new Set(['apple-m3-8c-8g']));
+    expect(docker.every((r) => r.runtime === 'docker-desktop' && r.host === 'local')).toBe(true);
+    const hz = sub.day.boot.find((r) => r.provider === 'hetzner')!;
+    expect(hz.size).toBe('cx23');
+    expect(hz).not.toHaveProperty('runtime');
+    expect(parseBenchLabBody(JSON.stringify(sub))).toEqual(sub);
+  });
+
+  it("docker rows use the engine the docker cell recorded, not the hub's current one", async () => {
+    const measured = cells.map((c) =>
+      c.provider === 'docker'
+        ? {
+            ...c,
+            result: {
+              create: { ok: true },
+              size: 'apple-m3-8c-8g',
+              runtime: 'docker-desktop' as const,
+              host: 'local' as const,
+              apiErrors: {},
+              timedOut: [],
+            },
+          }
+        : c,
+    );
+    const sub = (await buildLabSubmission(
+      run,
+      measured,
+      deps({
+        repo: null as never,
+        dockerMachine: async () => ({
+          label: 'apple-m3-8c-16g',
+          runtime: 'orbstack',
+          host: 'local',
+        }),
+      }),
+    ))!;
+    const docker = sub.day.boot.find((r) => r.provider === 'docker')!;
+    expect(docker).toMatchObject({ size: 'apple-m3-8c-8g', runtime: 'docker-desktop' });
   });
 
   it('runRefs names every box, job and box name of the run', () => {

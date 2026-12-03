@@ -4,7 +4,7 @@ import {
   defaultProviderFor,
   lastUsedFromRegistrations,
   usableProvider,
-} from '../lib/boxes/project-defaults';
+} from '../app/(projects)/lib/project-defaults';
 import type { AgentOption, ProviderOption } from '../lib/boxes/types';
 
 const provider = (id: string, extra: Partial<ProviderOption> = {}): ProviderOption => ({
@@ -45,6 +45,30 @@ describe('defaultProviderFor', () => {
     expect(defaultProviderFor({ lastProvider: 'e2b' }, PROVIDERS)).toBe('docker');
     expect(defaultProviderFor({ lastProvider: 'vercel' }, PROVIDERS)).toBe('docker');
     expect(defaultProviderFor({ lastProvider: 'islo' }, PROVIDERS)).toBe('docker');
+  });
+
+  it('opens on the hub default when the project has no usable memory', () => {
+    const rows = [provider('docker'), provider('hetzner', { default: true })];
+    expect(defaultProviderFor(undefined, rows)).toBe('hetzner');
+    expect(defaultProviderFor({ lastProvider: 'docker' }, rows)).toBe('docker');
+  });
+
+  it('never opens on a docker the catalog does not list (a control box)', () => {
+    const rows = [
+      provider('remote-docker', { configured: false }),
+      provider('e2b', { configured: false, default: true }),
+      provider('hetzner'),
+      provider('docker:hub'),
+    ];
+    // The default is not set up, so the first provider that is.
+    expect(defaultProviderFor(undefined, rows)).toBe('hetzner');
+    expect(defaultProviderFor({ lastProvider: 'docker' }, rows)).toBe('hetzner');
+  });
+
+  it('names a row of the catalog even when none is set up', () => {
+    const rows = [provider('hetzner', { configured: false }), provider('e2b', { origin: 'hub' })];
+    expect(defaultProviderFor(undefined, rows)).toBe('hetzner');
+    expect(defaultProviderFor(undefined, [])).toBe('docker');
   });
 
   it('usableProvider is the picker-disabled predicate', () => {

@@ -25,6 +25,7 @@ export {
   detectGitRepos,
   GitWorktreeError,
   pickFreshBranch,
+  pickFreshBranchAcross,
   type DetectedGitRepo,
 } from './git-detect.js';
 export { hostOpenCommand, openOnHost } from './host-open.js';
@@ -47,6 +48,7 @@ export {
   EXPOSED_HUB_ENV,
   EXPOSED_HUB_PROFILE,
   buildExposedHubEnv,
+  isDeployedHubProcess,
   parseEnvFileBody,
   scrubControlPlaneHubEnv,
 } from './hub-expose.js';
@@ -148,9 +150,12 @@ export {
 } from './claude-app-config.js';
 export {
   BOX_WORKSPACE,
+  boxPrimaryRepoPath,
   boxGitCheckout,
   boxGitCurrentBranch,
+  boxGitHasBranch,
   boxGitNewBranch,
+  gitRpcParams,
   boxGitPull,
   boxGitPush,
   boxGitPushHost,
@@ -166,6 +171,25 @@ export {
   type BoxGitDeps,
   type HostInitiatedArgs,
 } from './box-git.js';
+export {
+  aheadOfBaseScript,
+  aheadOfRemoteArgv,
+  BoxRepoError,
+  boxRepoNames,
+  boxRepoTargets,
+  needsRepoError,
+  boxRepos,
+  combineRepoRuns,
+  isMultiRepoBox,
+  joinOutput,
+  originRepoNames,
+  probeSaysAhead,
+  repoHeader,
+  resolveBoxRepo,
+  type BoxRepo,
+  type BoxRepoTargets,
+  type RepoRun,
+} from './box-repos.js';
 export {
   errSummary,
   firstLine,
@@ -335,13 +359,17 @@ export {
   isEphemeralWorkerClone,
   isHubWorkerClone,
   custodySlugCandidates,
+  expandRemoteUrlAtEdge,
   legacyProjectSlugFromOriginUrl,
   ownerRepoFromOriginUrl,
   projectSlugAtEdge,
   projectSlugFromOriginUrl,
+  recordHostFolder,
   registrationOrigin,
+  remoteAliasOf,
   repoKeyAtEdge,
   type RegistrationOrigin,
+  type RemoteAlias,
   type RequesterOrigin,
 } from './project-slug.js';
 
@@ -536,3 +564,11 @@ export {
   type AccountLoginWorkerPhase,
   type AccountLoginWorkerState,
 } from './account-login-session.js';
+export {
+  GIT_ACCOUNT_PIN_ENV,
+  GIT_ACCOUNTS_FILE_ENV,
+  gitAccountPin,
+  gitAccountPinEnv,
+  gitAccountPinEnvForRepo,
+  remoteHostOwner,
+} from './git-account-pin.js';

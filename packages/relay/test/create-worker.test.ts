@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  aliasCloneError,
   cloneRepoWithLfs,
   drainCreateJobs,
   drainOneCreateJob,
@@ -114,6 +115,27 @@ describe('box-create flow', () => {
     expect(job?.status).toBe('failed');
     expect(job?.result?.boxId).toBe('box-created');
     expect(job?.result?.error).toMatch(/credentials were rejected/);
+  });
+
+  it("keeps the create's warnings on the job, done or failed (hub-checkpoints-plan)", async () => {
+    const store = new MemoryStore();
+    for (const id of ['w-ok', 'w-fail']) {
+      await store.enqueueCreateJob({
+        id,
+        status: 'queued',
+        request: { repoUrl: 'x', provider: 'e2b' },
+        createdAt: new Date().toISOString(),
+      });
+    }
+    const warnings = ["default checkpoint 'warm' not found for e2b in github.com/acme/widgets"];
+    await drainOneCreateJob(store, () => Promise.resolve({ boxId: 'b1', warnings }), 'w1');
+    await drainOneCreateJob(
+      store,
+      () => Promise.resolve({ boxId: 'b2', agentStartError: 'nope', warnings }),
+      'w1',
+    );
+    expect((await store.getCreateJob('w-ok'))?.result?.warnings).toEqual(warnings);
+    expect((await store.getCreateJob('w-fail'))?.result?.warnings).toEqual(warnings);
   });
 
   it('records the steps the create marked, and the failing step category', async () => {
@@ -260,6 +282,41 @@ describe('makeControlPlaneCreateBox', () => {
     expect(lines.some((l) => l.includes('cloning'))).toBe(true);
   });
 
+  it('a clone of an aliased origin fails by name, before any box is built', async () => {
+    const { deps, created, cleaned } = harness({
+      cloneRepo: () =>
+        Promise.reject(new Error("remote: Repository not found.\nfatal: repository 'x' not found")),
+    });
+    const aliased: CreateJobRequest = {
+      repoUrl: 'git@github.com:acme/private.git',
+      repoUrlAsWritten: 'git@github-second:acme/private.git',
+      provider: 'e2b',
+    };
+    const p = makeControlPlaneCreateBox(deps)(aliased, 'job-a');
+    await expect(p).rejects.toThrow(/ssh alias `github-second` \(github\.com\)/);
+    await expect(makeControlPlaneCreateBox(deps)(aliased, 'job-b')).rejects.toThrow(
+      /agentbox create --local/,
+    );
+    expect(created).toEqual([]);
+    expect(cleaned).toContain('/tmp/clone-job-a');
+  });
+
+  it('a lease failure on an aliased origin is named too', async () => {
+    const { deps } = harness({
+      leaseRemoteUrl: () => Promise.reject(new Error('App not installed on acme/private')),
+    });
+    await expect(
+      makeControlPlaneCreateBox(deps)(
+        {
+          repoUrl: 'git@github.com:acme/private.git',
+          repoUrlAsWritten: 'git@github-second:acme/private.git',
+          provider: 'e2b',
+        },
+        'job-l',
+      ),
+    ).rejects.toThrow(/App not installed[\s\S]*github-second/);
+  });
+
   it('a preflight refusal fails the job before anything is leased or cloned (#528 review)', async () => {
     const leased: string[] = [];
     const { deps, created } = harness({
@@ -314,6 +371,21 @@ describe('makeControlPlaneCreateBox', () => {
     const requester = { machineId: 'pc-a', label: 'laptop', folder: '/Users/a/widgets' };
     await makeControlPlaneCreateBox(deps)({ ...request, requester }, 'job-12');
     expect(created[0]?.requester).toEqual(requester);
+  });
+
+  it('hands the project folder and the warnings through (hub-checkpoints-plan)', async () => {
+    const { deps, created } = harness({
+      createBox: (opts) => {
+        created.push(opts);
+        return Promise.resolve({ id: 'box-1', warnings: ['w'] });
+      },
+    });
+    const out = await makeControlPlaneCreateBox(deps)(
+      { ...request, projectSubdir: 'packages/api' },
+      'job-13',
+    );
+    expect(created[0]?.projectSubdir).toBe('packages/api');
+    expect(out.warnings).toEqual(['w']);
   });
 
   it('cleans up the per-job clone even when the create throws', async () => {
@@ -390,5 +462,126 @@ describe('cloneRepoWithLfs', () => {
     expect(calls[0]!.args).toEqual(['clone', 'authed', '/tmp/d']);
     expect(calls[2]!.args).toEqual(['-C', '/tmp/d', 'remote', 'set-url', 'origin', 'bare']);
     expect(logs.join('\n')).toMatch(/pointers/i);
+  });
+});
+
+describe('aliasCloneError', () => {
+  it('leaves a plain failure alone', () => {
+    expect(
+      aliasCloneError({ repoUrl: 'https://github.com/acme/w.git' }, new Error('network down')),
+    ).toBeNull();
+  });
+
+  it('does not blame the alias for a failure that is not about access', () => {
+    expect(
+      aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error(
+          'Command failed: git clone --branch nope x\nwarning: Could not find remote branch nope to clone.\nfatal: Remote branch nope not found in upstream origin',
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error('Command failed: git clone x\nfatal: unable to access: Connection timed out'),
+      ),
+    ).toBeNull();
+  });
+
+  it("shows git's own reason, with a credential in a URL masked", () => {
+    const e = aliasCloneError(
+      { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+      new Error(
+        "Command failed: git clone https://x-access-token:ghs_secret@github.com/acme/w x\nremote: Repository not found.\nfatal: repository 'https://x-access-token:ghs_secret@github.com/acme/w/' not found",
+      ),
+    );
+    expect(e?.message).toContain('remote: Repository not found.');
+    expect(e?.message).not.toContain('ghs_secret');
+    expect(e?.cause).toBeInstanceOf(Error);
+  });
+
+  it('guesses an alias when the host does not resolve and the PC sent no expansion', () => {
+    const e = aliasCloneError(
+      { repoUrl: 'git@github-second:acme/w.git' },
+      new Error(
+        "fatal: unable to access 'https://github-second/acme/w/': Could not resolve host: github-second",
+      ),
+    );
+    expect(e?.message).toMatch(/`github-second` does not resolve here/);
+    expect(e?.message).toMatch(/--local/);
+  });
+
+  it('ignores an as-written form equal to the url', () => {
+    const url = 'git@github.com:acme/w.git';
+    expect(aliasCloneError({ repoUrl: url, repoUrlAsWritten: url }, new Error('x'))).toBeNull();
+  });
+
+  describe('on a hub with per-owner GitHub accounts', () => {
+    const saved = process.env.AGENTBOX_GIT_ACCOUNTS_FILE;
+    beforeEach(() => {
+      process.env.AGENTBOX_GIT_ACCOUNTS_FILE = '/nonexistent/git-accounts.json';
+    });
+    afterEach(() => {
+      if (saved === undefined) delete process.env.AGENTBOX_GIT_ACCOUNTS_FILE;
+      else process.env.AGENTBOX_GIT_ACCOUNTS_FILE = saved;
+    });
+
+    it('names the owner and the git-account command on an access failure, next to --local', () => {
+      const e = aliasCloneError(
+        { repoUrl: 'https://github.com/acme/widgets.git' },
+        new Error(
+          "Command failed: git clone x\nfatal: repository 'https://github.com/acme/widgets.git/' not found",
+        ),
+      );
+      expect(e?.message).toContain('repos of `acme`');
+      expect(e?.message).toContain('agentbox hub git-account add --owner acme');
+      expect(e?.message).toContain('agentbox create --local');
+    });
+
+    it('adds the command to the alias message too', () => {
+      const e = aliasCloneError(
+        { repoUrl: 'git@github.com:acme/w.git', repoUrlAsWritten: 'git@github-second:acme/w.git' },
+        new Error('fatal: Authentication failed'),
+      );
+      expect(e?.message).toContain('github-second');
+      expect(e?.message).toContain('git-account add --owner acme');
+    });
+
+    it('points at the existing account when the owner already has one', async () => {
+      const { mkdtempSync, writeFileSync } = await import('node:fs');
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      const file = join(mkdtempSync(join(tmpdir(), 'cw-')), 'git-accounts.json');
+      writeFileSync(
+        file,
+        JSON.stringify({
+          version: 1,
+          accounts: [
+            {
+              host: 'github.com',
+              login: 'second-user',
+              owners: ['acme'],
+              token: 't',
+              source: 'token',
+              addedAt: 'x',
+            },
+          ],
+        }),
+      );
+      process.env.AGENTBOX_GIT_ACCOUNTS_FILE = file;
+      const e = aliasCloneError(
+        { repoUrl: 'https://github.com/acme/secret.git' },
+        new Error('fatal: repository not found'),
+      );
+      expect(e?.message).toContain("already use the hub's account @second-user");
+      expect(e?.message).toContain('--owner acme --replace');
+    });
+
+    it('still leaves a network failure alone', () => {
+      expect(
+        aliasCloneError({ repoUrl: 'https://github.com/acme/w.git' }, new Error('network down')),
+      ).toBeNull();
+    });
   });
 });

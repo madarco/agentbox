@@ -22,6 +22,7 @@ interface LabCellSpec {
 
 interface LabPlan {
   matrix: string;
+  role?: 'server' | 'local';
   cells: LabCellSpec[];
   skipped: Array<{ cell: string; reason: string }>;
   estimateUsd: number;
@@ -186,7 +187,9 @@ function printRun(run: LabRunView): void {
 }
 
 function printPlan(p: LabPlan): void {
-  process.stdout.write(`matrix ${p.matrix}: ${String(p.cells.length)} box(es)\n`);
+  process.stdout.write(
+    `matrix ${p.matrix}: ${String(p.cells.length)} box(es)${p.role ? ` (this hub is a ${p.role === 'server' ? 'server: cloud cells' : 'local hub: docker and plugin cells'})` : ''}\n`,
+  );
   for (const c of p.cells) process.stdout.write(`  ${label(c)}\n`);
   for (const s of p.skipped) process.stdout.write(`  skipped ${s.cell}: ${s.reason}\n`);
   process.stdout.write(
@@ -224,12 +227,12 @@ const runCommand = new Command('run')
             : {}),
         };
         if (opts.dryRun) {
-          const r = await client.benchLab<{ plan: LabPlan }>('POST', '', { ...body, dryRun: true });
+          const r = await client.labStart<{ plan: LabPlan }>({ ...body, dryRun: true });
           if (opts.json) out(r);
           else printPlan(r.plan);
           return;
         }
-        let { run } = await client.benchLab<{ run: LabRunView }>('POST', '', body);
+        let { run } = await client.labStart<{ run: LabRunView }>(body);
         if (!opts.wait) {
           if (opts.json) out({ run });
           else {
@@ -248,9 +251,7 @@ const runCommand = new Command('run')
             lastLine = line;
           }
           await new Promise((r) => setTimeout(r, 10_000));
-          run = (
-            await client.benchLab<{ run: LabRunView }>('GET', `/${encodeURIComponent(run.id)}`)
-          ).run;
+          run = (await client.labRun<LabRunView>(run.id)).run;
         }
         if (opts.json) out({ run });
         else {
@@ -269,10 +270,7 @@ const lsCommand = new Command('ls')
   .option('--json', 'print the JSON the hub answered')
   .action(async (opts: CommonOpts & { limit?: string }) => {
     await withLab(opts, async (client) => {
-      const r = await client.benchLab<{ runs: LabRun[] }>(
-        'GET',
-        opts.limit ? `?limit=${encodeURIComponent(opts.limit)}` : '',
-      );
+      const r = await client.labRuns<LabRun>(opts.limit);
       if (opts.json) return out(r);
       if (r.runs.length === 0) {
         log.info('No lab run yet. Start one: agentbox bench run --dry-run');
@@ -299,7 +297,7 @@ const showCommand = new Command('show')
   .option('--json', 'print the JSON the hub answered')
   .action(async (id: string, opts: CommonOpts) => {
     await withLab(opts, async (client) => {
-      const r = await client.benchLab<{ run: LabRunView }>('GET', `/${encodeURIComponent(id)}`);
+      const r = await client.labRun<LabRunView>(id);
       if (opts.json) return out(r);
       printRun(r.run);
     });
@@ -311,7 +309,7 @@ const cancelCommand = new Command('cancel')
   .option('--local', "use this machine's hub instead of the configured one")
   .action(async (id: string, opts: CommonOpts) => {
     await withLab(opts, async (client) => {
-      await client.benchLab('POST', `/${encodeURIComponent(id)}/cancel`);
+      await client.labCancel(id);
       log.info(`Run ${id} cancelled; its running boxes finish and are destroyed.`);
     });
   });
@@ -364,8 +362,10 @@ const scheduleCommand = new Command('schedule')
       throw new Error('--at needs a schedule: agentbox bench schedule daily --at 4');
     }
     await withLab(opts, async (client) => {
-      const v = await client.benchLabSchedule<LabScheduleView>(
-        when ? { schedule: when, ...(at !== undefined ? { at } : {}) } : undefined,
+      const v = await client.labSchedule<LabScheduleView>(
+        when
+          ? { schedule: when as 'off' | 'daily' | 'monthly', ...(at !== undefined ? { at } : {}) }
+          : undefined,
       );
       if (opts.json) return out(v);
       printSchedule(v);
@@ -384,10 +384,7 @@ const sendCommand = new Command('send')
   .option('--json', 'print the JSON the hub answered')
   .action(async (id: string, opts: CommonOpts) => {
     await withLab(opts, async (client) => {
-      const r = await client.benchLab<{ submission: LabSendView }>(
-        'POST',
-        `/${encodeURIComponent(id)}/send`,
-      );
+      const r = await client.labSend<LabSendView>(id);
       if (opts.json) return out(r);
       process.stdout.write(`${sendLine(r.submission)}\n`);
       if (r.submission.state !== 'sent') process.exitCode = 1;
@@ -409,10 +406,10 @@ const tokenCommand = new Command('token')
     await withLab(opts, async (client) => {
       const r =
         what === 'status'
-          ? await client.benchLabToken<{ set: boolean }>('GET')
+          ? await client.labToken()
           : what === 'set'
-            ? await client.benchLabToken<{ set: boolean }>('PUT', token!)
-            : await client.benchLabToken<{ set: boolean }>('DELETE');
+            ? await client.labSetToken(token!)
+            : await client.labDeleteToken();
       process.stdout.write(
         r.set
           ? "lab token: set (in the hub machine's ~/.agentbox/secrets.env)\n"
