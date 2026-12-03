@@ -303,9 +303,9 @@ export function MemberPageView({
             </p>
           ) : null}
           <p className="mt-3 max-w-[72ch] text-[12.5px] text-muted-foreground">
-            A box for {me ? 'you' : first} signs in with {me ? 'your' : 'their'} subscription, gets{' '}
-            {me ? 'your' : 'their'} skills and the team&apos;s, and its commits and pull requests
-            carry {me ? 'your' : 'their'} name, whoever started it.
+            {me
+              ? "A box for you signs in with your subscription, gets your skills and the team's, and its commits and pull requests carry your name, whoever started it."
+              : `A box for ${first} signs in with their subscription, gets their skills and the team's, and its commits and pull requests carry their name, whoever started it.`}
           </p>
         </div>
       </Card>
