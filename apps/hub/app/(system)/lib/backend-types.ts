@@ -244,7 +244,7 @@ export interface SystemBackend extends GitIdentityBackend, GitAccessBackend, Git
   checkProviderSize(
     id: string,
     size: string,
-    where?: { location?: string; agent?: string; projectId?: string },
+    where?: { location?: string; agent?: string; projectId?: string; tenant?: TenantFilter },
   ): Promise<ProviderSizeCheck>;
   // Enqueue a background image-bake (prepare) job for a provider; returns the
   // jobId (progress streams over the per-job log SSE, like create). Reuses an

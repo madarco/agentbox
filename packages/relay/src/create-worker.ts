@@ -5,6 +5,8 @@ import {
   createStepClock,
   type LifecycleStep,
 } from '@agentbox/core';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { sshHostOfRemote } from '@agentbox/config';
 import {
   activeGitAccountsFile,
@@ -13,7 +15,7 @@ import {
   remoteHostOwner,
 } from './git-accounts.js';
 import { parseGitRemote } from './git-pat.js';
-import type { CreateJobRequest, CreateJobResult, Store } from './store/store.js';
+import type { CreateJobRepo, CreateJobRequest, CreateJobResult, Store } from './store/store.js';
 
 /**
  * A resolved `carry:` entry, spelled structurally so the relay core stays free
@@ -100,6 +102,12 @@ export interface CreateBoxDeps {
     requester?: { machineId: string; label?: string; folder?: string };
     /** The project's folder inside the repo (CreateJobRequest.projectSubdir). */
     projectSubdir?: string;
+    /** A several-repo create: `workspacePath` holds one clone per entry (CreateJobRequest.repos). */
+    repos?: CreateJobRepo[];
+    /** The multi-repo project the box belongs to (CreateJobRequest.projectId). */
+    projectId?: string;
+    /** `repos` is a subset of the project's (CreateJobRequest.projectSubset). */
+    projectSubset?: true;
     provider: string;
     /**
      * Agent the box is being created for. Registered on the control plane so a
@@ -139,6 +147,8 @@ export interface CreateBoxDeps {
     repoUrl: string,
     dest: string,
     repoKey?: string,
+    /** Where approved `carry:` entries are staged (default `${dest}.carry`): never inside the workspace. */
+    carryStageDir?: string,
   ): Promise<{
     files: number;
     capturedAt?: string;
@@ -150,6 +160,33 @@ export interface CreateBoxDeps {
      */
     carry?: CarryEntryLike[];
   } | null>;
+  /**
+   * The stored `agentbox.yaml` of a multi-repo project (docs/plans/multi-repo-plan.md
+   * §4.4), written to the workspace's top after the clones. Null: the project has
+   * none (or the job names no project).
+   */
+  projectConfig?(projectId: string, tenant: TenantScope | undefined): Promise<string | null>;
+  /**
+   * The extra repos a single-repo job's cloned primary lists in its committed
+   * `agentbox.yaml` (`repos:`, multi-repo plan §4.1), checked against the
+   * clone at `dir`; undefined when it lists none. Throws on a malformed or
+   * unsafe list. Absent: a committed `repos:` is not read (the box gets the
+   * primary alone, as before).
+   */
+  committedRepos?(dir: string, repoUrl: string): Promise<CreateJobRepo[] | undefined>;
+  /** `url` is already a repo of a project `tenant` can see (no approval needed). */
+  knownRepo?(url: string, tenant: TenantScope | undefined): Promise<boolean>;
+  /**
+   * Ask a human to approve cloning `urls`, named by the committed file of
+   * `repoUrl`. Resolves false when denied or expired.
+   */
+  approveRepos?(args: {
+    jobId: string;
+    repoUrl: string;
+    urls: string[];
+    tenant: TenantScope | undefined;
+    log: (line: string) => void;
+  }): Promise<boolean>;
   log?: (line: string) => void;
   /**
    * Per-job logger, preferred over {@link log} when present. The hub web UI
@@ -332,6 +369,115 @@ function gitFailureReason(message: string): string {
 }
 
 /**
+ * A repo's `carry:` entry, moved under its folder in a folder of clones: the
+ * repo's own agentbox.yaml says `/workspace/...` meaning its root, which is now
+ * `/workspace/<path>`. Anything outside `/workspace` (home, /etc) stays put.
+ */
+export function carryIntoRepo<T extends { absDest: string }>(entry: T, path: string): T {
+  if (!path) return entry;
+  const d = entry.absDest;
+  if (d !== '/workspace' && !d.startsWith('/workspace/')) return entry;
+  return { ...entry, absDest: `/workspace/${path}${d.slice('/workspace'.length)}` };
+}
+
+/** One clone the worker makes for a job. */
+export interface ClonePlanEntry {
+  url: string;
+  /** Where it lands on the worker: the job dir, or `<job dir>/<path>`. */
+  dest: string;
+  /** Its folder under `/workspace`; empty for the single repo at the root. */
+  path: string;
+  /** Branch or tag to check out (default: the remote HEAD). */
+  ref?: string;
+  /** Where its approved `carry:` entries are staged, outside the workspace. */
+  carryStageDir: string;
+}
+
+/**
+ * The clones a job needs, in order (primary first). A single-repo job clones
+ * `repoUrl` into the job dir; a several-repo job clones each entry into
+ * `<dir>/<path>`, which makes the job dir a folder of clones, the layout the
+ * cloud seed already handles (docs/plans/multi-repo-plan.md §3.2).
+ */
+export function clonePlan(
+  request: Pick<CreateJobRequest, 'repoUrl' | 'repos' | 'branch' | 'opts'>,
+  dir: string,
+): ClonePlanEntry[] {
+  // `useBranch` reuses an existing branch instead of forking a new one, so the
+  // clone must actually HAVE that ref: the box is seeded from this tree, and a
+  // clone of the default branch alone would fail the checkout rather than
+  // quietly fork.
+  const rootRef = request.opts?.useBranch ?? request.branch;
+  if (!request.repos || request.repos.length === 0) {
+    return [
+      {
+        url: request.repoUrl,
+        dest: dir,
+        path: '',
+        ...(rootRef ? { ref: rootRef } : {}),
+        carryStageDir: `${dir}.carry`,
+      },
+    ];
+  }
+  const ordered = [...request.repos].sort(
+    (a, b) => Number(b.primary ?? 0) - Number(a.primary ?? 0),
+  );
+  return ordered.map((r) => {
+    // The job's own base applies to the primary, like `--from-branch` on a
+    // folder of clones; every other repo forks from its own `base` or HEAD.
+    const ref = r.base ?? (r.primary ? request.branch : undefined);
+    return {
+      url: r.url,
+      dest: join(dir, r.path),
+      path: r.path,
+      ...(ref ? { ref } : {}),
+      carryStageDir: join(`${dir}.carry`, r.path),
+    };
+  });
+}
+
+/**
+ * The extras a single-repo job's committed `agentbox.yaml` lists, as clone
+ * entries, after the trust check (multi-repo plan §4.1): a URL that is not
+ * already a repo of a project the job's organization can see needs a human's
+ * approval first. A denied or expired approval fails the job, naming the URLs.
+ */
+async function committedExtras(
+  deps: CreateBoxDeps,
+  request: CreateJobRequest,
+  jobId: string,
+  dir: string,
+  tenant: TenantScope | undefined,
+  log: (line: string) => void,
+): Promise<ClonePlanEntry[]> {
+  if (!deps.committedRepos) return [];
+  const listed = await deps.committedRepos(dir, request.repoUrl);
+  if (!listed || listed.length === 0) return [];
+  const unknown: string[] = [];
+  for (const r of listed) {
+    if (!(deps.knownRepo && (await deps.knownRepo(r.url, tenant)))) unknown.push(r.url);
+  }
+  if (unknown.length > 0) {
+    const approved = deps.approveRepos
+      ? await deps.approveRepos({ jobId, repoUrl: request.repoUrl, urls: unknown, tenant, log })
+      : false;
+    if (!approved) {
+      throw new Error(
+        `not creating the box: the repos in ${request.repoUrl}'s agentbox.yaml were not approved (${unknown.join(', ')})`,
+      );
+    }
+    log(`repos approved: ${unknown.join(', ')}`);
+  }
+  return listed.map((r) => ({
+    url: r.url,
+    dest: join(dir, r.path),
+    path: r.path,
+    ...(r.base ? { ref: r.base } : {}),
+    carryStageDir: join(`${dir}.carry`, r.path),
+  }));
+}
+
+/**
  * Build a {@link CreateBoxFn} from injected side-effecting steps: lease a push
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
@@ -344,52 +490,99 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
       // The account preflight is a few file reads; it times with the clone.
       step('clone-repo');
       const preflight = deps.preflight ? await deps.preflight(request) : undefined;
-      // `useBranch` reuses an existing branch instead of forking a new one, so
-      // the clone must actually HAVE that ref: the box is seeded from this tree,
-      // and a clone of the default branch alone would fail the checkout rather
-      // than quietly fork.
-      const cloneRef = request.opts?.useBranch ?? request.branch;
-      try {
-        log(`leasing a push token for ${request.repoUrl}`);
-        const authedUrl = await deps.leaseRemoteUrl(request.repoUrl);
-        log(`cloning ${request.repoUrl}${cloneRef ? `@${cloneRef}` : ''} into ${dir}`);
-        await deps.cloneRepo(authedUrl, request.repoUrl, dir, cloneRef);
-      } catch (err) {
-        throw aliasCloneError(request, err) ?? err;
+      const plan = clonePlan(request, dir);
+      const several = Boolean(request.repos?.length);
+      const cloneEach = async (entries: readonly ClonePlanEntry[], named: boolean) => {
+        for (const c of entries) {
+          try {
+            log(`leasing a push token for ${c.url}`);
+            const authedUrl = await deps.leaseRemoteUrl(c.url);
+            const into = c.path ? `/workspace/${c.path}` : dir;
+            log(`cloning ${c.url}${c.ref ? `@${c.ref}` : ''} into ${into}`);
+            await deps.cloneRepo(authedUrl, c.url, c.dest, c.ref);
+          } catch (err) {
+            if (!named) throw aliasCloneError(request, err) ?? err;
+            // Several repos: say which one failed; the others may be fine.
+            const msg = err instanceof Error ? err.message : String(err);
+            throw new Error(
+              `could not clone ${c.url} (/workspace/${c.path}): ${gitFailureReason(msg)}`,
+            );
+          }
+        }
+      };
+      await cloneEach(plan, several);
+      if (!several) {
+        // Root layout: the primary's committed agentbox.yaml may list extras.
+        const extras = await committedExtras(deps, request, jobId, dir, tenant, log);
+        if (extras.length > 0) {
+          await cloneEach(extras, true);
+          plan.push(...extras);
+        }
+      }
+      // The PC's own top file (a folder of clones) wins over the project's
+      // stored one (§4.4). Either sets up every repo, or `include:`s theirs.
+      // Written after the clones, so no clone can land on it.
+      const config =
+        several && request.config !== undefined
+          ? { text: request.config, from: "the folder's agentbox.yaml" }
+          : request.projectId && deps.projectConfig
+            ? await deps
+                .projectConfig(request.projectId, tenant)
+                .then((text) =>
+                  text === null ? null : { text, from: "the project's agentbox.yaml" },
+                )
+            : null;
+      if (config) {
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, 'agentbox.yaml'), config.text, { mode: 0o600 });
+        log(`wrote ${config.from}`);
       }
       let carry: CarryEntryLike[] | undefined;
       if (deps.fetchSeedMaterial) {
-        try {
-          const seed = await deps.fetchSeedMaterial(request.repoUrl, dir, request.repoKey);
-          carry = seed?.carry?.length ? seed.carry : undefined;
-          if (seed && seed.files > 0) {
-            // Report what the seed was captured from: it can lag the branch tip
-            // (the PC pushes it on create), and a surprising box is much easier
-            // to explain when the job log says how old its local files are.
-            const from = [
-              seed.repoHeadSha ? `at ${seed.repoHeadSha.slice(0, 8)}` : null,
-              seed.capturedAt ? `captured ${seed.capturedAt}` : null,
-            ]
-              .filter(Boolean)
-              .join(', ');
+        for (const c of plan) {
+          try {
+            const seed = await deps.fetchSeedMaterial(
+              c.url,
+              c.dest,
+              // The requester's key names the one repo it sent (the root); any
+              // other repo the hub keys itself.
+              c.path ? undefined : request.repoKey,
+              c.carryStageDir,
+            );
+            if (seed?.carry?.length) {
+              carry = [...(carry ?? []), ...seed.carry.map((e) => carryIntoRepo(e, c.path))];
+            }
+            if (seed && seed.files > 0) {
+              // Report what the seed was captured from: it can lag the branch tip
+              // (the PC pushes it on create), and a surprising box is much easier
+              // to explain when the job log says how old its local files are.
+              const from = [
+                seed.repoHeadSha ? `at ${seed.repoHeadSha.slice(0, 8)}` : null,
+                seed.capturedAt ? `captured ${seed.capturedAt}` : null,
+              ]
+                .filter(Boolean)
+                .join(', ');
+              log(
+                `applied ${String(seed.files)} seed file(s) from custody${c.path ? ` to ${c.path}` : ''}${from ? ` (${from})` : ''}`,
+              );
+            }
+          } catch (err) {
+            // Untracked/env material is a convenience: the box is still usable
+            // without it, so say so and carry on rather than failing a create the
+            // user is waiting on. `carry:` is NOT in that category — those paths
+            // were shown to the user and approved, so applyProjectSeed throws for
+            // them and that throw must not be swallowed here.
+            // Matched by NAME, not by message prefix: a tar/fs failure while
+            // unpacking approved entries throws a generic error, and swallowing it
+            // would build the box without those files — the exact bug the loud
+            // path exists to prevent. `applyProjectSeed` wraps every carry failure
+            // in `CarrySeedError` so this test can't miss one.
+            if (err instanceof Error && err.name === 'CarrySeedError') throw err;
+            const msg = err instanceof Error ? err.message : String(err);
             log(
-              `applied ${String(seed.files)} seed file(s) from custody${from ? ` (${from})` : ''}`,
+              `seed material unavailable${c.path ? ` for ${c.path}` : ''} (continuing with a bare clone): ${msg}`,
             );
           }
-        } catch (err) {
-          // Untracked/env material is a convenience: the box is still usable
-          // without it, so say so and carry on rather than failing a create the
-          // user is waiting on. `carry:` is NOT in that category — those paths
-          // were shown to the user and approved, so applyProjectSeed throws for
-          // them and that throw must not be swallowed here.
-          // Matched by NAME, not by message prefix: a tar/fs failure while
-          // unpacking approved entries throws a generic error, and swallowing it
-          // would build the box without those files — the exact bug the loud
-          // path exists to prevent. `applyProjectSeed` wraps every carry failure
-          // in `CarrySeedError` so this test can't miss one.
-          if (err instanceof Error && err.name === 'CarrySeedError') throw err;
-          const msg = err instanceof Error ? err.message : String(err);
-          log(`seed material unavailable (continuing with a bare clone): ${msg}`);
         }
       }
       log(`provisioning ${request.provider} box from the clone`);
@@ -401,6 +594,9 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         ...(request.repoKey ? { repoKey: request.repoKey } : {}),
         ...(request.requester ? { requester: request.requester } : {}),
         ...(request.projectSubdir ? { projectSubdir: request.projectSubdir } : {}),
+        ...(request.repos?.length ? { repos: request.repos } : {}),
+        ...(request.projectId ? { projectId: request.projectId } : {}),
+        ...(request.projectSubset ? { projectSubset: true as const } : {}),
         provider: request.provider,
         ...(carry ? { carry } : {}),
         // Carry the job's agent through to the box record + its plane

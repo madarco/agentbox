@@ -175,7 +175,18 @@ async function prefetchRepo(
   //    otherwise `target=H ^H` is an empty range (git makes a ref-less bundle →
   //    the in-box fetch can't find it). The stash object is always new content
   //    (its tree isn't reachable from `base`), so it's bundled whenever present.
-  const needTarget = hostTip !== base;
+  // A host tip the box already has (the relay pushed the box branch into the
+  // host repo, so `base` is a box commit above it) is nothing to merge; the
+  // `target ^base` range would be empty and the bundle would fail, dropping the
+  // stash with it.
+  const hostBehind =
+    hostTip !== base &&
+    (
+      await execa('git', ['-C', hostMain, 'merge-base', '--is-ancestor', hostTip, base], {
+        reject: false,
+      })
+    ).exitCode === 0;
+  const needTarget = hostTip !== base && !hostBehind;
   const bundleRefs: string[] = [];
   if (needTarget) bundleRefs.push(TARGET_REF);
   if (stashSha) bundleRefs.push(STASH_REF);

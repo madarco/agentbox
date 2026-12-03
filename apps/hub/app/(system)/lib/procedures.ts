@@ -171,7 +171,7 @@ export const systemRouter = hub.system.router({
         return context.backend.checkProviderSize(input.params.id, size ?? '', {
           ...(where ? { location: where } : {}),
           ...(agent?.trim() ? { agent: agent.trim() } : {}),
-          ...(projectId?.trim() ? { projectId: projectId.trim() } : {}),
+          ...(projectId?.trim() ? { projectId: projectId.trim(), tenant: context.tenant } : {}),
         });
       }),
 

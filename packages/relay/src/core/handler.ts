@@ -7,7 +7,12 @@ import { gateApproval } from '../permission.js';
 import { isValidBoxStatus, normalizeBoxStatus } from '../status-store.js';
 import type { Store } from '../store/store.js';
 import { handleStoreRpcRequest } from '../store/store-rpc-routes.js';
-import { resolveWorktree } from '../worktree.js';
+import {
+  entryOriginUrl,
+  foreignRepoRefusal,
+  resolveGitTarget,
+  sanitizeWorktrees,
+} from '../worktree.js';
 import { handleCustodyRequest, type CustodyRouteDeps } from '../custody/routes.js';
 import { handleRemoteBoxesRequest } from '../remote-boxes.js';
 import type { CustodyStore } from '../custody/store.js';
@@ -204,7 +209,7 @@ export async function handleRelayRequest(
       });
     }
     const cached = row.result;
-    const result = cached ?? (await runApproved(reg, row.method, leaser));
+    const result = cached ?? (await runApproved(reg, row.method, row.params, leaser));
     if (!cached) await store.setPromptResult(promptId, result, ALL_ORGANIZATIONS);
     return ok({ status: 'done', result });
   }
@@ -231,7 +236,7 @@ export async function handleRelayRequest(
         typeof body.projectIndex === 'number' && body.projectIndex > 0
           ? Math.trunc(body.projectIndex)
           : undefined,
-      worktrees: Array.isArray(body.worktrees) ? body.worktrees : undefined,
+      worktrees: sanitizeWorktrees(body.worktrees),
       previewUrl: body.previewUrl || undefined,
       previewToken: body.previewToken || undefined,
       bridgeToken: body.bridgeToken || undefined,
@@ -346,7 +351,10 @@ async function dispatchRpc(
 ): Promise<RelayResponse> {
   if (method === 'git.lease-token') {
     const p = params as GitRpcParams | undefined;
-    const worktree = resolveWorktree(reg, p?.path ?? '/workspace');
+    const refusal = foreignRepoRefusal(reg, p);
+    if (refusal) return ok({ exitCode: 64, stdout: '', stderr: `${refusal}\n` }, 500);
+    const leaseTarget = resolveGitTarget(reg, p);
+    const worktree = leaseTarget.ok ? leaseTarget.worktree : null;
     // Lease-token grants a *repo-scoped* push token — the box can then push any
     // branch with it, so (unlike the relay-driven git.push, where the relay
     // picks the exact branch) the sanctioned-branch auto-approve does NOT apply
@@ -361,7 +369,7 @@ async function dispatchRpc(
         params,
         {
           kind: 'confirm',
-          message: `Allow box ${reg.name} to lease a push token for ${reg.originUrl ?? 'its repo'}?`,
+          message: `Allow box ${reg.name} to lease a push token for ${entryOriginUrl(reg, worktree) ?? 'its repo'}?`,
           detail: `branch ${worktree?.branch ?? '(unregistered)'}`,
           defaultAnswer: 'n',
           context: { command: 'git lease-token', cwd: p?.path },
@@ -372,7 +380,7 @@ async function dispatchRpc(
         return ok({ exitCode: 10, stdout: '', stderr: 'denied by user\n' }, 500);
       }
     }
-    const result = await leaseTokenResult(deps.leaser, reg);
+    const result = await leaseTokenResult(deps.leaser, reg, entryOriginUrl(reg, worktree));
     return ok(result, result.exitCode === 0 ? 200 : 500);
   }
 
@@ -410,8 +418,12 @@ async function dispatchRpc(
 async function runApproved(
   reg: BoxRegistration,
   method: string,
+  params: unknown,
   leaser: GitHubAppLeaser | null,
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  if (method === 'git.lease-token') return leaseTokenResult(leaser, reg);
+  if (method === 'git.lease-token') {
+    const target = resolveGitTarget(reg, params as GitRpcParams | undefined);
+    return leaseTokenResult(leaser, reg, entryOriginUrl(reg, target.ok ? target.worktree : null));
+  }
   return { exitCode: 64, stdout: '', stderr: `relay: no approved-action executor for ${method}\n` };
 }

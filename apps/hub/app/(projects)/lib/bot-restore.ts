@@ -24,8 +24,8 @@ import type {
 import { resolveProjectPath } from './project-list';
 
 export const botRestoreBackend: Pick<HubBackend, 'listBots' | 'prepareRestore'> = {
-  async listBots(projectId): Promise<BotsResult> {
-    const root = await resolveProjectPath(projectId);
+  async listBots(projectId, tenant): Promise<BotsResult> {
+    const root = await resolveProjectPath(projectId, tenant);
     if (!root) return { ok: false, error: `unknown project ${projectId}` };
     try {
       // `botWorkspaceRoot`, not the raw root: a RESTORED bot's box runs on
@@ -38,9 +38,9 @@ export const botRestoreBackend: Pick<HubBackend, 'listBots' | 'prepareRestore'> 
       return { ok: false, error: errMsg(err) };
     }
   },
-  async prepareRestore(projectId, input): Promise<PrepareRestoreResult> {
+  async prepareRestore(projectId, input, tenant): Promise<PrepareRestoreResult> {
     try {
-      const root = await resolveProjectPath(projectId);
+      const root = await resolveProjectPath(projectId, tenant);
       if (!root) return { ok: false, error: `unknown project ${projectId}` };
       const bot = input.bot.trim();
       if (bot.length === 0 || bot.includes('/') || bot === '.' || bot === '..') {

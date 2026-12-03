@@ -1,5 +1,6 @@
 // Git on a box's branch, through the shared provider-agnostic helpers.
 import {
+  primaryGitWorktree,
   registrationFromRecord,
   type BoxRecord,
   type ExecResult,
@@ -7,7 +8,16 @@ import {
 } from '@agentbox/core';
 import { hashRpcParams } from '@agentbox/relay';
 import {
-  BOX_WORKSPACE,
+  aheadOfRemoteArgv,
+  boxPrimaryRepoPath,
+  BoxRepoError,
+  boxRepoTargets,
+  combineRepoRuns,
+  joinOutput,
+  needsRepoError,
+  probeSaysAhead,
+  resolveBoxRepo,
+  boxGitHasBranch,
   boxGitCheckout,
   boxGitCurrentBranch,
   boxGitNewBranch,
@@ -17,6 +27,8 @@ import {
   mutateState,
   scratchBranchName,
   type BoxGitDeps,
+  type BoxRepo,
+  type RepoRun,
 } from '@agentbox/sandbox-core';
 import { mintHostInitiatedToken, registerBoxWithRelay } from '@agentbox/sandbox-docker';
 import type { BoxOpResult, GitInfo, HubBackend } from '../../../lib/boxes/backend-types';
@@ -68,8 +80,48 @@ async function gitOp(
     }
     return { ok: true, stdout: r.stdout, stderr: r.stderr };
   } catch (err) {
+    if (err instanceof BoxRepoError) {
+      return { ok: false, error: err.message, exitCode: err.exitCode, invalid: true };
+    }
     return { ok: false, error: errMsg(err) };
   }
+}
+
+async function aheadOfRemote(
+  provider: Provider,
+  box: BoxRecord,
+  repo: BoxRepo,
+  remote: string | undefined,
+): Promise<boolean> {
+  const r = await provider
+    .exec(box, aheadOfRemoteArgv(remote), { cwd: repo.containerPath })
+    .catch(() => undefined);
+  return probeSaysAhead(r);
+}
+
+/**
+ * Push every repo of a multi-repo box that has commits its remote lacks; the
+ * rest are named. Shared by `push` and `push-host`.
+ */
+async function pushEachAhead(
+  provider: Provider,
+  box: BoxRecord,
+  repos: readonly BoxRepo[],
+  remote: string | undefined,
+  push: (repo: BoxRepo) => Promise<ExecResult>,
+  everyRepo = false,
+): Promise<ExecResult> {
+  const runs: RepoRun[] = [];
+  for (const repo of repos) {
+    // A forced push (or one with extra flags) may move a branch back: "nothing
+    // new" is not "nothing to push", so every repo goes.
+    if (!everyRepo && !(await aheadOfRemote(provider, box, repo, remote))) {
+      runs.push({ repo, skipped: 'nothing to push' });
+      continue;
+    }
+    runs.push({ repo, result: await push(repo) });
+  }
+  return combineRepoRuns(runs);
 }
 
 /**
@@ -86,17 +138,26 @@ async function gitOp(
  * it never blocks the branch switch. Moved here from the CLI's `git.ts` so both
  * frontends sanction identically, in both local and remote-hub modes.
  */
-async function sanctionBranch(box: BoxRecord, branch: string): Promise<void> {
+async function sanctionBranch(box: BoxRecord, branch: string, repo?: BoxRepo): Promise<void> {
+  // Without a repo the host acted on the PRIMARY repo, which is the first clone
+  // when `/workspace` itself is not a repo. The cloud scalar is the primary's.
+  const isTarget = <T extends { kind: 'root' | 'nested'; containerPath: string }>(
+    w: T,
+    list: readonly T[] | undefined,
+  ): boolean => (repo ? w.containerPath === repo.containerPath : w === primaryGitWorktree(list));
+  const isPrimary = !repo || repo.primary;
+  // The list as just written: a multi-repo op sanctions repo after repo, and a
+  // registration built from the record read before the op would undo the
+  // repos sanctioned before this one.
+  let written: BoxRecord['gitWorktrees'];
   try {
     await mutateState((state) => {
       const b = state.boxes.find((x) => x.id === box.id);
       if (!b) return state;
-      if (b.gitWorktrees) {
-        for (const w of b.gitWorktrees) {
-          if (w.kind === 'root') w.sanctionedBranch = branch;
-        }
-      }
-      if (b.cloud) b.cloud.sanctionedBranch = branch;
+      const target = b.gitWorktrees?.find((w) => isTarget(w, b.gitWorktrees));
+      if (target) target.sanctionedBranch = branch;
+      if (b.cloud && isPrimary) b.cloud.sanctionedBranch = branch;
+      written = b.gitWorktrees?.map((w) => ({ ...w }));
       return state;
     });
   } catch {
@@ -107,9 +168,11 @@ async function sanctionBranch(box: BoxRecord, branch: string): Promise<void> {
   // so the persist above is enough — no cloud re-register needed.
   const isDocker = box.provider === 'docker' || box.provider === undefined;
   if (isDocker && box.relayToken) {
-    const worktrees = (box.gitWorktrees ?? []).map((w) =>
-      w.kind === 'root' ? { ...w, sanctionedBranch: branch } : w,
-    );
+    const worktrees =
+      written ??
+      (box.gitWorktrees ?? []).map((w) =>
+        isTarget(w, box.gitWorktrees) ? { ...w, sanctionedBranch: branch } : w,
+      );
     try {
       await registerBoxWithRelay({
         boxId: box.id,
@@ -167,23 +230,42 @@ export function createBoxGitBackend({
   hydrate,
 }: BoxBackendDeps): Pick<
   HubBackend,
-  'gitCheckout' | 'gitNewBranch' | 'gitPush' | 'gitPull' | 'gitPushHost' | 'getGit'
+  | 'gitCheckout'
+  | 'gitNewBranch'
+  | 'gitPush'
+  | 'gitPull'
+  | 'gitPushHost'
+  | 'getGit'
+  | 'listRepoBranches'
 > {
+  /** Check out `branch` in one repo and sanction it when HEAD lands on a branch. */
+  async function checkoutIn(
+    provider: Provider,
+    box: BoxRecord,
+    branch: string,
+    args: string[] | undefined,
+    repo?: BoxRepo,
+  ): Promise<ExecResult> {
+    const r = await boxGitCheckout(provider, box, branch, args, repo?.containerPath);
+    // Only a real switch: a checkout with args restores paths, and a SHA,
+    // tag or remote ref leaves HEAD detached on no branch to push.
+    if (r.exitCode === 0 && !args?.length) {
+      const head = await boxGitCurrentBranch(provider, box, repo?.containerPath);
+      if (head) await sanctionBranch(box, head, repo);
+    }
+    return r;
+  }
+
   return {
     // checkout/branch additionally sanction the resulting branch so a later
     // in-box push to it isn't prompted (best-effort; see sanctionBranch).
-    gitCheckout: (id, branch, args) =>
+    gitCheckout: (id, branch, args, _meta, repo) =>
       gitOp(
         id,
         async (box, provider) => {
-          const r = await boxGitCheckout(provider, box, branch, args);
-          // Only a real switch: a checkout with args restores paths, and a SHA,
-          // tag or remote ref leaves HEAD detached on no branch to push.
-          if (r.exitCode === 0 && !args?.length) {
-            const head = await boxGitCurrentBranch(provider, box);
-            if (head) await sanctionBranch(box, head);
-          }
-          return r;
+          const t = boxRepoTargets(box, repo);
+          if ('all' in t) throw needsRepoError(box, 'checkout');
+          return checkoutIn(provider, box, branch, args, 'one' in t ? t.one : undefined);
         },
         hydrate,
       ),
@@ -191,24 +273,163 @@ export function createBoxGitBackend({
       gitOp(
         id,
         async (box, provider) => {
-          const r = await boxGitNewBranch(provider, box, input.name, input.from);
-          if (r.exitCode === 0) await sanctionBranch(box, scratchBranchName(input.name));
-          return r;
+          const newIn = async (repo?: BoxRepo): Promise<ExecResult> => {
+            const r = await boxGitNewBranch(
+              provider,
+              box,
+              input.name,
+              input.from,
+              repo?.containerPath,
+            );
+            if (r.exitCode === 0) await sanctionBranch(box, scratchBranchName(input.name), repo);
+            return r;
+          };
+          const t = boxRepoTargets(box, input.repo);
+          if ('legacy' in t) return newIn();
+          if ('one' in t) return newIn(t.one);
+          const runs: RepoRun[] = [];
+          for (const repo of t.all) runs.push({ repo, result: await newIn(repo) });
+          return combineRepoRuns(runs);
         },
         hydrate,
       ),
     gitPush: (id, input = {}) =>
-      gitOp(id, (box, provider) => boxGitPush(provider, box, input, hubGitDeps(id)), hydrate),
+      gitOp(
+        id,
+        (box, provider) => {
+          const { repo: ref, ...opts } = input;
+          const t = boxRepoTargets(box, ref);
+          if ('legacy' in t) return boxGitPush(provider, box, opts, hubGitDeps(id));
+          if ('one' in t) {
+            const repoPath = t.one.containerPath;
+            return boxGitPush(provider, box, { ...opts, repoPath }, hubGitDeps(id));
+          }
+          return pushEachAhead(
+            provider,
+            box,
+            t.all,
+            opts.remote,
+            (repo) =>
+              boxGitPush(provider, box, { ...opts, repoPath: repo.containerPath }, hubGitDeps(id)),
+            Boolean(opts.force) || (opts.args?.length ?? 0) > 0,
+          );
+        },
+        hydrate,
+      ),
     gitPull: (id, input = {}) =>
-      gitOp(id, (box, provider) => boxGitPull(provider, box, input, hubGitDeps(id)), hydrate),
+      gitOp(
+        id,
+        async (box, provider) => {
+          const { repo: ref, branch, ...opts } = input;
+          const pullIn = (repo?: BoxRepo): Promise<ExecResult> =>
+            boxGitPull(
+              provider,
+              box,
+              repo ? { ...opts, repoPath: repo.containerPath } : opts,
+              hubGitDeps(id),
+            );
+          const switchAndPull = async (repo?: BoxRepo): Promise<ExecResult> => {
+            if (!branch) return pullIn(repo);
+            const co = await checkoutIn(provider, box, branch, undefined, repo);
+            if (co.exitCode !== 0) return co;
+            const pulled = await pullIn(repo);
+            return {
+              exitCode: pulled.exitCode,
+              stdout: joinOutput(co.stdout, pulled.stdout),
+              stderr: joinOutput(co.stderr, pulled.stderr),
+            };
+          };
+          const t = boxRepoTargets(box, ref);
+          if ('legacy' in t) return switchAndPull();
+          if ('one' in t) return switchAndPull(t.one);
+          // With a branch, only the repos that have it switch; the rest are named.
+          const runs: RepoRun[] = [];
+          for (const repo of t.all) {
+            if (
+              branch &&
+              !(await boxGitHasBranch(provider, box, branch, repo.containerPath, opts.remote))
+            ) {
+              runs.push({ repo, skipped: `no branch ${branch} here: not switched, not pulled` });
+              continue;
+            }
+            runs.push({ repo, result: await switchAndPull(repo) });
+          }
+          const combined = combineRepoRuns(runs);
+          // Every repo skipped: nothing was switched or pulled, which is a failure.
+          if (branch && runs.every((r) => r.skipped !== undefined)) {
+            return {
+              ...combined,
+              exitCode: 1,
+              stdout: `no repo of this box has branch ${branch}\n\n${combined.stdout}`,
+            };
+          }
+          return combined;
+        },
+        hydrate,
+      ),
     gitPushHost: (id, input = {}) =>
-      gitOp(id, (box, provider) => boxGitPushHost(provider, box, input, hubGitDeps(id)), hydrate),
-    async getGit(id): Promise<GitInfo> {
+      gitOp(
+        id,
+        (box, provider) => {
+          const { repo: ref, ...opts } = input;
+          const t = boxRepoTargets(box, ref);
+          if ('legacy' in t) return boxGitPushHost(provider, box, opts, hubGitDeps(id));
+          if ('one' in t) {
+            const repoPath = t.one.containerPath;
+            return boxGitPushHost(provider, box, { ...opts, repoPath }, hubGitDeps(id));
+          }
+          return pushEachAhead(
+            provider,
+            box,
+            t.all,
+            undefined,
+            (repo) =>
+              boxGitPushHost(
+                provider,
+                box,
+                { ...opts, repoPath: repo.containerPath },
+                hubGitDeps(id),
+              ),
+            // A landing is measured against the HOST repo, not the remote: a repo
+            // already pushed may still need landing, so every repo goes (git says
+            // `Everything up-to-date` for one that has nothing new).
+            true,
+          );
+        },
+        hydrate,
+      ),
+    async listRepoBranches(id, repo) {
       try {
         const rp = await resolveBoxProvider(id, hydrate);
         if (!rp) return { ok: false, error: `box ${id} not found` };
+        const cwd = resolveBoxRepo(rp.box, repo).containerPath;
+        const r = await rp.provider.exec(
+          rp.box,
+          ['git', 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'],
+          { cwd },
+        );
+        if (r.exitCode !== 0) {
+          return { ok: false, error: (r.stderr || `git exited ${String(r.exitCode)}`).trim() };
+        }
+        const branches = [...new Set(r.stdout.split('\n').map((x) => x.trim()))].filter(
+          (b) => b && !b.endsWith('/HEAD'),
+        );
+        const current = (await boxGitCurrentBranch(rp.provider, rp.box, cwd)) ?? null;
+        return { ok: true, current, branches };
+      } catch (err) {
+        return { ok: false, error: errMsg(err) };
+      }
+    },
+    async getGit(id, repo): Promise<GitInfo> {
+      try {
+        const rp = await resolveBoxProvider(id, hydrate);
+        if (!rp) return { ok: false, error: `box ${id} not found` };
+        const cwd =
+          repo !== undefined
+            ? resolveBoxRepo(rp.box, repo).containerPath
+            : boxPrimaryRepoPath(rp.box);
         const r = await rp.provider.exec(rp.box, ['git', 'status', '--porcelain=v2', '--branch'], {
-          cwd: BOX_WORKSPACE,
+          cwd,
         });
         if (r.exitCode !== 0)
           return {

@@ -8,6 +8,7 @@ import { apiError, MANAGER_AGENT_NAMES, setManagerAgents } from '@agentbox/hub-a
 import { timelineMeta } from '@/lib/timeline-actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
 import { redactWorkspaceForRole, redactWorkspacesForRole } from '@/lib/box-redaction';
+import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { hub } from '@/lib/orpc';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 
@@ -114,18 +115,26 @@ export const workspacesRouter = hub.workspaces.router({
     .use(withBackend)
     .use(jsonBody)
     .handler(async ({ context, input: { body } }) => {
-      const res = await context.backend.addWorkspace({
-        host: body.host,
-        ...(body.machineId ? { machineId: body.machineId } : {}),
-        root: body.root,
-        projects: body.projects.map((p) => ({
-          path: p.path,
-          ...(p.name ? { name: p.name } : {}),
-          ...(p.repoUrl ? { repoUrl: p.repoUrl } : {}),
-        })),
-        ...(body.name ? { name: body.name } : {}),
-        ...(body.id ? { id: body.id } : {}),
-      });
+      // A PC on its own device token links its own folders only (as `PUT /checkouts`):
+      // another machine's container folders stay plain folder entries.
+      const device = (context.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+      const mayLink = !device || device === body.machineId;
+      const res = await context.backend.addWorkspace(
+        {
+          host: body.host,
+          ...(body.machineId ? { machineId: body.machineId } : {}),
+          root: body.root,
+          projects: body.projects.map((p) => ({
+            path: p.path,
+            ...(p.name ? { name: p.name } : {}),
+            ...(p.repoUrl ? { repoUrl: p.repoUrl } : {}),
+            ...(p.repos && mayLink ? { repos: p.repos } : {}),
+          })),
+          ...(body.name ? { name: body.name } : {}),
+          ...(body.id ? { id: body.id } : {}),
+        },
+        context.tenant,
+      );
       if (!res.ok) throw actionError(res.error);
       return res.workspace;
     }),

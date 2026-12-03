@@ -25,6 +25,7 @@ export {
   detectGitRepos,
   GitWorktreeError,
   pickFreshBranch,
+  pickFreshBranchAcross,
   type DetectedGitRepo,
 } from './git-detect.js';
 export { hostOpenCommand, openOnHost } from './host-open.js';
@@ -149,9 +150,12 @@ export {
 } from './claude-app-config.js';
 export {
   BOX_WORKSPACE,
+  boxPrimaryRepoPath,
   boxGitCheckout,
   boxGitCurrentBranch,
+  boxGitHasBranch,
   boxGitNewBranch,
+  gitRpcParams,
   boxGitPull,
   boxGitPush,
   boxGitPushHost,
@@ -167,6 +171,25 @@ export {
   type BoxGitDeps,
   type HostInitiatedArgs,
 } from './box-git.js';
+export {
+  aheadOfBaseScript,
+  aheadOfRemoteArgv,
+  BoxRepoError,
+  boxRepoNames,
+  boxRepoTargets,
+  needsRepoError,
+  boxRepos,
+  combineRepoRuns,
+  isMultiRepoBox,
+  joinOutput,
+  originRepoNames,
+  probeSaysAhead,
+  repoHeader,
+  resolveBoxRepo,
+  type BoxRepo,
+  type BoxRepoTargets,
+  type RepoRun,
+} from './box-repos.js';
 export {
   errSummary,
   firstLine,

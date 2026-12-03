@@ -43,6 +43,17 @@ export interface WorkspaceView extends Workspace {
 
 export type BoxStatus = 'running' | 'paused' | 'stopped' | 'creating' | 'error';
 
+/** One repo of a multi-repo box (`Box.repos`). */
+export interface BoxRepoView {
+  /** `.` for the repo at /workspace, else its folder under it. */
+  path: string;
+  repoKey?: string;
+  /** Its host-sanctioned branch, else its create-time one. */
+  branch: string;
+  primary?: true;
+  pr?: BoxPr;
+}
+
 export interface BoxPr {
   /** `owner/name`. */
   repo: string;
@@ -177,6 +188,10 @@ export interface Box {
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":
   // no known PR, no workspace, or the hosted path.
   pr?: BoxPr;
+  // One entry per repo, ONLY on a box with two or more (multi-repo-plan §5);
+  // absent on a single-repo box, whose `branch`/`pr` say it all. `branch`/`pr`
+  // above stay the primary's.
+  repos?: BoxRepoView[];
   // The box's agent declares a state backup (`AgentSyncSpec.stateBackup`), so
   // `POST /boxes/{id}/backup` captures its IDENTITY and not merely a workspace.
   // True for a service bot (openclaw); absent for a coding-agent box, whose
@@ -292,6 +307,15 @@ export interface Project {
    * client group projects by workspace without fetching the workspace listing.
    */
   workspaceId?: string;
+  /**
+   * `multi-repo`: a hub record holding several repos (`mr-` id,
+   * docs/plans/multi-repo-plan.md §3.5). Absent on a repo project.
+   */
+  kind?: 'multi-repo';
+  /** A multi-repo project's repos; `repo` and `originUrl` are the primary's. */
+  repos?: { url: string; path: string; primary?: true }[];
+  /** A multi-repo project's container folder per machine id. */
+  hosts?: Record<string, { folder: string; label?: string; seenAt: string }>;
   /**
    * The host repo's currently checked-out branch (`git rev-parse --abbrev-ref HEAD`),
    * i.e. the base a new box would fork from. `null` when detached, unavailable, or on

@@ -184,6 +184,12 @@ export interface BoxRegistration {
    * `hostMainRepo` cannot say this for a hub-built box (it is the hub's clone).
    */
   originFolder?: string;
+  /**
+   * The multi-repo project a hub built the box for (`mr-…`; multi-repo plan
+   * §3.5). A hub-built box has no origin folder to join it through. Kept from
+   * the first registration, like the origin stamp.
+   */
+  projectId?: string;
 }
 
 export interface BoxWorktree {
@@ -206,6 +212,22 @@ export interface BoxWorktree {
    * `branch`.
    */
   sanctionedBranch?: string;
+  /**
+   * This repo's `origin` (credential-free), registered by the host. The relay
+   * pushes, leases, pins the git account and targets gh from it, never from a
+   * URL the box sends. Absent on older registrations: the primary then uses
+   * the registration's `originUrl`.
+   */
+  originUrl?: string;
+  /** `repoKey` of `originUrl`, computed on the registering machine. */
+  repoKey?: string;
+  /**
+   * Set on every entry of a list that names ALL the box's repos (a cloud box
+   * recorded since multi-repo Phase 3). A cloud registration without it is the
+   * old single `/workspace` entry, whose nested repos are re-read from the
+   * host folder.
+   */
+  listed?: boolean;
 }
 
 export interface RelayEvent {
@@ -301,6 +323,8 @@ export interface RegisterBoxBody {
   originMachineLabel?: string;
   /** Folder on the origin machine the box was seeded from. */
   originFolder?: string;
+  /** The multi-repo project a hub built the box for (see `BoxRegistration.projectId`). */
+  projectId?: string;
 }
 
 /**

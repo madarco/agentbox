@@ -416,7 +416,11 @@
           {
             "location": "ash",
             "agent": "claude",
-            "projectId": "p1"
+            "projectId": "p1",
+            "tenant": {
+              "organizationId": "org_default",
+              "teamId": "team_default"
+            }
           }
         ]
       }

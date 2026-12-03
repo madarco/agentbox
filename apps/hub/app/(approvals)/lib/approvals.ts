@@ -63,13 +63,25 @@ async function visibleBoxes(
   }
 }
 
+/** A create job's approval names its organization; any other is its box's. */
+async function visibleApprovals(
+  handle: ApprovalsHandle,
+  all: readonly PendingApproval[],
+  filter: TenantFilter,
+): Promise<PendingApproval[]> {
+  const org = organizationOf(filter);
+  const boxBound = all.filter((p) => !p.organizationId);
+  const visible = await visibleBoxes(handle, [...new Set(boxBound.map((p) => p.boxId))], filter);
+  return all.filter((p) =>
+    p.organizationId ? org === null || p.organizationId === org : visible.has(p.boxId),
+  );
+}
+
 export async function listApprovals(
   handle: ApprovalsHandle,
   filter: TenantFilter,
 ): Promise<Approval[]> {
-  const all = handle.prompts.all();
-  const visible = await visibleBoxes(handle, [...new Set(all.map((p) => p.boxId))], filter);
-  return all.filter((p) => visible.has(p.boxId)).map(mapApproval);
+  return (await visibleApprovals(handle, handle.prompts.all(), filter)).map(mapApproval);
 }
 
 /**
@@ -86,10 +98,11 @@ export async function answerApproval(
   openedByClient?: boolean,
   filter: TenantFilter = DEFAULT_TENANT_SCOPE,
 ): Promise<ActionResult> {
-  const boxId = handle.prompts.boxFor(id);
-  if (!boxId || !(await visibleBoxes(handle, [boxId], filter)).has(boxId)) {
+  const entry = handle.prompts.all().find((p) => p.id === id);
+  if (!entry || (await visibleApprovals(handle, [entry], filter)).length === 0) {
     return { ok: false, error: 'no pending approval' };
   }
+  const boxId = entry.boxId;
   // The bool is the claim: several surfaces may race to open the same
   // `open-link`, and only the first one through here gets `ok: true`.
   if (!handle.prompts.resolve(id, answer, cancelled, openedByClient)) {

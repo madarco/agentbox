@@ -14,7 +14,7 @@ import {
   type WorkspaceRecord,
 } from '@agentbox/relay';
 import type { GithubPrSync } from '../../(workspaces)/lib/github-prs';
-import type { Box, BoxPr } from '../../../lib/boxes/types';
+import type { Box, BoxPr, BoxRepoView } from '../../../lib/boxes/types';
 
 interface PrCandidate extends BoxPr {
   /** The PR's earliest logged event: which of two PRs on one branch is newer. */
@@ -122,12 +122,18 @@ function branchesOf(box: Box): string[] {
 /**
  * Box ids are unique, so a box-id match is taken from any workspace. A branch
  * (`agentbox/<name>`) is not, so it matches only in the box's own workspace.
+ *
+ * A box with several repos (`box.repos`) reports its PRIMARY repo's PR here,
+ * when that repo's identity is known: one box opens a PR per repo, and the
+ * newest of them is not the box's.
  */
 export function prForBox(
   box: Box,
   indexes: ReadonlyMap<string, WorkspacePrIndex>,
   wsId: string | undefined,
 ): BoxPr | undefined {
+  const primary = box.repos?.find((r) => r.primary);
+  if (primary?.repoKey) return prForRepo(box, primary, indexes, wsId);
   const byId: PrCandidate[] = [];
   for (const idx of indexes.values()) byId.push(...(idx.byBoxId.get(box.id) ?? []));
   if (byId.length) return pickBoxPr(byId);
@@ -140,7 +146,56 @@ export function prForBox(
   return pickBoxPr(byBranch);
 }
 
-export type BoxPrOf = (box: Box) => BoxPr | undefined;
+/** Is a PR's `owner/name` the repo a `repoKey` (`github.com/owner/name`) names? */
+export function prIsOfRepo(repoKey: string, prRepo: string): boolean {
+  const key = repoKey.toLowerCase();
+  const repo = prRepo.toLowerCase();
+  return key === repo || key.endsWith(`/${repo}`);
+}
+
+/**
+ * One repo's PR: a candidate on the box's id or on this repo's branch, of this
+ * repo (`repoKey`). The pair is what tells two PRs on the same `agentbox/<box>`
+ * branch in two repos apart. No `repoKey`, no PR: a guess would put one repo's
+ * PR on another.
+ */
+export function prForRepo(
+  box: Pick<Box, 'id'>,
+  repo: Pick<BoxRepoView, 'repoKey' | 'branch'>,
+  indexes: ReadonlyMap<string, WorkspacePrIndex>,
+  wsId: string | undefined,
+): BoxPr | undefined {
+  const key = repo.repoKey;
+  if (!key) return undefined;
+  const out: PrCandidate[] = [];
+  const add = (list: readonly PrCandidate[] | undefined): void => {
+    for (const c of list ?? []) if (prIsOfRepo(key, c.repo) && !out.includes(c)) out.push(c);
+  };
+  for (const idx of indexes.values()) add(idx.byBoxId.get(box.id));
+  if (out.length === 0 && wsId && repo.branch) add(indexes.get(wsId)?.byBranch.get(repo.branch));
+  return pickBoxPr(out);
+}
+
+/** `box.repos` with each repo's PR, or undefined for a single-repo box. */
+export function reposWithPrs(
+  box: Box,
+  indexes: ReadonlyMap<string, WorkspacePrIndex>,
+  wsId: string | undefined,
+): BoxRepoView[] | undefined {
+  if (!box.repos) return undefined;
+  return box.repos.map((r) => {
+    const pr = prForRepo(box, r, indexes, wsId);
+    return pr ? { ...r, pr } : r;
+  });
+}
+
+/**
+ * The box's PR; `repos` gives `box.repos` with each repo's PR (undefined for a
+ * box with one repo). Both from the same index read.
+ */
+export type BoxPrOf = ((box: Box) => BoxPr | undefined) & {
+  repos?: (box: Box) => BoxRepoView[] | undefined;
+};
 
 export interface BoxPrLookup {
   /** A sync lookup for one `getData()`. Never rejects: a workspace that cannot be read has no PRs. */
@@ -201,22 +256,26 @@ export function createBoxPrLookup(opts: BoxPrLookupOptions = {}): BoxPrLookup {
         for (const id of cache.keys()) if (!listed.has(id)) cache.delete(id);
         if (indexes.size === 0) return NONE;
         const here = thisMachine();
-        return (box) => {
+        const wsOf = (box: Box): string | undefined =>
+          wsByProject.get(box.projectId) ??
+          workspaceForBox(
+            records,
+            {
+              projectId: box.projectId,
+              ...(box.projectRoot ? { projectRoot: box.projectRoot } : {}),
+              ...(box.originUrl ? { originUrl: box.originUrl } : {}),
+            },
+            here,
+          )?.id;
+        const prOf: BoxPrOf = (box) => {
           // Folder first, then the box's origin — the same join the timeline
           // writes its rows with, so a box with no checkout here (a cloud box,
           // or one built from a control box's throwaway clone) finds its PRs.
-          const wsId =
-            wsByProject.get(box.projectId) ??
-            workspaceForBox(
-              records,
-              {
-                ...(box.projectRoot ? { projectRoot: box.projectRoot } : {}),
-                ...(box.originUrl ? { originUrl: box.originUrl } : {}),
-              },
-              here,
-            )?.id;
+          const wsId = wsOf(box);
           return prForBox(box, indexes, wsId);
         };
+        prOf.repos = (box) => (box.repos ? reposWithPrs(box, indexes, wsOf(box)) : undefined);
+        return prOf;
       } catch {
         return NONE;
       }

@@ -68,3 +68,19 @@ describe('boxInProject', () => {
     expect(boxInProject(b, foreign)).toBe(false);
   });
 });
+
+describe('boxInProject in a folder of clones', () => {
+  // The folder has no origin and its boxes were built from clones on the hub:
+  // they belong to it through the multi-repo project a create from it linked.
+  const ctx = { root: '/Users/me/shop', origin: undefined, projectRootForeign: false };
+
+  it("matches the folder's project's boxes, and no other project's", () => {
+    const mine = box({
+      projectId: 'mr-00000000000000aa',
+      projectRoot: '/tmp/agentbox-hub-worker-1',
+    });
+    expect(boxInProject(mine, { ...ctx, projectId: 'mr-00000000000000aa' })).toBe(true);
+    expect(boxInProject(mine, { ...ctx, projectId: 'mr-00000000000000bb' })).toBe(false);
+    expect(boxInProject(mine, ctx)).toBe(false);
+  });
+});

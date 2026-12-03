@@ -13,7 +13,7 @@ import {
   killStaleHub,
 } from './lib/env.js';
 import { ab, poll } from './lib/exec.js';
-import { cleanupGithub, setTestRepo } from './lib/github.js';
+import { TEST_REPO, TEST_REPO_2, cleanupGithub, setTestRepo, setTestRepo2 } from './lib/github.js';
 import { bootstrapHome } from './lib/home.js';
 import { buildTarball, installTarball, latestTarball } from './lib/pack.js';
 import { isGreen, writeSummary, type RunSummary } from './lib/report.js';
@@ -34,7 +34,7 @@ const HELP = `pnpm e2e [options]   — pre-release e2e run (docs/release-e2e-pla
 
   --targets <list>     docker@mac,docker@linux,remote-docker,daytona,hetzner,vercel,e2b | all
                        (default docker@mac)
-  --scenarios <list>   s1..s8 (default all)
+  --scenarios <list>   s1..s9 (default all)
   --reuse-bake         keep the previous run's bakes; S1 checks them instead of re-baking
   --no-build           reuse the last packed tarball instead of rebuilding
   --tarball <path>     install this tarball (implies --no-build)
@@ -42,6 +42,7 @@ const HELP = `pnpm e2e [options]   — pre-release e2e run (docs/release-e2e-pla
   --no-judge           skip the AI judge (its steps still capture evidence)
   --no-tray            skip the macOS tray steps
   --repo <owner/name>  GitHub test repo (default madarco/agentbox-test-repo)
+  --repo2 <owner/name> second GitHub test repo, S9's multi-repo boxes (default madarco/test)
   --run-id <id>        reuse a run id (default: generated)
   --worker             internal: run targets only, no pack/sweep (used on the Linux VM)
 `;
@@ -134,6 +135,7 @@ async function main(): Promise<number> {
       'no-judge': { type: 'boolean', default: false },
       'no-tray': { type: 'boolean', default: false },
       repo: { type: 'string' },
+      repo2: { type: 'string' },
       'run-id': { type: 'string' },
       worker: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
@@ -146,6 +148,7 @@ async function main(): Promise<number> {
   }
   assertIsolatedHome();
   if (values.repo) setTestRepo(values.repo);
+  if (values.repo2) setTestRepo2(values.repo2);
 
   const targets = parseTargets(values.targets);
   const scenarioIds = values.scenarios.split(',').map((s) => s.trim().toLowerCase());
@@ -204,6 +207,7 @@ async function main(): Promise<number> {
           scenarios: scenarioIds,
           keep: values.keep,
           judge: opts.judge,
+          repos: [TEST_REPO, TEST_REPO_2],
         })
       : Promise.resolve([] as ScenarioResult[]),
   ]);

@@ -1,6 +1,7 @@
 # Several repos in one box: plan
 
-Status: **accepted** (owner, 2026-12-02). Design only; no product code ships with this doc.
+Status: **accepted** (owner, 2026-12-02; revised the same day: the multi-repo unit is the **project**, not the
+workspace, §3.5). Design only; no product code ships with this doc. Integration branch: `feat/multi_repo`.
 
 Replaces Phases 2-7 of [`box-sources-plan.md`](../box-sources-plan.md). Its Phase 1 (repo key, checkouts
 registry) is done and is used here. Its Phase 5b (repo-less boxes from the hub) stays there, rebased on the API
@@ -22,9 +23,13 @@ explicit first:
 2. `repos:` in the top `agentbox.yaml`;
 3. a scan of the folder the create runs in (today's detection: root repo plus first-level clones).
 
+A box still belongs to exactly one **project**, and a project may now hold several repos (§3.5): a repo project
+(today's) can bring extras through its committed `repos:`, and a multi-repo project (a container folder on the PC, a
+hub record with a generated id on a control box) lists its repos itself. The workspace stays a planning unit.
+
 `agentbox.yaml` stays one file at `/workspace/agentbox.yaml`. It either sets up every repo itself (`cwd: web`),
 or pulls in the repos' own files with `include:`. In a folder of clones that top file lives in the container
-folder; on a control box the hub keeps it on the **workspace**.
+folder; on a control box the hub keeps it on the **project** record.
 
 Inside the box nothing new is needed: `git`, `gh` and `agentbox-ctl` already send their cwd, and the relay
 resolves it to the right repo. On the host, `agentbox git` gains `--repo`. A box with one repo behaves and prints
@@ -90,8 +95,9 @@ exactly as today.
 | 25 | git shim | `sandbox-docker/scripts/git-shim` | Bug 8 | 1 |
 | 26 | Tenancy | hub create, `box-redaction.ts` | Extra URLs need the owner check and redaction | 6 |
 
-Stays on the primary (no change planned): project id and card, workspace join, checkpoint key, memory, history,
-skills, custody seed and `.env` on a control box, `--from-branch` / `--use-branch`, `agentbox fork`.
+Stays with the box's **project** (no per-repo change planned): project id and card, workspace join, checkpoint key,
+custody seed and `.env` on a control box. Stays on the primary repo: memory, history, skills, `--from-branch` /
+`--use-branch`, `agentbox fork`.
 
 ## 3. Model
 
@@ -110,6 +116,8 @@ repoKey?: string;     // repoProjectKey(originUrl), from box-sources Phase 1
 - **Primary** = the `kind: 'root'` entry. With no root repo (a folder of clones), the one named `primary` in the
   request or yaml, else the first by path, recorded so it never changes by itself.
 - A root entry with no `originUrl` falls back to `reg.originUrl`. Old boxes keep working with no migration.
+- The primary repo is a git notion only (the default target of single-value fields such as `Box.branch`). Which
+  project a box belongs to is decided by the project (§3.5), never derived from the primary.
 
 ### 3.2 Layouts
 
@@ -140,8 +148,34 @@ per repo, so a `-2` may differ between repos; the record holds each.
   account fails closed, as today.
 - **Sanctioned branch:** per entry.
 - **Approvals:** on a box with several repos the text names the repo (`push agentbox/fix to web`).
-- **Tenancy:** every URL on a hub create passes the same owner check and redaction as `repoUrl`, under the
-  caller's tenant.
+- **Tenancy:** every URL on a hub create passes the same checks and redaction as `repoUrl`, under the
+  caller's tenant. Today those are shape checks only; the owner check is backlog (§9).
+
+### 3.5 Projects
+
+A box belongs to one project (`Box.projectId`), as today. A project may hold several repos. Two kinds:
+
+| Kind | On the PC | On the hub | Repos | Its `agentbox.yaml` |
+|---|---|---|---|---|
+| **Repo project** (today's) | the repo folder, id `hashProjectPath(folder)` | id from the repo (`repo:<repoKey>` style), as today | the repo, plus extras its committed `repos:` lists (root layout) | the committed file |
+| **Multi-repo project** | the container folder (already a project today through its `agentbox.yaml`, `packages/config/src/paths.ts:38`) | a record with a **generated id** | its `repos:` / the record's list | the container folder's file; on the hub, stored on the record (§4.4) |
+
+- **Hub record** for a multi-repo project: `{ id, name, repos: [{ url, path, primary? }], config?, configUpdatedAt?,
+  hosts: { <machineId>: { folder } } }`. The `hosts` map links each PC's container folder to the record, the same
+  pattern workspace records use, so a second PC finds the same project. A PC creating from a container folder looks
+  the record up by `(machineId, folder)`, and registers it on first use.
+- **Repo projects keep their ids**, so nothing migrates. A repo project never turns into a multi-repo one by adding
+  extras: the committed `repos:` covers that.
+- **One repo, several projects** is allowed ("api" alone and "shop" = api + web). Repo-to-project stops being
+  one-to-one, so PR sync, timeline rows and the workspace join go through the box (`box -> project`), never
+  `repo -> project`. Phase 6a audits the places that assume one project per repo (`projects/lib/project-key.ts`,
+  `project-list.ts`, `workspace-store.ts` `workspaceForBox`, custody slugs).
+- **Checkpoints** of a multi-repo project are keyed `project:<id>`; repo projects keep `repo:<key>` (hub) and the
+  folder hash (PC).
+- **Workspace:** planning only. A `WorkspaceProject` entry can point at a multi-repo project (`projectId`) instead of
+  a single `repoUrl`. A box's workspace is its project's workspace.
+- **Tray and web UI:** a multi-repo box is one row under its project: one Open Web (the one service that claims the
+  box web URL), one agent session. Per repo: PR badges and the git submenu only (Phase 7).
 
 ## 4. Declaring the repos
 
@@ -167,7 +201,7 @@ Where the top file is:
 |---|---|---|
 | Folder of clones | `<container folder>/agentbox.yaml` | every repo |
 | Root repo with extras | the primary repo's `agentbox.yaml` | the extras (the root is implicit) |
-| Hub-created box of a workspace | the workspace's stored file (§4.4) | every repo |
+| Hub-created box of a multi-repo project | the project's stored file (§4.4) | every repo |
 
 Resolving each entry:
 
@@ -182,9 +216,9 @@ With `repos:` absent, the folder scan decides, as today. With both, `repos:` win
 it is left out with a warning.
 
 **Trust.** A file in a repo can name URLs the hub would clone with its token. On a hub create, URLs from a
-**committed** file (root layout, read after cloning the primary) that are not already projects of the caller's
-workspace need a host approval that shows each URL, like `tools:`. The workspace's stored file is written by an
-authenticated user, so its URLs only pass the tenancy check.
+**committed** file (root layout, read after cloning the primary) that are not already repos of a project the caller
+can see need a host approval that shows each URL, like `tools:`. A multi-repo project's stored file is written by an
+authenticated admin, so its URLs only pass the tenancy check.
 
 ### 4.2 `include:` in agentbox.yaml
 
@@ -212,24 +246,30 @@ Include rules:
 - **CLI:** `--repo <url-or-folder>[:<path>][@<base>]`, repeatable, on `agentbox create` and the agent commands.
   A folder is resolved on the PC (its origin plus this machine's checkout); a URL means a clone. It replaces
   `repos:` for that box.
-- **API:** `POST /api/v1/boxes` gains `repos: [{ url, path, base?, primary? }]` and optional `workspaceId`.
-  Exactly one of `projectId`, `repoUrl`, `repos`; `repoUrl` stays as sugar for one repo at the root. `repos: []`
-  with a non-empty carry is box-sources Phase 5b. `GET /boxes` and the hub's create job carry the list.
-- **Web New box modal:** with a workspace selected, the repo list prefilled from the workspace's file (`repos:`),
-  else from its projects; the user ticks which to include.
+- **API:** `POST /api/v1/boxes` with a `projectId` of a multi-repo project takes that project's repos and stored
+  config. An optional `repos: [{ url, path, base?, primary? }]` overrides the list for that box (a subset, or a
+  one-off set with no project). Exactly one of `projectId`, `repoUrl`, `repos`; `repoUrl` stays as sugar for one
+  repo at the root. `repos: []` with a non-empty carry is box-sources Phase 5b. `GET /boxes` and the hub's create
+  job carry the list.
+- **Web New box modal:** on a multi-repo project, the project's repos ticked by default; the user may untick some.
 - **CLI to a control box:** from a folder of clones, the CLI sends the repos it found (or its `repos:`) and the top
   `agentbox.yaml`, instead of falling back to a local build (row 10).
 
-### 4.4 The workspace's agentbox.yaml (control box)
+### 4.4 A multi-repo project's agentbox.yaml (control box)
 
-A control box has no container folder, so the hub keeps one `agentbox.yaml` per workspace:
+A control box has no container folder, so the hub keeps the top `agentbox.yaml` on the multi-repo project record
+(§3.5):
 
-- Stored on the workspace record (`config?: string`, raw YAML, validated on save), behind
-  `GET/PUT /api/v1/workspaces/{id}/config`, edited in a modal in the web UI.
-- On a hub create with `workspaceId`, the worker writes it to `/workspace/agentbox.yaml` after cloning; its
-  `repos:` is the default list.
-- A CLI create from a folder sends its own top file, which wins for that box. Keeping the hub copy in step with a
-  PC's folder file is explicit (`agentbox workspace config push|pull`), never automatic.
+- `config?: string` (raw YAML, validated on save), behind `GET/PUT /api/v1/projects/{id}/config`, edited in a modal
+  on the project page. Admin only, since it can carry environment values. A repo project has no stored file: its
+  committed file is the one.
+- On a hub create of that project, the worker writes it to `/workspace/agentbox.yaml` after cloning; its `repos:`
+  must match the record's list (the record is the source; saving a file whose `repos:` differs updates the record's
+  list, after the same tenancy checks).
+- A CLI create from a container folder sends its own top file, which wins for that box. Keeping the hub copy in step
+  with the folder's file is explicit (`agentbox project config push|pull`), never automatic.
+- First built on the workspace record (#601); Phase 6a moves it to the project and deletes the workspace field and
+  routes (unreleased, no alias).
 
 ## 5. Commands
 
@@ -266,7 +306,7 @@ single-repo boxes: bug 1 (an unregistered nested repo is refused instead of push
 
 ## 6. Phases
 
-Each phase is one box of work and one PR into `nightly`, with the public docs (`apps/web/content/docs/`) updated in
+Each phase is one box of work and one PR into `feat/multi_repo`, with the public docs (`apps/web/content/docs/`) updated in
 the same PR. Live checks confirm effects (`git log` on the host or the remote, not exit codes).
 
 ### Phase 1: the silent push bugs, single-repo boxes too (S/M)
@@ -320,19 +360,44 @@ edit to an included file.
 **Verify:** docker box from a root repo whose yaml lists an extra checked out elsewhere on the PC; a hetzner box from
 a container folder whose `repos:` names a repo the PC has never cloned (cloned by URL). Push from each repo.
 
+### Phase 6a: multi-repo projects on the hub (M/L)
+
+- The multi-repo project record (§3.5): generated id, `repos`, `config`, `hosts` map; store, `/api/v1/projects`
+  routes (create with several repo URLs, list, get, update repos, delete), `Project` payload gains `repos[]`
+  (additive; `repo` stays the primary's for older readers).
+- Move the stored `agentbox.yaml` from the workspace (#601) to the project: `GET/PUT /projects/{id}/config`,
+  `agentbox project config push|pull`, the modal on the project page. Delete the workspace field and routes.
+- PC side: a container folder maps to its record by `(machineId, folder)`; first use registers it.
+- `WorkspaceProject` may point at a multi-repo project.
+- Audit and fix the one-project-per-repo assumptions (§3.5): project card grouping, workspace join, custody slugs,
+  PR sync joins through the box.
+- Web UI: "New project" with several repo URLs (in a modal); the project page lists its repos.
+- Tray: projects with several repos show as today (one row per box); note any payload it needs.
+
+**Verify:** with the hub from the branch: create a multi-repo project from the web UI and from a PC container folder
+(the same folder on the PC maps to the same record after a hub restart); store and read its config; a workspace lists
+it; a repo that belongs to two projects keeps each project's boxes on its own card.
+
 ### Phase 6: control box (L)
 
-- API `repos` and `workspaceId` (§4.3), create job and worker clone per repo with its own account, then the
-  existing seed. Push through the hub's scratch repo per entry (bug 7). Tenancy per URL (row 26).
-- Workspace `config` (§4.4): store, `/api/v1` route, web modal; the worker writes it into the box.
+- Create from a multi-repo project's `projectId`, or with `repos` (§4.3): create job and worker clone per repo with
+  its own account, then the existing seed; the worker writes the project's stored config into the box. Push through
+  the hub's scratch repo per entry (bug 7). Tenancy per URL (row 26). Checkpoints keyed `project:<id>`.
 - Trust for a committed `repos:` (§4.1): approval per new URL.
-- CLI routes a folder-of-clones create to the hub with its list and top file (row 10).
-- Web New box modal: repo multi-select prefilled from the workspace.
+- CLI routes a container-folder create to the hub with its project id, list and top file (row 10).
+- Web New box modal: the project's repos, ticked by default.
+
+Status: hub side done (#609); CLI routing (row 10) and the committed-`repos:` approval done (Phase 6b). The CLI
+sends a folder of clones as `projectId` + `repos` + `config` (the folder's top file, an additive body field). One
+gate per path: a local build keeps the PC prompt (#608); any create a control box builds from a repo gets the hub
+approval (keyed by the job id, 15-minute expiry), which the asking CLI answers in its terminal. Left: `--repo`
+from inside a repo on a hub route (no body shape for root plus extras), service agents from a container folder,
+and the folder's own `carry:` on a hub create. The real Hetzner verify below is still open.
 
 **Verify:** on a real Hetzner control box (`hub deploy hetzner --ref <branch>`), with the PC off: create a box from
-the web UI for a workspace with two repos and a stored config; services from both repos run; push and open a PR
-from each, confirmed on GitHub. Then the same from the CLI in a folder of clones. A committed `repos:` with a new URL
-raises the approval.
+the web UI for a multi-repo project with two repos and a stored config; services from both repos run; push and open
+a PR from each, confirmed on GitHub. Then the same from the CLI in the container folder. A committed `repos:` with a
+new URL raises the approval. Checkpoint the box and create from the checkpoint.
 
 ### Phase 7: host commands, payload, web UI and tray (M/L)
 
@@ -352,13 +417,19 @@ box's output is unchanged against the snapshots.
 1. **Declaring repos:** `repos:` in the top `agentbox.yaml`, plus `--repo` and the API list, with the folder scan
    as the default. Supersedes box-sources Decision 1's "primary yaml only".
 2. **Several agentbox.yaml files:** explicit `include:` from the one top file; or a single file for all repos.
-3. **Container folder's file on a control box:** kept on the workspace, edited in the web UI.
+3. **Container folder's file on a control box:** kept on the multi-repo **project** record, edited in the web UI
+   (revised: first decided on the workspace).
 4. **Branch names:** `agentbox/<box>` in every repo for new boxes.
 5. **Repos not in the box's list:** pushes refused.
 6. **Extras:** one level under `/workspace`.
 7. **Host commands:** `--repo`, with the defaults in §5. Single-repo output unchanged.
 8. **Submodules:** out of scope, documented as unsupported.
 9. **Bugs 1, 2 and 8 first** (Phase 1), ahead of the roadmap, because they lose or misplace work today.
+10. **The multi-repo unit is the project** (§3.5). A box belongs to one project; the workspace stays planning only.
+11. **Hub id of a multi-repo project:** generated, linked to each PC's container folder by a `hosts` map on the record.
+12. **One repo may belong to several projects;** joins go through the box.
+13. **Repo projects keep committed `repos:`** for extras (root layout); anything with no owning repo is a multi-repo
+    project.
 
 ## 8. Risks
 
@@ -378,4 +449,7 @@ box's output is unchanged against the snapshots.
 | Repos in other folders on docker without `repos:` (`agentbox claude --with ../web`) | Phase 5 resolution |
 | Custody seed, `.env` and memory per repo | On demand |
 | Submodule init, repos deeper than one level | On demand |
-| Two-way sync of the workspace config with a PC's folder file | §4.4 |
+| Two-way sync of a multi-repo project's stored config with a PC's folder file | §4.4 |
+| `ifUpdatedAt` precondition (409) on `PUT .../config`, so a CLI push and a web edit cannot silently overwrite each other | §4.4 |
+| Pushes from a shallow hub box clone fail ("Failed to traverse parents"); fix in progress on `nightly` | Blocks Phase 6 live tests |
+| **Owner check per URL** (row 26 is shape-only today). Map each organization to the git accounts (and repo owners) it may use, and check every URL a create clones against it: `repoUrl`, `repos`, a project's list. Key custody seeds (`projects/<slug>/seed`) by organization too, so one organization's seed never lands in another's box. Same gap for `repoUrl` today; harmless while a hub runs one organization. See [`hub-git-accounts-backlog.md`](../hub-git-accounts-backlog.md) | Phase 6; teams (Stage 2) |

@@ -170,6 +170,23 @@ const workspaceProjects = z
           .describe(
             "The project's `origin` remote. Without one the project is host-local: no other machine can join a box to it.",
           ),
+        repos: z
+          .array(
+            z.object(
+              {
+                url: z.string({ error: 'project.repos[].url is required' }).max(2048),
+                path: z.string().max(100).optional(),
+                primary: z.boolean().optional(),
+              },
+              { error: 'project.repos must be a list of { url, path?, primary? }' },
+            ),
+            { error: 'project.repos must be a list of { url, path?, primary? }' },
+          )
+          .max(32, 'too many repos (max 32)')
+          .optional()
+          .describe(
+            'Set when the folder is a container of clones (a multi-repo project): its repos. The hub links the folder to its multi-repo project, creating it on first use, and the workspace project takes that id. Needs `machineId`.',
+          ),
       },
       { error: 'each project must be an object' },
     ),
@@ -219,6 +236,10 @@ export const workspaceProjectSchema = z
       ),
     name: z.string(),
     repoUrl: z.string().optional().describe('The `origin` remote, as the scanner saw it.'),
+    projectId: z
+      .string()
+      .optional()
+      .describe('The multi-repo project this entry is (`mr-` id); `id` is the same.'),
   })
   .describe(
     'One project in a workspace, identified by its REPO: the same repo is a different folder on every machine, and a control box has no folder at all.',

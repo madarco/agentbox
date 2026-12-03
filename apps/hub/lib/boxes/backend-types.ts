@@ -3,7 +3,11 @@ import type { HostSessionsBackend } from '../../app/(history)/lib/history-host';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
 import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
-import type { CheckoutBackend, ProjectsBackend } from '../../app/(projects)/lib/backend-types';
+import type {
+  CheckoutBackend,
+  MultiRepoProjectsBackend,
+  ProjectsBackend,
+} from '../../app/(projects)/lib/backend-types';
 import type {
   ManagerBackend,
   TimelineBackend,
@@ -77,6 +81,7 @@ export interface HubBackend
     TimelineBackend,
     CheckoutBackend,
     ProjectsBackend,
+    MultiRepoProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
     SystemBackend,

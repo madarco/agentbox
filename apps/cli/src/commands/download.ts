@@ -11,6 +11,10 @@ import {
   unpauseBox,
 } from '@agentbox/sandbox-docker';
 import {
+  BoxRepoError,
+  boxRepos,
+  isMultiRepoBox,
+  resolveBoxRepo,
   agentWorkspaceArtifactPaths,
   isAgentWorkspaceArtifact,
   parseItemizedEntries,
@@ -43,6 +47,7 @@ interface DownloadOpts {
   name?: string;
   keep?: string;
   agent?: string;
+  repo?: string;
 }
 
 /**
@@ -102,9 +107,25 @@ export const downloadCommand = new Command('download')
   .option('--name <bot>', 'bot name for --backup (default: the box name)')
   .option('--keep <n>', 'backups to keep for --backup (default: 3)')
   .option('--agent <id>', "agent whose state --backup captures (default: the box's)")
+  .option(
+    '--repo <name>',
+    "on a box with several repos: only this repo's files (its folder under /workspace, its origin repo name, or . for the primary)",
+  )
   .action(async (idOrName: string | undefined, opts: DownloadOpts) => {
     try {
       let box = await resolveBoxOrExit(idOrName);
+      // A box with several repos selects each repo by its own git; `--repo`
+      // narrows to one. A single-repo box keeps the one-list selection.
+      const multi = isMultiRepoBox(box);
+      let only: ReturnType<typeof resolveBoxRepo> | undefined;
+      if (opts.repo !== undefined) {
+        if (opts.backup) {
+          throw new BoxRepoError('--repo does not apply to --backup (a backup is the whole box)');
+        }
+        const picked = resolveBoxRepo(box, opts.repo);
+        if (multi) only = picked;
+      }
+      const repoSelection = multi ? { repos: boxRepos(box), ...(only ? { only } : {}) } : {};
       const isCloud = (box.provider ?? 'docker') !== 'docker';
       const envPatterns = opts.withEnv ? [...DEFAULT_ENV_PATTERNS, ...opts.pattern] : undefined;
 
@@ -141,6 +162,7 @@ export const downloadCommand = new Command('download')
             dryRun: o.dryRun,
             noRefresh: o.noRefresh,
             skipPaths: o.skipPaths,
+            ...repoSelection,
           });
       } else {
         const insp = await inspectBox(box.id);
@@ -163,6 +185,7 @@ export const downloadCommand = new Command('download')
             envPatterns,
             noRefresh: o.noRefresh,
             skipPaths: o.skipPaths,
+            ...repoSelection,
           });
           return {
             hostPath: r.hostPath,
@@ -300,6 +323,10 @@ export const downloadCommand = new Command('download')
         );
       }
     } catch (err) {
+      if (err instanceof BoxRepoError) {
+        process.stderr.write(`agentbox download: ${err.message}\n`);
+        process.exit(err.exitCode);
+      }
       handleLifecycleError(err);
     }
   });

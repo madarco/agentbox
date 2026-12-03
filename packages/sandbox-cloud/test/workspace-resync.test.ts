@@ -20,6 +20,8 @@ function routeExeca(args: string[]): { exitCode: number; stdout: string; stderr:
     // batch-check echoes: present commits get "<sha> commit <n>", absent "<sha> missing".
     return { exitCode: 0, stdout: `${BOX_TIP} missing\n${BASE} commit 42`, stderr: '' };
   }
+  // HOST_TIP is not in the box's history (the host moved on).
+  if (j.includes('merge-base --is-ancestor')) return { exitCode: 1, stdout: '', stderr: '' };
   if (j.includes('stash create')) return { exitCode: 0, stdout: '', stderr: '' }; // clean host
   if (j.includes('bundle create')) return { exitCode: 0, stdout: '', stderr: '' };
   if (j.includes('update-ref')) return { exitCode: 0, stdout: '', stderr: '' };
@@ -81,6 +83,25 @@ describe('resyncCloudWorkspace pre-fetch', () => {
     // (that would drop in-box commits). Merge-only.
     expect(boxExec.some((c) => /reset\s+--hard/.test(c))).toBe(false);
     expect(boxExec.some((c) => /checkout\s+-f/.test(c))).toBe(false);
+  });
+
+  it('ships only the host stash when the host tip is already in the box (box branch pushed back)', async () => {
+    const STASH = 'd'.repeat(40);
+    execaMock.mockImplementation((_bin: string, args: string[]) => {
+      const j = args.join(' ');
+      if (j.includes('merge-base --is-ancestor'))
+        return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+      if (j.includes('stash create'))
+        return Promise.resolve({ exitCode: 0, stdout: STASH, stderr: '' });
+      return Promise.resolve(routeExeca(args));
+    });
+    await resyncCloudWorkspace(makeBackend('hetzner'), handle, [worktree]);
+    const bundle = execaMock.mock.calls
+      .map((c) => (c[1] as string[]).join(' '))
+      .find((c) => c.includes('bundle create'));
+    expect(bundle).toContain('refs/agentbox-resync/stash');
+    expect(bundle).not.toContain('refs/agentbox-resync/target');
+    expect(boxExec.some((c) => c.includes(`stash apply ${STASH}`))).toBe(true);
   });
 
   it('overlays untracked only (no bundle, no merge) when no shared ancestor exists', async () => {

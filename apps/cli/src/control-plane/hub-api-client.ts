@@ -13,7 +13,13 @@
 import { parseAgentStatusEntry } from '@agentbox/core';
 import { isEphemeralWorkerClone, projectBaseName } from '@agentbox/config';
 import { BOX_WORKSPACE, openOnHost } from '@agentbox/sandbox-core';
-import type { AgentId, AgentLiveUsageView, AgentMode, AgentStatusMap } from '@agentbox/core';
+import type {
+  AgentId,
+  AgentLiveUsageView,
+  AgentMode,
+  AgentStatusMap,
+  BoxRepoSource,
+} from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
 import type { LabScheduleInput, LabStartInput } from '@agentbox/hub-api';
@@ -31,6 +37,8 @@ import type { HubContractClient } from './hub-contract-client.js';
  */
 export interface HubApiBox {
   id: string;
+  /** A box with two or more repos: each one's folder (`.` at /workspace), key and branch. */
+  repos?: Array<{ path: string; repoKey?: string; branch: string; primary?: boolean }>;
   /** Named LLM account per agent (`{ claude: 'work' }`); absent = default logins. */
   accounts?: Record<string, string>;
   /** Each agent's subscription, `<agent>/<account>` (a borrower under its lender). */
@@ -254,13 +262,19 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
   remoteHost?: string;
   dangerouslySkipPermissions?: boolean;
   promptAnswers?: { id: string; value: string; cancelled?: boolean }[];
+  /** The repos resolved on this machine (`--repo` / `repos:`); host folders, so local hub only. */
+  localRepos?: BoxRepoSource[];
 }
 
 /** Body for `POST /api/v1/boxes` — mirrors the hub's `CreateBoxInput`. */
 export interface HubApiCreateBoxInput {
-  /** Exactly one of projectId / repoUrl. */
+  /** Exactly one of projectId / repoUrl / repos; `repos` may narrow a multi-repo projectId. */
   projectId?: string;
   repoUrl?: string;
+  /** Several repos, each cloned into `/workspace/<path>` (multi-repo plan §4.3). */
+  repos?: { url: string; path?: string; base?: string; primary?: boolean }[];
+  /** The box's top agentbox.yaml (with `repos` only): wins over the project's stored file. */
+  config?: string;
   /**
    * The origin as the checkout spells it, when it is an `~/.ssh/config` alias
    * and `repoUrl` carries the expansion (with repoUrl only).
@@ -638,9 +652,44 @@ export interface HubApiWorkspaceAdd {
   machineId?: string;
   root: string;
   name?: string;
-  projects: { path: string; name?: string; repoUrl?: string }[];
+  /** `repos` marks a container folder of clones: the hub links it to its multi-repo project. */
+  projects: {
+    path: string;
+    name?: string;
+    repoUrl?: string;
+    repos?: { url: string; path?: string; primary?: boolean }[];
+  }[];
   /** Refresh this record instead of matching by (host, root) then by repo. */
   id?: string;
+}
+
+/** One repo of a multi-repo project. */
+export interface HubApiProjectRepo {
+  url: string;
+  path: string;
+  primary?: true;
+}
+
+/** A multi-repo project record (`POST /projects/multi-repo`). */
+export interface HubApiMultiRepoProject {
+  id: string;
+  name: string;
+  repos: HubApiProjectRepo[];
+  hosts: Record<string, { folder: string; label?: string; seenAt: string }>;
+  configUpdatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A project as `GET /projects` lists it (the fields the CLI reads). */
+export interface HubApiProject {
+  id: string;
+  name: string;
+  repo?: string;
+  kind?: 'multi-repo';
+  repos?: HubApiProjectRepo[];
+  hosts?: Record<string, { folder: string; label?: string; seenAt: string }>;
+  workspaceId?: string;
 }
 
 /** One machine's checkout of one repo (`GET /checkouts`). */
@@ -2237,13 +2286,20 @@ export class HubApiClient {
    * with `global`.
    */
   listCheckpoints(
-    opts: { project?: string; repo?: string; subdir?: string; global?: boolean } = {},
+    opts: {
+      project?: string;
+      repo?: string;
+      subdir?: string;
+      projectId?: string;
+      global?: boolean;
+    } = {},
   ): Promise<HubApiCheckpointListing> {
     return this.call(
       (api) =>
         api.projects.checkpoints.list({
           ...(opts.global ? { global: '1' } : {}),
           ...(opts.project !== undefined ? { project: opts.project } : {}),
+          ...(opts.projectId !== undefined ? { projectId: opts.projectId } : {}),
           ...(opts.repo !== undefined ? repoScope(opts.repo, opts.subdir) : {}),
         }) as Promise<HubApiCheckpointListing>,
     );
@@ -2556,6 +2612,41 @@ export class HubApiClient {
     return normalizeWorkspace(
       await this.call((api) => api.workspaces.rename({ params: { id }, body: { name } })),
     );
+  }
+
+  /** Every project the hub lists, multi-repo ones included (`kind: 'multi-repo'`). */
+  async listProjects(): Promise<HubApiProject[]> {
+    return (await this.call((api) => api.projects.list({}))).projects as HubApiProject[];
+  }
+
+  /**
+   * Create a multi-repo project, or with `host` find-or-create the one linked to
+   * that machine's container folder.
+   */
+  createMultiRepoProject(body: {
+    name: string;
+    repos: { url: string; path?: string; primary?: boolean }[];
+    host?: { machineId: string; folder: string; label?: string };
+  }): Promise<{ project: HubApiMultiRepoProject; created: boolean }> {
+    return this.call((api) => api.projects.createMultiRepo(body));
+  }
+
+  /** A multi-repo project's stored agentbox.yaml; `config` is null when none is stored. */
+  getProjectConfig(id: string): Promise<{ config: string | null; updatedAt?: string }> {
+    return this.call((api) => api.projects.getConfig({ id }));
+  }
+
+  /** Store (empty clears) a multi-repo project's agentbox.yaml; unknown top-level keys come back as warnings. */
+  putProjectConfig(
+    id: string,
+    config: string,
+  ): Promise<{
+    config: string | null;
+    updatedAt?: string;
+    warnings: string[];
+    repos?: HubApiProjectRepo[];
+  }> {
+    return this.call((api) => api.projects.putConfig({ params: { id }, body: { config } }));
   }
 
   async listTasks(wsId: string, filter: HubApiTaskFilter = {}): Promise<HubApiTask[]> {

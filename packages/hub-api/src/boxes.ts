@@ -18,7 +18,7 @@ import { perfTurnGroupSchema } from './benchmarks.js';
 import { describe as describeMini } from 'zod/mini';
 import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
-import { branchListSchema } from './projects.js';
+import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
 
 const isoDate = z.iso.datetime();
@@ -270,6 +270,46 @@ export const boxSchema = z.object({
       "The box's pull request: matched in its workspace timeline by box id, else by the box branch against the PR head; the newest wins, an open one over a merged or closed one. `state` is the last GitHub sync's when the hub has one, else the log's. ABSENT means no data: no known PR, no workspace, or the hosted plane.",
     )
     .optional(),
+  repos: z
+    .array(
+      z.object({
+        path: z
+          .string()
+          .describe(
+            '`.` for the repo at /workspace, else its folder under it (`web`). What `repo` on the git routes takes.',
+          ),
+        repoKey: z
+          .string()
+          .describe("The repo's identity (`github.com/owner/name`). Absent on old records.")
+          .optional(),
+        branch: z
+          .string()
+          .describe(
+            "The repo's branch: the one the host last put it on (`checkout`/`branch` with `repo`), else its create-time box branch.",
+          ),
+        primary: z
+          .boolean()
+          .describe(
+            '`true` on the primary repo, the one `branch` and `pr` describe; absent on the others.',
+          )
+          .optional(),
+        pr: z
+          .object({
+            repo: z.string(),
+            number: z.number(),
+            url: z.string().optional(),
+            state: z.enum(['open', 'ready', 'merged', 'closed']),
+          })
+          .describe(
+            "This repo's pull request: a timeline PR of this repo (`repoKey`) on the box's id or this repo's branch. Absent: none known, or no `repoKey`.",
+          )
+          .optional(),
+      }),
+    )
+    .describe(
+      "The box's repos, one entry each, in recorded order. PRESENT ONLY on a box with two or more repos: a single-repo box has no `repos` (its `branch` and `pr` say it all). `branch` and `pr` stay the primary's.",
+    )
+    .optional(),
   agentStatus: z
     .record(
       z.string(),
@@ -430,17 +470,61 @@ export const boxSchema = z.object({
   sandboxClass: z.string().describe('Daytona sandbox class.').optional(),
 });
 
+export const createRepoSchema = z.object({
+  url: z
+    .string()
+    .max(2048)
+    .describe(
+      'Credential-free git URL. A local path, `file:` or a URL with a password is refused.',
+    ),
+  path: z
+    .string()
+    .max(100)
+    .describe(
+      'Its folder under `/workspace`: one segment, no leading dot. Default: the repo name (from the project when it lists the repo).',
+    )
+    .optional(),
+  base: z
+    .string()
+    .max(255)
+    .describe(
+      "Branch or tag the box's `agentbox/<box>` branch forks from in this repo. Default: its HEAD.",
+    )
+    .optional(),
+  primary: z
+    .boolean()
+    .describe(
+      "The box's primary repo (`Box.branch`, `originUrl`). At most one; default: the project's primary, else the first.",
+    )
+    .optional(),
+});
+
 export const createBoxSchema = z.object({
   projectId: z
     .string()
     .describe(
-      'Project to build from. Exactly one of projectId / repoUrl. A projectId whose folder is absent on this machine (the normal case on a control box) routes to the control-plane clone queue.',
+      'Project to build from. Exactly one of projectId / repoUrl / repos, except that `repos` may narrow a multi-repo projectId. A projectId whose folder is absent on this machine (the normal case on a control box) routes to the control-plane clone queue; a multi-repo project (`mr-…`) clones each of its repos and writes its stored agentbox.yaml.',
     )
     .optional(),
   repoUrl: z
     .string()
     .describe(
-      "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl. A client whose origin uses an `~/.ssh/config` host alias sends the alias-expanded URL here (`git@github.com:org/repo`), never the alias: the hub cannot resolve it.",
+      "Repo origin to clone from, when the project has no folder on the hub's machine. Exactly one of projectId / repoUrl / repos. A client whose origin uses an `~/.ssh/config` host alias sends the alias-expanded URL here (`git@github.com:org/repo`), never the alias: the hub cannot resolve it.",
+    )
+    .optional(),
+  repos: z
+    .array(createRepoSchema)
+    .min(1)
+    .max(32)
+    .describe(
+      "Several repos, each cloned into `/workspace/<path>` (no repo at `/workspace`). Alone: a one-off set with no multi-repo project (the box groups under its primary repo). With a multi-repo `projectId`: a subset of that project's repos (matched by URL, any spelling); the box stays in the project and gets its stored agentbox.yaml. Every URL gets the same checks as `repoUrl`. Not with `repoUrl`, nor with a repo project's id.",
+    )
+    .optional(),
+  config: z
+    .string()
+    .max(PROJECT_CONFIG_MAX_BYTES)
+    .describe(
+      "The box's top `agentbox.yaml` (raw YAML, at most 64 KiB), with `repos` only: a PC creating from its folder of clones sends the folder's own file, which wins over a multi-repo project's stored one for this box. Checked like a stored file (`PUT /projects/{id}/config`). The worker writes it to `/workspace/agentbox.yaml` after the clones.",
     )
     .optional(),
   repoUrlAsWritten: z
@@ -616,7 +700,12 @@ export const gitInfoSchema = z.object({
 
 export const gitOpBodySchema = z
   .object({
-    branch: z.string().describe('checkout: branch to switch to').optional(),
+    branch: z
+      .string()
+      .describe(
+        'checkout: branch to switch to. pull: switch to it first (on a box with several repos and no `repo`, only the repos that have it switch and pull; the others are named in the output).',
+      )
+      .optional(),
     name: z
       .string()
       .describe('branch: new branch name (agentbox/ prefix added when missing)')
@@ -628,6 +717,12 @@ export const gitOpBodySchema = z
       .describe('push: force the remote push; push-host: overwrite the destination branch')
       .optional(),
     ffOnly: z.boolean().describe('pull: pass --ff-only to the merge').optional(),
+    repo: z
+      .string()
+      .describe(
+        "Every op: one repo of a box with several, by its folder under /workspace (`web`), its origin's repo name when unique (`web`, `acme/web`), or `.` for the primary. Without it, a box with several repos gets the defaults: push / push-host / pull / branch act on every repo (push only on repos with commits their remote lacks), checkout is refused (400). A box with one repo behaves exactly as without it; an unknown name is a 400.",
+      )
+      .optional(),
     as: z
       .string()
       .describe("push-host: destination branch name in the host repo (default: the box's branch)")
@@ -881,14 +976,21 @@ export const boxesContract = {
         inputStructure: 'detailed',
         tags: ['Box git'],
         summary: "Get the box's live git summary",
-        description: "The worktree's current branch, dirty, ahead/behind.",
+        description:
+          "The worktree's current branch, dirty, ahead/behind: the primary repo's, or with `?repo=` that repo's (named as in the git op body).",
         successDescription: 'Git info',
       })
       .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
       .input(
-        asReturned(z.object({ params: z.object({ id: z.string() }) }), {
-          check: z.object({ params: z.object({ id: z.string() }) }),
-        }),
+        asReturned(
+          z.object({
+            params: z.object({ id: z.string() }),
+            query: z
+              .object({ repo: z.string().describe('One repo of a box with several.').optional() })
+              .optional(),
+          }),
+          { check: z.object({ params: z.object({ id: z.string() }) }) },
+        ),
       )
       .output(asReturned(gitInfoSchema)),
     run: hubContract
@@ -899,7 +1001,7 @@ export const boxesContract = {
         tags: ['Box git'],
         summary: 'Run a git op on the box branch',
         description:
-          'checkout {branch}; branch {name, from?} (create+switch a new agentbox/* branch); pull {remote?, ffOnly?}; push {remote?, force?}; push-host {as?, force?} (land in the host repo only, publishes nothing).',
+          'checkout {branch}; branch {name, from?} (create+switch a new agentbox/* branch); pull {remote?, ffOnly?, branch?}; push {remote?, force?}; push-host {as?, force?} (land in the host repo only, publishes nothing). Every op takes `repo` on a box with several repos; without it the output of an op that ran on several repos is one block per repo (`==> web (/workspace/web) <==`), all on stdout.',
         successDescription: 'Done (git stdout/stderr)',
       })
       .errors(
@@ -933,14 +1035,20 @@ export const boxesContract = {
       tags: ['Box git'],
       summary: "List the box project's branches",
       description:
-        'Local + remote branches and the current HEAD, for the box git-panel branch picker.',
+        "Local + remote branches and the current HEAD, for the box git-panel branch picker. With `?repo=` (a box with several repos), that repo's branches, read in the box.",
       successDescription: 'Branches',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
     .input(
-      asReturned(z.object({ params: z.object({ id: z.string() }) }), {
-        check: z.object({ params: z.object({ id: z.string() }) }),
-      }),
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          query: z
+            .object({ repo: z.string().describe('One repo of a box with several.').optional() })
+            .optional(),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
     )
     .output(asReturned(branchListSchema)),
   services: {

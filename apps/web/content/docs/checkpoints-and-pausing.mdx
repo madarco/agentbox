@@ -138,8 +138,17 @@ project in a subfolder of the repo (a monorepo package with its own `agentbox.ya
 checkpoints. So `checkpoint create` on such a box, then `create --snapshot <name>` from any PC with
 the same repo, finds it.
 
+A box of a multi-repo project holds several repos, so its checkpoints are filed under the
+**project** (`project:<id>`) instead of one repo: every box the control box builds for that project
+sees them, and a box of one of its repos alone does not. A box built from some of the project's repos
+keeps its own checkpoints under the project. They show in `agentbox checkpoint ls -g`, labelled
+with the project's name; remove one with `agentbox checkpoint rm <name> --hub --segment <segment>`,
+which also clears the default that names it.
+
 - `agentbox checkpoint ls` lists both stores: this machine's, and the control box's for this repo.
-  Every row ends with where it lives (`[local]` or `[hub <host>]`).
+  Every row ends with where it lives (`[local]` or `[hub <host>]`). Run in a folder of clones, it
+  lists the checkpoints of the folder's multi-repo project, labelled with the project (and the
+  repos, for a box built from some of them).
 - `checkpoint create --set-default` on a box the control box built stores the default **on the
   control box**, per repo and provider. `checkpoint set-default <name>` does the same when the
   checkpoint lives there. A new box from the repo starts from, in order: `--snapshot`, your

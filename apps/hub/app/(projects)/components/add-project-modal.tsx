@@ -18,8 +18,9 @@ import { Input } from '@/components/ui/input';
 import { formProblem, projectNameInput } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import type { DirEntry } from '@/lib/boxes/backend-types';
+import { newRepoRow, RepoListEditor, reposOfRows, type RepoRow } from './repo-list-editor';
 
-type Mode = 'existing' | 'create';
+type Mode = 'existing' | 'create' | 'repos';
 
 export function AddProjectModal({ onClose }: { onClose: () => void }) {
   const router = useRouter();
@@ -34,6 +35,9 @@ export function AddProjectModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [git, setGit] = useState(false);
+  // 'repos' mode: a multi-repo project, no folder on this machine.
+  const [projectName, setProjectName] = useState('');
+  const [rows, setRows] = useState<RepoRow[]>(() => [newRepoRow(), newRepoRow()]);
 
   // Load a directory into the picker. `dir` undefined = the host's home dir.
   const browse = useCallback(async (dir?: string) => {
@@ -58,7 +62,36 @@ export function AddProjectModal({ onClose }: { onClose: () => void }) {
   const trimmedName = name.trim();
   const nameProblem = formProblem(projectNameInput, trimmedName);
 
+  const submitRepos = () => {
+    setError(null);
+    const repos = reposOfRows(rows);
+    if (!projectName.trim()) {
+      setError('name the project');
+      return;
+    }
+    if (repos.length === 0) {
+      setError('add at least one repo URL');
+      return;
+    }
+    startTransition(async () => {
+      let id: string;
+      try {
+        const res = await hubRpc.projects.createMultiRepo({ name: projectName.trim(), repos });
+        id = res.project.id;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
+      onClose();
+      router.push(`/projects/${encodeURIComponent(id)}`);
+    });
+  };
+
   const submit = () => {
+    if (mode === 'repos') {
+      submitRepos();
+      return;
+    }
     setError(null);
     const p = path.trim();
     if (!p) {
@@ -94,7 +127,9 @@ export function AddProjectModal({ onClose }: { onClose: () => void }) {
           <DialogDescription>
             {mode === 'existing'
               ? 'Pick a folder on this machine'
-              : 'Pick where to create the new folder'}
+              : mode === 'create'
+                ? 'Pick where to create the new folder'
+                : 'Several repos in one project, kept on the hub'}
           </DialogDescription>
         </div>
       </DialogHeader>
@@ -106,9 +141,34 @@ export function AddProjectModal({ onClose }: { onClose: () => void }) {
           <ModeButton active={mode === 'create'} onClick={() => setMode('create')}>
             Create new
           </ModeButton>
+          <ModeButton active={mode === 'repos'} onClick={() => setMode('repos')}>
+            Several repos
+          </ModeButton>
         </div>
 
-        <div className="flex items-center gap-2">
+        {mode === 'repos' ? (
+          <>
+            <Field label="Name">
+              <Input
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                placeholder="shop"
+                className="text-sm"
+                disabled={pending}
+              />
+            </Field>
+            <span className="text-xs font-medium text-secondary-foreground">Repos</span>
+            <RepoListEditor rows={rows} onChange={setRows} disabled={pending} />
+            <p className="text-xs text-muted-foreground">
+              Each repo is cloned into its folder under /workspace. A repo can belong to several
+              projects. To link a folder of clones on your computer instead, run{' '}
+              <span className="font-mono text-secondary-foreground">agentbox project link</span> in
+              it.
+            </p>
+          </>
+        ) : null}
+
+        <div className={mode === 'repos' ? 'hidden' : 'flex items-center gap-2'}>
           <Button
             variant="outline"
             className="flex-none px-2.5"
@@ -130,7 +190,13 @@ export function AddProjectModal({ onClose }: { onClose: () => void }) {
           />
         </div>
 
-        <div className="h-56 overflow-y-auto rounded-lg border border-border bg-background">
+        <div
+          className={
+            mode === 'repos'
+              ? 'hidden'
+              : 'h-56 overflow-y-auto rounded-lg border border-border bg-background'
+          }
+        >
           {loading ? (
             <div className="px-3 py-2.5 font-mono text-xs text-muted-foreground">Loading…</div>
           ) : entries.length === 0 ? (
@@ -208,7 +274,9 @@ export function AddProjectModal({ onClose }: { onClose: () => void }) {
         </Button>
         <Button
           onClick={submit}
-          disabled={pending || loading || (mode === 'create' && nameProblem !== null)}
+          disabled={
+            pending || (mode !== 'repos' && loading) || (mode === 'create' && nameProblem !== null)
+          }
         >
           {mode === 'existing'
             ? pending

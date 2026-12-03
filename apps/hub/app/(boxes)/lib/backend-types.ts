@@ -22,7 +22,7 @@ export type ActionResult = { ok: true } | { ok: false; error: string; refused?: 
 // the /api/v1 code→exit table can't otherwise express.
 export type BoxOpResult =
   | { ok: true; stdout?: string; stderr?: string }
-  | { ok: false; error: string; exitCode?: number; refused?: true };
+  | { ok: false; error: string; exitCode?: number; refused?: true; invalid?: true };
 
 // Host apps a box can be opened in (`agentbox open --in <app>`). Mirrors the
 // CLI's OPEN_IN_APPS (apps/cli/src/commands/_open-in.ts); duplicated here to keep
@@ -174,6 +174,18 @@ export interface CreateBoxOpts {
   locationPinned?: boolean;
   /** VPS firewall access policy (locked | open | CIDR list). */
   inbound?: string;
+  /**
+   * The repos the submitting PC resolved (`--repo` / `repos:`), mirroring
+   * `BoxRepoSource`. Host folders, so only meaningful on the PC's own hub.
+   */
+  localRepos?: {
+    path: string;
+    folder?: string;
+    url?: string;
+    base?: string;
+    from: 'folder' | 'checkout' | 'clone';
+    untrusted?: boolean;
+  }[];
   /** `-b`: reuse an existing branch instead of forking agentbox/<name>. */
   useBranch?: string;
   /** `--build`: force a local docker base build instead of pulling. */
@@ -273,11 +285,25 @@ export interface CreatePreflightInput {
 // a client path) OR a `repoUrl` (origin URL the control-plane worker clones when
 // there is no local checkout). `agent` selects the coding agent to start detached
 // in the box; `prompt` is an optional seed turn (empty = just start the agent).
+/** One repo of a several-repo create, as the client sent it (checked by the backend). */
+export interface CreateRepoInput {
+  url: string;
+  path?: string;
+  base?: string;
+  primary?: boolean;
+}
+
 export interface CreateBoxInput {
   // Exactly one of projectId / repoUrl. projectId → local workspace → file queue;
   // repoUrl (or a projectId with no local folder) → control-plane clone queue.
   projectId?: string;
   repoUrl?: string;
+  // Several repos, each cloned into /workspace/<path> (multi-repo plan §4.3).
+  // Alone, or narrowing a multi-repo projectId to a subset of its repos.
+  repos?: CreateRepoInput[];
+  // The box's top agentbox.yaml from the sender's folder of clones (with
+  // `repos` only); it wins over a multi-repo project's stored file.
+  config?: string;
   // `repoUrl`'s key as the sender computed it (ssh aliases expanded on its
   // machine). With repoUrl only; the hub uses it to find the seed the PC pushed.
   repoKey?: string;
@@ -607,7 +633,10 @@ export interface BoxesBackend {
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
-  createPreflight(input: CreatePreflightInput): Promise<CreatePreflightResult>;
+  createPreflight(
+    input: CreatePreflightInput,
+    tenant: TenantFilter,
+  ): Promise<CreatePreflightResult>;
   // Read a background job (log path + status + login sub-state + failure reason)
   // for the per-job log SSE and the create-path verdict poll. null when gone.
   // Another organization's create job does not exist for `filter`; a bake is hub-wide.
@@ -621,6 +650,11 @@ export interface BoxesBackend {
   submitLoginCode(id: string, code: string, filter?: TenantFilter): Promise<ActionResult>;
 
   // ── box git operations ──
+  // `repo` (every git op) names one repo of a box with several
+  // (docs/plans/multi-repo-plan.md §5); without it such a box gets the
+  // defaults: push/pull/branch on every repo, checkout refused. A box with one
+  // repo ignores the defaults and behaves exactly as before.
+  //
   // Change the box's working branch (git checkout, local to the worktree).
   // `args` are extra flags forwarded to `git checkout` (e.g. a pathspec).
   gitCheckout(
@@ -628,33 +662,44 @@ export interface BoxesBackend {
     branch: string,
     args?: string[],
     meta?: TimelineMeta,
+    repo?: string,
   ): Promise<BoxOpResult>;
   // Create a fresh agentbox/* branch from HEAD (or `from`) and switch onto it.
   gitNewBranch(
     id: string,
-    input: { name: string; from?: string },
+    input: { name: string; from?: string; repo?: string },
     meta?: TimelineMeta,
   ): Promise<BoxOpResult>;
   // Push the box's branch to the remote via the host relay. `args` are extra
   // flags forwarded to the host-built `git push` (e.g. --tags, --force-with-lease).
   gitPush(
     id: string,
-    input?: { remote?: string; force?: boolean; args?: string[] },
+    input?: { remote?: string; force?: boolean; args?: string[]; repo?: string },
     meta?: TimelineMeta,
   ): Promise<BoxOpResult>;
   // Fetch via the relay then merge locally in the box. `args` forward to the op.
+  // `branch`: check it out first (on a box with several repos, only in the
+  // repos that have it).
   gitPull(
     id: string,
-    input?: { remote?: string; ffOnly?: boolean; args?: string[] },
+    input?: { remote?: string; ffOnly?: boolean; args?: string[]; repo?: string; branch?: string },
   ): Promise<BoxOpResult>;
   // Land the box's branch in the host's local repo only (publishes nothing).
   gitPushHost(
     id: string,
-    input?: { as?: string; force?: boolean; args?: string[] },
+    input?: { as?: string; force?: boolean; args?: string[]; repo?: string },
     meta?: TimelineMeta,
   ): Promise<BoxOpResult>;
   // Live git summary (current branch + dirty/ahead/behind) for the detail panel.
-  getGit(id: string): Promise<GitInfo>;
+  getGit(id: string, repo?: string): Promise<GitInfo>;
+  // One repo's branches (local + remote-tracking) and HEAD, read in the box, for
+  // the branch picker of a box with several repos.
+  listRepoBranches(
+    id: string,
+    repo: string,
+  ): Promise<
+    { ok: true; current: string | null; branches: string[] } | { ok: false; error: string }
+  >;
 
   // ── box service control ──
   // Live (or persisted) status of the box's agentbox.yaml services/tasks/ports.

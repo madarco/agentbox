@@ -11,6 +11,7 @@ import { resolveBoxOrExit } from '../box-ref.js';
 import type {
   HubApiCheckpointCreate,
   HubApiCheckpointItem,
+  HubApiCheckpointListing,
   HubApiCheckpointRemove,
   HubApiClient,
 } from '../control-plane/hub-api-client.js';
@@ -195,6 +196,38 @@ async function resolveRepoHub(projectRoot: string | undefined): Promise<RepoHub 
   return { target: remote, host, repo: ref.repo, ...(ref.subdir ? { subdir: ref.subdir } : {}) };
 }
 
+/**
+ * The cloud checkpoints of the multi-repo project a folder of clones is linked
+ * to, from the hub that builds its boxes (the control box when one is set, else
+ * this machine's). Filed by the project and repo set, never by the folder's
+ * path, so the path listing never has them. `host` names a remote hub.
+ */
+async function projectCheckpoints(
+  folder: string,
+): Promise<{ host?: string; groups: HubApiCheckpointListing['projects'] } | undefined> {
+  const { resolveHubApiTarget } = await import('./control-plane.js');
+  const { folderProjectId } = await import('../control-plane/hub-repos.js');
+  const [target, local] = await Promise.all([
+    resolveHubApiTarget(undefined, { quiet: true, preferLocal: false }).catch(() => null),
+    resolveHubApiTarget(undefined, { quiet: true, preferLocal: true }).catch(() => null),
+  ]);
+  if (!target) return undefined;
+  const r = await withHubTargetQuiet(target, async (client) => {
+    const projectId = await folderProjectId(client, folder);
+    return projectId ? (await client.listCheckpoints({ projectId })).projects : undefined;
+  });
+  if (!r.ok || !r.value) return undefined;
+  let host: string | undefined;
+  if (!local || local.url !== target.url) {
+    try {
+      host = new URL(target.url).host;
+    } catch {
+      host = target.url;
+    }
+  }
+  return { ...(host ? { host } : {}), groups: r.value };
+}
+
 /** Run `fn` against the repo hub; a failure is reported as a warning and yields undefined. */
 async function onRepoHub<T>(
   hub: RepoHub,
@@ -233,6 +266,7 @@ const lsSub = new Command('ls')
                 }),
           )
         : undefined;
+      const ofProject = project && !opts.global ? await projectCheckpoints(project) : undefined;
       await withHubClient({ preferLocal: true }, async (client) => {
         const listing = await client.listCheckpoints({ project, global: opts.global });
         if (opts.global) {
@@ -264,6 +298,14 @@ const lsSub = new Command('ls')
         const rows = [
           ...(listing.projects[0]?.items ?? []).map((c) => itemRow(c, where(true))),
           ...(remote?.projects[0]?.items ?? []).map((c) => itemRow(c, where(false))),
+          ...(ofProject?.groups ?? []).flatMap((g) =>
+            g.items.map((c) =>
+              itemRow(
+                c,
+                [ofProject?.host && `hub ${ofProject.host}`, g.label].filter(Boolean).join(', '),
+              ),
+            ),
+          ),
         ];
         if (rows.length === 0) {
           process.stdout.write(`no checkpoints for ${project ?? '(this project)'}\n`);

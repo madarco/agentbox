@@ -49,6 +49,7 @@ export {
 export { renderPortsTable, renderStatusTable, renderTaskTable } from './render.js';
 export {
   parseConfig,
+  parseConfigFiles,
   loadConfig,
   validateUnitGraph,
   ConfigError,
@@ -67,6 +68,14 @@ export {
   type TaskSpec,
   type RunOnceSpec,
 } from './config.js';
+export {
+  parseIncludeList,
+  readIncludedFiles,
+  readConfigTexts,
+  IncludeError,
+  type IncludeEntry,
+  type IncludedFile,
+} from './include.js';
 export {
   parseCarryRaw,
   parseCarrySection,
@@ -95,9 +104,21 @@ export {
   type ToolLinkSyncResult,
 } from './tool-links.js';
 export {
+  defaultRepoPath,
+  isNetworkRepoUrl,
+  isValidRepoBase,
+  loadReposSpec,
+  parseReposRaw,
+  parseReposSection,
+  REPO_PATH_RE,
+  ReposConfigError,
+  type RepoDecl,
+} from './repos-spec.js';
+export {
   parseToolsRaw,
   parseToolsSection,
   loadToolsSection,
+  loadToolsSpec,
   ToolsConfigError,
   type ToolRequest,
 } from './tools-spec.js';

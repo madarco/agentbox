@@ -2,6 +2,7 @@
 // registry and the project checkpoint store. `HubBackend`
 // (lib/boxes/backend-types.ts) extends both interfaces, so callers still see
 // one object. Pure types, like the file they came from.
+import type { TenantFilter, TenantScope } from '@agentbox/core';
 import type { CheckoutFilter, CheckoutRecord, CheckoutReport } from '@agentbox/relay';
 import type { ActionResult } from '../../../lib/boxes/backend-types';
 
@@ -89,7 +90,7 @@ export type CheckpointDefaultResult =
 export interface ProjectsBackend {
   // List a project's branches (local + remote) + its current HEAD, for the
   // create-box base-branch picker. Resolves the project by id server-side.
-  listBranches(projectId: string): Promise<BranchList>;
+  listBranches(projectId: string, tenant: TenantFilter): Promise<BranchList>;
   // Register a folder (absolute path) as a project so it can host boxes.
   addProject(absPath: string): Promise<ProjectResult>;
   // Create `<parent>/<name>` (empty, or a fresh git repo) and register it.
@@ -103,23 +104,31 @@ export interface ProjectsBackend {
   // when `global`. `project` is an absolute project root on the hub's machine.
   // `repo` (+ `subdir`) lists the cloud checkpoints of the boxes this hub's worker
   // built from that repo instead (docs/hub-checkpoints-plan.md).
-  listCheckpoints(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    global?: boolean;
-  }): Promise<CheckpointListing>;
+  listCheckpoints(
+    opts: {
+      project?: string;
+      repo?: string;
+      subdir?: string;
+      /** A multi-repo project: its boxes' checkpoints, one group per repo set. */
+      projectId?: string;
+      global?: boolean;
+    },
+    tenant?: TenantFilter,
+  ): Promise<CheckpointListing>;
   // Delete a checkpoint from every store that has it (or just `provider`'s store),
   // clearing any dangling default-checkpoint config pointer. Exactly one of
   // `project`, `repo` (+ `subdir`) or `segment` (an unmatched `-g` group).
-  removeCheckpoint(opts: {
-    project?: string;
-    repo?: string;
-    subdir?: string;
-    segment?: string;
-    ref: string;
-    provider?: string;
-  }): Promise<CheckpointRemoveResult>;
+  removeCheckpoint(
+    opts: {
+      project?: string;
+      repo?: string;
+      subdir?: string;
+      segment?: string;
+      ref: string;
+      provider?: string;
+    },
+    tenant?: TenantFilter,
+  ): Promise<CheckpointRemoveResult>;
   // Set (`ref`) or clear (`null`) this hub's default checkpoint for a repo
   // (+ folder) and provider: what a worker create from that repo starts from
   // when the requester sends no snapshot.
@@ -135,12 +144,16 @@ export interface ProjectsBackend {
   browseDir(dir: string | undefined, scope: { outsideHome: boolean }): Promise<BrowseDirResult>;
   // Every bot a project holds a backup of, each with its stamps newest first and
   // its manifest folded in — the restore picker's source. Read-only.
-  listBots(projectId: string): Promise<BotsResult>;
+  listBots(projectId: string, tenant: TenantFilter): Promise<BotsResult>;
   // Stage a restore: resolve the bundle, refuse when it would produce two live
   // gateways on one identity, and copy the workspace half into the live dir the
   // new box will run on. Returns what `create` needs; the STATE half rides
   // `CreateBoxOpts.restore` and is applied by the worker once the box is up.
-  prepareRestore(projectId: string, input: RestoreProjectInput): Promise<PrepareRestoreResult>;
+  prepareRestore(
+    projectId: string,
+    input: RestoreProjectInput,
+    tenant: TenantFilter,
+  ): Promise<PrepareRestoreResult>;
 }
 
 /** The checkouts registry (`checkouts.ts`). */
@@ -239,3 +252,65 @@ export type PrepareRestoreResult =
       persistent?: boolean;
     }
   | { ok: false; error: string };
+
+/** A multi-repo project record as the API serves it (no tenant, no stored file). */
+export interface MultiRepoProjectView {
+  id: string;
+  name: string;
+  repos: { url: string; path: string; primary?: true }[];
+  hosts: Record<string, { folder: string; label?: string; seenAt: string }>;
+  configUpdatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MultiRepoResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; code: 'invalid_request' | 'not_found'; error: string };
+
+/** Multi-repo projects (`multi-repo-projects.ts`), every call scoped to a tenant. */
+export interface MultiRepoProjectsBackend {
+  listMultiRepoProjects(tenant: TenantScope): Promise<MultiRepoProjectView[]>;
+  getMultiRepoProject(id: string, tenant: TenantScope): Promise<MultiRepoProjectView | null>;
+  /** Create, or with `host` find-or-create the record linked to that folder. */
+  createMultiRepoProject(
+    input: {
+      name: string;
+      repos: { url: string; path?: string; primary?: boolean }[];
+      host?: { machineId: string; folder: string; label?: string };
+    },
+    tenant: TenantScope,
+  ): Promise<MultiRepoResult<{ project: MultiRepoProjectView; created: boolean }>>;
+  setMultiRepoProjectRepos(
+    id: string,
+    repos: { url: string; path?: string; primary?: boolean }[],
+    tenant: TenantScope,
+  ): Promise<MultiRepoResult<{ project: MultiRepoProjectView }>>;
+  removeMultiRepoProject(id: string, tenant: TenantScope): Promise<boolean>;
+  /**
+   * The multi-repo project a folder project id (`hashProjectPath(folder)` on this
+   * hub) is linked to: its card replaces the folder's, so the id itself is gone.
+   */
+  multiRepoProjectOfFolderId(
+    folderId: string,
+    tenant: TenantScope,
+  ): Promise<{ id: string; name: string } | null>;
+  /** `null` = unknown project (or another organization's). */
+  getProjectConfig(
+    id: string,
+    tenant: TenantScope,
+  ): Promise<{ config: string | null; updatedAt?: string } | null>;
+  /** Validate and store; blank clears. A differing `repos:` replaces the project's list. */
+  setProjectConfig(
+    id: string,
+    text: string,
+    tenant: TenantScope,
+  ): Promise<
+    MultiRepoResult<{
+      config: string | null;
+      updatedAt?: string;
+      warnings: string[];
+      repos?: MultiRepoProjectView['repos'];
+    }>
+  >;
+}

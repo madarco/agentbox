@@ -41,3 +41,22 @@ describe('redactBoxForRole', () => {
     expect(stripUserinfo('https://github.com/o/r')).toBe('https://github.com/o/r');
   });
 });
+
+describe('multi-repo project repos below admin', () => {
+  it("strips userinfo from each repo's URL, not the URL", async () => {
+    const { redactProjectsForRole } = await import('../lib/box-redaction');
+    const p = {
+      id: 'mr-0000000000000001',
+      originUrl: 'https://u:t@github.com/acme/api.git',
+      repos: [{ url: 'https://u:t@github.com/acme/api.git', path: 'api', primary: true as const }],
+    };
+    const [m] = redactProjectsForRole([p], 'member');
+    expect(m?.originUrl).toBe('https://github.com/acme/api.git');
+    expect(m?.repos?.[0]).toEqual({
+      url: 'https://github.com/acme/api.git',
+      path: 'api',
+      primary: true,
+    });
+    expect(redactProjectsForRole([p], 'admin')[0]).toBe(p);
+  });
+});

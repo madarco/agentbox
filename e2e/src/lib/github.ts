@@ -7,6 +7,16 @@ export function setTestRepo(repo: string): void {
   TEST_REPO = repo;
 }
 
+/** S9's second repo: private, non-LFS, with a README, on the same account as TEST_REPO. */
+export let TEST_REPO_2 = 'madarco/test';
+export function setTestRepo2(repo: string): void {
+  TEST_REPO_2 = repo;
+}
+
+export function repoUrl(repo: string): string {
+  return `https://github.com/${repo}.git`;
+}
+
 async function gh(args: string[], log?: string): Promise<string> {
   return (await run('gh', args, { log })).stdout.trim();
 }
@@ -16,9 +26,9 @@ async function ghJson<T>(args: string[], log?: string): Promise<T> {
 }
 
 /** Fresh https clone; https because the e2e home pushes through `gh auth git-credential`. */
-export async function cloneTestRepo(dest: string, log: string): Promise<void> {
+export async function cloneTestRepo(dest: string, log: string, repo = TEST_REPO): Promise<void> {
   mkdirSync(dirname(dest), { recursive: true });
-  await run('git', ['clone', '-q', `https://github.com/${TEST_REPO}.git`, dest], {
+  await run('git', ['clone', '-q', repoUrl(repo), dest], {
     log,
     timeoutMs: 180_000,
   });
@@ -58,15 +68,14 @@ export async function createBaseBranch(name: string, log: string): Promise<void>
   );
 }
 
-export async function branchHeadMessage(branch: string, log: string): Promise<string | undefined> {
+export async function branchHeadMessage(
+  branch: string,
+  log: string,
+  repo = TEST_REPO,
+): Promise<string | undefined> {
   const r = await run(
     'gh',
-    [
-      'api',
-      `repos/${TEST_REPO}/branches/${encodeURIComponent(branch)}`,
-      '-q',
-      '.commit.commit.message',
-    ],
+    ['api', `repos/${repo}/branches/${encodeURIComponent(branch)}`, '-q', '.commit.commit.message'],
     { log, allowFail: true },
   );
   return r.exitCode === 0 ? r.stdout.trim() : undefined;
@@ -80,13 +89,17 @@ export interface PrInfo {
   baseRefName: string;
 }
 
-export async function prForHead(head: string, log: string): Promise<PrInfo | undefined> {
+export async function prForHead(
+  head: string,
+  log: string,
+  repo = TEST_REPO,
+): Promise<PrInfo | undefined> {
   const prs = await ghJson<PrInfo[]>(
     [
       'pr',
       'list',
       '-R',
-      TEST_REPO,
+      repo,
       '--head',
       head,
       '--state',
@@ -117,41 +130,57 @@ export async function fileOnBranch(
   return r.exitCode === 0 ? r.stdout : undefined;
 }
 
-/** Close open PRs and delete every branch a run created (`e2e/<run>/…`, `agentbox/e2e-<run>-…`). */
+/** The default branch's head commit. */
+export async function defaultBranchSha(repo: string, log: string): Promise<string> {
+  const branch = await gh(['api', `repos/${repo}`, '-q', '.default_branch'], log);
+  return gh(['api', `repos/${repo}/git/ref/heads/${branch}`, '-q', '.object.sha'], log);
+}
+
+export async function closePr(repo: string, number: number, log: string): Promise<void> {
+  await run('gh', ['pr', 'close', String(number), '-R', repo], { log });
+}
+
+/**
+ * Close open PRs and delete every branch a run created (`e2e/<run>/…`,
+ * `agentbox/e2e-<run>-…`), on both test repos. Returns `<repo>:<branch>` per deletion.
+ */
 export async function cleanupGithub(runId: string, log: string): Promise<string[]> {
   const removed: string[] = [];
+  const failed: string[] = [];
+  for (const repo of new Set([TEST_REPO, TEST_REPO_2])) {
+    try {
+      for (const b of await cleanupRepo(repo, runId, log)) removed.push(`${repo}:${b}`);
+    } catch (err) {
+      failed.push(`${repo}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (failed.length) throw new Error(`${failed.join('; ')} (deleted ${removed.join(', ')})`);
+  return removed;
+}
+
+async function cleanupRepo(repo: string, runId: string, log: string): Promise<string[]> {
+  const removed: string[] = [];
   const refs = await ghJson<Array<{ ref: string }>>(
-    ['api', '--paginate', `repos/${TEST_REPO}/git/matching-refs/heads/`],
+    ['api', '--paginate', `repos/${repo}/git/matching-refs/heads/`],
     log,
   );
   const ours = refs
     .map((r) => r.ref.replace(/^refs\/heads\//, ''))
     .filter((b) => b.startsWith(`e2e/${runId}/`) || b.startsWith(`agentbox/e2e-${runId}-`));
   const open = await ghJson<Array<{ number: number; headRefName: string }>>(
-    [
-      'pr',
-      'list',
-      '-R',
-      TEST_REPO,
-      '--state',
-      'open',
-      '--json',
-      'number,headRefName',
-      '--limit',
-      '200',
-    ],
+    ['pr', 'list', '-R', repo, '--state', 'open', '--json', 'number,headRefName', '--limit', '200'],
     log,
   );
   for (const pr of open) {
     if (ours.includes(pr.headRefName)) {
-      await run('gh', ['pr', 'close', String(pr.number), '-R', TEST_REPO], {
+      await run('gh', ['pr', 'close', String(pr.number), '-R', repo], {
         log,
         allowFail: true,
       });
     }
   }
   for (const b of ours) {
-    const r = await run('gh', ['api', '-X', 'DELETE', `repos/${TEST_REPO}/git/refs/heads/${b}`], {
+    const r = await run('gh', ['api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${b}`], {
       log,
       allowFail: true,
     });

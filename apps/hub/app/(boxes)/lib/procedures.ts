@@ -4,6 +4,7 @@
 // Inputs arrive as sent (see packages/hub-api/src/boxes.ts): `input.ts` checks a
 // body where the route always did, between its other refusals, so the first
 // answer of a request with several problems never changes.
+import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import {
   apiError,
   type AgentState,
@@ -152,6 +153,19 @@ export const boxesRouter = hub.boxes.router({
     // The PC a box is built for is the caller: with a device token that is the
     // verified device, whatever the body says.
     const device = (context.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+    // `opts.localRepos` names folders and clone URLs on THIS machine, which the
+    // worker seeds into the box: only a client on this machine (the PC's own
+    // CLI) may send them, never one reaching the hub over the network.
+    // Two lists of a box's repos: the hub's (`repos`, cloned) and the PC's.
+    if (value.opts?.localRepos && value.repos) {
+      throw apiError('invalid_request', 'send repos or opts.localRepos, not both');
+    }
+    if (value.opts?.localRepos && context.headers.get(PEER_LOOPBACK_HEADER) !== '1') {
+      throw apiError(
+        'invalid_request',
+        'opts.localRepos is only accepted from this machine: create a box with several repos from the PC that holds them',
+      );
+    }
     const req =
       device && value.requester
         ? { ...value, requester: { ...value.requester, machineId: device } }
@@ -195,7 +209,13 @@ export const boxesRouter = hub.boxes.router({
 
   git: {
     status: read.boxes.git.status.handler(async ({ context, input }) => {
-      const info = await (await backendForBox(context, input.params.id)).getGit(input.params.id);
+      const repo = queryParam((input as { query?: object }).query, 'repo');
+      const backend = await backendForBox(context, input.params.id);
+      // `repo` only when asked: the single-repo call stays the one-argument call.
+      const info =
+        repo !== undefined
+          ? await backend.getGit(input.params.id, repo)
+          : await backend.getGit(input.params.id);
       if (!info.ok) throw apiError('not_found', info.error ?? 'could not read git status');
       return info;
     }),
@@ -214,7 +234,10 @@ export const boxesRouter = hub.boxes.router({
       switch (op) {
         case 'checkout': {
           const v = valueOf(parseGitCheckout(body));
-          res = await backend.gitCheckout(id, v.branch, v.args, meta);
+          res =
+            v.repo !== undefined
+              ? await backend.gitCheckout(id, v.branch, v.args, meta, v.repo)
+              : await backend.gitCheckout(id, v.branch, v.args, meta);
           break;
         }
         case 'branch':
@@ -231,6 +254,11 @@ export const boxesRouter = hub.boxes.router({
           break;
       }
       if (!res.ok) {
+        // A repo the box does not have, or a several-repo box asked to check out
+        // without naming one: the caller's mistake, not a conflict.
+        if (res.invalid) {
+          throw apiError('invalid_request', res.error, { exitCode: res.exitCode ?? 64 });
+        }
         // The box command's own exit code (64 for `push-host` with no host
         // checkout), which the code-to-exit table cannot express.
         throw refusal(
@@ -248,7 +276,11 @@ export const boxesRouter = hub.boxes.router({
     const { boxes } = await stateFor(context);
     const box = boxes.find((b) => b.id === id);
     if (!box) throw apiError('not_found', `unknown box ${id}`);
-    const res = await backend.listBranches(box.projectId);
+    const repo = queryParam((input as { query?: object }).query, 'repo');
+    const res =
+      repo !== undefined
+        ? await backend.listRepoBranches(id, repo)
+        : await backend.listBranches(box.projectId, context.tenant);
     if (!res.ok) throw apiError('invalid_request', res.error);
     return { current: res.current, branches: res.branches };
   }),

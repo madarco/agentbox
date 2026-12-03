@@ -7,6 +7,8 @@ export type HubBox = {
   displayName?: string | null;
   task?: string | null;
   branch?: string | null;
+  /** Present only on a box with several repos: each repo's branch. */
+  repos?: { path?: string; branch?: string | null }[];
   state?: string | null;
   status?: string | null;
   agent?: string | null;

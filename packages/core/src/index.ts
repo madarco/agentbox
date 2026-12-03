@@ -45,6 +45,7 @@ export {
   agentConfigVolume,
   primaryAgent,
   registrationFromRecord,
+  primaryGitWorktree,
 } from './box-record.js';
 export {
   PERSISTENT_UNSUPPORTED,
@@ -56,6 +57,7 @@ export { buildNoVncUrl, NOVNC_PORT } from './vnc.js';
 export type {
   AttachKind,
   AttachSpec,
+  BoxRepoSource,
   BoxRuntimeState,
   BuildAttachOptions,
   CreateBoxLimits,

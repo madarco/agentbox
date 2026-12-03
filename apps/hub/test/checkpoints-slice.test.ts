@@ -442,6 +442,43 @@ describe('createRepoCheckpoints', () => {
     expect(existsSync(orphan.dir)).toBe(false);
   });
 
+  it("captures a multi-repo project's box under the project, removed by segment", async () => {
+    const info = slice.projectScopeInfo(
+      { id: 'mr-00000000000000aa', name: 'shop', organizationId: 'org_a' },
+      [{ url: 'git@github.com:acme/api.git', path: 'api' }],
+    )!;
+    const ops = slice.createRepoCheckpoints(fakeDeps());
+    const box = { id: 'b9', checkpointScope: info.scope };
+    await slice.rememberRepoScope(info);
+    const got = await ops.captureWorkerBox(box, 'daytona', true, async (b) => {
+      await capture(b.checkpointScope, 'daytona', 'proj-warm');
+      return { ref: 'proj-warm' };
+    });
+    expect(got).toMatchObject({ ref: 'proj-warm', defaultStore: 'hub', repo: 'shop' });
+    expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBe('proj-warm');
+    const seg = cloud.cloudCheckpointSegment(info.scope);
+    // Another organization neither lists nor removes it.
+    const ORG_B = { organizationId: 'org_b', teamId: null };
+    const groupsForB = await ops.repoGroups(ORG_B);
+    expect(groupsForB(seg, [])).toBe('hidden');
+    expect(
+      (await ops.repoGroups({ organizationId: 'org_a', teamId: null }))(seg, []),
+    ).toMatchObject({
+      label: 'shop',
+    });
+    expect(await ops.remove({ segment: seg }, 'proj-warm', undefined, ORG_B)).toEqual({
+      ok: false,
+      error: 'checkpoint not found: proj-warm',
+    });
+    expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBe('proj-warm');
+    expect(await ops.remove({ segment: seg }, 'proj-warm')).toMatchObject({
+      ok: true,
+      removed: ['daytona'],
+      clearedHubDefaults: ['daytona'],
+    });
+    expect(await slice.hubRepoDefault(info.scope, 'daytona')).toBeUndefined();
+  });
+
   it('captures a worker box under its repo and leaves any other box to the caller', async () => {
     const ops = slice.createRepoCheckpoints(fakeDeps());
     const seen: (string | undefined)[] = [];
@@ -467,5 +504,103 @@ describe('createRepoCheckpoints', () => {
         create,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('capture scope of a several-repo box after its record is refreshed', () => {
+  // A PC that shares the hub's HOME (`hub expose`) re-adopts the box over the
+  // hub's own record. The refresh is rebuilt from the registration, which never
+  // carries the scope: it must keep the one the box was created with, or the
+  // capture falls back to the primary repo's scope (the box's projectRoot is a
+  // worker clone) and the checkpoint is filed where no create from the project
+  // or the set looks.
+  const api = 'https://github.com/acme/api.git';
+  const repos = [
+    { url: api, path: 'api' },
+    { url: 'https://github.com/acme/web.git', path: 'web' },
+  ];
+
+  async function captureAfterRefresh(scope: string): Promise<string[]> {
+    const { registrationToBoxRecord } = await import('@agentbox/relay');
+    const hubRecord = {
+      id: 'box-mr',
+      name: 'shop-1',
+      provider: 'hetzner',
+      container: 'cloud:sb-mr',
+      image: '',
+      workspacePath: '/tmp/agentbox-hub-worker-1234',
+      projectRoot: '/tmp/agentbox-hub-worker-1234',
+      checkpointScope: scope,
+      originUrl: api,
+      relayToken: 't',
+      createdAt: '2026-12-01T00:00:00.000Z',
+    } as Parameters<typeof registrationToBoxRecord>[1]['existing'];
+    const refreshed = registrationToBoxRecord(
+      {
+        boxId: 'box-mr',
+        token: 't',
+        name: 'shop-1',
+        registeredAt: '2026-12-01T00:00:00.000Z',
+        kind: 'cloud',
+        backend: 'hetzner',
+        sandboxId: 'sb-mr',
+        originUrl: api,
+      },
+      {
+        existing: hubRecord,
+        projectRoot: hubRecord!.projectRoot,
+        controlPlaneUrl: 'http://hub.test',
+        freshToken: () => 'fresh',
+      },
+    );
+    const seen: string[] = [];
+    const ops = slice.createRepoCheckpoints(fakeDeps());
+    await ops.captureWorkerBox(refreshed, 'hetzner', false, (b) => {
+      seen.push(b.checkpointScope);
+      return Promise.resolve({ ref: 'ck' });
+    });
+    return seen;
+  }
+
+  it("a project box captures under the project's scope", async () => {
+    const info = slice.projectScopeInfo({ id: 'mr-00000000000000cc', name: 'shop' }, repos)!;
+    await slice.rememberRepoScope(info);
+    expect(await captureAfterRefresh(info.scope)).toEqual([info.scope]);
+    expect(info.scope).not.toBe(slice.repoCheckpointScope(api));
+  });
+
+  it("a repo-set box captures under the set's scope", async () => {
+    const info = slice.repoSetScopeInfo(repos)!;
+    await slice.rememberRepoScope(info);
+    expect(await captureAfterRefresh(info.scope)).toEqual([info.scope]);
+  });
+});
+
+describe("a multi-repo project's checkpoint listing", () => {
+  it('lists one group per repo set of the project, for its organization only', async () => {
+    const rec = { id: 'mr-00000000000000dd', name: 'shop', organizationId: 'org_a' };
+    const whole = slice.projectScopeInfo(rec, [
+      { url: 'https://github.com/acme/api', path: 'api' },
+      { url: 'https://github.com/acme/web', path: 'web' },
+    ])!;
+    const sub = slice.projectScopeInfo(
+      rec,
+      [{ url: 'https://github.com/acme/api', path: 'api' }],
+      true,
+    )!;
+    const other = slice.projectScopeInfo({ ...rec, id: 'mr-00000000000000ee' }, [
+      { url: 'https://github.com/acme/api', path: 'api' },
+    ])!;
+    for (const i of [whole, sub, other]) await slice.rememberRepoScope(i);
+    await capture(whole.scope, 'daytona', 'warm');
+    await capture(sub.scope, 'daytona', 'api-only');
+    await capture(other.scope, 'daytona', 'elsewhere');
+    const ops = slice.createRepoCheckpoints(fakeDeps());
+    const groups = await ops.listProject(rec.id, { organizationId: 'org_a', teamId: null });
+    expect(groups.map((g) => [g.label, g.items.map((c) => c.name)])).toEqual([
+      ['shop', ['warm']],
+      ['shop (api)', ['api-only']],
+    ]);
+    expect(await ops.listProject(rec.id, { organizationId: 'org_b', teamId: null })).toEqual([]);
   });
 });

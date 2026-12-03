@@ -4,7 +4,13 @@
 // `@agentbox/*` import but the contract's pure helpers: the create modal bundles
 // this file for the browser.
 import { normalizeProjectSubdirLocal } from '@agentbox/hub-api/helpers';
-import type { CloneBoxInput, CreateBoxInput, CreateBoxOpts } from '@/lib/boxes/backend-types';
+import type {
+  CloneBoxInput,
+  CreateBoxInput,
+  CreateBoxOpts,
+  CreateRepoInput,
+} from '@/lib/boxes/backend-types';
+import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; details?: unknown };
 
@@ -100,16 +106,34 @@ export function parseCreateBox(
   allowedAgents: readonly string[] = AGENTS,
 ): Parsed<CreateBoxInput> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
-  const { projectId, repoUrl, agent, provider, name, prompt, fromBranch, setupWizard } = body;
+  const { projectId, repoUrl, repos, agent, provider, name, prompt, fromBranch, setupWizard } =
+    body;
   const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
-  const { repoUrlAsWritten, projectSubdir } = body;
-  // Exactly one of projectId / repoUrl: projectId → a registered project on the
-  // hub's machine (local file queue); repoUrl → the origin the control-plane
-  // worker clones (no local checkout).
+  const { repoUrlAsWritten, projectSubdir, config } = body;
+  // Exactly one of projectId / repoUrl / repos: projectId → a registered project
+  // on the hub's machine (local file queue) or a multi-repo project; repoUrl →
+  // the origin the control-plane worker clones (no local checkout); repos →
+  // several repos it clones. `repos` may also narrow a multi-repo projectId.
   const hasProject = typeof projectId === 'string' && projectId.length > 0;
   const hasRepo = typeof repoUrl === 'string' && repoUrl.length > 0;
-  if (!hasProject && !hasRepo) {
-    return { ok: false, message: 'one of projectId or repoUrl is required (string)' };
+  const rp = parseCreateRepos(repos);
+  if (!rp.ok) return rp;
+  const hasRepos = rp.value !== undefined;
+  if (!hasProject && !hasRepo && !hasRepos) {
+    return { ok: false, message: 'one of projectId, repoUrl or repos is required' };
+  }
+  if (hasRepo && hasRepos) {
+    return { ok: false, message: 'send exactly one of repoUrl or repos, not both' };
+  }
+  if (config !== undefined && (typeof config !== 'string' || !hasRepos)) {
+    return { ok: false, message: 'config is a string, sent with repos' };
+  }
+  // With a project, `repos` picks some of ITS repos; a repo project has one.
+  if (hasProject && hasRepos && !isMultiRepoProjectId(projectId as string)) {
+    return {
+      ok: false,
+      message: 'repos with a projectId narrows a multi-repo project; send repos alone otherwise',
+    };
   }
   // Exactly one: the backend forks on `repoUrl` (clone) vs `projectId` (local
   // workspace), so sending both is ambiguous — repoUrl would win and silently
@@ -185,7 +209,9 @@ export function parseCreateBox(
   return {
     ok: true,
     value: {
-      ...(req.value && hasRepo ? { requester: req.value } : {}),
+      // The PC a repo (or a several-repo set) is built for: the worker maps its
+      // account names (--account) through this machine's imported accounts.
+      ...(req.value && (hasRepo || hasRepos) ? { requester: req.value } : {}),
       // Part of the box's checkpoint key (docs/hub-checkpoints-plan.md).
       ...(sub.value && hasRepo ? { projectSubdir: sub.value } : {}),
       // The origin as the PC spells it, when `repoUrl` is its ssh-alias
@@ -197,6 +223,8 @@ export function parseCreateBox(
       ...(typeof repoKey === 'string' && hasRepo ? { repoKey } : {}),
       projectId: hasProject ? (projectId as string) : undefined,
       repoUrl: hasRepo ? (repoUrl as string) : undefined,
+      ...(rp.value ? { repos: rp.value } : {}),
+      ...(typeof config === 'string' ? { config } : {}),
       agent: agent as CreateBoxInput['agent'],
       provider: provider as CreateBoxInput['provider'],
       name,
@@ -209,6 +237,45 @@ export function parseCreateBox(
       opts: po.value,
     },
   };
+}
+
+/** A ref a clone may check out: no option-looking or `..` names (git would refuse most anyway). */
+const REPO_BASE_RE = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,255}$/;
+
+/**
+ * The shape of `repos` (multi-repo plan §4.3). The URLs, folders and primary
+ * are checked by the backend against the project, with the same rules as a
+ * project's repo list; this only guards the wire shape.
+ */
+function parseCreateRepos(v: unknown): Parsed<CreateRepoInput[] | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  if (!Array.isArray(v) || v.length === 0 || v.length > 32) {
+    return { ok: false, message: 'repos must be an array of 1 to 32 repos' };
+  }
+  const out: CreateRepoInput[] = [];
+  for (const [i, r] of v.entries()) {
+    const at = `repos[${String(i)}]`;
+    if (!isObject(r)) return { ok: false, message: `${at} must be an object` };
+    if (typeof r.url !== 'string' || !r.url.trim()) {
+      return { ok: false, message: `${at}.url must be a git URL` };
+    }
+    const path = optionalString(r.path, `${at}.path`);
+    if (!path.ok) return path;
+    const base = optionalString(r.base, `${at}.base`);
+    if (!base.ok) return base;
+    if (base.value !== undefined && !REPO_BASE_RE.test(base.value)) {
+      return { ok: false, message: `${at}.base must be a branch or tag name` };
+    }
+    const primary = optionalBool(r.primary, `${at}.primary`);
+    if (!primary.ok) return primary;
+    out.push({
+      url: r.url.trim(),
+      ...(path.value?.trim() ? { path: path.value.trim() } : {}),
+      ...(base.value ? { base: base.value } : {}),
+      ...(primary.value ? { primary: true } : {}),
+    });
+  }
+  return { ok: true, value: out };
 }
 
 // The CLI's box-shaping create knobs (see CreateBoxOpts). Every field optional;
@@ -296,6 +363,11 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
   const bc = optionalStringArray(v.borrowCredentials, 'opts.borrowCredentials');
   if (!bc.ok) return bc;
   if (bc.value !== undefined) out.borrowCredentials = bc.value;
+  if (v.localRepos !== undefined) {
+    const lr = parseLocalRepos(v.localRepos);
+    if (!lr.ok) return lr;
+    out.localRepos = lr.value;
+  }
   // Library skill selection (`--skills`, `--skip-skills`, `--no-skills`).
   if (v.skills !== undefined) {
     if (!isObject(v.skills)) return { ok: false, message: 'opts.skills must be a JSON object' };
@@ -525,6 +597,62 @@ export function parseOpenIn(body: unknown): Parsed<{ app: OpenInApp }> {
   return { ok: true, value: { app } };
 }
 
+const LOCAL_REPO_PATH_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+
+/**
+ * `opts.localRepos`: the repos the submitting PC resolved. Shape only; the
+ * worker checks each folder is a checkout before it uses one. A root entry
+ * (`path: ''`) can only come first, and a clone must name its URL.
+ */
+export function parseLocalRepos(v: unknown): Parsed<NonNullable<CreateBoxOpts['localRepos']>> {
+  if (!Array.isArray(v)) return { ok: false, message: 'opts.localRepos must be an array' };
+  const out: NonNullable<CreateBoxOpts['localRepos']> = [];
+  const paths = new Set<string>();
+  for (const [i, item] of v.entries()) {
+    const where = `opts.localRepos[${String(i)}]`;
+    if (!isObject(item)) return { ok: false, message: `${where} must be an object` };
+    const { path, folder, url, base, from, untrusted } = item;
+    if (untrusted !== undefined && typeof untrusted !== 'boolean') {
+      return { ok: false, message: `${where}.untrusted must be a boolean` };
+    }
+    if (typeof path !== 'string' || (path !== '' && !LOCAL_REPO_PATH_RE.test(path))) {
+      return { ok: false, message: `${where}.path must be '' or one folder name` };
+    }
+    if (path === '' && i !== 0) {
+      return { ok: false, message: `${where}: the root repo can only be the first entry` };
+    }
+    if (paths.has(path)) return { ok: false, message: `${where}.path '${path}' is repeated` };
+    paths.add(path);
+    if (from !== 'folder' && from !== 'checkout' && from !== 'clone') {
+      return { ok: false, message: `${where}.from must be one of folder, checkout, clone` };
+    }
+    if (folder !== undefined && (typeof folder !== 'string' || !folder.startsWith('/'))) {
+      return { ok: false, message: `${where}.folder must be an absolute path` };
+    }
+    if (url !== undefined && (typeof url !== 'string' || url.trim().length === 0)) {
+      return { ok: false, message: `${where}.url must be a non-empty string` };
+    }
+    if (
+      base !== undefined &&
+      (typeof base !== 'string' || !/^[^\s~^:?*[\\-][^\s~^:?*[\\]*$/.test(base))
+    ) {
+      return { ok: false, message: `${where}.base must be a branch name` };
+    }
+    if (folder === undefined && (from !== 'clone' || url === undefined)) {
+      return { ok: false, message: `${where}: a repo with no folder must be a clone with a url` };
+    }
+    out.push({
+      path,
+      from,
+      ...(typeof folder === 'string' ? { folder } : {}),
+      ...(typeof url === 'string' ? { url: url.trim() } : {}),
+      ...(typeof base === 'string' ? { base } : {}),
+      ...(untrusted === true ? { untrusted: true } : {}),
+    });
+  }
+  return { ok: true, value: out };
+}
+
 function optionalString(v: unknown, field: string): Parsed<string | undefined> {
   if (v === undefined) return { ok: true, value: undefined };
   if (typeof v !== 'string') return { ok: false, message: `${field} must be a string` };
@@ -556,7 +684,16 @@ function optionalStringArray(v: unknown, field: string): Parsed<string[] | undef
   return { ok: true, value: v.length > 0 ? (v as string[]) : undefined };
 }
 
-export function parseGitCheckout(body: unknown): Parsed<{ branch: string; args?: string[] }> {
+/** The optional `repo` every git op takes; spread only when set, so a body without it parses as before. */
+function gitRepo(body: Record<string, unknown>): Parsed<{ repo?: string }> {
+  const repo = optionalString(body.repo, 'repo');
+  if (!repo.ok) return repo;
+  return { ok: true, value: repo.value !== undefined ? { repo: repo.value } : {} };
+}
+
+export function parseGitCheckout(
+  body: unknown,
+): Parsed<{ branch: string; args?: string[]; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { branch } = body;
   if (typeof branch !== 'string' || branch.trim().length === 0) {
@@ -564,10 +701,14 @@ export function parseGitCheckout(body: unknown): Parsed<{ branch: string; args?:
   }
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { branch, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return { ok: true, value: { branch, args: args.value, ...repo.value } };
 }
 
-export function parseGitBranch(body: unknown): Parsed<{ name: string; from?: string }> {
+export function parseGitBranch(
+  body: unknown,
+): Parsed<{ name: string; from?: string; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const { name, from } = body;
   if (typeof name !== 'string' || name.trim().length === 0) {
@@ -575,12 +716,14 @@ export function parseGitBranch(body: unknown): Parsed<{ name: string; from?: str
   }
   const f = optionalString(from, 'from');
   if (!f.ok) return f;
-  return { ok: true, value: { name, from: f.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return { ok: true, value: { name, from: f.value, ...repo.value } };
 }
 
 export function parseGitPush(
   body: unknown,
-): Parsed<{ remote?: string; force?: boolean; args?: string[] }> {
+): Parsed<{ remote?: string; force?: boolean; args?: string[]; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const remote = optionalString(body.remote, 'remote');
   if (!remote.ok) return remote;
@@ -588,12 +731,17 @@ export function parseGitPush(
   if (!force.ok) return force;
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { remote: remote.value, force: force.value, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return {
+    ok: true,
+    value: { remote: remote.value, force: force.value, args: args.value, ...repo.value },
+  };
 }
 
 export function parseGitPull(
   body: unknown,
-): Parsed<{ remote?: string; ffOnly?: boolean; args?: string[] }> {
+): Parsed<{ remote?: string; ffOnly?: boolean; args?: string[]; repo?: string; branch?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const remote = optionalString(body.remote, 'remote');
   if (!remote.ok) return remote;
@@ -601,12 +749,25 @@ export function parseGitPull(
   if (!ffOnly.ok) return ffOnly;
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { remote: remote.value, ffOnly: ffOnly.value, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  const branch = optionalString(body.branch, 'branch');
+  if (!branch.ok) return branch;
+  return {
+    ok: true,
+    value: {
+      remote: remote.value,
+      ffOnly: ffOnly.value,
+      args: args.value,
+      ...repo.value,
+      ...(branch.value?.trim() ? { branch: branch.value.trim() } : {}),
+    },
+  };
 }
 
 export function parseGitPushHost(
   body: unknown,
-): Parsed<{ as?: string; force?: boolean; args?: string[] }> {
+): Parsed<{ as?: string; force?: boolean; args?: string[]; repo?: string }> {
   if (!isObject(body)) return { ok: false, message: 'body must be a JSON object' };
   const as = optionalString(body.as, 'as');
   if (!as.ok) return as;
@@ -614,7 +775,12 @@ export function parseGitPushHost(
   if (!force.ok) return force;
   const args = optionalStringArray(body.args, 'args');
   if (!args.ok) return args;
-  return { ok: true, value: { as: as.value, force: force.value, args: args.value } };
+  const repo = gitRepo(body);
+  if (!repo.ok) return repo;
+  return {
+    ok: true,
+    value: { as: as.value, force: force.value, args: args.value, ...repo.value },
+  };
 }
 
 export function parseServiceRestart(body: unknown): Parsed<{ name?: string }> {

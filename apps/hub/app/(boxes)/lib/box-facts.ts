@@ -3,12 +3,17 @@
 // `lib/hub-backend.ts`, which only hands in the functions it owns.
 import { hashProjectPath, type MachineRef } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { BOX_WORKSPACE } from '@agentbox/sandbox-core';
+import { boxPrimaryRepoPath, boxRepos, isMultiRepoBox } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { boxPushLineStat, type HostArg, type PushLineStat } from '@agentbox/relay';
 import { subscriptionOf } from '../../(subscriptions)/lib/accounts';
 import { registrationProjectKey } from '../../(projects)/lib/project-key';
-import { hubMachine, type DiffStat, type TimelineBoxFact } from '../../../lib/backend-deps';
+import {
+  hubMachine,
+  type DiffStat,
+  type TimelineBoxFact,
+  type TimelineRepoFact,
+} from '../../../lib/backend-deps';
 import { localFolderOf, registrationOfRecord } from './box-view';
 import { parseShortstat } from '../../(workspaces)/lib/timeline';
 
@@ -35,6 +40,9 @@ export function boxFactOf(
 ): TimelineBoxFact {
   const root = b.projectRoot ?? b.workspacePath ?? b.id;
   // The project id the Box payload carries: the repo's, when there is no folder.
+  // A box in a multi-repo project's container folder still joins its workspace
+  // by that folder; a hub-built one carries the project id on its record, which
+  // `registrationProjectKey` takes first.
   const projectId = localFolderOf(b)
     ? hashProjectPath(root)
     : registrationProjectKey(
@@ -60,7 +68,26 @@ export function boxFactOf(
     projectId,
     ...(extra.originUrl ? { originUrl: extra.originUrl } : {}),
     ...(extra.host ? { host: extra.host } : {}),
+    ...(isMultiRepoBox(b) ? { repos: repoFactsOf(b, extra.originUrl) } : {}),
   };
+}
+
+/** A box's repos for its fact; the primary falls back to the box's origin, as push does. */
+function repoFactsOf(b: BoxRecord, boxOrigin: string | undefined): TimelineRepoFact[] {
+  return boxRepos(b).map((r) => {
+    const w = r.worktree;
+    const origin = w?.originUrl ?? (r.primary ? boxOrigin : undefined);
+    const fact: TimelineRepoFact = {
+      name: r.name,
+      containerPath: r.containerPath,
+      primary: r.primary,
+      branch: w?.sanctionedBranch ?? w?.branch ?? '',
+    };
+    if (origin) fact.originUrl = origin;
+    if (w?.repoKey) fact.repoKey = w.repoKey;
+    if (w?.hostMainRepo) fact.hostRepo = w.hostMainRepo;
+    return fact;
+  });
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
@@ -151,7 +178,9 @@ export function createBoxFactSeams(src: BoxFactSources): {
       const box = recordOf.get(fact) ?? (await src.readBoxRecord(fact.id));
       if (!box) return null;
       const provider = await src.providerForBox(box);
-      const r = await provider.exec(box, ['git', 'diff', '--shortstat'], { cwd: BOX_WORKSPACE });
+      const r = await provider.exec(box, ['git', 'diff', '--shortstat'], {
+        cwd: boxPrimaryRepoPath(box),
+      });
       return r.exitCode === 0 ? parseShortstat(r.stdout) : null;
     },
     // The +/- lines of a push this hub has no checkout to measure: a control box
@@ -162,7 +191,7 @@ export function createBoxFactSeams(src: BoxFactSources): {
       if (!box) return undefined;
       const provider = await src.providerForBox(box);
       return boxPushLineStat(
-        (args) => provider.exec(box, ['git', ...args], { cwd: BOX_WORKSPACE }),
+        (args) => provider.exec(box, ['git', ...args], { cwd: boxPrimaryRepoPath(box) }),
         opts ?? {},
       );
     },
@@ -172,7 +201,7 @@ export function createBoxFactSeams(src: BoxFactSources): {
       const provider = await src.providerForBox(box);
       const r = await withTimeout(
         provider.exec(box, ['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
-          cwd: BOX_WORKSPACE,
+          cwd: boxPrimaryRepoPath(box),
         }),
         STATE_PROBE_TIMEOUT_MS,
       );

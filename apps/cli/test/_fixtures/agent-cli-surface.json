@@ -273,6 +273,13 @@
         "negate": false
       },
       {
+        "flags": "--repo <source>",
+        "description": "a repo for the box: a URL or a folder on this machine, optionally :<path> (its folder under /workspace) and @<base> (the branch the box branch starts from), e.g. --repo git@github.com:acme/web.git:web@develop. Repeatable; replaces agentbox.yaml's repos: for this box. A folder starts with ./, ../, ~/ or /. In a repo, the listed repos are the extras; in a folder of clones, every repo.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--via-hub",
         "description": "force building this cloud box on the control box (then adopt + attach here). When a control box is configured this is already the default for foreground cloud runs (cloud.viaHub). Ignored for docker.",
         "defaultValue": null,
@@ -792,6 +799,13 @@
       {
         "flags": "-b, --use-branch <name>",
         "description": "reuse an existing branch directly instead of forking agentbox/<box-name>. Commits/pushes flow straight to it. Docker fails if the host already has it checked out. Mutually exclusive with --from-branch.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--repo <source>",
+        "description": "a repo for the box: a URL or a folder on this machine, optionally :<path> (its folder under /workspace) and @<base> (the branch the box branch starts from), e.g. --repo git@github.com:acme/web.git:web@develop. Repeatable; replaces agentbox.yaml's repos: for this box. A folder starts with ./, ../, ~/ or /. In a repo, the listed repos are the extras; in a folder of clones, every repo.",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -1563,6 +1577,13 @@
         "negate": false
       },
       {
+        "flags": "--repo <source>",
+        "description": "a repo for the box: a URL or a folder on this machine, optionally :<path> (its folder under /workspace) and @<base> (the branch the box branch starts from), e.g. --repo git@github.com:acme/web.git:web@develop. Repeatable; replaces agentbox.yaml's repos: for this box. A folder starts with ./, ../, ~/ or /. In a repo, the listed repos are the extras; in a folder of clones, every repo.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--via-hub",
         "description": "force building this cloud box on the control box (then adopt + attach here). When a control box is configured this is already the default for foreground cloud runs (cloud.viaHub). Ignored for docker.",
         "defaultValue": null,
@@ -2054,6 +2075,13 @@
       {
         "flags": "-b, --use-branch <name>",
         "description": "reuse an existing branch directly instead of forking agentbox/<box-name>. Commits/pushes flow straight to it. Docker fails if the host already has it checked out. Mutually exclusive with --from-branch.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--repo <source>",
+        "description": "a repo for the box: a URL or a folder on this machine, optionally :<path> (its folder under /workspace) and @<base> (the branch the box branch starts from), e.g. --repo git@github.com:acme/web.git:web@develop. Repeatable; replaces agentbox.yaml's repos: for this box. A folder starts with ./, ../, ~/ or /. In a repo, the listed repos are the extras; in a folder of clones, every repo.",
         "defaultValue": null,
         "mandatory": false,
         "negate": false

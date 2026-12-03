@@ -54,6 +54,45 @@
     },
     "tools": {
       "$ref": "#/$defs/tools"
+    },
+    "include": {
+      "type": "array",
+      "description": "Other agentbox.yaml files to merge into this one, relative to this file's folder (e.g. the repos' own files: [api/agentbox.yaml, web/agentbox.yaml]). Their services and tasks are named <folder>:<name>, their relative cwd resolves against their folder, their carry: and tools: merge; box-wide keys (ide, defaults, replacements, repos, include) are only read from this top file. One level, no '..', a missing file is a warning.",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9_./-]+$"
+      },
+      "uniqueItems": true
+    },
+    "repos": {
+      "type": "array",
+      "description": "Host-side list of the repos this box holds (multi-repo). Read by the host before the box exists; the supervisor ignores it, and an included file's repos: is ignored with a warning.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The repo's URL (ssh, https, or a local path). On a create from the PC: the folder at path if it is a checkout of this URL, else this machine's checkout from the checkouts registry, else a clone (cloud only; docker refuses)."
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+            "description": "Folder under /workspace, one level. Defaults to the repo's name from the URL."
+          },
+          "base": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Branch the box branch starts from in this repo. Default: the checkout's current branch (or the remote's default branch for a clone)."
+          },
+          "primary": {
+            "type": "boolean",
+            "description": "Folder of clones only: the primary repo. Default: the first by path."
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -74,9 +113,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "src"
-          ],
+          "required": ["src"],
           "properties": {
             "src": {
               "type": "string",
@@ -145,10 +182,7 @@
     "replaceRule": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "from",
-        "to"
-      ],
+      "required": ["from", "to"],
       "description": "A single text substitution. `to` may contain {{AGENTBOX_*}} placeholders.",
       "properties": {
         "from": {
@@ -205,10 +239,10 @@
     },
     "needs": {
       "type": "array",
-      "description": "Names of tasks or services that must reach their terminal-good state before this unit starts.",
+      "description": "Names of tasks or services that must reach their terminal-good state before this unit starts. A unit of an included file is named <folder>:<name>; in an included file, :<name> names a unit of the top file.",
       "items": {
         "type": "string",
-        "pattern": "^[A-Za-z0-9_-]+$"
+        "pattern": "^(?:[A-Za-z0-9_.-]*:)?[A-Za-z0-9_-]+$"
       },
       "uniqueItems": true
     },
@@ -217,14 +251,10 @@
       "additionalProperties": false,
       "oneOf": [
         {
-          "required": [
-            "command"
-          ]
+          "required": ["command"]
         },
         {
-          "required": [
-            "image"
-          ]
+          "required": ["image"]
         }
       ],
       "properties": {
@@ -241,9 +271,7 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "name"
-              ],
+              "required": ["name"],
               "properties": {
                 "name": {
                   "type": "string",
@@ -298,11 +326,7 @@
         },
         "restart": {
           "description": "When to restart after the process exits. `always` ignores exit code, `on-failure` (default) restarts only on non-zero, `never` leaves it dead.",
-          "enum": [
-            "always",
-            "on-failure",
-            "never"
-          ],
+          "enum": ["always", "on-failure", "never"],
           "default": "on-failure"
         },
         "backoff": {
@@ -317,9 +341,7 @@
         "expose": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "port"
-          ],
+          "required": ["port"],
           "description": "Mark this as THE web service. AgentBox forwards container port `as` to `127.0.0.1:port` inside the box and publishes it on the host. At most one service may set this.",
           "properties": {
             "port": {
@@ -348,9 +370,7 @@
       "type": "object",
       "description": "A one-shot unit that runs to completion. Tasks cannot have restart, autostart, backoff, or ready_when.",
       "additionalProperties": false,
-      "required": [
-        "command"
-      ],
+      "required": ["command"],
       "properties": {
         "command": {
           "$ref": "#/$defs/command"
@@ -373,9 +393,7 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "check"
-              ],
+              "required": ["check"],
               "properties": {
                 "check": {
                   "type": "string",
@@ -461,29 +479,20 @@
           "description": "Give up after this long. Behavior on timeout is governed by `on_timeout`."
         },
         "on_timeout": {
-          "enum": [
-            "kill",
-            "mark_unhealthy"
-          ],
+          "enum": ["kill", "mark_unhealthy"],
           "default": "kill",
           "description": "`kill` re-enters the service's restart policy. `mark_unhealthy` leaves it running but flags it (escape hatch for slow cold starts)."
         }
       },
       "oneOf": [
         {
-          "required": [
-            "port"
-          ]
+          "required": ["port"]
         },
         {
-          "required": [
-            "log_match"
-          ]
+          "required": ["log_match"]
         },
         {
-          "required": [
-            "http"
-          ]
+          "required": ["http"]
         }
       ]
     },

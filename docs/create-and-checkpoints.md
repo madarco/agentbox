@@ -48,7 +48,7 @@ capture/restore mechanics, with code pointers. Source of truth:
 5. **Seed `/workspace`** — `seedWorkspace(...)` in `in-box-git.ts` runs as
    user `vscode` inside the container:
    ```
-   git -C <hostMainRepo> worktree add -b agentbox/<name>[--<sub>] <containerPath> HEAD
+   git -C <hostMainRepo> worktree add -b agentbox/<name> <worktree path> HEAD   # same branch in every repo
    git -C <hostMainRepo> config extensions.worktreeConfig true
    git -C <containerPath> config --worktree commit.gpgsign false
    ```

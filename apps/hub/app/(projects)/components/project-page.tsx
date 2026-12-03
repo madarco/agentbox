@@ -14,6 +14,8 @@ import { SectionLabel } from '@/components/section-label';
 import { Stat, StatGrid } from '@/components/stat-grid';
 import { ProjectBots } from './project-bots';
 import { ProjectSeed } from './project-seed';
+import { ProjectConfigButton } from './project-config-button';
+import { EditReposButton, ProjectRepos } from './project-repos';
 
 /** An https(s) origin is clickable; an scp/ssh remote is shown as plain text. */
 function originHref(url: string): string | null {
@@ -39,6 +41,7 @@ export default function ProjectDetailPage() {
   const branch = proj.currentBranch || proj.defaultBranch;
   const origin = proj.originUrl?.trim() || null;
   const href = origin ? originHref(origin) : null;
+  const multi = proj.kind === 'multi-repo';
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-6 pb-16 pt-6 max-sm:px-4">
@@ -53,8 +56,10 @@ export default function ProjectDetailPage() {
             <span className="min-w-0 [overflow-wrap:anywhere]">{proj.name}</span>
           </h1>
           <div className="mt-1.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            <span className="font-mono text-secondary-foreground">{origin ?? proj.repo}</span>
-            {branch ? (
+            <span className="font-mono text-secondary-foreground">
+              {multi ? `${String(proj.repos?.length ?? 0)} repos` : (origin ?? proj.repo)}
+            </span>
+            {branch && !multi ? (
               <>
                 {' '}
                 · branch <span className="font-mono text-secondary-foreground">{branch}</span>
@@ -64,12 +69,15 @@ export default function ProjectDetailPage() {
           </div>
         </div>
         <div className="ml-auto flex flex-none flex-wrap gap-2 max-md:ml-0">
-          {href ? (
+          {href && !multi ? (
             <Button variant="outline" href={href} target="_blank" rel="noopener">
               <Icons.repo />
               Repo
             </Button>
           ) : null}
+          {/* A repo project's agentbox.yaml is the one committed in its repo. */}
+          {multi ? <EditReposButton project={proj} /> : null}
+          {multi ? <ProjectConfigButton projectId={proj.id} projectName={proj.name} /> : null}
           {boxes.length === 0 ? <DeleteProjectButton project={proj} redirectHome /> : null}
           <CreateBoxButton project={proj} />
         </div>
@@ -84,7 +92,9 @@ export default function ProjectDetailPage() {
         </StatGrid>
       </div>
 
-      <ProjectSeed projectId={id} />
+      {multi ? <ProjectRepos project={proj} /> : null}
+
+      <ProjectSeed projectId={id} multiRepo={multi} />
 
       {/* Restore lives on the project, not on a box: a bundle outlives the box it
           came from, so there is usually no box left to click. Self-hides when the

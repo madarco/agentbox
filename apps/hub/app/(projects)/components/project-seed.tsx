@@ -13,7 +13,8 @@ import { SectionLabel } from '@/components/section-label';
 // The seed / custody status is the control box's copy of what a fresh clone
 // can't provide (untracked files + env/secrets). It lives outside the SSR'd
 // HubState, so it's fetched client-side through the contract's typed client.
-export function ProjectSeed({ projectId }: { projectId: string }) {
+/** `multiRepo`: the project holds several repos, each with its own seed. */
+export function ProjectSeed({ projectId, multiRepo }: { projectId: string; multiRepo?: boolean }) {
   const [data, setData] = useState<ProjectSeedResult | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -90,8 +91,10 @@ export function ProjectSeed({ projectId }: { projectId: string }) {
         <EmptyBox>
           <div>No seed pushed yet.</div>
           <div className="mt-1 text-[12.5px] text-muted-foreground">
-            Run <code className="font-mono">agentbox hub project push</code> from the repo to
-            register its untracked files and secrets.
+            Run <code className="font-mono">agentbox hub project push</code>{' '}
+            {multiRepo
+              ? "in each repo's folder to register its untracked files and secrets. Each repo keeps its own seed."
+              : 'from the repo to register its untracked files and secrets.'}
           </div>
         </EmptyBox>
       )}

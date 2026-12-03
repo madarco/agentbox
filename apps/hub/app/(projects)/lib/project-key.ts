@@ -14,6 +14,7 @@ import { repoProjectKey } from '@agentbox/relay';
 import { BOX_WORKSPACE, deriveRepoLabel, isHubWorkerClone } from '@agentbox/sandbox-core';
 import path from 'node:path';
 import { isLabProjectDir } from '../../../lib/bench-lab-project';
+import { isMultiRepoProjectId } from './multi-repo-id';
 
 // These three moved to @agentbox/sandbox-core so `apps/cli` can recognize a
 // hub-worker clone too (it must not print that dead path in `agentbox ls`).
@@ -27,6 +28,8 @@ export interface ProjectKeyRegistration {
   projectSlug?: string | null;
   backend?: string;
   worktrees?: { hostMainRepo?: string }[];
+  /** The multi-repo project a hub built the box for (`BoxRegistration.projectId`). */
+  projectId?: string | null;
 }
 
 /**
@@ -58,8 +61,17 @@ function registrationFolder(reg: ProjectKeyRegistration): string | undefined {
  * A control box's per-job clone is NOT such a folder, so it falls through to the
  * repo. That identity outlives every box built from it, which is the point: the
  * card stops vanishing when its last box is destroyed.
+ *
+ * A multi-repo project (docs/plans/multi-repo-plan.md §3.5): a box a hub built
+ * for one carries its id (the create job stamps it), which wins. A PC's box is
+ * joined AFTER this, by its origin folder (`multi-repo-join.ts`): one repo may
+ * belong to several projects, so the repo fallback here never names one.
  */
 export function registrationProjectKey(reg: ProjectKeyRegistration): { id: string; repo: string } {
+  if (reg.projectId && isMultiRepoProjectId(reg.projectId)) {
+    const repo = reg.originUrl ? deriveRepoLabel(reg.originUrl) : (reg.projectSlug ?? reg.name);
+    return { id: reg.projectId, repo };
+  }
   const hostFolder = registrationFolder(reg);
   if (hostFolder) {
     return { id: hashProjectPath(hostFolder), repo: path.basename(hostFolder) };

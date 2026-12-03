@@ -3,6 +3,7 @@
 // bake). Built by lib/hub-backend.ts with the two seams it owns: the job queue's
 // wake-up and project resolution. Imports stay relative: the custom server's
 // esbuild bundle reaches this file through hub-backend.
+import { ALL_ORGANIZATIONS, type TenantFilter } from '@agentbox/core';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +30,7 @@ import {
 export interface SystemBackendDeps {
   /** Wake the hub worker after a job is enqueued. */
   pokeQueue(): void;
-  resolveProjectPath(projectId: string): Promise<string | null>;
+  resolveProjectPath(projectId: string, tenant: TenantFilter): Promise<string | null>;
 }
 
 /** The registered remote-docker host aliases as create/settings-facing views. */
@@ -115,7 +116,9 @@ export function createSystemBackend(
           // An empty size is what the create would use: the project's
           // configured one (global when no project), else the provider's own
           // default, which the hook applies.
-          const root = query?.projectId ? await deps.resolveProjectPath(query.projectId) : null;
+          const root = query?.projectId
+            ? await deps.resolveProjectPath(query.projectId, query.tenant ?? ALL_ORGANIZATIONS)
+            : null;
           const effective =
             spec ||
             (await loadEffectiveConfig(root ?? os.homedir())

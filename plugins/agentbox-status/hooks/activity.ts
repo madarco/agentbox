@@ -113,6 +113,9 @@ export function boxNames(items: readonly TimelineItem[], boxes: readonly HubBox[
     if (!name) continue;
     byId.set(b.id, name);
     if (b.branch) byBranch.set(b.branch, name);
+    // A box with several repos pushes and opens PRs from each repo's branch.
+    for (const r of b.repos ?? [])
+      if (r.branch && !byBranch.has(r.branch)) byBranch.set(r.branch, name);
   }
   return { byId, byBranch };
 }

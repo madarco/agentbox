@@ -25,6 +25,11 @@ not.
   config key.
 - **`git.clone` / `gh.repo.clone` RPC** (not implemented, 501): when built, pin it to the box's
   registered origin like push/fetch.
+- **Accounts are hub-wide, not per organization.** A create clones any URL with the account that
+  serves its owner, whoever asks, and the custody seed of a repo is not keyed by organization. An
+  org-to-account mapping checked for every URL a create clones (`repoUrl`, `repos`, a multi-repo
+  project's list) is in the multi-repo plan's backlog
+  ([`plans/multi-repo-plan.md`](./plans/multi-repo-plan.md) §9).
 - **Skill sources** (`skill-sources.ts` `git ls-remote`) use the default only: skills are not
   scoped to a repo owner. A private skill repo of a second account needs a way to say whose it is.
 - **Teams (Stage 2).** Any `/api/v1` caller the gate admits (hub token, API key, password session,

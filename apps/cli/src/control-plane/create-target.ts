@@ -36,6 +36,9 @@ import {
 import { hubCanRunEngine, unsharedHostReason } from './remote-docker-share.js';
 import { remoteHubConfigured } from './remote-hub.js';
 import { projectSubdirOf } from './project-subdir.js';
+import { hubRepoSetOf, type HubRepoSet } from './hub-repos.js';
+import { BoxReposError } from '../lib/box-repos.js';
+import { ReposConfigError } from '@agentbox/ctl';
 
 export interface CreateTargetInput {
   /** Bare provider name (post `parseProviderSpec`). */
@@ -51,11 +54,20 @@ export interface CreateTargetInput {
   forceLocal?: boolean;
   /** `--url` override for the control box. */
   urlFlag?: string;
+  /** `--repo` flags: from a folder of clones, they pick the repos the hub clones. */
+  repoFlags?: readonly string[];
 }
 
 export type CreateTarget =
   | { where: 'local'; fellBackReason?: string }
-  | { where: 'remote'; repoUrl: string; custody: { url: string; adminToken: string } }
+  | {
+      where: 'remote';
+      /** The origin the control box clones; with `repoSet`, its primary's. */
+      repoUrl: string;
+      custody: { url: string; adminToken: string };
+      /** A folder of clones: the repos, project and top file the hub gets instead. */
+      repoSet?: HubRepoSet;
+    }
   /** `--via-hub` with a prerequisite missing — the caller aborts with this message. */
   | { where: 'error'; message: string };
 
@@ -87,7 +99,20 @@ export async function resolveCreateTarget(input: CreateTargetInput): Promise<Cre
 
   // Remote is wanted (default-for-cloud or forced). Gather the two things the
   // control-box worker needs: a git origin to clone, and an admin token.
-  const repoUrl = await readGitOriginUrl(projectRoot).catch(() => undefined);
+  const origin = await readGitOriginUrl(projectRoot).catch(() => undefined);
+  // A folder of clones has no origin of its own: the hub clones each repo.
+  let repoSet: HubRepoSet | null = null;
+  if (!origin) {
+    try {
+      repoSet = await hubRepoSetOf(projectRoot, input.repoFlags);
+    } catch (err) {
+      if (err instanceof BoxReposError || err instanceof ReposConfigError) {
+        return { where: 'error', message: err.message };
+      }
+      throw err;
+    }
+  }
+  const repoUrl = origin ?? repoSet?.repos[0]?.url;
   if (!repoUrl) {
     if (forceHub) {
       return {
@@ -118,7 +143,7 @@ export async function resolveCreateTarget(input: CreateTargetInput): Promise<Cre
       fellBackReason: 'no control-box credential (run `agentbox hub login`)',
     };
   }
-  return { where: 'remote', repoUrl, custody };
+  return { where: 'remote', repoUrl, custody, ...(repoSet ? { repoSet } : {}) };
 }
 
 /**

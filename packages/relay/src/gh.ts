@@ -16,6 +16,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isControlBoxProcess, resolveSshConfigTarget } from '@agentbox/sandbox-core';
 import {
   activeGitAccountsFile,
@@ -242,6 +243,33 @@ export function prCreateNeedsHead(op: string, args: string[]): boolean {
 }
 
 /** Ready-to-send refusal for a `create` that has no resolvable `--head`. */
+/**
+ * `gh pr create --fill` reads the title and body from the commits of a local
+ * checkout of the repo. Where gh runs with none (a control box, or a repo of a
+ * several-repo box that has no checkout on this machine) it fails with "not a
+ * git repository"; say what to pass instead. Null when there is a checkout, or
+ * no fill flag.
+ */
+export function refusePrFillWithoutCheckout(
+  op: string,
+  args: readonly string[],
+  checkoutDir: string,
+): GitRpcResult | null {
+  if (op !== 'create') return null;
+  const fill = args.find(
+    (a) => a === '-f' || a === '--fill' || a === '--fill-first' || a === '--fill-verbose',
+  );
+  if (!fill || (checkoutDir.length > 0 && existsSync(join(checkoutDir, '.git')))) return null;
+  return {
+    exitCode: 65,
+    stdout: '',
+    stderr:
+      `gh pr create: ${fill} needs a checkout of the repo where gh runs, and there is none ` +
+      'for this repo here (the box was built from a clone on the hub). ' +
+      'Pass --title and --body instead.\n',
+  };
+}
+
 export const PR_CREATE_NO_HEAD_REFUSAL: GitRpcResult = {
   exitCode: 65,
   stdout: '',

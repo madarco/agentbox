@@ -1,7 +1,7 @@
 // How a box is shown: a listed box, a Store registration or an in-flight create
 // job, as the `Box` every client reads.
 import path from 'node:path';
-import { hashProjectPath } from '@agentbox/config';
+import { hashProjectPath, repoKey } from '@agentbox/config';
 import {
   LEGACY_AGENT_STATUS_KEYS,
   normalizeLastAgent,
@@ -15,6 +15,7 @@ import {
   type QueueJob,
 } from '@agentbox/relay';
 import {
+  boxRepos,
   detectGitRepos,
   findAgentSpec,
   isHubWorkerClone,
@@ -22,7 +23,7 @@ import {
 } from '@agentbox/sandbox-core';
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { registrationProjectKey } from '../../(projects)/lib/project-key';
-import type { AgentStatusWire, Box, BoxStatus } from '../../../lib/boxes/types';
+import type { AgentStatusWire, Box, BoxRepoView, BoxStatus } from '../../../lib/boxes/types';
 
 // ── ListedBox → UI view model ──
 // Project id = the config registry's canonical key (SHA-1/16 of the path), so
@@ -155,6 +156,30 @@ export function originOfRegistration(
   };
 }
 
+/**
+ * `Box.repos`: one entry per repo, ONLY when the box records two or more, so a
+ * single-repo box's payload does not change. A root entry recorded before
+ * repos carried their own origin uses the box's (`originUrl`), as push does.
+ */
+export function reposOfRecord(
+  b: Pick<BoxRecord, 'gitWorktrees'>,
+  originUrl?: string,
+): BoxRepoView[] | undefined {
+  if ((b.gitWorktrees?.length ?? 0) < 2) return undefined;
+  return boxRepos(b).map((r) => {
+    const w = r.worktree;
+    const origin = w?.originUrl ?? (w?.kind === 'root' ? originUrl : undefined);
+    const key = w?.repoKey ?? (origin ? repoKey(origin) : undefined);
+    return {
+      path: r.name,
+      ...(key ? { repoKey: key } : {}),
+      // Where the host last put this repo (`checkout --repo`), else its create-time branch.
+      branch: w?.sanctionedBranch ?? w?.branch ?? '',
+      ...(r.primary ? { primary: true as const } : {}),
+    };
+  });
+}
+
 export function mapBox(
   b: ListedBox,
   regroup?: ProjectRegrouping,
@@ -165,6 +190,7 @@ export function mapBox(
   const createdAt = Date.parse(b.createdAt) || Date.now();
   const status = mapStatus(b);
   const eps = b.endpoints?.endpoints ?? [];
+  const repos = reposOfRecord(b, originUrl);
   return {
     id: b.id,
     projectId: regroup?.projectId ?? hashProjectPath(root),
@@ -216,6 +242,7 @@ export function mapBox(
     vncEnabled: b.vncEnabled ?? false,
     persistent: b.persistent === true,
     gitWorktrees: b.gitWorktrees?.map((w) => ({ kind: w.kind, branch: w.branch })),
+    ...(repos ? { repos } : {}),
     // Resolved by the caller, which memoizes the `.git` probe per project root —
     // a cloud box records no worktrees at all (it carries `cloud.workspaceBranch`,
     // which is minted whether or not a repo exists), so the recorded list alone
@@ -270,9 +297,9 @@ export function mapBox(
  * "Does this box have a git repo at all?", resolved per project root and cached
  * for the life of one `getData()`.
  *
- * The recorded worktree list is the fast path but not a sufficient one: only the
- * docker provider writes `gitWorktrees`, so every cloud box would read as
- * repo-less. Falling through to the same `detectGitRepos` probe the create paths
+ * The recorded worktree list is the fast path but not a sufficient one: cloud
+ * boxes created before cloud records listed their repos have no
+ * `gitWorktrees`, so they would read as repo-less. Falling through to the same `detectGitRepos` probe the create paths
  * use is what keeps the answer honest across providers — and, being a read-time
  * probe rather than a persisted bit, it needs no migration for boxes that
  * already exist and follows a project that gains a repo later.

@@ -16,32 +16,47 @@ import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 export async function readExposedServicePorts(workspacePath: string): Promise<number[]> {
-  let text: string;
-  try {
-    text = await readFile(join(workspacePath, 'agentbox.yaml'), 'utf8');
-  } catch {
-    return [];
+  const top = await readYamlDoc(join(workspacePath, 'agentbox.yaml'));
+  if (!isPlainObject(top)) return [];
+  const docs: unknown[] = [top];
+  // `include:` pulls in other files (the repos' own agentbox.yaml); their
+  // services land in the same box. Paths are validated strictly by the
+  // supervisor; here an odd entry is just skipped. An included file that is
+  // not on this machine (a repo only the box clones, multi-repo Phase 5)
+  // contributes no port: that box's web port then needs its expose: in the
+  // top file.
+  const include = top['include'];
+  if (Array.isArray(include)) {
+    for (const raw of include) {
+      const rel = typeof raw === 'string' ? raw.trim() : '';
+      if (!rel || rel.startsWith('/') || rel.split(/[\\/]/).includes('..')) continue;
+      docs.push(await readYamlDoc(join(workspacePath, rel)));
+    }
   }
-  let doc: unknown;
-  try {
-    doc = parseYaml(text);
-  } catch {
-    return [];
-  }
-  if (!isPlainObject(doc)) return [];
-  const services = doc['services'];
-  if (!isPlainObject(services)) return [];
   const out = new Set<number>();
-  for (const value of Object.values(services)) {
-    if (!isPlainObject(value)) continue;
-    const expose = value['expose'];
-    if (!isPlainObject(expose)) continue;
-    const port = expose['port'];
-    if (typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65_536) {
-      out.add(port);
+  for (const doc of docs) {
+    if (!isPlainObject(doc)) continue;
+    const services = doc['services'];
+    if (!isPlainObject(services)) continue;
+    for (const value of Object.values(services)) {
+      if (!isPlainObject(value)) continue;
+      const expose = value['expose'];
+      if (!isPlainObject(expose)) continue;
+      const port = expose['port'];
+      if (typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65_536) {
+        out.add(port);
+      }
     }
   }
   return [...out].sort((a, b) => a - b);
+}
+
+async function readYamlDoc(path: string): Promise<unknown> {
+  try {
+    return parseYaml(await readFile(path, 'utf8'));
+  } catch {
+    return undefined;
+  }
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

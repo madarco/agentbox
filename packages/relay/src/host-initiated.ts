@@ -93,7 +93,9 @@ function canonicalJson(v: unknown): string {
   if (Array.isArray(v)) return '[' + v.map(canonicalJson).join(',') + ']';
   if (typeof v === 'object') {
     const entries = Object.entries(v as Record<string, unknown>)
-      .filter(([k]) => k !== 'hostInitiated')
+      // `toplevel` is added by the box's ctl, never predicted by the host that
+      // mints; it can only refuse a target (see `resolveGitTarget`).
+      .filter(([k]) => k !== 'hostInitiated' && k !== 'toplevel')
       .filter(([, val]) => val !== undefined)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return (
