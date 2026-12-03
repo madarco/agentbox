@@ -37,6 +37,16 @@ export interface AccountSwitchDeps {
    * runs on its owner's subscriptions only). Absent: no owners.
    */
   ownedByBoxOwner?(box: BoxRecord, agent: string, account: string): Promise<boolean>;
+  /**
+   * On a hub with users: the box owner's own account a requested name means
+   * (`work` -> their `work_2`, `default` -> their own default login), or why
+   * there is none. Absent: names are taken as given.
+   */
+  resolveForBoxOwner?(
+    box: BoxRecord,
+    agent: string,
+    requested: string,
+  ): Promise<{ id: string } | { problem: string }>;
   /** The env a box on `account` gets for `agent` (the token, for a pasted kind). */
   accountInject(agent: string, account: string): Promise<Record<string, string>>;
   /** The box's runtime state (`running`, `paused`, `stopped`, ...). */
@@ -209,8 +219,13 @@ async function switchLocked(
   if (box.agents && !box.agents.includes(agent)) {
     return { kind: 'invalid', error: `${box.name} does not run ${agent}` };
   }
-  const to = req.account.trim();
-  if (!to) return { kind: 'invalid', error: 'account is required' };
+  const asked = req.account.trim();
+  if (!asked) return { kind: 'invalid', error: 'account is required' };
+  const meant = deps.resolveForBoxOwner
+    ? await deps.resolveForBoxOwner(box, agent, asked)
+    : { id: asked };
+  if ('problem' in meant) return { kind: 'refused', error: meant.problem };
+  const to = meant.id;
   const from = box.accounts?.[agent] ?? 'default';
   if (from === to) return { kind: 'invalid', error: `${agent} already runs on ${to}` };
 

@@ -345,15 +345,19 @@ describe('CredentialsFanout — custody write-back', () => {
     const r = await fanout.handle('box-b', payload('claude', owned('w', 200)));
     expect(r).toEqual({ accepted: false, reason: 'identity mismatch' });
     expect(await readFile(workPath, 'utf8')).toBe(owned('w', 200));
+    await new Promise((r) => setImmediate(r));
     expect(repushes).toEqual(['claude:box-b:default']);
     // Once a minute at most.
     await fanout.handle('box-b', payload('claude', owned('w', 300)));
+    await new Promise((r) => setImmediate(r));
     expect(repushes).toEqual(['claude:box-b:default']);
     // A login that is neither account's, right after a switch: a person's own /login.
     await fanout.handle('box-d', payload('claude', owned('someone', 400)));
     // Long after a switch, the left account's login is not stored either; the
     // box gets its own account's login back and is flagged until it matches.
     await fanout.handle('box-c', payload('claude', owned('w', 500)));
+    // The re-push runs after its scope lookups resolve: let them.
+    await new Promise((r) => setImmediate(r));
     expect(repushes).toEqual([
       'claude:box-b:default',
       'claude:box-d:default',

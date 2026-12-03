@@ -61,6 +61,27 @@ function deps(o: Partial<AccountSwitchDeps> & { kinds?: Record<string, string> }
   return { d, calls };
 }
 
+describe('switchBoxAccount on a hub with users', () => {
+  it("resolves the name to the box owner's own row before anything changes", async () => {
+    const seen: string[] = [];
+    const { d, calls } = deps({
+      kinds: { tok_2: 'setup-token' },
+      accountInject: async (_a, id): Promise<Record<string, string>> =>
+        id === 'tok_2' ? { CLAUDE_CODE_OAUTH_TOKEN: GOOD } : {},
+      resolveForBoxOwner: async (_box, _agent, requested) => {
+        seen.push(requested);
+        return requested === 'tok' ? { id: 'tok_2' } : { problem: `no account '${requested}'` };
+      },
+    });
+    const r = await switchBoxAccount(d, 'web', { account: 'tok' });
+    expect(seen).toEqual(['tok']);
+    expect(r).toMatchObject({ kind: 'ok', to: 'tok_2' });
+    expect(calls[0]).toBe('record:default>tok_2:env:manual');
+    const refused = await switchBoxAccount(d, 'web', { account: 'other' });
+    expect(refused).toEqual({ kind: 'refused', error: "no account 'other'" });
+  });
+});
+
 describe('switchBoxAccount', () => {
   it('a token on docker: records, re-registers and restarts, no recreate', async () => {
     const { d, calls } = deps();

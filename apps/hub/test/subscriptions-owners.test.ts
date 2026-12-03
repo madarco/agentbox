@@ -399,3 +399,68 @@ describe('the accounts routes act on the account the caller means', () => {
     expect(created).toMatchObject({ ownerUserId: 'u-b', name: 'work' });
   });
 });
+
+describe('more of the accounts routes', () => {
+  const env = { ...process.env };
+  const calls: string[] = [];
+  beforeEach(() => {
+    calls.length = 0;
+    process.env.AGENTBOX_HUB_PROFILE = 'hetzner';
+    process.env.BETTER_AUTH_SECRET = 'x'.repeat(32);
+  });
+  afterEach(() => {
+    process.env = { ...env, HOME: TEST_HOME };
+    globalThis.__AGENTBOX_HUB_BACKEND = undefined;
+  });
+  const as = (user: string, role: string, method: string, path: string, body?: unknown) =>
+    new Request(`http://hub.test/api/v1${path}`, {
+      method,
+      headers: {
+        'x-agentbox-actor': 'session',
+        'x-agentbox-organization': 'org_default',
+        'x-agentbox-role': role,
+        'x-agentbox-user': user,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body ?? {}),
+    });
+
+  it("an admin replacing a member's token keeps the member's row and owner", async () => {
+    const { dispatchAccounts } = await import('./_accounts-dispatch');
+    const { createAccountBackend } = await import('../app/(subscriptions)/lib/accounts');
+    globalThis.__AGENTBOX_HUB_BACKEND = createAccountBackend({
+      boxes: () => Promise.resolve([]),
+    }) as never;
+    await upsertAccount({ ...row('ci', 'u-b'), kind: 'setup-token' });
+    const token = 'sk-ant-oat01-' + 'z'.repeat(40);
+    const r = await dispatchAccounts(
+      as('u-c', 'admin', 'POST', '/accounts', {
+        agent: 'claude',
+        id: 'ci',
+        kind: 'setup-token',
+        token,
+        replace: true,
+      }),
+    );
+    expect(r.status).toBe(200);
+    const rows = (await readAccounts()).accounts.filter((a) => a.agent === 'claude');
+    expect(rows.map((a) => [a.id, a.ownerUserId])).toEqual([['ci', 'u-b']]);
+  });
+
+  it('a member with no default login yet signs in `default` into their own row', async () => {
+    const { dispatchAccounts } = await import('./_accounts-dispatch');
+    globalThis.__AGENTBOX_HUB_BACKEND = {
+      startAccountLogin: async (agent: string, id: string) => {
+        calls.push(`login ${agent}/${id}`);
+        return { ok: true, value: {} };
+      },
+    } as never;
+    const r = await dispatchAccounts(as('u-b', 'member', 'POST', '/accounts/claude/default/login'));
+    expect(r.status).toBe(200);
+    expect(calls).toEqual(['login claude/bob_default']);
+    expect((await readAccounts()).accounts.find((a) => a.id === 'bob_default')).toMatchObject({
+      ownerUserId: 'u-b',
+      personalDefault: true,
+    });
+  });
+});

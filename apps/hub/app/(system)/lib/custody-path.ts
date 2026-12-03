@@ -41,11 +41,18 @@ export function custodyWriteLevel(path: string): 'member' | 'admin' {
   return 'admin';
 }
 
-/** The `(agent, id)` of a named account's custody copy, or null for any other path. */
-export function namedAccountOf(path: string): { agent: string; id: string } | null {
+/**
+ * The `(agent, machine, id)` of a named account's custody copy
+ * (`agents/<agent>/accounts/<machine>/<id>/...`), or null for any other path.
+ * Only a copy under the hub's own machine id is that hub row's: one under a
+ * PC's machine id is that PC's account of the same name, which may be anyone's.
+ */
+export function namedAccountOf(
+  path: string,
+): { agent: string; machine: string; id: string } | null {
   const s = custodySegments(path);
-  return s[0] === 'agents' && s[2] === 'accounts' && s[1] && s[4]
-    ? { agent: s[1], id: s[4] }
+  return s[0] === 'agents' && s[2] === 'accounts' && s[1] && s[3] && s[4]
+    ? { agent: s[1], machine: s[3], id: s[4] }
     : null;
 }
 

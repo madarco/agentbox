@@ -114,6 +114,7 @@ import {
   loadGrantedTools,
   resolveProjectToolsFile,
   stripRepoUrlCredentials,
+  tryGetMachineId,
   writeToolGrant,
 } from '@agentbox/config';
 import {
@@ -727,6 +728,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           registeredAccounts: (agent) => registeredBoxAccounts(store, agent),
           ...(opts.custodySlots
             ? {
+                ownerArgs: (agent, account) =>
+                  propagateOwnerArgs(store, opts.custodySlots!, account, agent),
+              }
+            : {}),
+          ...(opts.custodySlots
+            ? {
                 accountOwnership: accountOwnershipCheck(store, opts.custodySlots),
               }
             : {}),
@@ -1016,7 +1023,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           body: req.method === 'PUT' ? req : undefined,
           maxBytes: custodyMaxBlobBytes,
         },
-        { custody, adminToken: custodyAdminToken, log, slot: await custodySlotOf(req) },
+        {
+          custody,
+          adminToken: custodyAdminToken,
+          log,
+          slot: await custodySlotOf(req),
+          ...(opts.custodySlots
+            ? { pathProblem: namedAccountCustodyProblem(opts.custodySlots) }
+            : {}),
+        },
       );
       if (blobRes) {
         if (blobRes.stream) {
@@ -1358,7 +1373,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { custody, adminToken: custodyAdminToken, log, slot: await custodySlotOf(req) },
+        {
+          custody,
+          adminToken: custodyAdminToken,
+          log,
+          slot: await custodySlotOf(req),
+          ...(opts.custodySlots
+            ? { pathProblem: namedAccountCustodyProblem(opts.custodySlots) }
+            : {}),
+        },
       );
       if (custodyRes) {
         send(res, custodyRes.status, custodyRes.body ?? null);
@@ -2436,7 +2459,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           existingReg ? registrationAgents(existingReg) : undefined,
           sanitizeAgents(body.agents),
         ),
-        accounts: sanitizeAccounts(body.accounts),
+        // Kept from the stored registration when a re-register omits the field
+        // (a start or resume from an older record): the relay routes a box's
+        // refreshes by these, and a box on `work` must not read as `default`.
+        // A body that carries `accounts` (even with no named one) replaces them.
+        accounts:
+          body.accounts === undefined ? existingReg?.accounts : sanitizeAccounts(body.accounts),
         // Kept from the stored registration when a re-register omits it, like
         // `agent`: a relaunch from a record that predates it must not strip it.
         llmProxy: sanitizeLlmProxy(body.llmProxy) ?? existingReg?.llmProxy,
@@ -4021,4 +4049,54 @@ export async function registeredBoxesOnAccount(
   return Object.entries(await registeredBoxAccounts(store, agent))
     .filter(([, a]) => a === account)
     .map(([id]) => id);
+}
+
+/**
+ * On a hub with users: the propagate flags that limit a login's targets to
+ * boxes whose owner owns the account (`--account-owner`, `--first-owner`, and
+ * each registration's owner as `--box-owner box=user`). The account's owner is
+ * read from its row; `default` and a row with no owner are the first owner's.
+ */
+export async function propagateOwnerArgs(
+  store: Store,
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+  account: string,
+  agent = 'claude',
+): Promise<string[]> {
+  const first = await slots.firstOwner();
+  if (!first) return [];
+  const row = isDefaultAccount(account)
+    ? undefined
+    : findAccount(await readAccounts(), agent, account);
+  const accountOwner = row?.ownerUserId ?? first;
+  const boxOwners = (await store.listBoxes(ALL_ORGANIZATIONS)).flatMap((r) =>
+    r.ownerUserId ? ['--box-owner', `${r.boxId}=${r.ownerUserId}`] : [],
+  );
+  return ['--first-owner', first, '--account-owner', accountOwner, ...boxOwners];
+}
+
+/**
+ * On a hub with users: a named account's custody copy
+ * (`agents/<agent>/accounts/<machine>/<id>/...`) is its owner's. An operator
+ * (the shared admin token) passes; a device reads and writes only its own
+ * person's account copies under this hub's machine id. A copy under another
+ * machine id is a PC's account of that name: nothing says whose, so only an
+ * operator touches it on this wire (admins use `/api/v1/custody`).
+ */
+export function namedAccountCustodyProblem(
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+): (path: string, slot: CustodySlotScope) => Promise<string | null> {
+  return async (path, slot) => {
+    if (slot.operator) return null;
+    const s = path.split('/');
+    if (s[0] !== 'agents' || s[2] !== 'accounts' || !s[1] || !s[3] || !s[4]) return null;
+    if (s[3] !== tryGetMachineId()) {
+      return `${s[1]} account copies of another machine need the admin token`;
+    }
+    const first = await slots.firstOwner();
+    const row = findAccount(await readAccounts(), s[1], s[4]);
+    return row && accountOwnedBy(row, slot.userId, first)
+      ? null
+      : `${s[1]}/${s[4]} is another person's account`;
+  };
 }

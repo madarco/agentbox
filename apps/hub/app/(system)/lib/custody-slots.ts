@@ -22,6 +22,7 @@ import { fail } from '../../../lib/envelope';
 import { isRoleHigherOrEqual } from '../../../lib/permissions';
 import { authMarker, firstOwnerId } from '../../(iam)/lib/people';
 import { custodyReadLevel, custodyWriteLevel, namedAccountOf } from './custody-path';
+import { tryGetMachineId } from '@agentbox/config';
 import { readAccounts } from '@agentbox/sandbox-core';
 
 export const CUSTODY_SLOTS_MARKER = 'custody-slots-v1';
@@ -193,6 +194,11 @@ async function namedAccountProblem(
   const named = namedAccountOf(path);
   if (!named || slot.operator || authMode() !== 'password') return null;
   if (isRoleHigherOrEqual(requireOrg(req).role, 'admin')) return null;
+  // A copy filed under another machine (a PC's own account of that name) is
+  // not this hub's row: nothing says whose it is, so it is an admin's.
+  if (named.machine !== tryGetMachineId()) {
+    return `${named.agent} account copies of another machine need an admin`;
+  }
   const row = findAccount(await readAccounts(), named.agent, named.id);
   const firstOwner = await firstOwnerId();
   if (row && accountOwnedBy(row, slot.userId, firstOwner)) return null;

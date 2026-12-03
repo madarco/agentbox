@@ -67,6 +67,7 @@ export interface CredentialsFanoutDeps {
     sourceBoxId: string,
     account: string,
     registered?: Readonly<Record<string, string>>,
+    extraArgs?: readonly string[],
   ) => Promise<void>;
   /**
    * Put `account`'s stored login back into box `boxId` (it shipped another
@@ -77,7 +78,13 @@ export interface CredentialsFanoutDeps {
     boxId: string,
     account: string,
     registered?: Readonly<Record<string, string>>,
+    extraArgs?: readonly string[],
   ) => Promise<void>;
+  /**
+   * On a hub with users: the propagate flags that keep a login to boxes whose
+   * owner owns the account (`--account-owner`, `--first-owner`, `--box-owner`).
+   */
+  ownerArgs?: (agent: CredentialAgentKind, account: string) => Promise<string[]>;
   /**
    * The account each registered box runs `agent` on (box id -> account). The
    * fan-out routes a refresh by the registration, while the propagate run
@@ -222,6 +229,7 @@ export class CredentialsFanout {
   private readonly custody: CredentialCustodyWriter | null;
   private readonly accountOwnership: CredentialsFanoutDeps['accountOwnership'];
   private readonly registeredAccounts: NonNullable<CredentialsFanoutDeps['registeredAccounts']>;
+  private readonly ownerArgs: NonNullable<CredentialsFanoutDeps['ownerArgs']>;
   /** Boxes holding another login than their account's, per agent, since when (ms epoch). */
   private readonly mismatches = new Map<string, Map<string, number>>();
   private readonly boxAccountFor: (
@@ -245,6 +253,7 @@ export class CredentialsFanout {
     this.runPropagate = deps.runPropagate ?? defaultRunPropagate;
     this.runRepush = deps.runRepush ?? defaultRunRepush;
     this.registeredAccounts = deps.registeredAccounts ?? (() => Promise.resolve({}));
+    this.ownerArgs = deps.ownerArgs ?? (() => Promise.resolve([]));
     this.repushIntervalMs = deps.repushIntervalMs ?? 60_000;
     this.lastSwitch = deps.lastSwitch ?? stateLastSwitch;
     this.backupPathFor = deps.backupPathFor;
@@ -514,9 +523,8 @@ export class CredentialsFanout {
     this.log(
       `credentials: box ${boxId} holds another ${agent} login than account '${account}'; putting the account's back`,
     );
-    this.registeredAccounts(agent)
-      .catch(() => ({}))
-      .then((registered) => this.runRepush(agent, boxId, account, registered))
+    Promise.all([this.registeredAccounts(agent).catch(() => ({})), this.ownerArgs(agent, account)])
+      .then(([registered, extra]) => this.runRepush(agent, boxId, account, registered, extra))
       .catch((err: unknown) => {
         this.log(
           `credentials: ${agent} re-push to box ${boxId} failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -539,6 +547,7 @@ export class CredentialsFanout {
             sourceBoxId,
             account,
             await this.registeredAccounts(agent).catch(() => ({})),
+            await this.ownerArgs(agent, account),
           ),
         )
         .catch((err: unknown) => {
@@ -604,10 +613,11 @@ async function defaultRunPropagate(
   sourceBoxId: string,
   account: string,
   registered?: Readonly<Record<string, string>>,
+  extraArgs: readonly string[] = [],
 ): Promise<void> {
   await runPropagateCli(
     agent,
-    ['--source-box', sourceBoxId, ...registeredArgs(registered)],
+    ['--source-box', sourceBoxId, ...registeredArgs(registered), ...extraArgs],
     account,
   );
 }
@@ -617,8 +627,13 @@ async function defaultRunRepush(
   boxId: string,
   account: string,
   registered?: Readonly<Record<string, string>>,
+  extraArgs: readonly string[] = [],
 ): Promise<void> {
-  await runPropagateCli(agent, ['--box', boxId, ...registeredArgs(registered)], account);
+  await runPropagateCli(
+    agent,
+    ['--box', boxId, ...registeredArgs(registered), ...extraArgs],
+    account,
+  );
 }
 
 async function runPropagateCli(

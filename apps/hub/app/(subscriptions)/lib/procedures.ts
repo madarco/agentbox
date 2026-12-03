@@ -12,6 +12,7 @@ import type { AccountResult } from '@/lib/boxes/backend-types';
 import {
   accountCallerOf,
   accountMeant,
+  ensurePersonalDefault,
   actsAsFirstOwner,
   importForPerson,
   ownerForNewRow,
@@ -21,7 +22,7 @@ import {
   setPersonalChoice,
 } from './account-owners';
 import type { AccountImportItem } from './account-import';
-import { findAccount, accountOwnedBy } from '@agentbox/core';
+import { findAccount, accountOwnedBy, isDefaultAccount } from '@agentbox/core';
 import { readAccounts, upsertAccount } from '@agentbox/sandbox-core';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
@@ -77,6 +78,12 @@ const ownAccount = (creates: boolean) =>
     const none: { accountId: string | undefined } = { accountId: undefined };
     if (typeof agent !== 'string' || typeof id !== 'string') return next({ context: none });
     const caller = await accountCallerOf(context);
+    // A sign-in of `default` by someone with no default login row yet makes it.
+    if (creates && isDefaultAccount(id) && caller.userId && !actsAsFirstOwner(caller)) {
+      const row = await ensurePersonalDefault(agent, caller.userId);
+      const own: { accountId: string | undefined } = { accountId: row.id };
+      return next({ context: own });
+    }
     const meant = accountMeant(caller, await readAccounts(), agent, id, { create: creates });
     if ('problem' in meant) throw apiError('forbidden', meant.problem);
     if ('create' in meant && creates) {

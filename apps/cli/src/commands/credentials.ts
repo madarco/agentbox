@@ -43,6 +43,7 @@ import {
   type RenewOpts,
   type UseOpts,
 } from './credentials-manage.js';
+import { pairsOf, scopePropagateBoxes } from '../lib/propagate-scope.js';
 
 interface PropagateOpts {
   json?: boolean;
@@ -52,6 +53,9 @@ interface PropagateOpts {
   box?: string;
   onAccount?: string[];
   registered?: string[];
+  firstOwner?: string;
+  accountOwner?: string;
+  boxOwner?: string[];
 }
 
 /**
@@ -79,6 +83,13 @@ const propagateCommand = new Command('propagate')
   .option(
     '--on-account <id>',
     'treat this box as on the account even when its local record does not say so (the hub passes the boxes its registrations put there); repeatable',
+    (v: string, acc: string[] = []) => [...acc, v],
+  )
+  .option('--first-owner <user>', "the hub's first owner (whose an unowned box or account is)")
+  .option('--account-owner <user>', "the account's owner; only that person's boxes are targets")
+  .option(
+    '--box-owner <box=user>',
+    "a box's owner from its registration (repeatable)",
     (v: string, acc: string[] = []) => [...acc, v],
   )
   .option(
@@ -114,21 +125,21 @@ const propagateCommand = new Command('propagate')
       // The hub routes a refresh by a box's registration; a box it built may
       // not name the account in this machine's record, and would otherwise be
       // treated as on `default` and skipped.
-      const registered = new Map<string, string>(
-        (opts.onAccount ?? []).map((id) => [id, account] as [string, string]),
-      );
-      for (const pair of opts.registered ?? []) {
-        const eq = pair.indexOf('=');
-        if (eq > 0) registered.set(pair.slice(0, eq), pair.slice(eq + 1));
-      }
+      const registered = pairsOf(opts.registered);
+      for (const id of opts.onAccount ?? []) registered.set(id, account);
       const onAccount = new Set([...registered].filter(([, a]) => a === account).map(([id]) => id));
-      // A registration's account wins in both directions: a box it puts on
-      // another account (a member's own login) is never a target of this one.
+      // A registration's account wins in both directions (a box it puts on
+      // another account is never a target of this one), and on a hub with users
+      // a login only goes to boxes whose owner owns the account.
       const state = {
         ...recorded,
-        boxes: recorded.boxes.map((b) => {
-          const a = registered.get(b.id);
-          return a === undefined ? b : { ...b, accounts: { ...b.accounts, [agent]: a } };
+        boxes: scopePropagateBoxes(recorded.boxes, {
+          agent,
+          account,
+          registered,
+          boxOwners: pairsOf(opts.boxOwner),
+          ...(opts.firstOwner ? { firstOwner: opts.firstOwner } : {}),
+          ...(opts.accountOwner ? { accountOwner: opts.accountOwner } : {}),
         }),
       };
       const sourceBox = state.boxes.find((b) => b.id === opts.sourceBox);

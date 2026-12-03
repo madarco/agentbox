@@ -4,6 +4,7 @@ import {
   findAccount,
   isDefaultAccount,
   normalizeAgentStatus,
+  resolveOwnerAccount,
   registrationFromRecord,
   ALL_ORGANIZATIONS,
 } from '@agentbox/core';
@@ -64,6 +65,17 @@ export function createBoxAgentBackend({
           agentSpec: (agent) => findAgentSpec(agent),
           accountKind: async (agent, account) =>
             findAccount(await readAccounts(), agent, account)?.kind ?? null,
+          resolveForBoxOwner: async (box, agent, requested) => {
+            const firstOwner = await firstOwnerId();
+            if (!firstOwner) return { id: requested };
+            return resolveOwnerAccount({
+              file: await readAccounts(),
+              agent,
+              requested,
+              owner: box.ownerUserId ?? firstOwner,
+              firstOwner,
+            });
+          },
           ownedByBoxOwner: async (box, agent, account) => {
             const firstOwner = await firstOwnerId();
             if (!firstOwner) return true;

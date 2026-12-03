@@ -87,7 +87,9 @@ claim a person is dropped.
 - **Custody** (`/custody`, `/custody/{path}`, `/custody/blob/{path}`): open to members, and the
   route decides by path. `agents/<agent>/<file>` is the caller's own login (each person has their
   own slot); another person's slot (`users/<id>/...`) is refused to everyone but the API key or the
-  admin token. A member writes only their own login; everything else needs an admin. Reading
+  admin token. A named account's copy (`agents/<agent>/accounts/<hub machine>/<id>/...`) is its
+  owner's; a copy filed under another machine's id needs an admin. A member writes only their own
+  login; everything else needs an admin. Reading
   project files and named accounts (`agents/<agent>/accounts/...`) needs an admin; box keys, bake
   records and skills a member may read. Reading bytes still needs the admin token or a device
   token, and a listing shows your own slot under the plain `agents/` names. Closed while a second
@@ -99,7 +101,8 @@ claim a person is dropped.
   an admin's.
 - **Creating boxes** (`POST /boxes`, `…/clone`, `POST /projects/{id}/restore`) and moving a box to
   another of its owner's accounts (`POST /boxes/{id}/account`) are open to members: a box runs on
-  its owner's subscription and git identity.
+  its owner's subscription and git identity. The `account` named there is read as the box owner's
+  (`work` is their `work_2`, `default` their own default login).
 - **Not for members, although reads:** a GitHub sign-in in progress, and the hub
   machine's folders (`GET /folders`, also closed to enrolled computers).
 - **Open to members, although writes:** `POST /workspaces/{id}/tasks` (adding a task to anyone's

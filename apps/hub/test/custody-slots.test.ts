@@ -176,8 +176,14 @@ describe('/api/v1/custody with users', () => {
       createdAt: new Date().toISOString(),
       ownerUserId: 'userA',
     });
-    const path = 'agents/claude/accounts/m1/work/.credentials.json';
+    const { getMachineId } = await import('@agentbox/config');
+    const path = `agents/claude/accounts/${getMachineId()}/work/.credentials.json`;
     expect((await route.PUT(...request('PUT', path, A, 'work'))).status).toBe(200);
+    // A PC's own copy of an account named `work` is not this hub's row: a
+    // member reaches it through nobody's row, an admin still may.
+    const pcCopy = 'agents/claude/accounts/pc-b/work/.credentials.json';
+    expect((await route.PUT(...request('PUT', pcCopy, A, 'x'))).status).toBe(403);
+    expect((await route.GET(...request('GET', pcCopy, A))).status).toBe(403);
     expect((await route.GET(...request('GET', path, B))).status).toBe(403);
     expect((await route.PUT(...request('PUT', path, B, 'evil'))).status).toBe(403);
     const bAdmin = { ...B, role: 'admin' };

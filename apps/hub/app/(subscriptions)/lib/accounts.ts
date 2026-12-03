@@ -643,7 +643,11 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       // On a hub with users the row is its owner's: an id another person holds
       // becomes a suffixed one (`work_2`) that keeps the asked-for name.
       let askedName: string | undefined;
-      if (owner?.userId && id) {
+      // A replace names an existing row (the procedure resolved which): it keeps
+      // that row and its owner, whoever (an admin) replaces the token.
+      const replacing =
+        b.replace === true && Boolean(findAccount(await readAccounts(store), spec.id, id));
+      if (owner?.userId && id && !replacing) {
         const placed = idForOwner(
           await readAccounts(store),
           spec.id,
@@ -696,8 +700,10 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
         id: req.id,
         kind: req.kind,
         createdAt: new Date(now()).toISOString(),
-        ...((existing?.ownerUserId ?? owner?.userId)
-          ? { ownerUserId: existing?.ownerUserId ?? owner?.userId }
+        // An existing row keeps its owner exactly (none stays none: the first
+        // owner's); a new one is the caller's.
+        ...((existing ? existing.ownerUserId : owner?.userId)
+          ? { ownerUserId: existing ? existing.ownerUserId : owner?.userId }
           : {}),
         ...((existing?.name ?? askedName) ? { name: existing?.name ?? askedName } : {}),
       };
