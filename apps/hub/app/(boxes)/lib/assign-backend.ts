@@ -4,7 +4,8 @@ import { ALL_ORGANIZATIONS } from '@agentbox/core';
 import { recordActivity } from '@agentbox/relay';
 import { mutateState, readState } from '@agentbox/sandbox-core';
 import { isMember } from '../../(iam)/lib/people';
-import { createAssignBackend } from './assign';
+import { skillsAssignStep } from '../../(skills)/lib/skill-reassign';
+import { createAssignBackend, registerAssignStep } from './assign';
 import { providerForBox, type BoxBackendDeps } from './box-access';
 
 /** Detach every client of the box user's tmux server; prints how many. */
@@ -15,6 +16,14 @@ const DETACH_SCRIPT = [
   'done',
   'echo "$n"',
 ].join('\n');
+
+// What moves with the owner, after the built-in steps: the box's library skills.
+registerAssignStep(
+  skillsAssignStep(() => {
+    const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+    return backend && globalThis.__AGENTBOX_HUB_CUSTODY ? backend : null;
+  }),
+);
 
 export function createBoxAssignBackend({ handle }: Pick<BoxBackendDeps, 'handle'>) {
   return createAssignBackend({
