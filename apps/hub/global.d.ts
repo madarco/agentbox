@@ -115,6 +115,12 @@ declare global {
   // and returns an unsubscribe; `backlog` is the current pending prompts + active
   // notices, flushed to a newly-connected stream. Structural types only, so
   // @agentbox/relay never enters Next's bundle (see __AGENTBOX_HUB_CUSTODY).
+  // The agents each box holds another login for than its account's (the relay's
+  // credential fan-out keeps the marks). Set by server.ts.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_LOGIN_MISMATCHES:
+    | ((boxId: string) => { agent: string; since: string }[])
+    | undefined;
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_PROMPTS:
     | {

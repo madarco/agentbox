@@ -43,10 +43,11 @@ export const CUSTODY_MAX_PATH_LENGTH = 320;
 const SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
 
 /**
- * Named LLM accounts (`agents/<agent>/accounts/...`) stay shared on the hub
- * for now: they are subscriptions, and moving them to owners is the job of
- * subscriptions by owner (multi-user phase 6), in one place with the account
- * records. Only an agent's own default login moves to a person's slot.
+ * Named LLM accounts (`agents/<agent>/accounts/...`) are not moved into a
+ * person's slot: account ids are unique across the hub and the owner is on the
+ * account's row (`LlmAccount.ownerUserId`), so the hub's custody route checks
+ * that row before it reads or writes the copy. Only an agent's own default
+ * login moves to a person's slot.
  */
 const SHARED_AGENT_SEGMENT = 'accounts';
 

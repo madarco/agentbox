@@ -129,7 +129,7 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   // Owners (multi-user): the member a box is for.
   CreateBox: ['repos', 'config', 'ownerUserId', 'tasks'],
   // Owners (multi-user): whose it is, who asked, what the caller may do.
-  Box: ['owner', 'createdBy', 'triggeredBy', 'access'],
+  Box: ['owner', 'createdBy', 'triggeredBy', 'access', 'loginMismatch'],
   Job: ['owner', 'createdBy', 'triggeredBy'],
   JobListItem: ['owner', 'createdBy', 'triggeredBy'],
   Manager: ['owner', 'createdBy', 'access'],
@@ -148,6 +148,12 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
  * schema: `[method path, json path to its properties, fields]`.
  */
 const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
+  // Whose subscription it is, and a person's own default login (multi-user Phase 6).
+  [
+    'get /accounts',
+    ['properties', 'accounts', 'items', 'properties'],
+    ['owner', 'name', 'personalDefault'],
+  ],
   // The signed-in person behind an activity row.
   // And a reassign's previous and new owner.
   [
@@ -175,12 +181,20 @@ const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
   ],
 ];
 
+/** Operations that gained an optional body since the frozen document (it had none). */
+const BODIES_ADDED_SINCE: readonly string[] = [
+  // `credentials renew --box` (multi-user Phase 6).
+  'post /accounts/{agent}/{id}/renew',
+];
+
 /** Same, for a request body's inline item schema: `[method path, json path to its properties, fields]`. */
 const BODY_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
   ['post /workspaces', ['properties', 'projects', 'items', 'properties'], ['repos']],
   ['post /managers/detect', ['properties', 'projects', 'items', 'properties'], ['repos']],
   ['post /workspaces/{id}/tasks', ['properties'], ['assigneeUserId', 'assigneeEmail']],
   ['post /workspaces/{id}/tasks/{taskId}', ['properties'], ['assigneeUserId', 'assigneeEmail']],
+  // An admin adding an account for another member (multi-user Phase 6).
+  ['post /accounts', ['properties'], ['ownerUserId']],
 ];
 
 function deref(doc: Json, s: unknown): unknown {
@@ -332,7 +346,13 @@ describe('generated OpenAPI matches the hand-written description', async () => {
       const rb = o.requestBody as Json | undefined;
       return rb ? { required: rb.required, schema: shape(doc, jsonSchemaOf(rb.content)) } : null;
     };
-    expect(body(gen, g)).toEqual(body(hand, h));
+    // An optional body newer than the frozen document, on an operation that had none.
+    if (BODIES_ADDED_SINCE.includes(`${method} ${r.path}`)) {
+      expect(body(hand, h)).toBeNull();
+      expect((body(gen, g) as { required?: boolean } | null)?.required).toBe(false);
+    } else {
+      expect(body(gen, g)).toEqual(body(hand, h));
+    }
 
     const responses = (o: Json) => o.responses as Record<string, Json>;
     const success = (o: Json) => Object.keys(responses(o)).filter((s) => Number(s) < 400);

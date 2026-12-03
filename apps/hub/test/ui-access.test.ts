@@ -20,9 +20,11 @@ const CONTROLS: Partial<Record<Permission, readonly string[]>> = {
     'PUT /bench/lab/schedule',
     'POST /bench/lab/runs/r/send',
   ],
-  manageSubscriptions: [
-    'PUT /accounts/policy',
+  manageSubscriptions: ['PUT /accounts/policy'],
+  manageOwnSubscriptions: [
     'POST /accounts',
+    'POST /accounts/import',
+    'POST /accounts/claude/x/renew',
     'DELETE /accounts/claude/x',
     'PUT /accounts/default',
     'POST /accounts/claude/x/login',

@@ -29,7 +29,11 @@ import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
 import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
 import { scopedStore } from './store/scoped-store.js';
-import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
+import {
+  buildAgentDescriptors,
+  isValidLlmProxyUpstream,
+  readAccounts,
+} from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
 import {
@@ -45,7 +49,11 @@ import {
   namedAccounts,
   ALL_ORGANIZATIONS,
   DEFAULT_ORGANIZATION_ID,
+  accountOwnedBy,
   custodyStoragePath,
+  DEFAULT_ACCOUNT_ID,
+  findAccount,
+  isDefaultAccount,
   type CustodySlotScope,
   type TenantFilter,
   type TenantScope,
@@ -106,6 +114,7 @@ import {
   loadGrantedTools,
   resolveProjectToolsFile,
   stripRepoUrlCredentials,
+  tryGetMachineId,
   writeToolGrant,
 } from '@agentbox/config';
 import {
@@ -716,6 +725,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           // post (state.json is written later on a cloud create), and it is the
           // only record a Store-only box has. Then the PC's own record.
           boxAccountFor: (boxId, agent) => registrationBoxAccount(store, boxId, agent),
+          registeredAccounts: (agent) => registeredBoxAccounts(store, agent),
+          ...(opts.custodySlots
+            ? {
+                ownerArgs: (agent, account) =>
+                  propagateOwnerArgs(store, opts.custodySlots!, account, agent),
+              }
+            : {}),
+          ...(opts.custodySlots
+            ? {
+                accountOwnership: accountOwnershipCheck(store, opts.custodySlots),
+              }
+            : {}),
         });
   if (mode === 'box' && (!opts.bridgeToken || opts.bridgeToken.length === 0)) {
     throw new Error("relay mode='box' requires a non-empty bridgeToken");
@@ -1002,7 +1023,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           body: req.method === 'PUT' ? req : undefined,
           maxBytes: custodyMaxBlobBytes,
         },
-        { custody, adminToken: custodyAdminToken, log, slot: await custodySlotOf(req) },
+        {
+          custody,
+          adminToken: custodyAdminToken,
+          log,
+          slot: await custodySlotOf(req),
+          ...(opts.custodySlots
+            ? { pathProblem: namedAccountCustodyProblem(opts.custodySlots) }
+            : {}),
+        },
       );
       if (blobRes) {
         if (blobRes.stream) {
@@ -1344,7 +1373,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { custody, adminToken: custodyAdminToken, log, slot: await custodySlotOf(req) },
+        {
+          custody,
+          adminToken: custodyAdminToken,
+          log,
+          slot: await custodySlotOf(req),
+          ...(opts.custodySlots
+            ? { pathProblem: namedAccountCustodyProblem(opts.custodySlots) }
+            : {}),
+        },
       );
       if (custodyRes) {
         send(res, custodyRes.status, custodyRes.body ?? null);
@@ -2422,7 +2459,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           existingReg ? registrationAgents(existingReg) : undefined,
           sanitizeAgents(body.agents),
         ),
-        accounts: sanitizeAccounts(body.accounts),
+        // Kept from the stored registration when a re-register omits the field
+        // (a start or resume from an older record): the relay routes a box's
+        // refreshes by these, and a box on `work` must not read as `default`.
+        // A body that carries `accounts` (even with no named one) replaces them.
+        accounts:
+          body.accounts === undefined ? existingReg?.accounts : sanitizeAccounts(body.accounts),
         // Kept from the stored registration when a re-register omits it, like
         // `agent`: a relaunch from a record that predates it must not strip it.
         llmProxy: sanitizeLlmProxy(body.llmProxy) ?? existingReg?.llmProxy,
@@ -3961,5 +4003,100 @@ export function fanoutCustody(
       }
       return custody.put(stored, data);
     },
+  };
+}
+
+/**
+ * On a hub with users: whether an account belongs to a box's owner. A box with
+ * no owner (older than owners) and a row with no owner are the first owner's.
+ */
+function accountOwnershipCheck(
+  store: Store,
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+): (boxId: string, agent: string, account: string) => Promise<'owned' | 'foreign' | 'unknown'> {
+  return async (boxId, agent, account) => {
+    const firstOwner = await slots.firstOwner();
+    if (!firstOwner) return 'owned';
+    const owner = (await store.getBox(boxId, ALL_ORGANIZATIONS))?.ownerUserId ?? firstOwner;
+    const row = findAccount(await readAccounts(), agent, account);
+    if (!row) {
+      if (!isDefaultAccount(account)) return 'unknown';
+      return owner === firstOwner ? 'owned' : 'foreign';
+    }
+    return accountOwnedBy(row, owner, firstOwner) ? 'owned' : 'foreign';
+  };
+}
+
+/** The account each registered box runs `agent` on (`default` when it names none). */
+export async function registeredBoxAccounts(
+  store: Store,
+  agent: string,
+): Promise<Record<string, string>> {
+  return Object.fromEntries(
+    (await store.listBoxes(ALL_ORGANIZATIONS)).map((r) => [
+      r.boxId,
+      namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID,
+    ]),
+  );
+}
+
+/** The boxes whose registration runs `agent` on `account`. */
+export async function registeredBoxesOnAccount(
+  store: Store,
+  agent: string,
+  account: string,
+): Promise<string[]> {
+  return Object.entries(await registeredBoxAccounts(store, agent))
+    .filter(([, a]) => a === account)
+    .map(([id]) => id);
+}
+
+/**
+ * On a hub with users: the propagate flags that limit a login's targets to
+ * boxes whose owner owns the account (`--account-owner`, `--first-owner`, and
+ * each registration's owner as `--box-owner box=user`). The account's owner is
+ * read from its row; `default` and a row with no owner are the first owner's.
+ */
+export async function propagateOwnerArgs(
+  store: Store,
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+  account: string,
+  agent = 'claude',
+): Promise<string[]> {
+  const first = await slots.firstOwner();
+  if (!first) return [];
+  const row = isDefaultAccount(account)
+    ? undefined
+    : findAccount(await readAccounts(), agent, account);
+  const accountOwner = row?.ownerUserId ?? first;
+  const boxOwners = (await store.listBoxes(ALL_ORGANIZATIONS)).flatMap((r) =>
+    r.ownerUserId ? ['--box-owner', `${r.boxId}=${r.ownerUserId}`] : [],
+  );
+  return ['--first-owner', first, '--account-owner', accountOwner, ...boxOwners];
+}
+
+/**
+ * On a hub with users: a named account's custody copy
+ * (`agents/<agent>/accounts/<machine>/<id>/...`) is its owner's. An operator
+ * (the shared admin token) passes; a device reads and writes only its own
+ * person's account copies under this hub's machine id. A copy under another
+ * machine id is a PC's account of that name: nothing says whose, so only an
+ * operator touches it on this wire (admins use `/api/v1/custody`).
+ */
+export function namedAccountCustodyProblem(
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+): (path: string, slot: CustodySlotScope) => Promise<string | null> {
+  return async (path, slot) => {
+    if (slot.operator) return null;
+    const s = path.split('/');
+    if (s[0] !== 'agents' || s[2] !== 'accounts' || !s[1] || !s[3] || !s[4]) return null;
+    if (s[3] !== tryGetMachineId()) {
+      return `${s[1]} account copies of another machine need the admin token`;
+    }
+    const first = await slots.firstOwner();
+    const row = findAccount(await readAccounts(), s[1], s[4]);
+    return row && accountOwnedBy(row, slot.userId, first)
+      ? null
+      : `${s[1]}/${s[4]} is another person's account`;
   };
 }

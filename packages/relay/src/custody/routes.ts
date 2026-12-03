@@ -59,6 +59,11 @@ export interface CustodyRouteDeps {
    * Absent: paths are stored as named, as on a hub without users.
    */
   slot?: CustodySlotScope;
+  /**
+   * A further refusal for `path` (or null): on a hub with users, a named
+   * account's copy is only its owner's (`server.ts`).
+   */
+  pathProblem?: (path: string, slot: CustodySlotScope) => Promise<string | null>;
 }
 
 export const CUSTODY_PATH_PREFIX = '/admin/custody';
@@ -113,7 +118,8 @@ export async function handleCustodyRequest(
     const path = normalizeCustodyPath(
       decodeURIComponent(req.path.slice(`${CUSTODY_PATH_PREFIX}/`.length)),
     );
-    const refused = custodyAddressProblem(path, slot);
+    const refused =
+      custodyAddressProblem(path, slot) ?? (await deps.pathProblem?.(path, slot)) ?? null;
     if (refused) return { status: 403, body: { error: refused } };
 
     if (req.method === 'PUT') {
@@ -234,7 +240,8 @@ export async function handleCustodyBlobRequest(
     const path = normalizeCustodyPath(
       decodeURIComponent(req.path.slice(`${CUSTODY_BLOB_PATH_PREFIX}/`.length)),
     );
-    const refused = custodyAddressProblem(path, slot);
+    const refused =
+      custodyAddressProblem(path, slot) ?? (await deps.pathProblem?.(path, slot)) ?? null;
     if (refused) return { status: 403, body: { error: refused } };
 
     if (req.method === 'PUT') {

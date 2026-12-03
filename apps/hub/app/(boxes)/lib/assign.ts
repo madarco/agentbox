@@ -1,6 +1,7 @@
 // Reassigning a box: making it another member's. It runs as a job of steps so a
 // later phase adds what moves with the owner (their subscription, git identity,
-// skills) as one more step: `registerAssignStep({ name, run })` plus a test.
+// skills) as one more step: `registerAssignStep({ name, check?, run })` plus a
+// test. Every step's `check` runs before any step does.
 //
 // While a reassign runs, nobody attaches (`boxReassigning`), so the new owner
 // never types into a box still set up for the old one. Jobs live in memory: a
@@ -53,6 +54,12 @@ export interface AssignDeps {
 
 export interface AssignStep {
   name: string;
+  /**
+   * Whether the reassign may go ahead, asked of every step before any step
+   * runs (so before the owner changes). A string, or a throw, stops the
+   * reassign with that message and nothing changed.
+   */
+  check?(ctx: AssignStepContext, deps: AssignDeps): Promise<string | null | void>;
   /** A note for the job's step row (what it did, or why it did nothing). */
   run(ctx: AssignStepContext, deps: AssignDeps): Promise<string | void>;
 }
@@ -139,6 +146,25 @@ export function createAssignBackend(deps: AssignDeps) {
   const iso = (): string => new Date(now()).toISOString();
 
   async function runSteps(job: Job, ctx: AssignStepContext): Promise<void> {
+    // Every check first: one that refuses stops the reassign before the owner
+    // (the first step) changes.
+    for (const step of STEPS) {
+      if (!step.check) continue;
+      const t0 = now();
+      let refusal: string | null | void;
+      try {
+        refusal = await step.check(ctx, deps);
+      } catch (err) {
+        refusal = err instanceof Error ? err.message : String(err);
+      }
+      if (refusal) {
+        job.steps.push({ name: `${step.name} (check)`, ok: false, ms: now() - t0, note: refusal });
+        job.status = 'failed';
+        job.error = `${step.name}: ${refusal}`;
+        job.finishedAt = iso();
+        return;
+      }
+    }
     for (const step of STEPS) {
       const t0 = now();
       try {

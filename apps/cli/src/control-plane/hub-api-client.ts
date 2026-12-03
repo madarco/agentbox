@@ -733,6 +733,12 @@ export interface HubApiAccount {
   default?: { global?: boolean; project?: boolean };
   /** The PC accounts imported into this hub account (a remote hub; llm-accounts Phase 9). */
   importedFrom?: Array<{ machine: string; machineLabel?: string; id: string }>;
+  /** Whose subscription it is, on a hub with accounts. */
+  owner?: { id: string; name: string };
+  /** The name its owner asked for, when the id had to differ (`work_2` for `work`). */
+  name?: string;
+  /** A person's own default login: shown as "<owner>'s default". */
+  personalDefault?: true;
 }
 
 /** One login or key a PC hands a remote hub (`POST /api/v1/accounts/import`). */
@@ -2632,8 +2638,11 @@ export class HubApiClient {
   renewAccount(
     agent: string,
     id: string,
+    boxIds?: readonly string[],
   ): Promise<{ pushed: number; failed: number; output: string[] }> {
-    return this.call((api) => api.accounts.renew({ agent, id }));
+    return this.call((api) =>
+      api.accounts.renew({ agent, id, ...(boxIds?.length ? { boxIds: [...boxIds] } : {}) }),
+    );
   }
 
   removeAccount(

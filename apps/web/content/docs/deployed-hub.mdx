@@ -101,13 +101,13 @@ and a restart never changes who belongs to it, except that the seeded admin is m
 if it no longer is a member.
 
 Each account has a role in the organization. An **owner** does everything, including members and
-enrolled computers. An **admin** also creates boxes and changes projects, settings and the shared
-subscriptions. A **member** works on every box of the organization: starts, stops, pauses and
-destroys it, pushes from it, restarts its services, opens VNC, takes checkpoints and backups,
-reassigns it and answers its approvals. Members do not create boxes yet, and sign-ins in progress, projects and settings stay
-closed to them. They keep their own agent logins on the hub (see
-[Each person's logins](#each-persons-logins)). The pages hide or switch off the controls a
-role cannot use and say which role they need.
+enrolled computers. An **admin** also changes projects and settings, the on-limit policy, and
+anyone's subscriptions. A **member** creates boxes and works on every box of the organization:
+starts, stops, pauses and destroys it, pushes from it, restarts its services, opens VNC, takes
+checkpoints and backups, reassigns it, moves it between its owner's subscriptions and answers its
+approvals. Members keep their own subscriptions (see [Each person's logins](#each-persons-logins));
+projects and settings stay closed to them. The pages hide or switch off the controls a role cannot
+use and say which role they need.
 A role change or a removal applies to that person's next request. The API key acts as an owner and
 an enrolled computer as an admin; see [Roles](/docs/api#roles) for the full table.
 
@@ -134,11 +134,11 @@ password, and is signed in. Someone who already has an account enters its passwo
 link is shown only once (the hub keeps a hash of it); if it is lost, **New link** makes another and
 the old one stops working. A link works once, and **Revoke** stops it at once.
 
-| Role   | Can                                                                                                                       |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- |
-| Owner  | Everything, including roles, the two-step requirement and everyone's devices.                                             |
-| Admin  | Create boxes; every write on projects and settings; invite and remove admins and members.                                 |
-| Member | Work on every box, reassign it, answer approvals; push their own agent logins; read the rest; enroll their own computers. |
+| Role   | Can                                                                                                                               |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and everyone's devices.                                                     |
+| Admin  | Every write on projects and settings, anyone's subscriptions; invite and remove admins and members.                               |
+| Member | Create and work on every box, reassign it, answer approvals; keep their own subscriptions; read the rest; enroll their computers. |
 
 Only an owner changes roles, and an admin cannot invite or make owners. The organization always
 keeps an owner: the last one cannot be removed, demoted, or leave. Removing someone revokes every
@@ -1071,29 +1071,43 @@ brings back your own login, never a teammate's.
 - **Nobody writes another person's login.** Not even an owner or an admin: the hub refuses it.
   The shared API key and admin token (which every member holds for now) act for the hub's first
   owner, and may address any person's slot directly.
-- **Named accounts are still shared.** A login added with `agentbox credentials add claude/work`
-  belongs to the hub, as before; giving accounts an owner comes in a later release. Pushing or
-  removing one needs an admin.
-- **What a member may do.** Write their own default logins; read them back, the box keys they
-  need to reach any box, bake records and the skills library. Writing anything else, and reading
-  project secrets or named accounts, needs an admin.
-- **Boxes the hub builds.** A box the control box builds still runs on the first owner's default
-  login (or a named account). A create for another member that would need that member's own default
-  login is refused with their name and the fix: create it from their computer (`--local`), or pick
-  a named account with `--account`. Running hub-built boxes on their owner's login comes with
-  subscriptions per person.
-- **Upgrading.** A hub that already had accounts gives the logins it held from before to its first
-  owner (the seeded admin), once, at its first start. A local hub has no accounts and stores logins
-  as it always did.
+- **Every subscription has an owner.** A login added with `agentbox credentials add claude/work`,
+  a setup token or an API key is the person's who added it (an admin may add one for another
+  member). Its owner, or an admin, signs it in, renews it and removes it; anyone else is refused.
+  `agentbox credentials` lists your own, with the owner beside each id; an admin sees everyone's.
+- **The same name twice.** When a second person adds `work`, theirs is stored as `work_2`, and
+  `--account work` from them still means their own.
+- **Your default login.** The hub's first owner keeps the agent's `default` login. Everyone else
+  has their own default login per agent, listed as "Bob's default" for a person called Bob; `credentials push` from
+  your computer fills it. **Make default** (or `PUT /accounts/default`) picks which of your own
+  accounts your new boxes use.
+- **A box runs on its owner's subscription**, whoever started it: the owner's choice for that
+  agent, else their default login, never the hub's or another person's. A box for someone with no
+  login for the agent is refused, naming them and the fix (`agentbox hub credentials push` from
+  their computer). A box only switches to its owner's accounts, and a reassign moves it onto the
+  new owner's (or stops before anything changes when they have none).
+- **What a member may do in custody.** Write their own logins and read them back, read the box
+  keys they need to reach any box, bake records and the skills library. Project secrets need an
+  admin.
+- **Upgrading.** A hub that already had accounts gives the logins and named accounts it held from
+  before to its first owner (the seeded admin), once, at its first start. A local hub has no
+  accounts and works as it always did.
 - **Organizations.** Project seeds and secrets of the default organization stay where they were;
   any other organization's are kept apart from them and are not listed to it.
+
+A box's refreshed login only ever lands in an account its owner owns. A login without the fields
+that say whose it is (claude's `accountUuid`/`organizationUuid`, codex's `account_id`) is refused,
+and a box that holds another login than its account's gets its account's login put back and is
+marked on its page until it reports a matching one. To push a stored login into some boxes only:
+`agentbox credentials renew claude/work --skip-sign-in --box api-fix`.
 
 This keeps everyone's logins in their own place; it is not a wall between members. Everyone in the
 organization still holds the shared keys, which read any slot.
 
 ### Subscriptions on a remote hub
 
-On a remote hub a subscription belongs to the **hub**, not to the computer that signed it in. Every push hands the hub this computer's default login, each named login (`agentbox credentials add claude/work --login`) and each setup token or API key, and the hub keeps them in its own account store. Every enrolled computer, the web **Subscriptions** page and the menu-bar app then see the same list, and any of them can create a box on any entry:
+On a remote hub a subscription belongs to the **hub** (and, on a hub with accounts, to the person
+whose computer pushed it), not to the computer that signed it in. Every push hands the hub this computer's default login, each named login (`agentbox credentials add claude/work --login`) and each setup token or API key, and the hub keeps them in its own account store. Every enrolled computer, the web **Subscriptions** page and the menu-bar app then see the same list, and any of them can create a box on any entry:
 
 ```bash
 agentbox credentials                        # the hub's list (--local: this computer's own)

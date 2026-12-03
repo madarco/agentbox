@@ -8,6 +8,8 @@ import {
   custodyStoredPathProblem,
   isUnslottedAgentLogin,
   slotCustody,
+  accountOwnedBy,
+  findAccount,
   UNSLOTTED_CUSTODY_SCOPE,
   DEFAULT_ORGANIZATION_ID,
   type CustodySlotScope,
@@ -19,7 +21,9 @@ import { requireOrg } from '../../../lib/request-scope';
 import { fail } from '../../../lib/envelope';
 import { isRoleHigherOrEqual } from '../../../lib/permissions';
 import { authMarker, firstOwnerId } from '../../(iam)/lib/people';
-import { custodyReadLevel, custodyWriteLevel } from './custody-path';
+import { custodyReadLevel, custodyWriteLevel, namedAccountOf } from './custody-path';
+import { tryGetMachineId } from '@agentbox/config';
+import { readAccounts } from '@agentbox/sandbox-core';
 
 export const CUSTODY_SLOTS_MARKER = 'custody-slots-v1';
 
@@ -179,6 +183,29 @@ export function custodyAccessProblem(
 type HubCustody = NonNullable<typeof globalThis.__AGENTBOX_HUB_CUSTODY>;
 
 /**
+ * A named account's custody copy is its owner's: anyone else needs an admin
+ * role (or an operator key). Null when allowed, or for any other path.
+ */
+async function namedAccountProblem(
+  req: Request,
+  path: string,
+  slot: CustodySlotScope,
+): Promise<string | null> {
+  const named = namedAccountOf(path);
+  if (!named || slot.operator || authMode() !== 'password') return null;
+  if (isRoleHigherOrEqual(requireOrg(req).role, 'admin')) return null;
+  // A copy filed under another machine (a PC's own account of that name) is
+  // not this hub's row: nothing says whose it is, so it is an admin's.
+  if (named.machine !== tryGetMachineId()) {
+    return `${named.agent} account copies of another machine need an admin`;
+  }
+  const row = findAccount(await readAccounts(), named.agent, named.id);
+  const firstOwner = await firstOwnerId();
+  if (row && accountOwnedBy(row, slot.userId, firstOwner)) return null;
+  return `${named.agent}/${named.id} is another person's account`;
+}
+
+/**
  * The store as `req`'s caller sees it, for the custody routes: `agents/...` is
  * the caller's own slot on a hub with users. Or the refusal to send back.
  */
@@ -190,7 +217,8 @@ export async function custodyForRequest(
   const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
   if (!custody) return fail('backend_unavailable', 'custody is not enabled on this hub');
   const slot = await custodySlotOf(req);
-  const refused = custodyAccessProblem(req, path, slot, write);
+  const refused =
+    custodyAccessProblem(req, path, slot, write) ?? (await namedAccountProblem(req, path, slot));
   if (refused) return fail('forbidden', refused);
   const tooLong = custodyStoredPathProblem(path, slot);
   if (tooLong) return fail('invalid_request', tooLong);

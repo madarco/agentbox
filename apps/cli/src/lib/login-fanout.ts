@@ -23,16 +23,18 @@ import { withHubClient } from '../control-plane/with-hub.js';
 export async function fanOutLogin(
   agent: string,
   id: string,
-  opts: { preferLocal: boolean } = { preferLocal: true },
+  opts: { preferLocal: boolean; boxIds?: readonly string[] } = { preferLocal: true },
 ): Promise<void> {
   const s = spinner();
-  s.start(`pushing ${agent}/${id} to its boxes`);
-  const r = await withHubClient(opts, (client) => client.renewAccount(agent, id)).catch(
-    (err: unknown) => {
-      s.stop('fan-out failed');
-      throw err;
-    },
+  s.start(
+    `pushing ${agent}/${id} to ${opts.boxIds?.length ? opts.boxIds.join(', ') : 'its boxes'}`,
   );
+  const r = await withHubClient(opts, (client) =>
+    client.renewAccount(agent, id, opts.boxIds),
+  ).catch((err: unknown) => {
+    s.stop('fan-out failed');
+    throw err;
+  });
   if (!r) {
     s.stop('fan-out failed');
     return;

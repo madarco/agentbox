@@ -27,28 +27,43 @@ export function normalizeCustodyPrefix(raw: string): CustodyPathResult {
 }
 
 /**
- * The role a write to `path` needs. A person's own default login is theirs to
- * write. Everything else is hub configuration or another box's material:
- * project secrets and seeds, bake records, the skills library, the shared
- * named accounts and box keys (written by the hub and the creating PC, which
- * stays an admin until members may create boxes).
+ * The role a write to `path` needs. A person's own logins are theirs to write:
+ * their default login, and a named account's copy (`agents/<agent>/accounts/
+ * <machine>/<id>/...`), which the route also checks is the caller's own
+ * account ({@link namedAccountOf}). Everything else is hub configuration or
+ * another box's material: project secrets and seeds, bake records, the skills
+ * library and box keys (written by the hub and the creating PC, which stays an
+ * admin until members may create boxes).
  */
 export function custodyWriteLevel(path: string): 'member' | 'admin' {
-  const [scope, , third] = custodySegments(path);
-  if (scope === 'users') return 'member';
-  if (scope === 'agents' && third !== 'accounts') return 'member';
+  const [scope] = custodySegments(path);
+  if (scope === 'users' || scope === 'agents') return 'member';
   return 'admin';
 }
 
 /**
- * The role reading `path`'s bytes needs. Members read their own login, the box
- * keys every member uses to reach any box (D1: everyone works on every box),
- * bake records and the skills library. Project secrets and the shared named
- * accounts are an admin's.
+ * The `(agent, machine, id)` of a named account's custody copy
+ * (`agents/<agent>/accounts/<machine>/<id>/...`), or null for any other path.
+ * Only a copy under the hub's own machine id is that hub row's: one under a
+ * PC's machine id is that PC's account of the same name, which may be anyone's.
+ */
+export function namedAccountOf(
+  path: string,
+): { agent: string; machine: string; id: string } | null {
+  const s = custodySegments(path);
+  return s[0] === 'agents' && s[2] === 'accounts' && s[1] && s[3] && s[4]
+    ? { agent: s[1], machine: s[3], id: s[4] }
+    : null;
+}
+
+/**
+ * The role reading `path`'s bytes needs. Members read their own logins (a
+ * named account's owner check is the route's), the box keys every member uses
+ * to reach any box (D1: everyone works on every box), bake records and the
+ * skills library. Project secrets are an admin's.
  */
 export function custodyReadLevel(path: string): 'member' | 'admin' {
-  const [scope, , third] = custodySegments(path);
+  const [scope] = custodySegments(path);
   if (scope === 'projects' || scope === 'orgs') return 'admin';
-  if (scope === 'agents' && third === 'accounts') return 'admin';
   return 'member';
 }

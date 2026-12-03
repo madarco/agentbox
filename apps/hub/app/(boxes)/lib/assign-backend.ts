@@ -1,9 +1,18 @@
 // The reassign slice (assign.ts) wired to this hub: the relay store holds the
 // registration, `state.json` the record, the provider reaches the box's tmux.
-import { ALL_ORGANIZATIONS } from '@agentbox/core';
+import { ALL_ORGANIZATIONS, isDefaultAccount } from '@agentbox/core';
 import { recordActivity } from '@agentbox/relay';
-import { mutateState, readState } from '@agentbox/sandbox-core';
-import { isMember } from '../../(iam)/lib/people';
+import {
+  findAgentSpec,
+  mutateState,
+  readAccounts,
+  readAccountSecret,
+  readState,
+  resolveHostCredentialFile,
+} from '@agentbox/sandbox-core';
+import { firstOwnerId, isMember, userNames } from '../../(iam)/lib/people';
+import { personalChoices } from '../../(subscriptions)/lib/account-owners';
+import { subscriptionsAssignStep } from '../../(subscriptions)/lib/subscription-reassign';
 import { skillsAssignStep } from '../../(skills)/lib/skill-reassign';
 import { createAssignBackend, registerAssignStep } from './assign';
 // Registers the git identity step (multi-user phase 7) with every reassign.
@@ -24,6 +33,27 @@ registerAssignStep(
   skillsAssignStep(() => {
     const backend = globalThis.__AGENTBOX_HUB_BACKEND;
     return backend && globalThis.__AGENTBOX_HUB_CUSTODY ? backend : null;
+  }),
+);
+
+// The box's subscriptions: each agent moves onto the new owner's account. Its
+// check stops a reassign to someone with no login before anything changes.
+registerAssignStep(
+  subscriptionsAssignStep(() => {
+    const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+    if (!backend) return null;
+    return {
+      firstOwner: () => firstOwnerId(),
+      accounts: () => readAccounts(),
+      choices: (userId) => personalChoices(userId),
+      hasLogin: async (agent, account) =>
+        isDefaultAccount(account)
+          ? (await resolveHostCredentialFile(agent).catch(() => null)) !== null
+          : (await readAccountSecret(agent, account)) !== null,
+      agentSpec: (agent) => findAgentSpec(agent),
+      switchAccount: (boxId, req) => backend.switchBoxAccount(boxId, req),
+      personName: async (userId) => (await userNames([userId])).get(userId) ?? userId,
+    };
   }),
 );
 

@@ -109,6 +109,7 @@ function forwarded(res: Response, name: string): string | null {
   return res.headers.get(`x-middleware-request-${name}`);
 }
 
+// An admin-only write: creating a box is a member's now (MEMBERS_CREATE_BOXES).
 const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 describe('actor x role x method on /api/v1/boxes', () => {
@@ -132,7 +133,7 @@ describe('actor x role x method on /api/v1/boxes', () => {
     });
     for (const m of WRITES) {
       it(`${name} ${m} is ${role === 'member' ? 'refused' : 'let through'}`, async () => {
-        const res = await proxy(request(caller, m, '/api/v1/boxes'));
+        const res = await proxy(request(caller, m, '/api/v1/settings/git-identity'));
         if (role === 'member') {
           expect(res.status).toBe(403);
           expect(await res.json()).toMatchObject({ error: { code: 'forbidden' } });
@@ -176,7 +177,7 @@ describe('actor x role x method on /api/v1/boxes', () => {
           request(
             { as: 'device', org: 'org_default', user: 'u2', role: 'member' },
             'POST',
-            '/api/v1/boxes',
+            '/api/v1/settings/git-identity',
           ),
         )
       ).status,
@@ -185,7 +186,7 @@ describe('actor x role x method on /api/v1/boxes', () => {
       request(
         { as: 'device', org: 'org_default', user: 'u1', role: 'owner' },
         'POST',
-        '/api/v1/boxes',
+        '/api/v1/settings/git-identity',
       ),
     );
     expect(owner.status).toBe(200);
@@ -247,7 +248,7 @@ describe('spoofed headers', () => {
 
   it('a client-sent owner role does not let a member write', async () => {
     const res = await proxy(
-      request({ as: 'session', role: 'member' }, 'POST', '/api/v1/boxes', {
+      request({ as: 'session', role: 'member' }, 'POST', '/api/v1/settings/git-identity', {
         'x-agentbox-role': 'owner',
       }),
     );
@@ -275,9 +276,17 @@ describe('membership is read on every request', () => {
   });
 
   it('a demoted admin loses writes on the next request', async () => {
-    const first = request({ as: 'session', role: 'admin' }, 'POST', '/api/v1/boxes');
+    const first = request(
+      { as: 'session', role: 'admin' },
+      'POST',
+      '/api/v1/settings/git-identity',
+    );
     expect((await proxy(first)).status).toBe(200);
-    const second = request({ as: 'session', role: 'member' }, 'POST', '/api/v1/boxes');
+    const second = request(
+      { as: 'session', role: 'member' },
+      'POST',
+      '/api/v1/settings/git-identity',
+    );
     expect((await proxy(second)).status).toBe(403);
     expect(scopeCalls).toBe(2);
   });
@@ -320,8 +329,8 @@ describe('membership is read on every request', () => {
   });
 
   it('never looks anything up for a Bearer caller', async () => {
-    await proxy(request({ as: 'api-key' }, 'POST', '/api/v1/boxes'));
-    await proxy(request({ as: 'device' }, 'POST', '/api/v1/boxes'));
+    await proxy(request({ as: 'api-key' }, 'POST', '/api/v1/settings/git-identity'));
+    await proxy(request({ as: 'device' }, 'POST', '/api/v1/settings/git-identity'));
     expect(scopeCalls).toBe(0);
   });
 });
@@ -329,7 +338,7 @@ describe('membership is read on every request', () => {
 describe('HEAD is held to the GET rules', () => {
   it('refuses a member HEAD on every admin-only read', async () => {
     const member = { as: 'session', role: 'member' } as const;
-    for (const path of ['/api/v1/accounts/claude/work/login']) {
+    for (const path of ['/api/v1/settings/git-accounts/login/s1']) {
       expect((await proxy(request(member, 'HEAD', path))).status, path).toBe(403);
     }
     // Custody is member level: each person reads their own slot (custody-slots.ts).
@@ -421,7 +430,7 @@ describe('the person on the request', () => {
 
   it('a forged user header on a write is replaced too', async () => {
     const res = await proxy(
-      request({ as: 'session', role: 'admin' }, 'POST', '/api/v1/boxes', {
+      request({ as: 'session', role: 'admin' }, 'POST', '/api/v1/settings/git-identity', {
         'x-agentbox-user': 'u_evil',
       }),
     );

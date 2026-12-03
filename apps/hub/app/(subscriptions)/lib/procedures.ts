@@ -9,6 +9,21 @@ import { ORPCError } from '@orpc/server';
 import { apiError } from '@agentbox/hub-api';
 import { hub } from '@/lib/orpc';
 import type { AccountResult } from '@/lib/boxes/backend-types';
+import {
+  accountCallerOf,
+  accountMeant,
+  ensurePersonalDefault,
+  actsAsFirstOwner,
+  importForPerson,
+  ownerForNewRow,
+  ownerNamesOf,
+  personalChoices,
+  sees,
+  setPersonalChoice,
+} from './account-owners';
+import type { AccountImportItem } from './account-import';
+import { findAccount, accountOwnedBy, isDefaultAccount } from '@agentbox/core';
+import { readAccounts, upsertAccount } from '@agentbox/sandbox-core';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
 
@@ -44,6 +59,49 @@ const ownMachineOnly = hub.middleware(async ({ context, next }, input: unknown) 
   return next();
 });
 
+/**
+ * An account write (sign-in, renew, remove) needs the account's owner or an
+ * admin, and acts on the row the caller means (their own `work_2` when they
+ * say `work`, their own default login when they say `default`): the handlers
+ * read `context.accountId`. A sign-in for a name the caller does not have yet
+ * creates their row first, so the new login is theirs.
+ */
+const ownAccount = (creates: boolean) =>
+  hub.middleware(async ({ context, next }, input: unknown) => {
+    const i = input as {
+      agent?: unknown;
+      id?: unknown;
+      params?: { agent?: unknown; id?: unknown };
+    };
+    const agent = i?.params?.agent ?? i?.agent;
+    const id = i?.params?.id ?? i?.id;
+    const none: { accountId: string | undefined } = { accountId: undefined };
+    if (typeof agent !== 'string' || typeof id !== 'string') return next({ context: none });
+    const caller = await accountCallerOf(context);
+    // A sign-in of `default` by someone with no default login row yet makes it.
+    if (creates && isDefaultAccount(id) && caller.userId && !actsAsFirstOwner(caller)) {
+      const row = await ensurePersonalDefault(agent, caller.userId);
+      const own: { accountId: string | undefined } = { accountId: row.id };
+      return next({ context: own });
+    }
+    const meant = accountMeant(caller, await readAccounts(), agent, id, { create: creates });
+    if ('problem' in meant) throw apiError('forbidden', meant.problem);
+    if ('create' in meant && creates) {
+      await upsertAccount({
+        agent,
+        id: meant.id,
+        kind: 'login',
+        createdAt: new Date().toISOString(),
+        ...(caller.userId ? { ownerUserId: caller.userId } : {}),
+        ...(meant.name ? { name: meant.name } : {}),
+      });
+    }
+    const resolved: { accountId: string | undefined } = { accountId: meant.id };
+    return next({ context: resolved });
+  });
+const ownAccountOnly = ownAccount(false);
+const ownAccountOrNew = ownAccount(true);
+
 function unwrap<T>(r: AccountResult<T>): T {
   if (!r.ok) throw apiError(r.code, r.error);
   return r.value;
@@ -72,19 +130,73 @@ function queryParam(input: unknown, key: string): string | undefined {
 const a = hub.accounts;
 
 export const accountsRouter = hub.accounts.router({
-  list: a.list.handler(async ({ input }) => {
+  list: a.list.handler(async ({ context, input }) => {
     const backend = globalThis.__AGENTBOX_HUB_BACKEND;
     // Host-machine state, like checkouts: the hosted/Postgres path holds none.
     if (!backend) return { accounts: [], agents: [], defaults: {} };
     const project = queryParam(input, 'project');
-    return orInternal(() => backend.listAccounts(project ? { project } : {}));
+    const listed = await orInternal(() => backend.listAccounts(project ? { project } : {}));
+    const caller = await accountCallerOf(context);
+    if (!caller.firstOwner) {
+      return { ...listed, accounts: listed.accounts.map(withoutOwnerId) };
+    }
+    // On a hub with users: a person sees their own accounts, an admin all of
+    // them, each with its owner.
+    const own = listed.accounts.filter((v) => sees(caller, v));
+    // `default` (and any row from before owners) is the first owner's.
+    const names = await ownerNamesOf([...own, { ownerUserId: caller.firstOwner }]);
+    const first = caller.firstOwner;
+    const accounts = own.map((v) => {
+      const id = v.ownerUserId ?? first;
+      return { ...withoutOwnerId(v), owner: { id, name: names.get(id) ?? id } };
+    });
+    if (actsAsFirstOwner(caller)) return { ...listed, accounts };
+    const choices = await personalChoices(caller.userId!);
+    const defaults = Object.fromEntries(
+      Object.keys(listed.defaults ?? {}).map((agent) => [
+        agent,
+        personalDefaultView(choices[agent], personalDefaultIdOf(own, agent)),
+      ]),
+    );
+    // The default marks follow the person's own choice, not the hub-wide one.
+    const marked = accounts.map((v) => {
+      const own = { ...v };
+      delete own.default;
+      return defaults[v.agent]?.account === v.id
+        ? { ...own, default: { global: true as const } }
+        : own;
+    });
+    return { ...listed, accounts: marked, ...(listed.defaults ? { defaults } : {}) };
   }),
 
   add: a.add
     .use(withBackend)
     .use(jsonBody)
     .handler(({ context, input }) =>
-      orInternal(async () => ({ account: unwrap(await context.backend.addPastedAccount(input)) })),
+      orInternal(async () => {
+        const caller = await accountCallerOf(context);
+        const ownerUserId = ownerForNewRow(
+          caller,
+          (input as { ownerUserId?: unknown } | null)?.ownerUserId,
+        );
+        // Replacing a token: only on an account the caller may change, by the
+        // name they gave it.
+        const b = input as { agent?: unknown; id?: unknown; replace?: unknown } | null;
+        let body = input;
+        if (b?.replace === true && typeof b.agent === 'string' && typeof b.id === 'string') {
+          const meant = accountMeant(caller, await readAccounts(), b.agent, b.id);
+          if ('problem' in meant) throw apiError('forbidden', meant.problem);
+          body = { ...b, id: meant.id } as typeof input;
+        }
+        return {
+          account: unwrap(
+            await context.backend.addPastedAccount(body, {
+              ...(ownerUserId ? { userId: ownerUserId } : {}),
+              firstOwner: caller.firstOwner,
+            }),
+          ),
+        };
+      }),
     ),
 
   import: a.import
@@ -92,12 +204,49 @@ export const accountsRouter = hub.accounts.router({
     .use(jsonBody)
     .use(ownMachineOnly)
     .handler(({ context, input }) =>
-      orInternal(async () => ({ results: unwrap(await context.backend.importAccounts(input)) })),
+      orInternal(async () => {
+        const caller = await accountCallerOf(context);
+        // Anyone but the first owner: their logins and keys become theirs, and
+        // their `default` their own default login, never the hub-wide one.
+        if (!actsAsFirstOwner(caller)) {
+          const items = (input as { items?: unknown } | null)?.items;
+          if (!Array.isArray(items) || items.length === 0 || items.length > 64) {
+            throw apiError('invalid_request', 'items must be an array of 1 to 64 entries');
+          }
+          return {
+            results: await importForPerson(
+              caller.userId!,
+              items as AccountImportItem[],
+              caller.firstOwner,
+            ),
+          };
+        }
+        return { results: unwrap(await context.backend.importAccounts(input)) };
+      }),
     ),
 
-  defaults: a.defaults.handler(async ({ input }) => {
+  defaults: a.defaults.handler(async ({ context, input }) => {
     const backend = globalThis.__AGENTBOX_HUB_BACKEND;
     if (!backend) return { defaults: {} };
+    const caller = await accountCallerOf(context);
+    if (!actsAsFirstOwner(caller)) {
+      const choices = await personalChoices(caller.userId!);
+      const rows = (await readAccounts()).accounts;
+      const agents = [...new Set(rows.map((r) => r.agent))];
+      return {
+        defaults: Object.fromEntries(
+          agents.map((agent) => [
+            agent,
+            personalDefaultView(
+              choices[agent],
+              rows.find(
+                (r) => r.agent === agent && r.personalDefault && r.ownerUserId === caller.userId,
+              )?.id,
+            ),
+          ]),
+        ),
+      };
+    }
     const project = queryParam(input, 'project');
     return orInternal(async () => ({
       defaults: unwrap(await backend.getAccountDefaults(project ? { project } : {})),
@@ -108,9 +257,43 @@ export const accountsRouter = hub.accounts.router({
     .use(withBackend)
     .use(jsonBody)
     .handler(({ context, input }) =>
-      orInternal(async () => ({
-        defaults: unwrap(await context.backend.setAccountDefault(input)),
-      })),
+      orInternal(async () => {
+        const caller = await accountCallerOf(context);
+        if (!actsAsFirstOwner(caller)) {
+          // A person's own choice for their boxes: one of their own accounts.
+          const b = (input ?? {}) as { agent?: unknown; account?: unknown };
+          if (typeof b.agent !== 'string') throw apiError('invalid_request', 'agent is required');
+          if (b.account !== null && typeof b.account !== 'string') {
+            throw apiError('invalid_request', 'account must be a string or null');
+          }
+          let chosen: string | null = b.account;
+          if (typeof b.account === 'string' && b.account !== 'default') {
+            const meant = accountMeant(caller, await readAccounts(), b.agent, b.account);
+            const row =
+              'existing' in meant
+                ? findAccount(await readAccounts(), b.agent, meant.id)
+                : undefined;
+            if (!row || !accountOwnedBy(row, caller.userId, caller.firstOwner)) {
+              throw apiError('not_found', `you have no ${b.agent} account '${b.account}'`);
+            }
+            chosen = row.id;
+          }
+          const mine = await setPersonalChoice(caller.userId!, b.agent, chosen);
+          const rows = (await readAccounts()).accounts;
+          return {
+            defaults: {
+              [b.agent]: personalDefaultView(
+                mine[b.agent],
+                rows.find(
+                  (r) =>
+                    r.agent === b.agent && r.personalDefault && r.ownerUserId === caller.userId,
+                )?.id,
+              ),
+            },
+          };
+        }
+        return { defaults: unwrap(await context.backend.setAccountDefault(input)) };
+      }),
     ),
 
   policy: a.policy
@@ -124,38 +307,59 @@ export const accountsRouter = hub.accounts.router({
       orInternal(async () => unwrap(await context.backend.setAccountPolicy(input))),
     ),
 
-  remove: a.remove.use(withBackend).handler(({ context, input }) =>
-    orInternal(async () => ({
-      ok: true as const,
-      ...unwrap(await context.backend.removeAccount(input.agent, input.id)),
-    })),
-  ),
+  remove: a.remove
+    .use(withBackend)
+    .use(ownAccountOnly)
+    .handler(({ context, input }) =>
+      orInternal(async () => ({
+        ok: true as const,
+        ...unwrap(await context.backend.removeAccount(input.agent, context.accountId ?? input.id)),
+      })),
+    ),
 
   renew: a.renew
     .use(withBackend)
+    .use(ownAccountOnly)
     .handler(({ context, input }) =>
-      orInternal(async () => unwrap(await context.backend.renewAccount(input.agent, input.id))),
+      orInternal(async () => {
+        const boxIds = (input as { boxIds?: unknown }).boxIds;
+        return unwrap(
+          await context.backend.renewAccount(input.agent, context.accountId ?? input.id, {
+            ...(Array.isArray(boxIds)
+              ? { boxIds: boxIds.filter((x) => typeof x === 'string') }
+              : {}),
+          }),
+        );
+      }),
     ),
 
   // An empty body is a plain start; the path params ride along in `input`,
   // which the backend ignores.
   startLogin: a.startLogin
     .use(withBackend)
+    .use(ownAccountOrNew)
     .use(jsonBody)
     .handler(({ context, input }) =>
       orInternal(async () =>
-        unwrap(await context.backend.startAccountLogin(input.agent, input.id, input)),
+        unwrap(
+          await context.backend.startAccountLogin(
+            input.agent,
+            context.accountId ?? input.id,
+            input,
+          ),
+        ),
       ),
     ),
 
   getLogin: a.getLogin
     .use(withBackend)
+    .use(ownAccountOnly)
     .handler(({ context, input }) =>
       orInternal(async () =>
         unwrap(
           await context.backend.getAccountLogin(
             input.agent,
-            input.id,
+            context.accountId ?? input.id,
             queryParam(input, 'session'),
           ),
         ),
@@ -164,12 +368,13 @@ export const accountsRouter = hub.accounts.router({
 
   cancelLogin: a.cancelLogin
     .use(withBackend)
+    .use(ownAccountOnly)
     .handler(({ context, input }) =>
       orInternal(async () =>
         unwrap(
           await context.backend.cancelAccountLogin(
             input.params.agent,
-            input.params.id,
+            context.accountId ?? input.params.id,
             queryParam(input.query, 'session'),
           ),
         ),
@@ -178,10 +383,45 @@ export const accountsRouter = hub.accounts.router({
 
   submitLoginCode: a.submitLoginCode
     .use(withBackend)
+    .use(ownAccountOnly)
     .use(jsonBody)
     .handler(({ context, input }) =>
       orInternal(async () =>
-        unwrap(await context.backend.submitAccountLoginCode(input.agent, input.id, input)),
+        unwrap(
+          await context.backend.submitAccountLoginCode(
+            input.agent,
+            context.accountId ?? input.id,
+            input,
+          ),
+        ),
       ),
     ),
 });
+
+/** `agent`'s personal default row among `rows` (the caller's own), if any. */
+function personalDefaultIdOf(
+  rows: readonly { agent: string; id: string; personalDefault?: true }[],
+  agent: string,
+): string | undefined {
+  return rows.find((r) => r.agent === agent && r.personalDefault)?.id;
+}
+
+/**
+ * A person's default for new boxes, in the hub-wide view's shape: their own
+ * choice (`source: global`), else their own default login (`source: default`).
+ */
+function personalDefaultView(
+  choice: string | undefined,
+  ownDefault: string | undefined,
+): { account: string; source: 'default' | 'global'; global?: string } {
+  return choice
+    ? { account: choice, source: 'global', global: choice }
+    : { account: ownDefault ?? 'default', source: 'default' };
+}
+
+/** A view without the raw owner id, which never leaves the hub. */
+function withoutOwnerId<V extends { ownerUserId?: string }>(v: V): Omit<V, 'ownerUserId'> {
+  const out = { ...v };
+  delete out.ownerUserId;
+  return out;
+}

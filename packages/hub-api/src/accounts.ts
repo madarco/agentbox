@@ -95,6 +95,24 @@ export const accountSchema = z.object({
     .describe(
       "The PC accounts imported into this hub account: each PC machine id, its label, and the PC's own name for it.",
     ),
+  owner: z
+    .object({ id: z.string(), name: z.string() })
+    .optional()
+    .describe(
+      "Whose subscription it is, on a hub with accounts. A person lists their own; an admin lists everyone's.",
+    ),
+  name: z
+    .string()
+    .optional()
+    .describe(
+      "The name its owner asked for, when the id had to differ: a second person's `work` is `work_2`, and `--account work` from them still finds it.",
+    ),
+  personalDefault: z
+    .literal(true)
+    .optional()
+    .describe(
+      "A person's own default login (every person but the hub's first owner has one per agent). Show it as \"<owner>'s default\".",
+    ),
 });
 export type Account = z.infer<typeof accountSchema>;
 
@@ -262,6 +280,12 @@ export const accountsContract = {
             .optional()
             .describe(
               'A new token for an existing account of the same kind (backs `credentials add --replace` and renewing a pasted kind)',
+            ),
+          ownerUserId: z
+            .string()
+            .optional()
+            .describe(
+              'An admin adding the account for another member. Default: the caller. Ignored for anyone else.',
             ),
         }),
       ),
@@ -436,7 +460,17 @@ export const accountsContract = {
         'internal',
       ),
     )
-    .input(z.object(accountPath))
+    .input(
+      z.object({
+        ...accountPath,
+        boxIds: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Push only to these boxes (each must be on the account). Default: every box on it.',
+          ),
+      }),
+    )
     .output(asReturned(accountRenewSchema)),
 
   startLogin: hubContract

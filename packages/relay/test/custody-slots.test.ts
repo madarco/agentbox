@@ -143,10 +143,15 @@ describe('custody slots over /admin/custody', () => {
   });
 
   // Named accounts stay shared until subscriptions have owners (multi-user phase 6).
-  it('keeps a named account in one shared entry for both users', async () => {
+  // A named account's copy is its owner's (subscriptions by owner). One filed
+  // under another machine's id (a PC's own account of that name) is not linkable
+  // to anyone's row: only the admin token reaches it on this wire.
+  it('keeps a PC-keyed named account copy to the admin token', async () => {
     const path = 'agents/claude/accounts/m1/work/.credentials.json';
-    await call('PUT', `/admin/custody/${path}`, 'tok-a', 'work');
-    expect(await read('tok-b', path)).toBe('work');
+    expect((await call('PUT', `/admin/custody/${path}`, 'tok-a', 'work')).status).toBe(403);
+    expect((await call('PUT', `/admin/custody/${path}`, ADMIN, 'work')).status).toBe(200);
+    expect(await read('tok-b', path)).toBeNull();
+    expect(await read(ADMIN, path)).toBe('work');
     expect(await storedFiles(root)).toEqual([path]);
   });
 

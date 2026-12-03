@@ -28,6 +28,14 @@ export interface AccountView {
   auth: AccountAuthView;
   /** Set when this account is the agent's default for new boxes, per config layer. */
   default?: { global?: true; project?: true };
+  /** Whose subscription it is, on a hub with users (absent: the first owner's, or no users). */
+  owner?: { id: string; name: string };
+  /** The name its owner asked for, when the id had to differ (`work_2` for `work`). */
+  name?: string;
+  /** A person's own default login (shown as "<name>'s default"). */
+  personalDefault?: true;
+  /** Raw owner id, for the procedures' filter; stripped before it leaves the hub. */
+  ownerUserId?: string;
   /**
    * The PC accounts imported into this hub account (llm-accounts Phase 9):
    * the PC's machine id, its label, and the PC's own name for it. Absent on a
@@ -197,12 +205,19 @@ export interface AccountBackend {
   }): Promise<AccountResult<Record<string, AccountDefaultView>>>;
   setAccountDefault(input: unknown): Promise<AccountResult<Record<string, AccountDefaultView>>>;
   /** Fan the account's stored login out to the boxes on it. */
-  renewAccount(agent: string, id: string): Promise<AccountResult<AccountRenewView>>;
+  renewAccount(
+    agent: string,
+    id: string,
+    opts?: { boxIds?: readonly string[] },
+  ): Promise<AccountResult<AccountRenewView>>;
   /** `accounts.onLimit` from this machine's global config (hub settings 3c). */
   getAccountPolicy(): Promise<AccountPolicyView>;
   setAccountPolicy(input: unknown): Promise<AccountResult<AccountPolicyView>>;
   /** A pasteable kind (`api-key` / `setup-token`); a login is interactive only. */
-  addPastedAccount(input: unknown): Promise<AccountResult<AccountView>>;
+  addPastedAccount(
+    input: unknown,
+    owner?: { userId?: string; firstOwner: string | null },
+  ): Promise<AccountResult<AccountView>>;
   /** A PC's logins and keys into this hub's store (Phase 9). */
   importAccounts(input: unknown): Promise<AccountResult<AccountImportResultView[]>>;
   removeAccount(

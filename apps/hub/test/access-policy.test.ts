@@ -10,6 +10,7 @@ import {
   twoFactorOwedDecision,
 } from '../lib/access-policy';
 import { API_PUBLIC } from '../lib/api-surface';
+import { MEMBERS_CREATE_BOXES } from '../lib/permissions';
 import { config } from '../proxy';
 
 // Every route.ts the hub serves, with the role the gate demands for each method
@@ -141,9 +142,11 @@ describe('the rules', () => {
   it('reads need a member, writes an admin', () => {
     expect(requiredLevel('GET', '/api/v1/boxes')).toBe('member');
     expect(requiredLevel('HEAD', '/api/v1/boxes')).toBe('member');
-    for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    // POST /boxes is a create, which members may make (MEMBERS_CREATE_BOXES).
+    for (const m of ['PUT', 'PATCH', 'DELETE']) {
       expect(requiredLevel(m, '/api/v1/boxes')).toBe('admin');
     }
+    expect(requiredLevel('POST', '/api/v1/settings/git-identity')).toBe('admin');
     expect(requiredLevel('GET', '/api/events')).toBe('member');
     expect(requiredLevel('GET', '/api/jobs/j1/logs')).toBe('member');
     // A server action posts to the page's own path.
@@ -183,11 +186,14 @@ describe('the rules', () => {
     ] as const) {
       expect([m, p, requiredLevel(m, p)]).toEqual([m, p, 'member']);
     }
-    // Creating waits for per-owner logins (MEMBERS_CREATE_BOXES); so do the hub-wide accounts.
-    expect(requiredLevel('POST', '/api/v1/boxes')).toBe('admin');
-    expect(requiredLevel('POST', '/api/v1/boxes/b1/clone')).toBe('admin');
-    expect(requiredLevel('POST', '/api/v1/projects/p1/restore')).toBe('admin');
-    expect(requiredLevel('POST', '/api/v1/boxes/b1/account')).toBe('admin');
+    // A box runs on its owner's subscription and git identity, so members create
+    // boxes (MEMBERS_CREATE_BOXES) and move a box between its owner's accounts.
+    expect(MEMBERS_CREATE_BOXES).toBe(true);
+    expect(requiredLevel('POST', '/api/v1/boxes')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/boxes/b1/clone')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/projects/p1/restore')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/boxes/b1/account')).toBe('member');
+    expect(requiredLevel('PUT', '/api/v1/accounts/policy')).toBe('admin');
     expect(requiredLevel('POST', '/api/v1/jobs/j1/login-code')).toBe('admin');
   });
 
