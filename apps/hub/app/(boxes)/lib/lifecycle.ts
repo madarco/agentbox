@@ -12,6 +12,7 @@ import {
 import { ensureBoxBrowserShowingApp } from '@agentbox/sandbox-docker';
 import { lifecycleHistoryFlush } from '../../(history)/lib/history-flush';
 import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
+import { clearPendingLogins } from './box-removal';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
   errMsg,
@@ -80,11 +81,15 @@ export function createLifecycleBackend(
           // `restoreAgentSessions` on after this returns; a hub-UI/tray start
           // brings the box up and the agent resumes on next attach.
           const state = await provider.probeState(box);
-          if (state === 'running') return;
-          if (state === 'paused') await provider.resume(box);
-          else await provider.start(box);
-          // Refresh the box's SSH-config alias now it's back online (IP may have changed).
-          await hubWriteSshConfig(box, provider);
+          if (state !== 'running') {
+            if (state === 'paused') await provider.resume(box);
+            else await provider.start(box);
+            // Refresh the box's SSH-config alias now it's back online (IP may have changed).
+            await hubWriteSshConfig(box, provider);
+          }
+          // Before anything runs its agent again (the CLI's session restore,
+          // an attach): a login a removal could not reach goes now.
+          await clearPendingLogins(box, provider);
         },
         hydrate,
       ),
@@ -104,6 +109,8 @@ export function createLifecycleBackend(
           await provider.resume(box);
           // Refresh the box's SSH-config alias now it's back online (IP may have changed).
           await hubWriteSshConfig(box, provider);
+          // A resumed snapshot may bring back an agent holding that login: it goes too.
+          await clearPendingLogins(box, provider);
         },
         hydrate,
       ),

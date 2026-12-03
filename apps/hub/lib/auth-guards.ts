@@ -211,6 +211,17 @@ export async function assertMaySignIn(
   path: string | undefined,
 ): Promise<void> {
   const { db, t } = authDb;
+  const gone = await db
+    .select({ at: t.user.deactivatedAt })
+    .from(t.user)
+    .where(eq(t.user.id, userId))
+    .limit(1);
+  if (gone[0]?.at) {
+    throw new APIError('FORBIDDEN', {
+      message: 'This account was removed from the hub. Ask an owner for a new invitation.',
+      code: 'DEACTIVATED',
+    });
+  }
   const member = await db
     .select({ id: t.member.id })
     .from(t.member)

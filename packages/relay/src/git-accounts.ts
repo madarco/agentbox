@@ -61,6 +61,11 @@ export interface GitAccount {
   source: GitAccountSource;
   addedAt: string;
   lastCheck?: GitAccountCheck;
+  /**
+   * The person who added it, on a hub with users: their removal deletes it.
+   * Absent on an older account (hub-wide; a removal only lists it).
+   */
+  addedByUserId?: string;
 }
 
 export interface GitAccountsFile {
@@ -120,6 +125,9 @@ function parseFile(raw: string): GitAccountsFile {
         source: row.source ?? 'token',
         addedAt: row.addedAt ?? new Date(0).toISOString(),
         ...(row.lastCheck ? { lastCheck: row.lastCheck } : {}),
+        ...(typeof row.addedByUserId === 'string' && row.addedByUserId
+          ? { addedByUserId: row.addedByUserId }
+          : {}),
       });
     }
   }

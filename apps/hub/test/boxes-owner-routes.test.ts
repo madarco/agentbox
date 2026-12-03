@@ -68,6 +68,7 @@ beforeEach(() => {
     listJobs: async () => [{ id: 'j1', status: 'queued', ownerUserId: 'u-a' }],
     boxInOrganization: async () => true,
     boxReassigning: () => reassigning,
+    clearLoginsBeforeAttach: async () => ({ ok: true as const }),
     assignBox: async (...args: unknown[]) => {
       assigns.push(args);
       return {

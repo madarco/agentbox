@@ -310,7 +310,9 @@ export const systemRouter = hub.system.router({
     addGitAccount: s.settings.addGitAccount
       .use(withBackend)
       .use(jsonBody)
-      .handler(({ context, input }) => settle(() => context.backend.addGitAccount(rawBody(input)))),
+      .handler(({ context, input }) =>
+        settle(() => context.backend.addGitAccount(rawBody(input), context.userId)),
+      ),
 
     checkGitAccount: s.settings.checkGitAccount
       .use(withBackend)
@@ -336,7 +338,7 @@ export const systemRouter = hub.system.router({
       .use(withBackend)
       .use(jsonBody)
       .handler(({ context, input }) =>
-        settle(() => context.backend.startGitAccountLogin(rawBody(input))),
+        settle(() => context.backend.startGitAccountLogin(rawBody(input), context.userId)),
       ),
 
     gitAccountLogin: s.settings.gitAccountLogin

@@ -231,6 +231,21 @@ export async function setPersonalChoice(
   return mine;
 }
 
+/** Forget every choice of `userId` (their removal). Whether there were any. */
+export async function forgetPersonalChoices(
+  userId: string,
+  path = CHOICES_PATH(),
+): Promise<boolean> {
+  const all = await readChoices(path);
+  if (!(userId in all)) return false;
+  delete all[userId];
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.tmp.${randomUUID()}`;
+  await writeFile(tmp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
+  await rename(tmp, path);
+  return true;
+}
+
 // -- the import of a person who is not the first owner ----------------------
 
 /**

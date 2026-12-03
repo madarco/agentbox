@@ -674,6 +674,17 @@ export const boxesRouter = hub.boxes.router({
     refuseJobRow(id, 'attach is not available yet');
     const backend = await backendForBox(context, id);
     await assertMayAttach(context, backend, id);
+    // A box marked to lose a removed person's login: the attach would start
+    // its agent on it, so the hub starts the box itself, which clears it.
+    {
+      const r = await backend.clearLoginsBeforeAttach(id);
+      if (!r.ok) {
+        throw apiError(
+          'conflict',
+          `box ${id} still holds the login of a removed person and could not be started to delete it: ${r.error ?? 'failed'}`,
+        );
+      }
+    }
     return { ok: true as const };
   }),
 

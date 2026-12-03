@@ -21,6 +21,8 @@ import {
 } from '../app/(boxes)/lib/box-access';
 import { createBoxAgentBackend } from '../app/(boxes)/lib/box-agent-backend';
 import { createBoxAssignBackend } from '../app/(boxes)/lib/assign-backend';
+import { createBoxRemovalBackend } from '../app/(boxes)/lib/box-removal';
+import { createHubRemovalSlice } from '../app/(iam)/lib/removal-backend';
 import { createBoxCheckpointBackend } from '../app/(boxes)/lib/box-checkpoint';
 import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
 import { createBoxGitBackend } from '../app/(boxes)/lib/box-git';
@@ -211,6 +213,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     workspaceView: (id) => workspaces.getWorkspace(id),
   });
 
+  const lifecycle = createLifecycleBackend({ ...boxDeps, flushHistoryBefore });
   const hub: HubBackend = {
     ...createSystemBackend({ pokeQueue: () => handle.pokeQueue(), resolveProjectPath }),
     ...checkouts,
@@ -240,7 +243,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),
     ...createPruneBackend({ handle, boxGone: (id) => workspaces.boxGone(id) }),
     ...openTargetsBackend,
-    ...createLifecycleBackend({ ...boxDeps, flushHistoryBefore }),
+    ...lifecycle,
     ...createBoxCreateBackend({ ...boxDeps, multiRepoStore }),
     ...createJobsBackend(boxDeps),
     ...createBoxGitBackend(boxDeps),
@@ -249,6 +252,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createBoxCheckpointBackend(boxDeps),
     ...createBoxAgentBackend(boxDeps),
     ...createBoxAssignBackend(boxDeps),
+    ...createBoxRemovalBackend({ start: (id) => lifecycle.start(id) }),
+    ...createHubRemovalSlice({ notify: () => handle.hubNotifier.notify() }),
     ...createBoxTransferBackend(boxDeps),
     ...openInBackend,
     listApprovals: (filter) => listApprovals(handle, filter),

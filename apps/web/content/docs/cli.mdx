@@ -1065,6 +1065,8 @@ agentbox hub deploy hetzner --domain hub.example.com   # your own hostname inste
 # Update the deployed control box in place, or tear it down
 agentbox hub update                     # move it to this CLI's version
 agentbox hub update --channel nightly   # or the newest published nightly | stable
+agentbox hub update --rotate-keys       # new shared keys (admin token, API key), old ones refused
+agentbox hub update --rotate-keys --rotate-admin-password   # and a new env admin password
 agentbox hub destroy                    # VPS + firewall + this machine's state
 
 # Or make THIS machine the control box, with no VPS at all

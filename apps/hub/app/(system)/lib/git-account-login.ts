@@ -32,7 +32,7 @@ export interface GitAccountLoginDeps {
   /** The add path (`createGitAccountsBackend().saveGitAccount`). */
   save: (
     input: unknown,
-    opts: { allowDevice?: boolean },
+    opts: { allowDevice?: boolean; addedByUserId?: string | null },
   ) => Promise<AccountResult<GitAccountAddView>>;
   file?: () => string | null;
   inactiveReason: () => Promise<string>;
@@ -139,6 +139,8 @@ interface Session {
   host: string;
   owners: string[];
   replace: boolean;
+  /** The person who started the sign-in; the account is theirs. */
+  by?: string | null;
   state: GitAccountLoginView['state'];
   userCode?: string;
   url?: string;
@@ -268,7 +270,7 @@ export function createGitAccountLoginBackend(
     const r = await deps
       .save(
         { host: s.host, owners: s.owners, token, source: 'device', replace: s.replace },
-        { allowDevice: true },
+        { allowDevice: true, addedByUserId: s.by ?? null },
       )
       .catch(
         (e: unknown): AccountResult<GitAccountAddView> => ({
@@ -377,7 +379,7 @@ export function createGitAccountLoginBackend(
   }
 
   return {
-    async startGitAccountLogin(input) {
+    async startGitAccountLogin(input, by) {
       const file = fileOf();
       if (!file) return { ok: false, code: 'conflict', error: await deps.inactiveReason() };
       const parsed = parseGitAccountInput(input, { requireToken: false });
@@ -412,6 +414,7 @@ export function createGitAccountLoginBackend(
         host,
         owners,
         replace,
+        by: by ?? null,
         state: 'starting',
         startedAt: now(),
         updatedAt: now(),

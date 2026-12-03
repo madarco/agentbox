@@ -1,9 +1,14 @@
+import {
+  checkRotatedKeys,
+  rotateKeysInEnvFile,
+  type RotatedKeys,
+} from '../control-plane/rotate-keys.js';
 import { confirm, isCancel, log, note, select, spinner } from '@clack/prompts';
 import { Command, Option } from 'commander';
 import { spawn } from 'node:child_process';
 import { execa } from 'execa';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname, homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -2325,6 +2330,73 @@ interface UpdateOpts {
   package?: string;
   channel?: string;
   yes?: boolean;
+  rotateKeys?: boolean;
+  rotateAdminPassword?: boolean;
+}
+
+/**
+ * `--rotate-keys`: new shared hub keys (and, asked, a new env admin password)
+ * in `control-plane.env`, before the update ships and restarts with it.
+ */
+async function rotateKeysBeforeUpdate(opts: UpdateOpts): Promise<RotatedKeys | null> {
+  if (opts.rotateAdminPassword && !opts.rotateKeys) {
+    throw new Error('--rotate-admin-password goes with --rotate-keys');
+  }
+  if (!opts.rotateKeys) return null;
+  const keys = await rotateKeysInEnvFile(ENV_PATH, {
+    adminPassword: opts.rotateAdminPassword === true,
+  });
+  log.info(
+    `new hub keys written to ${ENV_PATH} (the old file is ${ENV_PATH}.prev until the hub answers)`,
+  );
+  return keys;
+}
+
+/**
+ * The update that should have carried new keys failed: the hub may still run
+ * the old ones, so this PC goes back to them (the new file is kept beside it).
+ */
+async function restoreKeysAfterFailedUpdate(): Promise<void> {
+  const prev = `${ENV_PATH}.prev`;
+  if (!existsSync(prev)) return;
+  await copyFile(ENV_PATH, `${ENV_PATH}.rotated`);
+  await copyFile(prev, ENV_PATH);
+  await chmod(ENV_PATH, 0o600);
+  await chmod(`${ENV_PATH}.rotated`, 0o600);
+  log.warn(
+    `The keys were not rotated: ${ENV_PATH} is back to the old keys (the new ones are in ${ENV_PATH}.rotated). Run \`agentbox hub update --rotate-keys\` again.`,
+  );
+}
+
+/** After the restart: the old keys refused, the new ones accepted; what others must do. */
+async function reportRotatedKeys(url: string, keys: RotatedKeys): Promise<void> {
+  const checks = await checkRotatedKeys(url, keys);
+  for (const c of checks) {
+    const line = `${c.what}: ${c.status === null ? 'no answer' : `HTTP ${String(c.status)}`}`;
+    if (c.ok) log.success(line);
+    else log.warn(`${line} (unexpected)`);
+  }
+  if (checks.every((c) => c.ok)) {
+    await rm(`${ENV_PATH}.prev`, { force: true });
+  } else {
+    log.warn(
+      `The check did not pass: the old keys are kept in ${ENV_PATH}.prev. Re-run \`agentbox hub update --rotate-keys\` once the hub answers.`,
+    );
+  }
+  if (keys.adminPassword) {
+    note(
+      `The env admin's new password: ${keys.adminPassword}\n(also in ${ENV_PATH} as AGENTBOX_HUB_ADMIN_PASSWORD)`,
+      'Admin password rotated',
+    );
+  }
+  note(
+    [
+      'Every PC that used the old shared keys needs the new control-plane.env (devices enrolled with their own token keep working).',
+      'On this PC, restart a running relay so it uses the new admin token: `agentbox relay restart`.',
+      'Then confirm the rotation for any removal waiting on it (Members, or POST /api/v1/members/{id}/removal/rotated).',
+    ].join('\n'),
+    'Keys rotated',
+  );
 }
 
 /**
@@ -2389,6 +2461,7 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
     }
   }
   await ensureHubApiKeyInEnv();
+  const rotated = await rotateKeysBeforeUpdate(opts);
   const s = spinner();
   s.start('restarting the exposed hub');
   try {
@@ -2400,6 +2473,7 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
   } catch (e) {
     s.stop('restart failed', 1);
     log.error(e instanceof Error ? e.message : String(e));
+    if (rotated) await restoreKeysAfterFailedUpdate();
     process.exitCode = 1;
     return;
   }
@@ -2409,6 +2483,7 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
       ? `Control box is healthy${after.version ? `, running ${after.version}` : ''}.`
       : `Hub did not answer just now (${after.detail}) — check with \`agentbox hub status\`.`,
   );
+  if (rotated) await reportRotatedKeys(loopback, rotated);
   await syncBakesWithControlBox(loopback);
 }
 
@@ -2474,6 +2549,14 @@ const updateSub = new Command('update')
   )
   .option('--ref <ref>', 'switch the control box to building from source at this git ref')
   .option('--repo <url>', 'git repo the VPS clones when building from source')
+  .option(
+    '--rotate-keys',
+    'replace the shared hub keys (admin token and API key) and check the old ones are refused',
+  )
+  .option(
+    '--rotate-admin-password',
+    'with --rotate-keys: also give the env admin a new password (their sessions end)',
+  )
   .option('-y, --yes', 'skip the confirmation prompt')
   .action(async (opts: UpdateOpts) => {
     const cmdLog = openCommandLog('hub-update');
@@ -2524,6 +2607,7 @@ const updateSub = new Command('update')
       // Pick up keys added by CLI versions newer than the one that deployed this
       // box (the same gap `hub deploy hetzner` covers for a redeploy).
       await ensureHubApiKeyInEnv();
+      const rotated = await rotateKeysBeforeUpdate(opts);
 
       const isDigitalOcean = record.provider === 'digitalocean';
       const runVpsUpdate = isDigitalOcean ? runDigitalOceanUpdate : runHetznerUpdate;
@@ -2546,6 +2630,7 @@ const updateSub = new Command('update')
         const msg = e instanceof Error ? e.message : String(e);
         cmdLog.write(`update failed: ${msg}`);
         log.error(msg);
+        if (rotated) await restoreKeysAfterFailedUpdate();
         note(updateHint(record).join('\n'), 'Debug the VPS');
         log.info(`Full update log: ${cmdLog.path}`);
         process.exitCode = 1;
@@ -2573,6 +2658,7 @@ const updateSub = new Command('update')
       // by an older AgentBox first learns about its own docker engine, so the PC
       // side (the `hub` host alias + the `docker:hub` default) has to be brought
       // up with it. All of it is idempotent and best-effort.
+      if (rotated) await reportRotatedKeys(record.url, rotated);
       await finalizeControlBoxState(record.url);
     } catch (err) {
       cmdLog.write(`FAILED: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);

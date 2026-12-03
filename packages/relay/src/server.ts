@@ -1,3 +1,4 @@
+import { loginClearOf } from './login-clear.js';
 import {
   recordBoxGhResult,
   recordBoxGitPush,
@@ -287,6 +288,11 @@ export interface RelayServerOptions {
    * stored as named.
    */
   custodySlots?: { firstOwner(): Promise<string | null> };
+  /**
+   * A box marked to lose an agent login (`login-clear.ts`) posted one, so it is
+   * running: the hub deletes it now. Absent: the mark only refuses the post.
+   */
+  onPendingLoginClear?: (boxId: string, agent: string) => void;
   /**
    * True on a control box (the hub's password profile). Turns on the
    * `/admin/hostreach/*` surface and makes host actions that need the user's
@@ -737,6 +743,8 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                 accountOwnership: accountOwnershipCheck(store, opts.custodySlots),
               }
             : {}),
+          pendingLoginClear: async (boxId, agent) => (await loginClearOf(boxId)).includes(agent),
+          ...(opts.onPendingLoginClear ? { onPendingLoginClear: opts.onPendingLoginClear } : {}),
         });
   if (mode === 'box' && (!opts.bridgeToken || opts.bridgeToken.length === 0)) {
     throw new Error("relay mode='box' requires a non-empty bridgeToken");

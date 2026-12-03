@@ -934,6 +934,17 @@ async function main(): Promise<void> {
           },
         }
       : {}),
+    // A box that must lose a removed person's login posted one, so it is up:
+    // delete it now rather than at the removal's next retry.
+    onPendingLoginClear: (boxId, agent) => {
+      void import('./app/(boxes)/lib/box-removal')
+        .then((m) => m.clearPendingLoginNow(boxId, agent))
+        .catch((err: unknown) =>
+          process.stdout.write(
+            `agentbox-hub: login clear for ${boxId}/${agent} failed: ${err instanceof Error ? err.message : String(err)}\n`,
+          ),
+        );
+    },
     // Custody carries project seed tars, which dwarf the relay's 1 MiB
     // control-plane body cap. Env-tunable so a control box with unusually large
     // untracked seeds can be raised without a rebuild (`relay.custodyMaxBodyBytes`
@@ -1164,6 +1175,20 @@ async function main(): Promise<void> {
       log: (line) => warn(`account limit: ${line}`),
     });
     const t = setInterval(() => void watch.tick().catch(() => undefined), 60_000);
+    t.unref();
+  }
+  // Removals with something left (a box that was out of reach, a hub that
+  // stopped mid-way): retried at boot and every 10 minutes after.
+  if (bootMode === 'password') {
+    const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+    const sweep = () =>
+      void backend
+        .sweepRemovals()
+        .catch((err: unknown) =>
+          warn(`removals: ${err instanceof Error ? err.message : String(err)}`),
+        );
+    sweep();
+    const t = setInterval(sweep, 10 * 60_000);
     t.unref();
   }
   globalThis.__AGENTBOX_HUB_NOTIFIER = daemon.handle.hubNotifier;

@@ -632,6 +632,12 @@ export interface BoxesBackend {
   assignBox(id: string, input: AssignBoxInput, caller: AssignCaller): Promise<AssignBoxResult>;
   assignStatus(id: string): AssignJobView | null;
   boxReassigning(id: string): boolean;
+  /**
+   * Before an attach: a box that still holds a removed person's login is
+   * started through the hub, which deletes it first (`box-removal.ts`).
+   * `ok` with nothing to do for every other box.
+   */
+  clearLoginsBeforeAttach(id: string): Promise<ActionResult>;
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
   // — mirrors providers' `?freshness=1`) refreshes each cloud box's `state` with

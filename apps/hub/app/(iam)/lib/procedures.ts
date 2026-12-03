@@ -12,13 +12,18 @@ import {
   registerFromInvitation,
   revokeInvitation,
 } from './invitations';
+import { apiError } from '@agentbox/hub-api';
 import {
   assignableRoles,
-  leaveOrganization,
   listMembers,
-  removeMember,
+  ownMembership,
+  removableMember,
   updateMemberRole,
 } from './members';
+import { hasPermission } from '@/lib/permissions';
+import { accessOnly, removalSlice, removalTarget, unwrapRemoval } from './removal-routes';
+import type { SignedInSession } from './context';
+import type { RemovalTarget } from './removal';
 import {
   activeOrganization,
   listOrganizations,
@@ -81,10 +86,18 @@ export const iamRouter = hub.iam.router({
       ),
     })),
 
-  members: p.members.use(member({ permission: 'viewMembers' })).handler(async ({ context }) => ({
-    members: await listMembers(context.authDb, context.session),
-    assignableRoles: assignableRoles(context.session),
-  })),
+  members: p.members.use(member({ permission: 'viewMembers' })).handler(async ({ context }) => {
+    const slice = removalSlice();
+    const removals =
+      slice && hasPermission(context.session.memberRole, 'removeMember')
+        ? await slice.unfinishedRemovals(context.session.organizationId).catch(() => [])
+        : [];
+    return {
+      members: await listMembers(context.authDb, context.session),
+      assignableRoles: assignableRoles(context.session),
+      ...(removals.length > 0 ? { removals } : {}),
+    };
+  }),
 
   updateMember: p.updateMember
     .use(member({ permission: 'editMemberRole', write: true }))
@@ -95,14 +108,49 @@ export const iamRouter = hub.iam.router({
   removeMember: p.removeMember
     .use(member({ permission: 'removeMember', write: true }))
     .handler(async ({ context, input }) => {
-      await removeMember(context.authDb, context.session, input.id);
-      return ok;
+      const m = await removableMember(context.authDb, context.session, input.id);
+      const target = await removalTarget(context.authDb, context.session.organizationId, m, false);
+      return start(context.authDb, target, context.session);
+    }),
+
+  memberRemoval: p.memberRemoval
+    .use(member({ permission: 'removeMember' }))
+    .handler(async ({ context, input }) => {
+      const slice = removalSlice();
+      const known = slice ? await slice.removalByMember(input.id) : null;
+      if (known && slice && known.organizationId === context.session.organizationId) {
+        const removal = await slice.getRemoval(known.userId);
+        if (removal) return { removal };
+      }
+      if (!slice) throw apiError('not_found', 'This hub runs no removal jobs.');
+      const m = await removableMember(context.authDb, context.session, input.id);
+      const target = await removalTarget(context.authDb, context.session.organizationId, m, false);
+      return { removal: await slice.removalPreview(target, false) };
+    }),
+
+  retryMemberRemoval: p.retryMemberRemoval
+    .use(member({ permission: 'removeMember', write: true }))
+    .handler(async ({ context, input }) => {
+      const { slice, target } = await knownRemoval(input.id, context.session);
+      return {
+        removal: unwrapRemoval(
+          await slice.retryRemoval(target.userId, input.wake ? { wake: true } : {}),
+        ),
+      };
+    }),
+
+  confirmMemberRemovalRotation: p.confirmMemberRemovalRotation
+    .use(member({ permission: 'removeMember', write: true }))
+    .handler(async ({ context, input }) => {
+      const { slice, target } = await knownRemoval(input.id, context.session);
+      return { removal: unwrapRemoval(await slice.confirmRemovalRotation(target.userId)) };
     }),
 
   // Leaving is never blocked by the two-factor requirement: it gives up access.
   leaveOrganization: p.leaveOrganization.use(member()).handler(async ({ context }) => {
-    await leaveOrganization(context.authDb, context.session);
-    return ok;
+    const m = await ownMembership(context.authDb, context.session);
+    const target = await removalTarget(context.authDb, context.session.organizationId, m, true);
+    return start(context.authDb, target, context.session);
   }),
 
   teams: p.teams.use(member({ permission: 'viewTeams' })).handler(async ({ context }) => ({
@@ -214,3 +262,31 @@ export const iamRouter = hub.iam.router({
       }),
     })),
 });
+
+/** Start a removal: the access step answers now, the rest runs in the hub. */
+async function start(
+  authDb: Parameters<typeof accessOnly>[0],
+  target: RemovalTarget,
+  session: SignedInSession,
+) {
+  const slice = removalSlice();
+  if (!slice) {
+    await accessOnly(authDb, target);
+    return ok;
+  }
+  const removal = unwrapRemoval(
+    await slice.startRemoval(target, { self: target.self === true, by: session.user.id }),
+  );
+  return { ...ok, removal };
+}
+
+/** A removal that was started: the membership is usually gone by now. */
+async function knownRemoval(memberId: string, session: SignedInSession) {
+  const slice = removalSlice();
+  if (!slice) throw apiError('not_found', 'This hub runs no removal jobs.');
+  const target = await slice.removalByMember(memberId);
+  if (!target || target.organizationId !== session.organizationId) {
+    throw apiError('not_found', 'No removal of that member was started.');
+  }
+  return { slice, target };
+}

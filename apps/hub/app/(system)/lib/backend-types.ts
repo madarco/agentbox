@@ -209,13 +209,17 @@ export interface GitAccountLoginView {
 export interface GitAccountsBackend {
   listGitAccounts(): Promise<GitAccountsListView>;
   checkGitAccountToken(input: unknown): Promise<AccountResult<GitAccountCheckView>>;
-  addGitAccount(input: unknown): Promise<AccountResult<GitAccountAddView>>;
+  /** `by`: the person adding it (their removal deletes it). */
+  addGitAccount(input: unknown, by?: string | null): Promise<AccountResult<GitAccountAddView>>;
   removeGitAccount(
     host: string,
     login: string,
     owner?: string,
   ): Promise<AccountResult<GitAccountRemoveView>>;
-  startGitAccountLogin(input: unknown): Promise<AccountResult<GitAccountLoginView>>;
+  startGitAccountLogin(
+    input: unknown,
+    by?: string | null,
+  ): Promise<AccountResult<GitAccountLoginView>>;
   getGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
   cancelGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
 }

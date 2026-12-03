@@ -39,6 +39,13 @@ const ALLOWLIST: Record<string, { prefixes: string[]; reason: string }> = {
     reason:
       "local relay scheduler poke for the launchers' background -i file queue (deferred launcher conversion)",
   },
+  // `hub update --rotate-keys` proves the OLD admin token is refused and the new
+  // one accepted. The admin token is only ever checked on the relay's admin
+  // surface (`/api/v1` never takes it), so this is the one place to ask.
+  'control-plane/rotate-keys.ts': {
+    prefixes: ['/admin/custody'],
+    reason: 'key rotation check: the admin token is only checked on /admin',
+  },
   // GitHub-App install probe for a project's repo, part of the git-leasing setup
   // flow — not a box or fleet operation.
   'control-plane/ensure-repo-installed.ts': {

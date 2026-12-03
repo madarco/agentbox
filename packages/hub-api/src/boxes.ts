@@ -1311,11 +1311,18 @@ export const boxesContract = {
       tags: ['Boxes'],
       summary: 'May I attach to this box?',
       description:
-        "Asked by `agentbox attach`, `shell` and `open` before they open a terminal. Only the box's owner attaches (a box with no owner: anyone). `403 not_box_owner` names the owner in `details.owner`; reassign the box first. `409 reassigning` while a reassign is moving it. Members share the hub's keys, so this keeps two people out of one session; it is not a security boundary.",
+        "Asked by `agentbox attach`, `shell` and `open` before they open a terminal. Only the box's owner attaches (a box with no owner: anyone). `403 not_box_owner` names the owner in `details.owner`; reassign the box first. `409 reassigning` while a reassign is moving it. A box that still holds a removed person's login is started first, which deletes it (`409 conflict` when it cannot be). Members share the hub's keys, so this keeps two people out of one session; it is not a security boundary.",
       successDescription: 'Yes',
     })
     .errors(
-      apiErrors('unauthorized', 'not_found', 'not_box_owner', 'reassigning', 'backend_unavailable'),
+      apiErrors(
+        'unauthorized',
+        'not_found',
+        'not_box_owner',
+        'reassigning',
+        'conflict',
+        'backend_unavailable',
+      ),
     )
     .input(z.object({ params: z.object({ id: z.string() }) }))
     .output(z.object({ ok: z.literal(true) })),

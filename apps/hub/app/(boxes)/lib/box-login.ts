@@ -77,3 +77,49 @@ export async function captureBoxLogin(
   void cliPropagate(spec.id, account, ['--source-box', box.id]).catch(() => undefined);
   return true;
 }
+
+/**
+ * Delete the box's `agent` login (its person was removed), and end the agent's
+ * session so it does not keep the login it holds in memory. A docker box's
+ * own login file lives on the host and is emptied even while the box is
+ * stopped (an empty file is a signed-out login). Anything else needs the box
+ * running: `not-running` says it was left for the start path.
+ */
+export async function clearBoxLogin(
+  provider: Provider,
+  box: BoxRecord,
+  agent: string,
+  deps: { stopSession(provider: Provider, box: BoxRecord, agent: string): Promise<void> },
+): Promise<'cleared' | 'not-running'> {
+  const spec = resolveAgentSpec(agent);
+  requireAgentCredential(spec);
+  const docker = (box.provider ?? 'docker') === 'docker';
+  const ownFile = docker && box.credentialFiles?.includes(spec.id);
+  if (ownFile) await writeBoxCredentialFile(box, spec.id, '');
+  const state = await provider.probeState(box).catch(() => 'unknown');
+  // A paused docker box still holds the login in its agent's memory: unpausing
+  // it for a moment (cheap for docker) ends that session.
+  if (docker && state === 'paused') {
+    await provider.resume(box);
+    try {
+      await deps.stopSession(provider, box, agent);
+    } finally {
+      await provider.pause(box);
+    }
+    return 'cleared';
+  }
+  if (state !== 'running') return ownFile ? 'cleared' : 'not-running';
+  if (!ownFile) {
+    const path = spec.credential!.boxAbsPath;
+    const r = await provider.exec(box, ['bash', '-lc', `rm -f '${path.replace(/'/g, `'\\''`)}'`], {
+      user: 'root',
+    });
+    if (r.exitCode !== 0) {
+      throw new Error(
+        `could not delete ${path}: ${r.stderr.trim() || `exit ${String(r.exitCode)}`}`,
+      );
+    }
+  }
+  await deps.stopSession(provider, box, agent);
+  return 'cleared';
+}

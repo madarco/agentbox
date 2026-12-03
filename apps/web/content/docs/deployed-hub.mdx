@@ -141,13 +141,48 @@ the old one stops working. A link works once, and **Revoke** stops it at once.
 | Member | Create and work on every box, reassign it, answer approvals; keep their own subscriptions; read the rest; enroll their computers. |
 
 Only an owner changes roles, and an admin cannot invite or make owners. The organization always
-keeps an owner: the last one cannot be removed, demoted, or leave. Removing someone revokes every
-computer they enrolled (its next request is refused and its open streams close), then signs them
-out of every browser at once; they cannot sign in again until they accept a new invitation. Their
-boxes keep running. Leaving does the same to your own computers. Changing someone's role changes
-what their computers may do from the next request on. Removing or demoting someone also cancels the
-pending invitations they made that their role no longer allows, and an admin never sees the link
-of an owner invitation.
+keeps an owner: the last one cannot be removed, demoted, or leave. Changing someone's role changes
+what their computers may do from the next request on. Demoting someone also cancels the pending
+invitations they made that their role no longer allows, and an admin never sees the link of an
+owner invitation.
+
+#### Removing someone
+
+**Remove** on the Members page first lists everything the removal will do, and nothing runs until
+you confirm. Then it runs as a job, in this order:
+
+1. **Access.** Every computer they enrolled is revoked (its next request is refused and its open
+   streams close). Then they are signed out of every browser and their pending invitations are
+   cancelled (the ones they sent and the ones sent to them). Their account is **deactivated**, never
+   deleted, so their history, transcripts, activity and commits keep their name. This step has
+   finished before the Remove button answers.
+2. **Subscriptions.** Every subscription they own is deleted from the hub: the stored login or key,
+   custody copies, and their choice of account for new boxes. This happens before any box is
+   touched, so no box can refresh their login back in. Deleting it on the hub does not sign it out
+   at the provider: the login itself stays valid until they sign out there or it expires.
+3. **Logins in boxes.** Every box running on one of those subscriptions loses that login, and its
+   agent session is ended. A stopped cloud box keeps the login on its disk for now. The hub deletes
+   it before that box runs its agent again, whether it is started from the hub, attached to, or
+   resumes on its own. **Retry** with "start stopped cloud boxes" deletes it at once.
+4. **GitHub.** Their GitHub App link is removed from the hub, and so is every git account they
+   added. GitHub keeps their authorization of the App until it expires or they revoke it under
+   **Settings > Applications**: revoking it needs the App's client secret, which the hub does not
+   hold. A git account added before accounts recorded who added them is listed, not deleted.
+5. **Boxes and managers.** Theirs are stopped and left with no owner, never destroyed. The job lists
+   them: reassign each one to someone, or destroy it. Pending approvals of those boxes stay, and any
+   member can answer them. Their open tasks are listed too: nothing runs them until someone takes
+   them.
+
+A box the hub cannot reach is marked to retry. The job says which one, and the hub retries it every
+10 minutes and when it restarts. The Members page lists unfinished removals under **Removing**.
+
+The job ends **waiting for the key rotation**. Everyone in the organization holds the shared hub
+keys (the API key and the admin token), so a removed person who copied them is locked out only
+when they change. Run `agentbox hub update --rotate-keys` on the computer that deployed the hub,
+then click **The keys are rotated**. The hub refuses that while it still runs with the old keys.
+
+Leaving runs the same job for yourself; an owner confirms the rotation. A removed person comes back
+only through a new invitation, which starts them with no computers, subscriptions or links.
 
 **Teams** group members. For now a team is a label: everyone in the organization sees every box.
 The default team cannot be deleted.
@@ -441,6 +476,23 @@ agentbox hub update --channel stable    # newest published release
 agentbox hub update --package 0.28.0    # an exact version
 agentbox hub update --ref my-branch     # switch to building from source
 ```
+
+**Rotating the shared keys.** `agentbox hub update --rotate-keys` writes a new admin token and API
+key into `control-plane.env`, keeping the old file as `control-plane.env.prev` until the hub
+answers. It then ships the file and restarts the hub, and checks that the old keys are refused and
+the new ones accepted. Add `--rotate-admin-password` to also give the env admin
+(`AGENTBOX_HUB_ADMIN_EMAIL`) a new password. Their sessions end, and the new password is printed
+once. Without that flag the hub never changes an existing password, whatever the env says.
+
+After a rotation:
+
+- Every computer that used the old keys needs the new `control-plane.env`.
+- Computers enrolled with their own device token keep working.
+- On this computer, `agentbox relay restart` makes a running relay use the new admin token.
+
+It works the same on a local control box (`hub expose`). A removal of the env admin also survives a
+restart: the hub no longer makes a deactivated env admin an owner again. Change
+`AGENTBOX_HUB_ADMIN_EMAIL` to name a new recovery account.
 
 The default matching _your CLI's_ version is deliberate: that parity is what makes the shared bake records line up (see the snapshot note above). You rarely have to remember it — **`agentbox self-update` offers this update as its last step** whenever a control box is configured and behind, so both sides move together. Decline it with `--skip-hub`, or run `hub update` on its own whenever you like.
 

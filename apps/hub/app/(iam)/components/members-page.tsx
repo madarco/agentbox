@@ -6,7 +6,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import type { Member, MemberRoleName } from '@agentbox/hub-api';
+import type { Member, MemberRoleName, Removal } from '@agentbox/hub-api';
 import { Ago } from '@/components/ago';
 import { Icons } from '@/components/icons';
 import { PixelAvatar } from '@/components/pixel';
@@ -21,12 +21,13 @@ import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
 import { loginOf, useIdentity } from './identity';
 import { InviteDialog } from './invite-dialog';
+import { RemovalDialog } from './removal-dialog';
 import { errorMessage, FormDialog, RoleBadge, SettingsPage } from './ui';
 
 type Open =
   | { kind: 'invite' }
   | { kind: 'role'; member: Member }
-  | { kind: 'remove'; member: Member }
+  | { kind: 'remove'; member: { id: string; name: string; email: string }; started?: boolean }
   | { kind: 'leave' }
   | null;
 
@@ -35,6 +36,7 @@ export default function MembersPage() {
   const router = useRouter();
   const [members, setMembers] = useState<Member[] | null>(null);
   const [assignable, setAssignable] = useState<MemberRoleName[]>([]);
+  const [removals, setRemovals] = useState<Removal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
 
@@ -43,6 +45,7 @@ export default function MembersPage() {
       const res = await hubRpc.iam.members();
       setMembers(res.members);
       setAssignable(res.assignableRoles);
+      setRemovals(res.removals ?? []);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -143,6 +146,41 @@ export default function MembersPage() {
         </>
       )}
 
+      {removals.length > 0 ? (
+        <>
+          <SectionLabel className="mt-6">Removing</SectionLabel>
+          <Card className="divide-y divide-border/60 overflow-hidden">
+            {removals.map((r) => (
+              <div key={r.userId} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{r.name}</div>
+                  <div className="truncate text-[11.5px] text-muted-foreground">
+                    {r.status === 'awaiting-rotation'
+                      ? 'Waiting for the hub keys to be rotated'
+                      : r.status === 'retry'
+                        ? 'Something could not be reached yet; retried every 10 minutes'
+                        : 'Running'}
+                  </div>
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    setOpen({
+                      kind: 'remove',
+                      member: { id: r.memberId, name: r.name, email: r.email },
+                      started: true,
+                    })
+                  }
+                >
+                  Open
+                </Button>
+              </div>
+            ))}
+          </Card>
+        </>
+      ) : null}
+
       {open?.kind === 'invite' ? (
         <InviteDialog
           onClose={() => setOpen(null)}
@@ -161,25 +199,14 @@ export default function MembersPage() {
         />
       ) : null}
       {open?.kind === 'remove' ? (
-        <FormDialog
-          icon={Icons.trash}
-          title={`Remove ${open.member.name}?`}
-          description={open.member.email}
-          submitLabel="Remove member"
-          busyLabel="Removing…"
-          destructive
+        <RemovalDialog
+          memberId={open.member.id}
+          name={open.member.name}
+          email={open.member.email}
+          {...(open.started ? { started: true } : {})}
           onClose={() => setOpen(null)}
-          onSubmit={async () => {
-            await hubRpc.iam.removeMember({ id: open.member.id });
-            setOpen(null);
-            await load();
-          }}
-        >
-          <div className="text-[13px] text-muted-foreground">
-            They are signed out everywhere at once and lose access to this hub. Their boxes keep
-            running.
-          </div>
-        </FormDialog>
+          onChanged={() => void load()}
+        />
       ) : null}
       {open?.kind === 'leave' ? (
         <FormDialog
@@ -196,7 +223,9 @@ export default function MembersPage() {
           }}
         >
           <div className="text-[13px] text-muted-foreground">
-            You are signed out and need a new invitation to come back.
+            You are signed out and need a new invitation to come back. Your subscriptions on this
+            hub are deleted, and your boxes and managers are stopped and left for someone to take
+            (never destroyed). Your history stays.
           </div>
         </FormDialog>
       ) : null}

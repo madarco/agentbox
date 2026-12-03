@@ -10,6 +10,24 @@ import { resolveAgentSpec, runModelAuthIngest } from '@agentbox/sandbox-core';
 
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** End the box's `agent` session, so a running agent drops the login it holds in memory. */
+export async function stopBoxAgentSession(
+  provider: Provider,
+  box: BoxRecord,
+  agent: string,
+): Promise<void> {
+  const mod = await loadAgentCliModule(agent).catch(() => null);
+  const cfg = await loadEffectiveConfig(box.workspacePath).catch(() => null);
+  const sessionName =
+    mod && cfg ? mod.runtime.sessionNameOf(cfg.effective) : resolveAgentSpec(agent).sessionName;
+  const r = await provider.exec(
+    box,
+    ['bash', '-lc', `tmux kill-session -t ${q(sessionName)} 2>/dev/null || true`],
+    { user: 'vscode' },
+  );
+  if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `exit ${String(r.exitCode)}`);
+}
+
 export async function restartBoxAgent(
   provider: Provider,
   box: BoxRecord,
