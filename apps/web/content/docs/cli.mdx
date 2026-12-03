@@ -1086,7 +1086,7 @@ agentbox hub devices rename <id> <name>
 agentbox hub git-account add --owner acme             # device sign-in run by the hub; prints a code
 agentbox hub git-account add --owner acme --token-stdin
 agentbox hub git-account add --owner acme --gh-user second-user   # this PC's gh token, asks first
-agentbox hub git-account ls [--json]
+agentbox hub git-account ls [--json]                 # SOURCE hub-default: the token hub setup gave the hub
 agentbox hub git-account rm second-user               # or: rm --owner acme [--host <host>]
 
 # Point boxes + the CLI at an already-deployed hub (sets relay.controlPlaneUrl)

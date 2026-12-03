@@ -34,6 +34,7 @@ export {
   GitHubCredentials,
   installGitHubCredentials,
   isGitHubCredentialError,
+  type GitOwnerAdoption,
 } from './github-credentials.js';
 export { maskTokens } from './git-accounts.js';
 export {

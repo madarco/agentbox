@@ -27,6 +27,19 @@ import {
   type GitAccountSource,
 } from '@agentbox/relay';
 import { isControlBoxProcess } from '@agentbox/sandbox-core';
+import { activeMemberCount, authMarker, firstOwnerId, hasUsers } from '../../(iam)/lib/people';
+import {
+  createOwnerAdopter,
+  defaultTokenMarkerKey,
+  discoverDefaultOwners,
+  HUB_DEFAULT_SOURCE,
+  migrateDefaultGitToken,
+  ownersTakenByOthers,
+  repoPermissionViaApi,
+  userOrgsViaApi,
+  type DefaultTokenMigration,
+  type RepoPermission,
+} from './git-default-account';
 import type {
   AccountResult,
   GitAccountAddView,
@@ -53,9 +66,20 @@ export interface GitAccountsDeps {
   /** Re-install the hub's git helper env after a change. */
   refresh: () => void;
   now: () => number;
+  /** Org logins of a token's user, or null when GitHub would not list them. */
+  userOrgs: (host: string, token: string) => Promise<string[] | null>;
+  /** Status and push permission of `GET /repos/…` (the default token's owner checks). */
+  repoPermission: (host: string, token: string, slug: string) => Promise<RepoPermission>;
+  hasUsers: () => boolean;
+  /** Members who are not deactivated (the one-person rule for the default token). */
+  activeMembers: () => Promise<number>;
+  firstOwner: () => Promise<string | null>;
+  marker: (key: string) => { done(): Promise<boolean>; mark(): Promise<void> };
+  log: (line: string) => void;
 }
 
 const MAX_OWNERS = 50;
+const ALL_OWNERS_TAKEN = 'every owner this token serves already uses another account';
 const MAX_TOKEN_LENGTH = 1000;
 /** Access checks per add: enough to catch the wrong login, cheap on the rate limit. */
 const MAX_ACCESS_CHECKS = 8;
@@ -133,6 +157,13 @@ function defaultDeps(): Omit<GitAccountsDeps, 'knownRepoUrls'> {
       refreshGitAccountHelperEnv();
     },
     now: Date.now,
+    userOrgs: (host, token) => userOrgsViaApi(githubApiBase(host), token),
+    repoPermission: (host, token, slug) => repoPermissionViaApi(githubApiBase(host), token, slug),
+    hasUsers,
+    activeMembers: activeMemberCount,
+    firstOwner: firstOwnerId,
+    marker: authMarker,
+    log: (line) => void process.stdout.write(`agentbox-hub: ${line}\n`),
   };
 }
 
@@ -144,10 +175,13 @@ interface ParsedAddInput {
   replace: boolean;
 }
 
-/** Validate `{ host?, owners, token, source?, replace? }`. Pure. */
+/**
+ * Validate `{ host?, owners, token, source?, replace? }`. Pure. `hub-default`
+ * (the hub's own default token, `hub setup`) is accepted on the add path.
+ */
 export function parseGitAccountInput(
   input: unknown,
-  opts: { requireToken: boolean; allowDevice?: boolean },
+  opts: { requireToken: boolean; allowDevice?: boolean; allowHubDefault?: boolean },
 ):
   | { ok: true; value: Omit<ParsedAddInput, 'token'> & { token: string } }
   | { ok: false; error: string } {
@@ -180,9 +214,12 @@ export function parseGitAccountInput(
     }
   }
   const source = b.source === undefined ? 'token' : b.source;
-  const sources: string[] = opts.allowDevice
-    ? ['token', 'gh-user', 'device']
-    : ['token', 'gh-user'];
+  const sources: string[] = [
+    'token',
+    'gh-user',
+    ...(opts.allowDevice ? ['device'] : []),
+    ...(opts.allowHubDefault ? [HUB_DEFAULT_SOURCE] : []),
+  ];
   if (typeof source !== 'string' || !sources.includes(source)) {
     return { ok: false, error: `source must be one of ${sources.join(', ')}` };
   }
@@ -257,6 +294,8 @@ export function createGitAccountsBackend(
     input: unknown,
     opts?: { allowDevice?: boolean; addedByUserId?: string | null },
   ): Promise<AccountResult<GitAccountAddView>>;
+  migrateDefaultGitToken(token: string | undefined, host: string): Promise<DefaultTokenMigration>;
+  adoptGitAccountOwner: ReturnType<typeof createOwnerAdopter>;
 } {
   const d: GitAccountsDeps = { ...defaultDeps(), ...partial };
 
@@ -331,6 +370,34 @@ export function createGitAccountsBackend(
     };
   }
 
+  /**
+   * The owners a `hub-default` add stores: the ones named, plus what the token
+   * serves (its login, its orgs, known repos it can push to), minus every owner
+   * another login of the host already holds.
+   */
+  async function defaultTokenOwners(
+    host: string,
+    token: string,
+    named: readonly string[],
+  ): Promise<AccountResult<string[]>> {
+    const user = await d.githubUser(host, token);
+    if (!user.ok) {
+      return {
+        ok: false,
+        code: user.rejected ? 'invalid_request' : 'conflict',
+        error: user.rejected
+          ? `${host} refused this token (401): it is expired, revoked or mistyped`
+          : `could not check the token with ${host}: ${maskTokens(user.error, [token])}`,
+      };
+    }
+    const found = await discoverDefaultOwners(d, host, token, user.login);
+    const taken = ownersTakenByOthers(readGitAccountsSync(d.file()!).accounts, host, user.login);
+    return {
+      ok: true,
+      value: [...new Set([...named, ...found])].filter((o) => !taken.has(o)).slice(0, MAX_OWNERS),
+    };
+  }
+
   async function saveGitAccount(
     input: unknown,
     opts: { allowDevice?: boolean; addedByUserId?: string | null } = {},
@@ -340,9 +407,19 @@ export function createGitAccountsBackend(
     const parsed = parseGitAccountInput(input, {
       requireToken: true,
       allowDevice: opts.allowDevice,
+      allowHubDefault: true,
     });
     if (!parsed.ok) return { ok: false, code: 'invalid_request', error: parsed.error };
-    const { host, owners, token, source, replace } = parsed.value;
+    const { host, token, source, replace } = parsed.value;
+    let owners = parsed.value.owners;
+    if (source === HUB_DEFAULT_SOURCE) {
+      const found = await defaultTokenOwners(host, token, owners);
+      if (!found.ok) return found;
+      owners = found.value;
+      if (owners.length === 0) {
+        return { ok: false, code: 'conflict', error: `${host}: ${ALL_OWNERS_TAKEN}` };
+      }
+    }
     if (owners.length === 0) {
       return { ok: false, code: 'invalid_request', error: 'name at least one owner (--owner)' };
     }
@@ -352,14 +429,29 @@ export function createGitAccountsBackend(
     const at = new Date(d.now()).toISOString();
     const file = d.file()!;
     const r = await editGitAccounts<ReturnType<typeof upsertGitAccount>>(file, (current) => {
+      // The default token never takes an owner from another account, even one
+      // that was added while GitHub was being asked.
+      const own =
+        source === HUB_DEFAULT_SOURCE
+          ? owners.filter((o) => !ownersTakenByOthers(current.accounts, host, c.login).has(o))
+          : owners;
+      if (own.length === 0) {
+        return { file: null, result: { ok: false as const, conflicts: [] } };
+      }
       const up = upsertGitAccount(
         current.accounts,
         {
           host,
           login: c.login,
-          owners,
+          owners: own,
           token,
-          source,
+          // Sent again for a login that already has an account: it keeps its source.
+          source:
+            source === HUB_DEFAULT_SOURCE
+              ? (current.accounts.find(
+                  (a) => a.host === host && a.login.toLowerCase() === c.login.toLowerCase(),
+                )?.source ?? source)
+              : source,
           addedAt: at,
           lastCheck: { at, ok: c.access.every((a) => a.ok), login: c.login },
           ...(opts.addedByUserId ? { addedByUserId: opts.addedByUserId } : {}),
@@ -369,6 +461,13 @@ export function createGitAccountsBackend(
       if (!up.ok) return { file: null, result: up };
       return { file: { version: 1, accounts: up.accounts }, result: up };
     });
+    if (!r.ok && r.conflicts.length === 0) {
+      return {
+        ok: false,
+        code: 'conflict',
+        error: `${host}: ${ALL_OWNERS_TAKEN}`,
+      };
+    }
     if (!r.ok) {
       const list = r.conflicts.map((x) => `${x.owner} (held by @${x.login})`).join(', ');
       return {
@@ -378,6 +477,13 @@ export function createGitAccountsBackend(
       };
     }
     d.refresh();
+    // Setup's add counts as the upgrade: a later `rm` stays final across restarts.
+    if (source === HUB_DEFAULT_SOURCE) {
+      await d
+        .marker(defaultTokenMarkerKey(host, c.login))
+        .mark()
+        .catch(() => undefined);
+    }
     const saved = readGitAccountsSync(file).accounts.find(
       (a) => a.host === host && a.login.toLowerCase() === c.login.toLowerCase(),
     );
@@ -394,8 +500,25 @@ export function createGitAccountsBackend(
     };
   }
 
+  const adoptGitAccountOwner = createOwnerAdopter(d);
+
   return {
     saveGitAccount,
+    adoptGitAccountOwner,
+
+    migrateDefaultGitToken: (token, host) =>
+      migrateDefaultGitToken(
+        {
+          ...d,
+          save: async (body, by) => {
+            const r = await saveGitAccount(body, { addedByUserId: by });
+            if (r.ok) return { ok: true, owners: r.value.account.owners };
+            return { ok: false, error: r.error, settled: r.error.endsWith(ALL_OWNERS_TAKEN) };
+          },
+        },
+        token,
+        normalizeGitHost(host),
+      ),
 
     async listGitAccounts(): Promise<GitAccountsListView> {
       const file = d.file();
@@ -414,7 +537,12 @@ export function createGitAccountsBackend(
       return check(parsed.value.host, parsed.value.token, parsed.value.owners);
     },
 
-    addGitAccount: (input, by) => saveGitAccount(input, { addedByUserId: by ?? null }),
+    async addGitAccount(input, by) {
+      // An operator key carries no person: the default token is then the first owner's.
+      const isDefault = (input as { source?: unknown } | null)?.source === HUB_DEFAULT_SOURCE;
+      const addedBy = by ?? (isDefault ? await d.firstOwner().catch(() => null) : null);
+      return saveGitAccount(input, { addedByUserId: addedBy });
+    },
 
     async removeGitAccount(rawHost, login, owner) {
       const off = await inactive();

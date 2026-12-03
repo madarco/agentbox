@@ -158,6 +158,73 @@ describe('git credentials per repo', () => {
     expect((err as GitHubCredentialError).repo).toBe('github.com/nobody/x');
   });
 
+  it('asks the adopt hook only when nothing serves the repo, and uses the account it fills', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'adopt-'));
+    const file = join(dir, 'git-accounts.json');
+    const write = (owners: string[]): void =>
+      writeFileSync(
+        file,
+        JSON.stringify({
+          accounts: [
+            {
+              host: 'github.com',
+              login: 'dep',
+              owners,
+              token: 'ghp_DEFAULTtoken000000',
+              source: 'hub-default',
+            },
+          ],
+        }),
+      );
+    write(['dep']);
+    const env = { [GIT_ACCOUNTS_FILE_ENV]: file };
+    const asked: string[] = [];
+    const r = resolver({
+      env,
+      adoptOwner: (ref) => {
+        asked.push(`${ref.host}/${ref.owner}/${ref.repo}`);
+        if (ref.owner !== 'newco')
+          return Promise.resolve({ adopted: false, hint: 'one member only' });
+        write(['dep', 'newco']);
+        return Promise.resolve({ adopted: true });
+      },
+    });
+    // Served by the App or by the account already: no question.
+    expect((await r.gitEnv(env, 'https://github.com/org-a/api.git')).source).toBe('app');
+    expect((await r.gitEnv(env, 'https://github.com/dep/tool.git')).source).toBe('account');
+    expect(asked).toEqual([]);
+
+    const cred = await r.gitEnv(env, 'https://github.com/newco/app.git');
+    expect(cred.source).toBe('account');
+    expect(cred.env[GIT_ACCOUNT_PIN_ENV]).toBe('github.com/newco');
+    expect(await r.reach('https://github.com/newco/app.git')).toBe('account');
+
+    const err = (await r
+      .reach('https://github.com/closed/x.git')
+      .catch((e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(GitHubCredentialError);
+    expect(err.message).toMatch(/reaches github\.com\/closed\/x: .*\. one member only$/);
+    expect(err.message).not.toContain('ghp_DEFAULT');
+    expect(asked).toEqual(['github.com/newco/app', 'github.com/closed/x']);
+  });
+
+  it('a hook that says adopted while no account serves still fails, and a throwing hook is masked', async () => {
+    const env = {};
+    const lying = resolver({ env, adoptOwner: () => Promise.resolve({ adopted: true }) });
+    await expect(lying.gitEnv(env, 'https://github.com/x/y.git')).rejects.toBeInstanceOf(
+      GitHubCredentialError,
+    );
+    const throwing = resolver({
+      env,
+      adoptOwner: () => Promise.reject(new Error('boom ghp_LEAKEDtoken1234567')),
+    });
+    const err = (await throwing
+      .reach('https://github.com/x/y.git')
+      .catch((e: unknown) => e)) as Error;
+    expect(err.message).toContain('boom ghp_***');
+    expect(err.message).not.toContain('LEAKED');
+  });
+
   it('with no resolver installed, spawns keep the old account pin path', async () => {
     expect(activeGitHubCredentials()).toBeNull();
     expect(await hubGitEnv({ A: '1' }, 'https://github.com/x/y')).toEqual({ A: '1' });

@@ -2,7 +2,7 @@
 // user belongs to an organization, and who the hub's first owner is. Every
 // lookup answers empty on a hub without users (the localhost token gate), and
 // never loads better-auth there.
-import { and, asc, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like } from 'drizzle-orm';
 import { authMode } from '../../../lib/auth-config';
 import { getAuthDb } from '../../../lib/db/index';
 
@@ -24,6 +24,18 @@ export async function userNames(ids: Iterable<string>): Promise<Map<string, stri
 /** The hub has user accounts (the password profile). */
 export function hasUsers(): boolean {
   return authMode() === 'password';
+}
+
+/** People who are members of an organization and not deactivated. 0 on a hub without users. */
+export async function activeMemberCount(): Promise<number> {
+  if (authMode() !== 'password') return 0;
+  const { db, t } = await getAuthDb();
+  const rows = await db
+    .select({ userId: t.member.userId })
+    .from(t.member)
+    .innerJoin(t.user, eq(t.user.id, t.member.userId))
+    .where(isNull(t.user.deactivatedAt));
+  return new Set(rows.map((r) => r.userId)).size;
 }
 
 /** `userId` is a member of `organizationId` now. False on a hub without users. */

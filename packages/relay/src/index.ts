@@ -112,6 +112,7 @@ export {
   type GitCredentialSource,
   type GitHubCredentialDeps,
   type GitHubUserLink,
+  type GitOwnerAdoption,
   type GitSpawnCredential,
 } from './github-credentials.js';
 export { leaseTokenResult } from './lease.js';

@@ -41,7 +41,11 @@ export {
   remoteHostOwner,
 };
 
-export type GitAccountSource = 'device' | 'token' | 'gh-user';
+/**
+ * How the token arrived. `hub-default` is the hub's own default token
+ * (`hub setup`, `hub.gitAuth=gh`), turned into an account on a hub with users.
+ */
+export type GitAccountSource = 'device' | 'token' | 'gh-user' | 'hub-default';
 
 export interface GitAccountCheck {
   at: string;

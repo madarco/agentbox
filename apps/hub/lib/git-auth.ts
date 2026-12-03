@@ -87,6 +87,15 @@ export function loadHubGitToken(): string | undefined {
 }
 
 /**
+ * The host the default token belongs to: `GH_HOST` (how `gh` itself is pointed
+ * at a GitHub Enterprise Server), else github.com.
+ */
+export function hubGitTokenHost(env: NodeJS.ProcessEnv = process.env): string {
+  const h = env['GH_HOST']?.trim().toLowerCase();
+  return h && h.length > 0 ? h : 'github.com';
+}
+
+/**
  * Point git's credential helper at `gh` so a bare `git clone`/`git push`
  * authenticates with the token above. Idempotent (it rewrites the same global
  * config entries) and best-effort: a hub with no token, or an image without

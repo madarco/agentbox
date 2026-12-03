@@ -70,7 +70,12 @@ import { startActivityPrSweep } from './app/(approvals)/lib/activity';
 import { defaultGhExec } from './app/(workspaces)/lib/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
-import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
+import {
+  activateHubGitAccounts,
+  configureHubGitCredentials,
+  hubGitTokenHost,
+  loadHubGitToken,
+} from './lib/git-auth';
 import { installHubGitHubCredentials } from './app/(user)/lib/github-service';
 import { cloudBackendLoader } from './lib/provider-importers';
 import {
@@ -1087,6 +1092,16 @@ async function main(): Promise<void> {
       .catch((e: unknown) => {
         warn(
           `accounts: the owner upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
+    // The default token serves nobody on a hub with users: it becomes the
+    // first owner's git account, once. In the background, so a slow GitHub
+    // never holds the boot.
+    void globalThis.__AGENTBOX_HUB_BACKEND
+      .migrateDefaultGitToken?.(loadHubGitToken(), hubGitTokenHost())
+      .catch((e: unknown) => {
+        warn(
+          `git accounts: the default token upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
         );
       });
     // After the boxes have owners: a session takes its box's.
