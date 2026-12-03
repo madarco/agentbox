@@ -193,6 +193,7 @@ export class SqliteStore implements Store {
         registeredAt: reg.registeredAt,
         ownerUserId: reg.ownerUserId ?? null,
         createdByUserId: reg.createdByUserId ?? null,
+        triggeredByUserId: reg.triggeredByUserId ?? null,
       })
       .onConflictDoUpdate({
         target: sqliteBoxes.boxId,
@@ -202,6 +203,7 @@ export class SqliteStore implements Store {
           data: reg,
           ownerUserId: reg.ownerUserId ?? null,
           createdByUserId: reg.createdByUserId ?? null,
+          triggeredByUserId: reg.triggeredByUserId ?? null,
         },
       });
   }
@@ -522,6 +524,7 @@ export class SqliteStore implements Store {
         finishedAt: job.finishedAt ?? null,
         ownerUserId: job.ownerUserId ?? null,
         createdByUserId: job.createdByUserId ?? null,
+        triggeredByUserId: job.triggeredByUserId ?? null,
       })
       .onConflictDoNothing({ target: sqliteCreateJobs.id });
   }

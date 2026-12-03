@@ -50,11 +50,13 @@ export const STORE_OWNER_TABLES = ['boxes', 'prompts', 'create_jobs'] as const;
 const pgOwner = () => ({
   ownerUserId: pg.text('owner_user_id'),
   createdByUserId: pg.text('created_by_user_id'),
+  triggeredByUserId: pg.text('triggered_by_user_id'),
 });
 
 const sqOwner = () => ({
   ownerUserId: sq.text('owner_user_id'),
   createdByUserId: sq.text('created_by_user_id'),
+  triggeredByUserId: sq.text('triggered_by_user_id'),
 });
 
 const pgTenant = () => ({
@@ -395,6 +397,7 @@ export interface CreateJobDbRow {
   finishedAt: DbTimestamp | null;
   ownerUserId?: string | null;
   createdByUserId?: string | null;
+  triggeredByUserId?: string | null;
 }
 
 export function rowToJob(r: CreateJobDbRow): CreateJobRow {
@@ -410,5 +413,6 @@ export function rowToJob(r: CreateJobDbRow): CreateJobRow {
     tenant: { organizationId: r.organizationId, teamId: r.teamId },
     ...(r.ownerUserId ? { ownerUserId: r.ownerUserId } : {}),
     ...(r.createdByUserId ? { createdByUserId: r.createdByUserId } : {}),
+    ...(r.triggeredByUserId ? { triggeredByUserId: r.triggeredByUserId } : {}),
   };
 }

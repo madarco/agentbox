@@ -491,6 +491,11 @@ list; pointing it at a box or a manager session stays an admin's (`403`). The as
 unless they added it themselves. A hub without users writes neither field and answers `400` to an
 assignee.
 
+A task runs as its assignee, so it goes only to a box of theirs: assigning a task (one, in bulk, or
+adding it straight to a box or create job) to a box owned by someone else is `409`. Tasks and boxes
+with no person (a hub without users, rows older than owners) are not refused. `?assigneeUserId=me`
+lists the caller's own tasks (every task for a caller that is no person): what a manager plans from.
+
 | Method + path                                   | Description                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /tasks`                                    | Tasks across every workspace. Filter with `?workspaceId=`, `?projectId=`, `?boxId=`, `?status=`, `?managerId=`, `?assigneeUserId=` — "what is this box working on" without knowing which workspace owns it.                                                                                                                                                                                                   |
@@ -781,6 +786,12 @@ answers `owner: { id, name }` and `createdBy: { id, name }` on the box, plus
 `access: { attach, reassign }` (what you may do with it, computed for you; for
 now it informs and nothing refuses on it). Jobs carry `owner` and `createdBy`,
 and managers carry all three. A hub without accounts answers none of them.
+
+**For workspace tasks.** `tasks: { workspaceId, ids }` names the tasks the box is created for (what
+`agentbox create --tasks` sends to a control box). Each must exist (`404`) and be on the box owner's
+list (`409` otherwise, before anything is enqueued). When a task's author is not the caller, the
+box answers `triggeredBy: { id, name }`: a manager creates the box as its owner, and the teammate
+who wrote the task is recorded as what triggered it. `createdBy` stays the caller.
 
 **Several repos.** `repos: [{ url, path?, base?, primary? }]` clones each repo
 into `/workspace/<path>` (default: the repo name), and nothing at `/workspace`

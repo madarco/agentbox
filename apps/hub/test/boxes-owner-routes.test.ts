@@ -50,6 +50,12 @@ beforeEach(() => {
     getManager: async (id: string) =>
       id === '0123456789abcdef' ? { id, ownerUserId: 'u-a' } : null,
     timelineStamp: async () => undefined,
+    getWorkspace: async (id: string) => (id === 'ws1' ? { id } : null),
+    getTask: async (_ws: string, id: string) =>
+      ({
+        'T-1': { id: 'T-1', assigneeUserId: 'u-a', authorUserId: 'u-b' },
+        'T-2': { id: 'T-2', assigneeUserId: 'u-b', authorUserId: 'u-b' },
+      })[id] ?? null,
     getData: async () => ({
       user: { login: 'u', name: 'u' },
       projects: [],
@@ -80,6 +86,16 @@ beforeEach(() => {
     },
     assignStatus: () => null,
     createCheckpoint: async () => ({ ok: true, kind: 'docker', name: 'cp1' }),
+    getJob: async (id: string) =>
+      id === 'jt'
+        ? {
+            id,
+            status: 'queued',
+            ownerUserId: 'u-a',
+            createdByUserId: 'u-a',
+            triggeredByUserId: 'u-b',
+          }
+        : null,
   } as unknown as HubBackend;
 });
 afterEach(() => {
@@ -278,5 +294,54 @@ describe('POST /boxes/{id}/checkpoint', () => {
     expect(
       (await call('/boxes/owned/checkpoint', 'u-a', { setDefault: true }, 'admin')).status,
     ).toBe(200);
+  });
+});
+
+describe('a create for workspace tasks', () => {
+  it("records the tasks' author as the trigger; createdBy stays the caller", async () => {
+    const res = await call('/boxes', 'u-a', {
+      ...createBody,
+      tasks: { workspaceId: 'ws1', ids: ['T-1'] },
+    });
+    expect(res.status).toBe(202);
+    expect(creates[0]![3]).toEqual({
+      ownerUserId: 'u-a',
+      createdByUserId: 'u-a',
+      triggeredByUserId: 'u-b',
+    });
+  });
+
+  it("refuses before enqueueing a task on another person's list", async () => {
+    const res = await call('/boxes', 'u-a', {
+      ...createBody,
+      tasks: { workspaceId: 'ws1', ids: ['T-2'] },
+    });
+    expect(res.status).toBe(409);
+    expect(creates).toHaveLength(0);
+  });
+
+  it('leaves the check to the hub that holds the workspace', async () => {
+    const res = await call('/boxes', 'u-a', {
+      ...createBody,
+      tasks: { workspaceId: 'elsewhere', ids: ['T-2'] },
+    });
+    expect(res.status).toBe(202);
+    expect(creates[0]![3]).toEqual({ ownerUserId: 'u-a', createdByUserId: 'u-a' });
+  });
+
+  it('does not take a trigger from the body', async () => {
+    await call('/boxes', 'u-a', { ...createBody, triggeredByUserId: 'u-b' });
+    expect(creates[0]![3]).toEqual({ ownerUserId: 'u-a', createdByUserId: 'u-a' });
+  });
+});
+
+describe("a job created for a teammate's task", () => {
+  it('names who triggered it', async () => {
+    const res = await call('/jobs/jt', 'u-a');
+    expect(await res.json()).toMatchObject({
+      owner: { id: 'u-a', name: 'Ada' },
+      createdBy: { id: 'u-a', name: 'Ada' },
+      triggeredBy: { id: 'u-b', name: 'Bo' },
+    });
   });
 });

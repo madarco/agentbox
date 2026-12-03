@@ -206,8 +206,10 @@ export interface Box {
   // `access` for the caller (`app/(boxes)/lib/box-owner.ts`) and drop them.
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
   owner?: UserRef;
   createdBy?: UserRef;
+  triggeredBy?: UserRef;
   access?: BoxAccess;
   // The box's pull request, from the workspace timeline (matched by box id, else
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":

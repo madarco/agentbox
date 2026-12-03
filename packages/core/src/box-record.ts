@@ -465,6 +465,8 @@ export interface BoxRecord {
   ownerUserId?: string;
   /** Who asked for it, on a hub with users. */
   createdByUserId?: string;
+  /** Whose tasks it was created for, when not the creator's (`BoxOwnerStamp`). */
+  triggeredByUserId?: string;
   /**
    * Resolved `box.persistent` at create time (`--persistent`). A persistent box
    * is always-on: autopause never pauses it, the cloud keepalive never lets it
@@ -744,6 +746,7 @@ export function registrationFromRecord(
     | 'tenant'
     | 'ownerUserId'
     | 'createdByUserId'
+    | 'triggeredByUserId'
     | 'accounts'
     | 'llmProxy'
   >,
@@ -760,6 +763,7 @@ export function registrationFromRecord(
   tenant?: TenantScope;
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
   accounts?: Record<string, string>;
   llmProxy?: BoxRecord['llmProxy'];
 } {

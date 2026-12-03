@@ -80,6 +80,11 @@ A workspace has a task list (`T-n`). When the user asks to split or parallelize 
 tasks first (`agentbox tasks add "…"`), then start boxes with them (`agentbox claude -i --tasks T-1,T-2`)
 or hand one to a running box (`agentbox tasks assign T-3 --box <box>`).
 
+On a hub with users every task is on one person's list, and a box runs as its owner. As a manager you
+work your owner's list only: plan from `agentbox tasks list --for-me`, and leave a teammate's tasks to
+their own manager (the hub refuses to put a task in a box of someone else). To hand work to a teammate,
+add it to their list: `agentbox tasks add "…" --for <their email>`.
+
 A claude or codex session running `agentbox` in a workspace is one of its managers: its tasks, boxes and
 pushes land on the timeline, stamped with its turn. The timeline can't see your reasoning, so when you
 re-plan (reorder, hold, split, move work between boxes), say why in the same call:

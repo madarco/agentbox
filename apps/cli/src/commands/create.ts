@@ -355,7 +355,7 @@ async function runCreateViaHubApi(
     if (taskIds.length > 0) {
       taskWorkspace =
         (await withHubClient(workspaceHub(), (hubClient) =>
-          preflightOrExit(hubClient, projectRoot, taskIds),
+          preflightOrExit(hubClient, projectRoot, taskIds, opts.owner?.trim() || undefined),
         )) ?? null;
       if (!taskWorkspace) {
         cmdLog.close();
@@ -365,6 +365,9 @@ async function runCreateViaHubApi(
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
       ...(opts.owner?.trim() ? { ownerUserId: opts.owner.trim() } : {}),
+      // Checked by the hub before anything is enqueued: each task must be on the
+      // box owner's list, and its author is recorded as what triggered the box.
+      ...(taskWorkspace ? { tasks: { workspaceId: taskWorkspace, ids: taskIds } } : {}),
       // A folder of clones: its project, repos and top file. Otherwise
       // `repoUrl` (alias-expanded), the alias form, and the key this machine
       // filed the seed under.
@@ -1077,7 +1080,7 @@ export const createCommand = new Command('create')
     if (taskIds.length > 0) {
       taskWorkspace =
         (await withHubClient(workspaceHub(), (client) =>
-          preflightOrExit(client, projectRoot, taskIds),
+          preflightOrExit(client, projectRoot, taskIds, opts.owner?.trim() || undefined),
         )) ?? null;
       if (!taskWorkspace) {
         s.stop('failed');
@@ -1096,6 +1099,7 @@ export const createCommand = new Command('create')
       const { jobId } = await client.createBox({
         ...(sessionManagerId ? { managerId: sessionManagerId } : {}),
         ...(opts.owner?.trim() ? { ownerUserId: opts.owner.trim() } : {}),
+        ...(taskWorkspace ? { tasks: { workspaceId: taskWorkspace, ids: taskIds } } : {}),
         projectId: hashProjectPath(projectRoot),
         provider: opts.provider ?? providerName,
         agent: 'none',

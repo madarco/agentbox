@@ -111,6 +111,8 @@ export async function withHubJobLine<T>(
 export interface CloudAgentViaHubArgs {
   /** Bare provider name (post `parseProviderSpec`). */
   providerName: string;
+  /** `--tasks`: the hub checks them against the box owner and records their author. */
+  tasks?: { workspaceId: string; ids: string[] };
   /**
    * remote-docker only: the engine alias. The hub is sent `docker:<alias>`, not
    * the bare name — a bare `remote-docker` there would name no engine at all.
@@ -355,6 +357,7 @@ export async function createCloudBoxViaHubAndAdopt(
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
+    ...(args.tasks ? { tasks: args.tasks } : {}),
     ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,
@@ -459,6 +462,7 @@ export async function enqueueAgentJobViaHub(
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
+    ...(args.tasks ? { tasks: args.tasks } : {}),
     ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,

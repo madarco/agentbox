@@ -255,6 +255,8 @@ export interface QueueJobCreateOpts {
   ownerUserId?: string;
   /** Who asked for it: the caller's own identity, set by the hub, never by a client. */
   createdByUserId?: string;
+  /** Whose tasks it is created for, when not the creator's: set by the hub from the task records. */
+  triggeredByUserId?: string;
   /** Named LLM account per agent (`--account`), resolved before enqueue. */
   accounts?: Record<string, string>;
   /** The hub egress proxy (`--llm-proxy`), resolved before enqueue. */

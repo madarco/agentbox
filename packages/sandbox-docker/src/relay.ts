@@ -694,6 +694,7 @@ export interface RegisterBoxArgs {
   /** Whose box it is and who asked (`BoxRecord.ownerUserId`); the relay keeps the first. */
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
   /**
    * The box repo's origin remote URL. The hosted control plane resolves
    * owner/repo from this when leasing a GitHub-App push token. Absent for

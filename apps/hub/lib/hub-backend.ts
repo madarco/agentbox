@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { ALL_ORGANIZATIONS } from '@agentbox/core';
+import { authMode } from './auth-config';
 import {
   configureBoxPushStat,
   listWorkspaces as listWorkspaceRecords,
@@ -129,6 +130,25 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       },
     }),
     boxTenant: (id) => boxScope.tenantOf(id),
+    async boxOwner(id) {
+      const reg = await handle.store.getBox(id, ALL_ORGANIZATIONS).catch(() => undefined);
+      if (reg?.ownerUserId) return reg.ownerUserId;
+      const rec = (
+        await readState().catch(() => ({ boxes: [] as { id: string; ownerUserId?: string }[] }))
+      ).boxes.find((b) => b.id === id);
+      return rec?.ownerUserId;
+    },
+    async storeCreateJob(id) {
+      return (await handle.store.getCreateJob?.(id, ALL_ORGANIZATIONS).catch(() => null)) ?? null;
+    },
+    async userNames(ids) {
+      if (authMode() !== 'password') return new Map();
+      const [{ getAuthDb }, { userNames }] = await Promise.all([
+        import('./db/index'),
+        import('./user-names'),
+      ]);
+      return userNames(await getAuthDb(), ids);
+    },
     pendingApprovalBoxIds: () => handle.prompts.all().map((p) => p.boxId),
     // The hub's own machinery (timeline, managers): every organization's projects.
     async projectBranch(projectId) {

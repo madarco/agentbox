@@ -265,6 +265,7 @@ export interface CreateBoxRequest {
    */
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
   withPlaywright?: boolean;
   withEnv?: boolean;
   /** Workspace-relative host file paths to seed into /workspace at create. */

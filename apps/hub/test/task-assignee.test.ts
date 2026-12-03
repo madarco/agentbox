@@ -26,11 +26,29 @@ const ORG = DEFAULT_TENANT_SCOPE.organizationId;
 const users: Record<string, string> = {};
 let wsId = '';
 
+// Boxes and create jobs with owners, for the dispatch rule.
+const boxOwners = new Map<string, string>();
+const jobOwners = new Map<string, string>();
+// A control box's jobs, which only the store knows.
+const storeJobOwners = new Map<string, string>();
+
 function makeBackend(): HubBackend {
   const deps = {
     notify: () => {},
-    liveBoxIds: async () => new Set<string>(),
-    jobs: async () => [],
+    liveBoxIds: async () => new Set<string>(boxOwners.keys()),
+    jobs: async () =>
+      [...jobOwners].map(([id, ownerUserId]) => ({
+        id,
+        status: 'running',
+        createOpts: { workspace: '/x', ownerUserId },
+      })),
+    boxOwner: async (id: string) => boxOwners.get(id),
+    storeCreateJob: async (id: string) =>
+      storeJobOwners.has(id) ? { ownerUserId: storeJobOwners.get(id) } : null,
+    userNames: async (ids: string[]) => {
+      const { userNames } = await import('../lib/user-names');
+      return userNames(await getAuthDb(), ids);
+    },
     hostname: () => hostname(),
     machineId: () => 'm-test',
   } as unknown as BackendDeps;
@@ -301,5 +319,151 @@ describe('a hub without users', () => {
     } finally {
       process.env = saved;
     }
+  });
+});
+
+describe('a task goes only to a box of its assignee', () => {
+  const admin = () => ({ userId: users.owner, role: 'admin' as const });
+
+  it("refuses to assign a teammate's task to a box of someone else, and takes it for theirs", async () => {
+    boxOwners.set('box-marco', users.marco!);
+    boxOwners.set('box-walter', users.walter!);
+    boxOwners.set('box-old', '');
+    const t = (await (
+      await call({ userId: users.walter }, 'POST', `/workspaces/${wsId}/tasks`, {
+        title: 'walter work',
+      })
+    ).json()) as Task;
+    const wrong = await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t.id}/assign`, {
+      boxId: 'box-marco',
+    });
+    expect(wrong.status).toBe(409);
+    expect(await wrong.text()).toContain("on Walter's list, and this box is Marco's");
+    // The bulk form, and a task added straight to a box, follow the same rule.
+    const bulk = await call(admin(), 'POST', `/workspaces/${wsId}/tasks/assign`, {
+      ids: [t.id],
+      boxId: 'box-marco',
+    });
+    expect(bulk.status).toBe(409);
+    const added = await call(admin(), 'POST', `/workspaces/${wsId}/tasks`, {
+      title: 'x',
+      assigneeUserId: users.walter,
+      boxId: 'box-marco',
+    });
+    expect(added.status).toBe(409);
+    // A create job counts by its owner too.
+    jobOwners.set('job-marco', users.marco!);
+    const job = await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t.id}/assign`, {
+      boxJobId: 'job-marco',
+    });
+    expect(job.status).toBe(409);
+    const ok = await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t.id}/assign`, {
+      boxId: 'box-walter',
+    });
+    expect(ok.status).toBe(200);
+    // A box with no owner (older than owners) is not refused.
+    const t2 = (await (
+      await call({ userId: users.walter }, 'POST', `/workspaces/${wsId}/tasks`, { title: 'y' })
+    ).json()) as Task;
+    expect(
+      (
+        await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t2.id}/assign`, {
+          boxId: 'box-old',
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it('refuses a store-only create job of someone else, and a new assignee for a task in a box', async () => {
+    storeJobOwners.set('job-store-marco', users.marco!);
+    const t = (await (
+      await call({ userId: users.walter }, 'POST', `/workspaces/${wsId}/tasks`, { title: 'z' })
+    ).json()) as Task;
+    const res = await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t.id}/assign`, {
+      boxJobId: 'job-store-marco',
+    });
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("Walter's list");
+    // In Walter's box, the task cannot move to Marco's list.
+    await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t.id}/assign`, {
+      boxId: 'box-walter',
+    });
+    const moved = await call(admin(), 'POST', `/workspaces/${wsId}/tasks/${t.id}`, {
+      assigneeUserId: users.marco,
+    });
+    expect(moved.status).toBe(409);
+  });
+
+  it("lists the caller's own tasks with assigneeUserId=me", async () => {
+    const mine = (await (
+      await call({ userId: users.marco }, 'GET', `/workspaces/${wsId}/tasks?assigneeUserId=me`)
+    ).json()) as { tasks: Task[] };
+    expect(mine.tasks.length).toBeGreaterThan(0);
+    expect(mine.tasks.every((t) => t.assigneeUserId === users.marco)).toBe(true);
+    // A caller that is no person has every task.
+    const all = (await (
+      await call(
+        { actor: 'api-key', role: 'owner' },
+        'GET',
+        `/workspaces/${wsId}/tasks?assigneeUserId=me`,
+      )
+    ).json()) as { tasks: Task[] };
+    expect(all.tasks.length).toBeGreaterThan(mine.tasks.length);
+  });
+});
+
+const { stampForTasks } = await import('../app/(workspaces)/lib/task-dispatch');
+
+describe('a box created for tasks', () => {
+  const backend = {
+    getWorkspace: async () => ({ id: 'w' }),
+    getTask: async (_ws: string, id: string) =>
+      ({
+        'T-1': { id: 'T-1', assigneeUserId: 'u-a', authorUserId: 'u-b' },
+        'T-2': { id: 'T-2', assigneeUserId: 'u-a', authorUserId: 'u-a' },
+        'T-3': { id: 'T-3', assigneeUserId: 'u-c', authorUserId: 'u-c' },
+        'T-4': { id: 'T-4' },
+      })[id] ?? null,
+  } as never;
+
+  it('records the author as the trigger when it is not the creator', async () => {
+    const owner = { ownerUserId: 'u-a', createdByUserId: 'u-a' };
+    expect(await stampForTasks(backend, { workspaceId: 'w', ids: ['T-2', 'T-1'] }, owner)).toEqual({
+      triggeredByUserId: 'u-b',
+    });
+    expect(await stampForTasks(backend, { workspaceId: 'w', ids: ['T-2'] }, owner)).toEqual({});
+  });
+
+  it("refuses a task on another person's list, and an unknown one", async () => {
+    const owner = { ownerUserId: 'u-a', createdByUserId: 'u-a' };
+    await expect(
+      stampForTasks(backend, { workspaceId: 'w', ids: ['T-1', 'T-3'] }, owner),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      stampForTasks(backend, { workspaceId: 'w', ids: ['T-9'] }, owner),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    // No person on either side: nothing to check.
+    expect(await stampForTasks(backend, { workspaceId: 'w', ids: ['T-3', 'T-4'] }, {})).toEqual({
+      triggeredByUserId: 'u-c',
+    });
+  });
+});
+
+describe('the box view names the trigger', () => {
+  it('turns triggeredByUserId into triggeredBy', async () => {
+    const { withOwnerViews } = await import('../app/(boxes)/lib/box-owner');
+    const [row] = await withOwnerViews(
+      [
+        {
+          id: 'b1',
+          ownerUserId: users.owner,
+          createdByUserId: users.owner,
+          triggeredByUserId: users.walter,
+        },
+      ],
+      { userId: users.owner! },
+    );
+    expect(row).toMatchObject({ triggeredBy: { id: users.walter, name: 'Walter' } });
+    expect('triggeredByUserId' in row!).toBe(false);
   });
 });

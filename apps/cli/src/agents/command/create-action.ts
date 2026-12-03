@@ -639,6 +639,7 @@ export async function runAgentCreate(
       const res = await withHubJobLine(
         (onStatus, ask) =>
           enqueueAgentJobViaHub({
+            ...(taskWorkspaceId ? { tasks: { workspaceId: taskWorkspaceId, ids: taskIds } } : {}),
             ...(opts.repo ? { repoFlags: opts.repo } : {}),
             ...(opts.carryYes ? { carryYes: true } : {}),
             ask,
@@ -969,6 +970,7 @@ export async function runAgentCreate(
       const adopted = await withHubJobLine(
         (onStatus, ask) =>
           createCloudBoxViaHubAndAdopt({
+            ...(taskWorkspaceId ? { tasks: { workspaceId: taskWorkspaceId, ids: taskIds } } : {}),
             ...(opts.repo ? { repoFlags: opts.repo } : {}),
             ...(opts.carryYes ? { carryYes: true } : {}),
             ask,

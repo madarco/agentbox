@@ -63,12 +63,14 @@ export async function resolveCreateOwner(input: {
 export interface OwnerView {
   owner?: UserRef;
   createdBy?: UserRef;
+  triggeredBy?: UserRef;
   access?: BoxAccess;
 }
 
 interface Owned {
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
 }
 
 /** `attach`/`reassign` for the caller on a row owned by `ownerUserId`. */
@@ -94,14 +96,16 @@ export async function withOwnerViews<T extends Owned>(
   for (const r of rows) {
     if (r.ownerUserId) ids.add(r.ownerUserId);
     if (r.createdByUserId) ids.add(r.createdByUserId);
+    if (r.triggeredByUserId) ids.add(r.triggeredByUserId);
   }
   const names = ids.size > 0 ? await userNames(ids).catch(() => new Map<string, string>()) : null;
   const ref = (id: string): UserRef => ({ id, name: names?.get(id) ?? id });
   return rows.map((r) => {
-    const { ownerUserId, createdByUserId, ...rest } = r;
+    const { ownerUserId, createdByUserId, triggeredByUserId, ...rest } = r;
     const view: OwnerView = {
       ...(ownerUserId ? { owner: ref(ownerUserId) } : {}),
       ...(createdByUserId ? { createdBy: ref(createdByUserId) } : {}),
+      ...(triggeredByUserId ? { triggeredBy: ref(triggeredByUserId) } : {}),
       ...(opts.access && (ownerUserId || caller.userId !== null)
         ? { access: accessFor(caller, ownerUserId) }
         : {}),

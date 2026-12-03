@@ -815,6 +815,7 @@ agentbox tasks update T-12 --no-for                                # take it off
 agentbox tasks list                   # open tasks
 agentbox tasks list --by-box          # grouped by the box working them
 agentbox tasks list --mine            # the tasks of the session running this command
+agentbox tasks list --for-me          # the tasks on your own list (a hub with users)
 agentbox tasks list --manager 3f9a    # one manager's tasks
 agentbox tasks list -a --json
 agentbox tasks show T-11
@@ -836,7 +837,9 @@ agentbox create -n payment-retries --tasks T-11,T-12,T-13
 agentbox claude -n checkout-copy --tasks T-14,T-15
 ```
 
-The ids are checked before anything is provisioned. While the box is still building the tasks point
+The ids are checked before anything is provisioned. On a hub with users each task must be on the
+box owner's list: a box runs as its owner, so a teammate's task waits for their own manager (the hub
+answers `409`). When a teammate wrote the task, the box shows them as `triggeredBy`. While the box is still building the tasks point
 at the create job; they move to the box the moment it lands. Destroy the box and they return to the
 backlog with their progress intact.
 

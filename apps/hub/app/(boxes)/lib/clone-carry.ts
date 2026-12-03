@@ -93,6 +93,7 @@ export const CLONE_RECORD_POLICY = {
   // The clone procedure resolves its owner (the source's) and stamps its own create.
   ownerUserId: 'n/a',
   createdByUserId: 'n/a',
+  triggeredByUserId: 'n/a',
   projectIndex: 'n/a',
   checkpointImage: 'drop',
   checkpointSource: 'drop',

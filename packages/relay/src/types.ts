@@ -197,6 +197,8 @@ export interface BoxRegistration {
   ownerUserId?: string;
   /** Who asked for the box, on a hub with users. Kept like `ownerUserId`. */
   createdByUserId?: string;
+  /** Whose tasks the box was created for, when not the creator's. Kept like `ownerUserId`. */
+  triggeredByUserId?: string;
 }
 
 export interface BoxWorktree {

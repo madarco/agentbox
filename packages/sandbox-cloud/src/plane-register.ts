@@ -60,6 +60,7 @@ export interface RegisterBoxWithPlaneArgs {
   /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
   ownerUserId?: string;
   createdByUserId?: string;
+  triggeredByUserId?: string;
   /**
    * Public VM IP/host for direct-SSH backends. A PC adopting this box
    * (`agentbox hub adopt`) rebuilds its SSH target from this — the registration
