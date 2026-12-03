@@ -223,6 +223,26 @@ export async function dropMembership(
   await afterMembershipDropped(authDb, organizationId, target.userId, teamIds);
 }
 
+/** Read-only: `memberId` is the organization's last owner (so it cannot go). */
+export async function isLastOwner(
+  authDb: AuthDb,
+  organizationId: string,
+  memberId: string,
+): Promise<boolean> {
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ id: t.member.id })
+    .from(t.member)
+    .where(and(eq(t.member.id, memberId), keepsAnOwner(authDb, organizationId, memberId)))
+    .limit(1);
+  const exists = await db
+    .select({ id: t.member.id })
+    .from(t.member)
+    .where(eq(t.member.id, memberId))
+    .limit(1);
+  return exists.length > 0 && rows.length === 0;
+}
+
 /** Delete the membership row, unless it is the last owner's (a `conflict`, nothing changed). */
 export async function deleteMembership(
   authDb: AuthDb,

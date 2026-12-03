@@ -110,6 +110,8 @@ function world() {
     pendingApprovals: async () => [],
     hasCredential: (agent: string) => agent === 'claude',
     credentialAgents: () => ['claude'],
+    consumersOf: () => [],
+    stopAgent: async () => {},
     marks,
   };
   const subscriptionDeps = {
@@ -262,7 +264,7 @@ describe('removing a person', () => {
     const subs = preview.steps.find((s) => s.name === 'subscriptions')!;
     // The owner-less `work` is the first owner's, not B's.
     expect(subs.items.map((i) => i.id)).toEqual([
-      'account:claude/b_default@2026-12-01T00:00:00Z',
+      'account:claude/b_default',
       'custody',
       'choices',
       'copies',
@@ -329,6 +331,7 @@ describe('removing a person', () => {
       clearLogin: w.clearLogin,
       marks: w.marks,
       hasCredential: () => true,
+      stopAgent: async () => {},
     });
     expect(w.state.boxes.get('b2')!.login).toBe(false);
     expect(w.state.marks.has('b2')).toBe(false);
@@ -441,5 +444,42 @@ describe('removing a person', () => {
     expect(again.memberId).not.toBe(`m-${users.c}`);
     await b.settled(users.c!);
     expect((await b.get(users.c!))!.self).toBe(false);
+  });
+
+  it('closes the ways back in before the membership goes, so a failed removal can be sent again', async () => {
+    const authDb = await getAuthDb();
+    const { db, t } = authDb;
+    const e = await addUser('e@example.com', 'member');
+    const m = (await db.select().from(t.member).where(eq(t.member.userId, e)))[0]!;
+    // A pending invitation addressed to them (from another organization's flow, say).
+    await db.insert(t.invitation).values({
+      id: 'inv_to_e',
+      organizationId: ORG,
+      email: 'e@example.com',
+      role: 'member',
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 86_400_000),
+      createdAt: new Date(),
+      inviterId: users.d!,
+    });
+    const tg = { ...(await target(e)), memberId: m.id };
+    const failing = accessRemovalStep({
+      authDb: () => getAuthDb(),
+      devices: () => [],
+      cancelInvitationsTo: async () => {
+        throw new Error('database is locked');
+      },
+    });
+    await expect(
+      failing.run!(tg, { id: 'membership', label: '' }, { wake: false }),
+    ).rejects.toThrow(/locked/);
+    // Nothing went: the same request can be sent again.
+    expect(await db.select().from(t.member).where(eq(t.member.id, m.id))).toHaveLength(1);
+    const ok = accessRemovalStep({ authDb: () => getAuthDb(), devices: () => [] });
+    await ok.run!(tg, { id: 'membership', label: '' }, { wake: false });
+    expect(await db.select().from(t.member).where(eq(t.member.id, m.id))).toHaveLength(0);
+    const inv = (await db.select().from(t.invitation).where(eq(t.invitation.id, 'inv_to_e')))[0]!;
+    expect(inv.status).toBe('canceled');
+    await expect(assertMaySignIn(authDb, e, '/sign-in/email')).rejects.toThrow(/removed/);
   });
 });

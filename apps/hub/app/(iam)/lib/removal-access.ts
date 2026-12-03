@@ -3,10 +3,11 @@
 // sessions end, their invitations are cancelled (the ones they sent and the
 // ones addressed to them), and the user row is marked deactivated: it stays, so
 // history, activity and commits keep the name.
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { AuthDb } from '@/lib/db/index';
-import { afterMembershipDropped, deleteMembership } from './members';
-import { cancelInvitationsTo } from './invitations';
+import { apiError } from '@agentbox/hub-api';
+import { afterMembershipDropped, deleteMembership, isLastOwner } from './members';
+import { cancelInvitationsBy, cancelInvitationsTo } from './invitations';
 import type { PlannedItem, RemovalStepDef, RemovalTarget } from './removal';
 
 export interface AccessStepDeps {
@@ -14,6 +15,8 @@ export interface AccessStepDeps {
   /** The person's devices that still work, in the organization. */
   devices(userId: string, organizationId: string): { id: string; label: string }[];
   now?(): Date;
+  /** Tests: stand in for `cancelInvitationsTo`. */
+  cancelInvitationsTo?: typeof cancelInvitationsTo;
 }
 
 export const ACCESS_STEP = 'access';
@@ -44,6 +47,24 @@ export function accessRemovalStep(deps: AccessStepDeps): RemovalStepDef {
       }
       const authDb = await deps.authDb();
       const { db, t: tables } = authDb;
+      const cancelTo = deps.cancelInvitationsTo ?? cancelInvitationsTo;
+      const lastOwnerMessage = t.self
+        ? "You are the last owner, so you can't leave. Make someone else an owner first."
+        : "The organization's last owner can't be removed.";
+      const deactivate = async (): Promise<void> => {
+        // Only with no other membership: on a hub with several organizations,
+        // the others keep them.
+        const others = await db
+          .select({ id: tables.member.id })
+          .from(tables.member)
+          .where(and(eq(tables.member.userId, t.userId), ne(tables.member.id, t.memberId)))
+          .limit(1);
+        if (others.length > 0) return;
+        await db
+          .update(tables.user)
+          .set({ deactivatedAt: (deps.now?.() ?? new Date()).toISOString() })
+          .where(and(eq(tables.user.id, t.userId), isNull(tables.user.deactivatedAt)));
+      };
       const member = await db
         .select({ id: tables.member.id })
         .from(tables.member)
@@ -51,35 +72,39 @@ export function accessRemovalStep(deps: AccessStepDeps): RemovalStepDef {
           and(eq(tables.member.id, t.memberId), eq(tables.member.organizationId, t.organizationId)),
         )
         .limit(1);
-      // The only throw: refused before anything changed (the last owner).
       if (member[0]) {
-        await deleteMembership(
-          authDb,
-          t.organizationId,
-          { id: t.memberId, userId: t.userId },
-          t.self
-            ? "You are the last owner, so you can't leave. Make someone else an owner first."
-            : "The organization's last owner can't be removed.",
-        );
+        // The ways back in close BEFORE the membership row goes, while a failure
+        // can still be answered by sending the same request again (with no job
+        // to retry it, a hub with no backend has nothing else). Read-only check
+        // first, so the last owner loses nothing.
+        if (await isLastOwner(authDb, t.organizationId, t.memberId)) {
+          throw apiError('conflict', lastOwnerMessage);
+        }
+        await cancelTo(authDb, t.organizationId, t.email);
+        await cancelInvitationsBy(authDb, t.organizationId, t.userId, null);
+        await deactivate();
+        try {
+          await deleteMembership(
+            authDb,
+            t.organizationId,
+            { id: t.memberId, userId: t.userId },
+            lastOwnerMessage,
+          );
+        } catch (err) {
+          // Another owner left in between: they stay, as they were.
+          await db
+            .update(tables.user)
+            .set({ deactivatedAt: null })
+            .where(eq(tables.user.id, t.userId));
+          throw err;
+        }
       }
       // From here the membership is gone: a failure is retried, never thrown,
       // or the job holding the rest of the removal would be lost with it.
       try {
         await afterMembershipDropped(authDb, t.organizationId, t.userId);
-        // Deactivated only with no membership left: on a hub with several
-        // organizations, the others keep them.
-        const left = await db
-          .select({ id: tables.member.id })
-          .from(tables.member)
-          .where(eq(tables.member.userId, t.userId))
-          .limit(1);
-        if (left.length === 0) {
-          await db
-            .update(tables.user)
-            .set({ deactivatedAt: (deps.now?.() ?? new Date()).toISOString() })
-            .where(and(eq(tables.user.id, t.userId), isNull(tables.user.deactivatedAt)));
-        }
-        const n = await cancelInvitationsTo(authDb, t.organizationId, t.email);
+        await deactivate();
+        const n = await cancelTo(authDb, t.organizationId, t.email);
         return n > 0 ? `cancelled ${String(n)} invitation(s) addressed to ${t.email}` : undefined;
       } catch (err) {
         return { retry: err instanceof Error ? err.message : String(err) };

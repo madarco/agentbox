@@ -164,6 +164,10 @@ you confirm. Then it runs as a job, in this order:
    agent session is ended. A stopped cloud box keeps the login on its disk for now. The hub deletes
    it before that box runs its agent again, whether it is started from the hub, attached to, or
    resumes on its own. **Retry** with "start stopped cloud boxes" deletes it at once.
+   An agent that borrowed one of their logins (`--model-auth`, such as openclaw on a Codex login)
+   has imported it into its own store, which the hub cannot undo. That agent is stopped and the
+   box does not run it again (it is stopped on every start, and attaching is refused) until the box
+   is reassigned to someone else.
 4. **GitHub.** Their GitHub App link is removed from the hub, and so is every git account they
    added. GitHub keeps their authorization of the App until it expires or they revoke it under
    **Settings > Applications**: revoking it needs the App's client secret, which the hub does not

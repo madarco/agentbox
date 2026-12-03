@@ -32,6 +32,7 @@ import {
   approvalsRemovalStep,
   boxesRemovalStep,
   boxLoginsRemovalStep,
+  consumersOfLogin,
   hubBoxRemovalDeps,
   type BoxRemovalDeps,
 } from '../../(boxes)/lib/box-removal';
@@ -64,6 +65,8 @@ const lazyBox: BoxRemovalDeps = {
   boxes: async (org) => (await boxes()).boxes(org),
   hasCredential: (agent) => Boolean(findAgentSpec(agent)?.credential),
   credentialAgents: () => agentIds().filter((a) => Boolean(findAgentSpec(a)?.credential)),
+  consumersOf: (lender, agents) => consumersOfLogin(findAgentSpec, lender, agents),
+  stopAgent: async (p, r, a) => (await boxes()).stopAgent(p, r, a),
   accounts: async () => (await boxes()).accounts(),
   record: async (id) => (await boxes()).record(id),
   provider: async (r) => (await boxes()).provider(r),

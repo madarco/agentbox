@@ -108,6 +108,64 @@ describe('the removal runner', () => {
     expect(store.files.size).toBe(0);
   });
 
+  it('a stray running job whose access step is refused ends there, whoever resumes it', async () => {
+    const store = memoryStore();
+    const ran: string[] = [];
+    const steps = [
+      step('access', 10, async () => {
+        throw new Error("The organization's last owner can't be removed.");
+      }),
+      step('subscriptions', 20, async () => void ran.push('subscriptions')),
+    ];
+    // What a hub that stopped between saving the job and its first step leaves.
+    await store.write({
+      target,
+      self: false,
+      status: 'running',
+      startedAt: 't0',
+      updatedAt: 't0',
+      keysAtStart: null,
+      steps: [
+        {
+          name: 'access',
+          title: 'access',
+          status: 'pending',
+          items: [{ id: 'access:1', label: '', status: 'pending' }],
+        },
+        {
+          name: 'subscriptions',
+          title: 's',
+          status: 'pending',
+          items: [{ id: 'subscriptions:1', label: '', status: 'pending' }],
+        },
+      ],
+    });
+    const b = createRemovalBackend({ store, keysFingerprint: () => null, steps: () => steps });
+    await b.sweep();
+    await b.settled('u_b');
+    expect(ran).toEqual([]);
+    expect(store.files.size).toBe(0);
+  });
+
+  it('later steps wait while the access step has something left', async () => {
+    const store = memoryStore();
+    const ran: string[] = [];
+    let left = true;
+    const steps = [
+      step('access', 10, async () => (left ? { retry: 'sessions not ended yet' } : undefined)),
+      step('subscriptions', 20, async () => void ran.push('subscriptions')),
+    ];
+    const b = createRemovalBackend({ store, keysFingerprint: () => null, steps: () => steps });
+    await b.start(target, { self: false });
+    await b.settled('u_b');
+    expect(ran).toEqual([]);
+    expect(store.files.get('u_b')?.status).toBe('retry');
+    left = false;
+    await b.sweep();
+    await b.settled('u_b');
+    expect(ran).toEqual(['subscriptions']);
+  });
+
   it('with no backend, an access step that did not finish is an error, not ok', async () => {
     const half: RemovalStepDef = {
       name: 'access',

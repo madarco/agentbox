@@ -244,11 +244,13 @@ export function createRemovalBackend(deps: RemovalDeps) {
     opts: RemovalRunOptions,
     from = 0,
     until = Number.POSITIVE_INFINITY,
-    /** Let a step's throw through instead of marking the item `retry` (cutting access). */
-    rethrow = false,
   ): Promise<void> {
     const defs = steps();
     for (let i = from; i < rec.steps.length && i < until; i++) {
+      // The first step (cutting access) gates every other: nothing more runs
+      // until it is done, on any path (the start, a retry, the sweep).
+      const gate = rec.steps[0];
+      if (i > 0 && gate && gate.status !== 'done' && gate.status !== 'skipped') return;
       const step = rec.steps[i]!;
       const def = defs.find((d) => d.name === step.name);
       if (!def || step.status === 'notice' || step.status === 'done' || step.status === 'skipped')
@@ -289,7 +291,9 @@ export function createRemovalBackend(deps: RemovalDeps) {
             else delete item.note;
           }
         } catch (err) {
-          if (rethrow) throw new AccessRefused(err);
+          // The gate throws only when it refused before changing anything (the
+          // last owner): the removal is over, whoever ran it.
+          if (i === 0) throw new AccessRefused(err);
           item.status = 'retry';
           item.note = errText(err);
         }
@@ -333,7 +337,16 @@ export function createRemovalBackend(deps: RemovalDeps) {
   }
 
   async function finishRun(rec: RemovalRecord, opts: RemovalRunOptions, from: number) {
-    await runSteps(rec, opts, from);
+    try {
+      await runSteps(rec, opts, from);
+    } catch (err) {
+      if (!(err instanceof AccessRefused)) throw err;
+      // Refused (a run the hub resumed after a crash, say): the person stays,
+      // and so does everything of theirs. The job ends with nothing kept.
+      await deps.store.remove(rec.target.userId);
+      log(`${rec.target.userId}: refused, nothing removed: ${err.message}`);
+      return;
+    }
     settle(rec);
     await save(rec);
     log(`${rec.target.userId}: ${rec.status}`);
@@ -404,7 +417,7 @@ export function createRemovalBackend(deps: RemovalDeps) {
         // A failure after the membership is gone is a `retry` item instead, and
         // a failed save leaves the job on disk for the sweep.
         try {
-          await runSteps(rec, { wake: false }, 0, 1, true);
+          await runSteps(rec, { wake: false }, 0, 1);
         } catch (err) {
           if (err instanceof AccessRefused) {
             await deps.store.remove(t.userId).catch(() => undefined);

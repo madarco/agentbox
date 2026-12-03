@@ -45,6 +45,10 @@ export interface BoxRemovalDeps {
   hasCredential(agent: string): boolean;
   /** Every agent that declares a login (a box with no `agents` runs them all). */
   credentialAgents(): string[];
+  /** The agents among `agents` that import `lender`'s login into their own auth (`modelAuth`). */
+  consumersOf(lender: string, agents: readonly string[]): string[];
+  /** Stop `agent` in the running box: a service agent's unit, or a TUI agent's session. */
+  stopAgent(provider: Provider, record: BoxRecord, agent: string): Promise<void>;
   accounts(): Promise<AccountsFile>;
   /** This hub's record of the box (what a provider is driven with). */
   record(boxId: string): Promise<BoxRecord | undefined>;
@@ -90,6 +94,11 @@ export function accountsOf(t: RemovalTarget, file: AccountsFile): Map<string, Se
 }
 
 const loginItem = (boxId: string, agent: string): string => `login:${boxId}:${agent}`;
+const consumerItem = (boxId: string, agent: string): string => `consumer:${boxId}:${agent}`;
+/** The mark of an agent the box must not run again until it is reassigned. */
+export const consumerMark = (agent: string): string => `consumer:${agent}`;
+const CONSUMER_NOTE =
+  'it imported the login into its own store, which the hub cannot undo: the box will not run it again until it is reassigned';
 const parseLoginItem = (id: string): { boxId: string; agent: string } => {
   const rest = id.slice('login:'.length);
   const at = rest.lastIndexOf(':');
@@ -122,11 +131,36 @@ export function boxLoginsRemovalStep(deps: BoxRemovalDeps): RemovalStepDef {
             id: loginItem(box.id, agent),
             label: `${box.name}: ${agent} login (${account})`,
           });
+          // An agent that borrowed it has imported it into its own auth state,
+          // which only its own script knows: it is stopped, and stays stopped.
+          if (box.borrowed?.includes(agent)) {
+            for (const consumer of deps.consumersOf(agent, box.agents ?? deps.credentialAgents())) {
+              items.push({
+                id: consumerItem(box.id, consumer),
+                label: `${box.name}: stop ${consumer} (it imported the ${agent} login)`,
+              });
+            }
+          }
         }
       }
       return items;
     },
     async run(_t, item, opts) {
+      if (item.id.startsWith('consumer:')) {
+        const rest = item.id.slice('consumer:'.length);
+        const at = rest.lastIndexOf(':');
+        const boxId = rest.slice(0, at);
+        const agent = rest.slice(at + 1);
+        // The mark first: whatever brings the box back stops the agent again.
+        await deps.marks.add(boxId, consumerMark(agent));
+        const record = await deps.record(boxId);
+        if (!record) return `marked; ${CONSUMER_NOTE}`;
+        if ((await deps.probe(record).catch(() => 'unknown')) !== 'running') {
+          return `the box is not running; ${CONSUMER_NOTE}`;
+        }
+        await deps.stopAgent(await deps.provider(record), record, agent);
+        return `stopped; ${CONSUMER_NOTE}`;
+      }
       const { boxId, agent } = parseLoginItem(item.id);
       const record = await deps.record(boxId);
       if (!record) {
@@ -218,6 +252,21 @@ export function approvalsRemovalStep(deps: BoxRemovalDeps): RemovalStepDef {
   };
 }
 
+/** The agents among `agents` whose model auth imports `lender`'s login. */
+export function consumersOfLogin(
+  spec: (
+    agent: string,
+  ) => { modelAuth?: { sources: readonly { kind: string; agent?: string }[] } } | undefined,
+  lender: string,
+  agents: readonly string[],
+): string[] {
+  return agents.filter(
+    (a) =>
+      a !== lender &&
+      (spec(a)?.modelAuth?.sources ?? []).some((s) => s.kind === 'agent' && s.agent === lender),
+  );
+}
+
 // -- the wiring ------------------------------------------------------------
 
 function mergeBoxes(regs: BoxRegistration[], records: BoxRecord[]): RemovalBox[] {
@@ -294,6 +343,17 @@ export async function hubBoxRemovalDeps(): Promise<BoxRemovalDeps> {
     },
     hasCredential: (agent) => Boolean(findAgentSpec(agent)?.credential),
     credentialAgents: () => agentIds().filter((a) => Boolean(findAgentSpec(a)?.credential)),
+    consumersOf: (lender, agents) => consumersOfLogin(findAgentSpec, lender, agents),
+    async stopAgent(provider, record, agent) {
+      const unit = findAgentSpec(agent)?.service?.name;
+      if (!unit) return restart.stopBoxAgentSession(provider, record, agent);
+      const r = await provider.exec(record, ['agentbox-ctl', 'stop', unit], { user: 'vscode' });
+      if (r.exitCode !== 0) {
+        throw new Error(
+          `could not stop ${unit}: ${r.stderr.trim() || `exit ${String(r.exitCode)}`}`,
+        );
+      }
+    },
     accounts: () => readAccounts(),
     record: async (id) => (await readState()).boxes.find((b) => b.id === id),
     provider: (record) => access.providerForBox(record),
@@ -339,11 +399,17 @@ export async function hubBoxRemovalDeps(): Promise<BoxRemovalDeps> {
 export async function clearPendingLogins(
   record: BoxRecord,
   provider: Provider,
-  deps?: Pick<BoxRemovalDeps, 'clearLogin' | 'marks' | 'hasCredential'>,
+  deps?: Pick<BoxRemovalDeps, 'clearLogin' | 'marks' | 'hasCredential' | 'stopAgent'>,
 ): Promise<void> {
   const d = deps ?? (await hubBoxRemovalDeps());
   const agents = await d.marks.of(record.id);
   for (const agent of agents) {
+    // An agent that imported a removed person's login: stopped on every start,
+    // and the mark stays until a reassign drops it.
+    if (agent.startsWith('consumer:')) {
+      await d.stopAgent(provider, record, agent.slice('consumer:'.length));
+      continue;
+    }
     if (!d.hasCredential(agent)) {
       await d.marks.drop(record.id, agent);
       continue;
@@ -393,8 +459,22 @@ export function createBoxRemovalBackend(deps: {
   return {
     async clearLoginsBeforeAttach(id: string): Promise<ActionResult> {
       const of = deps.marks?.of ?? (await import('@agentbox/relay')).loginClearOf;
-      if ((await of(id)).length === 0) return { ok: true as const };
-      return deps.start(id);
+      const marks = await of(id);
+      const blocked = marks.filter((m) => m.startsWith('consumer:')).map((m) => m.slice(9));
+      if (blocked.length > 0) {
+        return {
+          ok: false,
+          error: `box ${id}'s ${blocked.join(', ')} ran on a removed person's login and stays stopped until the box is reassigned (agentbox assign ${id})`,
+        };
+      }
+      if (marks.length === 0) return { ok: true as const };
+      const r = await deps.start(id);
+      return r.ok
+        ? r
+        : {
+            ok: false,
+            error: `box ${id} still holds the login of a removed person and could not be started to delete it: ${r.error}`,
+          };
     },
   };
 }

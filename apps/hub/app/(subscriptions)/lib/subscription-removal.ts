@@ -32,9 +32,7 @@ export interface SubscriptionRemovalDeps {
   removeFile(path: string): Promise<void>;
 }
 
-/** The row's `createdAt` rides the id: the delete checks it is still that row. */
-const account = (agent: string, id: string, createdAt: string): string =>
-  `account:${agent}/${id}@${createdAt}`;
+const account = (agent: string, id: string): string => `account:${agent}/${id}`;
 
 export function subscriptionsRemovalStep(deps: SubscriptionRemovalDeps): RemovalStepDef {
   return {
@@ -54,7 +52,7 @@ export function subscriptionsRemovalStep(deps: SubscriptionRemovalDeps): Removal
         const shown = row.personalDefault
           ? `${row.agent}: ${t.name}'s default login`
           : `${row.agent}/${row.name ?? row.id}${row.ownerUserId ? '' : ' (from before owners)'}`;
-        items.push({ id: account(row.agent, row.id, row.createdAt), label: shown });
+        items.push({ id: account(row.agent, row.id), label: shown });
       }
       if (t.userId === t.firstOwnerId) {
         for (const [agent, path] of Object.entries(await deps.defaultBackups())) {
@@ -71,16 +69,14 @@ export function subscriptionsRemovalStep(deps: SubscriptionRemovalDeps): Removal
     },
     async run(t, item) {
       if (item.id.startsWith('account:')) {
-        const rest = item.id.slice('account:'.length);
-        const at = rest.indexOf('@');
-        const [agent, id] = rest.slice(0, at).split('/') as [string, string];
-        const createdAt = rest.slice(at + 1);
-        // Forced past the in-use check, so only the very row that was theirs:
-        // an id freed and taken again since is someone's new account.
+        const [agent, id] = item.id.slice('account:'.length).split('/') as [string, string];
+        // Forced past the in-use check, so only while the row is still theirs
+        // (a token replace keeps the row and its owner, and is deleted too). A
+        // run that outlived a re-invite never gets here: it stops first.
         const row = (await deps.accounts()).accounts.find((a) => a.agent === agent && a.id === id);
         if (!row) return 'already gone';
-        if (row.createdAt !== createdAt || !accountOwnedBy(row, t.userId, t.firstOwnerId)) {
-          return { skipped: `${agent}/${id} is another account now; left alone` };
+        if (!accountOwnedBy(row, t.userId, t.firstOwnerId)) {
+          return { skipped: `${agent}/${id} belongs to someone else now; left alone` };
         }
         const r = await deps.removeAccount(agent, id);
         if (r.ok) return 'deleted';

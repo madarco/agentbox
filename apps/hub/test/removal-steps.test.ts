@@ -2,7 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountsFile } from '@agentbox/core';
 import { subscriptionsRemovalStep } from '../app/(subscriptions)/lib/subscription-removal';
-import { boxLoginsRemovalStep, boxesRemovalStep } from '../app/(boxes)/lib/box-removal';
+import {
+  boxLoginsRemovalStep,
+  boxesRemovalStep,
+  clearPendingLogins,
+  consumersOfLogin,
+  createBoxRemovalBackend,
+} from '../app/(boxes)/lib/box-removal';
 import { githubRemovalStep } from '../app/(user)/lib/github-removal';
 import { upsertGitAccount } from '../app/(system)/lib/git-accounts';
 import type { RemovalTarget } from '../app/(iam)/lib/removal';
@@ -55,8 +61,8 @@ describe('the subscriptions a removal deletes', () => {
   it("a member's own rows only", async () => {
     const ids = (await subs().plan(target('u_b'))).map((i) => i.id);
     expect(ids).toEqual([
-      'account:claude/work_2@x',
-      'account:claude/b_default@x',
+      'account:claude/work_2',
+      'account:claude/b_default',
       'custody',
       'choices',
       'copies',
@@ -67,13 +73,7 @@ describe('the subscriptions a removal deletes', () => {
     const ids = (
       await subs({ claude: '/home/x/.agentbox/claude-credentials.json' }).plan(target('u_first'))
     ).map((i) => i.id);
-    expect(ids).toEqual([
-      'account:claude/work@x',
-      'default:claude',
-      'custody',
-      'choices',
-      'copies',
-    ]);
+    expect(ids).toEqual(['account:claude/work', 'default:claude', 'custody', 'choices', 'copies']);
   });
 
   it('nothing on a hub without users', async () => {
@@ -183,6 +183,7 @@ describe('review fixes', () => {
       accounts: async () => ({ version: 1, accounts: [] }),
       hasCredential: (a: string) => a !== 'openclaw',
       credentialAgents: () => ['claude', 'codex'],
+      consumersOf: () => [],
     } as unknown as Parameters<typeof boxLoginsRemovalStep>[0];
     // The accounts come from the start's snapshot: the rows are already gone.
     const t = { ...target('u_b'), ownedAccounts: { claude: ['b_default'], codex: ['b_codex'] } };
@@ -192,11 +193,13 @@ describe('review fixes', () => {
     ]);
   });
 
-  it('deletes only the very row that was theirs', async () => {
+  it("deletes the row while it is theirs, a replaced token too; someone else's is left", async () => {
     const file: AccountsFile = {
       version: 1,
       accounts: [
-        { agent: 'claude', id: 'work_2', kind: 'login', createdAt: 'later', ownerUserId: 'u_b' },
+        // An admin replaced the token since the plan: same row and owner, new createdAt.
+        { agent: 'claude', id: 'work_2', kind: 'api-key', createdAt: 'later', ownerUserId: 'u_b' },
+        { agent: 'claude', id: 'work_3', kind: 'api-key', createdAt: 'x', ownerUserId: 'u_c' },
       ],
     };
     const removed: string[] = [];
@@ -210,13 +213,75 @@ describe('review fixes', () => {
       stateDir: '/x',
       removeFile: async () => {},
     });
-    // Planned when the row was created at `x`; it was deleted and made again since.
-    const out = await step.run!(
-      target('u_b'),
-      { id: 'account:claude/work_2@x', label: '' },
-      { wake: false },
+    const opts = { wake: false };
+    expect(await step.run!(target('u_b'), { id: 'account:claude/work_2', label: '' }, opts)).toBe(
+      'deleted',
     );
-    expect(out).toMatchObject({ skipped: expect.stringMatching(/another account/) });
-    expect(removed).toEqual([]);
+    expect(
+      await step.run!(target('u_b'), { id: 'account:claude/work_3', label: '' }, opts),
+    ).toMatchObject({ skipped: expect.stringMatching(/someone else/) });
+    expect(removed).toEqual(['claude/work_2']);
+  });
+});
+
+describe('an agent that imported a borrowed login', () => {
+  const specs: Record<string, { modelAuth?: { sources: { kind: string; agent?: string }[] } }> = {
+    openclaw: { modelAuth: { sources: [{ kind: 'agent', agent: 'codex' }] } },
+    codex: {},
+  };
+  const marks = new Map<string, string[]>();
+  const stopped: string[] = [];
+  const deps = {
+    boxes: async () => [
+      {
+        id: 'svc',
+        name: 'svc',
+        agents: ['openclaw'],
+        borrowed: ['codex'],
+        accounts: { codex: 'b_codex' },
+      },
+    ],
+    accounts: async () => ({ version: 1, accounts: [] }),
+    hasCredential: (a: string) => a === 'codex',
+    credentialAgents: () => ['codex'],
+    consumersOf: (lender: string, agents: readonly string[]) =>
+      consumersOfLogin((a) => specs[a], lender, agents),
+    stopAgent: async (_p: unknown, _r: unknown, a: string) => void stopped.push(a),
+    record: async (id: string) => ({ id, name: id, provider: 'e2b' }),
+    provider: async () => ({}),
+    probe: async () => 'running',
+    marks: {
+      of: async (id: string) => marks.get(id) ?? [],
+      add: async (id: string, a: string) => void marks.set(id, [...(marks.get(id) ?? []), a]),
+      drop: async (id: string, a: string) =>
+        void marks.set(
+          id,
+          (marks.get(id) ?? []).filter((x) => x !== a),
+        ),
+    },
+  } as unknown as Parameters<typeof boxLoginsRemovalStep>[0];
+  const t = { ...target('u_b'), ownedAccounts: { codex: ['b_codex'] } };
+
+  it('is stopped and kept from running until the box is reassigned', async () => {
+    const step = boxLoginsRemovalStep(deps);
+    const items = await step.plan(t);
+    expect(items.map((i) => i.id)).toEqual(['login:svc:codex', 'consumer:svc:openclaw']);
+    const out = await step.run!(t, items[1]!, { wake: false });
+    expect(out).toMatch(/^stopped; .*until it is reassigned/);
+    expect(stopped).toEqual(['openclaw']);
+    expect(marks.get('svc')).toEqual(['consumer:openclaw']);
+    // The next start stops it again and keeps the mark.
+    await clearPendingLogins({ id: 'svc', name: 'svc' } as never, {} as never, deps);
+    expect(stopped).toEqual(['openclaw', 'openclaw']);
+    expect(marks.get('svc')).toEqual(['consumer:openclaw']);
+    // And nobody attaches to it.
+    const attach = await createBoxRemovalBackend({
+      start: async () => ({ ok: true }),
+      marks: deps.marks,
+    }).clearLoginsBeforeAttach('svc');
+    expect(attach).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/until the box is reassigned/),
+    });
   });
 });
