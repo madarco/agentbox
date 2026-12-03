@@ -18,7 +18,7 @@ export const NO_USERS = 'This hub has no user accounts: it is a local hub.';
 export const SIGN_IN = 'Sign in first.';
 export const ROLE_FORBIDS = "Your role can't do this. Ask an owner or admin.";
 export const TWO_FACTOR_OWED =
-  'Your organization requires two-step sign-in. Set it up in Settings > Security first.';
+  'Your organization requires two-step sign-in. Set it up in My profile > Security first.';
 
 function requireUsers(): void {
   if (authMode() !== 'password') throw apiError('not_found', NO_USERS);

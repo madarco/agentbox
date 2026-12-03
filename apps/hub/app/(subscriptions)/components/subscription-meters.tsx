@@ -164,6 +164,12 @@ export function subLine(a: Account): string {
   return `${vendor} · ${who ?? `${a.agent}/${a.id}`}`;
 }
 
-export function subName(a: Account): string {
-  return a.id === 'default' ? 'Default login' : a.id;
+/** `meId`: the viewer, whose own personal default reads "Your default". */
+export function subName(a: Account, meId?: string): string {
+  if (a.personalDefault) {
+    if (!a.owner || a.owner.id === meId) return 'Your default';
+    return `${a.owner.name.trim().split(/\s+/)[0] || a.owner.name}'s default`;
+  }
+  if (a.id === 'default') return 'Default login';
+  return a.name ?? a.id;
 }

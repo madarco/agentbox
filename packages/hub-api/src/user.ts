@@ -80,6 +80,41 @@ export const userGitIdentitySchema = z.object({
 });
 export type UserGitIdentity = z.infer<typeof userGitIdentitySchema>;
 
+export const memberProfileSchema = z
+  .object({
+    user: z.object({
+      id: z.string(),
+      name: z.string(),
+      email: z.string(),
+      image: z.string().nullable(),
+    }),
+    role: memberRoleSchema
+      .nullable()
+      .describe('Their role in your organization; null for someone who was removed'),
+    memberSince: isoDate.optional(),
+    deactivatedAt: isoDate
+      .optional()
+      .describe('When a removal deactivated them. Their boxes, sessions and commits keep the name'),
+    gitIdentity: z
+      .object({ name: z.string(), email: z.string(), source: z.string() })
+      .nullable()
+      .describe('What boxes they own commit as now; null when nothing resolves'),
+    github: z.object({
+      configured: z.boolean().describe('The hub has a GitHub App people can link'),
+      linked: z.boolean(),
+      login: z.string().optional(),
+      needsReauth: z.boolean().optional(),
+    }),
+    unavailable: z
+      .array(z.enum(['gitIdentity', 'github']))
+      .optional()
+      .describe('Parts the hub could not read this time: show them as unknown, not as unset'),
+  })
+  .describe(
+    'A person on this hub as a box they own runs: their commit identity and GitHub link. Never a token.',
+  );
+export type MemberProfile = z.infer<typeof memberProfileSchema>;
+
 export const userContract = {
   me: hubContract
     .route({
@@ -144,6 +179,20 @@ export const userContract = {
     })
     .errors(apiErrors('unauthorized', 'not_found'))
     .output(githubLinkSchema),
+
+  profile: hubContract
+    .route({
+      method: 'GET',
+      path: '/users/{id}/profile',
+      tags: ['Profile'],
+      summary: "A person's profile",
+      description:
+        'Any signed-in member reads any person of their organization, a removed one included: who they are, and the commit identity and GitHub link a box they own runs with (no token, and no live check with GitHub). A localhost hub has no users and answers 404.',
+      successDescription: 'The person',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found'))
+    .input(z.object({ id: z.string().min(1, 'id must be a user id') }))
+    .output(memberProfileSchema),
 
   gitIdentity: hubContract
     .route({

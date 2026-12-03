@@ -123,6 +123,7 @@ GET    /api/v1/usage                                              member
 GET    /api/v1/usage/contributions                                member
 GET    /api/v1/usage/share                                        member
 GET    /api/v1/usage/stats                                        member
+GET    /api/v1/users/:id/profile                                  member
 GET    /api/v1/workspaces                                         member
 GET    /api/v1/workspaces/:id                                     member
 GET    /api/v1/workspaces/:id/managers                            member

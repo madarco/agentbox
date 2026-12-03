@@ -172,6 +172,9 @@ export const historyContract = {
         box: optionalQuery.describe('Only this box: its id or name.'),
         project: optionalQuery.describe("Substring of the project's repo URL."),
         host: optionalQuery.describe('Only sessions shipped by this machine id.'),
+        user: optionalQuery.describe(
+          'Only the sessions of this person (a user id): the ones `user` names. Matches nothing on a hub without user accounts.',
+        ),
         since: optionalQuery.describe('Last activity at or after this ISO-8601 time.'),
         q: optionalQuery.describe('Words that must all appear in one of the session turns.'),
         limit: optionalQuery.describe('Default 50, max 500.'),

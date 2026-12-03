@@ -115,6 +115,8 @@ const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
   'get /tasks': [{ in: 'query', name: 'assigneeUserId' }],
   // The box owner whose own skills join the team ones (multi-user Phase 8).
   'get /skill-bindings/resolve': [{ in: 'query', name: 'ownerUserId' }],
+  // One person's sessions, for their member page (multi-user Phase 11b).
+  'get /history/sessions': [{ in: 'query', name: 'user' }],
 };
 
 /**

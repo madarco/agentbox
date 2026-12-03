@@ -200,6 +200,24 @@ const SETTINGS: SubItem[] = [
   { to: '/settings/system', label: 'System' },
 ];
 
+/** On a hub with users: the pages that are yours, Settings keeps the hub-wide ones. */
+const TEAM_SETTINGS: SubItem[] = [
+  { to: '/settings', label: 'General', exact: true },
+  { to: '/settings/system', label: 'System' },
+];
+
+function profileItems(meId: string, atLimitNote: string | undefined): SubItem[] {
+  return [
+    { to: `/members/${encodeURIComponent(meId)}`, label: 'Overview' },
+    { to: '/settings/profile', label: 'Account' },
+    { to: '/settings/subscriptions', label: 'Subscriptions', note: atLimitNote },
+    { to: '/settings/skills', label: 'Skills' },
+    { to: '/settings/files', label: 'Files' },
+    { to: '/settings/devices', label: 'Devices' },
+    { to: '/settings/security', label: 'Security' },
+  ];
+}
+
 function HubHeader() {
   const { state } = useStore();
   const identity = useIdentity();
@@ -276,7 +294,7 @@ function NavUser() {
                 icon={Icons.user}
                 onClick={() => {
                   close();
-                  router.push('/settings/profile');
+                  router.push(`/members/${encodeURIComponent(identity.user.id)}`);
                 }}
               >
                 My profile
@@ -338,13 +356,14 @@ export function AppSidebar() {
   const { state, boxesFor } = useStore();
   const { accounts } = useAccounts();
   const atLimit = (accounts ?? []).filter((x) => x.limits?.atLimit).length;
+  const atLimitNote = atLimit > 0 ? `${String(atLimit)} at limit` : undefined;
   const settingsItems = SETTINGS.map((it) =>
-    it.to === '/settings/subscriptions' && atLimit > 0
-      ? { ...it, note: `${String(atLimit)} at limit` }
-      : it,
+    it.to === '/settings/subscriptions' && atLimitNote ? { ...it, note: atLimitNote } : it,
   );
   const pathname = usePathname();
   const identity = useIdentity();
+  const meHref = identity ? `/members/${encodeURIComponent(identity.user.id)}` : '';
+  const onMemberPage = pathname.startsWith('/members/') && pathname !== meHref;
   const dashActive = pathname === '/' || pathname.startsWith('/boxes');
 
   return (
@@ -386,7 +405,7 @@ export function AppSidebar() {
         {identity ? (
           <SideGroup label="Team">
             <SideItem
-              active={onRoute(pathname, '/settings/members')}
+              active={onRoute(pathname, '/settings/members') || onMemberPage}
               to="/settings/members"
               icon={Icons.users}
               label="Members"
@@ -419,21 +438,22 @@ export function AppSidebar() {
         <SideGroup label="You">
           {identity ? (
             <>
-              <SideItem
-                active={onRoute(pathname, '/settings/profile')}
-                to="/settings/profile"
+              <NavGroup
+                to={meHref}
                 icon={Icons.user}
                 label="My profile"
+                items={profileItems(identity.user.id, atLimitNote)}
               />
-              <SideItem
-                active={onRoute(pathname, '/settings/security')}
-                to="/settings/security"
-                icon={Icons.lock}
-                label="Security"
+              <NavGroup
+                to="/settings"
+                icon={Icons.settings}
+                label="Settings"
+                items={TEAM_SETTINGS}
               />
             </>
-          ) : null}
-          <NavGroup to="/settings" icon={Icons.settings} label="Settings" items={settingsItems} />
+          ) : (
+            <NavGroup to="/settings" icon={Icons.settings} label="Settings" items={settingsItems} />
+          )}
         </SideGroup>
 
         <SideGroup

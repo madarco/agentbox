@@ -11,6 +11,7 @@ import { member, type SignedInSession } from '@/app/(iam)/lib/context';
 import { boxCreateGitIdentity, readUserGitIdentity, writeUserGitIdentity } from './git-identity';
 import type { GitHubLinkError } from './github-link';
 import { githubLinks } from './github-service';
+import { describeMemberProfile, profilePerson } from './member-profile';
 
 /** The caller's GitHub link; `reach` adds the live installation check. */
 export async function describeGitHubLink(
@@ -145,6 +146,22 @@ export const userRouter = hub.user.router({
     const userId = context.session.user.id;
     await githubLinks().remove(userId);
     return describeGitHubLink(userId);
+  }),
+
+  profile: p.profile.use(member()).handler(async ({ context, input }) => {
+    const authDb = context.authDb;
+    const profile = await describeMemberProfile(input.id, context.session.organizationId, {
+      person: (userId, organizationId) =>
+        profilePerson(authDb, userId, organizationId, async (id) =>
+          globalThis.__AGENTBOX_HUB_BACKEND
+            ? globalThis.__AGENTBOX_HUB_BACKEND.removedFrom(id)
+            : null,
+        ),
+      gitIdentity: describeUserGitIdentity,
+      github: (userId) => describeGitHubLink(userId),
+    });
+    if (!profile) throw apiError('not_found', 'No such person in your organization.');
+    return profile;
   }),
 
   gitIdentity: p.gitIdentity

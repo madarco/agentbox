@@ -25,6 +25,12 @@ export interface Account {
   auth?: { state: 'ok' | 'expiring' | 'revoked'; since?: string; box?: string; detail?: string };
   /** `global`: the agent's default for new boxes (its own login when none is set). */
   default?: { global?: boolean; project?: boolean };
+  /** Whose subscription it is, on a hub with users. */
+  owner?: { id: string; name: string };
+  /** The name its owner asked for, when the id had to differ (`work_2` for `work`). */
+  name?: string;
+  /** A person's own default login: shown as "<owner>'s default". */
+  personalDefault?: true;
 }
 
 export interface AgentKinds {

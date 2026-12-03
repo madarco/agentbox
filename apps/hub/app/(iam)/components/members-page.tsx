@@ -4,6 +4,7 @@
 // factor. Owners change roles; owners and admins invite and remove. Anyone
 // can leave, except the last owner.
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import type { Member, MemberRoleName, Removal } from '@agentbox/hub-api';
@@ -15,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { signOut } from '@/lib/auth.client';
+import { useStore } from '@/lib/boxes/store';
 import { hubRpc } from '@/lib/orpc-client';
 import { getRoleDescription, getRoleDisplayName, hasPermission } from '@/lib/permissions';
 import { EmptyBox } from '@/components/empty-box';
@@ -39,6 +41,13 @@ export default function MembersPage() {
   const [removals, setRemovals] = useState<Removal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
+  const { state } = useStore();
+  const boxCount = (userId: string): string => {
+    const owned = state.boxes.filter((b) => b.owner?.id === userId && !b.id.startsWith('job:'));
+    const running = owned.filter((b) => b.status === 'running').length;
+    if (owned.length === 0) return 'no boxes';
+    return `${String(owned.length)} ${owned.length === 1 ? 'box' : 'boxes'}, ${String(running)} running`;
+  };
 
   const load = useCallback(async () => {
     try {
@@ -96,7 +105,13 @@ export default function MembersPage() {
                 <PixelAvatar login={loginOf(m.email)} name={m.name} size={32} />
                 <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-44px)]">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium">{m.name}</span>
+                    <Link
+                      href={`/members/${encodeURIComponent(m.userId)}`}
+                      className="truncate text-sm font-medium hover:text-primary"
+                      title={`Open ${m.name}'s page`}
+                    >
+                      {m.name}
+                    </Link>
                     {m.isSelf ? (
                       <span className="text-[12px] text-muted-foreground">(you)</span>
                     ) : null}
@@ -106,7 +121,7 @@ export default function MembersPage() {
                     {m.teams.length > 0 ? ` · ${m.teams.map((t) => t.name).join(', ')}` : ''}
                   </div>
                   <div className="mt-0.5 text-[11.5px] text-muted-foreground">
-                    Joined <Ago ms={Date.parse(m.createdAt)} /> ·{' '}
+                    Joined <Ago ms={Date.parse(m.createdAt)} /> · {boxCount(m.userId)} ·{' '}
                     {m.hasSecondFactor ? (
                       <span>Two-step sign-in on</span>
                     ) : (

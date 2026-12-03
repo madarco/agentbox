@@ -1,11 +1,18 @@
 'use client';
 
-// The box page's "Runs as" card: whose box it is, who created it, who attaches,
-// and the way to take it. Renders nothing on a hub that names no owners.
+// The box page's "Running as" card: whose context the box runs in (its owner,
+// the subscription each agent runs on, the identity its commits and PRs carry),
+// who created it, who attaches, and the way to take it. Renders nothing on a hub
+// that names no owners.
 
+import Link from 'next/link';
 import { useState } from 'react';
-import { useDenied } from '@/app/(iam)/components/identity';
+import type { MemberProfile } from '@agentbox/hub-api';
+import { loginOf, useDenied } from '@/app/(iam)/components/identity';
+import { memberHref, useMemberProfile } from '@/app/(user)/components/use-profile';
+import { CommitsAs, GitHubAs } from '@/app/(user)/components/profile-facts';
 import { Icons } from '@/components/icons';
+import { PixelAvatar } from '@/components/pixel';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { Box } from '@/lib/boxes/types';
@@ -17,8 +24,60 @@ export function OwnerCard({ box }: { box: Box }) {
   const meId = useMeId();
   const roleDenied = useDenied('manageBoxes');
   const [assigning, setAssigning] = useState(false);
-  if (!box.owner && !box.access) return null;
+  const named = Boolean(box.owner || box.access);
+  const { profile, error } = useMemberProfile(named ? box.owner?.id : undefined);
+  if (!named) return null;
   const controls = boxControls(box, roleDenied, meId);
+  return (
+    <>
+      <RunningAsView
+        box={box}
+        meId={meId}
+        profile={profile}
+        profileError={error}
+        onAssign={controls.assign.show ? () => setAssigning(true) : undefined}
+      />
+      {assigning ? <AssignModal box={box} onClose={() => setAssigning(false)} /> : null}
+    </>
+  );
+}
+
+/** Each agent's subscription, `<agent>/<account>`, from what the box reports. */
+export function boxSubscriptions(
+  box: Pick<Box, 'subscriptions' | 'accounts'>,
+): Array<[string, string]> {
+  const subs = box.subscriptions
+    ? Object.entries(box.subscriptions)
+    : Object.entries(box.accounts ?? {}).map(([agent, id]): [string, string] => [
+        agent,
+        `${agent}/${id}`,
+      ]);
+  return subs.sort(([a], [b]) => a.localeCompare(b));
+}
+
+function Fact({ k, children }: { k: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[92px_minmax(0,1fr)] items-baseline gap-2 px-4 py-2">
+      <span className="text-[12px] text-muted-foreground">{k}</span>
+      <span className="min-w-0 text-[12.5px]">{children}</span>
+    </div>
+  );
+}
+
+/** The card itself, from data: the page and its tests share it. */
+export function RunningAsView({
+  box,
+  meId,
+  profile,
+  profileError,
+  onAssign,
+}: {
+  box: Box;
+  meId: string | undefined;
+  profile: MemberProfile | null;
+  profileError?: string | null;
+  onAssign?: () => void;
+}) {
   const owner = box.owner;
   const mine = owner !== undefined && owner.id === meId;
   const note = !owner
@@ -27,22 +86,81 @@ export function OwnerCard({ box }: { box: Box }) {
       ? 'You attach to it. Everyone in the organization can still start, stop, push and answer its approvals.'
       : `Only ${firstName(owner.name)} attaches to it. Everyone in the organization can still start, stop, push and answer its approvals.`;
   const createdBy = box.createdBy && box.createdBy.id !== owner?.id ? box.createdBy : undefined;
+  const triggeredBy =
+    box.triggeredBy && box.triggeredBy.id !== box.createdBy?.id ? box.triggeredBy : undefined;
+  const subs = boxSubscriptions(box);
+  const who = owner ? (mine ? 'you' : firstName(owner.name)) : '';
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center gap-3 p-4 pb-3">
         {owner ? (
-          <OwnerChip user={owner} meId={meId} size={34} full className="text-sm font-semibold" />
+          <>
+            <PixelAvatar
+              // The member pages seed it from the email: the same person, the same sprite.
+              login={profile ? loginOf(profile.user.email) : owner.name}
+              name={owner.name}
+              size={34}
+              className="flex-none"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="eyebrow">Running as</div>
+              <Link
+                href={memberHref(owner.id)}
+                className="block truncate text-sm font-semibold hover:text-primary"
+                title={`Open ${owner.name}'s page`}
+              >
+                {owner.name}
+                {mine ? ' (you)' : ''}
+              </Link>
+            </div>
+            {profile?.deactivatedAt ? (
+              <span className="rounded-full border border-border px-2 py-0.5 font-mono text-[10.5px] text-muted-foreground">
+                removed
+              </span>
+            ) : null}
+          </>
         ) : (
-          <span className="text-sm font-semibold text-muted-foreground">No owner</span>
+          <div className="min-w-0 flex-1">
+            <div className="eyebrow">Running as</div>
+            <span className="text-sm font-semibold text-muted-foreground">No owner</span>
+          </div>
         )}
-        <span className="flex-1" />
-        <span className="eyebrow">Runs as</span>
       </div>
+      {owner ? (
+        <div className="divide-y divide-border/60 border-t border-border">
+          {subs.length > 0 ? (
+            <Fact k="Subscription">
+              <span className="flex flex-col gap-0.5">
+                {subs.map(([agent, sub]) => (
+                  <span
+                    key={agent}
+                    className="truncate font-mono"
+                    title={`${agent} runs on ${sub}`}
+                  >
+                    {sub}
+                  </span>
+                ))}
+              </span>
+            </Fact>
+          ) : null}
+          <Fact k="Commits as">
+            <CommitsAs profile={profile} error={profileError} who={who} />
+          </Fact>
+          <Fact k="GitHub">
+            <GitHubAs profile={profile} error={profileError} who={who} />
+          </Fact>
+        </div>
+      ) : null}
       <div className="space-y-2 border-t border-border px-4 py-3 text-[12.5px] text-muted-foreground">
         <p>{note}</p>
         {createdBy ? (
           <p className="flex items-center gap-1.5">
             Created by <OwnerChip user={createdBy} meId={meId} size={16} />
+          </p>
+        ) : null}
+        {triggeredBy ? (
+          <p className="flex items-center gap-1.5">
+            For a task from <OwnerChip user={triggeredBy} meId={meId} size={16} />
           </p>
         ) : null}
         {box.access && !box.access.attach && owner && !mine ? (
@@ -52,15 +170,14 @@ export function OwnerCard({ box }: { box: Box }) {
           </p>
         ) : null}
       </div>
-      {controls.assign.show ? (
+      {onAssign ? (
         <div className="border-t border-border px-4 py-3">
-          <Button variant="outline" size="sm" onClick={() => setAssigning(true)}>
+          <Button variant="outline" size="sm" onClick={onAssign}>
             <Icons.user />
             Assign&hellip;
           </Button>
         </div>
       ) : null}
-      {assigning ? <AssignModal box={box} onClose={() => setAssigning(false)} /> : null}
     </Card>
   );
 }

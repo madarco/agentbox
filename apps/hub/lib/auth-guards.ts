@@ -122,7 +122,7 @@ export function hubAuthGuards(authDb: AuthDb): BetterAuthPlugin {
             throw new APIError('FORBIDDEN', {
               message: ctx.path.startsWith('/organization/')
                 ? 'Manage the organization from the hub: /api/v1/organization, /members, /teams, /invitations.'
-                : 'Change two-step sign-in from Settings > Security.',
+                : 'Change two-step sign-in from My profile > Security.',
               code: 'HUB_ONLY',
             });
           }),

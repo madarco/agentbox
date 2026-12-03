@@ -1768,6 +1768,10 @@ export async function openSqliteHistoryRepo(
         where.push('host_id = ?');
         args.push(f.host);
       }
+      if (f.user) {
+        where.push('user_id = ?');
+        args.push(f.user);
+      }
       if (f.sinceMs !== undefined) {
         // Activity is the transcript's own last timestamp; ingest time only
         // stands in for a session whose records carry none.
