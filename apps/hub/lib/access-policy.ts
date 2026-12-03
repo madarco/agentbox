@@ -24,28 +24,42 @@ export interface AccessRule {
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
-  // Owner only: enrolling a computer hands out a hub credential.
+  // Everyone enrolls their own computers; the procedures decide whose device a
+  // rename or revoke may touch (an owner's any, a member's their own).
   {
     methods: ['POST'],
     path: '/api/v1/devices/approve',
-    level: 'owner',
-    why: 'approving a device mints a hub credential',
+    level: 'member',
+    why: 'a member enrolls their own computer; it acts with their role',
   },
-  { methods: ['POST'], path: '/api/v1/devices/deny', level: 'owner', why: 'device enrollment' },
+  { methods: ['POST'], path: '/api/v1/devices/deny', level: 'member', why: 'device enrollment' },
+  {
+    methods: ['PATCH'],
+    path: '/api/v1/devices/:id',
+    level: 'member',
+    why: 'renaming your own device (the procedure checks whose it is)',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/devices/:id/revoke',
+    level: 'member',
+    why: 'revoking your own device (the procedure checks whose it is)',
+  },
+  // Owner only: every device.
   {
     methods: ['DELETE'],
     path: '/api/v1/devices/pending',
     level: 'owner',
-    why: 'device enrollment',
+    why: "denies every waiting code, anyone's",
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/devices/:id/confirm-owner',
+    level: 'owner',
+    why: 'confirms whose device an upgrade assigned',
   },
 
   // Reads a member may not make: secrets, credentials, and control of a box.
-  {
-    methods: ['GET'],
-    path: '/api/v1/devices/pending',
-    level: 'admin',
-    why: 'the codes waiting for enrollment',
-  },
   {
     methods: ['GET'],
     path: '/api/v1/custody',

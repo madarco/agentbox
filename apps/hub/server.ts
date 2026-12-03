@@ -76,6 +76,7 @@ import {
   DEVICE_ORGANIZATION_HEADER,
   DEVICE_TEAM_HEADER,
   DEVICE_USER_HEADER,
+  DEVICE_ROLE_HEADER,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
   sourceAddress,
@@ -603,8 +604,28 @@ async function main(): Promise<void> {
     // Enrolled PCs (`agentbox hub login`). Only a password profile has an owner to
     // approve them; a local single-PC hub needs no enrollment at all.
     const { openSqliteDeviceRepo } = await import('./lib/devices-sqlite');
-    devices = createDeviceService({ repo: await openSqliteDeviceRepo(DEVICES_DB_PATH) });
-    globalThis.__AGENTBOX_HUB_DEVICES = devices;
+    const deviceRepo = await openSqliteDeviceRepo(DEVICES_DB_PATH);
+    const service = createDeviceService({ repo: deviceRepo });
+    devices = service;
+    globalThis.__AGENTBOX_HUB_DEVICES = service;
+    // A device acts with its owner's current role, which the token check reads
+    // from memory: load it before the socket opens, and re-read it now and then
+    // for changes made outside the hub's own member procedures.
+    const [{ getAuthDb }, owners] = await Promise.all([
+      import('./lib/db/index'),
+      import('./app/(devices)/lib/device-owners'),
+    ]);
+    const authDb = await getAuthDb();
+    await owners.prepareDeviceOwners(service, deviceRepo, authDb, (line) =>
+      process.stdout.write(`agentbox-hub: ${line}\n`),
+    );
+    setInterval(() => {
+      owners.reloadOwnerRoles(service, authDb).catch((err: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: devices: reloading owner roles failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        );
+      });
+    }, owners.OWNER_ROLES_RELOAD_MS).unref();
   } else if (bootMode === 'locked') {
     process.stdout.write(
       'agentbox-hub: WARNING — BETTER_AUTH_SECRET is not set, so nobody can sign in and every ' +
@@ -880,6 +901,7 @@ async function main(): Promise<void> {
       delete req.headers[DEVICE_ORGANIZATION_HEADER];
       delete req.headers[DEVICE_TEAM_HEADER];
       delete req.headers[DEVICE_USER_HEADER];
+      delete req.headers[DEVICE_ROLE_HEADER];
       // proxy.ts overwrites these on what it gates; the paths outside its
       // matcher must not receive a client's copy either.
       stripGateHeaders(req.headers);
@@ -889,6 +911,8 @@ async function main(): Promise<void> {
         req.headers[DEVICE_ORGANIZATION_HEADER] = device.organizationId;
         if (device.teamId) req.headers[DEVICE_TEAM_HEADER] = device.teamId;
         if (device.userId) req.headers[DEVICE_USER_HEADER] = device.userId;
+        const role = devices?.roleOf(device);
+        if (role) req.headers[DEVICE_ROLE_HEADER] = role;
       }
       void handle(req, res);
     },

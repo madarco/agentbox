@@ -66,16 +66,18 @@ export interface SessionMembership {
 export interface DeviceTenant {
   organizationId: string;
   teamId: string | null;
-  /** The person the device belongs to, from its row; null until devices are given one. */
+  /** The person the device belongs to, from its row; null for a device with no owner. */
   userId?: string | null;
+  /** Its owner's current role. Absent: a device with no owner, which acts as an admin. */
+  role?: MemberRole | null;
 }
 
 /**
  * The role of a caller that is not a signed-in user. The API key and the hub
  * token are the operator's own credentials, and `open` is a hub with auth off:
- * owners, as they always were. A device acts as an admin: it writes everything
- * it wrote before, and the only owner-only routes (enrolling devices) never
- * accepted a device anyway.
+ * owners, as they always were. A device acts with its owner's role (the gate
+ * reads it from the device); one with no owner acts as an admin, as every device
+ * did before devices had owners.
  */
 export function actorRole(actor: RequestActor): MemberRole | null {
   switch (actor.kind) {
@@ -117,7 +119,7 @@ export function gateScope(a: {
     return {
       organizationId: a.device.organizationId,
       teamId: a.device.teamId,
-      role: 'admin',
+      role: a.device.role ?? 'admin',
       userId: a.device.userId || null,
     };
   }

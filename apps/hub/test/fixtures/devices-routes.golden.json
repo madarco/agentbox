@@ -327,7 +327,7 @@
     "body": {
       "pending": [
         {
-          "userCode": "<userCode#1>",
+          "userCode": "<userCode#5>",
           "deviceId": "0123456789abcdef0123456789abcdef",
           "label": "pc-a",
           "createdAt": "2023-11-14T22:13:20.000Z",
@@ -337,7 +337,7 @@
           "reenroll": false
         },
         {
-          "userCode": "<userCode#2>",
+          "userCode": "<userCode#5>",
           "deviceId": "fedcba9876543210fedcba9876543210",
           "label": "fedcba98",
           "createdAt": "2023-11-14T22:13:20.000Z",
@@ -347,7 +347,7 @@
           "reenroll": false
         },
         {
-          "userCode": "<userCode#3>",
+          "userCode": "<userCode#5>",
           "deviceId": "aaaaaaaabbbbbbbb",
           "label": "pc-c",
           "createdAt": "2023-11-14T22:13:20.000Z",
@@ -357,7 +357,7 @@
           "reenroll": false
         },
         {
-          "userCode": "<userCode#4>",
+          "userCode": "<userCode#5>",
           "deviceId": "eeeeeeeeffffffff",
           "label": "pc-e",
           "createdAt": "2023-11-14T22:13:20.000Z",
@@ -375,7 +375,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "only the hub owner (signed in, or the API key with the admin token) can approve devices"
+        "message": "only a signed-in member, or the API key with the admin token, can approve devices"
       }
     }
   },
@@ -385,7 +385,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "only the hub owner (signed in, or the API key with the admin token) can approve devices"
+        "message": "only a signed-in member, or the API key with the admin token, can approve devices"
       }
     }
   },
@@ -429,7 +429,7 @@
         "createdAt": "2023-11-14T22:13:20.000Z",
         "lastSeenAt": null,
         "revokedAt": null,
-        "userId": null
+        "userId": "user_owner"
       }
     }
   },
@@ -463,7 +463,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "only the hub owner (signed in, or the API key with the admin token) can approve devices"
+        "message": "only a signed-in member, or the API key with the admin token, can approve devices"
       }
     }
   },
@@ -473,7 +473,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "only the hub owner (signed in, or the API key with the admin token) can deny devices"
+        "message": "only a signed-in member, or the API key with the admin token, can deny devices"
       }
     }
   },
@@ -515,7 +515,7 @@
         "createdAt": "2023-11-14T22:13:20.000Z",
         "lastSeenAt": null,
         "revokedAt": null,
-        "userId": null
+        "userId": "user_owner"
       }
     }
   },
@@ -559,8 +559,8 @@
     "status": 201,
     "body": {
       "deviceCode": "<deviceCode#5>",
-      "userCode": "<userCode#5>",
-      "verificationPath": "/settings/devices?code=<userCode#5>",
+      "userCode": "<userCode#6>",
+      "verificationPath": "/settings/devices?code=<userCode#6>",
       "expiresIn": 600,
       "interval": 3
     }
@@ -580,8 +580,8 @@
     "status": 201,
     "body": {
       "deviceCode": "<deviceCode#6>",
-      "userCode": "<userCode#6>",
-      "verificationPath": "/settings/devices?code=<userCode#6>",
+      "userCode": "<userCode#7>",
+      "verificationPath": "/settings/devices?code=<userCode#7>",
       "expiresIn": 600,
       "interval": 3
     }
@@ -624,7 +624,7 @@
           "createdAt": "2023-11-14T22:13:20.000Z",
           "lastSeenAt": null,
           "revokedAt": null,
-          "userId": null
+          "userId": "user_owner"
         },
         {
           "id": "eeeeeeeeffffffff",
@@ -649,7 +649,7 @@
           "createdAt": "2023-11-14T22:13:20.000Z",
           "lastSeenAt": null,
           "revokedAt": null,
-          "userId": null
+          "userId": "user_owner"
         },
         {
           "id": "eeeeeeeeffffffff",
@@ -674,7 +674,7 @@
           "createdAt": "2023-11-14T22:13:20.000Z",
           "lastSeenAt": null,
           "revokedAt": null,
-          "userId": null
+          "userId": "user_owner"
         },
         {
           "id": "eeeeeeeeffffffff",
@@ -694,7 +694,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "a device can only rename itself; the hub owner can rename any device"
+        "message": "a device can only rename itself, a member only their own devices; the hub owner can rename any device"
       }
     }
   },
@@ -761,7 +761,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "a device can only revoke itself; the hub owner can revoke any device"
+        "message": "a device can only revoke itself, a member only their own devices; the hub owner can revoke any device"
       }
     }
   },
@@ -781,7 +781,7 @@
     "body": {
       "error": {
         "code": "forbidden",
-        "message": "a device can only revoke itself; the hub owner can revoke any device"
+        "message": "a device can only revoke itself, a member only their own devices; the hub owner can revoke any device"
       }
     }
   },
@@ -810,7 +810,7 @@
           "createdAt": "2023-11-14T22:13:20.000Z",
           "lastSeenAt": null,
           "revokedAt": "2023-11-14T22:25:20.000Z",
-          "userId": null
+          "userId": "user_owner"
         },
         {
           "id": "eeeeeeeeffffffff",

@@ -40,8 +40,8 @@ const CONTROLS: Partial<Record<Permission, readonly string[]>> = {
     'POST /providers/docker/prepare',
     'POST /providers/e2b/credentials',
   ],
-  manageDevices: ['POST /devices/approve', 'POST /devices/deny', 'DELETE /devices/pending'],
-  readPendingDevices: ['GET /devices/pending'],
+  enrollDevices: ['POST /devices/approve', 'POST /devices/deny', 'GET /devices/pending'],
+  manageDevices: ['DELETE /devices/pending', 'POST /devices/d/confirm-owner'],
   manageBoxes: [
     'POST /boxes',
     'POST /boxes/b/stop',

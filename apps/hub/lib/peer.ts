@@ -50,6 +50,8 @@ export const DEVICE_ORGANIZATION_HEADER = 'x-agentbox-device-organization';
 export const DEVICE_TEAM_HEADER = 'x-agentbox-device-team';
 /** The verified device's user, from its row. Same contract; absent when the row names none. */
 export const DEVICE_USER_HEADER = 'x-agentbox-device-user';
+/** The role the verified device acts with: its owner's current one. Same contract. */
+export const DEVICE_ROLE_HEADER = 'x-agentbox-device-role';
 
 /**
  * Trusted header carrying the request's source address, for display and
