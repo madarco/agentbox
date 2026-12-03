@@ -13,6 +13,9 @@ import type { HubBackend } from '@/lib/boxes/backend-types';
 import { hub } from '@/lib/orpc';
 import { markDefaultProvider } from './provider-default';
 import { systemView } from './system-view';
+import { slotCustody } from '@agentbox/core';
+import { normalizeCustodyPrefix } from './custody-path';
+import { custodySlotFor } from './custody-slots';
 
 /** Mutations and host reads need the in-process host backend; the Postgres/plane path answers 503. */
 const withBackend = hub.middleware(async ({ next }) => {
@@ -83,10 +86,6 @@ const FALLBACK_AGENTS: readonly { id: string; label: string }[] = [
   { id: 'pi', label: 'Pi' },
   { id: 'openclaw', label: 'OpenClaw' },
 ];
-
-// Same anti-traversal shape the custody store enforces (normalizeCustodyPrefix):
-// a bare scope or `scope/subject`, plain segments only.
-const CUSTODY_PREFIX_RE = /^(agents|projects|prepared|boxes|skills)(\/[A-Za-z0-9._-]+)*$/;
 
 const s = hub.system;
 
@@ -260,19 +259,22 @@ export const systemRouter = hub.system.router({
   custody: {
     // Metadata only: values never leave the store. A hub with no custody (no
     // admin token, the localhost profile) is not an error: the page shows why.
-    list: s.custody.list.handler(async ({ input }) => {
+    list: s.custody.list.handler(async ({ context, input }) => {
       const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
       if (!custody) return { enabled: false, entries: [] };
       const raw = queryValue(input, 'prefix');
       let prefix: string | undefined;
       if (raw) {
-        if (!CUSTODY_PREFIX_RE.test(raw)) {
+        const norm = normalizeCustodyPrefix(raw);
+        if (!norm.ok) {
           throw apiError('invalid_request', 'prefix must be a custody scope or scope/subject');
         }
-        prefix = raw;
+        prefix = norm.path;
       }
       try {
-        return { enabled: true, entries: await custody.list(prefix) };
+        // The caller's own slots show under the names it uses (`agents/...`).
+        const slot = await custodySlotFor(context);
+        return { enabled: true, entries: await slotCustody(custody, slot).list(prefix) };
       } catch (err) {
         throw apiError('internal', err instanceof Error ? err.message : 'custody list failed');
       }

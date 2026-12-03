@@ -14,17 +14,18 @@
 
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
+import { custodyPathProblem, custodySegments } from '@agentbox/core';
 import { agentIds } from '@agentbox/sandbox-core';
 
 /**
- * Top-level custody scopes. Anything else is rejected by {@link normalizeCustodyPath}.
- * `prepared` holds each provider's bake record (`<provider>-prepared.json`), so a
- * base baked on either side is visible to both. `skills` is the hub's skills
- * library (`skills/<name>/meta.json` + one tarball per version, and the
- * `skills/.seeded` marker); see docs/hub-skills-plan.md.
+ * Top-level custody scopes, from `@agentbox/core` (one copy of the rules for the
+ * relay and the hub routes). `prepared` holds each provider's bake record
+ * (`<provider>-prepared.json`), so a base baked on either side is visible to
+ * both. `skills` is the hub's skills library (docs/hub-skills-plan.md). `users`
+ * and `orgs` are the per-person and per-organization slots (`custody-slots.ts`
+ * in core).
  */
-export const CUSTODY_SCOPES = ['agents', 'projects', 'boxes', 'prepared', 'skills'] as const;
-export type CustodyScope = (typeof CUSTODY_SCOPES)[number];
+export { CUSTODY_SCOPES, type CustodyScope } from '@agentbox/core';
 
 /** Metadata for one stored entry. `sha256` is the ONLY change signal (never `updatedAt`). */
 export interface CustodyEntry {
@@ -109,10 +110,6 @@ export class CustodyPathError extends Error {
   }
 }
 
-const SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
-const MAX_SEGMENTS = 6;
-const MAX_PATH_LENGTH = 256;
-
 /** Hex sha256 of `data` — the store's change signal and the CLI's skip check. */
 export function custodyDigest(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
@@ -122,39 +119,14 @@ export function custodyDigest(data: Buffer): string {
  * Validate + canonicalize a custody path. Fail-closed: every segment must be a
  * plain name (`.`/`..` and separators rejected, so no traversal can escape the
  * root even before the backend resolves it), the first segment must be a known
- * scope, and `agents/` accepts only the three known agent ids.
+ * scope, and an agent segment must name an agent the registry knows.
  */
 export function normalizeCustodyPath(raw: string): string {
-  const trimmed = raw.replace(/^\/+/, '').replace(/\/+$/, '');
-  if (trimmed.length === 0) throw new CustodyPathError('empty custody path');
-  if (trimmed.length > MAX_PATH_LENGTH) {
-    throw new CustodyPathError(`custody path too long (max ${String(MAX_PATH_LENGTH)} chars)`);
-  }
-  const segments = trimmed.split('/');
-  if (segments.length < 2) {
-    throw new CustodyPathError(`custody path needs a scope and a name: '${raw}'`);
-  }
-  if (segments.length > MAX_SEGMENTS) {
-    throw new CustodyPathError(`custody path too deep (max ${String(MAX_SEGMENTS)} segments)`);
-  }
-  for (const seg of segments) {
-    if (seg === '.' || seg === '..' || !SEGMENT_RE.test(seg)) {
-      throw new CustodyPathError(`illegal custody path segment: '${seg}'`);
-    }
-  }
-  const scope = segments[0] as CustodyScope;
-  if (!CUSTODY_SCOPES.includes(scope)) {
-    throw new CustodyPathError(
-      `unknown custody scope '${scope}' (expected ${CUSTODY_SCOPES.join(' | ')})`,
-    );
-  }
+  const segments = custodySegments(raw);
   // Registry, not a hand-copied list: a local one silently rejected every agent
   // added after it was written.
-  if (scope === 'agents' && !agentIds().includes(segments[1]!)) {
-    throw new CustodyPathError(
-      `unknown agent '${segments[1]!}' (expected ${agentIds().join(' | ')})`,
-    );
-  }
+  const problem = custodyPathProblem(segments, { agentIds: agentIds() });
+  if (problem) throw new CustodyPathError(problem);
   return segments.join('/');
 }
 
@@ -164,24 +136,8 @@ export function normalizeCustodyPath(raw: string): string {
  * apply, so a listing can never walk out of the root.
  */
 export function normalizeCustodyPrefix(raw: string): string {
-  const trimmed = raw.replace(/^\/+/, '').replace(/\/+$/, '');
-  if (trimmed.length === 0) return '';
-  if (trimmed.length > MAX_PATH_LENGTH) {
-    throw new CustodyPathError(`custody prefix too long (max ${String(MAX_PATH_LENGTH)} chars)`);
-  }
-  const segments = trimmed.split('/');
-  if (segments.length > MAX_SEGMENTS) {
-    throw new CustodyPathError(`custody prefix too deep (max ${String(MAX_SEGMENTS)} segments)`);
-  }
-  for (const seg of segments) {
-    if (seg === '.' || seg === '..' || !SEGMENT_RE.test(seg)) {
-      throw new CustodyPathError(`illegal custody prefix segment: '${seg}'`);
-    }
-  }
-  if (!CUSTODY_SCOPES.includes(segments[0] as CustodyScope)) {
-    throw new CustodyPathError(
-      `unknown custody scope '${segments[0]!}' (expected ${CUSTODY_SCOPES.join(' | ')})`,
-    );
-  }
+  const segments = custodySegments(raw);
+  const problem = custodyPathProblem(segments, { prefix: true });
+  if (problem) throw new CustodyPathError(problem);
   return segments.join('/');
 }

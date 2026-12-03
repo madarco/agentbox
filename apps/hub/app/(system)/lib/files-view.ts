@@ -72,6 +72,8 @@ export interface FilesJoin {
   accounts?: readonly { agent: string; id: string; label?: string }[];
   /** The machine `accounts` belong to (GET /accounts `machine`). */
   machine?: string;
+  /** User id → display name, for another person's login slot (`users/<id>/agents/...`). */
+  people?: readonly { id: string; name: string }[];
   /** Machine id → name (enrolled devices). */
   machines?: readonly { id: string; label: string }[];
 }
@@ -282,19 +284,39 @@ function agentSections(entries: readonly CustodyEntry[], join: FilesJoin): Files
     }
   }
 
-  const byAgent = bucket(entries, (e) => segs(e)[1] ?? null);
+  const people = new Map((join.people ?? []).map((p) => [p.id, p.name]));
+  // users/<id>/agents/<agent>/<file> is another person's default login: read it
+  // as agents/<agent>/<file> owned by that person. The viewer's own slot already
+  // arrives under its plain name.
+  const personOf = (e: CustodyEntry): string | null =>
+    segs(e)[0] === 'users' ? (segs(e)[1] ?? null) : null;
+  const agentSegs = (e: CustodyEntry): string[] =>
+    personOf(e) !== null ? segs(e).slice(2) : segs(e);
+
+  const byAgent = bucket(entries, (e) => agentSegs(e)[1] ?? null);
   return [...byAgent.entries()]
     .map(([agent, list]): FilesSection => {
       // agents/<agent>/<file>                           → the default login
       // agents/<agent>/accounts/<machine>/<id>/<file>   → a named account
+      // users/<id>/agents/<agent>/<file>                → that person's default login
       const byAccount = bucket(list, (e) => {
-        const p = segs(e);
+        const person = personOf(e);
+        if (person !== null) return `person:${person}`;
+        const p = agentSegs(e);
         return p[2] === ACCOUNTS_SEGMENT && p.length >= 6 ? `${p[3]!}/${p[4]!}` : 'default';
       });
       const rows = [...byAccount.entries()].map(([key, files]) => {
         const hint = files.map((f) => segs(f).pop()).join(', ');
         if (key === 'default') {
           return rollup(`${agent}/default`, 'Default', files, { detail: 'Default login', hint });
+        }
+        if (key.startsWith('person:')) {
+          const id = key.slice('person:'.length);
+          const name = people.get(id) ?? id.slice(0, 12);
+          return rollup(`${agent}/${key}`, name, files, {
+            detail: `Default login of ${name}`,
+            hint,
+          });
         }
         const [machine, id] = key.split('/') as [string, string];
         const label = labels.get(`${machine}/${agent}/${id}`);
@@ -406,6 +428,7 @@ export function buildFilesView(
 ): FilesGroup[] {
   const byScope = bucket(entries, (e) => {
     const scope = segs(e)[0] ?? '';
+    if (scope === 'users' && segs(e)[2] === 'agents') return 'agents';
     return KNOWN_SCOPES.includes(scope) ? scope : 'other';
   });
   return FILES_GROUP_ORDER.map((id) => {

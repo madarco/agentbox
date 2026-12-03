@@ -87,7 +87,7 @@ export const permissions = {
   manageSettings: ['owner', 'admin'],
   viewSettings: ['owner', 'admin', 'member'],
   // What custody holds (agent credentials, project secrets, keys), names included.
-  readCustody: ['owner', 'admin'],
+  readCustody: ['owner', 'admin', 'member'],
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof permissions;

@@ -7,6 +7,7 @@ import { seedSlugsFor } from '@/app/(projects)/lib/seed-slug';
 // `globalThis.__AGENTBOX_HUB_CUSTODY` instead (set by server.ts, out of Next's
 // bundle), exactly like the /api/v1/custody route.
 import type { CustodyEntry } from '@agentbox/relay/control-plane';
+import { DEFAULT_ORGANIZATION_ID, slotCustody } from '@agentbox/core';
 
 export { seedSlugsFor };
 
@@ -91,9 +92,14 @@ function toEntry(e: CustodyEntry, prefix: string): SeedEntry {
  * unreadable manifest degrades to the listing (or `seed: null`), never an error
  * — the project page must still render its other details.
  */
-export async function getProjectSeedStatus(slugs: readonly string[]): Promise<ProjectSeedResult> {
-  const custody = custodyOrNull();
-  if (!custody) return { custodyAvailable: false, seed: null };
+export async function getProjectSeedStatus(
+  slugs: readonly string[],
+  /** The caller's organization: its seeds are filed under it (the default one unprefixed). */
+  organizationId: string = DEFAULT_ORGANIZATION_ID,
+): Promise<ProjectSeedResult> {
+  const store = custodyOrNull();
+  if (!store) return { custodyAvailable: false, seed: null };
+  const custody = slotCustody(store, { userId: null, organizationId });
 
   let slug: string | undefined;
   let prefix = '';

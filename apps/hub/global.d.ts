@@ -230,6 +230,9 @@ declare global {
         // What THIS machine hands to a box — present-only agent configs, skills
         // and identity files. Replaces the old `imageContextKeys`, which listed
         // agentbox's own baked assets and told a user nothing about their setup.
+        // Every agent id custody accepts under `agents/` (the whole registry,
+        // plugins included), so the route rejects exactly what the store does.
+        custodyAgentIds?(): string[];
         hostCarried(): {
           agent: string;
           label: string;

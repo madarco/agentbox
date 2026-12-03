@@ -72,7 +72,10 @@ export interface CreateBoxDeps {
    * returns reaches {@link CreateBoxDeps.createBox} as `preflight`, so the work
    * is done once.
    */
-  preflight?(request: CreateJobRequest): Promise<unknown>;
+  preflight?(
+    request: CreateJobRequest,
+    job?: { tenant?: TenantScope; owner?: BoxOwnerStamp },
+  ): Promise<unknown>;
   /** Mint an authed HTTPS remote URL for the repo (App lease → x-access-token URL). */
   leaseRemoteUrl(repoUrl: string): Promise<string>;
   /**
@@ -155,6 +158,8 @@ export interface CreateBoxDeps {
     repoKey?: string,
     /** Where approved `carry:` entries are staged (default `${dest}.carry`): never inside the workspace. */
     carryStageDir?: string,
+    /** The job's organization: its project seeds are filed under it (default organization: unprefixed). */
+    tenant?: TenantScope,
   ): Promise<{
     files: number;
     capturedAt?: string;
@@ -495,7 +500,12 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
     try {
       // The account preflight is a few file reads; it times with the clone.
       step('clone-repo');
-      const preflight = deps.preflight ? await deps.preflight(request) : undefined;
+      const preflight = deps.preflight
+        ? await deps.preflight(request, {
+            ...(tenant ? { tenant } : {}),
+            ...(owner ? { owner } : {}),
+          })
+        : undefined;
       const plan = clonePlan(request, dir);
       const several = Boolean(request.repos?.length);
       const cloneEach = async (entries: readonly ClonePlanEntry[], named: boolean) => {
@@ -554,6 +564,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
               // other repo the hub keys itself.
               c.path ? undefined : request.repoKey,
               c.carryStageDir,
+              tenant,
             );
             if (seed?.carry?.length) {
               carry = [...(carry ?? []), ...seed.carry.map((e) => carryIntoRepo(e, c.path))];

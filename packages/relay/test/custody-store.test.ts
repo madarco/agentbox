@@ -138,7 +138,7 @@ describe('normalizeCustodyPath', () => {
   });
 
   it('rejects too-deep, empty-segment, and dotdot paths', () => {
-    expect(() => normalizeCustodyPath('agents/claude/a/b/c/d/e')).toThrow(CustodyPathError);
+    expect(() => normalizeCustodyPath('agents/claude/a/b/c/d/e/f/g')).toThrow(CustodyPathError);
     expect(() => normalizeCustodyPath('agents')).toThrow(CustodyPathError);
     expect(() => normalizeCustodyPath('agents/claude/..')).toThrow(CustodyPathError);
     expect(() => normalizeCustodyPath('agents/claude/a b')).toThrow(CustodyPathError);
