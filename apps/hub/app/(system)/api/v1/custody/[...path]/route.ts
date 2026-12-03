@@ -32,6 +32,7 @@ import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import { fail, ok } from '@/lib/envelope';
 import { readJson } from '@/lib/json-body';
 import { normalizeCustodyPathSegments as normalizeCustodyPath } from '@/app/(system)/lib/custody-path';
+import { custodyForRequest } from '@/app/(system)/lib/custody-slots';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -56,21 +57,13 @@ function byteReadAllowed(req: Request): boolean {
   });
 }
 
-function custodyOrFail(): NonNullable<typeof globalThis.__AGENTBOX_HUB_CUSTODY> | Response {
-  const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
-  if (!custody) return fail('backend_unavailable', 'custody is not enabled on this hub');
-  return custody;
-}
-
 export async function GET(
-  _req: Request,
+  req: Request,
   ctx: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
-  const custody = custodyOrFail();
-  if (custody instanceof Response) return custody;
   const norm = normalizeCustodyPath((await ctx.params).path);
   if (!norm.ok) return fail('invalid_request', norm.message);
-  if (!byteReadAllowed(_req)) {
+  if (!byteReadAllowed(req)) {
     return fail(
       'unauthorized',
       authMode() === 'password'
@@ -78,6 +71,8 @@ export async function GET(
         : 'reading a custody value is loopback-only on a local hub (custody holds credentials and SSH private keys); read it from the hub machine itself, not over the network',
     );
   }
+  const custody = await custodyForRequest(req, norm.path, false);
+  if (custody instanceof Response) return custody;
   try {
     const found = await custody.get(norm.path);
     if (!found) return fail('not_found', 'no such custody entry');
@@ -91,10 +86,10 @@ export async function PUT(
   req: Request,
   ctx: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
-  const custody = custodyOrFail();
-  if (custody instanceof Response) return custody;
   const norm = normalizeCustodyPath((await ctx.params).path);
   if (!norm.ok) return fail('invalid_request', norm.message);
+  const custody = await custodyForRequest(req, norm.path, true);
+  if (custody instanceof Response) return custody;
 
   const body = await readJson(req);
   if (!body.ok) return fail('invalid_request', body.message);
@@ -117,13 +112,13 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   ctx: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
-  const custody = custodyOrFail();
-  if (custody instanceof Response) return custody;
   const norm = normalizeCustodyPath((await ctx.params).path);
   if (!norm.ok) return fail('invalid_request', norm.message);
+  const custody = await custodyForRequest(req, norm.path, true);
+  if (custody instanceof Response) return custody;
   try {
     const hit = await custody.delete(norm.path);
     if (!hit) return fail('not_found', 'no such custody entry');

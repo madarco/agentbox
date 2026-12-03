@@ -1522,7 +1522,29 @@ const credentialsPushSub = new Command('push')
             ...(only ? { only } : {}),
             ...(opts.force ? { force: true } : {}),
           }),
-        );
+        ).catch((err: unknown) => {
+          // Importing accounts into the hub's list is an admin's. A member
+          // still keeps their own default logins on the hub: custody files
+          // them in that person's slot.
+          if (err instanceof HubApiError && err.status === 403) {
+            log.info(
+              `${err.message} Pushing this computer's default logins to your own slot instead; named accounts need an admin.`,
+            );
+            return 'own-slot' as const;
+          }
+          throw err;
+        });
+        if (imported === 'own-slot') {
+          const client = new CustodyClient(target);
+          await pushItems(
+            client,
+            await collectAgentCredentialUploads(only),
+            'agents',
+            opts.force === true,
+            { credentials: true },
+          );
+          return;
+        }
         if (imported) {
           if (imported.length === 0) log.info('Nothing to push.');
           for (const r of imported) {

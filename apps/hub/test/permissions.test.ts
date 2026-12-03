@@ -9,8 +9,15 @@ import {
 } from '../lib/permissions';
 
 describe('permissions', () => {
-  it('lets a member read, work on boxes, answer approvals, enroll their own computers and keep their own skills', () => {
-    const work = new Set(['manageBoxes', 'answerApprovals', 'enrollDevices', 'manageOwnSkills']);
+  it('lets a member read, work on boxes, answer approvals, enroll their own computers, keep their own skills and custody logins', () => {
+    // Custody is metadata to a member; each person keeps their own logins there.
+    const work = new Set([
+      'manageBoxes',
+      'answerApprovals',
+      'enrollDevices',
+      'manageOwnSkills',
+      'readCustody',
+    ]);
     for (const p of Object.keys(permissions) as Permission[]) {
       const isRead = (/^view|^openBox$/.test(p) && p !== 'viewOrganizationSettings') || work.has(p);
       expect({ p, allowed: hasPermission('member', p) }).toEqual({ p, allowed: isRead });

@@ -853,10 +853,10 @@ export const systemContract = {
         tags: ['Custody'],
         summary: 'List the custody manifest (metadata only)',
         description:
-          'What the hub holds so a box created from either side is usable from both: agent credentials, project seeds, provider bake records, and per-box SSH keys. Returns paths, hashes, sizes and mtimes ONLY — value bytes never leave the box (same contract as `agentbox hub custody list`). Optional `?prefix=` scopes the listing to a custody scope (`agents` | `projects` | `prepared` | `boxes` | `skills`) or a `scope/subject`.',
+          "What the hub holds so a box created from either side is usable from both: agent credentials, project seeds, provider bake records, and per-box SSH keys. Returns paths, hashes, sizes and mtimes ONLY — value bytes never leave the box (same contract as `agentbox hub custody list`). Optional `?prefix=` scopes the listing to a custody scope (`agents` | `projects` | `prepared` | `boxes` | `skills` | `users` | `orgs`) or a `scope/subject`. On a hub with users, `agents/<agent>/<file>` is the caller's own login: their slot is listed under those names, and another person's shows as `users/<id>/...`.",
         successDescription: 'Custody manifest',
       })
-      .errors(apiErrors('invalid_request', 'unauthorized'))
+      .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden'))
       .input(
         asReturned(
           z.object({

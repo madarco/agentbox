@@ -265,7 +265,10 @@ export const projectsRouter = hub.projects.router({
     const { projects } = await readState({ tenant: context.tenant });
     const project = projects.find((x) => x.id === input.id);
     if (!project) throw apiError('not_found', `unknown project ${input.id}`);
-    return getProjectSeedStatus(project.custodySlugs ?? seedSlugsFor(project));
+    return getProjectSeedStatus(
+      project.custodySlugs ?? seedSlugsFor(project),
+      context.tenant.organizationId,
+    );
   }),
 
   checkouts: {

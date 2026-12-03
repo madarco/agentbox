@@ -917,6 +917,16 @@ async function main(): Promise<void> {
       : {}),
     // A device token is accepted wherever a PC used the shared admin token.
     ...(devices ? { deviceAuth: relayDeviceAuth(devices) } : {}),
+    // A hub with users files each person's agent logins in their own slot; the
+    // shared admin token reads and writes the first owner's.
+    ...(bootMode === 'password'
+      ? {
+          custodySlots: {
+            firstOwner: async () =>
+              (await import('./app/(system)/lib/custody-slots')).custodyFirstOwner(),
+          },
+        }
+      : {}),
     // Custody carries project seed tars, which dwarf the relay's 1 MiB
     // control-plane body cap. Env-tunable so a control box with unusually large
     // untracked seeds can be raised without a rebuild (`relay.custodyMaxBodyBytes`
@@ -1162,6 +1172,20 @@ async function main(): Promise<void> {
   // a route that constructed `new FsCustodyStore()` itself would ERR_MODULE_NOT_FOUND
   // on execa in the standalone build.
   globalThis.__AGENTBOX_HUB_CUSTODY = custody;
+  // A hub with users: the agent logins stored before person slots become the
+  // first owner's, once (custody-slots.ts). A request reaching custody first
+  // runs the same upgrade before it reads.
+  if (bootMode === 'password') {
+    await import('./app/(system)/lib/custody-slots')
+      .then((m) =>
+        m.ensureCustodySlotsMigrated((l) => void process.stdout.write(`agentbox-hub: ${l}\n`)),
+      )
+      .catch((e: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: custody: the slot upgrade did not run: ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+      });
+  }
   // The blob route enforces the same cap the relay's own blob surface does, so a
   // payload can't sneak past by arriving on `/api/v1` instead of `/admin`.
   globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES = positiveIntFromEnv(
@@ -1205,6 +1229,7 @@ async function main(): Promise<void> {
         return null; // no deploy record on this machine (a plain hub)
       }
     },
+    custodyAgentIds: () => AGENT_SYNC_SPECS.map((spec) => spec.id),
     hostCarried: () =>
       collectHostCarried(AGENT_SYNC_SPECS, { agentConfig: !isDeployedHubProcess() }),
     // The agent picker's catalog. `visibleAgentSpecs()` (not AGENT_SYNC_SPECS)

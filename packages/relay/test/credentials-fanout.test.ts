@@ -127,10 +127,11 @@ describe('CredentialsFanout', () => {
     expect(put).toHaveBeenCalledWith(
       'agents/claude/accounts/11111111-2222-3333-4444-555555555555/work/.credentials.json',
       expect.anything(),
+      'box-work',
     );
     // A default box updates the default, on its own chain.
     expect((await fanout.handle('box-a', payload('claude', claudeBlob(100)))).accepted).toBe(true);
-    expect(put).toHaveBeenCalledWith('agents/claude/.credentials.json', expect.anything());
+    expect(put).toHaveBeenCalledWith('agents/claude/.credentials.json', expect.anything(), 'box-a');
     await vi.advanceTimersByTimeAsync(150);
     await fanout.flush();
     expect(runs.sort()).toEqual(['claude:box-a:default', 'claude:box-work:work']);

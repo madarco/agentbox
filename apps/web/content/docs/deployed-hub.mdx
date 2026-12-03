@@ -104,8 +104,9 @@ Each account has a role in the organization. An **owner** does everything, inclu
 enrolled computers. An **admin** also creates boxes and changes projects, settings and the shared
 subscriptions. A **member** works on every box of the organization: starts, stops, pauses and
 destroys it, pushes from it, restarts its services, opens VNC, takes checkpoints and backups,
-reassigns it and answers its approvals. Members do not create boxes yet, and custody, sign-ins in
-progress, projects and settings stay closed to them. The pages hide or switch off the controls a
+reassigns it and answers its approvals. Members do not create boxes yet, and sign-ins in progress, projects and settings stay
+closed to them. They keep their own agent logins on the hub (see
+[Each person's logins](#each-persons-logins)). The pages hide or switch off the controls a
 role cannot use and say which role they need.
 A role change or a removal applies to that person's next request. The API key acts as an owner and
 an enrolled computer as an admin; see [Roles](/docs/api#roles) for the full table.
@@ -133,11 +134,11 @@ password, and is signed in. Someone who already has an account enters its passwo
 link is shown only once (the hub keeps a hash of it); if it is lost, **New link** makes another and
 the old one stops working. A link works once, and **Revoke** stops it at once.
 
-| Role   | Can                                                                                          |
-| ------ | -------------------------------------------------------------------------------------------- |
-| Owner  | Everything, including roles, the two-step requirement and everyone's devices.                |
-| Admin  | Create boxes; every write on projects and settings; invite and remove admins and members.    |
-| Member | Work on every box, reassign it, answer approvals; read the rest; enroll their own computers. |
+| Role   | Can                                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and everyone's devices.                                             |
+| Admin  | Create boxes; every write on projects and settings; invite and remove admins and members.                                 |
+| Member | Work on every box, reassign it, answer approvals; push their own agent logins; read the rest; enroll their own computers. |
 
 Only an owner changes roles, and an admin cannot invite or make owners. The organization always
 keeps an owner: the last one cannot be removed, demoted, or leave. Removing someone revokes every
@@ -505,7 +506,7 @@ Events your laptop produces for its own boxes — a docker box starting, a backg
 
 Pages under **Settings** in the dashboard answer "what does this control box hold?" and "is it up to date?":
 
-- **Files** (`/settings/files`) lists what the hub holds so a box can start without your PC, grouped for people: **Project files** (one section per project, named after the hub project when it can be matched: the seed and secrets from `agentbox hub project push` and files copied with `agentbox cp`), **Agent logins** (one row per agent and account, with the PC a named account came from), the **Skills library** (one row per skill, linking to **Skills**), **Bakes** (one row per provider) and **Box keys** (one row per box: its SSH key and the skills it was served). Every row shows its size and when it was last written. Untracked files are not stored here: they are copied into the box when it is created, straight from the PC. The page is read-only and shows **metadata only**: the bytes (credentials, `.env` files, keys) never leave the hub, the same contract as `agentbox hub custody list`. A localhost hub with no custody shows an explanatory empty state that links to **System** (which answers the same question for a laptop).
+- **Files** (`/settings/files`) lists what the hub holds so a box can start without your PC, grouped for people: **Project files** (one section per project, named after the hub project when it can be matched: the seed and secrets from `agentbox hub project push` and files copied with `agentbox cp`), **Agent logins** (one row per agent and account, with the PC a named account came from, and one row per teammate for their own login), the **Skills library** (one row per skill, linking to **Skills**), **Bakes** (one row per provider) and **Box keys** (one row per box: its SSH key and the skills it was served). Every row shows its size and when it was last written. Untracked files are not stored here: they are copied into the box when it is created, straight from the PC. The page is read-only and shows **metadata only**: the bytes (credentials, `.env` files, keys) never leave the hub, the same contract as `agentbox hub custody list`. A localhost hub with no custody shows an explanatory empty state that links to **System** (which answers the same question for a laptop).
 - **Skills** (`/settings/skills`) lists the hub's [skills library](/docs/skills#your-skills-library-on-the-hub) (size, file count, source PC, last update, kept versions): add skills from git or a marketplace, refresh them, set each one's update policy, approve a pending update, edit `SKILL.md`, and discard (see [The Skills page](/docs/skills#the-skills-page)). It compares the library with any enrolled computer whose AgentBox is connected (**Pull to Hub**, **Send to \<computer\>**, **Sync all**); each move is confirmed on that computer too. The update diff and the editor read skill content, which the signed-in owner may do; the API key alone may not. Comparing and moving take the owner too (or the admin token); an enrolled computer's own token can only compare that computer (the menu-bar app's skills row does this), and the deployed server itself is never offered as a computer. Each box's page has a **Skills** section with what the box holds, **Sync now** and a per-box on/off.
 - **System** (`/settings/system`) shows the running hub version + channel, the deploy record, and — the actionable part — each provider's baked base with its fingerprint and a **freshness** verdict, so a `stale` row is exactly when to re-run `agentbox prepare --provider <id>` (or bake from **Settings → General**). The Docker row also carries the box-image registry, exact pull tag, and stamped fingerprint. Its **Carried into boxes** section answers "what will a box created here actually receive?": the per-agent credentials held in custody (with a link across to **Files**) alongside a summary of the [skills library](/docs/skills#your-skills-library-on-the-hub), linking to the **Skills** page. On a plain localhost hub the same section is titled **Carried from this machine** and lists the agent configs / skills / identity files in your home directory instead.
 
@@ -981,6 +982,38 @@ agentbox hub custody list [prefix]   # manifest (paths + hashes; values never le
 ```
 
 You rarely run `credentials push` by hand: **`agentbox hub setup` pushes your agent logins to the control box on its own** once the deploy is healthy (and reports what went up), so the first hub-created box is never launched signed-out. After that, the push repeats itself **only when a login actually changes** — after `agentbox claude login` refreshes a token, and before _any_ cloud create routed to the hub (`agentbox create`, and `agentbox claude|codex|opencode`). Every push is content-hashed, so an unchanged one sends nothing and stays silent. A push also never replaces a **newer** login: a hub box that refreshed claude's or codex's token has revoked your computer's older copy, so the control box keeps its own (compared by when each token expires). `credentials push` is still there for the manual case, and its `--force` pushes your copy regardless.
+
+### Each person's logins
+
+On a hub with accounts, each person's agent logins are their own. `agentbox hub credentials push`
+from your computer stores your default Claude, Codex, OpenCode or Pi login in your own slot, and a
+teammate's push stores theirs beside it: the two never overwrite each other, even for the same
+agent. Nothing changes on your computer: the CLI sends the same paths it always has (an older CLI
+included), and the hub files them under the person the computer belongs to. `credentials pull`
+brings back your own login, never a teammate's.
+
+- **Nobody writes another person's login.** Not even an owner or an admin: the hub refuses it.
+  The shared API key and admin token (which every member holds for now) act for the hub's first
+  owner, and may address any person's slot directly.
+- **Named accounts are still shared.** A login added with `agentbox credentials add claude/work`
+  belongs to the hub, as before; giving accounts an owner comes in a later release. Pushing or
+  removing one needs an admin.
+- **What a member may do.** Write their own default logins; read them back, the box keys they
+  need to reach any box, bake records and the skills library. Writing anything else, and reading
+  project secrets or named accounts, needs an admin.
+- **Boxes the hub builds.** A box the control box builds still runs on the first owner's default
+  login (or a named account). A create for another member that would need that member's own default
+  login is refused with their name and the fix: create it from their computer (`--local`), or pick
+  a named account with `--account`. Running hub-built boxes on their owner's login comes with
+  subscriptions per person.
+- **Upgrading.** A hub that already had accounts gives the logins it held from before to its first
+  owner (the seeded admin), once, at its first start. A local hub has no accounts and stores logins
+  as it always did.
+- **Organizations.** Project seeds and secrets of the default organization stay where they were;
+  any other organization's are kept apart from them and are not listed to it.
+
+This keeps everyone's logins in their own place; it is not a wall between members. Everyone in the
+organization still holds the shared keys, which read any slot.
 
 ### Subscriptions on a remote hub
 

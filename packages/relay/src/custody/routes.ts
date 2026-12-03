@@ -17,6 +17,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import {
+  custodyAddressProblem,
+  slotCustody,
+  UNSLOTTED_CUSTODY_SCOPE,
+  type CustodySlotScope,
+} from '@agentbox/core';
+import {
   CustodyPathError,
   CustodyTooLargeError,
   normalizeCustodyPath,
@@ -48,6 +54,11 @@ export interface CustodyRouteDeps {
   /** Admin bearer. Empty/absent → custody is not configured (503). */
   adminToken?: string;
   log?: (line: string) => void;
+  /**
+   * Whose slots this request reads and writes (see `custody-slots.ts` in core).
+   * Absent: paths are stored as named, as on a hub without users.
+   */
+  slot?: CustodySlotScope;
 }
 
 export const CUSTODY_PATH_PREFIX = '/admin/custody';
@@ -82,16 +93,19 @@ export async function handleCustodyRequest(
   if (!timingSafeEqualStr(req.bearer, adminToken)) {
     return { status: 401, body: { error: 'invalid admin token' } };
   }
-  const store = deps.custody;
-  if (!store) {
+  if (!deps.custody) {
     return { status: 503, body: { error: 'custody store not enabled on this relay' } };
   }
+  const slot = deps.slot ?? UNSLOTTED_CUSTODY_SCOPE;
+  const store = slotCustody(deps.custody, slot);
 
   try {
     if (req.path === CUSTODY_PATH_PREFIX) {
       if (req.method !== 'GET') return { status: 405, body: { error: 'method not allowed' } };
       const rawPrefix = req.query.get('prefix');
       const prefix = rawPrefix ? normalizeCustodyPrefix(rawPrefix) : undefined;
+      const refused = prefix ? custodyAddressProblem(prefix, slot) : null;
+      if (refused) return { status: 403, body: { error: refused } };
       const entries = await store.list(prefix);
       return { status: 200, body: { entries } };
     }
@@ -99,6 +113,8 @@ export async function handleCustodyRequest(
     const path = normalizeCustodyPath(
       decodeURIComponent(req.path.slice(`${CUSTODY_PATH_PREFIX}/`.length)),
     );
+    const refused = custodyAddressProblem(path, slot);
+    if (refused) return { status: 403, body: { error: refused } };
 
     if (req.method === 'PUT') {
       let parsed: { data?: unknown };
@@ -208,15 +224,18 @@ export async function handleCustodyBlobRequest(
   if (!timingSafeEqualStr(req.bearer, adminToken)) {
     return { status: 401, body: { error: 'invalid admin token' } };
   }
-  const store = deps.custody;
-  if (!store) {
+  if (!deps.custody) {
     return { status: 503, body: { error: 'custody store not enabled on this relay' } };
   }
+  const slot = deps.slot ?? UNSLOTTED_CUSTODY_SCOPE;
+  const store = slotCustody(deps.custody, slot);
 
   try {
     const path = normalizeCustodyPath(
       decodeURIComponent(req.path.slice(`${CUSTODY_BLOB_PATH_PREFIX}/`.length)),
     );
+    const refused = custodyAddressProblem(path, slot);
+    if (refused) return { status: 403, body: { error: refused } };
 
     if (req.method === 'PUT') {
       if (!req.body) return { status: 400, body: { error: 'expected a request body' } };

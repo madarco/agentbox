@@ -45,6 +45,8 @@ import {
   namedAccounts,
   ALL_ORGANIZATIONS,
   DEFAULT_ORGANIZATION_ID,
+  custodyStoragePath,
+  type CustodySlotScope,
   type TenantFilter,
   type TenantScope,
 } from '@agentbox/core';
@@ -132,6 +134,7 @@ import {
   CREDENTIALS_UPDATED_EVENT,
   CredentialsFanout,
   registrationBoxAccount,
+  type CredentialCustodyWriter,
 } from './credentials-fanout.js';
 import {
   CREDENTIALS_ALIVE_EVENT,
@@ -267,6 +270,14 @@ export interface RelayServerOptions {
    * revocable. Ignored when no admin token is configured.
    */
   deviceAuth?: RelayDeviceAuth;
+  /**
+   * A hub with users: `/admin/custody` files each person's agent logins in
+   * their own slot (`custody-slots.ts` in core). A device reads and writes its
+   * owner's; the shared admin token, and a device with no owner, the first
+   * owner's (the person the old shared login was given to). Absent: paths are
+   * stored as named.
+   */
+  custodySlots?: { firstOwner(): Promise<string | null> };
   /**
    * True on a control box (the hub's password profile). Turns on the
    * `/admin/hostreach/*` surface and makes host actions that need the user's
@@ -695,7 +706,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ? null
       : new CredentialsFanout({
           log,
-          custody: opts.custody ?? null,
+          custody: fanoutCustody(
+            opts.custody ?? null,
+            opts.custodySlots,
+            async (boxId) => (await store.getBox(boxId, ALL_ORGANIZATIONS))?.ownerUserId,
+            log,
+          ),
           // The registration first: it exists before the box's first credential
           // post (state.json is written later on a cloud create), and it is the
           // only record a Store-only box has. Then the PC's own record.
@@ -739,6 +755,19 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
    */
   const adminBearer = (req: IncomingMessage): string =>
     deviceOf(req) ? custodyAdminToken : bearerToken(req);
+  /** Whose custody slots an authenticated `/admin/custody*` request reads and writes. */
+  const custodySlotOf = async (req: IncomingMessage): Promise<CustodySlotScope | undefined> => {
+    if (!opts.custodySlots || custodyAdminToken.length === 0) return undefined;
+    if (!timingSafeEqualStr(adminBearer(req), custodyAdminToken)) return undefined;
+    const device = deviceOf(req);
+    const organizationId = device?.tenant?.organizationId ?? DEFAULT_ORGANIZATION_ID;
+    if (device?.userId) return { userId: device.userId, organizationId };
+    return {
+      userId: await opts.custodySlots.firstOwner(),
+      organizationId,
+      ...(device ? {} : { operator: true }),
+    };
+  };
   /** The store behind an admin surface: a device's own organization's, else all of it. */
   const adminStore = (req: IncomingMessage): Store => {
     const tenant = deviceOf(req)?.tenant;
@@ -973,7 +1002,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           body: req.method === 'PUT' ? req : undefined,
           maxBytes: custodyMaxBlobBytes,
         },
-        { custody, adminToken: custodyAdminToken, log },
+        { custody, adminToken: custodyAdminToken, log, slot: await custodySlotOf(req) },
       );
       if (blobRes) {
         if (blobRes.stream) {
@@ -1315,7 +1344,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { custody, adminToken: custodyAdminToken, log },
+        { custody, adminToken: custodyAdminToken, log, slot: await custodySlotOf(req) },
       );
       if (custodyRes) {
         send(res, custodyRes.status, custodyRes.body ?? null);
@@ -3887,4 +3916,39 @@ function mergeAgents(
 ): string[] | undefined {
   const out = [...new Set([...(stored ?? []), ...(incoming ?? [])])];
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * The custody writer the credential fan-out mirrors into. On a hub with users a
+ * default login lands in the first owner's slot: the host backup it was just
+ * accepted into is theirs too. A refresh from a box of anyone else is not
+ * mirrored at all, so it never lands in another person's slot; filing it under
+ * its own owner belongs with subscriptions by owner (multi-user phase 6). Named
+ * accounts are shared and mirror as before.
+ */
+export function fanoutCustody(
+  custody: CustodyStore | null,
+  slots: RelayServerOptions['custodySlots'],
+  ownerOfBox: (boxId: string) => Promise<string | undefined>,
+  log: (line: string) => void,
+): CredentialCustodyWriter | null {
+  if (!custody) return null;
+  if (!slots) return custody;
+  return {
+    put: async (path, data, sourceBoxId) => {
+      const firstOwner = await slots.firstOwner();
+      const scope = { userId: firstOwner, organizationId: DEFAULT_ORGANIZATION_ID };
+      const stored = custodyStoragePath(path, scope);
+      if (stored !== path && sourceBoxId) {
+        const owner = await ownerOfBox(sourceBoxId);
+        if (owner && owner !== firstOwner) {
+          log(
+            `credentials: not recording box ${sourceBoxId}'s login in custody (its owner is not the hub's first owner)`,
+          );
+          return null;
+        }
+      }
+      return custody.put(stored, data);
+    },
+  };
 }

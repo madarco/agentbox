@@ -84,8 +84,15 @@ claim a person is dropped.
   anyone else, with `details.owner`), see [Owners, attach and reassign](#owners-attach-and-reassign).
 - **Open to members, for their own computers:** approving and denying a device code, the waiting
   codes, and renaming or revoking a device they own.
-- **Not for members, although reads:** custody (`GET /custody`, `/custody/{path}`,
-  `/custody/blob/{path}`), an LLM or GitHub sign-in in progress, and the hub
+- **Custody** (`/custody`, `/custody/{path}`, `/custody/blob/{path}`): open to members, and the
+  route decides by path. `agents/<agent>/<file>` is the caller's own login (each person has their
+  own slot); another person's slot (`users/<id>/...`) is refused to everyone but the API key or the
+  admin token. A member writes only their own login; everything else needs an admin. Reading
+  project files and named accounts (`agents/<agent>/accounts/...`) needs an admin; box keys, bake
+  records and skills a member may read. Reading bytes still needs the admin token or a device
+  token, and a listing shows your own slot under the plain `agents/` names. Closed while a second
+  factor is owed.
+- **Not for members, although reads:** an LLM or GitHub sign-in in progress, and the hub
   machine's folders (`GET /folders`, also closed to enrolled computers).
 - **Open to members, although writes:** `POST /workspaces/{id}/tasks` (adding a task to anyone's
   list; a box or manager target still needs an admin), `POST /projects/{id}/create-preflight`,

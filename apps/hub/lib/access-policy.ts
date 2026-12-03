@@ -80,19 +80,18 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'an owner asks for their skill to join the team library; only an admin moves it',
   },
 
-  // Reads a member may not make: secrets, credentials, and control of a box.
+  // Custody: each person keeps their own agent logins (`agents/...` is their
+  // slot), so a member writes them. The routes decide the rest per path: another
+  // person's slot is refused to everyone, and project secrets, bake records,
+  // skills and the shared named accounts need an admin. Reading bytes also
+  // needs the admin token or a device token (custody-auth.ts).
   {
-    methods: ['GET'],
-    path: '/api/v1/custody',
-    level: 'admin',
-    why: 'custody holds agent credentials, project secrets and SSH keys',
-  },
-  {
-    methods: ['GET'],
+    methods: ['PUT', 'DELETE'],
     path: '/api/v1/custody/:path*',
-    level: 'admin',
-    why: 'custody bytes (entries and blobs)',
+    level: 'member',
+    why: "a member pushes their own agent logins; the route checks the path's scope",
   },
+  // Reads a member may not make: secrets, credentials, and control of a box.
   {
     methods: ['GET'],
     path: '/api/v1/accounts/:agent/:id/login',
@@ -340,9 +339,19 @@ const OPEN_WHILE_TWO_FACTOR_OWED: readonly { method: string; path: string }[] = 
 ];
 
 /**
+ * Reads open to members that still wait for a second factor: custody holds
+ * credentials and keys, so its manifest stays closed until they enrol, as it
+ * was while custody was admin-only.
+ */
+const CLOSED_WHILE_TWO_FACTOR_OWED: readonly string[] = [
+  '/api/v1/custody',
+  '/api/v1/custody/:path*',
+];
+
+/**
  * What happens to a request of someone owing a second factor:
  * - `refuse`: every write but the ones above, and every read above a member's
- *   level (custody, VNC, logins in progress): until they enrol they act as a
+ *   level (logins in progress) and custody: until they enrol they act as a
  *   member, the least they could be;
  * - `as-member`: everything else goes through with the role lowered to member,
  *   so payload redaction and links follow that role too;
@@ -363,5 +372,6 @@ export function twoFactorOwedDecision(
     return 'as-is';
   }
   if (!READ_METHODS.has(m)) return 'refuse';
+  if (CLOSED_WHILE_TWO_FACTOR_OWED.some((p) => pathMatches(p, pathname))) return 'refuse';
   return requiredLevel(m, pathname) === 'member' ? 'as-member' : 'refuse';
 }

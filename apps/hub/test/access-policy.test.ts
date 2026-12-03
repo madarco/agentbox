@@ -2,7 +2,13 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
-import { ACCESS_EXCEPTIONS, pathMatches, requiredLevel, roleAllows } from '../lib/access-policy';
+import {
+  ACCESS_EXCEPTIONS,
+  pathMatches,
+  requiredLevel,
+  roleAllows,
+  twoFactorOwedDecision,
+} from '../lib/access-policy';
 import { API_PUBLIC } from '../lib/api-surface';
 import { config } from '../proxy';
 
@@ -152,9 +158,13 @@ describe('the rules', () => {
     expect(requiredLevel('DELETE', '/api/v1/devices/pending')).toBe('owner');
     expect(requiredLevel('POST', '/api/v1/devices/d1/confirm-owner')).toBe('owner');
     expect(requiredLevel('GET', '/api/v1/devices/pending')).toBe('member');
-    expect(requiredLevel('GET', '/api/v1/custody')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/custody/agents/claude/creds')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/custody/blob/skills/x')).toBe('admin');
+    // Custody is member level; the routes decide per path (custody-slots.ts).
+    expect(requiredLevel('GET', '/api/v1/custody')).toBe('member');
+    expect(requiredLevel('PUT', '/api/v1/custody/agents/claude/creds')).toBe('member');
+    expect(requiredLevel('DELETE', '/api/v1/custody/agents/claude/creds')).toBe('member');
+    expect(requiredLevel('PUT', '/api/v1/custody/blob/projects/x/seed/y')).toBe('member');
+    expect(twoFactorOwedDecision('GET', '/api/v1/custody')).toBe('refuse');
+    expect(twoFactorOwedDecision('GET', '/api/v1/custody/blob/skills/x')).toBe('refuse');
     expect(requiredLevel('GET', '/api/v1/boxes/b1/web')).toBe('member');
   });
 

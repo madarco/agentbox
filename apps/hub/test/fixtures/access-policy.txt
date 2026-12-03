@@ -3,7 +3,7 @@ DELETE /api/v1/accounts/:agent/:id                                admin
 DELETE /api/v1/accounts/:agent/:id/login                          admin
 DELETE /api/v1/bench/lab/token                                    admin
 DELETE /api/v1/checkpoints                                        admin
-DELETE /api/v1/custody/:path*                                     admin
+DELETE /api/v1/custody/:path*                                     member
 DELETE /api/v1/devices/pending                                    owner
 DELETE /api/v1/hosts/:alias                                       admin
 DELETE /api/v1/managers/:id                                       member
@@ -53,9 +53,9 @@ GET    /api/v1/boxes/:id/vnc                                      member
 GET    /api/v1/boxes/:id/web                                      member
 GET    /api/v1/checkouts                                          member
 GET    /api/v1/checkpoints                                        member
-GET    /api/v1/custody                                            admin
-GET    /api/v1/custody/:path*                                     admin
-GET    /api/v1/custody/blob/:path*                                admin
+GET    /api/v1/custody                                            member
+GET    /api/v1/custody/:path*                                     member
+GET    /api/v1/custody/blob/:path*                                member
 GET    /api/v1/devices                                            member
 GET    /api/v1/devices/pending                                    member
 GET    /api/v1/docs                                               public
@@ -234,8 +234,8 @@ PUT    /api/v1/bench/lab/schedule                                 admin
 PUT    /api/v1/bench/lab/token                                    admin
 PUT    /api/v1/checkouts                                          admin
 PUT    /api/v1/checkpoints/default                                admin
-PUT    /api/v1/custody/:path*                                     admin
-PUT    /api/v1/custody/blob/:path*                                admin
+PUT    /api/v1/custody/:path*                                     member
+PUT    /api/v1/custody/blob/:path*                                member
 PUT    /api/v1/history/host                                       admin
 PUT    /api/v1/perf/share                                         admin
 PUT    /api/v1/projects/:id/config                                admin

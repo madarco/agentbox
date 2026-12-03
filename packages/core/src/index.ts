@@ -30,6 +30,24 @@ export {
   TENANT_TEAM_COLUMN,
 } from './tenant-columns.js';
 export type { BoxOwnerStamp } from './box-owner.js';
+export type { CustodyScope, CustodySlotScope, SlotCustodyStore } from './custody-slots.js';
+export {
+  CUSTODY_MAX_PATH_LENGTH,
+  CUSTODY_MAX_SEGMENTS,
+  CUSTODY_SCOPES,
+  UNSLOTTED_CUSTODY_SCOPE,
+  custodyAddressProblem,
+  custodyListPrefixes,
+  custodyLogicalPath,
+  custodyPathProblem,
+  custodySegments,
+  custodySlotOwner,
+  custodyStoragePath,
+  custodyStoredPathProblem,
+  custodyUnderPrefix,
+  isUnslottedAgentLogin,
+  slotCustody,
+} from './custody-slots.js';
 export { mergeOwnerStamp, ownerStampOf } from './box-owner.js';
 export { parseProviderWarning, providerWarning } from './provider-warning.js';
 export type { AgentLauncher } from './agent.js';
