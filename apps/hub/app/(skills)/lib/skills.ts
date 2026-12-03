@@ -536,8 +536,9 @@ export async function importSkill(
     expectCurrent?: string | null;
     /**
      * Who is adding the version, checked against the skill's owner under its
-     * lock. A new skill becomes `writer.userId`'s own. Absent: an internal
-     * caller acting for the library (no check, a new skill joins the team).
+     * lock. A member's new skill becomes their own, an admin's joins the team
+     * library. Absent: an internal caller acting for the library (no check, a
+     * new skill joins the team unless `owner` names one).
      */
     writer?: SkillWriter;
     /** The owner of a NEW skill when there is no writer (a box's approved proposal). */
@@ -653,7 +654,7 @@ async function importLocked(
     origin,
     ...(keptPolicy ? { policy: keptPolicy } : {}),
     ...(pending ? { pending } : {}),
-    ...ownership(prev, input.writer?.userId ?? input.owner ?? null),
+    ...ownership(prev, input.writer ? personalOwner(input.writer) : (input.owner ?? null)),
   };
   await writeMeta(store, next);
 
@@ -885,6 +886,16 @@ function ownership(
     };
   }
   return owner ? { userId: owner } : {};
+}
+
+/**
+ * Whose a NEW skill becomes. A member's is their own until an admin moves it
+ * into the team library; an admin's add is that approval already, so it joins
+ * the team library (this is also what keeps a PC's automatic first seed, sent
+ * by the hub's owner, reaching every box).
+ */
+function personalOwner(writer: SkillWriter): string | null {
+  return writer.admin ? null : writer.userId;
 }
 
 /** A box owned by `ownerUserId` gets this skill: a team skill, or its owner's own. */

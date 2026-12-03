@@ -1442,10 +1442,10 @@ export async function openSqliteHistoryRepo(
       return (
         db
           .prepare(
-            'SELECT key, box_id FROM history_sessions WHERE user_id IS NULL AND key > ? ORDER BY key LIMIT ?',
+            'SELECT key, box_id, host_id FROM history_sessions WHERE user_id IS NULL AND key > ? ORDER BY key LIMIT ?',
           )
           .all(afterKey, limit) as Row[]
-      ).map((r) => ({ key: String(r.key), boxId: s(r.box_id) }));
+      ).map((r) => ({ key: String(r.key), boxId: s(r.box_id), hostId: s(r.host_id) }));
     },
     async setSessionUser(key, userId) {
       db.prepare('UPDATE history_sessions SET user_id = ? WHERE key = ? AND user_id IS NULL').run(

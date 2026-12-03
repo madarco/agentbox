@@ -243,7 +243,10 @@ async function placementOfBoxId(
 async function openHistoryService(
   dbPath: string,
   archiveDir: string,
-  people: Pick<Parameters<typeof createHistoryService>[0], 'ownerOf' | 'defaultUser'>,
+  people: Pick<
+    Parameters<typeof createHistoryService>[0],
+    'ownerOf' | 'hostOwnerOf' | 'defaultUser'
+  >,
 ): Promise<HistoryService> {
   const { openSqliteHistoryRepo } = await import('./lib/history-sqlite');
   const { fsHistoryArchive } = await import('./lib/history-archive-fs');
@@ -742,6 +745,9 @@ async function main(): Promise<void> {
   const history = await openHistoryService(HISTORY_DB_PATH, HISTORY_ARCHIVE_DIR, {
     ownerOf: (boxId) =>
       globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
+    // A host session's computer: its enrolled device's owner.
+    hostOwnerOf: async (hostId) =>
+      globalThis.__AGENTBOX_HUB_DEVICES?.list().find((d) => d.id === hostId)?.userId ?? null,
     defaultUser: firstOwner,
   }).catch((e: unknown) => {
     process.stdout.write(

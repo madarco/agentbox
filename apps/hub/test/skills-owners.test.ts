@@ -1,7 +1,9 @@
 // A person's own skills and the team library: who may add a version, who
 // moves a skill into the team library, and which skills a box's owner gets.
 import { describe, expect, it } from 'vitest';
+import { writeTar } from '@agentbox/sandbox-core';
 import { previewSkillSet } from '../app/(skills)/lib/skill-bindings';
+import { createSkillProposals } from '../app/(skills)/lib/skill-proposals';
 import { reassignBoxSkills } from '../app/(skills)/lib/skill-reassign';
 import {
   discardSkill,
@@ -43,11 +45,13 @@ async function refusal(p: Promise<unknown>): Promise<Record<string, unknown> | u
 }
 
 describe('skill owners', () => {
-  it('a new skill is the writer’s own; an operator key adds a team skill', async () => {
+  it('a member’s new skill is their own; an admin or an operator key adds a team skill', async () => {
     const store = memStore();
     await put(store, 'mine', 'a', A);
     await put(store, 'shared', 'b', OPERATOR);
     await put(store, 'old', 'c');
+    await put(store, 'seeded', 'd', ADMIN);
+    expect((await readSkillMeta(store, 'seeded'))?.userId).toBeUndefined();
     expect((await readSkillMeta(store, 'mine'))?.userId).toBe('user-a');
     expect((await readSkillMeta(store, 'shared'))?.userId).toBeUndefined();
     expect((await readSkillMeta(store, 'old'))?.userId).toBeUndefined();
@@ -148,5 +152,37 @@ describe('reassign step', () => {
       'box-1',
     );
     expect(failed).toEqual({ status: 'failed', detail: 'timed out' });
+  });
+});
+
+describe('box proposals', () => {
+  const tarOf = (name: string, body: string): Buffer =>
+    writeTar([
+      {
+        path: 'SKILL.md',
+        mode: 0o644,
+        data: Buffer.from(`---\nname: ${name}\ndescription: d\n---\n${body}\n`),
+      },
+    ]);
+
+  it("refuses a box's proposal over another person's skill, and gives a new one to the box's owner", async () => {
+    const store = memStore();
+    await put(store, 'bobs', 'a', B);
+    const proposals = createSkillProposals({
+      store,
+      approve: () => Promise.resolve(true),
+      ownerOf: async (boxId) => (boxId === 'box-a' ? 'user-a' : null),
+      changed: () => undefined,
+    });
+    const box = { id: 'box-a', name: 'a' };
+    await expect(
+      proposals.propose({ name: 'bobs', tarball: tarOf('bobs', 'mine now'), box }),
+    ).rejects.toThrow(/cannot use/);
+    expect((await readSkillMeta(store, 'bobs'))?.userId).toBe('user-b');
+    const r = await proposals.propose({ name: 'fresh', tarball: tarOf('fresh', 'x'), box });
+    expect(r.status).toBe('pending');
+    // The approval resolves at once; its import runs right after.
+    await new Promise((res) => setTimeout(res, 50));
+    expect((await readSkillMeta(store, 'fresh'))?.userId).toBe('user-a');
   });
 });

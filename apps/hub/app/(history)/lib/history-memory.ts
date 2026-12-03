@@ -131,8 +131,8 @@ const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('he
 export interface MemoryServiceDeps {
   repo: MemoryRepo;
   now?: () => number;
-  /** The owner of box `boxId`, the writer of what it ships. */
-  ownerOf?: (boxId: string) => Promise<string | null>;
+  /** The owner of box `boxId`, the writer of what it ships (undefined: a box this hub does not know). */
+  ownerOf?: (boxId: string) => Promise<string | null | undefined>;
   /** The writer of a host copy (this hub's PC): its first owner; null without users. */
   defaultUser?: () => Promise<string | null>;
 }
@@ -141,8 +141,13 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
   const { repo } = deps;
   const writerOf = async (origin: MemoryOrigin): Promise<string | null> => {
     try {
-      const own = origin.boxId ? await deps.ownerOf?.(origin.boxId) : null;
-      return own || ((await deps.defaultUser?.()) ?? null);
+      if (origin.boxId) {
+        const own = await deps.ownerOf?.(origin.boxId);
+        // An unknown box names nobody rather than the wrong person.
+        if (own === undefined && deps.ownerOf) return null;
+        if (own) return own;
+      }
+      return (await deps.defaultUser?.()) ?? null;
     } catch {
       return null;
     }

@@ -144,7 +144,7 @@ Without a flag a box gets every library skill. The choice is recorded on the box
 
 #### Your skills and the team library
 
-On a [hub with accounts](/docs/deployed-hub#who-a-box-belongs-to), a skill belongs to the person who added it: uploaded from their computer, added from git or a marketplace, written in the web editor, or proposed by one of their boxes and approved. Only the boxes that person owns get it. Skills nobody owns form the **team library**, which every box gets. The skills a hub held before it had accounts, and skills added with the admin token or the API key, are team skills. A local hub has no accounts, so every skill is a team skill and nothing changes.
+On a [hub with accounts](/docs/deployed-hub#who-a-box-belongs-to), a skill a member adds belongs to them: uploaded from their computer, written in the web editor, or proposed by one of their boxes and approved. Only the boxes that person owns get it. Skills nobody owns form the **team library**, which every box gets. A skill an admin or owner adds goes straight into the team library (their add is the approval), and so do the skills a hub held before it had accounts and skills added with the admin token or the API key. A local hub has no accounts, so every skill is a team skill and nothing changes.
 
 A box therefore gets the team library plus its owner's own skills, narrowed by the bindings and create flags below. Another person's skill never reaches it, even when a create flag names it. When a box changes owner, it pulls the new owner's set and drops the old owner's.
 

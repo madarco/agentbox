@@ -99,6 +99,66 @@ describe('session person', () => {
     });
   });
 
+  it('names nobody for a box this hub does not know yet, so the backfill can', async () => {
+    const owners: Record<string, string> = {};
+    const repo = await openSqliteHistoryRepo(':memory:');
+    const svc = createHistoryService({
+      repo,
+      archive: memArchive(),
+      retentionDays: 90,
+      ownerOf: async (boxId) => (boxId in owners ? owners[boxId] : undefined),
+      hostOwnerOf: async (hostId) => (hostId === 'dev-b' ? 'user-b' : null),
+      defaultUser: async () => 'user-first',
+    });
+    await svc.ingest(
+      frame({ boxId: 'late', boxName: 'l' }, 'abab1111-0000-0000-0000-00000000000a'),
+    );
+    await svc.ingest(
+      frame(
+        { kind: 'host', hostId: 'dev-b' } as HistoryFrame['origin'],
+        'abab1111-0000-0000-0000-00000000000b',
+      ),
+    );
+    // A host frame stored before the device's owner was sent along.
+    const before = await repo.listSessions(ALL_ORGANIZATIONS);
+    expect(before.find((r) => r.boxId === 'late')?.userId).toBeNull();
+    owners.late = 'user-a';
+    await svc.backfillUsers();
+    const rows = await repo.listSessions(ALL_ORGANIZATIONS);
+    expect(rows.find((r) => r.boxId === 'late')?.userId).toBe('user-a');
+  });
+
+  it("backfills a host session with its computer's owner", async () => {
+    const repo = await openSqliteHistoryRepo(':memory:');
+    const first = { id: null as string | null };
+    const svc = createHistoryService({
+      repo,
+      archive: memArchive(),
+      retentionDays: 90,
+      hostOwnerOf: async (hostId) => (hostId === 'dev-b' ? 'user-b' : null),
+      defaultUser: async () => first.id,
+    });
+    await svc.ingest(
+      frame(
+        { kind: 'host', hostId: 'dev-b' } as HistoryFrame['origin'],
+        'acac1111-0000-0000-0000-00000000000c',
+      ),
+    );
+    await svc.ingest(
+      frame(
+        { kind: 'host', hostId: 'pc-hub' } as HistoryFrame['origin'],
+        'acac1111-0000-0000-0000-00000000000d',
+      ),
+    );
+    first.id = 'user-first';
+    expect(await svc.backfillUsers()).toBe(2);
+    const rows = await repo.listSessions(ALL_ORGANIZATIONS);
+    expect(Object.fromEntries(rows.map((r) => [r.hostId, r.userId]))).toEqual({
+      'dev-b': 'user-b',
+      'pc-hub': 'user-first',
+    });
+  });
+
   it('names nobody on a hub without users', async () => {
     const { svc, repo } = await service({}, null);
     await svc.ingest(
@@ -156,7 +216,7 @@ describe('history boxes', () => {
   it('finds the owner from the record, then the registration', async () => {
     expect(await boxes.ownerOf('rec-a')).toBe('user-a');
     expect(await boxes.ownerOf('reg-b')).toBe('user-b');
-    expect(await boxes.ownerOf('nope')).toBeNull();
+    expect(await boxes.ownerOf('nope')).toBeUndefined();
   });
 
   it('refuses a box another organization holds, or one this hub never knew', async () => {
@@ -197,9 +257,14 @@ describe('memory writer', () => {
 });
 
 describe('POST /history/chunks', () => {
-  it("refuses a frame naming a box outside the caller's organization", async () => {
+  async function run(withUsers: boolean) {
     const { dispatchHistory } = await import('./_history-dispatch');
-    const { svc, repo } = await service({ 'box-a': 'user-a' }, 'user-first');
+    const { svc, repo } = await service({ 'box-a': 'user-a' }, withUsers ? 'user-first' : null);
+    const env = { ...process.env };
+    if (withUsers) {
+      process.env.AGENTBOX_HUB_PROFILE = 'hetzner';
+      process.env.BETTER_AUTH_SECRET = 'test-secret';
+    }
     globalThis.__AGENTBOX_HUB_HISTORY = svc;
     globalThis.__AGENTBOX_HUB_BOX_OWNERS = historyBoxes({
       records: async () => [{ id: 'box-a', ownerUserId: 'user-a' }],
@@ -213,19 +278,32 @@ describe('POST /history/chunks', () => {
             body: JSON.stringify(f),
           }),
         );
-      const forged = await post(
+      const unknown = await post(
         frame({ boxId: 'someone-elses', boxName: 'x' }, '99991111-0000-0000-0000-000000000008'),
       );
-      expect(forged.status).toBe(404);
-      expect(await repo.listSessions(ALL_ORGANIZATIONS)).toHaveLength(0);
       const real = await post(
         frame({ boxId: 'box-a', boxName: 'a' }, '99991111-0000-0000-0000-000000000009'),
       );
-      expect(real.status).toBe(200);
-      expect((await repo.listSessions(ALL_ORGANIZATIONS))[0]?.userId).toBe('user-a');
+      return {
+        unknown: unknown.status,
+        real: real.status,
+        rows: await repo.listSessions(ALL_ORGANIZATIONS),
+      };
     } finally {
+      process.env = env;
       globalThis.__AGENTBOX_HUB_HISTORY = undefined;
       globalThis.__AGENTBOX_HUB_BOX_OWNERS = undefined;
     }
+  }
+
+  it("refuses, on a hub with users, a frame naming a box outside the caller's organization", async () => {
+    const r = await run(true);
+    expect(r).toMatchObject({ unknown: 404, real: 200 });
+    expect(r.rows.map((s) => [s.boxId, s.userId])).toEqual([['box-a', 'user-a']]);
+  });
+
+  it('takes frames as before on a hub without users', async () => {
+    const r = await run(false);
+    expect(r).toMatchObject({ unknown: 200, real: 200 });
   });
 });

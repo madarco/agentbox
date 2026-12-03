@@ -18,7 +18,8 @@ export interface HistoryBoxSources {
 }
 
 export interface HistoryBoxes {
-  ownerOf(boxId: string): Promise<string | null>;
+  /** The box's owner; null for a box this hub knows with no owner; undefined for one it does not know. */
+  ownerOf(boxId: string): Promise<string | null | undefined>;
   inOrganization(boxId: string, organizationId: string): Promise<boolean>;
 }
 
@@ -29,7 +30,8 @@ export function historyBoxes(src: HistoryBoxSources): HistoryBoxes {
       // The record is the hub's own copy, the one a reassign changes first.
       const rec = await record(boxId);
       if (rec) return rec.ownerUserId ?? null;
-      return (await src.registration(boxId, null))?.ownerUserId ?? null;
+      const reg = await src.registration(boxId, null);
+      return reg ? (reg.ownerUserId ?? null) : undefined;
     },
     async inOrganization(boxId, organizationId) {
       const rec = await record(boxId);

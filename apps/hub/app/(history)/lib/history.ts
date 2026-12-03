@@ -418,7 +418,7 @@ export interface HistoryRepo {
   sessionsWithoutUser(
     afterKey: string,
     limit: number,
-  ): Promise<Array<{ key: string; boxId: string | null }>>;
+  ): Promise<Array<{ key: string; boxId: string | null; hostId: string | null }>>;
   /** Stamp the person on a session that has none (never overwrites one). */
   setSessionUser(key: string, userId: string): Promise<void>;
   /** Box sessions whose placement was never stamped, keyed after `afterKey`. */
@@ -556,8 +556,13 @@ export interface HistoryServiceDeps {
    * cannot tell (no ledger): the session is asked again later, not marked.
    */
   placementOf?: (boxId: string) => Promise<BoxPlacement | null>;
-  /** The owner of box `boxId` (its record, else its registration); null when it has none. */
-  ownerOf?: (boxId: string) => Promise<string | null>;
+  /**
+   * The owner of box `boxId` (its record, else its registration): null when the
+   * box has none, undefined when this hub does not know the box (yet).
+   */
+  ownerOf?: (boxId: string) => Promise<string | null | undefined>;
+  /** The owner of the enrolled computer `hostId`; null or undefined when none is known. */
+  hostOwnerOf?: (hostId: string) => Promise<string | null | undefined>;
   /**
    * Whose a session is when nothing else says: the hub's first owner on a hub
    * with users, null without users (then nothing is stamped).
@@ -708,14 +713,24 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     }
   };
 
-  /** The person a new session runs for; a failed lookup leaves it to the backfill. */
+  /**
+   * The person a new session runs for: the box's owner, the host's device
+   * owner, else the hub's first owner. A box this hub does not know yet gets
+   * nobody, so a later file or the backfill names the right person.
+   */
   const userFor = async (
     boxId: string | null,
     hostUserId?: string | null,
   ): Promise<string | null> => {
     try {
-      const own = boxId ? await deps.ownerOf?.(boxId) : hostUserId;
-      return own || ((await deps.defaultUser?.()) ?? null);
+      if (boxId) {
+        const owner = await deps.ownerOf?.(boxId);
+        if (owner === undefined && deps.ownerOf) return null;
+        if (owner) return owner;
+      } else if (hostUserId) {
+        return hostUserId;
+      }
+      return (await deps.defaultUser?.()) ?? null;
     } catch {
       return null;
     }
@@ -1229,7 +1244,11 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
         const rows = await repo.sessionsWithoutUser(after, 200);
         if (rows.length === 0) break;
         for (const r of rows) {
-          const owner = r.boxId ? await deps.ownerOf?.(r.boxId).catch(() => null) : null;
+          const owner = r.boxId
+            ? await deps.ownerOf?.(r.boxId).catch(() => null)
+            : r.hostId
+              ? await deps.hostOwnerOf?.(r.hostId).catch(() => null)
+              : null;
           await repo.setSessionUser(r.key, owner || fallback);
           done++;
         }

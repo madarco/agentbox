@@ -1,6 +1,6 @@
-// Whose a library skill is, as requests and payloads see it. A skill added by a
-// person is their own: only their boxes get it, until an admin moves it into
-// the team library that every box gets. A hub without users has no person on
+// Whose a library skill is, as requests and payloads see it. A skill a member
+// adds is their own: only their boxes get it, until an admin moves it into the
+// team library that every box gets (an admin's own adds go there directly). A hub without users has no person on
 // any request, so every skill stays a team skill, as before owners.
 import { userNames } from '../../(iam)/lib/people';
 import { isRoleHigherOrEqual, type MemberRole } from '../../../lib/permissions';
