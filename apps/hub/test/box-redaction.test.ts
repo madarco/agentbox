@@ -20,15 +20,14 @@ describe('redactBoxForRole', () => {
     expect(redactBoxesForRole([box], 'owner')[0]).toBe(box);
   });
 
-  it('nulls the VNC link, drops preview URLs and strips userinfo for a member', () => {
+  it('keeps the VNC link and preview URLs for a member, and strips userinfo', () => {
     const r = redactBoxForRole(box, 'member');
-    expect(r.vncUrl).toBeNull();
-    expect(r.previewUrls).toBeUndefined();
+    expect(r.vncUrl).toBe(box.vncUrl);
+    expect(r.previewUrls).toEqual(box.previewUrls);
     expect(r.originUrl).toBe('https://github.com/o/r.git');
     expect(r.webUrl).toBe(box.webUrl);
-    expect(JSON.stringify(r)).not.toContain('s3cret');
     expect(JSON.stringify(r)).not.toContain('ghp_token');
-    expect(JSON.stringify(redactBoxesForRole([box], 'member'))).not.toContain('tok.proxy');
+    expect(JSON.stringify(redactBoxesForRole([box], 'member'))).toContain('tok.proxy');
   });
 
   it('keeps an absent VNC link absent', () => {

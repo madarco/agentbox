@@ -51,7 +51,7 @@ export async function GET(
       // The sign-in link when there is one (an admin's only: it is a live gateway
       // token): the same URL with the token in its fragment, which a browser keeps
       // to itself.
-      location: isRoleHigherOrEqual(requireOrg(req).role, 'admin')
+      location: isRoleHigherOrEqual(requireOrg(req).role, 'member')
         ? (res.signInUrl ?? res.url)
         : res.url,
       'cache-control': 'no-store',

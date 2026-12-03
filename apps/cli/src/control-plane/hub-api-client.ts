@@ -1402,6 +1402,20 @@ export interface BoxAccountSwitchView {
   restarted: boolean;
 }
 
+/** A box's reassign, as `POST`/`GET /boxes/{id}/assign` answer it. */
+export interface HubApiAssignJob {
+  jobId: string;
+  boxId: string;
+  status: 'running' | 'done' | 'failed';
+  from?: { id: string; name: string };
+  to: { id: string; name: string };
+  by?: { id: string; name: string };
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  steps: Array<{ name: string; ok: boolean; ms: number; note?: string }>;
+}
+
 /** An error carrying the `/api/v1` envelope's code + HTTP status (+ optional details). */
 export class HubApiError extends Error {
   constructor(
@@ -1671,6 +1685,21 @@ export class HubApiClient {
     // Spread: an interface has no index signature, the contract's open `opts` does.
     const opts = body.opts && { ...body.opts };
     return this.call((api) => api.boxes.create({ body: { ...body, opts } }));
+  }
+
+  /** Make box `id` a member's (default: the caller's). A job: follow it with `assignStatus`. */
+  assignBox(id: string, userId?: string): Promise<HubApiAssignJob> {
+    return this.call((api) => api.boxes.assign({ params: { id }, body: userId ? { userId } : {} }));
+  }
+
+  /** The box's latest reassign. */
+  assignStatus(id: string): Promise<HubApiAssignJob> {
+    return this.call((api) => api.boxes.assignStatus({ params: { id } }));
+  }
+
+  /** Whether the caller may attach to box `id`; throws `not_box_owner` / `reassigning` if not. */
+  attachCheck(id: string): Promise<{ ok: true }> {
+    return this.call((api) => api.boxes.attach({ params: { id } }));
   }
 
   /** Create-job status (poll until done/failed). */

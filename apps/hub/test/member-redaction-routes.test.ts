@@ -58,15 +58,15 @@ function as(actor: string, role?: string, path = '/api/v1/boxes'): Request {
 const params = { params: Promise.resolve({ id: 'b1' }) };
 
 describe('box payload below admin', () => {
-  it('a member gets no VNC password or preview token, list and one', async () => {
+  // Every member works on every box of the organization, VNC included.
+  it('a member gets the VNC link and preview URLs, list and one', async () => {
     const l = await (await list.GET(as('session', 'member'))).text();
     const o = await (await one.GET(as('session', 'member'), params)).text();
     const r = await (await list.GET(as('session', 'member', '/api/v1/boxes?ref=b1'))).text();
     for (const body of [l, o, r]) {
-      expect(body).not.toContain('s3cret');
-      expect(body).not.toContain('tok.proxy');
+      expect(body).toContain('s3cret');
+      expect(body).toContain('tok.proxy');
     }
-    expect(JSON.parse(o)).toMatchObject({ vncUrl: null, webUrl: 'http://127.0.0.1:3000/' });
   });
 
   it('an admin and every non-user actor keep the payload', async () => {
@@ -97,18 +97,10 @@ async function rpc(procedure: string, role: string, input?: unknown): Promise<st
 describe('over RPC', () => {
   const one = { params: { id: 'b1' } };
 
-  it('a member gets no VNC password, preview token or sign-in token', async () => {
-    for (const body of [
-      await rpc('list', 'member'),
-      await rpc('list', 'member', { query: { ref: 'b1' } }),
-      await rpc('get', 'member', one),
-      await rpc('web', 'member', one),
-    ]) {
-      expect(body).not.toContain('s3cret');
-      expect(body).not.toContain('tok.proxy');
-      expect(body).not.toContain('gw-secret');
-    }
-    expect(JSON.parse(await rpc('get', 'member', one))).toMatchObject({ json: { vncUrl: null } });
+  it('a member gets the VNC password, preview token and sign-in token', async () => {
+    expect(await rpc('list', 'member')).toContain('s3cret');
+    expect(await rpc('get', 'member', one)).toContain('tok.proxy');
+    expect(await rpc('web', 'member', one)).toContain('gw-secret');
   });
 
   it('an admin gets them', async () => {
@@ -119,16 +111,12 @@ describe('over RPC', () => {
 });
 
 describe('the web link below admin', () => {
-  it('a member gets the plain URL, never the sign-in token', async () => {
+  it('a member is signed in too', async () => {
     const api = await webApi.GET(as('session', 'member'), params);
-    expect(await api.json()).toEqual({
-      url: 'http://127.0.0.1:3000/',
-      signInUrl: null,
-      signInPending: false,
-    });
+    expect(await api.json()).toMatchObject({ signInUrl: SIGN_IN });
     const page = await webPage.GET(as('session', 'member', '/boxes/b1/web'), params);
     expect(page.status).toBe(302);
-    expect(page.headers.get('location')).toBe('http://127.0.0.1:3000/');
+    expect(page.headers.get('location')).toBe(SIGN_IN);
   });
 
   it('an admin is signed in', async () => {

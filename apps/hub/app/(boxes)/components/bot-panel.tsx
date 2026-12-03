@@ -95,6 +95,7 @@ export function BotPanel({ box }: { box: Box }) {
   const [cloneOpen, setCloneOpen] = useState(false);
   const [latest, setLatest] = useState<{ stamp: string; state: boolean } | null>(null);
   const denied = useDenied('manageBoxes');
+  const cannotCreate = useDenied('createBoxes');
   // A synthetic create-job row has no container: neither action can work on it.
   const synthetic = box.id.startsWith('job:');
   const offline = box.status !== 'running';
@@ -192,7 +193,8 @@ export function BotPanel({ box }: { box: Box }) {
           <Button
             variant="outline"
             size="sm"
-            disabled={offline || Boolean(denied)}
+            disabled={offline || Boolean(denied) || Boolean(cannotCreate)}
+            title={cannotCreate ?? undefined}
             onClick={() => setCloneOpen(true)}
           >
             <Icons.copy />

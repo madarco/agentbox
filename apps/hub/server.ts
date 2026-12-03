@@ -174,10 +174,18 @@ function bearerOf(header: string | undefined): string {
 
 /** The devices service in the relay's terms (it carries no hub types). */
 function relayDeviceAuth(devices: DeviceService): {
-  verify(token: string): { id: string; label: string; tenant: TenantScope } | null;
+  verify(
+    token: string,
+  ): { id: string; label: string; tenant: TenantScope; userId: string | null } | null;
   onRevoked(listener: (deviceId: string) => void): () => void;
+  ownerOf(deviceId: string): string | null | undefined;
 } {
   return {
+    // Whose computer it is, for routing an owned box's host requests.
+    ownerOf: (deviceId) => {
+      const d = devices.list().find((x) => x.id === deviceId && x.revokedAt === null);
+      return d ? d.userId : undefined;
+    },
     verify: (token) => {
       const d = devices.verifyToken(token);
       return d
@@ -185,6 +193,7 @@ function relayDeviceAuth(devices: DeviceService): {
             id: d.id,
             label: d.label,
             tenant: { organizationId: d.organizationId, teamId: d.teamId },
+            userId: d.userId,
           }
         : null;
     },

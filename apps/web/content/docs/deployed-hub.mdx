@@ -101,10 +101,12 @@ and a restart never changes who belongs to it, except that the seeded admin is m
 if it no longer is a member.
 
 Each account has a role in the organization. An **owner** does everything, including members and
-enrolled computers. An **admin** makes every other change: boxes, projects, approvals, settings.
-A **member** reads: they see the boxes, projects, approvals, usage and history and open a box's web
-page, but every change is refused, and custody, sign-ins in progress and VNC stay closed to them. The
-pages hide or switch off the controls a role cannot use and say which role they need.
+enrolled computers. An **admin** also creates boxes and changes projects, settings and the shared
+subscriptions. A **member** works on every box of the organization: starts, stops, pauses and
+destroys it, pushes from it, restarts its services, opens VNC, takes checkpoints and backups,
+reassigns it and answers its approvals. Members do not create boxes yet, and custody, sign-ins in
+progress, projects and settings stay closed to them. The pages hide or switch off the controls a
+role cannot use and say which role they need.
 A role change or a removal applies to that person's next request. The API key acts as an owner and
 an enrolled computer as an admin; see [Roles](/docs/api#roles) for the full table.
 
@@ -131,11 +133,11 @@ password, and is signed in. Someone who already has an account enters its passwo
 link is shown only once (the hub keeps a hash of it); if it is lost, **New link** makes another and
 the old one stops working. A link works once, and **Revoke** stops it at once.
 
-| Role   | Can                                                                                |
-| ------ | ---------------------------------------------------------------------------------- |
-| Owner  | Everything, including roles, the two-step requirement and everyone's devices.      |
-| Admin  | Every write on boxes, projects and settings; invite and remove admins and members. |
-| Member | Read boxes, projects, approvals, usage and history; enroll their own computers.    |
+| Role   | Can                                                                                          |
+| ------ | -------------------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and everyone's devices.                |
+| Admin  | Create boxes; every write on projects and settings; invite and remove admins and members.    |
+| Member | Work on every box, reassign it, answer approvals; read the rest; enroll their own computers. |
 
 Only an owner changes roles, and an admin cannot invite or make owners. The organization always
 keeps an owner: the last one cannot be removed, demoted, or leave. Removing someone revokes every
@@ -162,9 +164,31 @@ The box page, `agentbox ls` (an OWNER column) and the API show the owner and the
 Re-registering a box (a start, a resume, a hub restart) never changes its owner. Manager sessions
 and create jobs have an owner too.
 
-Ownership is shown, not enforced: every member who could act on a box before still can. Later
-releases will use it to run a box on its owner's subscription and git identity, and to keep
-terminals to the owner. When a hub that already had accounts upgrades, it gives every box, job and
+**Only the owner attaches.** `agentbox attach`, `shell`, `open` and `code`, and the agent commands'
+`attach` and `start`, ask the hub first. Anyone else is told whose box it is:
+
+```text
+box api-fix is assigned to Ada; run `agentbox assign api-fix` to take it
+```
+
+A box with no owner can be attached by anyone. To work in someone's box, **reassign** it to
+yourself: `agentbox assign <box>` (or `--to <user-id>` for someone else), or **Assign** in the box's
+menu on the web. Any member may reassign any box. The hub records who did it in the activity log
+(`box.assigned`), and it detaches whoever was attached, so two people never type into one session.
+Nobody attaches while a reassign is running. After a reassign, the box's file copies and host
+requests go to the new owner's computers, never the previous owner's.
+
+<Callout type="warn">
+  The attach rule keeps teammates from stepping on each other. It is not a security boundary.
+  Members share the hub's keys and, on cloud providers, the provider's own key, and a CLI older than
+  this release attaches without asking. Treat everyone in the organization as trusted.
+</Callout>
+
+**Approvals** go to the box's owner first: their own are listed first, and every approval names
+its box's owner. Any member may answer any approval, and the activity log records who did
+(`approval.answered`).
+
+Later releases will also run a box on its owner's subscription and git identity. When a hub that already had accounts upgrades, it gives every box, job and
 manager it holds from before owners to its first owner (the seeded admin) once. A local hub has no
 accounts, so its boxes have no owner.
 

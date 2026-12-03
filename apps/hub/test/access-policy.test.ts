@@ -145,8 +145,7 @@ describe('the rules', () => {
     expect(requiredLevel('GET', '/boxes/b1')).toBe('member');
   });
 
-  it('keeps members off approvals, devices, secrets and VNC', () => {
-    expect(requiredLevel('POST', '/api/v1/approvals/a1/answer')).toBe('admin');
+  it('keeps members off secrets; everyone enrolls their own computers', () => {
     // Everyone enrolls their own computers; every device is an owner's.
     expect(requiredLevel('POST', '/api/v1/devices/approve')).toBe('member');
     expect(requiredLevel('POST', '/api/v1/devices/d1/revoke')).toBe('member');
@@ -156,9 +155,30 @@ describe('the rules', () => {
     expect(requiredLevel('GET', '/api/v1/custody')).toBe('admin');
     expect(requiredLevel('GET', '/api/v1/custody/agents/claude/creds')).toBe('admin');
     expect(requiredLevel('GET', '/api/v1/custody/blob/skills/x')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/boxes/b1/vnc')).toBe('admin');
-    expect(requiredLevel('GET', '/boxes/b1/vnc')).toBe('admin');
     expect(requiredLevel('GET', '/api/v1/boxes/b1/web')).toBe('member');
+  });
+
+  it('lets a member work on any box, answer approvals and VNC, but not create', () => {
+    for (const [m, p] of [
+      ['POST', '/api/v1/boxes/b1/stop'],
+      ['POST', '/api/v1/boxes/b1/assign'],
+      ['POST', '/api/v1/boxes/b1/attach'],
+      ['POST', '/api/v1/boxes/b1/git/push'],
+      ['POST', '/api/v1/boxes/b1/services/restart'],
+      ['GET', '/api/v1/boxes/b1/vnc'],
+      ['GET', '/boxes/b1/vnc'],
+      ['POST', '/api/v1/approvals/a1/answer'],
+      ['POST', '/api/v1/managers/m1/stop'],
+      ['POST', '/api/v1/workspaces/w1/managers/start'],
+    ] as const) {
+      expect([m, p, requiredLevel(m, p)]).toEqual([m, p, 'member']);
+    }
+    // Creating waits for per-owner logins (MEMBERS_CREATE_BOXES); so do the hub-wide accounts.
+    expect(requiredLevel('POST', '/api/v1/boxes')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/boxes/b1/clone')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/projects/p1/restore')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/boxes/b1/account')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/jobs/j1/login-code')).toBe('admin');
   });
 
   it('lets a member make the read-only POSTs and use MCP', () => {

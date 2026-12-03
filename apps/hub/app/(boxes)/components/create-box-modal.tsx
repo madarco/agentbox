@@ -115,7 +115,7 @@ export function CreateBoxButton({
   initialRestore?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const denied = useDenied('manageBoxes');
+  const denied = useDenied('createBoxes');
   if (denied) {
     return (
       <DisabledTip reason={denied}>

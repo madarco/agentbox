@@ -36,6 +36,7 @@ import { handleLifecycleError } from './_errors.js';
 import { codexAddUrl } from './_open-in.js';
 import { requireDockerProvider } from './_provider-guard.js';
 import { attachRelayOptions } from '../control-plane/box-plane.js';
+import { assertMayAttach } from '../lib/attach-gate.js';
 
 interface ShellOptions {
   user?: string;
@@ -332,6 +333,7 @@ export const shellCommand = new Command('shell')
         return;
       }
 
+      await assertMayAttach(box);
       const cfg = await loadEffectiveConfig(box.workspacePath, {
         cliOverrides: buildShellCliOverrides(opts),
       });
@@ -516,6 +518,7 @@ const shellAttachCommand = new Command('attach')
       const opts = this.optsWithGlobals() as ShellOptions;
       const box = await resolveBoxOrExit(idOrName);
       requireDockerProvider(box, 'shell');
+      await assertMayAttach(box);
       const cfg = await loadEffectiveConfig(box.workspacePath, {
         cliOverrides: buildShellCliOverrides(opts),
       });

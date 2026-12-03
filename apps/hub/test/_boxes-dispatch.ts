@@ -6,6 +6,8 @@ import * as box from '../app/(boxes)/api/v1/boxes/[id]/route';
 import * as action from '../app/(boxes)/api/v1/boxes/[id]/[action]/route';
 import * as account from '../app/(boxes)/api/v1/boxes/[id]/account/route';
 import * as agent from '../app/(boxes)/api/v1/boxes/[id]/agent/route';
+import * as assign from '../app/(boxes)/api/v1/boxes/[id]/assign/route';
+import * as attach from '../app/(boxes)/api/v1/boxes/[id]/attach/route';
 import * as backup from '../app/(boxes)/api/v1/boxes/[id]/backup/route';
 import * as branches from '../app/(boxes)/api/v1/boxes/[id]/branches/route';
 import * as checkpoint from '../app/(boxes)/api/v1/boxes/[id]/checkpoint/route';
@@ -40,6 +42,8 @@ const ROUTES: [RegExp, Record<string, unknown>, string[]][] = [
   [new RegExp(`^/boxes/${ID}$`), box, ['id']],
   [sub('account'), account, ['id']],
   [sub('agent'), agent, ['id']],
+  [sub('assign'), assign, ['id']],
+  [sub('attach'), attach, ['id']],
   [sub('backup'), backup, ['id']],
   [sub('branches'), branches, ['id']],
   [sub('checkpoint'), checkpoint, ['id']],

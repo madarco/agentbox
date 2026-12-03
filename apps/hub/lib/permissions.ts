@@ -2,16 +2,29 @@
  * Roles inside an organization, and what each may do.
  *
  * - owner:  everything, including members, roles and everyone's devices.
- * - admin:  every write on boxes, projects and settings; invites and removes
- *           admins and members, never an owner.
- * - member: reads. Sees the boxes, projects, approvals, usage and history,
- *           and can open a box's web UI. Enrolls and revokes their own PCs.
+ * - admin:  every write on projects and settings, and creates boxes; invites and
+ *           removes admins and members, never an owner.
+ * - member: works on every box of the organization (start, stop, git, services,
+ *           VNC, checkpoints, reassign, approvals), enrolls and revokes their own
+ *           PCs, and reads everything else. Attaching is the box owner's
+ *           (lib/authz.ts).
  *
  * Pure: no runtime imports, safe on the client and in `proxy.ts`.
  */
 import type { RequestActor } from './request-actor';
 
 export type MemberRole = 'owner' | 'admin' | 'member';
+
+/**
+ * Whether members create boxes (and clone and restore them). Off until a box
+ * runs on its owner's own subscription and git identity: before that a
+ * member's box would use the hub-wide login and GitHub token.
+ */
+export const MEMBERS_CREATE_BOXES = false;
+
+const CREATORS: readonly MemberRole[] = MEMBERS_CREATE_BOXES
+  ? ['owner', 'admin', 'member']
+  : ['owner', 'admin'];
 
 export const permissions = {
   // Organization
@@ -34,8 +47,12 @@ export const permissions = {
   manageDevices: ['owner'],
   viewDevices: ['owner', 'admin', 'member'],
 
-  // Boxes: create, start, stop, destroy, git, services, checkpoints.
-  manageBoxes: ['owner', 'admin'],
+  // Boxes: start, stop, destroy, git, services, checkpoints, VNC, reassign.
+  manageBoxes: ['owner', 'admin', 'member'],
+  // Create, clone and restore a box (MEMBERS_CREATE_BOXES).
+  createBoxes: CREATORS,
+  // Move a box onto another of the hub-wide subscriptions.
+  switchBoxAccounts: ['owner', 'admin'],
   viewBoxes: ['owner', 'admin', 'member'],
   openBox: ['owner', 'admin', 'member'],
 
@@ -44,7 +61,7 @@ export const permissions = {
   viewProjects: ['owner', 'admin', 'member'],
 
   // Host-action approvals a box asks for (git push, cp, host tools).
-  answerApprovals: ['owner', 'admin'],
+  answerApprovals: ['owner', 'admin', 'member'],
   viewApprovals: ['owner', 'admin', 'member'],
 
   // LLM subscriptions and accounts: they hold credentials.
@@ -123,7 +140,7 @@ export function getRoleDescription(role: MemberRole): string {
   return {
     owner: 'Full control, including members, roles and devices',
     admin: "Every write except roles, owners and other people's devices",
-    member: 'Read-only: boxes, projects, approvals and usage; enrolls their own computers',
+    member: 'Works on every box, answers approvals, enrolls their own computers; reads the rest',
   }[role];
 }
 

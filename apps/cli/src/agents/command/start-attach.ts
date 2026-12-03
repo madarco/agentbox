@@ -42,6 +42,7 @@ import {
 import { clampSpinnerLine } from '@agentbox/cli-kit';
 import type { AgentStartOptions } from './options.js';
 import type { AgentCliSpec, HookOutput } from '@agentbox/cli-kit';
+import { assertMayAttach } from '../../lib/attach-gate.js';
 
 /**
  * The tmux session `<agent> attach` / `<agent> start` should target: the
@@ -319,6 +320,7 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
     try {
       const attachIn = resolveAttachInOption(opts);
       const box = await resolveBoxOrExit(idOrName);
+      await assertMayAttach(box);
       if ((box.provider ?? 'docker') !== 'docker') {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
           cliOverrides: attachIn ? { attach: { openIn: attachIn } } : {},
@@ -362,6 +364,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
       // auto-picks the project's single box, and tells us to treat the bound
       // `idOrName` as the first agent-args token instead.
       const { box, shifted } = await resolveBoxOrShift(idOrName);
+      await assertMayAttach(box);
       let effectiveArgs = shifted && idOrName ? [idOrName, ...agentArgs] : agentArgs;
       let resumeMode: ResumeMode | null = null;
       if (opts.continue === true && opts.resume) {

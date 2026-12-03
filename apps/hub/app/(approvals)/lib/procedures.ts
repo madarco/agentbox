@@ -6,7 +6,7 @@ import type { ActivityType } from '@agentbox/relay';
 import { timeParam } from '@/lib/time-param';
 import { redactRepoUrlsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
-import { readApprovals } from './approvals-source';
+import { approvalsForCaller } from './approval-owners';
 
 const withBackend = hub.middleware(async ({ next }) => {
   const backend = globalThis.__AGENTBOX_HUB_BACKEND;
@@ -45,7 +45,7 @@ function limitParam(raw: string | undefined): number | null {
 
 export const approvalsRouter = hub.approvals.router({
   list: hub.approvals.list.handler(async ({ context }) => ({
-    approvals: await readApprovals(context.tenant),
+    approvals: await approvalsForCaller(context),
   })),
 
   answer: hub.approvals.answer
@@ -58,6 +58,7 @@ export const approvalsRouter = hub.approvals.router({
         input.cancelled === true ? true : undefined,
         input.openedByClient === true ? true : undefined,
         context.tenant,
+        context.userId,
       );
       if (!res.ok) {
         // The not-found split of the hand-written routes' failFromAction.

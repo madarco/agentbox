@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
+import { userRefSchema } from './owners.js';
 
 // Key order is the backend's own (mapApproval): zod emits keys in schema order,
 // and the wire kept that order before the contract. `kind` and `defaultAnswer`
@@ -37,6 +38,15 @@ export const approvalSchema = z.object({
     .describe(
       '`open-link` only: the host already approved this link (safe subset + rate budget), so a client that can open URLs should claim it and open it without asking. Absent means a human has to act.',
     ),
+  owner: userRefSchema
+    .describe(
+      "The box owner's, on a hub with users: shown to them first. Any member may answer it.",
+    )
+    .optional(),
+  mine: z
+    .boolean()
+    .describe("The box is the caller's: the list puts these first. Absent on a hub without users.")
+    .optional(),
 });
 export type ApprovalView = z.infer<typeof approvalSchema>;
 
@@ -105,6 +115,8 @@ export const ACTIVITY_EVENT_TYPE_VALUES = [
   'pr.ready',
   'pr.merged',
   'pr.closed',
+  'box.assigned',
+  'approval.answered',
 ] as const;
 
 const int = z.number().int();
@@ -125,6 +137,8 @@ export const activityEventSchema = z.object({
     .describe(
       'The signed-in user whose request caused the row; absent for keys, tokens and the hub.',
     ),
+  fromUserId: z.string().optional().describe('`box.assigned`: the previous owner.'),
+  toUserId: z.string().optional().describe('`box.assigned`: the new owner.'),
   boxId: z.string().optional(),
   boxName: z.string().optional(),
   provider: z.string().optional(),

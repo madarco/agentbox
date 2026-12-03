@@ -9,6 +9,8 @@ export const API_ERROR_STATUS = {
   invalid_request: 400,
   unauthorized: 401,
   forbidden: 403,
+  // Attaching to a box someone else owns: `details.owner` names them; reassign first.
+  not_box_owner: 403,
   not_found: 404,
   // A known path or procedure called with the wrong HTTP method.
   method_not_allowed: 405,
@@ -24,6 +26,8 @@ export const API_ERROR_STATUS = {
   // The op is fine, this hub is the wrong machine for it: `details.host` names
   // the one that runs the manager, and the client retries there.
   wrong_host: 409,
+  // A reassign is moving the box; attach and a second reassign wait for it.
+  reassigning: 409,
   backend_unavailable: 503,
   // A site the hub calls on the caller's behalf (agent-box.sh for a usage share) failed.
   upstream_error: 502,

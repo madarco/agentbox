@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { Icons } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/popover';
@@ -9,6 +9,7 @@ import type { Box } from '@/lib/boxes/types';
 import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
+import { AssignModal } from './assign-modal';
 
 type LifecycleAction = 'pause' | 'resume' | 'stop' | 'destroy';
 
@@ -60,6 +61,9 @@ function useBoxOps(box: Box) {
 export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
   const { pending, run, rename, destroyMsg, router } = useBoxOps(box);
   const denied = useDenied('manageBoxes');
+  const [assignOpen, setAssignOpen] = useState(false);
+  // Only a hub with users computes `access`; reassigning means nothing elsewhere.
+  const canAssign = box.access?.reassign === true;
   const running = box.status === 'running';
   const paused = box.status === 'paused';
   const stopped = box.status === 'stopped';
@@ -137,6 +141,15 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
                 <MenuItem icon={Icons.pencil} disabled={pending} onClick={pick(rename)}>
                   Rename
                 </MenuItem>
+                {canAssign ? (
+                  <MenuItem
+                    icon={Icons.user}
+                    disabled={pending}
+                    onClick={pick(() => setAssignOpen(true))}
+                  >
+                    Assign&hellip;
+                  </MenuItem>
+                ) : null}
                 {lg ? null : (
                   <>
                     <MenuSeparator />
@@ -183,10 +196,12 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
     </Popover>
   );
 
+  const modal = assignOpen ? <AssignModal box={box} onClose={() => setAssignOpen(false)} /> : null;
   if (!lg) {
     return (
       <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
         {menu}
+        {modal}
       </div>
     );
   }
@@ -210,6 +225,7 @@ export function BoxActions({ box, size }: { box: Box; size?: 'lg' }) {
         </Button>
       )}
       {menu}
+      {modal}
     </div>
   );
 }
