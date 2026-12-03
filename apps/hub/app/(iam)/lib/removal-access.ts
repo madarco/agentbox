@@ -5,10 +5,14 @@
 // history, activity and commits keep the name.
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { AuthDb } from '@/lib/db/index';
-import { apiError } from '@agentbox/hub-api';
 import { afterMembershipDropped, deleteMembership, isLastOwner } from './members';
 import { cancelInvitationsBy, cancelInvitationsTo } from './invitations';
-import type { PlannedItem, RemovalStepDef, RemovalTarget } from './removal';
+import {
+  removalRefusal,
+  type PlannedItem,
+  type RemovalStepDef,
+  type RemovalTarget,
+} from './removal';
 
 export interface AccessStepDeps {
   authDb(): Promise<AuthDb>;
@@ -78,7 +82,7 @@ export function accessRemovalStep(deps: AccessStepDeps): RemovalStepDef {
         // to retry it, a hub with no backend has nothing else). Read-only check
         // first, so the last owner loses nothing.
         if (await isLastOwner(authDb, t.organizationId, t.memberId)) {
-          throw apiError('conflict', lastOwnerMessage);
+          throw removalRefusal(lastOwnerMessage);
         }
         await cancelTo(authDb, t.organizationId, t.email);
         await cancelInvitationsBy(authDb, t.organizationId, t.userId, null);
@@ -91,11 +95,15 @@ export function accessRemovalStep(deps: AccessStepDeps): RemovalStepDef {
             lastOwnerMessage,
           );
         } catch (err) {
-          // Another owner left in between: they stay, as they were.
+          // Not deleted: they stay as they were. The guarded delete's conflict
+          // is the last owner (another owner left in between): a refusal.
           await db
             .update(tables.user)
             .set({ deactivatedAt: null })
             .where(eq(tables.user.id, t.userId));
+          if ((err as { code?: unknown } | null)?.code === 'conflict') {
+            throw removalRefusal(lastOwnerMessage);
+          }
           throw err;
         }
       }

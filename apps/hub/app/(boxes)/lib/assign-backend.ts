@@ -2,6 +2,7 @@
 // registration, `state.json` the record, the provider reaches the box's tmux.
 import { ALL_ORGANIZATIONS, isDefaultAccount } from '@agentbox/core';
 import { dropLoginClear, loginClearOf, recordActivity } from '@agentbox/relay';
+import { removalMarksAssignStep } from './box-removal';
 import {
   findAgentSpec,
   mutateState,
@@ -57,17 +58,9 @@ registerAssignStep(
   }),
 );
 
-// After the box moved onto its new owner's subscriptions: a login a removal
-// marked for deletion was the old owner's, and the new owner's is in place now.
-registerAssignStep({
-  name: 'removal-marks',
-  async run(ctx) {
-    const marked = await loginClearOf(ctx.boxId);
-    if (marked.length === 0) return;
-    await dropLoginClear(ctx.boxId);
-    return `dropped the pending removal of ${marked.join(', ')} login(s)`;
-  },
-});
+// After the box moved onto its new owner's subscriptions: the marks of the
+// logins that move replaced go; a blocked agent's and a borrowed login's stay.
+registerAssignStep(removalMarksAssignStep({ of: loginClearOf, drop: dropLoginClear }));
 
 export function createBoxAssignBackend({ handle }: Pick<BoxBackendDeps, 'handle'>) {
   return createAssignBackend({

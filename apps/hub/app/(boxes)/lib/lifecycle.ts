@@ -1,7 +1,7 @@
 // Start, pause, resume, stop, destroy, rename, and the desktop's prep step.
 import { loadEffectiveConfig } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { deleteJob, readJob } from '@agentbox/relay';
+import { deleteJob, dropLoginClear, readJob } from '@agentbox/relay';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
   autoWriteSshConfig,
@@ -184,6 +184,8 @@ export function createLifecycleBackend(
         await provider.destroy(box, { keepSnapshot: opts?.keepSnapshot });
         // Drop the destroyed box's `~/.agentbox/ssh/config` block (regenerate from state).
         await syncAgentboxSshConfig().catch(() => {});
+        // Its pending login removals (and a blocked agent) went with it.
+        await dropLoginClear(box.id).catch(() => {});
       } catch (err) {
         // The provider teardown FAILED (no creds here, provider unreachable, ...).
         // The resource may still be running, so do NOT reap the registration (keep

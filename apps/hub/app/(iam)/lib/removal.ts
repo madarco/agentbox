@@ -15,7 +15,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Removal, RemovalItem, RemovalStep } from '@agentbox/hub-api';
+import { apiError, type Removal, type RemovalItem, type RemovalStep } from '@agentbox/hub-api';
 
 /** The person being removed, as it stood when the removal started. */
 export interface RemovalTarget {
@@ -122,6 +122,22 @@ export interface RemovalDeps {
 
 /** A newer removal of the same person, or their re-invite, took over: this run stops. */
 class Superseded extends Error {}
+
+/**
+ * The one error that ends a removal: the access step refused before changing
+ * anything (the last owner). An `apiError('conflict')` the caller answers with,
+ * marked by a plain property so it is recognised across bundles. Every other
+ * throw from any step, the access step included, is a `retry`.
+ */
+export function removalRefusal(message: string): Error {
+  return Object.assign(apiError('conflict', message), { removalRefused: true as const });
+}
+
+export function isRemovalRefusal(err: unknown): boolean {
+  return Boolean(
+    err && typeof err === 'object' && (err as { removalRefused?: unknown }).removalRefused === true,
+  );
+}
 
 /** The access step refused before changing anything (the last owner). */
 class AccessRefused extends Error {
@@ -291,9 +307,9 @@ export function createRemovalBackend(deps: RemovalDeps) {
             else delete item.note;
           }
         } catch (err) {
-          // The gate throws only when it refused before changing anything (the
-          // last owner): the removal is over, whoever ran it.
-          if (i === 0) throw new AccessRefused(err);
+          // Only a refusal ends the removal (the last owner), whoever ran it.
+          // A transient error (a busy database) is a retry like any other.
+          if (i === 0 && isRemovalRefusal(err)) throw new AccessRefused(err);
           item.status = 'retry';
           item.note = errText(err);
         }

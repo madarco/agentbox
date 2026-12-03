@@ -110,6 +110,7 @@ function world() {
     pendingApprovals: async () => [],
     hasCredential: (agent: string) => agent === 'claude',
     credentialAgents: () => ['claude'],
+    allAgents: () => ['claude'],
     consumersOf: () => [],
     stopAgent: async () => {},
     marks,

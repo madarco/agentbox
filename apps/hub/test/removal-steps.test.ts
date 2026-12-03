@@ -8,6 +8,7 @@ import {
   clearPendingLogins,
   consumersOfLogin,
   createBoxRemovalBackend,
+  removalMarksAssignStep,
 } from '../app/(boxes)/lib/box-removal';
 import { githubRemovalStep } from '../app/(user)/lib/github-removal';
 import { upsertGitAccount } from '../app/(system)/lib/git-accounts';
@@ -183,6 +184,7 @@ describe('review fixes', () => {
       accounts: async () => ({ version: 1, accounts: [] }),
       hasCredential: (a: string) => a !== 'openclaw',
       credentialAgents: () => ['claude', 'codex'],
+      allAgents: () => ['claude', 'codex'],
       consumersOf: () => [],
     } as unknown as Parameters<typeof boxLoginsRemovalStep>[0];
     // The accounts come from the start's snapshot: the rows are already gone.
@@ -244,6 +246,7 @@ describe('an agent that imported a borrowed login', () => {
     accounts: async () => ({ version: 1, accounts: [] }),
     hasCredential: (a: string) => a === 'codex',
     credentialAgents: () => ['codex'],
+    allAgents: () => ['codex', 'openclaw'],
     consumersOf: (lender: string, agents: readonly string[]) =>
       consumersOfLogin((a) => specs[a], lender, agents),
     stopAgent: async (_p: unknown, _r: unknown, a: string) => void stopped.push(a),
@@ -262,12 +265,12 @@ describe('an agent that imported a borrowed login', () => {
   } as unknown as Parameters<typeof boxLoginsRemovalStep>[0];
   const t = { ...target('u_b'), ownedAccounts: { codex: ['b_codex'] } };
 
-  it('is stopped and kept from running until the box is reassigned', async () => {
+  it('is stopped, and kept from running until the box is destroyed', async () => {
     const step = boxLoginsRemovalStep(deps);
     const items = await step.plan(t);
     expect(items.map((i) => i.id)).toEqual(['login:svc:codex', 'consumer:svc:openclaw']);
     const out = await step.run!(t, items[1]!, { wake: false });
-    expect(out).toMatch(/^stopped; .*until it is reassigned/);
+    expect(out).toMatch(/^stopped; .*recreate the box/);
     expect(stopped).toEqual(['openclaw']);
     expect(marks.get('svc')).toEqual(['consumer:openclaw']);
     // The next start stops it again and keeps the mark.
@@ -279,9 +282,49 @@ describe('an agent that imported a borrowed login', () => {
       start: async () => ({ ok: true }),
       marks: deps.marks,
     }).clearLoginsBeforeAttach('svc');
-    expect(attach).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/until the box is reassigned/),
+    expect(attach).toMatchObject({ ok: false, error: expect.stringMatching(/Recreate the box/) });
+  });
+});
+
+describe('the consumer mark and a reassign', () => {
+  it('a box that names no agents is checked for every agent, service agents too', async () => {
+    const specs: Record<string, { modelAuth?: { sources: { kind: string; agent?: string }[] } }> = {
+      openclaw: { modelAuth: { sources: [{ kind: 'agent', agent: 'codex' }] } },
+    };
+    const deps = {
+      boxes: async () => [
+        { id: 'old', name: 'old', borrowed: ['codex'], accounts: { codex: 'b_codex' } },
+      ],
+      accounts: async () => ({ version: 1, accounts: [] }),
+      hasCredential: (a: string) => a === 'codex',
+      credentialAgents: () => ['codex'],
+      allAgents: () => ['codex', 'openclaw'],
+      consumersOf: (lender: string, agents: readonly string[]) =>
+        consumersOfLogin((a) => specs[a], lender, agents),
+    } as unknown as Parameters<typeof boxLoginsRemovalStep>[0];
+    const t = { ...target('u_b'), ownedAccounts: { codex: ['b_codex'] } };
+    expect((await boxLoginsRemovalStep(deps).plan(t)).map((i) => i.id)).toEqual([
+      'login:old:codex',
+      'consumer:old:openclaw',
+    ]);
+  });
+
+  it('drops only the marks of the logins the reassign replaced', async () => {
+    const marks = new Map([['svc', ['claude', 'codex', 'consumer:openclaw']]]);
+    const step = removalMarksAssignStep({
+      of: async (id) => marks.get(id) ?? [],
+      drop: async (id, a) =>
+        void marks.set(
+          id,
+          (marks.get(id) ?? []).filter((x) => x !== a),
+        ),
     });
+    // The box runs claude and openclaw; codex is only borrowed.
+    const note = await step.run({ boxId: 'svc', record: { agents: ['claude', 'openclaw'] } });
+    expect(marks.get('svc')).toEqual(['codex', 'consumer:openclaw']);
+    expect(note).toMatch(/still marked: codex, consumer:openclaw/);
+    // Reassigning again (to the same owner, or anyone) never lets the blocked agent run.
+    await step.run({ boxId: 'svc', record: { agents: ['claude', 'openclaw'] } });
+    expect(marks.get('svc')).toEqual(['codex', 'consumer:openclaw']);
   });
 });

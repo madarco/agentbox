@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Provider, BoxRecord } from '@agentbox/core';
 import {
   createRemovalBackend,
+  removalRefusal,
   type RemovalRecord,
   type RemovalStepDef,
   type RemovalStore,
@@ -100,7 +101,7 @@ describe('the removal runner', () => {
     const store = memoryStore();
     const steps = [
       step('access', 10, async () => {
-        throw new Error("The organization's last owner can't be removed.");
+        throw removalRefusal("The organization's last owner can't be removed.");
       }),
     ];
     const b = createRemovalBackend({ store, keysFingerprint: () => null, steps: () => steps });
@@ -113,7 +114,7 @@ describe('the removal runner', () => {
     const ran: string[] = [];
     const steps = [
       step('access', 10, async () => {
-        throw new Error("The organization's last owner can't be removed.");
+        throw removalRefusal("The organization's last owner can't be removed.");
       }),
       step('subscriptions', 20, async () => void ran.push('subscriptions')),
     ];
@@ -164,6 +165,33 @@ describe('the removal runner', () => {
     await b.sweep();
     await b.settled('u_b');
     expect(ran).toEqual(['subscriptions']);
+  });
+
+  it('a transient error in the access step is a retry, never the end of the job', async () => {
+    const store = memoryStore();
+    const ran: string[] = [];
+    let busy = true;
+    const steps = [
+      step('access', 10, async () => {
+        if (busy) throw new Error('SQLITE_BUSY: database is locked');
+      }),
+      step('subscriptions', 20, async () => void ran.push('subscriptions')),
+    ];
+    const b = createRemovalBackend({ store, keysFingerprint: () => null, steps: () => steps });
+    const started = await b.start(target, { self: false });
+    expect(started.steps[0]).toMatchObject({ status: 'retry' });
+    await b.settled('u_b');
+    expect(store.files.get('u_b')?.status).toBe('retry');
+    expect(ran).toEqual([]);
+    // The same on a sweep: still kept.
+    await b.sweep();
+    await b.settled('u_b');
+    expect(store.files.has('u_b')).toBe(true);
+    busy = false;
+    await b.sweep();
+    await b.settled('u_b');
+    expect(ran).toEqual(['subscriptions']);
+    expect(store.files.get('u_b')?.status).toBe('done');
   });
 
   it('with no backend, an access step that did not finish is an error, not ok', async () => {

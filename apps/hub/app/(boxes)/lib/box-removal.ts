@@ -45,6 +45,8 @@ export interface BoxRemovalDeps {
   hasCredential(agent: string): boolean;
   /** Every agent that declares a login (a box with no `agents` runs them all). */
   credentialAgents(): string[];
+  /** Every agent, service agents included (who may consume a borrowed login). */
+  allAgents(): string[];
   /** The agents among `agents` that import `lender`'s login into their own auth (`modelAuth`). */
   consumersOf(lender: string, agents: readonly string[]): string[];
   /** Stop `agent` in the running box: a service agent's unit, or a TUI agent's session. */
@@ -98,7 +100,7 @@ const consumerItem = (boxId: string, agent: string): string => `consumer:${boxId
 /** The mark of an agent the box must not run again until it is reassigned. */
 export const consumerMark = (agent: string): string => `consumer:${agent}`;
 const CONSUMER_NOTE =
-  'it imported the login into its own store, which the hub cannot undo: the box will not run it again until it is reassigned';
+  'it imported the login into its own store, which the hub cannot undo or replace: the box never runs it again; recreate the box (destroy it and create a new one)';
 const parseLoginItem = (id: string): { boxId: string; agent: string } => {
   const rest = id.slice('login:'.length);
   const at = rest.lastIndexOf(':');
@@ -134,7 +136,7 @@ export function boxLoginsRemovalStep(deps: BoxRemovalDeps): RemovalStepDef {
           // An agent that borrowed it has imported it into its own auth state,
           // which only its own script knows: it is stopped, and stays stopped.
           if (box.borrowed?.includes(agent)) {
-            for (const consumer of deps.consumersOf(agent, box.agents ?? deps.credentialAgents())) {
+            for (const consumer of deps.consumersOf(agent, box.agents ?? deps.allAgents())) {
               items.push({
                 id: consumerItem(box.id, consumer),
                 label: `${box.name}: stop ${consumer} (it imported the ${agent} login)`,
@@ -267,6 +269,42 @@ export function consumersOfLogin(
   );
 }
 
+/**
+ * A reassign's last step: the marks of the logins it replaced go, nothing else.
+ * The subscriptions step switches exactly the box's own agents
+ * (`record.agents`) to the new owner's accounts. A borrowed lender's login is
+ * not moved by anything, and an agent that imported one cannot be re-fed, so
+ * those marks stay until the box is destroyed.
+ */
+export function removalMarksAssignStep(marks: {
+  of(boxId: string): Promise<string[]>;
+  drop(boxId: string, agent: string): Promise<void>;
+}) {
+  return {
+    name: 'removal-marks',
+    async run(ctx: {
+      boxId: string;
+      record?: { agents?: string[] };
+      registration?: { agents?: string[] };
+    }): Promise<string | void> {
+      const moved = new Set(ctx.record?.agents ?? ctx.registration?.agents ?? []);
+      const marked = await marks.of(ctx.boxId);
+      const dropped = marked.filter((m) => !m.startsWith('consumer:') && moved.has(m));
+      for (const m of dropped) await marks.drop(ctx.boxId, m);
+      const kept = marked.filter((m) => !dropped.includes(m));
+      if (marked.length === 0) return;
+      return [
+        dropped.length > 0 ? `the new owner's login replaced ${dropped.join(', ')}` : '',
+        kept.length > 0
+          ? `still marked: ${kept.join(', ')} (not replaced by a reassign; recreate the box)`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+    },
+  };
+}
+
 // -- the wiring ------------------------------------------------------------
 
 function mergeBoxes(regs: BoxRegistration[], records: BoxRecord[]): RemovalBox[] {
@@ -343,6 +381,7 @@ export async function hubBoxRemovalDeps(): Promise<BoxRemovalDeps> {
     },
     hasCredential: (agent) => Boolean(findAgentSpec(agent)?.credential),
     credentialAgents: () => agentIds().filter((a) => Boolean(findAgentSpec(a)?.credential)),
+    allAgents: () => agentIds(),
     consumersOf: (lender, agents) => consumersOfLogin(findAgentSpec, lender, agents),
     async stopAgent(provider, record, agent) {
       const unit = findAgentSpec(agent)?.service?.name;
@@ -404,10 +443,15 @@ export async function clearPendingLogins(
   const d = deps ?? (await hubBoxRemovalDeps());
   const agents = await d.marks.of(record.id);
   for (const agent of agents) {
-    // An agent that imported a removed person's login: stopped on every start,
-    // and the mark stays until a reassign drops it.
+    // An agent that imported a removed person's login: stopped on every start.
+    // Nothing replaces that import today, so the mark stays until the box is
+    // destroyed; the box must be recreated to run it again.
     if (agent.startsWith('consumer:')) {
-      await d.stopAgent(provider, record, agent.slice('consumer:'.length));
+      const consumer = agent.slice('consumer:'.length);
+      await d.stopAgent(provider, record, consumer);
+      console.warn(
+        `[hub] ${record.name}: ${consumer} stays stopped (it imported a removed person's login); recreate the box to run it`,
+      );
       continue;
     }
     if (!d.hasCredential(agent)) {
@@ -464,7 +508,7 @@ export function createBoxRemovalBackend(deps: {
       if (blocked.length > 0) {
         return {
           ok: false,
-          error: `box ${id}'s ${blocked.join(', ')} ran on a removed person's login and stays stopped until the box is reassigned (agentbox assign ${id})`,
+          error: `box ${id}'s ${blocked.join(', ')} imported the login of a removed person into its own store, which the hub cannot replace: it stays stopped. Recreate the box (agentbox destroy ${id}, then create a new one)`,
         };
       }
       if (marks.length === 0) return { ok: true as const };
