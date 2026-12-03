@@ -173,6 +173,15 @@ export class GitHubCredentialError extends Error {
   }
 }
 
+/**
+ * True for a {@link GitHubCredentialError}, by name: the resolver can be built
+ * by another bundle of this module in the same process (the hub server), where
+ * `instanceof` against this copy's class fails.
+ */
+export function isGitHubCredentialError(err: unknown): err is GitHubCredentialError {
+  return err instanceof Error && err.name === 'GitHubCredentialError';
+}
+
 export class GitHubCredentials {
   constructor(private readonly deps: GitHubCredentialDeps) {}
 
@@ -370,7 +379,7 @@ export async function hubGitEnv(
   try {
     return (await resolver.gitEnv(base, repoUrl)).env;
   } catch (err) {
-    if (err instanceof GitHubCredentialError) throw err;
+    if (isGitHubCredentialError(err)) throw err;
     throw new GitHubCredentialError(
       repoUrl ?? '',
       `could not resolve a GitHub credential: ${maskTokens(err instanceof Error ? err.message : String(err))}`,

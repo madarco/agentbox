@@ -32,7 +32,7 @@ import {
 import { ghHostFromRemote, repoSlugFromRemote } from './git-pat.js';
 import {
   activeGitHubCredentials,
-  GitHubCredentialError,
+  isGitHubCredentialError,
   withOpenedFor,
 } from './github-credentials.js';
 import type { GitRpcResult } from './types.js';
@@ -597,7 +597,7 @@ export async function runHostGh(
       spawned = await ghAccountSpawnEnv(base, opts.accountFor);
     }
   } catch (err) {
-    if (err instanceof GitHubCredentialError) {
+    if (isGitHubCredentialError(err)) {
       return { exitCode: 1, stdout: '', stderr: `relay: ${err.message}\n` };
     }
     // Callers rely on an envelope, never a rejection.

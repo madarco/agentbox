@@ -33,6 +33,7 @@ export {
   activeGitHubCredentials,
   GitHubCredentials,
   installGitHubCredentials,
+  isGitHubCredentialError,
 } from './github-credentials.js';
 export { maskTokens } from './git-accounts.js';
 export {

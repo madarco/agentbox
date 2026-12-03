@@ -9,7 +9,7 @@ import { hub } from '@/lib/orpc';
 import { twoFactorRequirementUnmet } from '@/lib/two-factor-requirement';
 import { member, type SignedInSession } from '@/app/(iam)/lib/context';
 import { boxCreateGitIdentity, readUserGitIdentity, writeUserGitIdentity } from './git-identity';
-import { GitHubLinkError } from './github-link';
+import type { GitHubLinkError } from './github-link';
 import { githubLinks } from './github-service';
 
 /** The caller's GitHub link; `reach` adds the live installation check. */
@@ -68,9 +68,12 @@ export async function describeUserGitIdentity(userId: string): Promise<UserGitId
 }
 
 function linkError(err: unknown): never {
-  if (err instanceof GitHubLinkError) {
+  // By name: the store may come from another bundle of this module (the hub
+  // server makes it), where `instanceof` against this copy's class fails.
+  if (err instanceof Error && err.name === 'GitHubLinkError') {
+    const code = (err as GitHubLinkError).code;
     throw apiError(
-      err.code === 'upstream' ? 'upstream_error' : 'invalid_request',
+      code === 'upstream' ? 'upstream_error' : 'invalid_request',
       maskTokens(err.message),
     );
   }

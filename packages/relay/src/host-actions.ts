@@ -83,7 +83,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
-import { GitHubCredentialError, hubGitEnv } from './github-credentials.js';
+import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import {
   boxBundleCommand,
   fillBundlePrerequisites,
@@ -2238,7 +2238,7 @@ async function runGitRpc(
     gitEnv = await hubGitEnv(process.env, repoOrigin ?? '');
   } catch (err) {
     await repo.cleanup();
-    if (err instanceof GitHubCredentialError) {
+    if (isGitHubCredentialError(err)) {
       return { exitCode: 1, stdout: '', stderr: `${err.message}\n` };
     }
     throw err;

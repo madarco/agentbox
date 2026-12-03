@@ -67,7 +67,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
-import { GitHubCredentialError, hubGitEnv } from './github-credentials.js';
+import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
@@ -3073,7 +3073,7 @@ async function handleGitRpc(
   try {
     gitEnv = await hubGitEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? '');
   } catch (err) {
-    if (err instanceof GitHubCredentialError) {
+    if (isGitHubCredentialError(err)) {
       return { exitCode: 1, stdout: '', stderr: `${err.message}\n` };
     }
     throw err;

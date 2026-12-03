@@ -102,6 +102,7 @@ export {
   GitHubCredentials,
   hubGitEnv,
   installGitHubCredentials,
+  isGitHubCredentialError,
   openedForLine,
   repoRef,
   repoTokenGitEnv,
