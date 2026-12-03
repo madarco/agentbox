@@ -5,12 +5,15 @@
 // The store is files under ~/.agentbox (workspaces, tasks.json, managers.json,
 // timeline.jsonl): machine state, hub-wide, so nothing here reads the tenant.
 import { apiError, MANAGER_AGENT_NAMES, setManagerAgents } from '@agentbox/hub-api';
-import { timelineMeta } from '@/lib/timeline-actor';
+import { SESSION_HEADER, SESSION_TURN_HEADER, timelineMeta } from '@/lib/timeline-actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
 import { redactWorkspaceForRole, redactWorkspacesForRole } from '@/lib/box-redaction';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { hub, type HubRpcContext } from '@/lib/orpc';
 import { withOwnerViews } from '../../(boxes)/lib/box-owner';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
+import { assigneeForNewTask, resolveAssignee, withPeople, withPeopleOne } from './task-people';
+import { taskAssigned } from './task-notify';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 
 // The live registry when this hub has one (plugin agents included), minus the
@@ -182,16 +185,32 @@ export const workspacesRouter = hub.workspaces.router({
         ...(query.projectId ? { projectId: query.projectId } : {}),
         ...(query.boxId ? { boxId: query.boxId } : {}),
         ...(query.managerId ? { managerId: query.managerId } : {}),
+        ...(query.assigneeUserId ? { assigneeUserId: query.assigneeUserId } : {}),
       };
       const tasks = await context.backend.listTasks(params.id, filter);
       if (tasks === null) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return { tasks };
+      return { tasks: await withPeople(tasks) };
     }),
 
   addTask: w.addTask
     .use(withBackend)
     .use(jsonBody)
     .handler(async ({ context, input: { params, body } }) => {
+      // Any member may put a task on someone's list; pointing it at a box or a
+      // manager session acts on those, which stays an admin's.
+      const admin = isRoleHigherOrEqual(context.role, 'admin');
+      if (
+        !admin &&
+        (body.boxId || body.boxJobId || body.managerId || body.createdBy === 'manager')
+      ) {
+        throw apiError(
+          'forbidden',
+          'a member can add a task but not assign it to a box or a manager session; ask an admin',
+        );
+      }
+      const assigneeUserId = await assigneeForNewTask(context, body);
+      // Nor may a member's request speak for a manager session on the timeline.
+      const metaSource = admin ? context : { headers: withoutSession(context.headers) };
       const res = await context.backend.addTask(
         params.id,
         {
@@ -204,13 +223,16 @@ export const workspacesRouter = hub.workspaces.router({
           ...(body.boxId ? { boxId: body.boxId } : {}),
           ...(body.boxJobId ? { boxJobId: body.boxJobId } : {}),
           ...(body.managerId ? { managerId: body.managerId } : {}),
+          ...(assigneeUserId ? { assigneeUserId } : {}),
+          ...(context.userId ? { authorUserId: context.userId } : {}),
         },
-        await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
+        await timelineMeta(metaSource, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) {
         throw res.invalid ? apiError('invalid_request', res.error) : actionError(res.error);
       }
-      return res.task;
+      taskAssigned(res.task, context.userId);
+      return withPeopleOne(res.task);
     }),
 
   // `ids` must be an exact permutation: this order IS the priority the manager reads.
@@ -224,7 +246,7 @@ export const workspacesRouter = hub.workspaces.router({
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) throw actionError(res.error);
-      return { tasks: res.tasks };
+      return { tasks: await withPeople(res.tasks) };
     }),
 
   assignTasks: w.assignTasks
@@ -238,19 +260,30 @@ export const workspacesRouter = hub.workspaces.router({
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) throw actionError(res.error);
-      return { tasks: res.tasks };
+      return { tasks: await withPeople(res.tasks) };
     }),
 
   getTask: w.getTask.use(backendOr404('task')).handler(async ({ context, input: { params } }) => {
     const task = await context.backend.getTask(params.id, params.taskId);
     if (!task) throw apiError('not_found', `unknown task ${params.taskId}`);
-    return task;
+    return withPeopleOne(task);
   }),
 
   updateTask: w.updateTask
     .use(withBackend)
     .use(jsonBody)
     .handler(async ({ context, input: { params, body } }) => {
+      const assigneeUserId =
+        body.assigneeUserId === null
+          ? null
+          : await resolveAssignee(context, {
+              ...(body.assigneeUserId ? { assigneeUserId: body.assigneeUserId } : {}),
+              ...(body.assigneeEmail ? { assigneeEmail: body.assigneeEmail } : {}),
+            });
+      const before =
+        assigneeUserId !== undefined
+          ? await context.backend.getTask(params.id, params.taskId)
+          : null;
       const res = await context.backend.updateTask(
         params.id,
         params.taskId,
@@ -262,13 +295,17 @@ export const workspacesRouter = hub.workspaces.router({
           ...(body.dependsOn !== undefined ? { dependsOn: body.dependsOn } : {}),
           ...(body.externalRef ? { externalRef: externalRef(body.externalRef) } : {}),
           ...(body.managerId !== undefined ? { managerId: body.managerId } : {}),
+          ...(assigneeUserId !== undefined ? { assigneeUserId } : {}),
         },
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) {
         throw res.invalid ? apiError('invalid_request', res.error) : actionError(res.error);
       }
-      return res.task;
+      if (assigneeUserId && before?.assigneeUserId !== assigneeUserId) {
+        taskAssigned(res.task, context.userId);
+      }
+      return withPeopleOne(res.task);
     }),
 
   // Also drops the task from every other task's `dependsOn`.
@@ -289,7 +326,7 @@ export const workspacesRouter = hub.workspaces.router({
       await timelineMeta(context, context.backend, { wsId: params.id }),
     );
     if (!res.ok) throw actionError(res.error);
-    return res.task;
+    return withPeopleOne(res.task);
   }),
 
   assignTask: w.assignTask
@@ -303,7 +340,7 @@ export const workspacesRouter = hub.workspaces.router({
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) throw actionError(res.error);
-      return res.tasks[0]!;
+      return withPeopleOne(res.tasks[0]!);
     }),
 
   // Finished work is left finished; only an in-progress task reverts to todo.
@@ -314,7 +351,7 @@ export const workspacesRouter = hub.workspaces.router({
       await timelineMeta(context, context.backend, { wsId: params.id }),
     );
     if (!res.ok) throw actionError(res.error);
-    return res.tasks[0]!;
+    return withPeopleOne(res.tasks[0]!);
   }),
 
   // A GitHub PR sync starts in the background when the last one is over a
@@ -643,15 +680,25 @@ export const tasksRouter = hub.tasks.router({
       return next({ context: { backend: backend as HubBackend | null } });
     })
     .handler(async ({ context, input: { query } }) => ({
-      tasks: await context.backend!.listAllTasks({
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
-        ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(query.boxId ? { boxId: query.boxId } : {}),
-        ...(query.managerId ? { managerId: query.managerId } : {}),
-      }),
+      tasks: await withPeople(
+        await context.backend!.listAllTasks({
+          ...(query.status ? { status: query.status } : {}),
+          ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+          ...(query.projectId ? { projectId: query.projectId } : {}),
+          ...(query.boxId ? { boxId: query.boxId } : {}),
+          ...(query.managerId ? { managerId: query.managerId } : {}),
+          ...(query.assigneeUserId ? { assigneeUserId: query.assigneeUserId } : {}),
+        }),
+      ),
     })),
 });
+
+function withoutSession(headers: Headers): Headers {
+  const h = new Headers(headers);
+  h.delete(SESSION_HEADER);
+  h.delete(SESSION_TURN_HEADER);
+  return h;
+}
 
 function externalRef(ref: { kind: string; id: string; url?: string }) {
   return { kind: ref.kind, id: ref.id, ...(ref.url ? { url: ref.url } : {}) };

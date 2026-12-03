@@ -4,7 +4,7 @@
 // current role (a device acts with its owner's), and display names.
 //
 // Plain node with relative imports: server.ts loads it under tsx at boot.
-import { and, asc, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, eq, like } from 'drizzle-orm';
 import { DEFAULT_ORGANIZATION_ID } from '@agentbox/core';
 import type { AuthDb } from '../../../lib/db/index';
 import { toMemberRole } from '../../../lib/permissions';
@@ -51,17 +51,7 @@ export async function memberRoles(
   return rows.map((r) => ({ ...r, role: toMemberRole(r.role) }));
 }
 
-/** Display names (the name, else the email) by user id. Unknown ids are left out. */
-export async function userNames(authDb: AuthDb, ids: string[]): Promise<Map<string, string>> {
-  const unique = [...new Set(ids)];
-  if (unique.length === 0) return new Map();
-  const { db, t } = authDb;
-  const rows = await db
-    .select({ id: t.user.id, name: t.user.name, email: t.user.email })
-    .from(t.user)
-    .where(inArray(t.user.id, unique));
-  return new Map(rows.map((r) => [r.id, r.name || r.email]));
-}
+export { userNames } from '../../../lib/user-names';
 
 /**
  * Re-read every role into the device service, then revoke the devices of

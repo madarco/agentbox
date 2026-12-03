@@ -140,6 +140,13 @@ export interface WorkTask {
   managerId?: string;
   dependsOn?: string[];
   createdBy: WorkTaskCreatedBy;
+  /**
+   * The person whose list the task is on, and who it runs as. Absent on a hub
+   * without users.
+   */
+  assigneeUserId?: string;
+  /** The person who added it (the signed-in user or the device's owner). Absent without users. */
+  authorUserId?: string;
   externalRef?: WorkTaskExternalRef;
   createdAt: string;
   updatedAt: string;

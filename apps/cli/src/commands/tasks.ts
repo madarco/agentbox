@@ -77,12 +77,39 @@ function whereOf(t: HubApiTask): string {
   return 'backlog';
 }
 
-function taskRows(tasks: HubApiTask[]): string[][] {
-  return tasks.map((t) => [t.id, t.status, t.title, whereOf(t), t.projectId ?? '-']);
+/** `--for <user>`: an email, or a user id. */
+export function assigneeOf(user: string): { assigneeEmail: string } | { assigneeUserId: string } {
+  const v = user.trim();
+  return v.includes('@') ? { assigneeEmail: v } : { assigneeUserId: v };
+}
+
+/** Whose list a task is on, as one short cell. */
+function forOf(t: HubApiTask): string {
+  return t.assignee?.name ?? t.assigneeUserId ?? '-';
+}
+
+function taskRows(tasks: HubApiTask[], withFor: boolean): string[][] {
+  return tasks.map((t) => [
+    t.id,
+    t.status,
+    t.title,
+    whereOf(t),
+    t.projectId ?? '-',
+    ...(withFor ? [forOf(t)] : []),
+  ]);
 }
 
 /** Group by box the way the manager plans: one section per box, backlog last. */
 function renderByBox(tasks: HubApiTask[]): void {
+  const withFor = tasks.some((t) => t.assigneeUserId);
+  const head = ['id', 'status', 'title', 'project', ...(withFor ? ['for'] : [])];
+  const row = (t: HubApiTask) => [
+    t.id,
+    t.status,
+    t.title,
+    t.projectId ?? '-',
+    ...(withFor ? [forOf(t)] : []),
+  ];
   const groups = new Map<string, HubApiTask[]>();
   for (const t of tasks) {
     const key = whereOf(t);
@@ -95,17 +122,11 @@ function renderByBox(tasks: HubApiTask[]): void {
   for (const [box, list] of groups) {
     const done = list.filter((t) => t.status === 'done').length;
     process.stdout.write(`\n${box}  (${String(done)} / ${String(list.length)})\n`);
-    renderTable(
-      ['id', 'status', 'title', 'project'],
-      list.map((t) => [t.id, t.status, t.title, t.projectId ?? '-']),
-    );
+    renderTable(head, list.map(row));
   }
   if (backlog?.length) {
     process.stdout.write('\nBacklog\n');
-    renderTable(
-      ['id', 'status', 'title', 'project'],
-      backlog.map((t) => [t.id, t.status, t.title, t.projectId ?? '-']),
-    );
+    renderTable(head, backlog.map(row));
   }
 }
 
@@ -117,6 +138,10 @@ const addCommand = new Command('add')
   .option('-p, --project <id>', 'scope the task to one project')
   .option('--depends-on <ids>', 'comma-separated task ids this one waits on')
   .option('--box <id>', 'assign it to a box right away')
+  .option(
+    '--for <user>',
+    "put it on another member's list (email or user id); it runs as them (default: yours)",
+  )
   .option('--by-manager', 'record the manager agent as the author (default: human)')
   .option('--no-manager', 'do not attach the task to the current agent session')
   .option('--note <text>', 'why: recorded on the workspace timeline next to the task')
@@ -129,6 +154,7 @@ const addCommand = new Command('add')
         project?: string;
         dependsOn?: string;
         box?: string;
+        for?: string;
         byManager?: boolean;
         manager?: boolean;
         note?: string;
@@ -138,21 +164,30 @@ const addCommand = new Command('add')
       await withHubClient(workspaceHub(), async (client) => {
         // Inside a claude/codex session the task belongs to that session, and a
         // folder with no workspace gets one — registering the session creates it.
+        // A task for someone else is for their manager, never this session's.
+        const ownSession = opts.manager !== false && !opts.for;
         const { workspace: ws, managerId } = await mustResolveWith(() =>
-          resolveWorkspaceAndManager(client, opts.workspace, { register: opts.manager !== false }),
+          resolveWorkspaceAndManager(client, opts.workspace, { register: ownSession }),
         );
         const task = await client.addTask(ws.id, {
-          ...(managerId && opts.manager !== false ? { managerId } : {}),
+          ...(managerId && ownSession ? { managerId } : {}),
           title: title.join(' '),
           ...(opts.description ? { description: opts.description } : {}),
           ...(opts.project ? { projectId: opts.project } : {}),
           ...(opts.dependsOn ? { dependsOn: mustIds([opts.dependsOn]) } : {}),
           ...(opts.box ? { boxId: opts.box } : {}),
           ...(opts.byManager ? { createdBy: 'manager' as const } : {}),
+          ...(opts.for ? assigneeOf(opts.for) : {}),
           ...(opts.note ? { note: opts.note } : {}),
         });
         if (opts.json) process.stdout.write(JSON.stringify(task, null, 2) + '\n');
-        else log.success(`${task.id}  ${task.title}`);
+        else {
+          const forWhom =
+            task.assigneeUserId && task.assigneeUserId !== task.authorUserId
+              ? `  (for ${task.assignee?.name ?? task.assigneeUserId})`
+              : '';
+          log.success(`${task.id}  ${task.title}${forWhom}`);
+        }
       });
     },
   );
@@ -219,7 +254,14 @@ const listCommand = new Command('list')
           return;
         }
         if (opts.byBox) renderByBox(tasks);
-        else renderTable(['id', 'status', 'title', 'where', 'project'], taskRows(tasks));
+        else {
+          // A hub without users assigns no one: keep the columns it always had.
+          const withFor = tasks.some((t) => t.assigneeUserId);
+          renderTable(
+            ['id', 'status', 'title', 'where', 'project', ...(withFor ? ['for'] : [])],
+            taskRows(tasks, withFor),
+          );
+        }
       });
     },
   );
@@ -258,6 +300,8 @@ const updateCommand = new Command('update')
   .option('-p, --project <id>', 'scope the task to this project')
   .option('--no-project', 'clear the project scope')
   .option('--depends-on <ids>', 'comma-separated task ids this one waits on ("" clears)')
+  .option('--for <user>', "move it to another member's list (email or user id)")
+  .option('--no-for', 'take it off any list')
   .option('--note <text>', 'why: recorded on the workspace timeline next to the change')
   .option('-j, --json', 'print the task as JSON')
   .action(
@@ -269,6 +313,7 @@ const updateCommand = new Command('update')
         status?: string;
         project?: string | boolean;
         dependsOn?: string;
+        for?: string | boolean;
         note?: string;
         json?: boolean;
       },
@@ -287,10 +332,12 @@ const updateCommand = new Command('update')
           ...(opts.dependsOn !== undefined
             ? { dependsOn: opts.dependsOn === '' ? [] : mustIds([opts.dependsOn]) }
             : {}),
+          ...(typeof opts.for === 'string' ? assigneeOf(opts.for) : {}),
+          ...(opts.for === false ? { assigneeUserId: null } : {}),
         };
         if (Object.keys(body).length === 0) {
           log.error(
-            'nothing to update — pass at least one of --title, --description, --status, --project, --depends-on',
+            'nothing to update — pass at least one of --title, --description, --status, --project, --depends-on, --for, --no-for',
           );
           process.exit(4);
         }
@@ -357,7 +404,11 @@ const reorderCommand = new Command('reorder')
         mustIds(ids),
         opts.note ? { note: opts.note } : {},
       );
-      renderTable(['id', 'status', 'title', 'where', 'project'], taskRows(tasks));
+      const withFor = tasks.some((t) => t.assigneeUserId);
+      renderTable(
+        ['id', 'status', 'title', 'where', 'project', ...(withFor ? ['for'] : [])],
+        taskRows(tasks, withFor),
+      );
     });
   });
 

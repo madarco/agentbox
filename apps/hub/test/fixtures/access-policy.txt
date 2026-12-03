@@ -215,7 +215,7 @@ POST   /api/v1/workspaces                                         admin
 POST   /api/v1/workspaces/:id/managers/register                   admin
 POST   /api/v1/workspaces/:id/managers/start                      admin
 POST   /api/v1/workspaces/:id/rename                              admin
-POST   /api/v1/workspaces/:id/tasks                               admin
+POST   /api/v1/workspaces/:id/tasks                               member
 POST   /api/v1/workspaces/:id/tasks/:taskId                       admin
 POST   /api/v1/workspaces/:id/tasks/:taskId/assign                admin
 POST   /api/v1/workspaces/:id/tasks/:taskId/done                  admin

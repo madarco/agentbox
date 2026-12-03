@@ -12,7 +12,12 @@
 // stream degrades to heartbeats only.
 //
 // A `change` carries no data, so there is nothing of an organization to filter:
-// the refetch it triggers is the scoped read.
+// the refetch it triggers is the scoped read. The one event with data,
+// `task.assigned`, goes only to the stream of the person it names (the gate's
+// stamped user), and a client that does not know it ignores it.
+import { onTaskAssigned } from '@/app/(workspaces)/lib/task-notify';
+import { requireOrg } from '@/lib/request-scope';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -23,19 +28,24 @@ export function GET(req: Request): Response {
   const enc = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (event: string): void => {
+      const send = (event: string, data: unknown = {}): void => {
         try {
-          controller.enqueue(enc.encode(`event: ${event}\ndata: {}\n\n`));
+          controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
         } catch {
           /* stream closed between abort and interval tick */
         }
       };
       send('open');
       const unsub = notifier?.subscribe(() => send('change')) ?? (() => {});
+      const { userId } = requireOrg(req);
+      const unsubTasks = userId
+        ? onTaskAssigned(userId, (e) => send('task.assigned', e))
+        : () => {};
       const ping = setInterval(() => send('ping'), HEARTBEAT_MS);
       req.signal.addEventListener('abort', () => {
         clearInterval(ping);
         unsub();
+        unsubTasks();
         try {
           controller.close();
         } catch {

@@ -112,6 +112,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
   // Writes a member may make: POSTs that change nothing, and the MCP transport.
   {
     methods: ['POST'],
+    path: '/api/v1/workspaces/:id/tasks',
+    level: 'member',
+    why: "any member adds a task to anyone's list (a box or manager target stays an admin's, checked by the procedure)",
+  },
+  {
+    methods: ['POST'],
     path: '/api/v1/projects/:id/create-preflight',
     level: 'member',
     why: 'read-only: checks a create before it is submitted',

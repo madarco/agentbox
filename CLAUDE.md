@@ -102,8 +102,9 @@ session); building it needs a Swift 6 toolchain:
   against a remote control box) subscribes to events with the same Bearer key it uses for `/api/v1`.
   The token cookie (`agentbox_hub_token`, or the better-auth session cookie on a password profile) is
   an *additional* accepted credential for the hub's own same-origin browser fetches, not a
-  replacement. Token is `~/.agentbox/hub/token`. SSE events are refetch signals only (empty
-  `data: {}`).
+  replacement. Token is `~/.agentbox/hub/token`. SSE events are refetch signals (empty
+  `data: {}`), except `task.assigned`, which carries `{workspaceId, taskId, title, byUserId?}` and
+  goes only to the stream of the person it names.
 - **Inherently-local actions** via the installed CLI, shelled through a login shell
   (`/bin/zsh -lc 'agentbox …'`, because a GUI app has no inherited PATH): `open --in`/`open --targets`
   (terminal attach in iTerm2/cmux/Herdr), and `hub status`/`hub start` to bootstrap the hub itself.

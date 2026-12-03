@@ -246,6 +246,7 @@ export interface TaskFilter {
   boxId?: string;
   status?: WorkTaskStatus;
   managerId?: string;
+  assigneeUserId?: string;
 }
 
 export interface AddTaskInput {
@@ -258,6 +259,8 @@ export interface AddTaskInput {
   boxId?: string;
   boxJobId?: string;
   managerId?: string;
+  assigneeUserId?: string;
+  authorUserId?: string;
 }
 
 export interface UpdateTaskInput {
@@ -270,6 +273,8 @@ export interface UpdateTaskInput {
   externalRef?: WorkTaskExternalRef;
   /** `null` clears the manager; `undefined` leaves it as it was. */
   managerId?: string | null;
+  /** `null` clears the assignee; `undefined` leaves it as it was. */
+  assigneeUserId?: string | null;
 }
 
 /** A box that exists, or the create job that will become one. */
