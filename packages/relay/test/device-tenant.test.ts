@@ -84,6 +84,26 @@ it('registers for its own organization, whatever the body says', async () => {
   expect(ids(await call('GET', '/admin/registry', ADMIN))).toEqual(['mine', 'theirs']);
 });
 
+it('does not take an owner from a device, only from the admin token', async () => {
+  const owned = { ownerUserId: 'u-a', createdByUserId: 'u-b' };
+  await call('POST', '/admin/register-box', DEVICE, {
+    boxId: 'pc',
+    token: 'tp',
+    name: 'p',
+    ...owned,
+  });
+  const pc = await handle.store.getBox('pc', 'all-organizations');
+  expect(pc?.ownerUserId).toBeUndefined();
+  expect(pc?.createdByUserId).toBeUndefined();
+  await call('POST', '/admin/register-box', ADMIN, {
+    boxId: 'hub',
+    token: 'th',
+    name: 'h',
+    ...owned,
+  });
+  expect(await handle.store.getBox('hub', 'all-organizations')).toMatchObject(owned);
+});
+
 it("cannot register over, forget, or read another organization's box", async () => {
   const over = { boxId: 'mine', token: 'stolen', name: 'm' };
   expect((await call('POST', '/admin/register-box', DEVICE, over)).status).toBe(403);

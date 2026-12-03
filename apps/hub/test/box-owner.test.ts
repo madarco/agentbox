@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const members = new Map<string, string>(); // userId -> organization
+let users = true;
 const names = new Map<string, string>();
 
 vi.mock('../app/(iam)/lib/people', () => ({
+  hasUsers: () => users,
   isMember: async (userId: string, org: string) => members.get(userId) === org,
   userNames: async (ids: Iterable<string>) =>
     new Map([...ids].filter((id) => names.has(id)).map((id) => [id, names.get(id)!])),
@@ -16,6 +18,7 @@ const { backfillOwners } = await import('../app/(boxes)/lib/owner-backfill');
 const ORG = 'org_default';
 
 beforeEach(() => {
+  users = true;
   members.clear();
   names.clear();
   members.set('u-a', ORG);
@@ -63,6 +66,22 @@ describe('resolveCreateOwner', () => {
     ).toEqual({ ownerUserId: 'u-a', createdByUserId: 'u-b' });
   });
 
+  it("gives the box to the caller when the source's owner is not a member", async () => {
+    expect(
+      await resolveCreateOwner({
+        caller: { userId: 'u-b', organizationId: ORG },
+        inherited: 'u-elsewhere',
+      }),
+    ).toEqual({ ownerUserId: 'u-b', createdByUserId: 'u-b' });
+  });
+
+  it('says a hub without users has no owners', async () => {
+    users = false;
+    await expect(
+      resolveCreateOwner({ caller: { userId: null, organizationId: ORG }, requested: 'u-a' }),
+    ).rejects.toThrow(/no user accounts/);
+  });
+
   it('stamps nothing for a caller without a user (operator key, localhost hub)', async () => {
     expect(await resolveCreateOwner({ caller: { userId: null, organizationId: ORG } })).toEqual({});
   });
@@ -106,7 +125,9 @@ describe('withOwnerViews', () => {
   });
 
   it('leaves a row unchanged when neither it nor the caller has a user', async () => {
-    const rows = [{ id: 'b1', status: 'running' }];
+    const rows: { id: string; status: string; ownerUserId?: string }[] = [
+      { id: 'b1', status: 'running' },
+    ];
     expect(await withOwnerViews(rows, { userId: null }, { access: true })).toEqual(rows);
   });
 });

@@ -19,6 +19,14 @@ describe('mergeOwnerStamp', () => {
       ownerUserId: 'u-a',
     });
   });
+  it("fills a missing creator from a stamp naming the same owner, never another owner's", () => {
+    expect(
+      mergeOwnerStamp({ ownerUserId: 'u-a', createdByUserId: 'u-b' }, { ownerUserId: 'u-a' }),
+    ).toEqual({ ownerUserId: 'u-a', createdByUserId: 'u-b' });
+    expect(
+      mergeOwnerStamp({ ownerUserId: 'u-x', createdByUserId: 'u-b' }, { ownerUserId: 'u-a' }),
+    ).toEqual({ ownerUserId: 'u-a' });
+  });
   it('takes the incoming one when nothing is stored', () => {
     expect(mergeOwnerStamp({ ownerUserId: 'u-x', createdByUserId: 'u-y' }, undefined)).toEqual({
       ownerUserId: 'u-x',

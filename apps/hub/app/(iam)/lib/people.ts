@@ -21,6 +21,11 @@ export async function userNames(ids: Iterable<string>): Promise<Map<string, stri
   return new Map(rows.map((r) => [r.id, r.name || r.email]));
 }
 
+/** The hub has user accounts (the password profile). */
+export function hasUsers(): boolean {
+  return authMode() === 'password';
+}
+
 /** `userId` is a member of `organizationId` now. False on a hub without users. */
 export async function isMember(userId: string, organizationId: string): Promise<boolean> {
   if (authMode() !== 'password') return false;

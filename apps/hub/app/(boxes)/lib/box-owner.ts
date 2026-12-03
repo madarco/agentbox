@@ -7,7 +7,7 @@
 // what the caller may do (`access`), so clients do not repeat the rules.
 import { apiError } from '@agentbox/hub-api';
 import type { BoxOwnerStamp } from '@agentbox/core';
-import { isMember, userNames } from '../../(iam)/lib/people';
+import { hasUsers, isMember, userNames } from '../../(iam)/lib/people';
 import type { BoxAccess, UserRef } from '../../../lib/boxes/types';
 
 /** Who is asking, as far as ownership goes. */
@@ -33,6 +33,12 @@ export async function resolveCreateOwner(input: {
   const createdBy = caller.userId ? { createdByUserId: caller.userId } : {};
   const requested = input.requested?.trim();
   if (requested) {
+    if (!hasUsers()) {
+      throw apiError(
+        'invalid_request',
+        'this hub has no user accounts, so its boxes have no owner: leave out ownerUserId',
+      );
+    }
     if (requested !== caller.userId && !(await isMember(requested, caller.organizationId))) {
       throw apiError(
         'invalid_request',
@@ -41,7 +47,15 @@ export async function resolveCreateOwner(input: {
     }
     return { ownerUserId: requested, ...createdBy };
   }
-  const owner = input.inherited ?? caller.userId ?? undefined;
+  // What a box is made from may name someone outside the caller's organization
+  // now (a manager record is not scoped, a source's owner may have left): the
+  // box is then the caller's.
+  const inherited =
+    input.inherited &&
+    (input.inherited === caller.userId || (await isMember(input.inherited, caller.organizationId)))
+      ? input.inherited
+      : undefined;
+  const owner = inherited ?? caller.userId ?? undefined;
   return { ...(owner ? { ownerUserId: owner } : {}), ...createdBy };
 }
 

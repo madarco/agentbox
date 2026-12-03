@@ -737,6 +737,15 @@ clones VPS-side when there is no local checkout, e.g. on a control box), or
 `repos` (several repos). Same route, same `202 { jobId }` — the hub picks the
 build path internally.
 
+**For another member.** On a hub with accounts, `ownerUserId` names the member
+the box is for (default: you; with `managerId`, that manager's owner). A user who
+is not a member of your organization is refused with `400 invalid_request`. The
+box's creator is always the caller, never a body field. `GET /boxes` then
+answers `owner: { id, name }` and `createdBy: { id, name }` on the box, plus
+`access: { attach, reassign }` (what you may do with it, computed for you; for
+now it informs and nothing refuses on it). Jobs carry `owner` and `createdBy`,
+and managers carry all three. A hub without accounts answers none of them.
+
 **Several repos.** `repos: [{ url, path?, base?, primary? }]` clones each repo
 into `/workspace/<path>` (default: the repo name), and nothing at `/workspace`
 itself. `base` is the branch or tag that repo's `agentbox/<box>` branch forks

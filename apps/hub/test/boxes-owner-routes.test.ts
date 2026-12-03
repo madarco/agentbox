@@ -7,6 +7,7 @@ import { dispatchBoxes } from './_boxes-dispatch';
 
 vi.mock('server-only', () => ({}));
 vi.mock('../app/(iam)/lib/people', () => ({
+  hasUsers: () => true,
   isMember: async (userId: string) => ['u-a', 'u-b'].includes(userId),
   userNames: async (ids: Iterable<string>) => {
     const known: Record<string, string> = { 'u-a': 'Ada', 'u-b': 'Bo' };

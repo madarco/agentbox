@@ -35,5 +35,11 @@ export function mergeOwnerStamp(
   existing: BoxOwnerStamp | null | undefined,
 ): BoxOwnerStamp {
   const kept = ownerStampOf(existing);
-  return kept.ownerUserId ? kept : ownerStampOf(incoming);
+  const next = ownerStampOf(incoming);
+  if (!kept.ownerUserId) return next;
+  // A row the upgrade gave an owner has no creator: a stamp naming the same
+  // owner may fill it in.
+  return !kept.createdByUserId && next.createdByUserId && next.ownerUserId === kept.ownerUserId
+    ? { ...kept, createdByUserId: next.createdByUserId }
+    : kept;
 }

@@ -12,7 +12,10 @@ export interface OwnerBackfillDeps {
   marker: { done(): Promise<boolean>; mark(): Promise<void> };
   /** Box records on this machine (`state.json`). */
   records(userId: string): Promise<number>;
-  /** The relay store's rows; absent when the store cannot (a remote one). */
+  /**
+   * The relay store's rows. Absent for a store this hub does not hold (a remote
+   * one): its rows are the control box's, whose own hub runs this upgrade.
+   */
   store?(userId: string): Promise<UnownedAssigned>;
   /** Manager records this hub keeps. */
   managers(userId: string): Promise<number>;
