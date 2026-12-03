@@ -11,6 +11,7 @@
  */
 import { execa } from 'execa';
 import type { LlmProxyRecord, SkillSelection, TenantScope } from '@agentbox/core';
+import { ownerStampOf } from '@agentbox/core';
 import { registrationOrigin } from '@agentbox/sandbox-core';
 
 export interface RegisterBoxWithPlaneArgs {
@@ -56,6 +57,9 @@ export interface RegisterBoxWithPlaneArgs {
   skills?: SkillSelection;
   /** See `CreateBoxRequest.tenant` in @agentbox/core. */
   tenant?: TenantScope;
+  /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
+  ownerUserId?: string;
+  createdByUserId?: string;
   /**
    * Public VM IP/host for direct-SSH backends. A PC adopting this box
    * (`agentbox hub adopt`) rebuilds its SSH target from this — the registration
@@ -139,6 +143,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
       autoApproveSafeHostActions: args.autoApproveSafeHostActions,
       ...(args.skills ? { skills: args.skills } : {}),
       ...(args.tenant ? { tenant: args.tenant } : {}),
+      ...ownerStampOf(args),
       publicHost: args.publicHost,
       ...(args.sandboxClass ? { sandboxClass: args.sandboxClass } : {}),
       image: args.image,

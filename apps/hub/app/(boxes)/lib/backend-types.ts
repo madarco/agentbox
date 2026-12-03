@@ -1,7 +1,7 @@
 // The boxes domain's slice of the host backend, and the shapes its methods take
 // and answer. Types only: Next bundles this, and `@agentbox/*` runtime code must
 // stay out of it.
-import type { AgentId, TenantFilter, TenantScope } from '@agentbox/core';
+import type { AgentId, BoxOwnerStamp, TenantFilter, TenantScope } from '@agentbox/core';
 import type { SwitchRequest, SwitchResult } from '../../(subscriptions)/lib/account-switch';
 import type { TimelineMeta } from '../../(workspaces)/lib/backend-types';
 import type { HubState } from '../../../lib/boxes/types';
@@ -294,6 +294,9 @@ export interface CreateRepoInput {
 }
 
 export interface CreateBoxInput {
+  // The member the box is for (default: the caller). The procedure checks it
+  // and passes the resolved stamp to `create`; the backend never reads this.
+  ownerUserId?: string;
   // Exactly one of projectId / repoUrl. projectId → local workspace → file queue;
   // repoUrl (or a projectId with no local folder) → control-plane clone queue.
   projectId?: string;
@@ -385,6 +388,9 @@ export interface JobView extends JobTimingView {
   name?: string;
   agent?: string;
   createdAt?: string;
+  // Whose box the job builds and who asked; the procedures name them.
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 // One create step's timing (docs/sandbox-benchmark-plan.md, Phase 1). `step` is
@@ -420,6 +426,9 @@ export interface JobListItem extends JobTimingView {
   name?: string;
   agent?: string;
   createdAt?: string;
+  // Whose box the job builds and who asked; the procedures name them.
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 // ── checkpoints (durable project assets) ──
@@ -628,8 +637,14 @@ export interface BoxesBackend {
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
   // Enqueue a background create job for a registered project; returns the jobId.
-  // `scope`: the organization and team the box registers under.
-  create(input: CreateBoxInput, meta?: TimelineMeta, scope?: TenantScope): Promise<CreateBoxResult>;
+  // `scope`: the organization and team the box registers under. `owner`: whose
+  // box it is and who asked (`box-owner.ts` resolves it from the caller).
+  create(
+    input: CreateBoxInput,
+    meta?: TimelineMeta,
+    scope?: TenantScope,
+    owner?: BoxOwnerStamp,
+  ): Promise<CreateBoxResult>;
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.

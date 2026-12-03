@@ -94,6 +94,8 @@ interface CreateOptions {
   name?: string;
   /** --tasks T-1,T-2: assign these workspace tasks to the box being created. */
   tasks?: string;
+  /** --owner <user-id>: create the box for another member of the hub (default: you). */
+  owner?: string;
   /** Override the sandbox backend. Resolved via the provider registry. */
   provider?: string;
   hostSnapshot?: boolean; // commander: --host-snapshot / --no-host-snapshot => true / false / undefined
@@ -362,6 +364,7 @@ async function runCreateViaHubApi(
     }
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
+      ...(opts.owner?.trim() ? { ownerUserId: opts.owner.trim() } : {}),
       // A folder of clones: its project, repos and top file. Otherwise
       // `repoUrl` (alias-expanded), the alias form, and the key this machine
       // filed the seed under.
@@ -456,6 +459,10 @@ export const createCommand = new Command('create')
   .option(
     '--tasks <ids>',
     'comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)',
+  )
+  .option(
+    '--owner <user-id>',
+    "create the box for another member of a hub with users: it runs in that person's context (default: you)",
   )
   .option(
     '--provider <name>',
@@ -1088,6 +1095,7 @@ export const createCommand = new Command('create')
     const outcome = await withHubClient({ preferLocal: true }, async (client) => {
       const { jobId } = await client.createBox({
         ...(sessionManagerId ? { managerId: sessionManagerId } : {}),
+        ...(opts.owner?.trim() ? { ownerUserId: opts.owner.trim() } : {}),
         projectId: hashProjectPath(projectRoot),
         provider: opts.provider ?? providerName,
         agent: 'none',

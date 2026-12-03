@@ -251,6 +251,10 @@ export interface QueueJobCreateOpts {
   skills?: SkillSelection;
   /** The organization and team that asked for the box, when not the default (`BoxRecord.tenant`). */
   tenant?: TenantScope;
+  /** Whose box it is, on a hub with users (`BoxRecord.ownerUserId`). */
+  ownerUserId?: string;
+  /** Who asked for it: the caller's own identity, set by the hub, never by a client. */
+  createdByUserId?: string;
   /** Named LLM account per agent (`--account`), resolved before enqueue. */
   accounts?: Record<string, string>;
   /** The hub egress proxy (`--llm-proxy`), resolved before enqueue. */

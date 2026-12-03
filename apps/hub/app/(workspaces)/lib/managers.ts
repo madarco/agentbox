@@ -968,6 +968,9 @@ export function createManagerBackend(
         ...(hinted ? { managerId: hinted.id } : {}),
         ...(input.tmuxPane ? { tmuxPane: input.tmuxPane } : {}),
         ...(home ? { tmuxSession: home.session } : {}),
+        ...(input.ownerUserId
+          ? { ownerUserId: input.ownerUserId, createdByUserId: input.ownerUserId }
+          : {}),
       });
       if (input.boxId) await store.attachBox(ws.id, manager.id, { boxId: input.boxId });
       else if (input.boxJobId) {
@@ -1111,6 +1114,13 @@ export function createManagerBackend(
         });
       } catch (e) {
         return err(`could not start the manager: ${messageOf(e)}`);
+      }
+      if (input.ownerUserId) {
+        registration = {
+          ...registration,
+          ownerUserId: input.ownerUserId,
+          createdByUserId: input.ownerUserId,
+        };
       }
       try {
         await store.registerManager(ws.id, registration);

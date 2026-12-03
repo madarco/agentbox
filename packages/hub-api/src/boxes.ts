@@ -20,6 +20,7 @@ import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
+import { accessSchema, ownerFields } from './owners.js';
 
 const isoDate = z.iso.datetime();
 
@@ -259,6 +260,8 @@ export const boxSchema = z.object({
       "The box's agent declares a state backup, so `POST /boxes/{id}/backup` captures its IDENTITY (gateway token, pairings, history) and not just a workspace. Present for a service bot (openclaw); absent for a coding-agent box.",
     )
     .optional(),
+  ...ownerFields,
+  access: accessSchema.optional(),
   pr: z
     .object({
       repo: z.string().describe('`owner/name`.'),
@@ -565,6 +568,14 @@ export const createBoxSchema = z.object({
       'The manager session this create came from (`POST /managers/detect` returns it). The job is attached to it, so the box reports that `managerId`.',
     )
     .optional(),
+  ownerUserId: z
+    .string()
+    .min(1)
+    .max(128)
+    .describe(
+      "The member the box is for, on a hub with users: it runs in that person's context. Default: the caller (with `managerId`, the manager's owner). A user who is not a member of the caller's organization is refused. Who asked is recorded as `createdBy` from the caller, never from the body.",
+    )
+    .optional(),
   opts: z
     .looseObject({
       snapshot: z
@@ -848,6 +859,7 @@ export const jobSchema = z.object({
     .enum(LIFECYCLE_ERROR_CATEGORY_NAMES)
     .describe("A failed job's error category, beside the free-text error.")
     .optional(),
+  ...ownerFields,
 });
 
 export const jobListItemSchema = z
@@ -879,6 +891,7 @@ export const jobListItemSchema = z
       .describe("A failed job's error category, beside the free-text error.")
       .optional(),
     warnings: z.array(z.string()).optional(),
+    ...ownerFields,
   })
   .describe('One row of GET /jobs — the Job shape without the streamable log path.');
 

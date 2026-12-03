@@ -90,6 +90,9 @@ export const CLONE_RECORD_POLICY = {
   // not claim the project.
   projectId: 'drop',
   tenant: 'n/a', // the organization of whoever asks for the clone
+  // The clone procedure resolves its owner (the source's) and stamps its own create.
+  ownerUserId: 'n/a',
+  createdByUserId: 'n/a',
   projectIndex: 'n/a',
   checkpointImage: 'drop',
   checkpointSource: 'drop',

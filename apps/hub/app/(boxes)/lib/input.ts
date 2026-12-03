@@ -109,7 +109,7 @@ export function parseCreateBox(
   const { projectId, repoUrl, repos, agent, provider, name, prompt, fromBranch, setupWizard } =
     body;
   const { agentArgs, startAgent, foreground, opts, managerId, repoKey, requester } = body;
-  const { repoUrlAsWritten, projectSubdir, config } = body;
+  const { repoUrlAsWritten, projectSubdir, config, ownerUserId } = body;
   // Exactly one of projectId / repoUrl / repos: projectId → a registered project
   // on the hub's machine (local file queue) or a multi-repo project; repoUrl →
   // the origin the control-plane worker clones (no local checkout); repos →
@@ -206,9 +206,16 @@ export function parseCreateBox(
   if (!req.ok) return req;
   const sub = parseProjectSubdir(projectSubdir, 'projectSubdir');
   if (!sub.ok) return sub;
+  const owner = optionalString(ownerUserId, 'ownerUserId');
+  if (!owner.ok) return owner;
+  if (owner.value !== undefined && (owner.value.length === 0 || owner.value.length > 128)) {
+    return { ok: false, message: 'ownerUserId must be a user id (1-128 chars)' };
+  }
   return {
     ok: true,
     value: {
+      // Whose box it is; checked against the organization by the procedure.
+      ...(owner.value ? { ownerUserId: owner.value } : {}),
       // The PC a repo (or a several-repo set) is built for: the worker maps its
       // account names (--account) through this machine's imported accounts.
       ...(req.value && (hasRepo || hasRepos) ? { requester: req.value } : {}),

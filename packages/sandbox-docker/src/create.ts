@@ -105,6 +105,7 @@ import {
   accountSecretPath,
   isDefaultAccount,
   namedAccounts,
+  ownerStampOf,
   primaryGitWorktree,
   providerWarning,
   type BoxRepoSource,
@@ -155,6 +156,9 @@ export interface CreateBoxOptions {
   skills?: SkillSelection;
   /** See `CreateBoxRequest.tenant` in @agentbox/core. */
   tenant?: TenantScope;
+  /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
+  ownerUserId?: string;
+  createdByUserId?: string;
   workspacePath: string;
   name?: string;
   /**
@@ -1058,6 +1062,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         autoApproveSafeHostActions,
         ...(opts.skills ? { skills: opts.skills } : {}),
         ...(opts.tenant ? { tenant: opts.tenant } : {}),
+        ...ownerStampOf(opts),
         originUrl,
         workspacePath: originRepo,
         agent: opts.agents?.[0],
@@ -1190,6 +1195,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
     ...(opts.skills ? { skills: opts.skills } : {}),
     ...(opts.tenant ? { tenant: opts.tenant } : {}),
+    ...ownerStampOf(opts),
     persistent: persistent ? true : undefined,
     vncEnabled: vncEnabled ? true : undefined,
     vncContainerPort: vncEnabled ? VNC_CONTAINER_PORT : undefined,

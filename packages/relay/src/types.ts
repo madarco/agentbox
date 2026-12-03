@@ -190,6 +190,13 @@ export interface BoxRegistration {
    * the first registration, like the origin stamp.
    */
   projectId?: string;
+  /**
+   * Whose box it is, on a hub with users. Kept from the first registration that
+   * names one (`mergeRegistrationOrigin`): only a reassign changes it.
+   */
+  ownerUserId?: string;
+  /** Who asked for the box, on a hub with users. Kept like `ownerUserId`. */
+  createdByUserId?: string;
 }
 
 export interface BoxWorktree {
@@ -325,6 +332,9 @@ export interface RegisterBoxBody {
   originFolder?: string;
   /** The multi-repo project a hub built the box for (see `BoxRegistration.projectId`). */
   projectId?: string;
+  /** See `BoxRegistration.ownerUserId`; read only when the box has no owner yet. */
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 /**

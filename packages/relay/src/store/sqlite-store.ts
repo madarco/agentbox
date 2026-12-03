@@ -4,18 +4,20 @@ import { dirname, join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
 import {
   DEFAULT_TENANT_SCOPE,
+  OWNER_COLUMNS,
   ensureTenantColumns,
   type SqliteTenantDb,
   type TenantFilter,
   type TenantScope,
 } from '@agentbox/core';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
 import { RELAY_EVENT_RING_SIZE } from '../types.js';
 import {
   SQLITE_SCHEMA_SQL,
+  STORE_OWNER_TABLES,
   STORE_TENANT_TABLES,
   rowToEvent,
   rowToJob,
@@ -26,7 +28,7 @@ import {
   sqliteEvents,
   sqlitePrompts,
 } from './schema.js';
-import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store, UnownedAssigned } from './store.js';
 import { tenantWhere } from './tenant.js';
 
 /**
@@ -132,6 +134,9 @@ export class SqliteStore implements Store {
       raw.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
       raw.exec(SQLITE_SCHEMA_SQL);
       ensureTenantColumns(raw as unknown as SqliteTenantDb, STORE_TENANT_TABLES);
+      ensureTenantColumns(raw as unknown as SqliteTenantDb, STORE_OWNER_TABLES, {
+        columns: OWNER_COLUMNS,
+      });
       this.raw = raw;
       return drizzle(async (sql, params, method) => {
         const stmt = raw.prepare(sql);
@@ -186,10 +191,18 @@ export class SqliteStore implements Store {
         originUrl: reg.originUrl ?? null,
         data: reg,
         registeredAt: reg.registeredAt,
+        ownerUserId: reg.ownerUserId ?? null,
+        createdByUserId: reg.createdByUserId ?? null,
       })
       .onConflictDoUpdate({
         target: sqliteBoxes.boxId,
-        set: { token: reg.token, originUrl: reg.originUrl ?? null, data: reg },
+        set: {
+          token: reg.token,
+          originUrl: reg.originUrl ?? null,
+          data: reg,
+          ownerUserId: reg.ownerUserId ?? null,
+          createdByUserId: reg.createdByUserId ?? null,
+        },
       });
   }
 
@@ -250,6 +263,31 @@ export class SqliteStore implements Store {
   async countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {
     const db = await this.db();
     return db.$count(sqliteBoxes, tenantWhere(sqliteBoxes.organizationId, filter));
+  }
+
+  async assignUnowned(userId: string): Promise<UnownedAssigned> {
+    const db = await this.db();
+    const unowned = await db
+      .select({ boxId: sqliteBoxes.boxId, data: sqliteBoxes.data })
+      .from(sqliteBoxes)
+      .where(isNull(sqliteBoxes.ownerUserId));
+    for (const { boxId, data } of unowned) {
+      await db
+        .update(sqliteBoxes)
+        .set({ ownerUserId: userId, data: { ...data, ownerUserId: userId } })
+        .where(and(eq(sqliteBoxes.boxId, boxId), isNull(sqliteBoxes.ownerUserId)));
+    }
+    const jobs = await db
+      .update(sqliteCreateJobs)
+      .set({ ownerUserId: userId })
+      .where(isNull(sqliteCreateJobs.ownerUserId))
+      .returning({ id: sqliteCreateJobs.id });
+    const prompts = await db
+      .update(sqlitePrompts)
+      .set({ ownerUserId: userId })
+      .where(isNull(sqlitePrompts.ownerUserId))
+      .returning({ id: sqlitePrompts.id });
+    return { boxes: unowned.length, jobs: jobs.length, prompts: prompts.length };
   }
 
   // --- events ---
@@ -389,6 +427,7 @@ export class SqliteStore implements Store {
         result: row.result ?? null,
         createdAt: row.createdAt,
         expiresAt: row.expiresAt ?? null,
+        ownerUserId: row.ownerUserId ?? null,
       })
       .onConflictDoNothing({ target: sqlitePrompts.id });
   }
@@ -481,6 +520,8 @@ export class SqliteStore implements Store {
         createdAt: job.createdAt,
         startedAt: job.startedAt ?? null,
         finishedAt: job.finishedAt ?? null,
+        ownerUserId: job.ownerUserId ?? null,
+        createdByUserId: job.createdByUserId ?? null,
       })
       .onConflictDoNothing({ target: sqliteCreateJobs.id });
   }

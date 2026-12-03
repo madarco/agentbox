@@ -20,12 +20,14 @@ import { CUSTODY_UNAVAILABLE, skillsErrorParts } from '@/app/(skills)/lib/http';
 import { backendOrNull, readState } from '@/lib/api-state';
 import { redactBoxesForRole, redactBoxForRole } from '@/lib/box-redaction';
 import type { BoxOpResult, HubBackend } from '@/lib/boxes/backend-types';
+import type { Box } from '@/lib/boxes/types';
 import { actionErrorCode } from '@/lib/envelope';
 import { adminProcedure, hub, memberProcedure, type HubRpcContext } from '@/lib/orpc';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { timelineMeta } from '@/lib/timeline-actor';
 import { cloneCreateInput } from './clone-create';
+import { resolveCreateOwner, withOwnerViews, type OwnerCaller } from './box-owner';
 import {
   AGENTS,
   GIT_OPS,
@@ -127,6 +129,15 @@ function neverCache(context: HubRpcContext): void {
 const read = memberProcedure;
 const write = adminProcedure;
 
+const ownerCaller = (context: HubRpcContext): OwnerCaller => ({
+  userId: context.userId,
+  organizationId: context.organizationId,
+});
+
+/** Boxes as the caller sees them: owners named, the caller's access added. */
+const boxViews = <T extends Box>(boxes: readonly T[], context: HubRpcContext) =>
+  withOwnerViews(boxes, context, { access: true });
+
 export const boxesRouter = hub.boxes.router({
   list: read.boxes.list.handler(async ({ context, input }) => {
     // `?ref=<id|name|index>` answers the match SET, so an ambiguous prefix is
@@ -135,11 +146,16 @@ export const boxesRouter = hub.boxes.router({
     if (ref !== undefined) {
       const { boxes } = await stateFor(context);
       const visible = redactBoxesForRole(boxes, context.role);
-      return { boxes: resolveBoxRefView(visible, ref, queryParam(input?.query, 'project')) };
+      return {
+        boxes: await boxViews(
+          resolveBoxRefView(visible, ref, queryParam(input?.query, 'project')),
+          context,
+        ),
+      };
     }
     // `?live=1`: an SDK probe per cloud box instead of the persisted state.
     const { boxes } = await stateFor(context, { live: queryParam(input?.query, 'live') === '1' });
-    return { boxes: redactBoxesForRole(boxes, context.role) };
+    return { boxes: await boxViews(redactBoxesForRole(boxes, context.role), context) };
   }),
 
   create: write.boxes.create.handler(async ({ context, input }) => {
@@ -170,7 +186,16 @@ export const boxesRouter = hub.boxes.router({
       device && value.requester
         ? { ...value, requester: { ...value.requester, machineId: device } }
         : value;
-    const res = await backend.create(req, await metaOf(context, backend), context.tenant);
+    // A box a manager asks for is its owner's unless the body names another.
+    const managerOwner = value.managerId
+      ? (await backend.getManager(value.managerId).catch(() => null))?.ownerUserId
+      : undefined;
+    const owner = await resolveCreateOwner({
+      caller: ownerCaller(context),
+      ...(value.ownerUserId ? { requested: value.ownerUserId } : {}),
+      ...(managerOwner ? { inherited: managerOwner } : {}),
+    });
+    const res = await backend.create(req, await metaOf(context, backend), context.tenant, owner);
     if (!res.ok) throw refusal(res.error);
     return { jobId: res.jobId };
   }),
@@ -180,7 +205,8 @@ export const boxesRouter = hub.boxes.router({
     const { boxes } = await stateFor(context);
     const box = boxes.find((b) => b.id === id);
     if (!box) throw apiError('not_found', `box not found: ${id}`);
-    return redactBoxForRole(box, context.role);
+    const [view] = await boxViews([redactBoxForRole(box, context.role)], context);
+    return view!;
   }),
 
   action: write.boxes.action.handler(async ({ context, input }) => {
@@ -481,10 +507,16 @@ export const boxesRouter = hub.boxes.router({
     const value = valueOf(parseCloneBox(bodyOf(context, input.body)));
     const prepared = await backend.prepareClone(id, value);
     if (!prepared.ok) throw refusal(prepared.error);
+    // A clone stays its source's: it runs in the same person's context.
+    const source = (await stateFor(context)).boxes.find((b) => b.id === prepared.sourceBoxId);
     const created = await backend.create(
       cloneCreateInput(prepared, value.gitIdentity),
       undefined,
       context.tenant,
+      await resolveCreateOwner({
+        caller: ownerCaller(context),
+        ...(source?.ownerUserId ? { inherited: source.ownerUserId } : {}),
+      }),
     );
     if (!created.ok) throw refusal(created.error);
     // The source's box-scope skill bindings follow the clone once its id exists.
@@ -552,13 +584,17 @@ function skillsError(err: unknown, fallback: string) {
 
 export const jobsRouter = hub.jobs.router({
   list: read.jobs.list.handler(async ({ context }) => ({
-    jobs: (await requireBackend().listJobs(context.tenant)) as JobListRow[],
+    jobs: (await withOwnerViews(
+      await requireBackend().listJobs(context.tenant),
+      context,
+    )) as JobListRow[],
   })),
 
   get: read.jobs.get.handler(async ({ context, input }) => {
     const { id } = input.params;
-    const job = await requireBackend().getJob(id, context.tenant);
-    if (!job) throw apiError('not_found', `job not found: ${id}`);
+    const found = await requireBackend().getJob(id, context.tenant);
+    if (!found) throw apiError('not_found', `job not found: ${id}`);
+    const [job] = await withOwnerViews([found], context);
     return {
       id,
       status: job.status,
@@ -574,6 +610,8 @@ export const jobsRouter = hub.jobs.router({
       ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
       ...(job.steps ? { steps: job.steps } : {}),
       ...(job.errorCategory ? { errorCategory: job.errorCategory } : {}),
+      ...(job.owner ? { owner: job.owner } : {}),
+      ...(job.createdBy ? { createdBy: job.createdBy } : {}),
     } as JobRow;
   }),
 

@@ -786,8 +786,8 @@ export function withBoxTimeline(hub: HubBackend, seams: BoxTimelineSeams): HubBa
   // Optional on a partial hub (tests): an unwrapped pull is then left alone.
   const gitPull = hub.gitPull?.bind(hub);
 
-  hub.create = async (input, meta, scope) => {
-    const res = await create(input, meta, scope);
+  hub.create = async (input, meta, scope, owner) => {
+    const res = await create(input, meta, scope, owner);
     // Exactly one of the two is set: a local create names a project, a hub-routed
     // one names the repo it will clone and holds no folder for it. Guarding on
     // `projectId` alone made the repo join below unreachable.

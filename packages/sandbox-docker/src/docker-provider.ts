@@ -21,6 +21,7 @@ import type {
   ResyncResult,
   SyncTransport,
 } from '@agentbox/core';
+import { ownerStampOf } from '@agentbox/core';
 import { makeSyncContext } from '@agentbox/sandbox-core';
 import { makeDockerSync } from './sync/docker-sync.js';
 import { createDockerSyncTransport } from './sync/sync-transport.js';
@@ -85,6 +86,7 @@ export const dockerProvider: Provider = {
       // control-plane create arrives only as a CreateBoxRequest.
       ...(req.skills ? { skills: req.skills } : {}),
       ...(req.tenant ? { tenant: req.tenant } : {}),
+      ...ownerStampOf(req),
       ...(req.accounts ? { accounts: req.accounts } : {}),
       ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
       ...(req.gitIdentity ? { gitIdentity: req.gitIdentity } : {}),

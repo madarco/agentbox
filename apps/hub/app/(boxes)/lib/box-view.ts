@@ -5,6 +5,7 @@ import { hashProjectPath, repoKey } from '@agentbox/config';
 import {
   LEGACY_AGENT_STATUS_KEYS,
   normalizeLastAgent,
+  ownerStampOf,
   registrationFromRecord,
   type BoxRecord,
 } from '@agentbox/core';
@@ -144,6 +145,16 @@ export function withRegisteredAgent(
   if (box.agents && box.agents.length > 0) return box;
   const agents = reg ? registrationAgents(reg) : undefined;
   return agents ? { ...box, agents: [...agents] } : box;
+}
+
+/**
+ * The owner fields of the Box payload, from a registration when it names an
+ * owner: the hub's copy is the one a reassign changes.
+ */
+export function ownerOfRegistration(
+  reg: { ownerUserId?: string; createdByUserId?: string } | undefined,
+): Pick<Box, 'ownerUserId' | 'createdByUserId'> {
+  return reg?.ownerUserId ? ownerStampOf(reg) : {};
 }
 
 /** The origin-machine fields of the Box payload, from a registration. */
@@ -289,6 +300,7 @@ export function mapBox(
       ? { accountSwitches: b.accountSwitches.map((x) => ({ ...x })) }
       : {}),
     ...(b.llmProxy ? { llmProxy: { ...b.llmProxy } } : {}),
+    ...ownerStampOf(b),
     topology: b.cloud?.topology,
   };
 }
@@ -406,6 +418,7 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     ...(reg.agent && reg.agent !== 'none' ? { agents: [reg.agent] } : {}),
     ...(reg.accounts ? { accounts: { ...reg.accounts } } : {}),
     ...(reg.llmProxy ? { llmProxy: { ...reg.llmProxy } } : {}),
+    ...ownerStampOf(reg),
     // A control box only knows a registered box through the plane, so it is by
     // definition a control-plane-topology box.
     topology: 'control-plane',
@@ -448,5 +461,6 @@ export function mapJobToBox(job: QueueJob, status: BoxStatus): Box {
     // `state` is deliberately absent — that's the synthetic-box marker.
     name: job.boxName,
     projectRoot: root,
+    ...ownerStampOf(job.createOpts),
   };
 }

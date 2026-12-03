@@ -5,6 +5,7 @@
  * live flat (Docker, for historical reasons) or under `cloud` (cloud backends).
  */
 
+import { ownerStampOf } from './box-owner.js';
 import type { TenantScope } from './tenant.js';
 import type { InboundPolicy } from './cloud-backend.js';
 import type { BoxRuntimeState } from './provider.js';
@@ -460,6 +461,10 @@ export interface BoxRecord {
    * default one. A box never moves: this is what a registry rebuilt from the records restores.
    */
   tenant?: TenantScope;
+  /** Whose box it is, on a hub with users (`BoxOwnerStamp`). Only a reassign changes it. */
+  ownerUserId?: string;
+  /** Who asked for it, on a hub with users. */
+  createdByUserId?: string;
   /**
    * Resolved `box.persistent` at create time (`--persistent`). A persistent box
    * is always-on: autopause never pauses it, the cloud keepalive never lets it
@@ -737,6 +742,8 @@ export function registrationFromRecord(
     | 'projectId'
     | 'skills'
     | 'tenant'
+    | 'ownerUserId'
+    | 'createdByUserId'
     | 'accounts'
     | 'llmProxy'
   >,
@@ -751,6 +758,8 @@ export function registrationFromRecord(
   projectId?: string;
   skills?: BoxRecord['skills'];
   tenant?: TenantScope;
+  ownerUserId?: string;
+  createdByUserId?: string;
   accounts?: Record<string, string>;
   llmProxy?: BoxRecord['llmProxy'];
 } {
@@ -771,6 +780,7 @@ export function registrationFromRecord(
     ...(box.projectId ? { projectId: box.projectId } : {}),
     ...(box.skills ? { skills: box.skills } : {}),
     ...(box.tenant ? { tenant: box.tenant } : {}),
+    ...ownerStampOf(box),
     ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),
     ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
   };

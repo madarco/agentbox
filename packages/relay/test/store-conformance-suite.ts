@@ -341,5 +341,72 @@ export function runStoreConformance(name: string, setup: () => Promise<Store>): 
         expect((await store.getCreateJob?.('jx', OTHER_ORG))?.status).toBe('done');
       });
     });
+
+    describe('owners', () => {
+      it("keeps a box registration's owner and creator", async () => {
+        await store.registerBox(
+          makeBox('b1', 't1', { ownerUserId: 'u-a', createdByUserId: 'u-b' }),
+        );
+        const reg = await store.getBox('b1');
+        expect(reg?.ownerUserId).toBe('u-a');
+        expect(reg?.createdByUserId).toBe('u-b');
+        expect((await store.listBoxes())[0]?.ownerUserId).toBe('u-a');
+      });
+
+      it("keeps a create job's owner and creator through a claim", async () => {
+        if (!store.enqueueCreateJob || !store.claimNextCreateJob || !store.getCreateJob) return;
+        await store.enqueueCreateJob({
+          id: 'jo',
+          status: 'queued',
+          request: { repoUrl: 'https://github.com/acme/widgets.git', provider: 'e2b' },
+          createdAt: new Date().toISOString(),
+          ownerUserId: 'u-a',
+          createdByUserId: 'u-b',
+        });
+        const got = await store.getCreateJob('jo');
+        expect(got?.ownerUserId).toBe('u-a');
+        expect(got?.createdByUserId).toBe('u-b');
+        const claimed = await store.claimNextCreateJob('w', ALL_ORGANIZATIONS);
+        expect(claimed?.ownerUserId).toBe('u-a');
+      });
+
+      it("keeps a prompt's owner", async () => {
+        await store.createPrompt({
+          id: 'po',
+          boxId: 'b1',
+          ev: { id: 'po', kind: 'confirm', message: 'go?' },
+          method: 'git.push',
+          params: {},
+          status: 'pending',
+          createdAt: new Date().toISOString(),
+          ownerUserId: 'u-a',
+        });
+        expect((await store.getPrompt('po'))?.ownerUserId).toBe('u-a');
+      });
+
+      it('gives every unowned row to one user, and leaves owned ones alone', async () => {
+        if (!store.assignUnowned) return;
+        await store.registerBox(makeBox('mine', 't1', { ownerUserId: 'u-b' }));
+        await store.registerBox(makeBox('old', 't2'));
+        await store.registerBox(makeBox('other-org', 't3'), OTHER_ORG);
+        await store.enqueueCreateJob?.({
+          id: 'j-old',
+          status: 'queued',
+          request: { repoUrl: 'https://github.com/acme/widgets.git', provider: 'e2b' },
+          createdAt: new Date().toISOString(),
+        });
+        const done = await store.assignUnowned('u-first');
+        expect(done.boxes).toBe(2);
+        expect((await store.getBox('mine'))?.ownerUserId).toBe('u-b');
+        expect((await store.getBox('old'))?.ownerUserId).toBe('u-first');
+        expect((await store.getBox('other-org', OTHER_ORG))?.ownerUserId).toBe('u-first');
+        // The token still authenticates the box after the rewrite.
+        expect((await store.authenticateBox('t2'))?.ownerUserId).toBe('u-first');
+        if (store.getCreateJob) {
+          expect((await store.getCreateJob('j-old'))?.ownerUserId).toBe('u-first');
+        }
+        expect((await store.assignUnowned('u-other')).boxes).toBe(0);
+      });
+    });
   });
 }

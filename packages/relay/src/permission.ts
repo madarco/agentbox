@@ -91,6 +91,8 @@ export async function gateApproval(
       params,
       status: 'pending',
       createdAt: new Date().toISOString(),
+      // Whose approval it is: the box's owner, so it can be shown to them first.
+      ...(box?.ownerUserId ? { ownerUserId: box.ownerUserId } : {}),
     },
     tenant,
   );

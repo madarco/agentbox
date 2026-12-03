@@ -72,6 +72,7 @@ import { autoWriteSshConfig, recordBoxReady, runModelAuthIngest } from '@agentbo
 import {
   classifyLifecycleError,
   createStepClock,
+  ownerStampOf,
   type LifecycleStep,
   type StepClock,
 } from '@agentbox/core';
@@ -431,6 +432,7 @@ async function runDockerJob(
     ...(opts.borrowCredentials?.length ? { borrowCredentials: [...opts.borrowCredentials] } : {}),
     ...(opts.skills ? { skills: opts.skills } : {}),
     ...(opts.tenant ? { tenant: opts.tenant } : {}),
+    ...ownerStampOf(opts),
     ...(opts.accounts && Object.keys(opts.accounts).length > 0
       ? { accounts: { ...opts.accounts } }
       : {}),
@@ -743,6 +745,7 @@ async function runCloudJob(
     ...(opts.borrowCredentials?.length ? { borrowCredentials: [...opts.borrowCredentials] } : {}),
     ...(opts.skills ? { skills: opts.skills } : {}),
     ...(opts.tenant ? { tenant: opts.tenant } : {}),
+    ...ownerStampOf(opts),
     ...(opts.accounts && Object.keys(opts.accounts).length > 0
       ? { accounts: { ...opts.accounts } }
       : {}),

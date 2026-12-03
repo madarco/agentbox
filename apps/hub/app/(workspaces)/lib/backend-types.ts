@@ -283,10 +283,14 @@ export interface StartManagerInput {
   sessionId?: string;
   /** With a `sessionId` whose hub-run manager is running: restart it instead of refusing. */
   restart?: boolean;
+  /** The caller; stamped as the owner of a manager this start creates. */
+  ownerUserId?: string;
 }
 
 /** What the CLI sends from inside a host agent session. */
 export interface DetectManagerInput {
+  /** The caller; stamped as the owner of a record this detect creates. */
+  ownerUserId?: string;
   agent: string;
   sessionId: string;
   /** Absolute folder the session runs in, on the caller's machine. */

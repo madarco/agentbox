@@ -244,6 +244,14 @@ export interface ManagerRecord {
   reportedAt?: string;
   /** The last heartbeat's payload; read by `toManagerView` when the host differs. */
   reported?: ManagerHeartbeat;
+  /**
+   * Whose manager it is, on a hub with users: the person whose session it is.
+   * Set when the record is created and never changed by a later detect or
+   * registration. Absent on a hub without users and on older records.
+   */
+  ownerUserId?: string;
+  /** Who started or registered it. */
+  createdByUserId?: string;
 }
 
 /** The pty host a `kind: 'pty'` manager runs in. */
@@ -310,6 +318,9 @@ export interface ManagerRegistration {
   pty?: ManagerPtySession;
   sessionId?: string;
   argv?: string[];
+  /** Set by the hub from the caller, never from a client: applied to a new record only. */
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 /** On-disk shape of `managers.json`. */

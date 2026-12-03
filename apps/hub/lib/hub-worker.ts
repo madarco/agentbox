@@ -84,6 +84,7 @@ import {
   explicitTenant,
   findAccount,
   isDefaultAccount,
+  ownerStampOf,
   resolveAgentLauncher,
   toQueueKind,
   type ResolvedCarryEntry,
@@ -677,6 +678,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       carry,
       provider,
       tenant,
+      owner,
       agent,
       prompt,
       agentArgs,
@@ -858,6 +860,8 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         ...(createOpts?.skills ? { skills: createOpts.skills } : {}),
         // The job's organization: the box registers, and its record says so.
         ...(explicitTenant(tenant) ? { tenant } : {}),
+        // Whose box it is and who asked: recorded and registered with the box.
+        ...ownerStampOf(owner),
         ...(createOpts?.bundleDepth !== undefined ? { bundleDepth: createOpts.bundleDepth } : {}),
         ...(createOpts?.build ? { allowPull: false } : {}),
         ...(createOpts?.credentialSync !== undefined
