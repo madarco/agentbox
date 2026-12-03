@@ -71,6 +71,7 @@ export function OwnerChip({
   meId,
   size = 18,
   full,
+  suffix,
   className,
 }: {
   user: UserRef;
@@ -78,9 +79,13 @@ export function OwnerChip({
   size?: number;
   /** The whole name instead of the first one. */
   full?: boolean;
+  /** Text right after the name ("'s box"). */
+  suffix?: string;
   className?: string;
 }) {
-  const label = full ? `${user.name}${user.id === meId ? ' (you)' : ''}` : personLabel(user, meId);
+  const label =
+    (full ? `${user.name}${user.id === meId ? ' (you)' : ''}` : personLabel(user, meId)) +
+    (suffix ?? '');
   return (
     <span
       className={cn('inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap', className)}

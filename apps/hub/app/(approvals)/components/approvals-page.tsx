@@ -118,8 +118,8 @@ export function ApprovalTable({
                   <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-[var(--faint)]">
                     {a.owner && !a.mine ? (
                       <>
-                        <OwnerChip user={a.owner} meId={meId} size={14} />
-                        <span>&rsquo;s box ·</span>
+                        <OwnerChip user={a.owner} meId={meId} size={14} suffix="’s box" />
+                        <span>·</span>
                       </>
                     ) : null}
                     <span className="truncate">

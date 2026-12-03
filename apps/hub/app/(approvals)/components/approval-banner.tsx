@@ -29,8 +29,7 @@ export function ApprovalBanner() {
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           {a.owner && a.mine === false ? (
             <span className="inline-flex items-center gap-1 text-[12.5px] text-muted-foreground">
-              <OwnerChip user={a.owner} meId={meId} size={16} />
-              &rsquo;s box ·
+              <OwnerChip user={a.owner} meId={meId} size={16} suffix="’s box" />·
             </span>
           ) : null}
           {box ? (

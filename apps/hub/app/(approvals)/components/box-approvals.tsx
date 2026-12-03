@@ -3,6 +3,7 @@
 import { Ago } from '@/components/ago';
 import { Icons } from '@/components/icons';
 import { useStore } from '@/lib/boxes/store';
+import { firstName } from '@/app/(boxes)/lib/owner-view';
 import { ApprovalActions } from './approval-actions';
 
 // Pending host-action approvals for a single box, shown on its detail page.
@@ -14,6 +15,7 @@ export function BoxApprovals({ boxId }: { boxId: string }) {
     .filter((a) => a.boxId === boxId)
     .sort((a, b) => a.createdAt - b.createdAt);
   if (approvals.length === 0) return null;
+  const first = approvals[0]!;
 
   return (
     <div className="mt-4 overflow-hidden rounded-xl border border-[var(--amber-line)] bg-[var(--amber-soft)]">
@@ -22,7 +24,12 @@ export function BoxApprovals({ boxId }: { boxId: string }) {
         <span className="text-[13.5px] font-semibold">
           {approvals.length} pending approval{approvals.length === 1 ? '' : 's'}
         </span>
-        <span className="text-[12.5px] text-muted-foreground">— this box is waiting on you.</span>
+        <span className="text-[12.5px] text-muted-foreground">
+          {/* Anyone in the organization may answer; on a teammate's box, say whose it is. */}
+          {first.owner && first.mine === false
+            ? `— ${firstName(first.owner.name)}'s box is waiting. Anyone in the organization may answer.`
+            : '— this box is waiting on you.'}
+        </span>
       </div>
       <div className="divide-y divide-[var(--amber-line)]">
         {approvals.map((a) => (
