@@ -149,7 +149,7 @@ function mayNameMachine(context: HubRpcContext, machineId: string): boolean {
   const device = globalThis.__AGENTBOX_HUB_DEVICES
     ?.list()
     .find((d) => d.id === machineId && d.revokedAt === null);
-  return (device as { userId?: string | null } | undefined)?.userId === context.userId;
+  return device?.userId === context.userId;
 }
 
 /** Boxes as the caller sees them: owners named, the caller's access added. */

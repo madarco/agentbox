@@ -182,7 +182,7 @@ function relayDeviceAuth(devices: DeviceService): {
     // Whose computer it is, for routing an owned box's host requests.
     ownerOf: (deviceId) => {
       const d = devices.list().find((x) => x.id === deviceId && x.revokedAt === null);
-      return d ? ((d as { userId?: string | null }).userId ?? null) : undefined;
+      return d ? d.userId : undefined;
     },
     verify: (token) => {
       const d = devices.verifyToken(token);
