@@ -575,6 +575,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ...(ctx.projectKey ? { projectKey: ctx.projectKey } : {}),
       ...(ctx.workspaceId ? { workspaceId: ctx.workspaceId } : {}),
       ...(reg.skills ? { selection: reg.skills } : {}),
+      ...(ctx.ownerUserId ? { ownerUserId: ctx.ownerUserId } : {}),
     };
   };
   // `prompts`/`subscribers` are read when a proposal is made, long after setup.

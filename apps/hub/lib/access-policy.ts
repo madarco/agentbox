@@ -59,6 +59,27 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'confirms whose device an upgrade assigned',
   },
 
+  // A person's own library skills: the skills library checks whose the skill is
+  // (a member writes only their own; a team skill stays an admin's).
+  {
+    methods: ['PUT', 'DELETE'],
+    path: '/api/v1/skills/:name',
+    level: 'member',
+    why: "uploading or discarding your own skill (the library refuses another person's or a team skill)",
+  },
+  {
+    methods: ['PUT'],
+    path: '/api/v1/skills/:name/skill-md',
+    level: 'member',
+    why: "editing your own skill (the library refuses another person's or a team skill)",
+  },
+  {
+    methods: ['POST', 'DELETE'],
+    path: '/api/v1/skills/:name/team',
+    level: 'member',
+    why: 'an owner asks for their skill to join the team library; only an admin moves it',
+  },
+
   // Reads a member may not make: secrets, credentials, and control of a box.
   {
     methods: ['GET'],

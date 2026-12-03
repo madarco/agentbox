@@ -8,7 +8,9 @@
 // device token) and is trusted to name the origin box, like every other
 // /api/v1 write; boxes themselves never reach this route. A host session
 // (`origin.kind: "host"`, agent-history Phase 5) is a PC's own: a device-token
-// caller's `hostId` is replaced with its verified device id.
+// caller's `hostId` is replaced with its verified device id. A box frame must
+// name a box the caller's organization holds. The session's person is never
+// read from the body: a box's owner, or the device's owner for a host session.
 import { parseHistoryFrame } from '@agentbox/core';
 import { requireOrg } from '@/lib/request-scope';
 
@@ -53,7 +55,18 @@ export async function POST(req: Request): Promise<Response> {
   // the verified device, whatever the frame says.
   const device = deviceOf(req);
   if (host && device) frame.origin.hostId = device;
+  const caller = requireOrg(req);
+  if (!host) {
+    const boxes = globalThis.__AGENTBOX_HUB_BOX_OWNERS;
+    if (boxes && !(await boxes.inOrganization(frame.origin.boxId!, caller.organizationId))) {
+      return fail('not_found', `no box ${frame.origin.boxId!} in this organization`);
+    }
+  }
   // The frame's file and session belong to the caller's organization.
-  const res = await history.ingest(frame, scopeOf(req));
+  const res = await history.ingest(
+    frame,
+    scopeOf(req),
+    host && device ? { hostUserId: caller.userId } : {},
+  );
   return ok(res);
 }

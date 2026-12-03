@@ -35,6 +35,8 @@ export interface MemoryVersionRow {
   boxName: string | null;
   provider: string | null;
   hostId: string | null;
+  /** Who wrote it: the writing box's owner, or the PC's for a host copy. Null without users. */
+  userId: string | null;
   createdAt: number;
 }
 
@@ -77,6 +79,8 @@ export interface MemoryFileView {
     boxName: string | null;
     provider: string | null;
     hostId: string | null;
+    /** The writer; the name is the id until the route resolves it. */
+    user?: { id: string; name: string };
   };
 }
 
@@ -112,14 +116,37 @@ function view(r: MemoryVersionRow): MemoryFileView {
     size: r.size,
     deleted: r.deleted,
     updatedAt: r.createdAt,
-    origin: { boxId: r.boxId, boxName: r.boxName, provider: r.provider, hostId: r.hostId },
+    origin: {
+      boxId: r.boxId,
+      boxName: r.boxName,
+      provider: r.provider,
+      hostId: r.hostId,
+      ...(r.userId ? { user: { id: r.userId, name: r.userId } } : {}),
+    },
   };
 }
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 
-export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number }): MemoryService {
+export interface MemoryServiceDeps {
+  repo: MemoryRepo;
+  now?: () => number;
+  /** The owner of box `boxId`, the writer of what it ships. */
+  ownerOf?: (boxId: string) => Promise<string | null>;
+  /** The writer of a host copy (this hub's PC): its first owner; null without users. */
+  defaultUser?: () => Promise<string | null>;
+}
+
+export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
   const { repo } = deps;
+  const writerOf = async (origin: MemoryOrigin): Promise<string | null> => {
+    try {
+      const own = origin.boxId ? await deps.ownerOf?.(origin.boxId) : null;
+      return own || ((await deps.defaultUser?.()) ?? null);
+    } catch {
+      return null;
+    }
+  };
   const now = deps.now ?? Date.now;
   // One writer: two puts of one path must get distinct, ordered versions.
   let queue: Promise<unknown> = Promise.resolve();
@@ -154,6 +181,7 @@ export function createMemoryService(deps: { repo: MemoryRepo; now?: () => number
         boxName: origin.boxName ?? null,
         provider: origin.provider ?? null,
         hostId: origin.hostId ?? null,
+        userId: await writerOf(origin),
         createdAt: now(),
       },
       bytes ? Buffer.from(bytes) : null,

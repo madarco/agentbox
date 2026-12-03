@@ -2,6 +2,7 @@ import type { ActivityStore, Store } from '@agentbox/relay';
 import type { HubBackend } from './lib/boxes/backend-types';
 import type { DeviceService } from './app/(devices)/lib/devices';
 import type { HistoryService } from './app/(history)/lib/history';
+import type { HistoryBoxes } from './app/(history)/lib/history-boxes';
 import type { MemoryService } from './app/(history)/lib/history-memory';
 import type { PerfService } from './app/(benchmarks)/lib/perf';
 import type { PerfTurnsService } from './app/(benchmarks)/lib/perf-turns';
@@ -29,6 +30,10 @@ declare global {
   // server on `node:sqlite`; the /api/v1/history routes reach it through here.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_HISTORY: HistoryService | undefined;
+  // Whose a box is and which organization holds it, for history frames and
+  // memory writes (`app/(history)/lib/history-boxes.ts`). Set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BOX_OWNERS: HistoryBoxes | undefined;
 
   // The activity ledger (usage dashboard Phase 1), opened by the custom server;
   // `/api/v1/activity` reads it through here, since Next bundles its own copy

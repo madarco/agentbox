@@ -47,6 +47,8 @@ export interface SkillProposalDeps {
   maxTotalBytes?: number;
   /** Cap on unpacking the library's current version for the diff (custody's blob cap). */
   libraryMaxBytes?: number;
+  /** The owner of box `boxId`: a new skill it proposes becomes theirs once approved. */
+  ownerOf?: (boxId: string) => Promise<string | null>;
 }
 
 export interface SkillProposalInput {
@@ -338,6 +340,7 @@ export function createSkillProposals(deps: SkillProposalDeps): SkillProposals {
           return;
         }
         refuseTracked(now, name);
+        const owner = now ? null : await deps.ownerOf?.(input.box.id).catch(() => null);
         // The approval was for this exact version, so it becomes current even
         // under a `manual` policy; the skill keeps its origin (a linked folder
         // stays linked) and its policy.
@@ -353,6 +356,7 @@ export function createSkillProposals(deps: SkillProposalDeps): SkillProposals {
             source: input.source ?? { host: `box ${input.box.name}` },
           },
           body: Readable.from([tarball]),
+          ...(owner ? { owner } : {}),
         });
         deps.log?.(
           `skills: proposal ${name} from ${input.box.name} approved (${r.version.slice(0, 12)})`,

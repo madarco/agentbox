@@ -54,6 +54,7 @@ async function session(
       hostId: o.boxId ? null : 'pc-1',
       projectRepoUrl: o.project ?? 'https://github.com/acme/api.git',
       account: o.account ?? `${agent}/default`,
+      userId: null,
       parentSessionId: null,
       firstTs: null,
       lastTs: null,

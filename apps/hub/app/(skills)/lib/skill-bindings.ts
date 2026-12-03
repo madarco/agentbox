@@ -132,7 +132,14 @@ export interface SkillSetPreview {
  */
 export async function previewSkillSet(
   store: SkillsStore,
-  input: { repo?: string; projectKey?: string; workspaceId?: string; boxId?: string },
+  input: {
+    repo?: string;
+    projectKey?: string;
+    workspaceId?: string;
+    boxId?: string;
+    /** The box's owner; absent = team skills only. */
+    ownerUserId?: string;
+  },
 ): Promise<SkillSetPreview> {
   const listing = await listSkills(store);
   const projectKey = input.projectKey ?? (input.repo ? repoKey(input.repo) : undefined);
@@ -140,7 +147,9 @@ export async function previewSkillSet(
   const doc = await readBindings(store);
   const skipped = new Set(listing.skipped);
   const decided = resolveBindings(
-    listing.skills.map((s) => s.name).filter((n) => !skipped.has(n)),
+    listing.skills
+      .filter((s) => !skipped.has(s.name) && (!s.owner || s.owner.id === input.ownerUserId))
+      .map((s) => s.name),
     doc,
     {
       ...(input.boxId ? { boxId: input.boxId } : {}),

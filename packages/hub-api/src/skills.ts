@@ -71,6 +71,18 @@ export const skillSummarySchema = z.object({
     .describe(
       "Why the current version's stored tarball is unusable (stored cut short before imports were verified). Boxes can't install it; a re-upload of the skill replaces it.",
     ),
+  owner: z
+    .object({ id: z.string(), name: z.string() })
+    .optional()
+    .describe(
+      'The person whose own skill this is: only the boxes they own get it. Absent for a team skill, which every box gets (and on a hub without user accounts, where every skill is a team skill).',
+    ),
+  teamRequest: z
+    .object({ at: z.string() })
+    .optional()
+    .describe(
+      'The owner asked an admin to move it into the team library (`POST /skills/{name}/team`).',
+    ),
 });
 export type SkillSummary = z.infer<typeof skillSummarySchema>;
 
@@ -283,6 +295,7 @@ const MD_BODY = 'body must be {"content": "<SKILL.md>", "base"?: "<version>"}';
 const MD_BASE = 'base must be the full version id the editor opened';
 
 const skillName = z.string().describe('Skill name (the Agent Skills `name`)');
+const teamMoveSchema = z.enum(['requested', 'published', 'unchanged', 'withdrawn']);
 const machineId = z.string().describe('Machine id (`GET /skill-machines`)');
 
 const bindingsScopeQuery = {
@@ -498,6 +511,38 @@ export const skillsContract = {
     )
     .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillMdSaved>)),
 
+  team: hubContract
+    .route({
+      method: 'POST',
+      path: '/skills/{name}/team',
+      tags: ['Skills'],
+      summary: 'Move a skill into the team library',
+      description:
+        "A skill a person adds is their own: only the boxes they own get it. Called by an admin (or with the admin token), this moves it into the team library at once and every box gets it at its next sync, started now. Called by the skill's owner, it records a request (`teamRequest`) for an admin to approve with the same call. Anyone else gets `409 conflict` with `details.reason: owned`. Answers `{result: requested | published | unchanged, skill}`.",
+      successDescription: 'Moved or requested',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
+    .input(z.object({ name: skillName }))
+    .output(z.object({ result: teamMoveSchema, skill: asReturned(skillSummarySchema) })),
+
+  teamWithdraw: hubContract
+    .route({
+      method: 'DELETE',
+      path: '/skills/{name}/team',
+      tags: ['Skills'],
+      summary: 'Withdraw or decline a team request',
+      description:
+        "Drops the skill's pending `teamRequest`: its owner withdraws it, or an admin declines it. The skill stays its owner's. Answers `{result: withdrawn | unchanged, skill}`.",
+      successDescription: 'Withdrawn',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
+    .input(z.object({ name: skillName }))
+    .output(z.object({ result: teamMoveSchema, skill: asReturned(skillSummarySchema) })),
+
   status: hubContract
     .route({
       method: 'GET',
@@ -695,7 +740,7 @@ export const skillsContract = {
       tags: ['Skills'],
       summary: 'Preview the skill set of a box',
       description:
-        'The library skills a box would get from the bindings alone (before create flags), each with `included` and `from` (box | project | workspace | global | default). `repo` is a git remote URL keyed on the hub; `projectKey` is a repo key computed by the caller and wins over it. `library: false` means the library was never seeded.',
+        "The library skills a box would get from the bindings alone (before create flags), each with `included` and `from` (box | project | workspace | global | default). Only team skills and the owner's own are listed. `repo` is a git remote URL keyed on the hub; `projectKey` is a repo key computed by the caller and wins over it. `library: false` means the library was never seeded.",
       successDescription: 'Preview',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
@@ -708,6 +753,12 @@ export const skillsContract = {
           .describe('Repo key computed by the caller (wins over `repo`)'),
         workspaceId: z.string().optional().describe('Workspace id'),
         boxId: z.string().optional().describe('Box id, for box bindings'),
+        ownerUserId: z
+          .string()
+          .optional()
+          .describe(
+            "The box's owner: their own skills join the team ones. Default: the caller's person (no one's own skills on a hub without users).",
+          ),
       }),
     )
     .output(asReturned(z.record(z.string(), z.unknown()) as unknown as z.ZodType<SkillSetPreview>)),

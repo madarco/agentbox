@@ -66,6 +66,9 @@ const ADDED_SINCE: readonly string[] = [
   'post /boxes/{id}/assign',
   'get /boxes/{id}/assign',
   'post /boxes/{id}/attach',
+  // A person's skill into the team library (multi-user Phase 8).
+  'post /skills/{name}/team',
+  'delete /skills/{name}/team',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
@@ -108,6 +111,8 @@ const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
   'get /boxes/{id}/branches': [{ in: 'query', name: 'repo' }],
   'get /workspaces/{id}/tasks': [{ in: 'query', name: 'assigneeUserId' }],
   'get /tasks': [{ in: 'query', name: 'assigneeUserId' }],
+  // The box owner whose own skills join the team ones (multi-user Phase 8).
+  'get /skill-bindings/resolve': [{ in: 'query', name: 'ownerUserId' }],
 };
 
 /**
@@ -132,6 +137,8 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   Device: ['user', 'ownerUnconfirmed'],
   // Whose list a task is on, and who added it (multi-user Phase 9).
   WorkTask: ['assigneeUserId', 'assignee', 'authorUserId', 'author'],
+  // A person's own skill, and their request to share it (multi-user Phase 8).
+  SkillSummary: ['owner', 'teamRequest'],
 };
 
 /**
@@ -145,6 +152,24 @@ const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
     'get /activity',
     ['properties', 'events', 'items', 'properties'],
     ['actorUserId', 'fromUserId', 'toUserId'],
+  ],
+  // The person a session ran for, and who wrote a memory version (multi-user Phase 8).
+  ['get /history/sessions', ['properties', 'sessions', 'items', 'properties'], ['user']],
+  ['get /history/sessions/{ref}', ['properties', 'session', 'properties'], ['user']],
+  [
+    'get /history/memory',
+    ['properties', 'files', 'items', 'properties', 'origin', 'properties'],
+    ['user'],
+  ],
+  [
+    'get /history/memory/versions',
+    ['properties', 'versions', 'items', 'properties', 'origin', 'properties'],
+    ['user'],
+  ],
+  [
+    'get /history/memory/file',
+    ['properties', 'file', 'properties', 'origin', 'properties'],
+    ['user'],
   ],
 ];
 

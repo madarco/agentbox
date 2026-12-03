@@ -13,7 +13,8 @@ DELETE /api/v1/projects/:id                                       admin
 DELETE /api/v1/settings/git-accounts/:host/:login                 admin
 DELETE /api/v1/settings/git-accounts/login/:session               admin
 DELETE /api/v1/skill-skips/:name                                  admin
-DELETE /api/v1/skills/:name                                       admin
+DELETE /api/v1/skills/:name                                       member
+DELETE /api/v1/skills/:name/team                                  member
 DELETE /api/v1/teams/:id                                          admin
 DELETE /api/v1/teams/:id/members/:userId                          admin
 DELETE /api/v1/usage/share/:id                                    admin
@@ -209,6 +210,7 @@ POST   /api/v1/skills                                             admin
 POST   /api/v1/skills/:name/approve                               admin
 POST   /api/v1/skills/:name/propose                               admin
 POST   /api/v1/skills/:name/refresh                               admin
+POST   /api/v1/skills/:name/team                                  member
 POST   /api/v1/teams                                              admin
 POST   /api/v1/teams/:id/members                                  admin
 POST   /api/v1/usage/contributions                                admin
@@ -241,5 +243,5 @@ PUT    /api/v1/projects/:id/repos                                 admin
 PUT    /api/v1/settings/git-identity                              admin
 PUT    /api/v1/skill-bindings                                     admin
 PUT    /api/v1/skill-skips/:name                                  admin
-PUT    /api/v1/skills/:name                                       admin
-PUT    /api/v1/skills/:name/skill-md                              admin
+PUT    /api/v1/skills/:name                                       member
+PUT    /api/v1/skills/:name/skill-md                              member

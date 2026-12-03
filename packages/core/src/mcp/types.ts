@@ -31,6 +31,8 @@ export interface McpBoxSkills {
   workspaceId?: () => Promise<string | undefined>;
   /** The create flags (`--skills`, `--skip-skills`, `--no-skills`). */
   selection?: SkillSelection;
+  /** The box's owner: their own library skills join the team ones. */
+  ownerUserId?: string;
 }
 
 /**
