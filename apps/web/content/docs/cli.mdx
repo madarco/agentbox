@@ -809,8 +809,8 @@ different workspace just isn't attached to the task.
 # Plan the work. List order is the priority.
 agentbox tasks add "Retry failed charges with backoff" -p <project-id>
 agentbox tasks add "Add copy snapshot tests" --depends-on T-11
-agentbox tasks add "Review the retry PR" --for walter@acme.com   # on a teammate's list (a hub with users)
-agentbox tasks update T-12 --for marco@acme.com                    # move it to another list
+agentbox tasks add "Review the retry PR" --for ada@example.com    # on a teammate's list (a hub with users)
+agentbox tasks update T-12 --for bob@example.com                     # move it to another list
 agentbox tasks update T-12 --no-for                                # take it off any list
 agentbox tasks list                   # open tasks
 agentbox tasks list --by-box          # grouped by the box working them

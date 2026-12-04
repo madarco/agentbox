@@ -61,8 +61,9 @@ computer's next request and closes any request it holds open (it does not rotate
 On a deployed hub every request acts in the hub's organization with a **role**: `owner`,
 `admin` or `member`. A signed-in browser has its account's role in the organization, read
 afresh on every request, so removing someone or lowering their role takes effect on their next
-request. The API key and the hub token act as an owner, a device token as an admin, and a local
-hub (no accounts) as an owner, so none of them changes.
+request. The API key and the hub token act as an owner, a device token with the current role of the
+person its computer belongs to (a computer that belongs to no one, as an admin), and a local hub
+(no accounts) as an owner.
 
 A request also knows **who** makes it. A signed-in browser acts as its account, and a device
 token as the account its computer belongs to, if any. The hub writes that account's user id as
@@ -76,9 +77,9 @@ claim a person is dropped.
 - **Open to members: work on any box of the organization.** Every `POST /boxes/{id}/...` (lifecycle,
   git, services, rename, agent, checkpoint, backup, upload, open, `assign`, `attach`), `GET
 /boxes/{id}/vnc`, `POST /approvals/{id}/answer`, and every manager write (`/managers/...`,
-  `/workspaces/{id}/managers/...`). Creating a box (`POST /boxes`, a clone, a restore), moving a box
-  onto another subscription (`POST /boxes/{id}/account`), a create's login code and a box's skills
-  sync stay with admins.
+  `/workspaces/{id}/managers/...`). Creating a box (`POST /boxes`, a clone, a restore) and moving a box onto another of its owner's
+  subscriptions (`POST /boxes/{id}/account`) are open to members too. A box's skills sync stays
+  with admins.
 - **Owner only:** clearing every waiting device code and confirming a device's owner.
 - **The box's owner only:** attaching (`POST /boxes/{id}/attach` answers `403 not_box_owner` to
   anyone else, with `details.owner`), see [Owners, attach and reassign](#owners-attach-and-reassign).

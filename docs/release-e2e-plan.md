@@ -157,6 +157,22 @@ Steps 2 to 5 are separate groups: a failure in one does not skip the others, onl
 
 Covers: MREPO-001..005.
 
+### S10. Two people, one hub
+
+One hub with users and two people on the same machine ([`teams.mdx`](../apps/web/content/docs/teams.mdx)). Person A's scratch `HOME` runs the hub (`hub expose --no-autostart` with a pre-seeded `control-plane.env`, the password profile), person B's is a second computer enrolled with `hub login`. Both live under `~/.agentbox-e2e/s10/<run>-<target>/` with their own relay ports (the e2e port + 14 and + 15, never 8787 or the e2e hub's). The CLI runs without `GH_TOKEN` or a host claude token: no GitHub, and the only logins are fakes. Docker targets only (`docker@mac`, `docker@linux`); on Linux the hub binds `0.0.0.0` because a docker box cannot reach a loopback-bound hub through the bridge.
+
+1. **Members and a device.** A signs in (better-auth cookie) as owner, sets a commit identity and invites B (`POST /invitations`); B registers from the link, signs in, sets their identity, adds a claude API key and makes it their default; `hub login --no-browser` from B's `HOME`, and B approves its own code. The device is listed as B's.
+2. **A box for someone else.** B creates a claude box for A with B's device token (`POST /boxes` with `ownerUserId`: B's CLI cannot route a docker create to another machine's hub). `owner` is A, `createdBy` is B, `subscriptions.claude` is `claude/default` (A is the first owner), the box commits as A's identity, and A's login is in the box's credential file.
+3. **Attach and reassign.** `agentbox attach` from B is refused, naming A and `agentbox assign`. `agentbox assign` from B succeeds: owner B, `subscriptions.claude` is B's key, the box commits as B, A's login is in neither the credential file nor any process environment, B's key is. `POST /boxes/{id}/attach` answers 200 to B and 403 to A.
+4. **A task for someone else.** A registers a workspace; B runs `tasks add --for <A's email>`. On the hub the assignee is A, the author B, and the task is on A's `assigneeUserId=me` list.
+5. **Removal.** A removes B (`DELETE /members/{id}`). B's device token gets 401 at once; the removal reaches `awaiting-rotation`; the box is stopped with no owner; the task's author still reads Bob and the `box.assigned` row keeps B as its actor.
+
+Edge: the run's own localhost hub (no users) lists boxes with no `owner`/`createdBy`/`access`, answers 401 without a token and 404 on `/members`.
+
+The boxes are read with `docker exec` (B's CLI has no container to exec into: a docker box lives on the engine of the hub that built it). The teardown destroys the box through A's hub, stops both hubs and deletes the scratch `HOME`s.
+
+Covers: TEAM-001..006.
+
 ### Dropped from the release run
 
 - **Config plumbing (`CFG-*`) and schema checks (`CTL-003..005`, `CTL-016`)** are pure logic. They move to vitest unit tests, if they aren't already there.
@@ -189,7 +205,7 @@ The e2e `HOME` holds a symlinked `~/.claude` and `~/.claude.json`, a seeded `~/.
 ## Parallelism
 
 1. **Bake phase.** S1 runs on every target at once. The slowest bake sets the wall-clock time.
-2. **Flow phase.** S2–S9 run per target, in parallel where they don't share a box: S2 → S3 chain on one box, S4, S5 and S6 each get their own box, S7 needs its two repos, S8 reads the boxes the others left, S9 holds at most two boxes. Docker on the Mac is capped at 2 concurrent boxes.
+2. **Flow phase.** S2–S10 run per target, in parallel where they don't share a box: S2 → S3 chain on one box, S4, S5 and S6 each get their own box, S7 needs its two repos, S8 reads the boxes the others left, S9 holds at most two boxes, S10 one (on its own hub). Docker on the Mac is capped at 2 concurrent boxes.
 3. **Sweep.** Destroy by prefix, verify with each provider's SDK, delete the `e2e/<runid>/*` branches on GitHub.
 
 Everything is named `e2e-<runid>-<target>-<scenario>`: boxes, branches, PRs, workspaces. That keeps parallel runs from colliding and makes the sweep a prefix match.
@@ -208,7 +224,7 @@ Each run writes `e2e/runs/<sha>-<runid>/`:
 ## Layout
 
 - `e2e/` is a new workspace package (add `'e2e'` to `pnpm-workspace.yaml`), kept out of `pnpm test`.
-- `e2e/scenarios/s1-install.ts` … `s9-multi-repo.ts`: a scenario is an ordered list of `step(name, fn)` plus `edge(name, fn)` entries. A failed step skips the rest of the flow, but the edge cases that don't depend on it still run and the teardown always runs.
+- `e2e/scenarios/s1-install.ts` … `s10-two-people.ts`: a scenario is an ordered list of `step(name, fn)` plus `edge(name, fn)` entries. A failed step skips the rest of the flow, but the edge cases that don't depend on it still run and the teardown always runs.
 - `e2e/lib/`: the e2e `HOME` bootstrap and guard, the tarball install, an `/api/v1` client, `gh` helpers, provider-SDK sweep and leak checks, the tray AX driver, the Playwright helpers, the judge.
 - `pnpm e2e --targets docker@mac,e2b --scenarios s2,s3 [--reuse-bake] [--keep] [--no-tray]`.
 
@@ -217,7 +233,7 @@ Each run writes `e2e/runs/<sha>-<runid>/`:
 All seven phases are built (2026-09-21):
 
 - **Harness** (`e2e/src/lib/`): isolated home + guard, tarball pack/install, runner with step groups and edges, hub/GitHub/provider-sweep helpers, the PTY driver wrapper, the AI judge (`claude -p`, one yes/no verdict per piece of evidence), `summary.json` + `report.html`.
-- **Scenarios** (`e2e/src/scenarios/s1…s9`; S9 added 2026-12-02 with the multi-repo work). Differences from the design above, found while building: S3 creates its own box instead of chaining off S2, so every scenario runs in parallel; S6 runs on docker, hetzner and remote-docker (the providers the service-agent surface supports); S7 and S8 exercise host-side layers and run once, on docker@mac.
+- **Scenarios** (`e2e/src/scenarios/s1…s10`; S9 added 2026-12-02 with the multi-repo work, S10 on 2026-12-04 with multi-user). S10 passed on docker@linux (run inside an AgentBox Hetzner box as a `--worker`, 2026-12-04); not yet run on docker@mac. Differences from the design above, found while building: S3 creates its own box instead of chaining off S2, so every scenario runs in parallel; S6 runs on docker, hetzner and remote-docker (the providers the service-agent surface supports); S7 and S8 exercise host-side layers and run once, on docker@mac.
 - **Linux + remote-docker**: `docker@linux` ships the harness and the tarball to the Hetzner test VM and runs it there as a `--worker`; `remote-docker` drives the same VM's engine from the Mac as `docker:e2e-linux`.
 - **Tray**: the tray's `feat/e2e-testability` branch builds a second bundle (`make e2e-app` → `AgentBoxE2E.app`, own bundle id and process name), adds accessibility identifiers (`agentbox.box.<name>`, …), honours `$HOME` for the setup marker, and decodes golden hub payloads in `HubFixtureTests`. The driver is `e2e/tray-driver` (AX + CGEvent, scoped by PID). The menu's AX tree is readable while closed, so lookups never touch the screen; it is opened for a screenshot only when the user has been idle for a minute.
 - **Gate**: `/release-notes` step 0 refuses a stable tag without a green run of the released commit.

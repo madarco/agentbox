@@ -4,6 +4,7 @@
 // check runs before the owner changes: a new owner with no login for one of
 // the box's agents stops the reassign with nothing changed.
 import {
+  findAccount,
   isDefaultAccount,
   resolveOwnerAccount,
   type AccountsFile,
@@ -23,12 +24,31 @@ export interface ReassignSubscriptionDeps {
   agentSpec(agent: string): AgentSyncSpec | undefined;
   switchAccount(boxId: string, req: SwitchRequest): Promise<SwitchResult>;
   personName(userId: string): Promise<string>;
+  /**
+   * Why the box's `agent` login file cannot be deleted now (a cloud box that
+   * is not running), or null. Asked before the owner changes.
+   */
+  loginClearProblem?(boxId: string, agent: string): Promise<string | null>;
+  /**
+   * Delete the box's `agent` login file: a move onto a token account restarts
+   * the agent with the token and leaves the file, which is the previous
+   * owner's login. `stopSession` also ends the agent's session, for a switch
+   * that did not restart it. `shared`: the login sits in a config volume other
+   * boxes use, which is left alone.
+   */
+  clearLoginFile?(
+    boxId: string,
+    agent: string,
+    opts: { stopSession: boolean },
+  ): Promise<'cleared' | 'not-running' | 'shared'>;
 }
 
 interface Move {
   agent: string;
   from: string;
   to: string;
+  /** From a login onto a token: the previous login file has to go. */
+  clearsLogin: boolean;
 }
 
 /** What has to move: each agent of the box that holds a login, to the new owner's account. */
@@ -59,7 +79,14 @@ async function plan(
       };
     }
     const from = accounts[agent] ?? 'default';
-    if (from !== r.id) moves.push({ agent, from, to: r.id });
+    if (from !== r.id) {
+      // An account the store no longer has counts as a login: its file may still be there.
+      const isToken = (id: string): boolean => {
+        const kind = isDefaultAccount(id) ? 'login' : findAccount(file, agent, id)?.kind;
+        return kind === 'api-key' || kind === 'setup-token';
+      };
+      moves.push({ agent, from, to: r.id, clearsLogin: !isToken(from) && isToken(r.id) });
+    }
   }
   return { moves };
 }
@@ -71,7 +98,14 @@ export function subscriptionsAssignStep(deps: () => ReassignSubscriptionDeps | n
       const d = deps();
       if (!d) return null;
       const p = await plan(ctx, d);
-      return p && 'problem' in p ? p.problem : null;
+      if (!p) return null;
+      if ('problem' in p) return p.problem;
+      for (const m of p.moves) {
+        if (!m.clearsLogin || !d.loginClearProblem) continue;
+        const problem = await d.loginClearProblem(ctx.boxId, m.agent);
+        if (problem) return `${m.agent}: ${problem}`;
+      }
+      return null;
     },
     async run(ctx) {
       const d = deps();
@@ -91,7 +125,23 @@ export function subscriptionsAssignStep(deps: () => ReassignSubscriptionDeps | n
           const why = 'error' in r ? r.error : r.kind;
           throw new Error(`${m.agent} could not move to '${m.to}': ${why}`);
         }
-        done.push(`${m.agent} ${isDefaultAccount(m.from) ? 'default' : m.from} -> ${m.to}`);
+        let left = '';
+        // Login to login overwrites the file. Onto a token it would stay behind,
+        // holding the previous owner's login; it goes once the switch has held.
+        if (m.clearsLogin && d.clearLoginFile) {
+          const cleared = await d.clearLoginFile(ctx.boxId, m.agent, {
+            stopSession: !r.restarted,
+          });
+          if (cleared === 'not-running') {
+            throw new Error(
+              `${m.agent}: the box is not running, so the previous owner's login is still in it: start it and reassign again`,
+            );
+          }
+          if (cleared === 'shared') {
+            left = ` (the previous login stays in the ${m.agent} config volume this box shares)`;
+          }
+        }
+        done.push(`${m.agent} ${isDefaultAccount(m.from) ? 'default' : m.from} -> ${m.to}${left}`);
       }
       return done.join(', ');
     },

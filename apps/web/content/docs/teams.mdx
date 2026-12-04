@@ -1,0 +1,214 @@
+---
+title: Work as a team on one hub
+description: Invite colleagues to your control box, give each person their own computers, subscriptions and git identity, and hand boxes and tasks between people.
+---
+
+A [control box](/docs/deployed-hub) (a deployed hub, or your own machine after
+`agentbox hub expose`) has **users**. The person who deploys it is its first owner, and everyone else joins
+through an invitation. From then on every box has an owner: it runs on that person's
+subscription, commits as them, gets their skills, and only they attach to it. Everyone in the
+organization can see and work on every box, and any member can hand a box or a task to someone else.
+
+This page walks through it from the deployer's side: invite a colleague, let them enroll their
+computer, start a box for them, take it over, and remove them. The details live in the reference
+sections it links to.
+
+<Callout title="Members are trusted">
+  Everyone in the organization holds the hub's shared keys, and a member who uses the admin token
+  can bypass the attach rule and read any person's custody slot, so only invite people you would
+  give your hub's keys to.
+</Callout>
+
+## Before you start
+
+- A hub with users: [deploy one](/docs/deployed-hub#deploy-the-control-box) (`agentbox hub setup`)
+  or run `agentbox hub expose` on a machine you own. Both seed one admin account, the
+  organization's owner.
+- The hub on `localhost` that `agentbox` starts on your laptop has **no users**. Nothing on this
+  page applies to it: it answers with a token, boxes have no owner, and anyone holding the token
+  attaches to any box. See [The localhost hub](#the-localhost-hub).
+
+## Invite someone
+
+Sign in to the hub as the owner and open **Team > Members > Invite**. Enter their email, pick a
+role and a team, and choose how long the link works (1, 7 or 30 days). The hub sends no email:
+copy the link it shows you (only once) and send it yourself. They open it, choose a name and a
+password, and are signed in. There is no sign-up page; an invitation is the only way in.
+
+<Figure caption="Team > Members with the Invite dialog and the one-time link" />
+
+| Role   | What they do                                                                                                          |
+| ------ | --------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and everyone's computers.                                       |
+| Admin  | Projects, settings, anyone's subscriptions; invites and removes admins and members.                                   |
+| Member | Creates boxes and works on every box, reassigns them, answers approvals, keeps their own subscriptions and computers. |
+
+Only an owner changes roles. The full rules, teams, two-step sign-in and passkeys are in
+[Members, teams and invitations](/docs/deployed-hub#members-teams-and-invitations); the API is
+[`/invitations` and `/members`](/docs/api#organization-members-and-invitations).
+
+## Each person enrolls their own computer
+
+Your colleague's laptop gets its own revocable token, never a copy of the hub's keys:
+
+```bash
+agentbox hub login https://hub.example.com
+```
+
+It prints a link and a code. They open the link, sign in as themselves and approve the code. The
+computer then belongs to them and acts with their role: a member's laptop can do what a member
+can do. The token lands in `~/.agentbox/control-plane/device.json` and every command on that laptop
+uses it.
+
+**Settings > Devices** lists every computer with its owner. Each person renames and revokes their
+own; an owner can revoke anyone's. From the CLI:
+
+```bash
+agentbox hub devices list
+agentbox hub devices revoke <id>
+```
+
+A revoked computer's next request is refused. See
+[Using the hub from another computer](/docs/deployed-hub#using-the-hub-from-another-computer).
+
+<Figure caption="Settings > Devices with the Owner column" />
+
+## Whose subscription a box runs on
+
+Each person's agent logins are their own. `agentbox hub credentials push` from your colleague's
+laptop stores their Claude, Codex, OpenCode or Pi login in their own slot on the hub. A setup token
+or an API key added with `agentbox credentials add` belongs to whoever added it.
+
+**A box runs on its owner's subscription**, whoever started it: the owner's chosen account for
+that agent (**Make default** on the Subscriptions page), else their default login. It never uses
+the hub's login or another person's. A box for someone who has no login for its agent is refused
+before anything is built, with the command they need to run. The box page's **Running as** card
+names the subscription each agent runs on. Details: [Each person's
+logins](/docs/deployed-hub#each-persons-logins).
+
+## Starting a box for someone else
+
+A box you create is yours. To create one for a colleague, pick them in **Run for** on **New box**,
+or:
+
+```bash
+agentbox create --owner <user-id>
+```
+
+The box is theirs (its **owner**), and you are recorded as its **creator**. Both show on the box
+page, in `agentbox ls` (the OWNER column) and in the API (`owner`, `createdBy`). The hub refuses a
+user who is not in the organization. A box a manager session creates belongs to the manager's
+owner, and a clone belongs to its source's owner. See [Who a box belongs
+to](/docs/deployed-hub#who-a-box-belongs-to).
+
+<Figure caption="New box with Run for set to a colleague" />
+
+## Only the owner attaches; anyone can reassign
+
+Every member can start, stop, push from and destroy every box, but only its owner opens a
+terminal on it. `attach`, `shell`, `open`, `code` and the agent commands ask the hub first, and
+anyone else is told whose box it is:
+
+```text
+box api-fix is assigned to Ada; run `agentbox assign api-fix` to take it
+```
+
+To work in it, take it:
+
+```bash
+agentbox assign api-fix                 # make it yours
+agentbox assign api-fix --to <user-id>  # hand it to someone else
+```
+
+or **Assign** on the box page. Any member may reassign any box, and the activity log records who
+did it. A reassign is a job of steps, and nobody attaches until it has finished:
+
+- **Owner.** The box becomes the new owner's.
+- **Detach.** Whoever was attached is detached.
+- **Skills.** The box gets the new owner's own skills and drops the previous owner's (the team's
+  stay).
+- **Subscriptions.** Each agent moves onto the new owner's account. The previous owner's login
+  leaves the box: another login overwrites it, and a move onto an API key or a setup token deletes
+  the login file. When the new owner has no login for one of the box's agents, or a cloud box that
+  must lose a login file is not running, the reassign stops before anything changes and says so.
+- **Git identity.** The box's commits move to the new owner's identity (a box that is not running
+  keeps the old one: start it and reassign again).
+
+After a reassign, the box's file copies and host tools go to the new owner's computers.
+
+<Figure caption="The Assign dialog on a box page, with the job's steps" />
+
+## Approvals
+
+An approval (a destructive push, a file copy to a computer) goes to the box's owner first: the
+Approvals page, `agentbox hub approvals` and the menu-bar app list your own boxes' approvals first,
+then the ones **Waiting on teammates**, each naming the box's owner. Any member may answer any
+approval, and the activity log records who did.
+
+## Git identity and GitHub
+
+**Commits.** A box commits as its owner: the identity in **My profile > Account > Commits** (also
+`PUT /api/v1/me/git-identity`), else the owner's name with the noreply address of their linked
+GitHub account. A box the owner creates from their own computer commits as that computer's git
+config. When the owner has neither, a create for them fails and says whose identity is missing.
+See [Who the box commits as](/docs/deployed-hub#who-the-box-commits-as).
+
+**GitHub.** For a team, give the hub a [GitHub App](/docs/deployed-hub#github-for-a-team-the-github-app):
+
+- Clone, fetch and push use the App's installation token for that one repo.
+- Each person links their own GitHub under **My profile > GitHub > Link GitHub** (a device code).
+  PRs, comments and `gh` in their boxes then run as them, so they are the PR author. Without a
+  link they run as the App, and the PR body ends with `Opened for @<login> by agentbox.`
+- A box never uses another person's GitHub login.
+
+**Git accounts.** Without the App, the hub reaches GitHub through git accounts: a token that serves
+the repos of the owners it lists. `agentbox hub git-account add --owner <org>` adds one. The token
+`hub setup` was given becomes an account of its own (source `hub-default`) on a hub with users,
+listed by `agentbox hub git-account ls`. On a hub with two or more members the hub never extends
+that account to a new owner by itself: a teammate's repo that no account or App installation
+serves fails the create and names the fix. See [Repos only another GitHub account can
+read](/docs/deployed-hub#repos-only-another-github-account-can-read).
+
+## Tasks for another person
+
+A workspace task is on one person's list. Anyone can put a task on a colleague's list:
+
+```bash
+agentbox tasks add "Review the retry PR" --for ada@example.com
+agentbox tasks update T-12 --for <user-id>     # move it
+agentbox tasks list --for-me                   # your own list
+```
+
+The task's **assignee** is that person and its **author** is you, and the assignee's live-update
+stream gets a `task.assigned` event. A task runs as its assignee, so it goes only to a box of theirs: their own
+manager session picks it up, and `--tasks` on a create refuses a teammate's task before anything is
+built. A box created for someone else's task shows the task's author as `triggeredBy`. On a
+member's page, **New task** does the same from the web. See [Tasks](/docs/api#tasks) and
+[`agentbox tasks`](/docs/cli).
+
+## Removing someone
+
+**Remove** on **Team > Members** first shows everything it will do, then runs as a job:
+
+1. Their computers are revoked, their browsers signed out and their invitations cancelled. Their
+   account is deactivated, not deleted, so history, transcripts, activity and commits keep their
+   name.
+2. Their subscriptions are deleted from the hub, then their logins are removed from every box
+   that ran on them.
+3. Their GitHub link and the git accounts they added are removed.
+4. Their boxes and managers are stopped and left with **no owner**, never destroyed. Reassign
+   each one or destroy it. Their open tasks are listed.
+
+The job ends **waiting for the key rotation**: everyone held the hub's shared keys, so run
+`agentbox hub update --rotate-keys` on the machine that deployed the hub, then confirm on the
+Members page. Full details: [Removing someone](/docs/deployed-hub#removing-someone).
+
+<Figure caption="The removal preview and the finished job waiting for key rotation" />
+
+## The localhost hub
+
+The hub on your laptop (`agentbox hub`, on `127.0.0.1:8787`) has no users and none of this
+applies: it answers to its token, boxes have no owner or creator, `assign` has nothing to do, any
+holder of the token attaches, and the box's git identity comes from your own git config. Moving to
+a team means deploying a control box or running `agentbox hub expose`; your boxes on the localhost
+hub stay where they are.
