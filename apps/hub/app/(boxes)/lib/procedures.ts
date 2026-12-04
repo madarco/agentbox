@@ -19,12 +19,7 @@ import { boxSkillsStatus } from '@/app/(skills)/lib/skill-boxes';
 import { CUSTODY_UNAVAILABLE, skillsErrorParts } from '@/app/(skills)/lib/http';
 import { backendOrNull, readState } from '@/lib/api-state';
 import { redactBoxesForRole, redactBoxForRole } from '@/lib/box-redaction';
-import type {
-  AssignIncompleteView,
-  AssignJobView,
-  BoxOpResult,
-  HubBackend,
-} from '@/lib/boxes/backend-types';
+import type { AssignJobView, BoxOpResult, HubBackend } from '@/lib/boxes/backend-types';
 import { can } from '@/lib/authz';
 import { userNames } from '../../(iam)/lib/people';
 import type { Box } from '@/lib/boxes/types';
@@ -60,6 +55,7 @@ import {
 import { loginForRole } from './job-login';
 import { resolveBoxRefView } from './resolve';
 import { parseVncTtl } from './vnc-link';
+import { withReassignState } from './reassign-view';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
 
@@ -165,52 +161,14 @@ const boxViews = async <T extends Box>(boxes: readonly T[], context: HubRpcConte
   const views = await withOwnerViews(boxes, context, { access: true });
   const backend = backendOrNull();
   const mismatchesOf = globalThis.__AGENTBOX_HUB_LOGIN_MISMATCHES;
-  // A reassign always leaves an owner: a box with none has nothing pending.
-  const incomplete = await incompleteViews(
-    views.filter((v) => v.owner).map((v) => v.id),
-    backend,
-  );
+  const marked = views.map((v) => {
+    const mismatch = mismatchesOf?.(v.id) ?? [];
+    return mismatch.length > 0 ? { ...v, loginMismatch: mismatch } : v;
+  });
   // Nobody attaches while a reassign is moving the box, or after one that did
   // not finish (operator keys excepted, as `can()` says).
-  return views.map((v) => {
-    const mismatch = mismatchesOf?.(v.id) ?? [];
-    const half = incomplete.get(v.id);
-    const marked = {
-      ...v,
-      ...(mismatch.length > 0 ? { loginMismatch: mismatch } : {}),
-      ...(half ? { assignIncomplete: half } : {}),
-    };
-    const refused = (): boolean =>
-      Boolean(backend?.boxReassigning(v.id)) ||
-      (half !== undefined && !can(context, 'box.attach', { assignIncomplete: true }));
-    return marked.access && refused()
-      ? { ...marked, access: { ...marked.access, attach: false } }
-      : marked;
-  });
+  return withReassignState(marked, context, backend);
 };
-
-/** Each listed box's unfinished reassign, its target named. */
-async function incompleteViews(
-  ids: readonly string[],
-  backend: HubBackend | null,
-): Promise<Map<string, NonNullable<Box['assignIncomplete']>>> {
-  const out = new Map<string, NonNullable<Box['assignIncomplete']>>();
-  if (!backend) return out;
-  const found = await Promise.all(
-    ids.map(async (id) => [id, await backend.assignIncomplete(id).catch(() => null)] as const),
-  );
-  const half = found.filter((f): f is readonly [string, AssignIncompleteView] => f[1] !== null);
-  if (half.length === 0) return out;
-  const names = await userNames(half.map(([, h]) => h.to)).catch(() => new Map<string, string>());
-  for (const [id, h] of half) {
-    out.set(id, {
-      to: { id: h.to, name: names.get(h.to) ?? h.to },
-      ...(h.step ? { step: h.step } : {}),
-      error: h.error,
-    });
-  }
-  return out;
-}
 
 /**
  * Refuse a caller who may not attach to box `id`: someone else owns it
@@ -231,14 +189,16 @@ async function assertMayAttach(
   if (half && !can(context, 'box.attach', { assignIncomplete: true })) {
     const ref = box.name ?? id;
     const to = (await userNames([half.to]).catch(() => new Map<string, string>())).get(half.to);
+    // Finishing it needs its target to still be a member; taking it (or giving
+    // it to anyone else) runs the whole reassign again, which also works.
     const again =
       context.userId === half.to
-        ? `agentbox assign ${ref}`
-        : `agentbox assign ${ref} --to ${half.to}`;
+        ? `agentbox assign ${ref}\``
+        : `agentbox assign ${ref} --to ${half.to}\` to finish it, or \`agentbox assign ${ref}\` to take it`;
     // `reassigning`, not a new code: an older CLI stops on it too.
     throw apiError(
       'reassigning',
-      `box ${ref}'s reassign to ${to ?? half.to} did not finish (${half.step ? `${half.step}: ` : ''}${half.error}), so it may still run on the previous owner's subscriptions and nobody attaches to it. Fix the cause, then run \`${again}\` to finish it.`,
+      `box ${ref}'s reassign to ${to ?? half.to} did not finish (${half.step ? `${half.step}: ` : ''}${half.error}), so it may still run on the previous owner's subscriptions and nobody attaches to it. Fix the cause, then run \`${again}.`,
     );
   }
   if (can(context, 'box.attach', { ownerUserId: box.ownerUserId })) return;
@@ -267,6 +227,7 @@ async function assignJobOut(job: AssignJobView) {
     startedAt: job.startedAt,
     ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
     ...(job.error ? { error: job.error } : {}),
+    ...(job.incomplete !== undefined ? { incomplete: job.incomplete } : {}),
     steps: job.steps.map((s) => ({ ...s })),
   };
 }

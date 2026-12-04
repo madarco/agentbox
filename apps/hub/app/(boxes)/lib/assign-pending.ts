@@ -29,6 +29,8 @@ export interface AssignPendingStore {
   get(boxId: string): Promise<AssignPending | undefined>;
   put(boxId: string, pending: AssignPending): Promise<void>;
   drop(boxId: string): Promise<void>;
+  /** Every unfinished reassign, read once (a listing asks for all its boxes). */
+  list(): Promise<Map<string, AssignPending>>;
 }
 
 /** Tests, and a backend built without a disk store. */
@@ -44,6 +46,7 @@ export function memoryAssignPendingStore(): AssignPendingStore {
       rows.delete(id);
       return Promise.resolve();
     },
+    list: () => Promise.resolve(new Map(rows)),
   };
 }
 
@@ -101,6 +104,7 @@ export function fileAssignPendingStore(path = assignPendingPath()): AssignPendin
   };
   return {
     get: async (id) => (await read())[id],
+    list: async () => new Map(Object.entries(await read())),
     put: (id, p) =>
       serial(async () => {
         const rows = await read();

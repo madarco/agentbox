@@ -145,6 +145,15 @@ registerAssignStep({
 
 // ── the jobs ──
 
+function incompleteView(p: AssignPending): AssignIncompleteView {
+  return {
+    to: p.to,
+    ...(p.from ? { from: p.from } : {}),
+    ...(p.step ? { step: p.step } : {}),
+    error: p.error ?? 'the hub stopped before the reassign finished',
+  };
+}
+
 interface Job extends AssignJobView {
   done: Promise<void>;
 }
@@ -182,17 +191,28 @@ export function createAssignBackend(deps: AssignDeps) {
       startedAt: job.startedAt,
       done: [...(resumed?.done ?? [])],
     };
+    // A box destroyed while its reassign ran has nothing left to keep locked.
+    const gone = async (): Promise<boolean> =>
+      !(await deps.getRegistration(ctx.boxId).catch(() => undefined)) &&
+      !(await deps.getRecord(ctx.boxId).catch(() => undefined));
+    // Whether the box is left refusing attach: what the CLI tells the person.
+    const stillPending = async (): Promise<boolean> =>
+      (await pending.get(ctx.boxId).catch(() => undefined)) !== undefined;
     const fail = async (step: string, error: string): Promise<void> => {
       job.status = 'failed';
       job.error = `${step}: ${error}`;
       job.finishedAt = iso();
-      // Nothing changed yet on a fresh reassign refused by a check; anything
-      // else leaves the box half-moved, which must stay recorded.
-      if (resumed || !step.endsWith('(check)')) {
+      // Nothing changed yet on a fresh reassign refused by a check (an earlier
+      // unfinished one stays as it was); anything else leaves the box
+      // half-moved, which must stay recorded.
+      if (await gone()) {
+        await pending.drop(ctx.boxId).catch(() => undefined);
+      } else if (resumed || !step.endsWith('(check)')) {
         await pending
           .put(ctx.boxId, { ...record, step, error, failedAt: job.finishedAt })
           .catch(() => undefined);
       }
+      job.incomplete = await stillPending();
     };
     // Every check first: one that refuses stops the reassign before the owner
     // (the first step) changes.
@@ -221,6 +241,7 @@ export function createAssignBackend(deps: AssignDeps) {
       job.status = 'failed';
       job.error = `owner: ${error}`;
       job.finishedAt = iso();
+      job.incomplete = await stillPending();
       return;
     }
     for (const step of STEPS) {
@@ -233,7 +254,9 @@ export function createAssignBackend(deps: AssignDeps) {
         const note = await step.run(ctx, deps);
         job.steps.push({ name: step.name, ok: true, ms: now() - t0, ...(note ? { note } : {}) });
         if (!record.done.includes(step.name)) record.done.push(step.name);
-        if (step.once) await pending.put(ctx.boxId, record).catch(() => undefined);
+        if (step.once && !(await gone())) {
+          await pending.put(ctx.boxId, record).catch(() => undefined);
+        }
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         job.steps.push({ name: step.name, ok: false, ms: now() - t0, note: error });
@@ -250,6 +273,7 @@ export function createAssignBackend(deps: AssignDeps) {
       job.status = 'failed';
       job.error = error;
       job.finishedAt = iso();
+      job.incomplete = true;
       return;
     }
     job.status = 'done';
@@ -298,13 +322,18 @@ export function createAssignBackend(deps: AssignDeps) {
     async assignIncomplete(boxId: string): Promise<AssignIncompleteView | null> {
       if (claimed.has(boxId) || jobs.get(boxId)?.status === 'running') return null;
       const p = await pending.get(boxId).catch(() => undefined);
-      if (!p) return null;
-      return {
-        to: p.to,
-        ...(p.from ? { from: p.from } : {}),
-        ...(p.step ? { step: p.step } : {}),
-        error: p.error ?? 'the hub stopped before the reassign finished',
-      };
+      return p ? incompleteView(p) : null;
+    },
+
+    /** {@link assignIncomplete} for every box that has one, in one read. */
+    async assignIncompleteAll(): Promise<Map<string, AssignIncompleteView>> {
+      const out = new Map<string, AssignIncompleteView>();
+      const all = await pending.list().catch(() => new Map<string, AssignPending>());
+      for (const [id, p] of all) {
+        if (claimed.has(id) || jobs.get(id)?.status === 'running') continue;
+        out.set(id, incompleteView(p));
+      }
+      return out;
     },
 
     /** Tests: wait for a box's reassign to finish. */

@@ -23,11 +23,10 @@ import {
   revertAccountSwitch,
 } from '@agentbox/sandbox-core';
 import { readBoxStatus } from '@agentbox/sandbox-docker';
-import { loadAgentCliModule } from '@agentbox/agent-modules';
 import { switchBoxAccount, withRecordAccounts } from '../../(subscriptions)/lib/account-switch';
 import { firstOwnerId } from '../../(iam)/lib/people';
 import type { AgentStateResult, HubBackend } from '../../../lib/boxes/backend-types';
-import { restartBoxAgent } from './agent-restart';
+import { prepareBoxTokenAccounts, restartBoxAgent } from './agent-restart';
 import { findOrHydrateBox, providerForBox, type BoxBackendDeps } from './box-access';
 import { addBoxAgent } from './box-agents';
 import { captureBoxLogin, writeBoxLogin } from './box-login';
@@ -96,14 +95,8 @@ export function createBoxAgentBackend({
           rewriteCloudEnv: async (box) => rewriteCloudAgentEnv(await providerForBox(box), box),
           restartAgent: async (box, agent) =>
             restartBoxAgent(await providerForBox(box), box, agent),
-          prepareToken: async (box, agent, account) => {
-            const mod = await loadAgentCliModule(agent).catch(() => null);
-            await mod?.runtime.prepareTokenAccount?.({
-              provider: await providerForBox(box),
-              box,
-              account,
-            });
-          },
+          prepareToken: async (box, agent, account) =>
+            prepareBoxTokenAccounts(await providerForBox(box), box, { agent, account }),
           recordSwitch: (boxId, entry) => recordAccountSwitch(boxId, entry),
           revertSwitch: (boxId, previous) => revertAccountSwitch(boxId, previous),
           reregister: async (box) => {

@@ -71,6 +71,7 @@ beforeEach(() => {
     boxInOrganization: async () => true,
     boxReassigning: () => reassigning,
     assignIncomplete: async (id: string) => (id === 'owned' ? incomplete : null),
+    assignIncompleteAll: async () => new Map(incomplete ? [['owned', incomplete]] : []),
     clearLoginsBeforeAttach: async () => ({ ok: true as const }),
     assignBox: async (...args: unknown[]) => {
       assigns.push(args);

@@ -309,6 +309,39 @@ describe('a reassign that fails part-way', () => {
     expect(await backend.assignIncomplete('b1')).toBeNull();
   });
 
+  it('tells the caller whether the box is left locked', async () => {
+    const w = failing();
+    const backend = createAssignBackend({ ...w.deps, isMember: async () => true });
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed', incomplete: true });
+    // A check that refuses a fresh reassign to someone else changes nothing,
+    // but the earlier unfinished one still locks the box: say so.
+    await backend.assignBox('b1', { userId: 'u-refused' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed', incomplete: true });
+    expect(await backend.assignIncomplete('b1')).toMatchObject({ to: 'u-b', step: 'notify' });
+  });
+
+  it('keeps no record of a box destroyed while its reassign ran', async () => {
+    let exists = true;
+    const w = world({
+      notify: () => {
+        exists = false;
+        throw new Error('box is gone');
+      },
+    });
+    const backend = createAssignBackend({
+      ...w.deps,
+      getRegistration: async () => (exists ? w.reg() : undefined),
+      getRecord: async () => (exists ? ({ id: 'b1', name: 'b1' } as BoxRecord) : undefined),
+    });
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed', incomplete: false });
+    expect(await backend.assignIncompleteAll()).toEqual(new Map());
+  });
+
   it('starts over from the previous owner when it is sent to someone else', async () => {
     const w = failing();
     const backend = createAssignBackend({ ...w.deps, isMember: async () => true });

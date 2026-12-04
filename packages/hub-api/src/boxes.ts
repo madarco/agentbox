@@ -942,6 +942,12 @@ export const assignJobSchema = z
     startedAt: isoDate,
     finishedAt: isoDate.optional(),
     error: z.string().describe("A failed step's reason.").optional(),
+    incomplete: z
+      .boolean()
+      .describe(
+        'On a failed reassign: whether the box is left half-moved (`assignIncomplete` on the box), refusing attach until a reassign finishes. False when nothing changed.',
+      )
+      .optional(),
     steps: z.array(
       z.object({
         name: z

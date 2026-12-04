@@ -1426,6 +1426,8 @@ export interface HubApiAssignJob {
   startedAt: string;
   finishedAt?: string;
   error?: string;
+  /** On a failed reassign: the box is left half-moved and refuses attach (absent on an older hub). */
+  incomplete?: boolean;
   steps: Array<{ name: string; ok: boolean; ms: number; note?: string }>;
 }
 

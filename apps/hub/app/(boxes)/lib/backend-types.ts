@@ -619,6 +619,8 @@ export interface AssignJobView {
   startedAt: string;
   finishedAt?: string;
   error?: string;
+  /** A failed reassign that leaves the box refusing attach until one finishes. */
+  incomplete?: boolean;
   steps: AssignStepView[];
 }
 
@@ -643,6 +645,8 @@ export interface BoxesBackend {
   boxReassigning(id: string): boolean;
   /** The box's reassign that did not finish; null for a box with none (or one running now). */
   assignIncomplete(id: string): Promise<AssignIncompleteView | null>;
+  /** Every box's unfinished reassign, in one read (a listing). */
+  assignIncompleteAll(): Promise<Map<string, AssignIncompleteView>>;
   /**
    * Before an attach: a box that still holds a removed person's login is
    * started through the hub, which deletes it first (`box-removal.ts`).
