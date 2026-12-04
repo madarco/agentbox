@@ -166,6 +166,8 @@ export interface RemovalSlice {
   retryRemoval(userId: string, opts?: { wake?: boolean }): Promise<RemovalResult>;
   getRemoval(userId: string): Promise<Removal | null>;
   removalByMember(memberId: string): Promise<RemovalTarget | null>;
+  /** The organization `userId` was removed from, or null when no removal names them. */
+  removedFrom(userId: string): Promise<string | null>;
   unfinishedRemovals(organizationId: string): Promise<Removal[]>;
   /** The person was invited back: close an unfinished removal of theirs. */
   supersedeRemoval(userId: string): Promise<void>;
@@ -497,6 +499,11 @@ export function createRemovalBackend(deps: RemovalDeps) {
         .filter((r) => r.status !== 'done' && r.target.organizationId === organizationId)
         .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
         .map(view);
+    },
+
+    /** The organization a removal of `userId` took them out of. */
+    async organizationOf(userId: string): Promise<string | null> {
+      return (await deps.store.read(userId))?.target.organizationId ?? null;
     },
 
     /** The removal of the membership `memberId`, if one was started. */

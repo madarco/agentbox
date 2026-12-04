@@ -109,6 +109,8 @@ export interface HistorySessionFilter {
   projectUrls?: readonly string[];
   /** The PC (machine id) that shipped it. */
   host?: string;
+  /** The person the session ran for (`user_id`). */
+  user?: string;
   /** Last activity (the transcript's own last timestamp) at or after this epoch-ms. */
   sinceMs?: number;
   /**

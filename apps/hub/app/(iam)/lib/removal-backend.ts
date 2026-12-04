@@ -195,6 +195,7 @@ export function createHubRemovalSlice(deps: { notify(): void }): RemovalSlice {
     retryRemoval: (userId, opts) => result(() => backend.retry(userId, opts)),
     getRemoval: (userId) => backend.get(userId),
     removalByMember: async (memberId) => (await backend.byMember(memberId))?.target ?? null,
+    removedFrom: (userId) => backend.organizationOf(userId),
     unfinishedRemovals: (org) => backend.unfinished(org),
     supersedeRemoval: (userId) => backend.supersede(userId),
     confirmRemovalRotation: (userId) => result(() => backend.confirmRotation(userId)),

@@ -96,6 +96,7 @@ export function CreateBoxButton({
   label,
   icon: Ic,
   initialRestore,
+  runFor,
 }: {
   project?: Project;
   projects?: Project[];
@@ -113,6 +114,8 @@ export function CreateBoxButton({
    * from wherever a restore is discovered.
    */
   initialRestore?: string;
+  /** Open with Run for on this member (a member page's "Start a box as"). */
+  runFor?: string;
 }) {
   const [open, setOpen] = useState(false);
   const denied = useDenied('createBoxes');
@@ -137,6 +140,7 @@ export function CreateBoxButton({
           project={project}
           projects={projects ?? (project ? [project] : [])}
           initialRestore={initialRestore}
+          runFor={runFor}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -148,11 +152,13 @@ function CreateBoxModal({
   project,
   projects,
   initialRestore,
+  runFor: initialRunFor,
   onClose,
 }: {
   project?: Project;
   projects: Project[];
   initialRestore?: string;
+  runFor?: string;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -169,7 +175,7 @@ function CreateBoxModal({
   // default; the list loads only where someone else could be picked.
   const me = useIdentity();
   const [members, setMembers] = useState<{ userId: string; name: string }[] | null>(null);
-  const [runFor, setRunFor] = useState<string>(me?.user.id ?? '');
+  const [runFor, setRunFor] = useState<string>(initialRunFor ?? me?.user.id ?? '');
   useEffect(() => {
     if (!me) return;
     let live = true;

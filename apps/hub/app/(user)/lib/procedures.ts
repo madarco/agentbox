@@ -1,16 +1,17 @@
 // The `(user)` procedures: who is signed in, and their own profile. Served at
 // /api/v1/me and /api/rpc/user/*.
 import { eq } from 'drizzle-orm';
-import { apiError, type GitHubLink, type Me, type UserGitIdentity } from '@agentbox/hub-api';
+import { apiError, type GitHubLink, type Me } from '@agentbox/hub-api';
 import { gitIdentityFieldProblem } from '@agentbox/core';
 import { loadGitHubAppConfig, maskTokens } from '@agentbox/relay/control-plane';
 import type { AuthDb } from '@/lib/db/index';
 import { hub } from '@/lib/orpc';
 import { twoFactorRequirementUnmet } from '@/lib/two-factor-requirement';
 import { member, type SignedInSession } from '@/app/(iam)/lib/context';
-import { boxCreateGitIdentity, readUserGitIdentity, writeUserGitIdentity } from './git-identity';
+import { describeUserGitIdentity, writeUserGitIdentity } from './git-identity';
 import type { GitHubLinkError } from './github-link';
 import { githubLinks } from './github-service';
+import { describeMemberProfile, profilePerson } from './member-profile';
 
 /** The caller's GitHub link; `reach` adds the live installation check. */
 export async function describeGitHubLink(
@@ -53,18 +54,6 @@ export async function describeGitHubLink(
     }
   }
   return view;
-}
-
-export async function describeUserGitIdentity(userId: string): Promise<UserGitIdentity> {
-  const identity = await readUserGitIdentity(userId);
-  let effective: UserGitIdentity['effective'] = null;
-  try {
-    const resolved = await boxCreateGitIdentity(undefined, { ownerUserId: userId });
-    if (resolved) effective = resolved;
-  } catch {
-    effective = null;
-  }
-  return { identity, effective };
 }
 
 function linkError(err: unknown): never {
@@ -145,6 +134,22 @@ export const userRouter = hub.user.router({
     const userId = context.session.user.id;
     await githubLinks().remove(userId);
     return describeGitHubLink(userId);
+  }),
+
+  profile: p.profile.use(member()).handler(async ({ context, input }) => {
+    const authDb = context.authDb;
+    const profile = await describeMemberProfile(input.id, context.session.organizationId, {
+      person: (userId, organizationId) =>
+        profilePerson(authDb, userId, organizationId, async (id) =>
+          globalThis.__AGENTBOX_HUB_BACKEND
+            ? globalThis.__AGENTBOX_HUB_BACKEND.removedFrom(id)
+            : null,
+        ),
+      gitIdentity: describeUserGitIdentity,
+      github: (userId) => describeGitHubLink(userId),
+    });
+    if (!profile) throw apiError('not_found', 'No such person in your organization.');
+    return profile;
   }),
 
   gitIdentity: p.gitIdentity

@@ -86,11 +86,13 @@ export {
 } from './iam.js';
 export {
   githubLinkSchema,
+  memberProfileSchema,
   meSchema,
   userContract,
   userGitIdentitySchema,
   type GitHubLink,
   type Me,
+  type MemberProfile,
   type UserGitIdentity,
 } from './user.js';
 export {

@@ -243,6 +243,23 @@ take it. Its terminal and editor buttons say whose box it is until you reassign 
 **Run for** field to create the box for another member. The Approvals page lists your boxes' first,
 then **Waiting on teammates**, each marked with whose box it is.
 
+A box's page has a **Running as** card: whose box it is, the subscription each agent runs on, the
+owner's git identity and the GitHub account its PRs open as. The git identity is the one a box of
+theirs gets when someone else creates it, or it is created from the web; a box the owner creates from
+their own PC commits as that PC's git config (see [Who the box commits as](#who-the-box-commits-as)). The owner's name opens their
+**member page** (also reached from **Team > Members**): what a box started as them gets (their
+subscriptions, as far as you may list them, their own skills next to the team's, past sessions, commit
+identity and GitHub link), their boxes, their recorded sessions and their tasks. **New task** there
+puts a task on that person's list (any member may), and **Move** puts one on someone else's (admins).
+**Start a box as** opens **New box** with **Run for** already on them.
+
+Your own pages sit under **My profile** in the sidebar: Overview (your member page), Account (name,
+password, GitHub link, commit identity), Subscriptions, Skills, Files, Devices and Security. Settings
+keeps the hub-wide General and System pages. On the Subscriptions page your own come first; an admin
+also sees everyone else's, under each person's name. The Skills page marks each skill **yours**, a
+teammate's or **team**, and offers **Ask for team** (its owner) or **Move to team** and **Decline**
+(admins). A hub without users keeps its single Settings group.
+
 A box commits, pushes and opens PRs as its owner (see
 [GitHub for a team](#github-for-a-team-the-github-app) and
 [Who the box commits as](#who-the-box-commits-as)); a reassign rewrites its git identity to the new

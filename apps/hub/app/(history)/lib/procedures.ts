@@ -99,6 +99,7 @@ export const historyRouter = hub.history.router({
         ...(str('box') ? { box: str('box') } : {}),
         ...(str('project') ? { project: str('project') } : {}),
         ...(str('host') ? { host: str('host') } : {}),
+        ...(str('user') ? { user: str('user') } : {}),
         ...(str('q') ? { q: str('q') } : {}),
         ...(sinceMs !== undefined ? { sinceMs } : {}),
         limit,

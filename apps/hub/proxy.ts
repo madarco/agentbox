@@ -333,7 +333,7 @@ async function forward(
       if (decision === 'refuse') {
         return forbidden(
           request,
-          'Your organization requires two-step sign-in. Set it up in Settings > Security first.',
+          'Your organization requires two-step sign-in. Set it up in My profile > Security first.',
         );
       }
       if (decision === 'as-member') scope = { ...scope, role: 'member' };

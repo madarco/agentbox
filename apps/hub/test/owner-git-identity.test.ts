@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   boxCreateGitIdentity,
   boxGitIdentityArgv,
+  describeUserGitIdentity,
   gitIdentityPath,
   readUserGitIdentity,
   reassignBoxGitIdentity,
@@ -114,5 +115,31 @@ describe('the reassign step', () => {
       reassignBoxGitIdentity({ newOwnerUserId: 'bob', exec, deps: deps() }),
     ).rejects.toThrow(/Bob/);
     expect(exec).not.toHaveBeenCalled();
+  });
+});
+
+describe("a person's identity as their profile reports it", () => {
+  it('is null when nothing resolves: an identity they lack, not a failure', async () => {
+    expect(await describeUserGitIdentity('bob', deps())).toEqual({
+      identity: null,
+      effective: null,
+    });
+  });
+
+  it('is the profile identity when they set one', async () => {
+    const r = await describeUserGitIdentity(
+      'alice',
+      deps({ profile: (u) => Promise.resolve(u === 'alice' ? ADA : null) }),
+    );
+    expect(r).toEqual({ identity: ADA, effective: { ...ADA, source: 'owner-profile' } });
+  });
+
+  it('throws when a lookup fails, so a reader can say unavailable', async () => {
+    await expect(
+      describeUserGitIdentity(
+        'alice',
+        deps({ noreply: () => Promise.reject(new Error('db down')) }),
+      ),
+    ).rejects.toThrow('db down');
   });
 });

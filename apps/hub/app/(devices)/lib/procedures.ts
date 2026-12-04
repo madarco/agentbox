@@ -129,7 +129,7 @@ async function approverOf(context: HubRpcContext): Promise<DeviceApprover | null
     ) {
       throw apiError(
         'forbidden',
-        'Your organization requires two-step sign-in. Set it up in Settings > Security before you enroll a computer.',
+        'Your organization requires two-step sign-in. Set it up in My profile > Security before you enroll a computer.',
       );
     }
     return { userId: context.userId, role: context.role };

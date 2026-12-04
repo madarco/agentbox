@@ -21,7 +21,8 @@ import { useStore } from '@/lib/boxes/store';
 import { ApprovalActions } from '@/app/(approvals)/components/approval-actions';
 import { EmptyBox } from '@/components/empty-box';
 import { AddSourceDialog } from './add-source-dialog';
-import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { DeniedNote, useDenied, useIdentity } from '@/app/(iam)/components/identity';
+import { skillOwnership, type SkillOwnership } from './skill-owner';
 import { hubRpc } from '@/lib/orpc-client';
 import {
   errText,
@@ -66,6 +67,7 @@ function refreshLine(o: RefreshOutcome): string {
 export default function SkillsPage() {
   const { state } = useStore();
   const denied = useDenied('manageSkills');
+  const meId = useIdentity()?.user.id;
   // Comparing, pulling and sending act on an enrolled PC: the owner's alone.
   const machinesDenied = useDenied('actOnMachines');
   const [listing, setListing] = useState<SkillsListing | null>(null);
@@ -211,6 +213,24 @@ export default function SkillsPage() {
       return `Discarded ${s.name}.`;
     });
   };
+
+  /** Into the team library, or the request for it (`withdraw`: drop the request). */
+  const teamMove = (s: SkillRow, withdraw: boolean) =>
+    run(`team:${s.name}`, async () => {
+      const r = withdraw
+        ? await hubRpc.skills.teamWithdraw({ name: s.name })
+        : await hubRpc.skills.team({ name: s.name });
+      switch (r.result) {
+        case 'published':
+          return `${s.name} is a team skill now: every box gets it at its next sync.`;
+        case 'requested':
+          return `Asked an admin to move ${s.name} into the team library.`;
+        case 'withdrawn':
+          return `The team request for ${s.name} is dropped; it stays ${s.owner ? `${s.owner.name}'s` : "its owner's"}.`;
+        default:
+          return null;
+      }
+    });
 
   // A comparison of another machine (the one before a switch) is never shown or acted on.
   const current = compare && compare.machine.id === machineId ? compare : null;
@@ -610,6 +630,8 @@ export default function SkillsPage() {
                       online={pcOnline}
                       comparing={!current && !machinesDenied}
                       readOnly={Boolean(denied)}
+                      ownership={r.skill ? skillOwnership(r.skill, meId, !denied) : null}
+                      onTeam={(withdraw) => r.skill && void teamMove(r.skill, withdraw)}
                       noMachine={Boolean(machinesDenied)}
                       busy={busy}
                       onPull={() => r.cmp && pullOne(r.cmp)}
@@ -690,6 +712,8 @@ function SkillTableRow({
   onRefresh,
   onPolicy,
   onDiscard,
+  ownership,
+  onTeam,
 }: {
   name: string;
   s?: SkillRow;
@@ -711,6 +735,9 @@ function SkillTableRow({
   onRefresh: () => void;
   onPolicy: (p: SkillPolicy) => void;
   onDiscard: () => void;
+  /** Whose skill it is and the team moves the viewer has; null on a hub without owners. */
+  ownership?: SkillOwnership | null;
+  onTeam?: (withdraw: boolean) => void;
 }) {
   const kind = s?.origin?.kind ?? 'upload';
   const moves = cmp && online && !skipped ? rowMoves(cmp) : [];
@@ -745,6 +772,19 @@ function SkillTableRow({
             {s ? (
               <Badge className="px-1.5 py-0 text-[10px] normal-case">
                 {kind === 'folder' ? 'linked' : kind}
+              </Badge>
+            ) : null}
+            {ownership?.label ? (
+              <Badge className="px-1.5 py-0 text-[10px] normal-case" title={ownership.title}>
+                {ownership.label}
+              </Badge>
+            ) : null}
+            {s?.teamRequest ? (
+              <Badge
+                className="badge-warn px-1.5 py-0 text-[10px] normal-case"
+                title={`Asked for the team library ${new Date(s.teamRequest.at).toLocaleString()}`}
+              >
+                team requested
               </Badge>
             ) : null}
             {s?.pending ? (
@@ -845,7 +885,42 @@ function SkillTableRow({
             {busy === `send:${name}` ? 'Sending…' : `Send to ${machine}`}
           </Button>
         ) : null}
-        {s && readOnly ? (
+        {ownership?.moves.map((m) => (
+          <Button
+            key={m.label}
+            size="sm"
+            variant="outline"
+            title={m.title}
+            disabled={busy !== null}
+            onClick={() => onTeam?.(m.withdraw)}
+          >
+            {busy === `team:${name}` ? '…' : m.label}
+          </Button>
+        ))}
+        {s && readOnly && ownership?.mine ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              title="Edit SKILL.md"
+              aria-label={`Edit ${name}`}
+              disabled={busy !== null}
+              onClick={onEdit}
+            >
+              <Icons.pencil />
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              title="Discard from the Hub"
+              aria-label={`Discard ${name}`}
+              disabled={busy !== null}
+              onClick={onDiscard}
+            >
+              {busy === `discard:${name}` ? '…' : <Icons.trash />}
+            </Button>
+          </>
+        ) : s && readOnly ? (
           <span className="text-[12px] text-muted-foreground">
             {(s.policy ?? 'auto') === 'auto' ? 'auto-update' : 'approve updates'}
           </span>

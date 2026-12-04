@@ -76,6 +76,19 @@ describe('session person', () => {
     });
   });
 
+  it("lists one person's sessions with the user filter", async () => {
+    const { svc } = await service({ 'box-a': 'user-a', 'box-b': 'user-b' }, 'user-first');
+    await svc.ingest(
+      frame({ boxId: 'box-a', boxName: 'a' }, 'aaaa2222-0000-0000-0000-000000000001'),
+    );
+    await svc.ingest(
+      frame({ boxId: 'box-b', boxName: 'b' }, 'bbbb2222-0000-0000-0000-000000000002'),
+    );
+    const mine = await svc.listSessions({ user: 'user-b' }, ALL_ORGANIZATIONS);
+    expect(mine.map((r) => r.boxId)).toEqual(['box-b']);
+    expect(await svc.listSessions({ user: 'nobody' }, ALL_ORGANIZATIONS)).toEqual([]);
+  });
+
   it("a host session takes the device's owner, else the first owner", async () => {
     const { svc, repo } = await service({}, 'user-first');
     await svc.ingest(
