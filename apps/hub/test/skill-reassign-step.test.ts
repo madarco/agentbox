@@ -62,6 +62,8 @@ describe('the skills step of a reassign', () => {
       'detach',
       // Multi-user phase 7's step, registered by assign-backend's import.
       'git-identity',
+      // The owner's own box instructions, right after it.
+      'box-instructions',
       'skills',
       'subscriptions',
       // Multi-user phase 10: a removal's pending login marks go once the box moved.

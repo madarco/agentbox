@@ -25,6 +25,8 @@ import {
   requireAgentCredential,
   type LoopbackEndpoint,
   agentLaunchFlags,
+  BOX_INSTRUCTIONS_BEGIN,
+  BOX_INSTRUCTIONS_END,
 } from '@agentbox/core';
 import {
   mergeCodexConfigForBox,
@@ -218,7 +220,10 @@ export function buildCodexAgentsOverrideScript(codexHome: string): string {
     'TMP="$OVR.agentbox.tmp"',
     '{',
     '  printf \'%s\\n\' "$SENTINEL"',
-    '  cat "$BOX"',
+    // The box owner's own instructions (a marked block at the end) stay out:
+    // codex gets them from its box-local `/etc/codex/config.toml`, and on
+    // docker this file lands in the config volume every box shares.
+    `  sed '/^${BOX_INSTRUCTIONS_BEGIN}$/,/^${BOX_INSTRUCTIONS_END}$/d' "$BOX"`,
     '  if [ -n "$UC" ]; then',
     "    printf '\\n\\n'",
     '    printf \'%s\\n\' "$UC"',

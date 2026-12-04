@@ -1089,6 +1089,20 @@ async function main(): Promise<void> {
     }).catch((e: unknown) => {
       warn(`owners: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
     });
+    // The box instructions from before users become the first owner's, so a
+    // box with no owner never gets them (box-instructions-store.ts).
+    await people
+      .firstOwnerId()
+      .then(async (owner) => {
+        if (!owner) return;
+        const r = await sandboxCore.adoptHubWideBoxInstructions(owner);
+        if (r) warn(`box instructions: the hub-wide text was ${r} for user ${owner}`);
+      })
+      .catch((e: unknown) => {
+        warn(
+          `box instructions: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
     await import('./app/(subscriptions)/lib/account-owners')
       .then((m) =>
         m.backfillAccountOwners({

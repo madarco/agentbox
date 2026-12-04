@@ -69,6 +69,7 @@ import {
   withPerBoxCarry,
   borrowedCredentialCarry,
   agentIds,
+  applyOwnerBoxInstructions,
   type RegistrationOrigin,
 } from '@agentbox/sandbox-core';
 import { makeCloudSync, namedAccountAgents } from './sync/cloud-sync.js';
@@ -1279,6 +1280,15 @@ export function createCloudProvider(
         }
         await sync.seedAgentConfig(syncCtx);
         await sync.seedGitIdentity(syncCtx);
+        // The owner's own box instructions, after the provider's CLAUDE.md is in
+        // place (remote-docker uploads it just above) and before the bootstrap
+        // starts the supervisor. Every create: an empty text strips a block a
+        // snapshot carried in.
+        await applyOwnerBoxInstructions({
+          exec: (argv) => backend.exec(handle, quoteShellArgv(argv)),
+          ownerUserId: req.ownerUserId ?? null,
+          log,
+        });
 
         step('carry');
         // Copy the env/config files the setup wizard collected (`.env`,

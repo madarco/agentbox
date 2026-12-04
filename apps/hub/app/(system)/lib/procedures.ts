@@ -16,6 +16,11 @@ import { systemView } from './system-view';
 import { custodyAddressProblem, slotCustody } from '@agentbox/core';
 import { normalizeCustodyPrefix } from './custody-path';
 import { custodySlotFor } from './custody-slots';
+import {
+  describeBoxInstructions,
+  setBoxInstructions,
+  type BoxInstructionsError,
+} from '../../(user)/lib/box-instructions';
 
 /** Mutations and host reads need the in-process host backend; the Postgres/plane path answers 503. */
 const withBackend = hub.middleware(async ({ next }) => {
@@ -46,6 +51,14 @@ const providerId = hub.middleware(async ({ next }, input: unknown) => {
   if (!PROVIDER_ID_RE.test(value)) throw apiError('invalid_request', `unknown provider: ${value}`);
   return next();
 });
+
+/** By name: the hub server may hold another bundle's copy of the class. */
+function boxInstructionsRefusal(err: unknown): never {
+  if (err instanceof Error && err.name === 'BoxInstructionsError') {
+    throw apiError((err as BoxInstructionsError).code, err.message);
+  }
+  throw apiError('internal', err instanceof Error ? err.message : String(err));
+}
 
 /** A backend action's error: 404 for a missing resource, else 409 (as failFromAction). */
 const actionError = (error: string) => apiError(actionErrorCode(error), error);
@@ -293,6 +306,18 @@ export const systemRouter = hub.system.router({
       .use(jsonBody)
       .handler(({ context, input }) =>
         settle(() => context.backend.setHubGitIdentity(rawBody(input))),
+      ),
+
+    // The caller's own, so no backend: a file on this machine, read and
+    // written for the person the gate stamped (box-instructions.ts says whose).
+    boxInstructions: s.settings.boxInstructions.handler(({ context }) =>
+      describeBoxInstructions(context).catch(boxInstructionsRefusal),
+    ),
+
+    setBoxInstructions: s.settings.setBoxInstructions
+      .use(jsonBody)
+      .handler(({ context, input }) =>
+        setBoxInstructions(context, input.text).catch(boxInstructionsRefusal),
       ),
 
     gitAccess: s.settings.gitAccess

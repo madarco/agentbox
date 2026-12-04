@@ -174,10 +174,12 @@ export {
 export { asReturned } from './as-returned.js';
 export {
   BAKEABLE_AGENTS,
+  boxInstructionsSchema,
   HOST_ALIAS_RE,
   systemCommonSchemas,
   systemContract,
   type AgentInfo,
+  type BoxInstructionsView,
   type ProviderInfo,
   type SystemInfo,
 } from './system.js';

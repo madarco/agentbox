@@ -264,6 +264,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'your own commit identity',
   },
   {
+    methods: ['PUT'],
+    path: '/api/v1/settings/box-instructions',
+    level: 'member',
+    why: "your own box instructions (the procedure writes only the caller's)",
+  },
+  {
     methods: ['POST'],
     path: '/api/v1/me/two-factor/disable',
     level: 'member',
