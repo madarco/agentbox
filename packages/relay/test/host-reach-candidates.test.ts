@@ -372,6 +372,107 @@ describe('hostReachRouteFor', () => {
       ]);
     });
 
+    // Each person's enrolled computers, as the hub's `devicesOf` lists them.
+    const devices: Record<string, { id: string; label: string }[]> = {
+      'u-a': [{ id: 'pc-a', label: 'laptop' }],
+      'u-b': [
+        { id: 'pc-b', label: 'desk' },
+        { id: 'pc-b2', label: 'b-laptop' },
+      ],
+    };
+
+    // Bug: a box created through the API has no creating computer, and its
+    // owner's PC never reported the repo: the copy was left to "any PC", every
+    // PC declined it as unknown, and the box got `never-connected`.
+    it("routes a box made through the API to its owner's computers, then the cache", () => {
+      const api = { boxId: 'api', repoKey: KEY, ownerUserId: 'u-b' };
+      const r = hostReachRouteFor(api, 'cp.fromHost', cp, [], machineOwner, devices['u-b']);
+      expect(r).toEqual({
+        kind: 'routed',
+        route: {
+          repoKey: KEY,
+          candidates: [
+            { deviceId: 'pc-b', role: 'owner', label: 'desk' },
+            { deviceId: 'pc-b2', role: 'owner', label: 'b-laptop' },
+          ],
+        },
+      });
+      // A reported checkout still goes first, with its folder; no one else's PC.
+      const withRepo = hostReachRouteFor(
+        api,
+        'cp.fromHost',
+        cp,
+        checkouts,
+        machineOwner,
+        devices['u-b'],
+      );
+      expect(withRepo.kind === 'routed' && withRepo.route.candidates).toEqual([
+        { deviceId: 'pc-b', role: 'has-repo', label: 'desk', folder: '/home/b/app' },
+        { deviceId: 'pc-b2', role: 'owner', label: 'b-laptop' },
+      ]);
+      // A host path, with no creating computer to own it: the owner's computers.
+      const abs = hostReachRouteFor(
+        api,
+        'cp.fromHost',
+        { sources: ['/home/b/notes.txt'], dest: '/workspace' },
+        [],
+        machineOwner,
+        devices['u-b'],
+      );
+      expect(abs.kind === 'routed' && abs.route.candidates.map((c) => c.deviceId)).toEqual([
+        'pc-b',
+        'pc-b2',
+      ]);
+    });
+
+    it("after a reassign, asks the new owner's computers and never the old owner's", () => {
+      const moved = { ...reg, ownerUserId: 'u-b' };
+      const rel = hostReachRouteFor(moved, 'cp.fromHost', cp, [], machineOwner, devices['u-b']);
+      expect(rel.kind === 'routed' && rel.route.candidates.map((c) => c.deviceId)).toEqual([
+        'pc-b',
+        'pc-b2',
+      ]);
+      // A host path was refused outright before; now it is the new owner's to serve.
+      const abs = hostReachRouteFor(
+        moved,
+        'cp.toHost',
+        { sources: ['/workspace/out'], dest: '/home/b/out' },
+        checkouts,
+        machineOwner,
+        devices['u-b'],
+      );
+      expect(abs.kind === 'routed' && abs.route.candidates.map((c) => c.deviceId)).toEqual([
+        'pc-b',
+        'pc-b2',
+      ]);
+      // The creating computer is still first while it is the owner's.
+      const own = hostReachRouteFor(
+        { ...reg, ownerUserId: 'u-a' },
+        'cp.toHost',
+        { sources: ['/workspace/out'], dest: '/Users/a/out' },
+        checkouts,
+        machineOwner,
+        devices['u-a'],
+      );
+      expect(own.kind === 'routed' && own.route.candidates).toEqual([
+        { deviceId: 'pc-a', role: 'origin', label: 'laptop' },
+      ]);
+    });
+
+    it('keeps the previous routing for an owner with no enrolled computers, and for host tools', () => {
+      // An owner whose computers enrolled before devices had owners: unchanged.
+      const api = { boxId: 'api', repoKey: KEY, ownerUserId: 'u-z' };
+      expect(hostReachRouteFor(api, 'cp.fromHost', cp, [], machineOwner, [])).toEqual({
+        kind: 'unrouted',
+      });
+      // A host tool runs only where its grant is; the owner's other computers are
+      // a different program, so a box with no origin is routed as before.
+      const tool = { boxId: 'api', repoKey: KEY, ownerUserId: 'u-b' };
+      expect(
+        hostReachRouteFor(tool, 'tool.exec', { tool: 'gh' }, [], machineOwner, devices['u-b']),
+      ).toEqual({ kind: 'unrouted' });
+    });
+
     it('routes as before without device owners, or for a box with no owner', () => {
       const unowned = hostReachRouteFor(reg, 'cp.fromHost', cp, checkouts, machineOwner);
       expect(unowned.kind === 'routed' && unowned.route.candidates.map((c) => c.deviceId)).toEqual([

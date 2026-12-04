@@ -187,8 +187,16 @@ function relayDeviceAuth(devices: DeviceService): {
   ): { id: string; label: string; tenant: TenantScope; userId: string | null } | null;
   onRevoked(listener: (deviceId: string) => void): () => void;
   ownerOf(deviceId: string): string | null | undefined;
+  devicesOf(userId: string): { id: string; label: string }[];
 } {
   return {
+    // A person's enrolled computers: where an owned box's host requests go
+    // when the computer it was created on is not theirs (or there is none).
+    devicesOf: (userId) =>
+      devices
+        .list()
+        .filter((x) => x.userId === userId && x.revokedAt === null)
+        .map((x) => ({ id: x.id, label: x.label })),
     // Whose computer it is, for routing an owned box's host requests.
     ownerOf: (deviceId) => {
       const d = devices.list().find((x) => x.id === deviceId && x.revokedAt === null);

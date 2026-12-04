@@ -373,7 +373,7 @@ export interface HostAction {
   route?: {
     repoKey?: string;
     folder?: string;
-    role?: 'origin' | 'has-repo';
+    role?: 'origin' | 'has-repo' | 'owner';
     box?: {
       name: string;
       backend?: string;

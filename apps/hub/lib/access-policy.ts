@@ -180,6 +180,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'driven from the skills library, which admins manage',
   },
   {
+    methods: ['PUT'],
+    path: '/api/v1/boxes/:id/file',
+    level: 'member',
+    why: "a copy into a box's engine for a computer that cannot dial it (the route also asks for the owner)",
+  },
+  {
     methods: ['POST'],
     path: '/api/v1/boxes/:id/:action',
     level: 'member',

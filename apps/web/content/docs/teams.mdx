@@ -134,7 +134,10 @@ did it. A reassign is a job of steps, and nobody attaches until it has finished:
 - **Git identity.** The box's commits move to the new owner's identity (a box that is not running
   keeps the old one: start it and reassign again).
 
-After a reassign, the box's file copies and host tools go to the new owner's computers.
+After a reassign, the box's file copies and host tools go to the new owner's computers. A box
+created for someone through the API or the web UI has no creating computer, so its copies go to its
+owner's computers from the start; a computer that is not the one the box was created from asks
+before every copy (see [With several computers](/docs/deployed-hub#with-several-computers)).
 
 <Figure caption="The Assign dialog on a box page, with the job's steps" />
 
