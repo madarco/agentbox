@@ -1,26 +1,25 @@
 import { confirm, isCancel, log as clog, note } from '@clack/prompts';
-import { spawn } from 'node:child_process';
+
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
 import type { GitPushMode, HubGitAuthMode } from '@agentbox/config';
 import { GitHubAppLeaser, loadGitHubAppConfig, parseGitRemote } from '@agentbox/relay';
-import { hostOpenCommand } from '@agentbox/sandbox-core';
+import { openOnHost } from '@agentbox/sandbox-core';
 
 const CP_DIR = join(homedir(), '.agentbox', 'control-plane');
 const ENV_PATH = join(CP_DIR, 'control-plane.env');
 const META_PATH = join(CP_DIR, 'control-plane.json');
 const REPOS_STATE = join(CP_DIR, 'repos.json');
 
-/** Best-effort: open a URL in the host browser (never throws). */
+/**
+ * Best-effort: open a URL in the host browser. Never throws, also not later:
+ * a host with no `xdg-open` (a server) gets the async spawn error swallowed,
+ * and every caller prints the URL to open by hand.
+ */
 export function openInBrowser(url: string): void {
-  try {
-    const child = spawn(hostOpenCommand(), [url], { detached: true, stdio: 'ignore' });
-    child.unref();
-  } catch {
-    /* caller prints the URL to open manually */
-  }
+  openOnHost(url);
 }
 
 interface ControlPlaneMeta {

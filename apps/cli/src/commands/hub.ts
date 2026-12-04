@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { log, spinner } from '@clack/prompts';
 import { loadEffectiveConfig } from '@agentbox/config';
@@ -9,7 +8,7 @@ import {
   relayPort,
   stopHub,
   controlPlaneDeployPath,
-  hostOpenCommand,
+  openOnHost,
   type HubStatus,
   type ControlPlaneDeployRecord,
 } from '@agentbox/sandbox-core';
@@ -50,15 +49,8 @@ async function resolvePortlessForHub(): Promise<boolean | undefined> {
   return enabled;
 }
 
-/** Best-effort: open the hub URL in the host browser (never throws). */
-function openInBrowser(url: string): void {
-  try {
-    const child = spawn(hostOpenCommand(), [url], { detached: true, stdio: 'ignore' });
-    child.unref();
-  } catch {
-    /* the caller has already printed the URL */
-  }
-}
+/** Best-effort: open the hub URL in the host browser (never throws; the caller printed it). */
+const openInBrowser = openOnHost;
 
 /**
  * The client-facing hub the CLI + tray talk to. `mode` is `remote` when a control
