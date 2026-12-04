@@ -230,7 +230,10 @@ export default function SubscriptionsPage() {
                               : undefined
                           }
                           onMakeDefault={
-                            !denied && agents.some((x) => x.id === a.agent)
+                            // Your default is one of your own: never someone else's subscription.
+                            !denied &&
+                            agents.some((x) => x.id === a.agent) &&
+                            (!a.owner || a.owner.id === meId)
                               ? () => void makeDefault(a)
                               : undefined
                           }
