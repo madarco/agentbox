@@ -24,6 +24,7 @@
  * never end up with a forgotten paid Droplet due to a prepare error).
  */
 
+import { reapDigitalOceanSuperseded } from './bake-reap.js';
 import { join } from 'node:path';
 import type {
   AgentId,
@@ -34,6 +35,7 @@ import type {
 } from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
 import {
+  bakedByStamp,
   agentSetArg,
   computeContextManifest,
   normalizeAgentSet,
@@ -557,8 +559,10 @@ export async function prepareDigitalOcean(
     progress('persisting digitalocean-prepared.json');
     const state = readPreparedState();
     const cliStamp = readCliStamp();
-    const superseded = preparedEntryFor(state, variantKey)?.imageId;
+    const supersededEntry = preparedEntryFor(state, variantKey);
+    const superseded = supersededEntry?.imageId;
     const entry = {
+      ...bakedByStamp(),
       imageId: snapshotId,
       description,
       createdAt: new Date().toISOString(),
@@ -587,15 +591,13 @@ export async function prepareDigitalOcean(
     // the entry for this exact variant, so a codex re-bake can't delete the
     // claude snapshot. Best-effort: an orphaned snapshot costs storage, a
     // failed prepare costs the user their base.
-    if (superseded !== undefined && superseded !== snapshotId) {
-      progress(`removing superseded snapshot ${String(superseded)}`);
-      await client.deleteSnapshot(String(superseded)).catch((err: unknown) => {
-        log(
-          `prepare-digitalocean: could not delete superseded snapshot ${String(superseded)} (continuing): ` +
-            `${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    }
+    await reapDigitalOceanSuperseded({
+      client,
+      entry: supersededEntry,
+      superseded,
+      replacement: snapshotId,
+      log: (l) => log(`prepare-digitalocean: ${l}`),
+    });
 
     // 9. Cleanup: delete droplet first (cleanly detaches the firewall), then
     // the firewall.

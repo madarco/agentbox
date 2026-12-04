@@ -5,6 +5,7 @@
  * seeding, ctl launch, state, relay polling, VNC, checkpoints).
  */
 
+import { digitalOceanPreparedBaseExists } from './base-exists.js';
 import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
@@ -36,6 +37,7 @@ export const providerModule: ProviderModule = {
   backend: digitaloceanBackend,
   ensureCredentials: ensureDigitalOceanCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: digitalOceanPreparedBaseExists,
   setCredentials: setDigitalOceanCredentials,
   currentBaseFingerprintLive: () => currentDigitalOceanBaseFingerprintLive(),
   currentBaseFileHashes: () => currentDigitalOceanBaseFileHashes(),

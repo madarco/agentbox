@@ -22,8 +22,17 @@
  */
 
 import { intro, log, spinner } from '@clack/prompts';
-import { allAgentSettings, loadEffectiveConfig, unsetConfigValue } from '@agentbox/config';
-import type { AgentSettingsMap } from '@agentbox/sandbox-core';
+import {
+  allAgentSettings,
+  loadEffectiveConfig,
+  tryGetMachineId,
+  unsetConfigValue,
+} from '@agentbox/config';
+import {
+  prepareCommandFor,
+  readPreparedStateRaw,
+  type AgentSettingsMap,
+} from '@agentbox/sandbox-core';
 import { mergeAgentSettings, parseAgentSettingFlags } from './_agent-setting-flag.js';
 import {
   DEFAULT_BOX_IMAGE,
@@ -38,7 +47,7 @@ import { Command } from 'commander';
 import { parseProviderWarning, UserFacingError } from '@agentbox/core';
 import type { Provider } from '@agentbox/core';
 import { getProvider, isKnownProvider } from '../provider/registry.js';
-import { getRuntimeProviderNames } from '../provider/loaders.js';
+import { getRuntimeProviderNames, loadProviderModule } from '../provider/loaders.js';
 import { parseProviderSpec } from '../provider/spec.js';
 import { deadlineFetch, hostReachable } from '@agentbox/sandbox-cloud';
 import { controlBoxKnowsHost } from '../control-plane/remote-docker-share.js';
@@ -510,6 +519,54 @@ export async function renderControlBoxProviders(): Promise<string[]> {
   return renderControlBoxInventory(await fetchControlBoxInventory());
 }
 
+/**
+ * Lines under a provider whose recorded base, or an agent variant of it, is
+ * gone at the provider (deleted out of band, or reaped by a bake elsewhere):
+ * the record above still names it, and a create fails on it until it is baked
+ * again. Asked with THIS machine's credentials, so with a control box
+ * configured only a record this machine baked is checked: the hub's record is
+ * judged by the hub (its project), where a miss here proves nothing. Nothing
+ * when everything is there or this machine cannot tell.
+ */
+export async function goneBaseLines(
+  provider: string,
+  deps: {
+    read?: (p: string) => unknown;
+    exists?: (p: string, record: unknown, variant: string) => Promise<boolean | undefined>;
+    /** A control box is configured (its bakes are not this machine's to judge). */
+    controlBox?: boolean;
+    me?: string | null;
+  } = {},
+): Promise<string[]> {
+  const record = (deps.read ?? readPreparedStateRaw)(provider) as {
+    base?: { bakedBy?: string };
+    variants?: Record<string, unknown>;
+  } | null;
+  if (!record?.base) return [];
+  const me = deps.me === undefined ? (tryGetMachineId() ?? null) : deps.me;
+  if (deps.controlBox && (!me || record.base.bakedBy !== me)) return [];
+  const exists =
+    deps.exists ??
+    (async (p: string, r: unknown, v: string) =>
+      (await loadProviderModule(p).catch(() => null))?.preparedBaseExists?.(r, v));
+  const gone = async (v: string): Promise<boolean> =>
+    (await exists(provider, record, v).catch(() => undefined)) === false;
+  const out: string[] = [];
+  if (await gone('')) {
+    out.push(
+      `  the recorded base is gone at the provider; bake a new one: \`${prepareCommandFor(provider)}\``,
+    );
+  }
+  for (const v of Object.keys(record.variants ?? {})) {
+    if (v !== '' && (await gone(v))) {
+      out.push(
+        `  the recorded ${v} snapshot is gone at the provider; bake it again: \`${prepareCommandFor(provider, v)}\``,
+      );
+    }
+  }
+  return out;
+}
+
 async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
   const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
   const pinnedRaw = cfg?.effective.box.image;
@@ -520,6 +577,7 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
       ? pinnedRaw
       : undefined;
   const lines: string[] = [];
+  const goneDeps = { controlBox: Boolean(cfg?.effective.relay.controlPlaneUrl) };
 
   const wantDocker = !opts.onlyProvider || opts.onlyProvider === 'docker';
   const wantDaytona = !opts.onlyProvider || opts.onlyProvider === 'daytona';
@@ -536,11 +594,13 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
     if (lines.length > 0) lines.push('');
     const status = await daytonaStatus();
     lines.push(...renderDaytona(status, pinned));
+    lines.push(...(await goneBaseLines('daytona', goneDeps)));
   }
   if (wantE2b) {
     if (lines.length > 0) lines.push('');
     const status = await e2bStatus();
     lines.push(...renderE2b(status));
+    lines.push(...(await goneBaseLines('e2b', goneDeps)));
   }
   if (wantDigitalOcean) {
     if (lines.length > 0) lines.push('');
@@ -551,6 +611,7 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
         ? cfg.effective.box.imageDigitalocean
         : undefined;
     lines.push(...renderDigitalOcean(status, doPinned));
+    lines.push(...(await goneBaseLines('digitalocean', goneDeps)));
   }
   if (wantHetzner) {
     if (lines.length > 0) lines.push('');
@@ -560,12 +621,14 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
         ? cfg.effective.box.imageHetzner
         : undefined;
     lines.push(...renderHetzner(await hetznerStatus(), hetznerPinned));
+    lines.push(...(await goneBaseLines('hetzner', goneDeps)));
   }
   if (wantVercel) {
     if (lines.length > 0) lines.push('');
     // No pin marker: the vercel backend never reads `req.image`, so
     // `box.imageVercel` is written by the bake but never consulted.
     lines.push(...renderVercel(await vercelStatus()));
+    lines.push(...(await goneBaseLines('vercel', goneDeps)));
   }
   if (pinned) {
     lines.push('');

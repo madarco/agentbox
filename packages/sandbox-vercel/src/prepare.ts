@@ -23,6 +23,7 @@
  * bake.
  */
 
+import { reapVercelSuperseded } from './bake-reap.js';
 import { readFile } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import type {
@@ -35,6 +36,7 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import {
   agentSetArg,
+  bakedByStamp,
   computeContextManifest,
   normalizeAgentSet,
   readCliStamp,
@@ -318,8 +320,10 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // 7. Persist.
   const cliStamp = readCliStamp();
   const state = readPreparedState();
-  const superseded = preparedEntryFor(state, variantKey)?.snapshotId;
+  const supersededEntry = preparedEntryFor(state, variantKey);
+  const superseded = supersededEntry?.snapshotId;
   const entry = {
+    ...bakedByStamp(),
     snapshotId: snap.snapshotId,
     contextSha256: contextSha,
     ...skillsStamp,
@@ -342,17 +346,16 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // Reap the snapshot this bake replaces -- ONLY after the new one is recorded,
   // so a failed bake never leaves the user with no base, and only for this exact
   // variant, so a codex re-bake can't delete the claude snapshot.
-  if (superseded !== undefined && superseded !== snap.snapshotId) {
-    progress(`removing superseded snapshot ${superseded}`);
-    try {
-      const old = await Snapshot.get({ snapshotId: superseded, ...creds });
+  await reapVercelSuperseded({
+    deleteSnapshot: async (snapshotId) => {
+      const old = await Snapshot.get({ snapshotId, ...creds });
       await old.delete();
-    } catch (err) {
-      progress(
-        `could not delete superseded snapshot ${superseded} (continuing): ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
+    },
+    entry: supersededEntry,
+    superseded,
+    replacement: snap.snapshotId,
+    log: progress,
+  });
 
   // 8. Delete the builder. The snapshot is an independent resource that
   // survives this (verified live), and its id is already persisted above, so

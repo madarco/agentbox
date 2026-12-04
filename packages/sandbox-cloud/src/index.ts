@@ -50,6 +50,7 @@ export {
 export { pushBoxSshToCustody, type PushBoxSshArgs } from './custody-ssh.js';
 export { deadlineFetch, hostReachable, DEFAULT_REACHABLE_PROBE_MS } from './reachability.js';
 export {
+  checkRecordAtProvider,
   preparedCustodyPath,
   pullPreparedFromCustody,
   pushPreparedToCustody,

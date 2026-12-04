@@ -908,6 +908,30 @@ and `--name` all work against the control box just as they do locally — a remo
 omit from the control box's own config pins (`box.sizeDaytona`, `box.daytonaClass`,
 `box.hetznerLocation`, `box.digitaloceanRegion`).
 
+**A bake deletes only a base it made itself.** When a bake replaces a base, it deletes the snapshot
+it superseded only if this machine baked it and never shared it: every bake record names the machine
+that baked it (`bakedBy`; Hetzner also labels the image `agentbox.baked-by`). A record shared from
+another hub, a base this machine pushed to its control box (which may boot it), or a record an older
+CLI wrote (it names no baker, and may have been shared unmarked), is left in place, and the bake log
+says which snapshot it kept. Clean kept snapshots up by hand: list them in the provider's console
+(on Hetzner, the images labelled `agentbox.role=base`), compare with the bases every hub records
+(`agentbox prepare --status` on each machine, and the control box's **Settings**), and delete the
+ones no hub names. Several hubs can then share one provider project without
+a bake on one deleting the base another one boots. The machine id lives in `~/.agentbox/machine-id`,
+so a machine set up from a copy of another's `~/.agentbox` counts as the same machine: give it a
+fresh `~/.agentbox` instead.
+
+**A base deleted at the provider is noticed.** When the hub adopts a shared bake record (a bake that
+finds one for its build context, or a freshly deployed control box), it first asks the provider, with
+its own credentials, whether the base still exists, and bakes instead when it is gone.
+`agentbox prepare --status` marks a recorded base that is gone (`agentbox prepare --provider <name>
+--force` bakes a new one).
+
+**Stopping the CLI does not stop the hub.** Ctrl-C during a hub bake or a hub-built create leaves the
+job running there (a laptop going to sleep must not cancel it). The CLI prints the job id and
+`agentbox hub jobs show <id>` to follow it; there is no cancel yet, so remove an unwanted box with
+`agentbox destroy` once it is ready.
+
 **`docker` always bakes locally** — its base is an image on _this_ machine, so building it anywhere
 else would leave this one untouched. **`remote-docker` does route to the control box**, when that box
 has the same host alias registered — including the bake `agentbox remote-docker add` runs for you: the image lands on your remote host, which both machines reach,

@@ -64,6 +64,7 @@ import {
 import { ensureDigitalOceanBaseSnapshot } from './prepare.js';
 import { mintSshKey } from './ssh-key.js';
 import {
+  prepareCommandFor,
   agentSetArg,
   createTimeSelf,
   describeInbound,
@@ -264,6 +265,16 @@ export function preparedImageIdFor(
   return variant?.imageId ?? prepared?.base?.imageId;
 }
 
+/** The agent set of the variant `imageId` is, or '' for the agentless base. */
+function variantSetFor(
+  prepared: PreparedDigitalOceanState | null,
+  req: Pick<CloudProvisionRequest, 'agents'>,
+  imageId: number,
+): string {
+  const set = agentSetArg(normalizeAgentSet(req.agents));
+  return set && preparedEntryFor(prepared, set)?.imageId === imageId ? set : '';
+}
+
 /** The name of the prepared snapshot (base or variant) with this id, for messages. */
 function preparedDescriptionFor(
   prepared: PreparedDigitalOceanState | null,
@@ -306,7 +317,7 @@ export async function resolveImageRef(
       throw new Error(
         `digitalocean: the prepared snapshot ${preparedDescriptionFor(prepared, imageId)} ` +
           'no longer exists in this account (a bake on another machine likely replaced it). ' +
-          'Run `agentbox prepare --provider digitalocean` to refresh it.',
+          `Run \`${prepareCommandFor('digitalocean', variantSetFor(prepared, req, imageId))}\` to refresh it.`,
       );
     }
     return imageId;

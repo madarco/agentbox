@@ -38,7 +38,10 @@ import type {
   Provider,
 } from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
+import { tryGetMachineId } from '@agentbox/config';
 import {
+  bakedByStamp,
+  bakerLabel,
   computeContextManifest,
   readCliStamp,
   bakeSkillsStamp,
@@ -66,6 +69,7 @@ import {
   writePreparedState,
 } from './prepared-state.js';
 import { pollUntil } from './poll.js';
+import { BAKED_BY_LABEL, reapHetznerSuperseded } from './bake-reap.js';
 import {
   findStagedCliRuntimeRoot,
   resolveRuntimeAssets,
@@ -147,6 +151,9 @@ export async function prepareHetzner(
   const client = makeHetznerClient();
   const log = opts.onLog ?? (() => {});
   const progress = (step: string) => log(`prepare-hetzner: ${step}`);
+  // The machine baking: stamped on the record and the image, so only its own
+  // later bakes reap this snapshot.
+  const me = tryGetMachineId();
   const report = (type: BakeResourceEvent['type'], kind: HetznerBakeKind, id: number) =>
     opts.onResource?.({ type, resource: { kind, id: String(id) } });
 
@@ -501,6 +508,8 @@ export async function prepareHetzner(
         'agentbox.role': 'base',
         'agentbox.schema': '1',
         'agentbox.agents': derived ? variantKey.replaceAll(',', '-') : 'none',
+        // Which machine baked it: only that machine's bakes reap it.
+        ...(me ? { [BAKED_BY_LABEL]: bakerLabel(me) } : {}),
       },
     });
     unrecordedImageId = snap.image.id;
@@ -529,8 +538,10 @@ export async function prepareHetzner(
     progress('persisting hetzner-prepared.json');
     const state = readPreparedState();
     const cliStamp = readCliStamp();
-    const superseded = preparedEntryFor(state, variantKey)?.imageId;
+    const supersededEntry = preparedEntryFor(state, variantKey);
+    const superseded = supersededEntry?.imageId;
     const entry = {
+      ...bakedByStamp(me),
       imageId: ready.id,
       description: ready.description,
       createdAt: new Date().toISOString(),
@@ -560,15 +571,14 @@ export async function prepareHetzner(
     // the entry for this exact variant (a claude re-bake must not touch the
     // codex snapshot). Hetzner had no base-snapshot GC at all before this:
     // every re-bake orphaned its predecessor, and nothing prunes them.
-    if (superseded !== undefined && superseded !== ready.id) {
-      progress(`removing superseded snapshot ${String(superseded)}`);
-      await client.deleteImage(superseded).catch((err: unknown) => {
-        log(
-          `prepare-hetzner: could not delete superseded snapshot ${String(superseded)} ` +
-            `(continuing): ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    }
+    await reapHetznerSuperseded({
+      client,
+      entry: supersededEntry,
+      superseded,
+      replacement: ready.id,
+      me,
+      log: (l) => log(`prepare-hetzner: ${l}`),
+    });
 
     // 9. Cleanup: delete server first (cleanly detaches from firewall),
     // then the firewall.

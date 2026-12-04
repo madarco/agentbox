@@ -90,6 +90,16 @@ describe('hetzner resolveImageId', () => {
     ).rejects.toThrow(/prepared snapshot 'agentbox-base-abc' \(id 100\) no\s+longer exists/);
   });
 
+  it('a gone agent variant names the command that bakes that variant', async () => {
+    await expect(
+      resolveImageId(
+        fakeClient({ liveIds: [100] }),
+        { image: 'agentbox-base', agents: ['claude'] } as never,
+        deps,
+      ),
+    ).rejects.toThrow(/`agentbox prepare --provider hetzner --agents claude`/);
+  });
+
   it('asks for deprecated stock images too (still bootable)', async () => {
     const c = fakeClient({ systemImages: ['ubuntu-20.04'] });
     await resolveImageId(c, { image: 'ubuntu-20.04' } as never, deps);

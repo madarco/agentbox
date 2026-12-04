@@ -4,6 +4,7 @@
  * for everything provider-agnostic (workspace seeding, ctl launch, state).
  */
 
+import { daytonaPreparedBaseExists } from './base-exists.js';
 import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
@@ -40,6 +41,7 @@ export const providerModule: ProviderModule = {
   backend: daytonaBackend,
   ensureCredentials: ensureDaytonaCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: daytonaPreparedBaseExists,
   setCredentials: setDaytonaCredentials,
   currentBaseFingerprintLive: () => currentDaytonaBaseFingerprintLive(),
   sizeIgnoredReason,

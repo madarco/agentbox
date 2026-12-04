@@ -79,6 +79,12 @@ export interface PreparedBaseSnapshot {
    */
   skillsDigest?: string;
   skillsHost?: string;
+  /**
+   * The machine id that baked this snapshot. Only that machine's bakes may
+   * delete it when they supersede it (`mayReapSuperseded`): the record can
+   * reach other machines, which must never reap another hub's base.
+   */
+  bakedBy?: string;
   /** CLI version that produced this snapshot (informational). */
   cliVersion?: string;
   /** Git short SHA of the CLI build (informational). */

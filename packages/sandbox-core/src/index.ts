@@ -592,3 +592,13 @@ export {
 } from './box-instructions-store.js';
 
 export { ensurePrivateDir, ensurePrivateFile, openPrivateAppend } from './private-files.js';
+export {
+  bakedByStamp,
+  bakerLabel,
+  keptSupersededLine,
+  mayReapSuperseded,
+  prepareCommandFor,
+  reapSuperseded,
+  type BakedByFields,
+  type ReapDecision,
+} from './bake-reap.js';

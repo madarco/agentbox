@@ -14,6 +14,7 @@
  * dockerd on every create/resume (see agentbox-dockerd-start).
  */
 
+import { vercelPreparedBaseExists } from './base-exists.js';
 import type { BoxRecord, Provider, ProviderCheckpoint } from '@agentbox/core';
 import {
   createCloudProvider,
@@ -117,6 +118,7 @@ export const providerModule: ProviderModule = {
   backend: vercelBackend,
   ensureCredentials: ensureVercelCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: vercelPreparedBaseExists,
   setCredentials: setVercelCredentials,
   currentBaseFingerprintLive: () => currentVercelBaseFingerprintLive(),
   currentBaseFileHashes: () => currentVercelBaseFileHashes(),
