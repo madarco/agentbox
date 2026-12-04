@@ -218,12 +218,15 @@ agentbox config set hub.signInLinks true --global   # a hub you exposed on this 
 agentbox hub sign-in-link alice@example.com --redirect /settings/profile
 ```
 
-It prints a link. Opening it signs Alice in and lands on that page. The hub also writes each link
-to its own log, so someone on the hub's machine can read it there (`~/.agentbox/hub.log` on an
-exposed hub, the container log on a control box). The rules:
+It prints a link. Opening it signs Alice in and lands on that page. The link goes only to you: the
+hub's log names the member and a short fingerprint of the link, never the link itself. The rules:
 
-- A link works once, for 10 minutes by default (`--ttl`, at most 60). Turning the setting off
-  refuses every link at once and deletes the ones not used yet.
+- A link works once, for 10 minutes by default (`--ttl`, at most 60).
+- No link outlives a change of the setting or a hub restart. Turning the setting off refuses every
+  link at once, and turning it off and on again (with `config set` or `hub update`) ends every link
+  minted before. Rotating the hub's keys restarts it, so it ends them too.
+- The setting is read from the hub machine's global config only. A project config or
+  `agentbox.yaml` cannot turn it on.
 - It signs in an existing member only. It never creates an account, and a removed person gets
   nothing.
 - It stands in for the password only. A member with two-step sign-in on is sent to the code page,
@@ -235,8 +238,8 @@ exposed hub, the container log on a control box). The rules:
 - A link opened in a browser creates a session like any other sign-in, listed with its address and
   browser, and the hub logs each use.
 
-**The risk:** anyone who holds the admin credential, or can read the hub's log, can become any
-member. Leave the setting off on a hub real people use. A vercel hub never offers links.
+**The risk:** anyone who holds the admin credential can become any member. Leave the setting off on
+a hub real people use. A vercel hub never offers links.
 
 ### Who a box belongs to
 

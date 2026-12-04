@@ -23,13 +23,12 @@
  * Plain node (no `@/` imports): `lib/auth.ts` loads the endpoint under tsx.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { homedir } from 'node:os';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { generateRandomString } from 'better-auth/crypto';
-import { eq, like } from 'drizzle-orm';
-import { loadEffectiveConfig } from '@agentbox/config';
+import { and, eq, like, lt } from 'drizzle-orm';
+import { loadGlobalConfigValues } from '@agentbox/config';
 import { authMode, hubProfile } from './auth-config';
 import { assertMaySignIn } from './auth-guards';
 import type { AuthDb } from './db/index';
@@ -52,31 +51,108 @@ export function signInLinkIdentifier(token: string): string {
   return IDENTIFIER_PREFIX + createHash('sha256').update(token).digest('hex');
 }
 
-/**
- * Why this hub offers no sign-in links, or null when it does: a password
- * profile with users, not vercel (which has no config file of its own), and
- * `hub.signInLinks: true` in the global config of the hub's machine. Read on
- * every call, so turning it off refuses links at once.
- */
-export async function signInLinksUnavailable(): Promise<string | null> {
-  if (authMode() !== 'password') return 'this hub has no members to sign in (it is a local hub)';
-  if (hubProfile() === 'vercel') return 'a vercel hub does not offer sign-in links';
-  try {
-    const cfg = await loadEffectiveConfig(homedir());
-    if (cfg.effective.hub.signInLinks === true) return null;
-  } catch {
-    // An unreadable config is the default: off.
-  }
-  return "sign-in links are off on this hub (set hub.signInLinks: true in the hub machine's global config)";
+/** Where the hub keeps the last `hub.signInLinksSince` it saw (auth DB `meta`). */
+const SINCE_META_KEY = 'sign-in-links:since';
+
+export interface SignInLinksState {
+  /** Why this hub offers no links now, or null when it does. */
+  unavailable: string | null;
+  /**
+   * The current enablement: `hub.signInLinksSince`, which every write of
+   * `hub.signInLinks` stamps. A link carries the value it was minted under and
+   * is refused under any other.
+   */
+  since: string;
 }
 
 /**
- * Forget every link not used yet. Run whenever the hub finds the feature off,
- * so turning it off and on again does not bring back a link minted before.
+ * Whether this hub offers sign-in links: a password profile with users, not
+ * vercel (which has no config file of its own), and `hub.signInLinks: true` in
+ * the GLOBAL config file of the hub's machine (never a project layer; the key is
+ * `globalOnly`). Read on every call.
+ *
+ * Also ends the links of a previous enablement: with the feature off, every
+ * pending link is deleted; with it on under a `since` the hub has not seen yet
+ * (the flag was written since, e.g. turned off and on again while nobody used a
+ * link), every pending link is deleted and the new value recorded. So no link
+ * outlives a change of the setting, whether or not the hub saw it off. The
+ * stamp is compared as a value, never as a time: on a control box it comes from
+ * the PC's clock.
+ */
+export async function signInLinksState(authDb: AuthDb): Promise<SignInLinksState> {
+  let unavailable: string | null = null;
+  let since = '';
+  if (authMode() !== 'password') {
+    unavailable = 'this hub has no members to sign in (it is a local hub)';
+  } else if (hubProfile() === 'vercel') {
+    unavailable = 'a vercel hub does not offer sign-in links';
+  } else {
+    let hub: { signInLinks?: boolean; signInLinksSince?: string } | undefined;
+    try {
+      hub = (await loadGlobalConfigValues()).hub;
+    } catch {
+      // An unreadable config is the default: off.
+    }
+    since = hub?.signInLinksSince ?? '';
+    if (hub?.signInLinks !== true) {
+      unavailable =
+        "sign-in links are off on this hub (set hub.signInLinks: true in the hub machine's global config)";
+    }
+  }
+  if (unavailable) {
+    await dropPendingSignInLinks(authDb);
+    return { unavailable, since };
+  }
+  const { db, meta } = authDb;
+  const seen = await db
+    .select({ value: meta.value })
+    .from(meta)
+    .where(eq(meta.key, SINCE_META_KEY));
+  if (seen[0]?.value !== since) {
+    await dropPendingSignInLinks(authDb);
+    await db.delete(meta).where(eq(meta.key, SINCE_META_KEY));
+    await db.insert(meta).values({ key: SINCE_META_KEY, value: since });
+  }
+  return { unavailable: null, since };
+}
+
+/**
+ * Forget every link not used yet. Run by {@link signInLinksState} on any
+ * change of the setting, and at hub start ({@link endSignInLinksAtStart}).
  */
 export async function dropPendingSignInLinks(authDb: AuthDb): Promise<void> {
   const { db, t } = authDb;
   await db.delete(t.verification).where(like(t.verification.identifier, `${IDENTIFIER_PREFIX}%`));
+}
+
+/**
+ * At hub start: no link survives a restart. A restart is also how a hub picks
+ * up rotated keys (`hub update --rotate-keys`), so links minted under the old
+ * admin credential end with it.
+ */
+export async function endSignInLinksAtStart(authDb: AuthDb): Promise<void> {
+  await dropPendingSignInLinks(authDb);
+}
+
+/** Expired links, deleted on each mint so the table does not grow. */
+async function dropExpiredSignInLinks(authDb: AuthDb): Promise<void> {
+  const { db, t } = authDb;
+  await db
+    .delete(t.verification)
+    .where(
+      and(
+        like(t.verification.identifier, `${IDENTIFIER_PREFIX}%`),
+        lt(t.verification.expiresAt, new Date()),
+      ),
+    );
+}
+
+/**
+ * A short, non-secret name for a link in the hub's log: the start of the
+ * token's hash. Enough to match a mint line to its use, useless for signing in.
+ */
+export function signInLinkFingerprint(token: string): string {
+  return createHash('sha256').update(token).digest('hex').slice(0, 12);
 }
 
 export interface SignInLinkMember {
@@ -156,33 +232,43 @@ async function findMember(authDb: AuthDb, who: string): Promise<SignInLinkMember
 interface LinkRecord {
   userId: string;
   redirect: string;
+  /** The `hub.signInLinksSince` it was minted under. */
+  since: string;
 }
 
 function parseRecord(value: string): LinkRecord | null {
   try {
     const v = JSON.parse(value) as Partial<LinkRecord>;
-    if (typeof v.userId !== 'string' || !v.userId) return null;
-    return { userId: v.userId, redirect: safeReturnPath(v.redirect ?? '/') };
+    if (typeof v.userId !== 'string' || !v.userId || typeof v.since !== 'string') return null;
+    return { userId: v.userId, redirect: safeReturnPath(v.redirect ?? '/'), since: v.since };
   } catch {
     return null;
   }
 }
 
 /**
- * Mint a link for an existing member. The caller has already checked the flag
- * and the admin credential. One line goes to the hub's log with the link, so an
- * operator on the hub's host can read it there too.
+ * Mint a link for an existing member, under the current enablement `since`
+ * (from {@link signInLinksState}). The caller has already checked the flag and
+ * the admin credential. The link goes back to that caller only: the hub's log
+ * gets one line naming the member and the link's fingerprint, never the token,
+ * so reading the log signs nobody in.
  */
 export async function mintSignInLink(
   authDb: AuthDb,
   input: { user: string; ttlMinutes?: number; redirect?: string },
+  since: string,
   log: (line: string) => void = (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
 ): Promise<MintedSignInLink> {
   const minutes = ttlMinutes(input.ttlMinutes);
   const member = await findMember(authDb, input.user);
+  await dropExpiredSignInLinks(authDb);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + minutes * 60_000);
-  const record: LinkRecord = { userId: member.id, redirect: safeReturnPath(input.redirect ?? '/') };
+  const record: LinkRecord = {
+    userId: member.id,
+    redirect: safeReturnPath(input.redirect ?? '/'),
+    since,
+  };
   const { getAuth } = await import('./auth');
   const ctx = await (await getAuth()).$context;
   await ctx.internalAdapter.createVerificationValue({
@@ -194,7 +280,7 @@ export async function mintSignInLink(
   const base = hubBaseUrl();
   const url = base ? base + path : undefined;
   log(
-    `sign-in link for ${member.email} (${member.id}), works once until ${expiresAt.toISOString()}: ${url ?? `<hub address>${path}`}`,
+    `sign-in link ${signInLinkFingerprint(token)} minted for ${member.email} (${member.id}), works once until ${expiresAt.toISOString()}`,
   );
   return { path, ...(url ? { url } : {}), expiresAt: expiresAt.toISOString(), user: member };
 }
@@ -224,8 +310,8 @@ export function hubSignInLinkPlugin(
         SIGN_IN_LINK_ENDPOINT,
         { method: 'GET', requireHeaders: true },
         async (ctx) => {
-          if (await signInLinksUnavailable()) {
-            await dropPendingSignInLinks(authDb);
+          const state = await signInLinksState(authDb);
+          if (state.unavailable) {
             throw new APIError('NOT_FOUND', { message: 'Not found', code: 'NOT_FOUND' });
           }
           // A browser's speculative prefetch must not spend the link the person
@@ -244,18 +330,23 @@ export function hubSignInLinkPlugin(
           const used = await ctx.context.internalAdapter.consumeVerificationValue(
             signInLinkIdentifier(token),
           );
-          const record =
+          const parsed =
             used && new Date(used.expiresAt).getTime() > Date.now()
               ? parseRecord(used.value)
               : null;
+          // Minted before the setting last changed: belongs to an enablement that ended.
+          const record = parsed && parsed.since === state.since ? parsed : null;
+          const fp = signInLinkFingerprint(token);
           if (!record) {
-            log('sign-in link refused: unknown, expired or already used');
+            log(
+              `sign-in link ${fp} refused: unknown, expired, already used or from before a change of the setting`,
+            );
             throw ctx.redirect(refusedTo('link-invalid'));
           }
           const user = await ctx.context.internalAdapter.findUserById(record.userId);
           if (!user) throw ctx.redirect(refusedTo('link-invalid'));
 
-          const who = `${user.email} (${user.id})`;
+          const who = `${fp} for ${user.email} (${user.id})`;
           const from = ctx.request?.headers.get('user-agent') ?? 'unknown browser';
           try {
             // The same rules as a password sign-in: removed, in no organization,

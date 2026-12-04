@@ -28,9 +28,14 @@ describe('--sign-in-links on hub deploy and hub update', () => {
   for (const path of [['update'], ['deploy', 'hetzner'], ['deploy', 'digitalocean']]) {
     it(`hub ${path.join(' ')}: on, off, or untouched`, () => {
       const cmd = sub(controlPlaneSubcommands, ...path);
-      expect(deployHubConfig(flags(cmd, ['--sign-in-links']))).toEqual({ 'hub.signInLinks': true });
-      expect(deployHubConfig(flags(cmd, ['--no-sign-in-links']))).toEqual({
+      const now = new Date('2026-01-02T03:04:05.000Z');
+      expect(deployHubConfig(flags(cmd, ['--sign-in-links']), now)).toEqual({
+        'hub.signInLinks': true,
+        'hub.signInLinksSince': now.toISOString(),
+      });
+      expect(deployHubConfig(flags(cmd, ['--no-sign-in-links']), now)).toEqual({
         'hub.signInLinks': false,
+        'hub.signInLinksSince': now.toISOString(),
       });
       expect(deployHubConfig(flags(cmd, []))).toBeUndefined();
     });

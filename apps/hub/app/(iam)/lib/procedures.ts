@@ -21,12 +21,7 @@ import {
   updateMemberRole,
 } from './members';
 import { canMintSignInLinks, hasPermission } from '@/lib/permissions';
-import {
-  dropPendingSignInLinks,
-  mintSignInLink,
-  SignInLinkRefusal,
-  signInLinksUnavailable,
-} from '@/lib/sign-in-links';
+import { mintSignInLink, SignInLinkRefusal, signInLinksState } from '@/lib/sign-in-links';
 import { accessOnly, removalSlice, removalTarget, unwrapRemoval } from './removal-routes';
 import type { SignedInSession } from './context';
 import type { RemovalTarget } from './removal';
@@ -164,22 +159,19 @@ export const iamRouter = hub.iam.router({
   signInLink: p.signInLink
     .use(withAuthDb)
     .use(async ({ context, next }) => {
-      const unavailable = await signInLinksUnavailable();
-      if (unavailable) {
-        await dropPendingSignInLinks(context.authDb);
-        throw apiError('not_found', unavailable);
-      }
+      const state = await signInLinksState(context.authDb);
+      if (state.unavailable) throw apiError('not_found', state.unavailable);
       if (!canMintSignInLinks(context, { adminToken: context.adminToken })) {
         throw apiError(
           'forbidden',
           "only the hub's admin credential (the API key with the admin token) mints sign-in links",
         );
       }
-      return next();
+      return next({ context: { signInLinksSince: state.since } });
     })
     .handler(async ({ context, input }) => {
       try {
-        return await mintSignInLink(context.authDb, input);
+        return await mintSignInLink(context.authDb, input, context.signInLinksSince);
       } catch (err) {
         if (err instanceof SignInLinkRefusal) throw apiError(err.code, err.message);
         throw err;

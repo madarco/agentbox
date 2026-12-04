@@ -335,6 +335,8 @@ export interface UserConfig {
     mode?: HubMode;
     /** One-time sign-in links minted on the hub's host (a testing aid; default false). */
     signInLinks?: boolean;
+    /** When `signInLinks` was last written (ISO): links minted before it are refused. */
+    signInLinksSince?: string;
   };
   vnc?: {
     containerPort?: number;
@@ -610,6 +612,7 @@ export interface EffectiveConfig {
     gitAuth: HubGitAuthMode;
     mode: HubMode;
     signInLinks: boolean;
+    signInLinksSince: string;
   };
   vnc: {
     containerPort: number;
@@ -852,6 +855,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     gitAuth: 'gh',
     mode: 'auto',
     signInLinks: false,
+    signInLinksSince: '',
   },
   vnc: {
     containerPort: 6080,
@@ -949,6 +953,20 @@ export interface KeyDescriptor {
    * an internal switch that `config get/set` still reach by name.
    */
   hidden?: boolean;
+  /**
+   * Read from the GLOBAL config only. A project config or an `agentbox.yaml`
+   * `defaults:` block cannot set it (the merge ignores it there with a warning,
+   * and `config set` refuses project scope): a key that governs the machine,
+   * such as what the hub on it allows, must not change with the folder a
+   * command happens to run in.
+   */
+  globalOnly?: boolean;
+  /**
+   * Every write of this key (set or unset, any value) also records the time in
+   * this other key, in the same file and under the same lock, so a reader can
+   * tell what was decided before the latest change.
+   */
+  stampKey?: string;
 }
 
 /** Join blurbs into "a, b, c, or d" for the enum description. */
@@ -1579,8 +1597,18 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   {
     key: 'hub.signInLinks',
     type: 'bool',
+    globalOnly: true,
+    stampKey: 'hub.signInLinksSince',
     description:
-      "A testing aid, off by default: let the hub's owner mint one-time sign-in links for any member (`agentbox hub sign-in-link <email>`), so an automated tester signs in as each person without a password. A link works once, for 10 minutes by default, and only for an existing member; one with two-step sign-in on still gets the second step. Minting needs the hub's admin credential (the API key with the admin token), never a member's session or device token, and every minted link is also written to the hub's log. The risk: anyone holding that credential or able to read the hub's log can become any member, so leave it off on a hub real people use. Read by the hub from the GLOBAL config of its own machine; on a control box set it with `agentbox hub update --sign-in-links` (`--no-sign-in-links` to turn it off). A vercel hub has no such config and never offers links.",
+      "A testing aid, off by default: let the hub's owner mint one-time sign-in links for any member (`agentbox hub sign-in-link <email>`), so an automated tester signs in as each person without a password. A link works once, for 10 minutes by default, and only for an existing member; one with two-step sign-in on still gets the second step. Minting needs the hub's admin credential (the API key with the admin token), never a member's session or device token; the link goes only to that caller (the hub's log names a fingerprint, never the token). Every write of this key, and every hub restart, ends the links minted before. The risk: anyone holding that credential can become any member, so leave it off on a hub real people use. Read by the hub from the GLOBAL config of its own machine only (`--global`; a project config or `agentbox.yaml` cannot set it); on a control box set it with `agentbox hub update --sign-in-links` (`--no-sign-in-links` to turn it off). A vercel hub has no such config and never offers links.",
+  },
+  {
+    key: 'hub.signInLinksSince',
+    type: 'string',
+    globalOnly: true,
+    hidden: true,
+    description:
+      'When `hub.signInLinks` was last written (ISO time), recorded by every write of it. The hub refuses a sign-in link minted before it, so turning links off and on again never brings an old one back.',
   },
   {
     key: 'vnc.containerPort',

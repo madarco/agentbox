@@ -651,6 +651,9 @@ async function main(): Promise<void> {
   if (bootMode === 'password') {
     const { ensureAuthReady } = await import('./lib/auth');
     await ensureAuthReady();
+    // No one-time sign-in link survives a restart (lib/sign-in-links.ts).
+    const { endSignInLinksAtStart } = await import('./lib/sign-in-links');
+    await endSignInLinksAtStart(await (await import('./lib/db/index')).getAuthDb());
     process.stdout.write('agentbox-hub: auth ready\n');
     // Enrolled PCs (`agentbox hub login`). Only a password profile has an owner to
     // approve them; a local single-PC hub needs no enrollment at all.

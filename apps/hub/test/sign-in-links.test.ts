@@ -24,6 +24,7 @@ const { handleRest } = await import('../lib/orpc-handlers');
 const { proxy } = await import('../proxy');
 const { NextRequest } = await import('next/server');
 const { ACTOR_HEADER } = await import('../lib/request-actor');
+const { endSignInLinksAtStart } = await import('../lib/sign-in-links');
 const { ORGANIZATION_HEADER, ROLE_HEADER, USER_HEADER } = await import('../lib/request-scope');
 const { eq } = await import('drizzle-orm');
 
@@ -325,6 +326,44 @@ describe('sign-in links', () => {
     expect(done.status).toBe(200);
     expect(hasSessionToken(done)).toBe(true);
     expect(await sessionEmail(cookiesOf(done))).toBe('dana@example.com');
+  });
+
+  it('do not come back when the setting goes off and on again with no request in between', async () => {
+    const path = await mint('bob@example.com');
+    // Nobody opens or mints while it is off: the hub never sees the off state.
+    await enable(false);
+    await enable(true);
+    const opened = await open(path);
+    expect(opened.headers.get('location')).toBe('/signin?reason=link-invalid');
+    expect(hasSessionToken(opened)).toBe(false);
+    // A link minted under the new setting works.
+    expect(hasSessionToken(await open(await mint('bob@example.com')))).toBe(true);
+  });
+
+  it('do not survive a hub restart (also how rotated keys take effect)', async () => {
+    const path = await mint('bob@example.com');
+    await endSignInLinksAtStart(await getAuthDb());
+    expect((await open(path)).headers.get('location')).toBe('/signin?reason=link-invalid');
+  });
+
+  it("never put the token in the hub's log", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    let path: string;
+    try {
+      path = await mint('bob@example.com');
+      await open(path);
+    } finally {
+      spy.mockRestore();
+    }
+    const token = new URL(`${ORIGIN}${path}`).searchParams.get('token')!;
+    const logged = lines.join('');
+    expect(logged).toMatch(/sign-in link [0-9a-f]{12} minted for bob@example.com/);
+    expect(logged).toMatch(/sign-in link used for [0-9a-f]{12} for bob@example.com/);
+    expect(logged).not.toContain(token);
   });
 
   it('stop working when the hub turns them off, and stay dead when it turns them on again', async () => {

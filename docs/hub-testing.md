@@ -148,11 +148,10 @@ agent-browser --session bob get url        # .../settings/profile
 agent-browser --session bob eval "fetch('/api/auth/get-session').then(r=>r.json()).then(j=>j.user.email)"
 ```
 
-Stdout is the bare URL (the expiry note goes to stderr), so `$(...)` works. Without the CLI, the
-same line is in the hub's log: `grep 'sign-in link for' ~/.agentbox/hub.log` on an exposed hub,
-`ssh agentbox-hub 'cd /opt/agentbox/apps/hub && docker compose logs app' | grep 'sign-in link for'`
-on a control box (the log says `<hub address>` when the hub knows no URL of its own; prefix the
-hub's URL).
+Stdout is the bare URL (the expiry note goes to stderr), so `$(...)` works. The link goes only to
+the caller: the hub's log records `sign-in link <fingerprint> minted for <email>` and, on use,
+`sign-in link used for <fingerprint> for <email>`, never the token, so the log cannot be used to
+sign in. `~/.agentbox` is 0700 and `hub.log` 0600 (tightened on every hub start).
 
 What to expect, and what to assert when you change this area:
 
@@ -161,15 +160,20 @@ What to expect, and what to assert when you change this area:
 - A member with TOTP on lands on `/signin/two-factor`: generate the code from the secret the test
   enrolled. A removed member gets `/signin?reason=link-refused`.
 - Minting answers `403` to the API key alone, a signed-in owner's cookie and a device token (even
-  with the admin token beside it); `404` with the setting off, and turning it off deletes every
-  unused link.
+  with the admin token beside it); `404` with the setting off.
+- No link outlives a change of the setting or a restart. Every `config set` / `hub update
+  --sign-in-links` write stamps `hub.signInLinksSince`, and the hub ends every pending link when
+  the stamp changes, so off-then-on kills old links even if the hub never saw the off state. A
+  restart (including the one `hub update --rotate-keys` does) deletes them all.
+- The setting is read from the GLOBAL config file only: `config set hub.signInLinks true` without
+  `--global` is refused, and a project config or `agentbox.yaml` value is ignored with a warning.
 - Unlike better-auth's own magic-link plugin, opening a link never touches the member's password
   or passkeys (that plugin deletes them for an `emailVerified: false` user, which every hub member
   is). `apps/hub/test/sign-in-links.test.ts` pins all of the above.
 
 Turn it off again when you are done (`agentbox config set hub.signInLinks false --global`, or
-`hub update --no-sign-in-links`): anyone holding the admin credential or the hub's log can become
-any member while it is on.
+`hub update --no-sign-in-links`): anyone holding the admin credential can become any member while
+it is on. Open items: [`hub-sign-in-links-backlog.md`](./hub-sign-in-links-backlog.md).
 
 ---
 

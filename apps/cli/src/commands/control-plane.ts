@@ -2097,10 +2097,20 @@ const SIGN_IN_LINKS_HELP =
  * config, from its flags. Undefined when no flag asked for a change, so the
  * control box keeps what it has.
  */
-export function deployHubConfig(opts: {
-  signInLinks?: boolean;
-}): Record<string, unknown> | undefined {
-  return opts.signInLinks === undefined ? undefined : { 'hub.signInLinks': opts.signInLinks };
+export function deployHubConfig(
+  opts: { signInLinks?: boolean },
+  now: Date = new Date(),
+): Record<string, unknown> | undefined {
+  if (opts.signInLinks === undefined) return undefined;
+  // The stamp `config set` writes with the key: the hub ends every link minted
+  // before it changes (compared as a value, so the PC's clock does not matter).
+  return { 'hub.signInLinks': opts.signInLinks, 'hub.signInLinksSince': now.toISOString() };
+}
+
+/** `{ hubConfig }` for a deploy or update call, or nothing when no flag asked for a change. */
+function hubConfigOption(opts: { signInLinks?: boolean }): { hubConfig?: Record<string, unknown> } {
+  const hubConfig = deployHubConfig(opts);
+  return hubConfig ? { hubConfig } : {};
 }
 
 /**
@@ -2204,7 +2214,7 @@ const deployHetznerSub = new Command('hetzner')
             location: placement.location,
             serverType: placement.size,
             ...(opts.domain ? { domain: opts.domain } : {}),
-            ...(deployHubConfig(opts) ? { hubConfig: deployHubConfig(opts) } : {}),
+            ...hubConfigOption(opts),
             log: (line) => {
               ds.message(line);
               cmdLog.write(line);
@@ -2339,7 +2349,7 @@ const deployDigitalOceanSub = new Command('digitalocean')
             envPath: ENV_PATH,
             source,
             ...(opts.domain ? { domain: opts.domain } : {}),
-            ...(deployHubConfig(opts) ? { hubConfig: deployHubConfig(opts) } : {}),
+            ...hubConfigOption(opts),
             region: placement.location,
             size: placement.size,
             log: (line) => {
@@ -2685,7 +2695,7 @@ const updateSub = new Command('update')
         await runVpsUpdate({
           envPath: ENV_PATH,
           source,
-          ...(deployHubConfig(opts) ? { hubConfig: deployHubConfig(opts) } : {}),
+          ...hubConfigOption(opts),
           log: (line) => {
             ds.message(line);
             cmdLog.write(line);
