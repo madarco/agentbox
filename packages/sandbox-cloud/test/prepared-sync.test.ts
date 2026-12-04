@@ -105,6 +105,25 @@ describe('pullPreparedFromCustody', () => {
     expect(readPreparedStateRaw('hetzner')).toMatchObject({ base: { imageRef: 99 } });
   });
 
+  it('never adopts a record whose base is gone at the provider; the caller bakes', async () => {
+    const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': record(FINGERPRINT, 99) });
+    const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, {
+      ...target(fetchImpl),
+      baseExists: async () => false,
+    });
+    expect(res).toMatchObject({ adopted: false, gone: true });
+    expect(readPreparedStateRaw('hetzner')).toBeNull();
+  });
+
+  it('adopts when the provider cannot tell (no credential here): only a definite "gone" refuses', async () => {
+    const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': record(FINGERPRINT, 99) });
+    const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, {
+      ...target(fetchImpl),
+      baseExists: async () => undefined,
+    });
+    expect(res.adopted).toBe(true);
+  });
+
   it('ignores a record baked from a different build context', async () => {
     const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': record(OTHER_FINGERPRINT) });
     const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, target(fetchImpl));

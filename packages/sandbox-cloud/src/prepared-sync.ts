@@ -37,6 +37,12 @@ export interface PreparedSyncTarget {
   adminToken: string;
   fetchImpl?: typeof fetch;
   log?: (line: string) => void;
+  /**
+   * The provider's `preparedBaseExists`: a record whose base is gone at the
+   * provider is not adopted (adopting it would skip the bake and leave every
+   * create failing on a missing snapshot). Absent: not checked.
+   */
+  baseExists?: (record: unknown) => Promise<boolean | undefined>;
 }
 
 /** Custody path holding a provider's bake record. */
@@ -138,6 +144,8 @@ export interface PullPreparedResult {
   record?: PreparedRecord;
   /** Set when a record was found but its build context differs from ours. */
   mismatch?: { stored: string; current: string };
+  /** The record matched, but the base it names is gone at the provider. */
+  gone?: boolean;
 }
 
 /**
@@ -183,6 +191,12 @@ export async function pullPreparedFromCustody(
         `prepared: the control box's ${provider} bake is from a different build context — ignoring it and baking locally`,
       );
       return { adopted: false, mismatch: { stored, current: nativeFingerprint } };
+    }
+    if (target.baseExists && (await target.baseExists(record).catch(() => undefined)) === false) {
+      log(
+        `prepared: the control box's ${provider} record names a base that no longer exists at the provider — not adopting it; baking instead`,
+      );
+      return { adopted: false, gone: true };
     }
     writePreparedStateRaw(provider, record);
     log(

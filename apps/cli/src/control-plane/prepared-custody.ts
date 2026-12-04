@@ -84,10 +84,15 @@ async function adoptPreparedBase(args: {
       base?: { contextSha256?: string };
     } | null;
     if (localBakeBlocksAdoption(local, fingerprint)) return false;
+    // A record naming a base the provider no longer has is not adopted: the
+    // caller bakes instead of skipping to a snapshot every create would miss.
+    const baseExists = (await loadProviderModule(args.providerName).catch(() => null))
+      ?.preparedBaseExists;
     const res = await pullPreparedFromCustody(args.providerName, fingerprint, {
       controlPlaneUrl: target.url,
       adminToken: target.adminToken,
       log: args.log,
+      ...(baseExists ? { baseExists } : {}),
     });
     if (res.adopted) await pinAdoptedBase(args.providerName, res.record, args.log);
     return res.adopted;

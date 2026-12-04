@@ -34,6 +34,9 @@ import type {
 } from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
 import {
+  bakedByStamp,
+  keptSupersededLine,
+  mayReapSuperseded,
   agentSetArg,
   computeContextManifest,
   normalizeAgentSet,
@@ -557,8 +560,10 @@ export async function prepareDigitalOcean(
     progress('persisting digitalocean-prepared.json');
     const state = readPreparedState();
     const cliStamp = readCliStamp();
-    const superseded = preparedEntryFor(state, variantKey)?.imageId;
+    const supersededEntry = preparedEntryFor(state, variantKey);
+    const superseded = supersededEntry?.imageId;
     const entry = {
+      ...bakedByStamp(),
       imageId: snapshotId,
       description,
       createdAt: new Date().toISOString(),
@@ -587,7 +592,14 @@ export async function prepareDigitalOcean(
     // the entry for this exact variant, so a codex re-bake can't delete the
     // claude snapshot. Best-effort: an orphaned snapshot costs storage, a
     // failed prepare costs the user their base.
-    if (superseded !== undefined && superseded !== snapshotId) {
+    // Only a snapshot this machine baked: the record may have come from
+    // another hub (bake sharing), which may still boot from it.
+    const decision = mayReapSuperseded(supersededEntry);
+    if (superseded !== undefined && superseded !== snapshotId && !decision.reap) {
+      log(
+        `prepare-digitalocean: ${keptSupersededLine('digitalocean', String(superseded), decision)}`,
+      );
+    } else if (superseded !== undefined && superseded !== snapshotId) {
       progress(`removing superseded snapshot ${String(superseded)}`);
       await client.deleteSnapshot(String(superseded)).catch((err: unknown) => {
         log(

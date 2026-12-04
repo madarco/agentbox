@@ -34,6 +34,8 @@ import type {
 import { providerWarning } from '@agentbox/core';
 import { DAYTONA_VM_REGION, type DaytonaSandboxClass } from '@agentbox/config';
 import {
+  keptSupersededLine,
+  mayReapSuperseded,
   type AgentStaticStage,
   bakeSkillsStamp,
   skillsMatchForSkip,
@@ -401,10 +403,17 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
     });
     // Reap only THIS variant's predecessor, and only after the replacement is
     // recorded — a failed bake must never leave the user with no snapshot.
-    const superseded = preparedEntryFor(prepared, variantKey)?.imageRef;
+    const supersededEntry = preparedEntryFor(prepared, variantKey);
+    const superseded = supersededEntry?.imageRef;
     if (superseded && superseded !== baked.snapshotName) {
-      log(`removing superseded ${variantKey} snapshot '${superseded}'`);
-      await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
+      // Only a snapshot this machine baked (the record may be another hub's).
+      const decision = mayReapSuperseded(supersededEntry);
+      if (!decision.reap) {
+        log(keptSupersededLine('daytona', superseded, decision));
+      } else {
+        log(`removing superseded ${variantKey} snapshot '${superseded}'`);
+        await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
+      }
     }
     return { snapshotName: baked.snapshotName };
   }
@@ -465,14 +474,21 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       // — a failed bake must never leave the user with no base at all. Never the
       // one we just made, and never a container snapshot (a user who flips the
       // class back would want it).
-      const superseded = preparedEntryFor(prepared, '')?.imageRef;
+      const supersededEntry = preparedEntryFor(prepared, '');
+      const superseded = supersededEntry?.imageRef;
       if (
         superseded &&
         superseded !== baked.snapshotName &&
         prepared?.extras?.class === 'linux-vm'
       ) {
-        log(`removing superseded snapshot '${superseded}'`);
-        await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
+        // Only a snapshot this machine baked (the record may be another hub's).
+        const decision = mayReapSuperseded(supersededEntry);
+        if (!decision.reap) {
+          log(keptSupersededLine('daytona', superseded, decision));
+        } else {
+          log(`removing superseded snapshot '${superseded}'`);
+          await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
+        }
       }
       return { snapshotName: baked.snapshotName };
     } catch (err) {
@@ -605,8 +621,14 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       const superseded = supersededEntry?.imageRef;
       const created = snapshot.name ?? snapshotName;
       if (superseded && superseded !== created && supersededEntry?.extras?.class === 'container') {
-        log(`removing superseded ${variantKey || 'base'} snapshot '${superseded}'`);
-        await deleteSnapshotQuietly(getClient(opts.location ?? ''), superseded);
+        // Only a snapshot this machine baked (the record may be another hub's).
+        const decision = mayReapSuperseded(supersededEntry);
+        if (!decision.reap) {
+          log(keptSupersededLine('daytona', superseded, decision));
+        } else {
+          log(`removing superseded ${variantKey || 'base'} snapshot '${superseded}'`);
+          await deleteSnapshotQuietly(getClient(opts.location ?? ''), superseded);
+        }
       }
     }
     report({ type: 'released', resource: { kind: 'snapshot', id: snapshotName } });

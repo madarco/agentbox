@@ -75,6 +75,12 @@ export interface PreparedBaseSnapshot<TImage = string, TExtra = unknown> {
      */
     skillsDigest?: string;
     skillsHost?: string;
+    /**
+     * The machine id that baked it. Only that machine's later bakes may delete
+     * it when they supersede it (`mayReapSuperseded`): this record also reaches
+     * other machines (bake sharing), which must never reap another hub's base.
+     */
+    bakedBy?: string;
   };
   /** Provider-specific extras (e.g. hetzner's per-project snapshot tier). */
   extras?: TExtra;

@@ -35,6 +35,9 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import {
   agentSetArg,
+  bakedByStamp,
+  keptSupersededLine,
+  mayReapSuperseded,
   computeContextManifest,
   normalizeAgentSet,
   readCliStamp,
@@ -318,8 +321,10 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // 7. Persist.
   const cliStamp = readCliStamp();
   const state = readPreparedState();
-  const superseded = preparedEntryFor(state, variantKey)?.snapshotId;
+  const supersededEntry = preparedEntryFor(state, variantKey);
+  const superseded = supersededEntry?.snapshotId;
   const entry = {
+    ...bakedByStamp(),
     snapshotId: snap.snapshotId,
     contextSha256: contextSha,
     ...skillsStamp,
@@ -342,7 +347,12 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // Reap the snapshot this bake replaces -- ONLY after the new one is recorded,
   // so a failed bake never leaves the user with no base, and only for this exact
   // variant, so a codex re-bake can't delete the claude snapshot.
-  if (superseded !== undefined && superseded !== snap.snapshotId) {
+  // Only a snapshot this machine baked: the record may have come from another
+  // hub (bake sharing), which may still boot from it.
+  const decision = mayReapSuperseded(supersededEntry);
+  if (superseded !== undefined && superseded !== snap.snapshotId && !decision.reap) {
+    progress(keptSupersededLine('vercel', superseded, decision));
+  } else if (superseded !== undefined && superseded !== snap.snapshotId) {
     progress(`removing superseded snapshot ${superseded}`);
     try {
       const old = await Snapshot.get({ snapshotId: superseded, ...creds });

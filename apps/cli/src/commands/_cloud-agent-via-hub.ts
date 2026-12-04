@@ -15,6 +15,7 @@
  *     from custody first), so the whole run lives on the VPS — laptop off from
  *     submit on. No adopt/attach here; it's fire-and-forget.
  */
+import { sayJobContinuesOnInterrupt } from '../control-plane/job-interrupt.js';
 import type { BoxRecord } from '@agentbox/sandbox-docker';
 import type { HubWireCreateOpts } from '../lib/hub-create-opts.js';
 import { readGitOriginUrl, type CarrySeedSource } from '@agentbox/sandbox-cloud';
@@ -275,17 +276,19 @@ async function streamHubCreate(
     },
   });
   try {
-    return await streamJobToCompletion(client, jobId, {
-      onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
-      onStatus: (s) => onStatus?.(`remote hub: ${s}`),
-      // Surface a re-login URL rather than block-prompt under the caller's
-      // spinner (a cold create runs no agent; a background `-i` run has no one
-      // at the terminal to paste the code).
-      onLoginPrompt: async (url) => {
-        onStatus?.(`Claude re-login required — open ${url}`);
-        return null;
-      },
-    });
+    return await sayJobContinuesOnInterrupt('create', jobId, () =>
+      streamJobToCompletion(client, jobId, {
+        onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
+        onStatus: (s) => onStatus?.(`remote hub: ${s}`),
+        // Surface a re-login URL rather than block-prompt under the caller's
+        // spinner (a cold create runs no agent; a background `-i` run has no one
+        // at the terminal to paste the code).
+        onLoginPrompt: async (url) => {
+          onStatus?.(`Claude re-login required — open ${url}`);
+          return null;
+        },
+      }),
+    );
   } finally {
     stop();
   }

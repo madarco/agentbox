@@ -11,6 +11,7 @@
  * cleanly and the build is honest about what's missing.
  */
 
+import { hetznerPreparedBaseExists } from './base-exists.js';
 import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
@@ -41,6 +42,7 @@ export const providerModule: ProviderModule = {
   backend: hetznerBackend,
   ensureCredentials: ensureHetznerCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: hetznerPreparedBaseExists,
   setCredentials: setHetznerCredentials,
   currentBaseFingerprintLive: () => currentHetznerBaseFingerprintLive(),
   currentBaseFileHashes: () => currentHetznerBaseFileHashes(),
@@ -172,3 +174,4 @@ export {
   type CreateFirewallOptions,
 } from './firewall.js';
 export { withHetznerRetry, isAttemptTimeout, isRetriable } from './retry.js';
+export { BAKED_BY_LABEL, planHetznerReap } from './bake-reap.js';
