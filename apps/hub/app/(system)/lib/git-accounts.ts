@@ -401,7 +401,8 @@ export function createGitAccountsBackend(
    * named plus what the token serves (its login, its orgs, known repos it can
    * push to), minus every owner another login of the host holds and every owner
    * removed from it by hand. A login that already has an account keeps its
-   * token, source and person: only owners it lacks are added.
+   * source and person and gains only owners it lacks; its token is replaced
+   * only on a `hub-default` account (a rotated default token).
    */
   async function saveDefaultTokenAccount(
     host: string,
@@ -474,35 +475,60 @@ export function createGitAccountsBackend(
     if (!checked.ok) return checked;
     const c = checked.value;
     const at = new Date(d.now()).toISOString();
-    const r = await editGitAccounts<{ ok: boolean; changed: boolean }>(file, (current) => {
-      // Not even an owner another account took while GitHub was being asked.
-      const taken = ownersTakenByOthers(current.accounts, host, c.login);
-      const accounts = [...current.accounts];
-      const idx = accounts.findIndex(sameLogin);
-      const cur = idx >= 0 ? accounts[idx] : undefined;
-      const add = candidates.filter(
-        (o) => !taken.has(o) && !cur?.owners.includes(o) && !cur?.removedOwners?.includes(o),
-      );
-      if (cur) {
-        if (add.length === 0) return { file: null, result: { ok: true, changed: false } };
-        accounts[idx] = { ...cur, owners: [...new Set([...cur.owners, ...add])].sort() };
+    const r = await editGitAccounts<{ ok: boolean; changed: boolean; rotated?: boolean }>(
+      file,
+      (current) => {
+        // Not even an owner another account took while GitHub was being asked.
+        const taken = ownersTakenByOthers(current.accounts, host, c.login);
+        const accounts = [...current.accounts];
+        const idx = accounts.findIndex(sameLogin);
+        const cur = idx >= 0 ? accounts[idx] : undefined;
+        const add = candidates.filter(
+          (o) => !taken.has(o) && !cur?.owners.includes(o) && !cur?.removedOwners?.includes(o),
+        );
+        if (cur) {
+          // `hub setup` again after the token was revoked or rotated: the default
+          // token's own account follows it. An account added by hand keeps its token.
+          const rotate =
+            cur.source === HUB_DEFAULT_SOURCE &&
+            cur.token !== token &&
+            cur.login.toLowerCase() === c.login.toLowerCase();
+          if (add.length === 0 && !rotate) {
+            return { file: null, result: { ok: true, changed: false, rotated: false } };
+          }
+          accounts[idx] = {
+            ...cur,
+            owners: [...new Set([...cur.owners, ...add])].sort(),
+            ...(rotate
+              ? { token, lastCheck: { at, ok: c.access.every((x) => x.ok), login: c.login } }
+              : {}),
+          };
+          return {
+            file: { version: 1, accounts },
+            result: { ok: true, changed: true, rotated: rotate },
+          };
+        }
+        if (add.length === 0) return { file: null, result: { ok: false, changed: false } };
+        accounts.push({
+          host,
+          login: c.login,
+          owners: [...add].sort(),
+          token,
+          source: HUB_DEFAULT_SOURCE,
+          addedAt: at,
+          lastCheck: { at, ok: c.access.every((x) => x.ok), login: c.login },
+          ...(addedBy ? { addedByUserId: addedBy } : {}),
+        });
         return { file: { version: 1, accounts }, result: { ok: true, changed: true } };
-      }
-      if (add.length === 0) return { file: null, result: { ok: false, changed: false } };
-      accounts.push({
-        host,
-        login: c.login,
-        owners: [...add].sort(),
-        token,
-        source: HUB_DEFAULT_SOURCE,
-        addedAt: at,
-        lastCheck: { at, ok: c.access.every((x) => x.ok), login: c.login },
-        ...(addedBy ? { addedByUserId: addedBy } : {}),
-      });
-      return { file: { version: 1, accounts }, result: { ok: true, changed: true } };
-    });
+      },
+    );
     if (!r.ok) return { ok: false, code: 'conflict', error: `${host}: ${ALL_OWNERS_TAKEN}` };
     if (r.changed) d.refresh();
+    if (r.rotated) {
+      d.log(
+        `git accounts: @${c.login} (the hub's default token) on ${host} now uses the new token`,
+      );
+    }
     // Setup's add counts as the upgrade: a later `rm` stays final across restarts.
     if (found.complete) {
       await d

@@ -59,6 +59,11 @@ function parseEnvFile(body: string): Record<string, string> {
  * file. Returns the token when one is now available.
  */
 export function loadHubGitToken(): string | undefined {
+  const parsed = readSecretsEnv();
+  // A GitHub Enterprise Server token: `hub setup` stores its host beside it.
+  // Read from either place, whichever holds the token.
+  const host = parsed['GH_HOST'];
+  if (host && !process.env['GH_HOST']) process.env['GH_HOST'] = host;
   for (const key of TOKEN_KEYS) {
     const fromEnv = process.env[key];
     if (fromEnv !== undefined && fromEnv.length > 0) {
@@ -67,26 +72,26 @@ export function loadHubGitToken(): string | undefined {
       return fromEnv;
     }
   }
-  const path = secretsEnvPath();
-  if (!existsSync(path)) return undefined;
-  let parsed: Record<string, string>;
-  try {
-    parsed = parseEnvFile(readFileSync(path, 'utf8'));
-  } catch {
-    return undefined;
-  }
   for (const key of TOKEN_KEYS) {
     const value = parsed[key];
     if (typeof value === 'string' && value.length > 0) {
       process.env[key] = value;
       process.env['GH_TOKEN'] ??= value;
-      // A GitHub Enterprise Server token: `hub setup` stores its host beside it.
-      const host = parsed['GH_HOST'];
-      if (host && !process.env['GH_HOST']) process.env['GH_HOST'] = host;
       return value;
     }
   }
   return undefined;
+}
+
+/** The data-volume `secrets.env`, parsed; empty when missing or unreadable. */
+function readSecretsEnv(): Record<string, string> {
+  const path = secretsEnvPath();
+  if (!existsSync(path)) return {};
+  try {
+    return parseEnvFile(readFileSync(path, 'utf8'));
+  } catch {
+    return {};
+  }
 }
 
 /**

@@ -316,7 +316,9 @@ The box runs `git push`, the hub pulls the branch out of it as a git bundle, and
 
 **Settings → General → Git** on the hub shows which account the token pushes as, and says so when
 GitHub rejects it (a revoked or expired token). The hub reads the token when it starts, and
-`hub update` does not send a new one: re-running `hub setup` is the only way to replace it today.
+`hub update` does not send a new one: re-running `hub setup` is the only way to replace it today. On
+a hub with users, that also gives the `hub-default` account below the new token, as long as it
+belongs to the same GitHub login.
 
 A deployed hub has users (you, the owner it creates, and anyone you invite), and on a hub with users
 the token is used as a [git account](#repos-only-another-github-account-can-read) of the person who
@@ -410,8 +412,10 @@ it (`git-account rm <login>`) is final: the hub does not add it again on a later
 its owners then fails until an account or the App serves it. Removing one owner
 (`git-account rm <login> --owner <owner>`) is final too: the hub never puts that owner back on the
 account by itself. Adding the owner again with `git-account add --owner <owner>` brings it back. Running
-`hub setup` again does not replace the token of an account that login already has: the hub only adds
-owners that the account does not serve yet. When a box needs a repo of an owner no
+`hub setup` again with a new token of the same login (after you revoked or rotated it) replaces the
+`hub-default` account's token and keeps its owners, including the ones removed by hand. A token of
+another login gets its own account. If you added an account for that login yourself
+(`git-account add`), it keeps its own token: the hub only adds owners it does not serve yet. When a box needs a repo of an owner no
 account lists:
 
 - on a hub with **one member**, the hub asks GitHub whether the default token can push to that repo,

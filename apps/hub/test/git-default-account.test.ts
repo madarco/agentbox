@@ -630,4 +630,25 @@ describe('review fixes', () => {
     expect(a?.owners).toEqual(['acme', 'deployer', 'solo', 'widgets-co']);
     expect(JSON.stringify(r)).not.toContain(TOKEN2);
   });
+
+  it('hub setup again with a new token of the same login rotates the default account', async () => {
+    const h = harness();
+    await h.b.migrateDefaultGitToken(TOKEN, 'github.com');
+    await h.b.removeGitAccount('github.com', 'deployer', 'widgets-co');
+    const before = accounts()[0]!;
+    const r = await h.b.addGitAccount({ token: TOKEN2, source: 'hub-default' }, 'user_b');
+    expect(r.ok).toBe(true);
+    const a = accounts()[0]!;
+    expect(a.token).toBe(TOKEN2);
+    expect(a.source).toBe('hub-default');
+    expect(a.addedByUserId).toBe(before.addedByUserId);
+    // Owners removed by hand stay removed across a rotation.
+    expect(a.owners).toEqual(['acme', 'deployer']);
+    expect(a.removedOwners).toEqual(['widgets-co']);
+    expect(h.logs.at(-1)).toContain(
+      "@Deployer (the hub's default token) on github.com now uses the new token",
+    );
+    expect(h.logs.join('\n')).not.toContain(TOKEN2);
+    expect(JSON.stringify(r)).not.toContain(TOKEN2);
+  });
 });
