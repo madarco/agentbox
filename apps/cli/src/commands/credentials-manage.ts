@@ -589,6 +589,11 @@ export async function useCommand(ref: string | undefined, opts: UseOpts): Promis
   await setDefault(agent, account, scope, project);
 }
 
+/** Whether the listing is a hub with users': there every account names its owner. */
+export function hubHasUsers(list: Pick<HubApiAccountList, 'accounts'>): boolean {
+  return list.accounts.some((a) => a.owner !== undefined);
+}
+
 async function setDefault(
   agent: string,
   account: string | null,
@@ -600,11 +605,17 @@ async function setDefault(
     // name is checked against the hub's list, which resolves it.
     const key = `${agent}.account`;
     const cwd = scope === 'project' ? project : homedir();
+    // On a hub with users `--global` is also the person's own default there
+    // (PUT /accounts/default is per person), which the web UI, the tray and
+    // other PCs create with. A hub with users names every account's owner.
+    const needsList = scope === 'global' || (account !== null && !isDefaultAccount(account));
+    const list = needsList ? await loadList() : undefined;
+    if (needsList && !list) return;
+    let hubAccount: string | null = account;
     if (account === null) {
       await unsetConfigValue(scope, key, cwd);
     } else {
       if (!isDefaultAccount(account)) {
-        const list = await loadList();
         if (!list) return;
         const { tryGetMachineId } = await import('@agentbox/config');
         const me = tryGetMachineId();
@@ -620,6 +631,7 @@ async function setDefault(
         if (mapped && mapped.id !== account) {
           log.info(`the hub holds this PC's ${agent}/${account} as ${agent}/${mapped.id}`);
         }
+        hubAccount = mapped?.id ?? account;
       }
       await setConfigValue(scope, key, account, cwd);
     }
@@ -629,6 +641,16 @@ async function setDefault(
         ? `cleared the ${scope} ${agent} account on this PC`
         : `new ${agent} boxes from this PC in ${where} use ${agent}/${account}`,
     );
+    if (scope === 'global' && list && hubHasUsers(list)) {
+      await withHubClient(hubOpts(), async (client) => {
+        await client.setAccountDefault({ agent, account: hubAccount, scope: 'global' });
+        log.success(
+          hubAccount === null || isDefaultAccount(hubAccount)
+            ? `your ${agent} default on the hub is your own login again`
+            : `your ${agent} default on the hub is ${agent}/${hubAccount} (boxes from the web UI, the tray and your other computers)`,
+        );
+      });
+    }
     return;
   }
   await withHubClient(hubOpts(), async (client) => {
