@@ -19,6 +19,7 @@ const creates: unknown[][] = [];
 let reassigning = false;
 let incomplete: { to: string; step?: string; error: string } | null = null;
 const assigns: unknown[][] = [];
+const execs: unknown[][] = [];
 const box = (id: string, extra: object = {}) => ({
   id,
   projectId: 'p1',
@@ -42,6 +43,7 @@ const box = (id: string, extra: object = {}) => ({
 beforeEach(() => {
   creates.length = 0;
   assigns.length = 0;
+  execs.length = 0;
   reassigning = false;
   incomplete = null;
   globalThis.__AGENTBOX_HUB_BACKEND = {
@@ -73,6 +75,10 @@ beforeEach(() => {
     assignIncomplete: async (id: string) => (id === 'owned' ? incomplete : null),
     assignIncompleteAll: async () => new Map(incomplete ? [['owned', incomplete]] : []),
     clearLoginsBeforeAttach: async () => ({ ok: true as const }),
+    execInBox: async (...args: unknown[]) => {
+      execs.push(args);
+      return { ok: true, exitCode: 0, stdout: '', stderr: '' };
+    },
     assignBox: async (...args: unknown[]) => {
       assigns.push(args);
       return {
@@ -232,6 +238,16 @@ describe('POST /boxes/{id}/attach', () => {
 describe('a reassign that did not finish', () => {
   beforeEach(() => {
     incomplete = { to: 'u-a', step: 'subscriptions', error: 'claude could not move' };
+  });
+
+  it('keeps exec closed too, as attach is', async () => {
+    const res = await call('/boxes/owned/exec', 'u-a', { cmd: 'true' }, 'member');
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('reassigning');
+    expect(execs).toHaveLength(0);
+    incomplete = null;
+    expect((await call('/boxes/owned/exec', 'u-a', { cmd: 'true' }, 'member')).status).toBe(200);
+    expect(execs).toHaveLength(1);
   });
 
   it('refuses the new owner, naming the failed step and how to finish it', async () => {

@@ -238,3 +238,23 @@ hub's subscriptions. Fix with Stage 2's users: only the owner manages accounts.
   reconnect the poller drains and answers all of them (read-only, unprompted). An
   unregistered hub-built box logs 13 "relay returned 401" lines over about 5 minutes.
   Minor; fix: drop a parked `agents.list` when a newer one from the same box is queued.
+
+## From the multi-user sign-off (fix/mu-copy-routing)
+
+- **attach/shell to a hub-owned remote-docker box from another PC, via a hub PTY.** A `docker:hub`
+  box's engine is reachable over SSH only from the computer that deployed the control box. Any
+  other computer now reaches it through the hub for `cp` and one-shot exec
+  (`POST /api/v1/boxes/{id}/exec`, `GET`/`PUT /api/v1/boxes/{id}/file`), but `attach` and `shell`
+  refuse (`HubEngineUnreachableError`) and point to the web UI. Closing it needs an interactive
+  terminal relayed by the hub server (a WebSocket upgrade bridged to `docker exec -it` over the
+  hub's own engine connection, with resize), and the CLI's attach path driving it.
+- **An owner's computer finds its checkout from its own box records only.** A computer asked as
+  the box owner's (`role: owner`) with no reported checkout looks among the folders its own box
+  records name. A clone it never created a box from is not found; `agentbox workspace add` (which
+  reports it to the hub) makes it a `has-repo` candidate instead. The same computer asked for a
+  host-absolute path declines when it has neither a record of the box nor a checkout to adopt it
+  into (adoption needs a folder), so the cache answers.
+- **Tools and owners with no enrolled computer keep the pre-team routing.** A host tool of a box
+  with no creating computer, and an owned box whose owner has no computer enrolled to them (one
+  enrolled before devices had owners), are still `unrouted`: any computer holding the box's record
+  may serve them.

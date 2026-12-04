@@ -144,7 +144,10 @@ steps again. Assigning it to someone else runs the whole reassign again from the
 A move onto an API key or a setup token restarts the agent with the new token. For Claude, the key
 is approved in the box first, so Claude does not stop to ask whether to use it.
 
-After a reassign, the box's file copies and host tools go to the new owner's computers.
+After a reassign, the box's file copies and host tools go to the new owner's computers. A box
+created for someone through the API or the web UI has no creating computer, so its copies go to its
+owner's computers from the start; a computer that is not the one the box was created from asks
+before every copy (see [With several computers](/docs/deployed-hub#with-several-computers)).
 
 <Figure caption="The Assign dialog on a box page, with the job's steps" />
 

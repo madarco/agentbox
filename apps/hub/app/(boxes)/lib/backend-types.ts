@@ -834,6 +834,17 @@ export interface BoxesBackend {
   // wins every conflict either way, and the skipped host paths come back so the
   // caller can surface them.
   uploadBox(id: string, opts?: UploadBoxInput): Promise<UploadBoxResult>;
+
+  // ── a docker:hub box, driven for a computer that cannot dial its engine ──
+
+  // Run one command in a remote-docker box this hub owns (`bash -lc`, as the
+  // backend's own exec). Refused for every other provider: a computer reaches
+  // those directly.
+  execInBox(id: string, input: BoxExecInput): Promise<BoxExecResult>;
+  // Write one file into such a box from `localPath` on this machine.
+  putBoxFile(id: string, remotePath: string, localPath: string): Promise<ActionResult>;
+  // Read one file out of such a box into `localPath` on this machine.
+  getBoxFile(id: string, remotePath: string, localPath: string): Promise<ActionResult>;
   // Stage a clone: export the source box's workspace files into a fresh host
   // dir and register it as a project. Returns what `create` needs to build the
   // new box; the agent's config volume and credential are deliberately NOT
@@ -850,3 +861,15 @@ export interface BoxesBackend {
   // knows what it holds rather than discovering it halfway through.
   backupBox(id: string, input?: BackupBoxInput): Promise<BackupBoxResult>;
 }
+
+export interface BoxExecInput {
+  cmd: string;
+  user?: string;
+  cwd?: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export type BoxExecResult =
+  | { ok: true; exitCode: number; stdout: string; stderr: string }
+  | { ok: false; error: string };

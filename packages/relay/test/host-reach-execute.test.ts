@@ -43,8 +43,11 @@ describe('executeHostReachAction', () => {
       JSON.stringify({ version: 1, boxes: [] }),
     );
   });
+  const prevCliEntry = process.env.AGENTBOX_CLI_ENTRY;
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+    if (prevCliEntry === undefined) delete process.env.AGENTBOX_CLI_ENTRY;
+    else process.env.AGENTBOX_CLI_ENTRY = prevCliEntry;
   });
 
   it('declines a routed action whose checkout folder is gone, saying so', async () => {
@@ -295,6 +298,86 @@ describe('executeHostReachAction', () => {
       if (prevEntry === undefined) delete process.env.AGENTBOX_CLI_ENTRY;
       else process.env.AGENTBOX_CLI_ENTRY = prevEntry;
     }
+  });
+
+  /** Answer no to the one confirm `p` raises; the copy itself never runs. */
+  async function promptRaised(d: ReturnType<typeof deps>, p: Promise<unknown>): Promise<unknown> {
+    let settled: unknown;
+    void p.then((v) => (settled = v));
+    for (let i = 0; i < 100 && d.prompts.size() === 0 && settled === undefined; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBeUndefined();
+    expect(d.prompts.size()).toBe(1);
+    d.prompts.resolve(d.prompts.all()[0]!.id, 'n');
+    return p;
+  }
+
+  // Sign-off bug 2: a PC that is NOT the creating computer but holds a record of
+  // the box (adopted for an earlier copy) served a contained copy with no
+  // confirm, under the box's own auto-approve rules.
+  it('asks on a PC that holds a record of the box but did not create it', async () => {
+    process.env.AGENTBOX_CLI_ENTRY = join(dir, 'never-run.mjs');
+    await writeFile(join(dir, 'data.csv'), 'x');
+    await writeState([record(dir)]);
+    const d = deps({
+      machineId: () => 'pc-b',
+      repoKeyOf: () => Promise.resolve('github.com/acme/app'),
+    });
+    const p = executeHostReachAction(
+      action({
+        route: {
+          repoKey: 'github.com/acme/app',
+          folder: dir,
+          role: 'has-repo',
+          box: { name: 'b1', backend: 'hetzner', originMachineId: 'pc-a' },
+        },
+      }),
+      d,
+    );
+    expect(await promptRaised(d, p)).toMatchObject({ exitCode: 10 });
+  });
+
+  // Sign-off bug 1: the box owner's computer, asked with no checkout the hub
+  // knows of, finds its own checkout and serves (always asking).
+  it("an owner's computer finds its own checkout of the repo, and asks", async () => {
+    process.env.AGENTBOX_CLI_ENTRY = join(dir, 'never-run.mjs');
+    await writeFile(join(dir, 'data.csv'), 'x');
+    const looked: string[] = [];
+    const d = deps({
+      machineId: () => 'pc-b',
+      repoKeyOf: () => Promise.resolve('github.com/acme/app'),
+      localCheckoutOf: (key) => {
+        looked.push(key);
+        return Promise.resolve(dir);
+      },
+      adopt: () => Promise.resolve({ ok: true }),
+    });
+    const p = executeHostReachAction(
+      action({
+        route: {
+          repoKey: 'github.com/acme/app',
+          role: 'owner',
+          box: { name: 'b1', backend: 'hetzner' },
+        },
+      }),
+      d,
+    );
+    expect(await promptRaised(d, p)).toMatchObject({ exitCode: 10 });
+    expect(looked).toEqual(['github.com/acme/app']);
+  });
+
+  it("an owner's computer with no checkout of the repo declines, so the cache answers", async () => {
+    const r = await executeHostReachAction(
+      action({
+        route: {
+          repoKey: 'github.com/acme/app',
+          role: 'owner',
+          box: { name: 'b1', backend: 'hetzner' },
+        },
+      }),
+      deps({ localCheckoutOf: () => Promise.resolve(undefined) }),
+    );
+    expect(r).toEqual({ decline: expect.stringMatching(/no record of box box-1|no checkout/) });
   });
 
   it('an origin PC with no record adopts the box once a download is approved (follow-up 2)', async () => {
