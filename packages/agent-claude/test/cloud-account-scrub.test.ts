@@ -63,7 +63,8 @@ describe('cloud named claude box: strip the owner identity (#437-3)', () => {
     const f = fakeBackend();
     await scrubCloudClaudeForAccount(f.backend, {} as CloudHandle, 'key', () => {});
     expect(f.uploads).toEqual([KEY.slice(-20)]);
-    expect(f.execs.join('\n')).toContain('customApiKeyResponses.approved');
+    expect(f.execs.join('\n')).toContain('customApiKeyResponses');
+    expect(f.execs.join('\n')).toContain("node -e '");
     expect(f.execs.join('\n')).not.toContain(KEY.slice(-20));
   });
 });

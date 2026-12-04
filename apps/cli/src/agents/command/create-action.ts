@@ -22,7 +22,7 @@ import {
   type UserConfig,
 } from '@agentbox/config';
 import type { ResolvedCarryEntry } from '@agentbox/core';
-import { persistentRefusal, resolveCreatePersistent } from '@agentbox/core';
+import { isDefaultAccount, persistentRefusal, resolveCreatePersistent } from '@agentbox/core';
 import {
   createBox,
   DEFAULT_BOX_IMAGE,
@@ -572,6 +572,12 @@ export async function runAgentCreate(
       }
     })());
 
+  /** The box runs this agent on a named account, not the host's default login. */
+  const namesAccount = async (): Promise<boolean> => {
+    const named = (await hubAccountNames())[a.spec.id];
+    return Boolean(named) && !isDefaultAccount(named!);
+  };
+
   if (opts.initialPrompt && opts.initialPrompt.length > 0) {
     // Captured as a const so the narrowing survives into the status-line
     // callback below (TS drops property narrowing inside a closure).
@@ -720,13 +726,17 @@ export async function runAgentCreate(
       throw err;
     }
     try {
-      await assertAgentCredsAvailable({
-        agent: a.spec.wireId ?? a.id,
-        image: cfg.box.image,
-        providerName,
-        // The agent's own check, not a chain in the shared helper.
-        hostCredStatus: (o) => a.runtime.hostCredStatus(o),
-      });
+      // A named account carries its own credential; only the default login is
+      // this PC's to check.
+      if (!(await namesAccount())) {
+        await assertAgentCredsAvailable({
+          agent: a.spec.wireId ?? a.id,
+          image: cfg.box.image,
+          providerName,
+          // The agent's own check, not a chain in the shared helper.
+          hostCredStatus: (o) => a.runtime.hostCredStatus(o),
+        });
+      }
     } catch (err) {
       if (err instanceof MissingAgentCredsError) fail(err.message);
       throw err;
@@ -850,6 +860,9 @@ export async function runAgentCreate(
   // and log in inside the box" escape hatch (the user is present).
   const assertHostLoginWhenNonTty = async (): Promise<void> => {
     if (process.stdin.isTTY || !(await a.runtime.requireCredsWhenNonTty?.())) return;
+    // A named account (`--account`, `<agent>.account`) brings its own login or
+    // token: this PC's default login is not what the box runs on.
+    if (await namesAccount()) return;
     try {
       await assertAgentCredsAvailable({
         agent: a.spec.wireId ?? a.id,

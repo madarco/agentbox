@@ -37,6 +37,14 @@ describe('a hub-routed create on a PC with no cloud token or agent login', () =>
     );
   });
 
+  it('a named account skips the host login check, on both create paths', () => {
+    const helper = src.indexOf('const assertHostLoginWhenNonTty = async');
+    expect(src.indexOf('if (await namesAccount()) return;', helper)).toBeGreaterThan(helper);
+    expect(src).toContain(
+      'if (!(await namesAccount())) {\n        await assertAgentCredsAvailable({',
+    );
+  });
+
   it('-d on the hub route starts the session detached and never attaches', () => {
     const adopted = src.indexOf(
       'await recordCreate({ boxId: adopted.id });\n        // Asked for the LLM proxy',

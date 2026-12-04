@@ -20,6 +20,7 @@
  *     opt-in pause via `createSnapshot({pause: true})`.
  */
 
+import { readHetznerCredStatus } from './credentials.js';
 import { existsSync } from 'node:fs';
 import { rm, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -499,7 +500,11 @@ async function ensureTunnel(sandboxId: string, state: PerBoxState, vpsIp: string
  * Open the ControlMaster (if not already up) and return an SshTargetArgs
  * whose `controlPath` is set to the live master so exec/scp reuse it.
  */
-async function ensureLiveTarget(sandboxId: string): Promise<{
+async function ensureLiveTarget(
+  sandboxId: string,
+  /** The record's address, used with no API call when this host has no token. */
+  knownHost?: string,
+): Promise<{
   target: SshTargetArgs;
   state: PerBoxState;
   vpsIp: string;
@@ -508,8 +513,13 @@ async function ensureLiveTarget(sandboxId: string): Promise<{
   if (!Number.isFinite(id)) {
     throw new Error(`hetzner: invalid sandboxId ${sandboxId}`);
   }
-  const server = await getServerStrict(id);
-  const vpsIp = server.public_net.ipv4?.ip;
+  // A host with no Hetzner token (a teammate's PC on a hub box) cannot ask the
+  // API; the address the record carries is the server's (it keeps it across a
+  // stop and start). The SSH key is the box's own either way.
+  const vpsIp =
+    knownHost && !readHetznerCredStatus().token
+      ? knownHost
+      : (await getServerStrict(id)).public_net.ipv4?.ip;
   if (!vpsIp) {
     throw new Error(`hetzner: server ${String(id)} has no IPv4 address`);
   }
@@ -907,7 +917,7 @@ export const hetznerBackend: CloudBackend = {
   },
 
   async exec(h, cmd, opts): Promise<CloudExecResult> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     const argv = [
       ...sshOptArgs(target),
       `${target.user}@${target.host}`,
@@ -926,7 +936,7 @@ export const hetznerBackend: CloudBackend = {
   },
 
   async uploadFile(h, localPath, remotePath): Promise<void> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     const argv = [...sshOptArgs(target), localPath, `${target.user}@${target.host}:${remotePath}`];
     const res = await execa('scp', argv, { reject: false, timeout: 300_000 });
     if (res.exitCode !== 0) {
@@ -937,7 +947,7 @@ export const hetznerBackend: CloudBackend = {
   },
 
   async downloadFile(h, remotePath, localPath): Promise<void> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     const argv = [...sshOptArgs(target), `${target.user}@${target.host}:${remotePath}`, localPath];
     const res = await execa('scp', argv, { reject: false, timeout: 300_000 });
     if (res.exitCode !== 0) {
@@ -965,7 +975,7 @@ export const hetznerBackend: CloudBackend = {
   },
 
   async previewUrl(h, port): Promise<CloudPreviewUrl> {
-    const { state, vpsIp } = await ensureLiveTarget(h.sandboxId);
+    const { state, vpsIp } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     void state;
     void vpsIp;
     const localPort = await tunnels.forward(h.sandboxId, port);
@@ -989,7 +999,7 @@ export const hetznerBackend: CloudBackend = {
     // CloudBoxPoller when ECONNREFUSED on the local port shows that the
     // master died (host sleep/wake, transient network blip). Without this
     // the poller would back off forever against a stale localPort.
-    const { state, vpsIp } = await ensureLiveTarget(h.sandboxId);
+    const { state, vpsIp } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     void state;
     void vpsIp;
     await tunnels.refresh({
@@ -1081,7 +1091,7 @@ export const hetznerBackend: CloudBackend = {
   },
 
   async attachArgv(h): Promise<string[]> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     // Reuse the ControlMaster via `-S <sock>` — no new auth handshake, no
     // SSH-token mint pressure (unlike Daytona). Callers append `-t '<cmd>'`
     // or similar in the `buildAttach` helper.

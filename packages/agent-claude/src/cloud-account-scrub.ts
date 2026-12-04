@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { findAccount, type CloudBackend, type CloudHandle } from '@agentbox/core';
 import { decodePastedSecret, readAccounts, readAccountSecret } from '@agentbox/sandbox-core';
 import { API_KEY_APPROVAL_SUFFIX } from './docker-sync.js';
+import { APPROVE_KEY_NODE } from './box-api-key-approval.js';
 import { accountStateJqDelete, AUTH_SETTINGS_ENV_KEYS } from './hooks-filter.js';
 
 const BOX_CLAUDE_DIR = '/home/vscode/.claude';
@@ -66,8 +67,7 @@ export async function scrubCloudClaudeForAccount(
     const approve = await backend.exec(
       handle,
       `f=${BOX_CLAUDE_DIR}/_claude.json; [ -f "$f" ] || echo '{}' > "$f"; ` +
-        `jq --rawfile k ${REMOTE_SUFFIX} '.customApiKeyResponses.approved = (((.customApiKeyResponses.approved // []) + [$k]) | unique) ` +
-        `| .customApiKeyResponses.rejected = ((.customApiKeyResponses.rejected // []) - [$k])' "$f" > "$f.tmp" && mv "$f.tmp" "$f"; ` +
+        `node -e '${APPROVE_KEY_NODE}' "$f" < ${REMOTE_SUFFIX} && mv "$f.tmp" "$f"; ` +
         `rm -f ${REMOTE_SUFFIX}`,
     );
     if (approve.exitCode === 0) log(`claude: pre-approved account '${account}' API key`);
