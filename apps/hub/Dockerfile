@@ -20,10 +20,15 @@ RUN pnpm --filter @agentbox/hub build:standalone
 # the host-app launchers spawn `node $AGENTBOX_CLI_ENTRY …` — without a built
 # CLI the control box can list boxes but never create one from the UI.
 RUN pnpm turbo run build --filter=@madarco/agentbox
+# Pack the CLI the way a release does (the e2e pack chain: build, hub
+# build:standalone, stage — the CLI build's onSuccess stages). The runtime stage
+# installs THIS tarball with npm, so a --ref image runs the same flat npm tree a
+# --package image does instead of the pnpm workspace, whose symlinked `next`
+# cannot see its own deps (`@swc/helpers`) when turbopack loads it unrealpathed.
+RUN mkdir /pack && cd apps/cli && npm pack --silent --pack-destination /pack \
+  && mv /pack/*.tgz /pack/agentbox.tgz
 
 FROM node:22-slim AS runtime
-WORKDIR /repo
-RUN corepack enable
 # git + git-lfs + openssh-client: the resident create worker clones the repo
 # VPS-side (git-lfs so an LFS repo's objects fetch over HTTPS with the leased
 # token instead of hard-failing the checkout — `git lfs pull` needs the binary
@@ -39,36 +44,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends git git-lfs ope
   && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
   && apt-get update && apt-get install -y --no-install-recommends gh \
   && rm -rf /var/lib/apt/lists/*
+# The packed CLI, installed exactly as Dockerfile.package installs the published
+# one (same flags, same /opt/agentbox-cli symlink, same ENV and CMD below): the
+# two deploy modes differ only in where the tarball comes from.
+COPY --from=build /pack/agentbox.tgz /tmp/agentbox.tgz
+RUN npm install -g --no-fund --no-audit --omit=optional /tmp/agentbox.tgz \
+  && rm /tmp/agentbox.tgz \
+  && ln -s "$(npm root -g)/@madarco/agentbox" /opt/agentbox-cli \
+  && node /opt/agentbox-cli/dist/index.js --version
+
 ENV NODE_ENV=production
-# Queue worker + host-app spawns re-exec the CLI from this entry.
-ENV AGENTBOX_CLI_ENTRY=/repo/apps/cli/dist/index.js
-# Each provider's own findStagedCliRuntimeRoot only probes next to its own
-# bundle, so from the hub bundle it misses the staged tree and falls back to
-# hashing packages/** source — a DIFFERENT base fingerprint than the CLI baked with, so the hub rejects every PC-baked custody record. Pointing
-# AGENTBOX_RUNTIME_ROOT at the staged tree makes the hub compute the same
-# fingerprint the CLI does, so shared bake records are recognized as baked.
-ENV AGENTBOX_RUNTIME_ROOT=/repo/apps/cli/runtime
-# resolveDockerBuild does NOT read AGENTBOX_RUNTIME_ROOT (only daytona's copy
-# does), so the docker provider needs its own pointer at the same staged tree.
-ENV AGENTBOX_DOCKER_CONTEXT=/repo/apps/cli/runtime/docker
-# The whole built monorepo: the standalone bundle ships no node_modules, so its
-# externals (next, react, pg, better-auth, kysely, the cloud SDKs) resolve from
-# the workspace node_modules present here. Not size-optimized; fine for a VPS.
-COPY --from=build /repo .
-# The hub runs from the CLI's STAGED copy of the bundle (apps/cli/runtime/hub),
-# the same layout the npm package ships: its externals resolve from
-# apps/cli/node_modules, which holds every one of them because they are CLI
-# dependencies by construction (build-standalone.mjs enforces it). Running
-# apps/hub/dist-standalone instead resolved from apps/hub/node_modules, which
-# under pnpm holds only the hub's direct deps (`kysely` was already missing
-# there), so the --ref image and the --package image resolved modules from two
-# different trees. A module that does not resolve 500s every page that loads
-# it, so fail the build here instead.
-RUN node apps/hub/scripts/check-hub-externals.mjs apps/cli/runtime/hub/apps/hub/server.js
+ENV AGENTBOX_CLI_ENTRY=/opt/agentbox-cli/dist/index.js
+# Same fingerprint rationale as Dockerfile.package: point the providers at the
+# staged runtime tree so the hub hashes the base image the way the CLI did.
+ENV AGENTBOX_RUNTIME_ROOT=/opt/agentbox-cli/runtime
+ENV AGENTBOX_CLI_RUNTIME_DIR=/opt/agentbox-cli/runtime
+ENV AGENTBOX_DOCKER_CONTEXT=/opt/agentbox-cli/runtime/docker
+# Fail the build, naming the module, when the hub cannot load an external from
+# where it runs. The npm package does not ship the checker, so it comes from the
+# build stage.
+COPY --from=build /repo/apps/hub/scripts/check-hub-externals.mjs /repo/apps/hub/scripts/hub-externals.mjs /opt/hub-checks/
+RUN node /opt/hub-checks/check-hub-externals.mjs /opt/agentbox-cli/runtime/hub/apps/hub/server.js
 EXPOSE 8787
 # server.ts self-migrates auth (ensureAuthReady) + the store on boot, so there is
 # no separate migrate step. It anchors its own cwd from required-server-files.json.
 # AGENTBOX_CLI_VERSION is what the relay reports on /healthz, and so what
-# `agentbox hub status` shows. Same rule as Dockerfile.package: read the version
-# that is actually built here, not the ref that was asked for.
-CMD ["sh", "-c", "export AGENTBOX_CLI_VERSION=\"$(node -p \"require('/repo/apps/cli/package.json').version\")\"; exec node apps/cli/runtime/hub/apps/hub/server.js"]
+# `agentbox hub status` shows: the version that is actually built here.
+CMD ["sh", "-c", "export AGENTBOX_CLI_VERSION=\"$(node -p \"require('/opt/agentbox-cli/package.json').version\")\"; exec node /opt/agentbox-cli/runtime/hub/apps/hub/server.js"]
