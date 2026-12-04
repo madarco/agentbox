@@ -54,7 +54,7 @@ import { captureOpenTerminalContext } from '../../terminal/queue-open.js';
 import { hostAwareOpenIn } from '../../terminal/host.js';
 import { buildResyncWarning } from '../../lib/resync-warning.js';
 import { resolveAttachInOption } from '../../commands/_attach-in.js';
-import { cloudAgentAttach } from '../../commands/_cloud-attach.js';
+import { cloudAgentAttach, cloudAgentStartDetached } from '../../commands/_cloud-attach.js';
 import { cloudAgentCreate } from '../../commands/_cloud-agent-create.js';
 import {
   createCloudBoxViaHubAndAdopt,
@@ -835,7 +835,15 @@ export async function runAgentCreate(
     });
   };
 
-  if (a.signInOfferTiming === 'before-gates') {
+  // A create the control box builds runs on the hub's subscriptions (the
+  // person's own, or `--account`), never this PC's login: no host check and no
+  // sign-in offer for it. The hub fails the create itself when it has none.
+  const builtOnHub = async (): Promise<boolean> =>
+    isCloud && !preflight.hubIncompatible && (await routing()).where === 'hub';
+  // Set when the offer was left to the hub: a hub route that falls back to a
+  // build here makes it before building.
+  const signInLeftToHub = a.signInOfferTiming === 'before-gates' && (await builtOnHub());
+  if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {
     // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
     // in-box /login, so fail fast with the same actionable message the prompt
     // would give instead of booting a box whose agent then silently sits on its
@@ -938,7 +946,6 @@ export async function runAgentCreate(
     !a.acceptsSeedPrompt || seeds.some((s) => s.ownsFirstTurn) || Boolean(adjust.seedsFirstTurn);
 
   if (isCloud) {
-    const provider = await providerForCreate({ flag: opts.provider, config: cfg });
     // Route the create to the control box when one is configured, then adopt +
     // attach here so the agent starts. Foreground only (we already returned for
     // -i above). Teleported host state is resolved at create time, which the
@@ -1036,6 +1043,22 @@ export async function runAgentCreate(
             `box ${adopted.name} was created without the LLM proxy (the control box did not apply --llm-proxy forward; upgrade it), so the agent was not started. Destroy it with \`agentbox destroy ${adopted.name}\`, or attach anyway with \`agentbox ${a.id} attach ${adopted.name}\` to run it direct.`,
           );
         }
+        if (opts.attach === false) {
+          // `-d`: the session starts detached and the command ends, as on the
+          // local cloud path. Never an attach: with no terminal it fails after
+          // a box that was created fine.
+          await cloudAgentStartDetached({
+            box: adopted,
+            binary: a.spec.binary,
+            sessionName,
+            extraArgs: effectiveArgs,
+          });
+          outro(
+            `box ${adopted.name} is ready; ${a.shortName} runs detached. Attach with \`agentbox ${a.id} attach ${adopted.name}\``,
+          );
+          cmdLog.close();
+          return;
+        }
         await cloudAgentAttach({
           box: adopted,
           binary: a.spec.binary,
@@ -1059,6 +1082,10 @@ export async function runAgentCreate(
       );
     }
 
+    // Resolved only for a build here: it runs the provider's credential setup,
+    // which a create the control box builds does not need (a teammate's PC has
+    // no cloud token at all).
+    const provider = await providerForCreate({ flag: opts.provider, config: cfg });
     // Cloud sign-in offer: capture a host login to ~/.agentbox so the per-box
     // push seeds it (the docker offer only seeds via the shared volume). Placed
     // after the hub route on purpose — see `offerSignIn`.
@@ -1066,7 +1093,7 @@ export async function runAgentCreate(
     const accounts = await boxAccounts();
     // A missing llm.proxyUrl fails before the sign-in offer.
     await localLlmProxy();
-    if (a.signInOfferTiming === 'before-create') await offerSignIn();
+    if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.
     const withPlaywright = cfg.box.withPlaywright || cfg.browser.default !== 'agent-browser';

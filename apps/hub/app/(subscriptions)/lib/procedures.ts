@@ -188,14 +188,13 @@ export const accountsRouter = hub.accounts.router({
           if ('problem' in meant) throw apiError('forbidden', meant.problem);
           body = { ...b, id: meant.id } as typeof input;
         }
-        return {
-          account: unwrap(
-            await context.backend.addPastedAccount(body, {
-              ...(ownerUserId ? { userId: ownerUserId } : {}),
-              firstOwner: caller.firstOwner,
-            }),
-          ),
-        };
+        const { applied, ...account } = unwrap(
+          await context.backend.addPastedAccount(body, {
+            ...(ownerUserId ? { userId: ownerUserId } : {}),
+            firstOwner: caller.firstOwner,
+          }),
+        );
+        return { account, ...(applied ? { applied } : {}) };
       }),
     ),
 

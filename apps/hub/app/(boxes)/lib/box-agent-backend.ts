@@ -3,6 +3,7 @@ import {
   accountOwnedBy,
   findAccount,
   isDefaultAccount,
+  namedAccounts,
   normalizeAgentStatus,
   resolveOwnerAccount,
   registrationFromRecord,
@@ -24,12 +25,39 @@ import {
 } from '@agentbox/sandbox-core';
 import { readBoxStatus } from '@agentbox/sandbox-docker';
 import { switchBoxAccount, withRecordAccounts } from '../../(subscriptions)/lib/account-switch';
+import type { TokenApplyDeps } from '../../(subscriptions)/lib/token-apply';
 import { firstOwnerId } from '../../(iam)/lib/people';
 import type { AgentStateResult, HubBackend } from '../../../lib/boxes/backend-types';
 import { prepareBoxTokenAccounts, restartBoxAgent } from './agent-restart';
 import { findOrHydrateBox, providerForBox, type BoxBackendDeps } from './box-access';
 import { addBoxAgent } from './box-agents';
 import { captureBoxLogin, writeBoxLogin } from './box-login';
+
+/**
+ * What a pasted account's new token needs of the boxes on it (`token-apply.ts`):
+ * the same rewrite and restart a switch does, for boxes that stay on the account.
+ */
+export function boxTokenOps({ handle, hydrate }: BoxBackendDeps): TokenApplyDeps {
+  return {
+    async boxesOn(agent, account) {
+      const local = (await readState()).boxes;
+      const on = local.filter((b) => (b.accounts?.[agent] ?? 'default') === account);
+      const seen = new Set(local.map((b) => b.id));
+      const regs = await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []);
+      for (const r of regs) {
+        if (seen.has(r.boxId) || namedAccounts(r.accounts)?.[agent] !== account) continue;
+        const box = await findOrHydrateBox(r.boxId, hydrate).catch(() => null);
+        if (box) on.push(box);
+      }
+      return on;
+    },
+    boxState: async (box) => (await providerForBox(box)).probeState(box),
+    rewriteCloudEnv: async (box) => rewriteCloudAgentEnv(await providerForBox(box), box),
+    prepareToken: async (box, agent, account) =>
+      prepareBoxTokenAccounts(await providerForBox(box), box, { agent, account }),
+    restartAgent: async (box, agent) => restartBoxAgent(await providerForBox(box), box, agent),
+  };
+}
 
 export function createBoxAgentBackend({
   handle,

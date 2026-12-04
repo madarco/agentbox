@@ -477,6 +477,8 @@ export interface TimelineEvent {
   at: string;
   type: TimelineEventType;
   actor: TimelineActor;
+  /** The signed-in person behind a change a request made (a hub user id); absent for none. */
+  actorUserId?: string;
   managerId?: string;
   turn?: number;
   prompt?: string;

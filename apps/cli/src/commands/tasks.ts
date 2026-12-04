@@ -77,7 +77,7 @@ function whereOf(t: HubApiTask): string {
   return 'backlog';
 }
 
-/** `--for <user>`: an email, or a user id. */
+/** `--for <user>`: an email, a user id, or a member's display name (the hub resolves it). */
 export function assigneeOf(user: string): { assigneeEmail: string } | { assigneeUserId: string } {
   const v = user.trim();
   return v.includes('@') ? { assigneeEmail: v } : { assigneeUserId: v };
@@ -140,7 +140,7 @@ const addCommand = new Command('add')
   .option('--box <id>', 'assign it to a box right away')
   .option(
     '--for <user>',
-    "put it on another member's list (email or user id); it runs as them (default: yours)",
+    "put it on another member's list (email, user id or display name); it runs as them (default: yours)",
   )
   .option('--by-manager', 'record the manager agent as the author (default: human)')
   .option('--no-manager', 'do not attach the task to the current agent session')
@@ -306,7 +306,7 @@ const updateCommand = new Command('update')
   .option('-p, --project <id>', 'scope the task to this project')
   .option('--no-project', 'clear the project scope')
   .option('--depends-on <ids>', 'comma-separated task ids this one waits on ("" clears)')
-  .option('--for <user>', "move it to another member's list (email or user id)")
+  .option('--for <user>', "move it to another member's list (email, user id or display name)")
   .option('--no-for', 'take it off any list')
   .option('--note <text>', 'why: recorded on the workspace timeline next to the change')
   .option('-j, --json', 'print the task as JSON')

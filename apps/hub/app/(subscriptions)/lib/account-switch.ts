@@ -227,7 +227,7 @@ async function switchLocked(
   if ('problem' in meant) return { kind: 'refused', error: meant.problem };
   const to = meant.id;
   const from = box.accounts?.[agent] ?? 'default';
-  if (from === to) return { kind: 'invalid', error: `${agent} already runs on ${to}` };
+  if (from === to) return reapply(deps, box, agent, spec, to);
 
   // `default` is a login even when the store has no row for it yet.
   const kind = (await deps.accountKind(agent, to)) ?? (isDefaultAccount(to) ? 'login' : null);
@@ -342,6 +342,45 @@ async function switchLocked(
   } catch (err) {
     return { kind: 'error', error: errText(err) };
   }
+}
+
+/**
+ * A switch to the account the box already runs on. A pasted token is an env var
+ * the box may hold an old copy of (the account's token was replaced): it is
+ * written again and the agent restarts on it. A login has nothing to re-apply
+ * here; `credentials renew` pushes it.
+ */
+async function reapply(
+  deps: AccountSwitchDeps,
+  box: BoxRecord,
+  agent: string,
+  spec: AgentSyncSpec,
+  to: string,
+): Promise<SwitchResult> {
+  const kind = (await deps.accountKind(agent, to)) ?? (isDefaultAccount(to) ? 'login' : null);
+  if (kind === null) return { kind: 'invalid', error: `no ${agent} account '${to}'` };
+  if (kind === 'login') {
+    return {
+      kind: 'invalid',
+      error: `${agent} already runs on ${to}; to push its login again, run \`agentbox credentials renew ${agent}/${to} --skip-sign-in --box ${box.name}\``,
+    };
+  }
+  const envKey = spec.accountEnv?.[kind];
+  if (!envKey) return { kind: 'invalid', error: `${agent} has no ${kind} accounts` };
+  const problem = tokenShapeProblem(spec, kind, (await deps.accountInject(agent, to))[envKey]);
+  if (problem) return { kind: 'invalid', error: problem };
+  const state = await deps.boxState(box);
+  if (state === 'missing') return { kind: 'refused', error: 'the box is missing' };
+  const done = { kind: 'ok' as const, boxId: box.id, agent, from: to, to, how: 'env' as const };
+  if (state !== 'running') return { ...done, restarted: false };
+  try {
+    await deps.prepareToken?.(box, agent, to);
+    if ((box.provider ?? 'docker') !== 'docker') await deps.rewriteCloudEnv(box);
+    await deps.restartAgent(box, agent);
+  } catch (err) {
+    return { kind: 'error', error: `could not restart ${agent} on ${to}: ${errText(err)}` };
+  }
+  return { ...done, restarted: true };
 }
 
 function errText(err: unknown): string {

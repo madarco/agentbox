@@ -51,9 +51,9 @@ async function adoptHub(url: string): Promise<void> {
 /** Best-effort: an enrolled PC never fails over the hub's default identity. */
 async function offerGitIdentity(url: string, token: string): Promise<void> {
   try {
-    const { offerHubGitIdentity, describeHubGitIdentityOffer } =
+    const { offerOwnGitIdentity, describeOwnGitIdentityOffer } =
       await import('../control-plane/hub-git-identity.js');
-    const line = describeHubGitIdentityOffer(await offerHubGitIdentity({ url, bearer: token }));
+    const line = describeOwnGitIdentityOffer(await offerOwnGitIdentity({ url, bearer: token }));
     if (line) log.info(line);
   } catch {
     /* the hub's default identity is a convenience; the login already succeeded */
@@ -359,4 +359,77 @@ const devicesCmd = new Command('devices')
   .addCommand(devicesRevokeSub)
   .addCommand(devicesRenameSub);
 
-export const hubDeviceSubcommands = [loginSub, logoutSub, devicesCmd] as const;
+interface GitIdentityOpts {
+  name?: string;
+  email?: string;
+  fromGit?: boolean;
+  clear?: boolean;
+}
+
+/** The identity flags as a write: undefined = only read. Throws on a half-given pair. */
+export function gitIdentityWrite(
+  opts: GitIdentityOpts,
+  readGit: () => { name: string; email: string } | undefined,
+): { name: string; email: string } | null | undefined {
+  const given = [opts.name !== undefined || opts.email !== undefined, opts.fromGit, opts.clear];
+  if (given.filter(Boolean).length > 1) {
+    throw new Error('give --name with --email, --from-git, or --clear: one of them');
+  }
+  if (opts.clear) return null;
+  if (opts.fromGit) {
+    const id = readGit();
+    if (!id) throw new Error("this computer's git config has no user.name and user.email");
+    return id;
+  }
+  if (opts.name === undefined && opts.email === undefined) return undefined;
+  if (!opts.name?.trim() || !opts.email?.trim()) throw new Error('give both --name and --email');
+  return { name: opts.name.trim(), email: opts.email.trim() };
+}
+
+const gitIdentitySub = new Command('git-identity')
+  .description(
+    'Show or set the identity your boxes commit as, on a hub with users (your own, not the hub default)',
+  )
+  .option('--name <name>', 'set your commit name (with --email)')
+  .option('--email <email>', 'set your commit email (with --name)')
+  .option('--from-git', "set it from this computer's global git user.name/user.email")
+  .option(
+    '--clear',
+    'clear it: your boxes then commit as your name with your GitHub noreply address',
+  )
+  .action(async (opts: GitIdentityOpts) => {
+    try {
+      const { ownGitIdentity, readGlobalGitIdentity } =
+        await import('../control-plane/hub-git-identity.js');
+      const write = gitIdentityWrite(opts, readGlobalGitIdentity);
+      const { resolveHubApiTarget } = await import('./control-plane.js');
+      const target = await resolveHubApiTarget(undefined);
+      if (!target) {
+        process.exitCode = 1;
+        return;
+      }
+      const r = await ownGitIdentity({ url: target.url, bearer: target.apiKey }, write);
+      if (!r.ok) {
+        log.error(
+          r.status === 404
+            ? "This hub has no user accounts: its default commit identity is on the hub's Settings page."
+            : r.status === 401
+              ? 'This computer reaches the hub as no person (the shared API key): set your identity on your profile page on the hub, or enroll this computer with `agentbox hub login`.'
+              : `The hub answered ${String(r.status)}.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (write !== undefined)
+        log.success(write ? 'commit identity set' : 'commit identity cleared');
+      log.info(
+        r.effective
+          ? `Your boxes commit as ${r.effective.name} <${r.effective.email}> (${r.effective.source}).`
+          : 'Nothing resolves for you: set one with `agentbox hub git-identity --name <name> --email <email>`, or your boxes cannot be created.',
+      );
+    } catch (err) {
+      handleLifecycleError(err);
+    }
+  });
+
+export const hubDeviceSubcommands = [loginSub, logoutSub, gitIdentitySub, devicesCmd] as const;

@@ -1,3 +1,4 @@
+import { probeBoxState, startBoxVia } from '../lib/box-live-state.js';
 import { spawnSync } from 'node:child_process';
 import { log, spinner } from '@clack/prompts';
 import { Command } from 'commander';
@@ -357,14 +358,15 @@ export const shellCommand = new Command('shell')
         // way `cloudAgentAttach` and `cloudAgentStartDetached` already do.
         // `start()` returns the record with refreshed preview URLs / relay
         // tokens, so everything downstream must use IT, not the stale `box`.
-        const state = await provider.probeState(box);
+        // Through the hub where this PC holds no credential for the provider.
+        const state = await probeBoxState(provider, box);
         if (state === 'missing') {
           throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
         }
         if (state !== 'running') {
           const s = spinner();
           s.start(state === 'paused' ? 'resuming box' : 'starting box');
-          box = await provider.start(box);
+          box = await startBoxVia(provider, box);
           s.stop('box running');
         }
 

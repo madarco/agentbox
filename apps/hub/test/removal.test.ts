@@ -385,6 +385,29 @@ describe('removing a person', () => {
     expect((await second.get(users.c!))!.status).toBe('awaiting-rotation');
   });
 
+  it("a member's removal does not wait on a key rotation; an admin's does", async () => {
+    const e = await addUser('role-member@example.com', 'member');
+    const f = await addUser('role-admin@example.com', 'admin');
+    const b = backend();
+    const asMember = { ...(await target(e)), role: 'member' as const };
+    const preview = await b.preview(asMember, false);
+    expect(preview.rotateCommand).toBeUndefined();
+    expect(preview.notes.join(' ')).toMatch(/As a member they could not read the shared hub keys/);
+    await b.start(asMember, { self: false, by: users.owner });
+    await b.settled(e);
+    const done = (await b.get(e))!;
+    expect(done.status).toBe('done');
+    expect(done.rotateCommand).toBeUndefined();
+
+    const asAdmin = { ...(await target(f)), role: 'admin' as const };
+    expect((await b.preview(asAdmin, false)).rotateCommand).toBe(
+      'agentbox hub update --rotate-keys',
+    );
+    await b.start(asAdmin, { self: false, by: users.owner });
+    await b.settled(f);
+    expect((await b.get(f))!.status).toBe('awaiting-rotation');
+  });
+
   it('the last owner cannot leave, and nothing is kept of the attempt', async () => {
     const b = backend();
     // D removes the env admin first, so D is the last owner.

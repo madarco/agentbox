@@ -16,10 +16,15 @@ import { createAccountLoginBackend } from './account-login';
 import { cliPropagate, createAccountBackend } from './accounts';
 import type { AccountBackend, AccountLoginBackend } from './types';
 import type { ImportCustody } from './account-import';
+import { applyTokenToBoxes, type TokenApplyDeps, type TokenApplyRequest } from './token-apply';
 import { firstOwnerCustody } from '@/app/(system)/lib/custody-slots';
 
 export function createSubscriptionsBackend(
   handle: Pick<RelayServerHandle, 'credentialsFanout' | 'custody' | 'store'>,
+  opts: {
+    /** The boxes a pasted account's new token goes to (the boxes slice's `boxTokenOps`). */
+    tokenBoxes?: TokenApplyDeps;
+  } = {},
 ): AccountBackend & AccountLoginBackend {
   // One per hub: it caches each account's last usage-endpoint read.
   const accountLimits = createLimitsSource({
@@ -78,6 +83,17 @@ export function createSubscriptionsBackend(
     // The hub's default login is the first owner's, and so is its custody copy.
     custody: () => (handle.custody ? (firstOwnerCustody(handle.custody) as ImportCustody) : null),
     authEvidence: historyAccountAuth,
+    // On the same per-(agent, account) chain as the login fan-out.
+    ...(opts.tokenBoxes
+      ? {
+          applyToken: (req: TokenApplyRequest) => {
+            const run = () => applyTokenToBoxes(opts.tokenBoxes!, req);
+            return handle.credentialsFanout
+              ? handle.credentialsFanout.runExclusive(req.agent, req.account, run)
+              : run();
+          },
+        }
+      : {}),
     // A local box is in both: its state.json record (the richer one) wins.
     boxes: async () => {
       const local = (await readState()).boxes;

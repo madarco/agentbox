@@ -9,6 +9,7 @@ import { addWorkspace } from '@agentbox/relay';
 import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import type { BackendDeps } from '../lib/backend-deps';
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
+import { createTimelineBackend } from '../app/(workspaces)/lib/timeline';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { dispatchWorkspaces } from './_workspaces-dispatch';
 
@@ -52,7 +53,10 @@ function makeBackend(): HubBackend {
     hostname: () => hostname(),
     machineId: () => 'm-test',
   } as unknown as BackendDeps;
-  return createWorkspaceBackend(deps) as unknown as HubBackend;
+  return {
+    ...createWorkspaceBackend(deps),
+    ...createTimelineBackend(deps, { sync: undefined }),
+  } as unknown as HubBackend;
 }
 
 async function addUser(email: string, name: string, org = ORG): Promise<string> {
@@ -157,6 +161,39 @@ describe('adding a task', () => {
       )
     ).json()) as { tasks: Task[] };
     expect(list.tasks.map((t) => t.id)).toEqual([task.id]);
+  });
+
+  it('takes a unique display name, case-blind; never one from another organization', async () => {
+    const res = await call({ userId: users.walter }, 'POST', `/workspaces/${wsId}/tasks`, {
+      title: 'by name',
+      assigneeUserId: 'marco',
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ assigneeUserId: users.marco });
+    const other = await call({ userId: users.walter }, 'POST', `/workspaces/${wsId}/tasks`, {
+      title: 'x',
+      assigneeUserId: 'Stranger',
+    });
+    expect(other.status).toBe(400);
+    expect(JSON.stringify(await other.json())).toMatch(/name them by email/);
+  });
+
+  it("records the author on the timeline's task.created, with their name on read", async () => {
+    const res = await call({ userId: users.walter }, 'POST', `/workspaces/${wsId}/tasks`, {
+      title: 'on the timeline',
+    });
+    const task = (await res.json()) as Task;
+    const tl = (await (
+      await call({ userId: users.walter }, 'GET', `/workspaces/${wsId}/timeline?sync=false`)
+    ).json()) as {
+      items: { type: string; taskIds?: string[]; actorUserId?: string; author?: unknown }[];
+    };
+    const row = tl.items.find((i) => i.type === 'task.created' && i.taskIds?.includes(task.id));
+    expect(row).toMatchObject({
+      actor: 'human',
+      actorUserId: users.walter,
+      author: { id: users.walter, name: 'Walter' },
+    });
   });
 
   it('refuses someone who is not a member of the organization', async () => {

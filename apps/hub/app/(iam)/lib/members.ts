@@ -293,7 +293,7 @@ export async function removableMember(
   authDb: AuthDb,
   session: SignedInSession,
   id: string,
-): Promise<{ id: string; userId: string }> {
+): Promise<{ id: string; userId: string; role: MemberRole }> {
   if (!hasPermission(session.memberRole, 'removeMember')) {
     throw apiError('forbidden', "Your role can't remove members.");
   }
@@ -305,14 +305,14 @@ export async function removableMember(
   if (!canManageMember(session.memberRole, role)) {
     throw apiError('forbidden', "You can't remove that member.");
   }
-  return { id: target.id, userId: target.userId };
+  return { id: target.id, userId: target.userId, role };
 }
 
 /** The caller's own membership in the active organization. */
 export async function ownMembership(
   authDb: AuthDb,
   session: SignedInSession,
-): Promise<{ id: string; userId: string }> {
+): Promise<{ id: string; userId: string; role: MemberRole }> {
   const { db, t } = authDb;
   const rows = await db
     .select()
@@ -326,7 +326,7 @@ export async function ownMembership(
     .limit(1);
   const self = rows[0];
   if (!self) throw apiError('not_found', 'You are not a member of this organization.');
-  return { id: self.id, userId: self.userId };
+  return { id: self.id, userId: self.userId, role: toMemberRole(self.role) };
 }
 
 /** Remove a member at once, without the removal job (tests, and a hub with no backend). */

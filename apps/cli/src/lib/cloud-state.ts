@@ -1,5 +1,6 @@
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { providerForBox } from '../provider/registry.js';
+import { probeBoxState } from './box-live-state.js';
 
 /** Per-box probe budget. A hung cloud SDK call must not stall the whole list. */
 const PROBE_TIMEOUT_MS = 4000;
@@ -21,7 +22,8 @@ export async function applyLiveCloudStates(boxes: ListedBox[]): Promise<void> {
       if (!b.provider || b.provider === 'docker') return;
       try {
         const provider = await providerForBox(b);
-        const state = await withTimeout(provider.probeState(b), PROBE_TIMEOUT_MS);
+        // The hub answers for a hub box this PC holds no credential for.
+        const state = await withTimeout(probeBoxState(provider, b), PROBE_TIMEOUT_MS);
         if (state !== null) b.state = state;
       } catch {
         // Leave b.state at the listBoxes literal — best-effort freshness.

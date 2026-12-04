@@ -79,6 +79,19 @@ export interface WorkspaceBackendOpts {
   multiRepoStore?: Pick<MultiRepoStore, 'link'>;
 }
 
+/**
+ * Who made a change, for its timeline event: the stamp (human, manager) and the
+ * signed-in person behind the request, the way a box carries `triggeredBy`.
+ */
+function metaFields(meta: TimelineMeta | undefined): ReturnType<typeof stampFields> & {
+  actorUserId?: string;
+} {
+  return {
+    ...stampFields(meta?.stamp),
+    ...(meta?.actorUserId ? { actorUserId: meta.actorUserId } : {}),
+  };
+}
+
 export function createWorkspaceBackend(
   deps: BackendDeps,
   opts: WorkspaceBackendOpts = {},
@@ -189,7 +202,7 @@ export function createWorkspaceBackend(
     if (!meta?.note) return;
     await record(wsId, {
       type: 'manager.note',
-      ...stampFields(meta.stamp),
+      ...metaFields(meta),
       text: meta.note,
       noteKind: kind,
       ...(taskIds.length ? { taskIds } : {}),
@@ -209,7 +222,7 @@ export function createWorkspaceBackend(
     const tasks = await unassignTasks(wsId, ids);
     await record(wsId, {
       type: 'task.unassigned',
-      ...stampFields(meta?.stamp),
+      ...metaFields(meta),
       taskIds: tasks.map((t) => t.id),
       ...(tasks.length === 1 ? { task: { id: tasks[0]!.id, title: tasks[0]!.title } } : {}),
     });
@@ -370,7 +383,7 @@ export function createWorkspaceBackend(
         const task = await addTask(wsId, input);
         await record(wsId, {
           type: 'task.created',
-          ...stampFields(meta?.stamp),
+          ...metaFields(meta),
           ...(!meta?.stamp?.managerId && task.managerId ? { managerId: task.managerId } : {}),
           task: { id: task.id, title: task.title, to: task.status },
           taskIds: [task.id],
@@ -409,7 +422,7 @@ export function createWorkspaceBackend(
         if (prev && prev.status !== task.status) {
           await record(wsId, {
             type: 'task.status',
-            ...stampFields(meta?.stamp),
+            ...metaFields(meta),
             task: { id: task.id, title: task.title, from: prev.status, to: task.status },
             taskIds: [task.id],
             ...(task.boxId ? { boxId: task.boxId } : {}),
@@ -431,7 +444,7 @@ export function createWorkspaceBackend(
       if (prev && prev.status !== 'done') {
         await record(wsId, {
           type: 'task.status',
-          ...stampFields(meta?.stamp),
+          ...metaFields(meta),
           task: { id: task.id, title: task.title, from: prev.status, to: 'done' },
           taskIds: [task.id],
           ...(task.boxId ? { boxId: task.boxId } : {}),
@@ -447,7 +460,7 @@ export function createWorkspaceBackend(
       if (!(await removeTask(wsId, taskId))) return err(`unknown task ${taskId}`);
       await record(wsId, {
         type: 'task.removed',
-        ...stampFields(meta?.stamp),
+        ...metaFields(meta),
         task: { id: taskId, title: prev?.title ?? taskId, ...(prev ? { from: prev.status } : {}) },
         taskIds: [taskId],
       });
@@ -481,7 +494,7 @@ export function createWorkspaceBackend(
               : undefined;
           await record(wsId, {
             type: 'task.assigned',
-            ...stampFields(meta?.stamp),
+            ...metaFields(meta),
             taskIds: tasks.map((t) => t.id),
             ...(tasks.length === 1 ? { task: { id: tasks[0]!.id, title: tasks[0]!.title } } : {}),
             ...('boxId' in target ? { boxId: target.boxId } : {}),

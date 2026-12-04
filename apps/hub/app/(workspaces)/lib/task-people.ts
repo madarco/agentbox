@@ -2,8 +2,8 @@
 // of the caller's organization), and the names a task payload carries for its
 // assignee and author. A hub without users has no people: a task there carries
 // neither, as it always did.
-import { and, eq, sql } from 'drizzle-orm';
-import { apiError, type WorkTask } from '@agentbox/hub-api';
+import { eq } from 'drizzle-orm';
+import { apiError, type UserRef, type WorkTask } from '@agentbox/hub-api';
 import { authMode } from '@/lib/auth-config';
 import { getAuthDb } from '@/lib/db/index';
 import type { HubRpcContext } from '@/lib/orpc';
@@ -13,7 +13,12 @@ const NO_USERS = 'this hub has no user accounts, so a task cannot be assigned to
 
 const hasUsers = (): boolean => authMode() === 'password';
 
-/** The member a request names, as a user id; 400 for anyone who is not one. Teams are a label: any member of the organization can be named. */
+/**
+ * The member a request names, as a user id; 400 for anyone who is not one.
+ * `assigneeUserId` also takes a member's display name when no id matches it
+ * (`agentbox tasks add --for alice`), as long as exactly one member has it.
+ * Teams are a label: any member of the organization can be named.
+ */
 export async function resolveAssignee(
   context: Pick<HubRpcContext, 'organizationId'>,
   named: { assigneeUserId?: string | null; assigneeEmail?: string },
@@ -22,25 +27,46 @@ export async function resolveAssignee(
   if (!id && !email) return undefined;
   if (!hasUsers()) throw apiError('invalid_request', NO_USERS);
   const { db, t } = await getAuthDb();
-  const rows = await db
-    .select({ id: t.user.id })
+  const members = await db
+    .select({ id: t.user.id, email: t.user.email, name: t.user.name })
     .from(t.member)
     .innerJoin(t.user, eq(t.user.id, t.member.userId))
-    .where(
-      and(
-        eq(t.member.organizationId, context.organizationId),
-        id ? eq(t.user.id, id) : sql`lower(${t.user.email}) = ${email!.trim().toLowerCase()}`,
-      ),
-    )
-    .limit(1);
-  const found = rows[0];
-  if (!found) {
-    throw apiError(
-      'invalid_request',
-      `${id ? `user ${id}` : email!} is not a member of this organization`,
-    );
+    .where(eq(t.member.organizationId, context.organizationId));
+  const found = matchMember(members, id ? { idOrName: id } : { email: email! });
+  if (found.ok) return found.id;
+  throw apiError('invalid_request', found.error);
+}
+
+/**
+ * Who `named` means among `members` (pure): an email matches case-blind; an id
+ * matches exactly, else a display name case-blind when exactly one member has it.
+ */
+export function matchMember(
+  members: readonly { id: string; email: string; name: string | null }[],
+  named: { email: string } | { idOrName: string },
+): { ok: true; id: string } | { ok: false; error: string } {
+  if ('email' in named) {
+    const want = named.email.trim().toLowerCase();
+    const hit = members.find((m) => m.email.toLowerCase() === want);
+    return hit
+      ? { ok: true, id: hit.id }
+      : { ok: false, error: `${named.email.trim()} is not a member of this organization` };
   }
-  return found.id;
+  const v = named.idOrName.trim();
+  const byId = members.find((m) => m.id === v);
+  if (byId) return { ok: true, id: byId.id };
+  const byName = members.filter((m) => (m.name ?? '').trim().toLowerCase() === v.toLowerCase());
+  if (byName.length === 1) return { ok: true, id: byName[0]!.id };
+  if (byName.length > 1) {
+    return {
+      ok: false,
+      error: `${String(byName.length)} members are named ${v}; name them by email`,
+    };
+  }
+  return {
+    ok: false,
+    error: `no member ${v} in this organization; name them by email, user id or display name`,
+  };
 }
 
 /**
@@ -78,4 +104,22 @@ export async function withPeople(tasks: WorkTask[]): Promise<WorkTask[]> {
 
 export async function withPeopleOne(task: WorkTask): Promise<WorkTask> {
   return (await withPeople([task]))[0]!;
+}
+
+/** Timeline rows with `author` filled in from their `actorUserId`, where the hub knows the person. */
+export async function withAuthors<T extends { actorUserId?: string; author?: UserRef }>(
+  items: T[],
+): Promise<T[]> {
+  const ids = items.flatMap((i) => (i.actorUserId ? [i.actorUserId] : []));
+  if (ids.length === 0 || !hasUsers()) return items;
+  let names: Map<string, string>;
+  try {
+    names = await userNames(await getAuthDb(), ids);
+  } catch {
+    return items;
+  }
+  return items.map((i) => {
+    const name = i.actorUserId ? names.get(i.actorUserId) : undefined;
+    return i.actorUserId && name !== undefined ? { ...i, author: { id: i.actorUserId, name } } : i;
+  });
 }

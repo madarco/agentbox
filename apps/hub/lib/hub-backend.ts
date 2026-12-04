@@ -19,7 +19,7 @@ import {
   type BoxBackendDeps,
   type HydrateFn,
 } from '../app/(boxes)/lib/box-access';
-import { createBoxAgentBackend } from '../app/(boxes)/lib/box-agent-backend';
+import { boxTokenOps, createBoxAgentBackend } from '../app/(boxes)/lib/box-agent-backend';
 import { createBoxAssignBackend } from '../app/(boxes)/lib/assign-backend';
 import { createBoxRemovalBackend } from '../app/(boxes)/lib/box-removal';
 import { createHubRemovalSlice } from '../app/(iam)/lib/removal-backend';
@@ -187,7 +187,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       return rp.provider.exec(rp.box, argv, { user: 'vscode' });
     },
   });
-  const subscriptions = createSubscriptionsBackend(handle);
+  const subscriptions = createSubscriptionsBackend(handle, { tokenBoxes: boxTokenOps(boxDeps) });
   const multiRepoStore = createMultiRepoStore();
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what

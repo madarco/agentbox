@@ -12,7 +12,13 @@ import { DEVICE_ID_HEADER } from '@/lib/peer';
 import { hub, type HubRpcContext } from '@/lib/orpc';
 import { withOwnerViews } from '../../(boxes)/lib/box-owner';
 import { isRoleHigherOrEqual } from '@/lib/permissions';
-import { assigneeForNewTask, resolveAssignee, withPeople, withPeopleOne } from './task-people';
+import {
+  assigneeForNewTask,
+  resolveAssignee,
+  withAuthors,
+  withPeople,
+  withPeopleOne,
+} from './task-people';
 import { taskAssigned } from './task-notify';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 
@@ -367,7 +373,7 @@ export const workspacesRouter = hub.workspaces.router({
         ...(query.limit !== undefined ? { limit: query.limit } : {}),
       });
       if (!timeline) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return timeline;
+      return { ...timeline, items: await withAuthors(timeline.items) };
     }),
 
   // An event a hub that does NOT hold the store produced. 201 on append, 200

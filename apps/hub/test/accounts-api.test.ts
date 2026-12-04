@@ -380,11 +380,42 @@ describe('POST /api/v1/accounts/:agent/:id/renew (backend)', () => {
     });
     expect((await b.renewAccount('claude', 'nope')).ok).toBe(false);
   });
-  it('refuses a pasted kind', async () => {
+  it('refuses a pasted kind when the hub has no way to reach its boxes', async () => {
     const b = backend();
     await b.addPastedAccount({ agent: 'claude', id: 'ci', kind: 'setup-token', token: TOKEN });
     const r = await b.renewAccount('claude', 'ci');
     expect(!r.ok && r.code).toBe('invalid_request');
+  });
+  it('a pasted kind: its token into every box on it; the named ones restart', async () => {
+    const reqs: unknown[] = [];
+    const b = createAccountBackend({
+      store: { path: join(dir, 'accounts.json'), stateDir: dir, specs: AGENT_SYNC_SPECS },
+      boxes: () => Promise.resolve(boxes),
+      machineId: () => 'm-test',
+      applyToken: (req) => {
+        reqs.push(req);
+        return Promise.resolve({ pushed: 1, failed: 0, output: ['b-ci: rewritten'] });
+      },
+    });
+    await b.addPastedAccount({ agent: 'claude', id: 'ci', kind: 'setup-token', token: TOKEN });
+    // A first add has no boxes on it yet: nothing is applied.
+    expect(reqs).toEqual([]);
+    const replaced = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'ci',
+      kind: 'setup-token',
+      token: 'sk-ant-oat01-' + 'z'.repeat(80),
+      replace: true,
+    });
+    expect(replaced.ok && replaced.value.applied).toEqual({
+      pushed: 1,
+      failed: 0,
+      output: ['b-ci: rewritten'],
+    });
+    expect(reqs).toEqual([{ agent: 'claude', account: 'ci' }]);
+    const r = await b.renewAccount('claude', 'ci', { boxIds: ['b1'] });
+    expect(r.ok && r.value.pushed).toBe(1);
+    expect(reqs[1]).toEqual({ agent: 'claude', account: 'ci', boxIds: ['b1'], restart: true });
   });
   it('reads the counts off the JSON summary line', () => {
     expect(

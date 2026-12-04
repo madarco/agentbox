@@ -1,3 +1,4 @@
+import { probeBoxState, startBoxVia } from '../lib/box-live-state.js';
 import { appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -115,14 +116,15 @@ export async function cloudAgentAttach(args: CloudAgentAttachArgs): Promise<void
   // refreshed preview URLs / relay tokens, which we must use downstream.
   // Mirrors the docker attach path (unpause/start) and `checkpoint create`.
   let box = args.box;
-  const state = await provider.probeState(box);
+  // Through the hub where this PC holds no credential for the provider.
+  const state = await probeBoxState(provider, box);
   if (state === 'missing') {
     throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
   }
   if (state !== 'running') {
     const s = spinner();
     s.start(state === 'paused' ? 'resuming box' : 'starting box');
-    box = await provider.start(box);
+    box = await startBoxVia(provider, box);
     s.stop('box running');
   }
   // Box is running by here — the seeder needs that (see its doc).
@@ -307,6 +309,8 @@ export async function cloudAgentStartDetached(args: {
   const provider = await providerForBox(args.box);
   await startDetachedCloudAgent({
     provider,
+    probeState: (box) => probeBoxState(provider, box),
+    start: (box) => startBoxVia(provider, box),
     box: args.box,
     binary: args.binary,
     sessionName: args.sessionName,

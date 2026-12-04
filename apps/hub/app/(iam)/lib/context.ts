@@ -24,10 +24,34 @@ function requireUsers(): void {
   if (authMode() !== 'password') throw apiError('not_found', NO_USERS);
 }
 
-/** The signed-in member, in the organization this request acts in. */
-export async function memberSession(context: HubRpcContext): Promise<SignedInSession> {
+/**
+ * The person an enrolled device acts for: the gate resolved the device token to
+ * its owner and stamped them on the request (`x-agentbox-user`). Null for any
+ * other caller.
+ */
+async function deviceUser(context: HubRpcContext): Promise<HubSessionUser | null> {
+  if (context.actor.kind !== 'device' || !context.userId) return null;
+  const { db, t } = await getAuthDb();
+  const rows = await db
+    .select({ id: t.user.id, email: t.user.email, name: t.user.name })
+    .from(t.user)
+    .where(eq(t.user.id, context.userId))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/**
+ * The signed-in member, in the organization this request acts in. With
+ * `devices`, a computer enrolled with `agentbox hub login` counts as its owner
+ * (for a person's own settings a CLI-only person has no other way to reach).
+ */
+export async function memberSession(
+  context: HubRpcContext,
+  opts: { devices?: boolean } = {},
+): Promise<SignedInSession> {
   requireUsers();
-  const user = await currentUser(context.headers);
+  const user =
+    (await currentUser(context.headers)) ?? (opts.devices ? await deviceUser(context) : null);
   if (!user) throw apiError('unauthorized', SIGN_IN);
   const authDb = await getAuthDb();
   const { db, t } = authDb;
@@ -75,12 +99,14 @@ export interface MemberOptions {
    * caller does not have. Enrolment and reading are never refused.
    */
   write?: boolean;
+  /** A device token (`agentbox hub login`) acts as its owner. Only for the caller's own settings. */
+  devices?: boolean;
 }
 
 /** Gate a procedure on a signed-in member, a permission and the two-factor requirement. */
 export function member(opts: MemberOptions = {}) {
   return hub.middleware(async ({ context, next }) => {
-    const session = await memberSession(context);
+    const session = await memberSession(context, { devices: opts.devices === true });
     if (opts.permission && !hasPermission(session.memberRole, opts.permission)) {
       throw apiError('forbidden', ROLE_FORBIDS);
     }
