@@ -7,22 +7,36 @@ import type { BoxStatus } from '../src/types.js';
 
 // `vi.mock` is hoisted above every const in the module, so the fake tmux state
 // has to be hoisted with it.
-const { RUNNING, TITLES, PROBE_FAILS } = vi.hoisted(() => ({
+const { RUNNING, TITLES, PROBE_FAILS, IDS, HOLD } = vi.hoisted(() => ({
   RUNNING: new Set<string>(),
   TITLES: new Map<string, string>(),
   PROBE_FAILS: new Set<string>(),
+  /** tmux session ids (`$N`) of running sessions; a renamed one is found by id only. */
+  IDS: new Map<string, string>(),
+  /** When set, the next probe answers only once this resolves (a slow tmux). */
+  HOLD: { next: null as Promise<void> | null },
 }));
 
 vi.mock('../src/tmux.js', () => ({
-  probeAgentSession: (sessionName: string) =>
-    Promise.resolve({
-      running: RUNNING.has(sessionName) && !PROBE_FAILS.has(sessionName),
+  probeAgentSession: async (sessionName: string, knownId?: string) => {
+    const hold = HOLD.next;
+    HOLD.next = null;
+    // The answer is what tmux saw when asked, delivered after the hold.
+    const byId =
+      !RUNNING.has(sessionName) && knownId ? [...IDS].find(([, id]) => id === knownId) : undefined;
+    const name = byId ? byId[0] : sessionName;
+    const answer = {
+      running: RUNNING.has(name) && !PROBE_FAILS.has(sessionName),
       ...(PROBE_FAILS.has(sessionName) ? { probeFailed: true } : {}),
       sessionName,
       startedAt: null,
       // A failed probe learns no title, as the real one.
-      title: PROBE_FAILS.has(sessionName) ? null : (TITLES.get(sessionName) ?? null),
-    }),
+      title: PROBE_FAILS.has(sessionName) ? null : (TITLES.get(name) ?? null),
+      ...(RUNNING.has(name) && IDS.has(name) ? { tmuxSessionId: IDS.get(name) } : {}),
+    };
+    if (hold) await hold;
+    return answer;
+  },
 }));
 
 interface Posted {
@@ -238,6 +252,69 @@ describe('snapshot agent map', () => {
     const snap = await latest(reporter, posted);
     expect(snap.agents?.claude?.state).toBe('unknown');
     expect(snap.agents?.claude?.question).toBeUndefined();
+  });
+
+  it('does not let a slow probe of the dead session wipe the agent that came back', async () => {
+    RUNNING.clear();
+    RUNNING.add('claude');
+    const { reporter, posted } = makeReporter();
+    reporter.setAgentState('claude', 'working');
+    await latest(reporter, posted);
+    // A probe asks tmux while the session is down and answers late...
+    RUNNING.delete('claude');
+    let release: () => void = () => {};
+    HOLD.next = new Promise<void>((r) => (release = r));
+    posted.length = 0;
+    reporter.flush();
+    await new Promise((r) => setTimeout(r, 5));
+    // ...while the agent is restarted and reports again, and a second push is asked for.
+    RUNNING.add('claude');
+    await new Promise((r) => setTimeout(r, 2));
+    reporter.setAgentState('claude', 'working');
+    reporter.flush();
+    release();
+    await new Promise((r) => setTimeout(r, 30)); // the held push, then the coalesced one
+    const after = await latest(reporter, posted);
+    expect(after.agents?.claude?.state).toBe('working');
+    expect(after.agents?.claude?.sessionRunning).toBe(true);
+  });
+
+  it('drops a late hook that lands after the session ended', async () => {
+    RUNNING.clear();
+    RUNNING.add('claude');
+    const { reporter, posted } = makeReporter();
+    reporter.setAgentState('claude', 'working');
+    await latest(reporter, posted);
+    RUNNING.delete('claude');
+    expect((await latest(reporter, posted)).agents?.claude).toBeUndefined();
+    // the dying agent's Stop hook arrives after the edge
+    reporter.setAgentState('claude', 'idle');
+    await new Promise((r) => setTimeout(r, 2));
+    expect((await latest(reporter, posted)).agents?.claude).toBeUndefined();
+    // a new session reports normally again
+    RUNNING.add('claude');
+    reporter.setAgentState('claude', 'working');
+    expect((await latest(reporter, posted)).agents?.claude?.state).toBe('working');
+  });
+
+  it('keeps an agent whose tmux session was renamed', async () => {
+    RUNNING.clear();
+    IDS.clear();
+    RUNNING.add('claude');
+    IDS.set('claude', '$3');
+    const { reporter, posted } = makeReporter();
+    reporter.setAgentState('claude', 'working');
+    await latest(reporter, posted);
+    // `tmux rename-session -t claude work`
+    RUNNING.delete('claude');
+    IDS.delete('claude');
+    RUNNING.add('work');
+    IDS.set('work', '$3');
+    const after = await latest(reporter, posted);
+    expect(after.agents?.claude?.state).toBe('working');
+    expect(after.agents?.claude?.sessionRunning).toBe(true);
+    RUNNING.delete('work');
+    IDS.clear();
   });
 
   it('keeps the sticky end-plan payload per agent, independently', async () => {

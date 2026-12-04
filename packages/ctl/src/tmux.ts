@@ -62,8 +62,21 @@ function runTool(cmd: string, args: string[]): Promise<ToolResult> {
  * Shared by the `agent-session` wire op (socket.ts) and the status reporter
  * so both report the same thing.
  */
-export async function probeAgentSession(sessionName: string): Promise<AgentSessionStatus> {
-  const has = await runTool('tmux', ['has-session', '-t', sessionName]);
+export async function probeAgentSession(
+  sessionName: string,
+  knownSessionId?: string,
+): Promise<AgentSessionStatus> {
+  let target = sessionName;
+  let has = await runTool('tmux', ['has-session', '-t', target]);
+  // A `rename-session` makes the name miss while the agent runs on: the
+  // session's id ($N) is rename-proof, so ask by the id seen last time.
+  if (has.exitCode !== 0 && knownSessionId && isSessionGone(has.exitCode, has.stderr)) {
+    const byId = await runTool('tmux', ['has-session', '-t', knownSessionId]);
+    if (byId.exitCode === 0) {
+      target = knownSessionId;
+      has = byId;
+    }
+  }
   if (has.exitCode !== 0) {
     return {
       running: false,
@@ -77,16 +90,25 @@ export async function probeAgentSession(sessionName: string): Promise<AgentSessi
     'display-message',
     '-p',
     '-t',
-    sessionName,
-    '#{session_created}',
+    target,
+    '#{session_created}\t#{session_id}',
   ]);
   let startedAt: string | null = null;
+  let tmuxSessionId: string | undefined;
   if (ts.exitCode === 0) {
-    const secs = Number.parseInt(ts.stdout.trim(), 10);
+    const [created, id] = ts.stdout.trim().split('\t');
+    const secs = Number.parseInt(created ?? '', 10);
     if (Number.isFinite(secs) && secs > 0) startedAt = new Date(secs * 1000).toISOString();
+    if (id?.startsWith('$')) tmuxSessionId = id;
   }
-  const pt = await runTool('tmux', ['display-message', '-p', '-t', sessionName, '#{pane_title}']);
+  const pt = await runTool('tmux', ['display-message', '-p', '-t', target, '#{pane_title}']);
   const title =
     pt.exitCode === 0 ? sanitizePaneTitle(pt.stdout, { hostname: hostname(), sessionName }) : null;
-  return { running: true, sessionName, startedAt, title };
+  return {
+    running: true,
+    sessionName,
+    startedAt,
+    title,
+    ...(tmuxSessionId ? { tmuxSessionId } : {}),
+  };
 }

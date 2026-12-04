@@ -296,6 +296,8 @@ export interface AgentSessionStatus {
    */
   probeFailed?: true;
   sessionName: string;
+  /** tmux's rename-proof session id (`$3`), when running. */
+  tmuxSessionId?: string;
   /** ISO-8601 timestamp from tmux's `#{session_created}`, or null when not running. */
   startedAt: string | null;
   /**

@@ -544,11 +544,11 @@ agent's host config is staged into every cloud provider's snapshot from those
 A box has the RAM of its size, and an agent that runs several builds or test suites at once (parallel subagents, one worktree each) can use all of it. When that happens the kernel kills one process to free memory. In every box, on every provider, `agentbox-ctl` makes sure that process is a build or a test, not the agent:
 
 - the agent's tmux server, `agentbox-ctl` itself and the box user's `systemd` and `dbus` are protected (`oom_score_adj` -900), and the agent process (an OpenClaw gateway included) milder (-500), so a leaking agent still loses to the daemons;
-- every command the agent runs, every `agentbox.yaml` service and whatever runs in the box's other tmux shells is raised to +500 within about two seconds of starting, so the kernel picks one of them first, whatever its size.
+- every command the agent runs, every `agentbox.yaml` service, every tmux window or shell that is not the agent, and any background job left running on its own (`nohup pnpm dev &`) is raised to +500 within a few seconds of starting, so the kernel picks one of them first, whatever its size.
 
 On a local or remote docker box the container may not lower a process's score (it lacks `CAP_SYS_RESOURCE`), so only the second half applies: the agent stays at 0 and its commands go to +500, which is enough for the kernel to pick a command. The killed build fails, and the agent sees it fail and can run it again with less parallelism. The box's system prompt tells Claude the box's memory is limited and to run heavy builds one at a time.
 
-If the agent itself does exit (it crashed, or its tmux session was killed), `agentbox list`, the hub, the web UI and the tray stop showing its last state within one status interval (15 seconds): the agent's entry is dropped, so the AGENT column reads `-` until you start it again.
+If the agent itself does exit (it crashed, or its tmux session was killed), `agentbox list`, the hub, the web UI and the tray stop showing its last state within one status interval (15 seconds): the agent's entry is dropped, along with any late report from the dying agent, so the AGENT column reads `-` until you start it again.
 
 ## Next steps
 
