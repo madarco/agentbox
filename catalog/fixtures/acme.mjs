@@ -59,18 +59,51 @@ const projectById = byIdOf(projects);
 const PLAN = "mgr-fx-commerce-claude";
 const COPY = "mgr-fx-commerce-codex";
 
-/* name, project, agent, status/state, provider, host, created minutes ago, ... */
+/* ---- The team (a hub with users) ----
+   Four made-up people at Acme on one hub: Maya (owner) is the one signed in on
+   the team hub's screens. `scripts/fixture-hub.mjs --team` seeds the same
+   people, teams and invitation into its scratch auth database, so the pages'
+   server-side checks and the /api/v1 answers below agree. A hub without users
+   (the plain fixture hub) shows none of it. */
+export const ORG = { id: "org_default", name: "Acme", slug: "acme", createdAt: iso(60 * 24 * 41) };
+export const TEAM_IDS = { default: "team_default", commerce: "team_commerce", mobile: "team_mobile" };
+export const TEAMS = [
+  { id: TEAM_IDS.default, name: "Default", isDefault: true, age: 60 * 24 * 41 },
+  { id: TEAM_IDS.commerce, name: "Commerce", isDefault: false, age: 60 * 24 * 30 },
+  { id: TEAM_IDS.mobile, name: "Mobile", isDefault: false, age: 60 * 24 * 6 },
+];
+/* key, name, role, joined (minutes ago), an authenticator or passkey, teams beyond Default, GitHub login */
+const person = (key, name, role, joined, secondFactor, teams, github) => ({ key, id: hex(`user-${key}`, 32), name, email: `${key}@example.com`, role, joined, secondFactor, teams: [TEAM_IDS.default, ...teams], github });
+export const PEOPLE = [
+  person("maya", "Maya Lindqvist", "owner", 60 * 24 * 41, true, [TEAM_IDS.commerce], "maya-acme"),
+  person("theo", "Theo Brandt", "admin", 60 * 24 * 30, true, [TEAM_IDS.commerce], "theo-acme"),
+  person("priya", "Priya Raman", "member", 60 * 24 * 12, false, [TEAM_IDS.commerce], "priya-acme"),
+  person("jonas", "Jonas Weber", "member", 60 * 24 * 5, false, [TEAM_IDS.mobile], null),
+];
+export const personOf = (key) => PEOPLE.find((p) => p.key === key);
+/* Who the team hub's screens are signed in as, and the password every
+   fixture person has in the team hub's scratch auth database. */
+export const ME = personOf("maya");
+export const FIXTURE_PASSWORD = "acme-fixture-only";
+export const INVITATIONS = [
+  { id: hex("invitation-sam", 32), email: "sam@example.com", role: "member", teamId: TEAM_IDS.mobile, inviter: "theo", created: 60 * 26, days: 7, status: "pending" },
+  { id: hex("invitation-lena", 32), email: "lena@example.com", role: "admin", teamId: TEAM_IDS.commerce, inviter: "maya", created: 60 * 24 * 9, days: 1, status: "expired" },
+];
+/* The link Sam was sent (/invite/<token>): made up, never a real secret. */
+export const INVITE_TOKEN = "fx-invite-sam-3k9q7m2x4p8w";
+
+/* name, project, agent, status/state, provider, host, created minutes ago, owner, ... */
 export const RAW_BOXES = [
-  { id: "7f3a9c21b8d4", projectId: "fx-payments-worker", name: "payment-retries", agent: "codex", status: "running", provider: "docker", host: "local · docker", age: 145, webUrl: "https://payment-retries.localhost", branch: "agentbox/payment-retries", activity: "working", title: "Retry failed charges with backoff", managerId: PLAN, accounts: { codex: "team" }, pr: { repo: "acme/payments-worker", number: 412, url: "https://github.com/acme/payments-worker/pull/412", state: "open" }, commits: 4, files: 9, tasks: { total: 2, done: 0, current: { id: "T-16", title: "Integration tests for retry flow" } } },
-  { id: "c41e07a95b2f", projectId: "fx-storefront-web", name: "checkout-copy", agent: "claude", status: "running", provider: "vercel", host: "vercel · iad1", age: 130, webUrl: "https://sb-4kq2x9.vercel.run", branch: "feat/checkout-copy", activity: "idle", title: "Tighten checkout copy for EU locales", managerId: PLAN, pr: { repo: "acme/storefront-web", number: 409, url: "https://github.com/acme/storefront-web/pull/409", state: "ready" }, accounts: { claude: "work" }, commits: 3, files: 6, vnc: true, tasks: { total: 2, done: 2, current: null } },
-  { id: "2b98d6f1e0a7", projectId: "fx-checkout-api", name: "fix-webhooks", agent: "codex", status: "running", provider: "hetzner", host: "hetzner · nbg1 · cx23", age: 60 * 26, webUrl: "https://fix-webhooks.localhost", persistent: true, branch: "agentbox/fix-webhooks", activity: "thinking", title: "Make Stripe webhook handlers idempotent", managerId: PLAN, commits: 7, files: 14, accounts: { codex: "personal" }, tasks: { total: 3, done: 1, current: { id: "T-2", title: "Make webhook handlers idempotent" } } },
-  { id: "9e5c3a7d14b6", projectId: "fx-payments-worker", name: "queue-retries", agent: "claude", status: "running", provider: "e2b", host: "e2b", age: 45, webUrl: "https://8080-i3kq2m9x.e2b.app", branch: "agentbox/queue-retries", activity: "waiting", title: "Move charge retries onto the job queue", managerId: PLAN, accounts: { claude: "work" }, commits: 1, files: 3, tasks: { total: 1, done: 0, current: { id: "T-4", title: "Move charge retries onto the job queue" } } },
-  { id: "job:q7k2m9", projectId: "fx-storefront-web", label: "promo-banner", agent: "opencode", status: "creating", provider: "docker", host: "local · docker", age: 2, managerId: PLAN },
-  { id: "5d27b0c8f39e", projectId: "fx-storefront-web", name: "cart-badges", agent: "codex", status: "paused", provider: "docker", host: "local · docker", age: 60 * 5, branch: "fix/cart-badges", activity: "idle", title: "Cart badge count drifts after refresh", managerId: COPY, accounts: { codex: "team" }, tasks: { total: 2, done: 0, current: { id: "T-6", title: "Fix cart badge count after a refresh" } }, commits: 2, files: 2 },
-  { id: "a3c9e61d20f4", projectId: "fx-storefront-web", name: "perf-audit", agent: "claude", status: "running", provider: "docker", host: "local · docker", age: 20, webUrl: "https://perf-audit.localhost", branch: "agentbox/perf-audit", activity: "idle", title: "Audit storefront page weight", commits: 0, files: 0, vnc: true , accounts: { claude: "work" }, accountSwitches: [{ at: iso(60 * 5), agent: "claude", from: "default", to: "ci", how: "env", reason: "limit" }, { at: iso(40), agent: "claude", from: "ci", to: "work", how: "file", reason: "manual" }] },
-  { id: "job:r4t8w1", projectId: "fx-checkout-api", label: "refund-limits", agent: "claude", status: "error", provider: "e2b", host: "e2b", age: 30, error: "e2b base template not found: run agentbox prepare --provider e2b" },
-  { id: "b6f14e92ad03", projectId: "fx-docs", name: "search-filters", agent: "opencode", status: "running", provider: "docker", host: "local · docker", age: 35, webUrl: "https://search-filters.localhost", branch: "agentbox/search-filters", activity: "working", title: "Add faceted search filters to the docs", commits: 2, files: 5 },
-  { id: "e08a5c3f71b9", projectId: "fx-sandbox", name: "scratch", agent: "claude", status: "stopped", provider: "docker", host: "local · docker", age: 60 * 50, activity: "idle", hasGit: false, commits: null, files: null, accounts: { claude: "work" } },
+  { id: "7f3a9c21b8d4", owner: "theo", projectId: "fx-payments-worker", name: "payment-retries", agent: "codex", status: "running", provider: "docker", host: "local · docker", age: 145, webUrl: "https://payment-retries.localhost", branch: "agentbox/payment-retries", activity: "working", title: "Retry failed charges with backoff", managerId: PLAN, accounts: { codex: "team" }, pr: { repo: "acme/payments-worker", number: 412, url: "https://github.com/acme/payments-worker/pull/412", state: "open" }, commits: 4, files: 9, tasks: { total: 2, done: 0, current: { id: "T-16", title: "Integration tests for retry flow" } } },
+  { id: "c41e07a95b2f", owner: "maya", projectId: "fx-storefront-web", name: "checkout-copy", agent: "claude", status: "running", provider: "vercel", host: "vercel · iad1", age: 130, webUrl: "https://sb-4kq2x9.vercel.run", branch: "feat/checkout-copy", activity: "idle", title: "Tighten checkout copy for EU locales", managerId: PLAN, pr: { repo: "acme/storefront-web", number: 409, url: "https://github.com/acme/storefront-web/pull/409", state: "ready" }, accounts: { claude: "work" }, commits: 3, files: 6, vnc: true, tasks: { total: 2, done: 2, current: null } },
+  { id: "2b98d6f1e0a7", owner: "priya", createdBy: "maya", projectId: "fx-checkout-api", name: "fix-webhooks", agent: "codex", status: "running", provider: "hetzner", host: "hetzner · nbg1 · cx23", age: 60 * 26, webUrl: "https://fix-webhooks.localhost", persistent: true, branch: "agentbox/fix-webhooks", activity: "thinking", title: "Make Stripe webhook handlers idempotent", managerId: PLAN, commits: 7, files: 14, accounts: { codex: "personal" }, tasks: { total: 3, done: 1, current: { id: "T-2", title: "Make webhook handlers idempotent" } } },
+  { id: "9e5c3a7d14b6", owner: "maya", projectId: "fx-payments-worker", name: "queue-retries", agent: "claude", status: "running", provider: "e2b", host: "e2b", age: 45, webUrl: "https://8080-i3kq2m9x.e2b.app", branch: "agentbox/queue-retries", activity: "waiting", title: "Move charge retries onto the job queue", managerId: PLAN, accounts: { claude: "work" }, commits: 1, files: 3, tasks: { total: 1, done: 0, current: { id: "T-4", title: "Move charge retries onto the job queue" } } },
+  { id: "job:q7k2m9", owner: "priya", projectId: "fx-storefront-web", label: "promo-banner", agent: "opencode", status: "creating", provider: "docker", host: "local · docker", age: 2, managerId: PLAN },
+  { id: "5d27b0c8f39e", owner: "theo", projectId: "fx-storefront-web", name: "cart-badges", agent: "codex", status: "paused", provider: "docker", host: "local · docker", age: 60 * 5, branch: "fix/cart-badges", activity: "idle", title: "Cart badge count drifts after refresh", managerId: COPY, accounts: { codex: "team" }, tasks: { total: 2, done: 0, current: { id: "T-6", title: "Fix cart badge count after a refresh" } }, commits: 2, files: 2 },
+  { id: "a3c9e61d20f4", owner: "maya", projectId: "fx-storefront-web", name: "perf-audit", agent: "claude", status: "running", provider: "docker", host: "local · docker", age: 20, webUrl: "https://perf-audit.localhost", branch: "agentbox/perf-audit", activity: "idle", title: "Audit storefront page weight", commits: 0, files: 0, vnc: true , accounts: { claude: "work" }, accountSwitches: [{ at: iso(60 * 5), agent: "claude", from: "default", to: "ci", how: "env", reason: "limit" }, { at: iso(40), agent: "claude", from: "ci", to: "work", how: "file", reason: "manual" }] },
+  { id: "job:r4t8w1", owner: "theo", projectId: "fx-checkout-api", label: "refund-limits", agent: "claude", status: "error", provider: "e2b", host: "e2b", age: 30, error: "e2b base template not found: run agentbox prepare --provider e2b" },
+  { id: "b6f14e92ad03", owner: "jonas", createdBy: "theo", projectId: "fx-docs", name: "search-filters", agent: "opencode", status: "running", provider: "docker", host: "local · docker", age: 35, webUrl: "https://search-filters.localhost", branch: "agentbox/search-filters", activity: "working", title: "Add faceted search filters to the docs", commits: 2, files: 5 },
+  { id: "e08a5c3f71b9", owner: "maya", projectId: "fx-sandbox", name: "scratch", agent: "claude", status: "stopped", provider: "docker", host: "local · docker", age: 60 * 50, activity: "idle", hasGit: false, commits: null, files: null, accounts: { claude: "work" } },
 ];
 
 // Live status (docs/agent-live-status-plan.md): the working-on line and the
@@ -118,7 +151,7 @@ export const makeBoxes = (raw, live, projectList) => raw.map((b) => {
     webUrl: running ? b.webUrl ?? null : null,
     vncUrl: running && b.vnc ? `https://${b.name}-vnc.localhost` : null,
   };
-  if (job) return { ...box, name: b.label, task: b.label };
+  if (job) return { ...box, name: b.label, task: b.label, ...(b.owner ? { ownerUserId: personOf(b.owner).id } : {}) };
   Object.assign(box, {
     state: b.status,
     name: b.name,
@@ -149,6 +182,9 @@ export const makeBoxes = (raw, live, projectList) => raw.map((b) => {
   if (b.managerId) box.managerId = b.managerId;
   if (b.pr) box.pr = b.pr;
   if (b.accountSwitches) box.accountSwitches = b.accountSwitches;
+  /* The raw owner ids a box row carries on a hub with users; the payloads name the people (fixtures/api.mjs). */
+  if (b.owner) box.ownerUserId = personOf(b.owner).id;
+  if (b.createdBy) box.createdByUserId = personOf(b.createdBy).id;
   if (b.accounts) {
     /* As the hub derives it: from the named accounts only. */
     box.subscriptions = Object.fromEntries(Object.entries(b.accounts).map(([agent, account]) => [agent, `${agent}/${account}`]));
@@ -252,15 +288,20 @@ export const makeHubState = ({ projects, workspaces, boxes, approvals }) => ({
 });
 export const hubState = makeHubState({ projects, workspaces, boxes, approvals });
 
-/* ---- LLM accounts (GET /api/v1/accounts) ---- */
+/* ---- LLM accounts (GET /api/v1/accounts) ----
+   `owner`: whose subscription it is on a hub with users (Maya has two Claude
+   logins, work and personal); a hub without users answers no owner. */
+export const ownerRef = (key) => ({ id: personOf(key).id, name: personOf(key).name });
 export const accounts = {
   accounts: [
     /* limits: one window per limit the plan reports (hub settings 3b); a Max login here has two weekly windows. */
-    { agent: "claude", id: "work", kind: "login", auth: { state: "ok" }, default: { global: true }, identity: { email: "dev@acme.example", org: "Acme", plan: "Max" }, hasSecret: true, boxes: ["checkout-copy", "queue-retries", "perf-audit", "scratch"], createdAt: iso(60 * 24 * 9), updatedAt: iso(60 * 3),
+    { agent: "claude", id: "work", owner: ownerRef("maya"), kind: "login", auth: { state: "ok" }, default: { global: true }, identity: { email: "dev@acme.example", org: "Acme", plan: "Max" }, hasSecret: true, boxes: ["checkout-copy", "queue-retries", "perf-audit", "scratch"], createdAt: iso(60 * 24 * 9), updatedAt: iso(60 * 3),
       limits: { windows: [{ id: "weekly_all", label: "Weekly, all models", pct: 64, resetsAt: iso(-60 * 24 * 3.6), windowMinutes: 10080 }, { id: "weekly_scoped:Fable", label: "Weekly, Fable", pct: 31, resetsAt: iso(-60 * 24 * 3.6), windowMinutes: 10080 }], atLimit: false, updatedAt: iso(2), source: "usage-api" } },
-    { agent: "claude", id: "ci", kind: "setup-token", auth: { state: "expiring", since: iso(-60 * 24 * 18) }, hasSecret: true, boxes: [], createdAt: iso(60 * 24 * 4), updatedAt: iso(60 * 24 * 4) },
-    { agent: "codex", id: "personal", kind: "api-key", auth: { state: "ok" }, hasSecret: true, boxes: ["fix-webhooks"], createdAt: iso(60 * 24 * 6), updatedAt: iso(60 * 24 * 6) },
-    { agent: "codex", id: "team", kind: "login", auth: { state: "ok" }, default: { global: true }, identity: { email: "eng@acme.example", plan: "Team" }, hasSecret: true, boxes: ["payment-retries", "cart-badges"], createdAt: iso(60 * 24 * 2), updatedAt: iso(60 * 30),
+    { agent: "claude", id: "personal", owner: ownerRef("maya"), kind: "login", auth: { state: "ok" }, identity: { email: "maya@example.com", plan: "Pro" }, hasSecret: true, boxes: [], createdAt: iso(60 * 24 * 7), updatedAt: iso(60 * 5),
+      limits: { windows: [{ id: "five_hour", label: "5-hour", pct: 22, resetsAt: iso(-170), windowMinutes: 300 }, { id: "seven_day", label: "Weekly", pct: 9, resetsAt: iso(-60 * 24 * 5.1), windowMinutes: 10080 }], atLimit: false, updatedAt: iso(4), source: "usage-api" } },
+    { agent: "claude", id: "ci", owner: ownerRef("theo"), kind: "setup-token", auth: { state: "expiring", since: iso(-60 * 24 * 18) }, hasSecret: true, boxes: [], createdAt: iso(60 * 24 * 4), updatedAt: iso(60 * 24 * 4) },
+    { agent: "codex", id: "personal", owner: ownerRef("priya"), kind: "api-key", auth: { state: "ok" }, hasSecret: true, boxes: ["fix-webhooks"], createdAt: iso(60 * 24 * 6), updatedAt: iso(60 * 24 * 6) },
+    { agent: "codex", id: "team", owner: ownerRef("theo"), kind: "login", auth: { state: "ok" }, default: { global: true }, identity: { email: "eng@acme.example", plan: "Team" }, hasSecret: true, boxes: ["payment-retries", "cart-badges"], createdAt: iso(60 * 24 * 2), updatedAt: iso(60 * 30),
       limits: { windows: [{ id: "primary", label: "5-hour", pct: 100, resetsAt: iso(-95), windowMinutes: 300 }, { id: "secondary", label: "Weekly", pct: 47, resetsAt: iso(-60 * 24 * 2.2), windowMinutes: 10080 }], atLimit: true, updatedAt: iso(6), source: "transcript" } },
   ],
   agents: [
@@ -512,14 +553,20 @@ export const system = {
 };
 
 /* ---- Devices (GET /api/v1/devices, …/pending): the PCs enrolled with `hub login` ---- */
-export const MACHINES = { studio: hex("studio-mac", 32), laptop: hex("dev-laptop", 32), ci: hex("ci-runner", 32), old: hex("old-imac", 32), build: hex("build-server", 32) };
+export const MACHINES = { studio: hex("studio-mac", 32), laptop: hex("dev-laptop", 32), ci: hex("ci-runner", 32), old: hex("old-imac", 32), build: hex("build-server", 32), theo: hex("theo-mbp", 32), priya: hex("priya-thinkpad", 32) };
+/* Whose each PC is on a hub with users (whoever approved it): Maya has two. */
+const DEVICE_OWNER = { studio: "maya", laptop: "maya", ci: "theo", old: "maya", theo: "theo", priya: "priya" };
 export const devices = {
   devices: [
     { id: MACHINES.studio, label: HOST, createdAt: iso(60 * 24 * 21), lastSeenAt: iso(0.2), revokedAt: null, userId: null },
     { id: MACHINES.laptop, label: "dev-laptop", createdAt: iso(60 * 24 * 12), lastSeenAt: iso(60 * 4), revokedAt: null, userId: null },
+    { id: MACHINES.theo, label: "theo-mbp", createdAt: iso(60 * 24 * 29), lastSeenAt: iso(7), revokedAt: null, userId: null },
+    { id: MACHINES.priya, label: "priya-thinkpad", createdAt: iso(60 * 24 * 11), lastSeenAt: iso(60 * 2), revokedAt: null, userId: null },
     { id: MACHINES.ci, label: "ci-runner", createdAt: iso(60 * 24 * 6), lastSeenAt: iso(18), revokedAt: null, userId: null },
     { id: MACHINES.old, label: "old-imac", createdAt: iso(60 * 24 * 40), lastSeenAt: iso(60 * 24 * 16), revokedAt: iso(60 * 24 * 15), userId: null },
   ],
+  /* On a hub with users each device names its owner (fixtures/api.mjs fills userId and user). */
+  owners: Object.fromEntries(Object.entries(DEVICE_OWNER).map(([m, key]) => [MACHINES[m], key])),
   current: null,
 };
 export const pendingDevices = {

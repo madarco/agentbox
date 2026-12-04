@@ -46,6 +46,10 @@ const hub = ({ files, ...entry }) => ({
   files: files.map((f) => ({ ...f, file: f.shoot.split(" ")[2], scenario: scenarioOf(f.shoot) })),
 });
 
+/* A page of the hub with users: the fixture hub --team, signed in as Maya
+   (or signed out, for the sign-in and invitation pages). */
+const team = (entry) => hub({ topic: "Web hub: team and sign-in", setup: "fixture-hub-team", ...entry });
+
 /* A tray screen: AgentBoxE2E.app --fixtures, captured window by window. */
 const tray = ({ files, ...entry }) => ({
   topic: "macOS tray",
@@ -65,7 +69,7 @@ const cli = ({ files, ...entry }) => ({
   files: files.map((f) => ({ ...f, file: f.shoot.split(" ")[2], scenario: scenarioOf(f.shoot) })),
 });
 
-export const TOPICS = ["Web hub", "Web hub: skills and accounts", "Public site", "macOS tray", "CLI", "From the docs"];
+export const TOPICS = ["Web hub", "Web hub: skills and accounts", "Web hub: team and sign-in", "Public site", "macOS tray", "CLI", "From the docs"];
 
 export const SCREENS = [
   /* ======== Web hub ======== */
@@ -216,7 +220,7 @@ export const SCREENS = [
   hub({
     id: "hub/devices",
     title: "Devices: the PCs enrolled on this hub",
-    what: "Three enrolled machines, a revoked one, and an enrollment code waiting for approval.",
+    what: "Five enrolled machines, a revoked one, and an enrollment code waiting for approval. A local hub has no users, so no owners.",
     files: [{ shoot: "pnpm shoot hub/devices.png /settings/devices --full" }],
   }),
   hub({
@@ -279,6 +283,112 @@ export const SCREENS = [
       { shoot: "pnpm shoot hub/quota-meter.simple.png / --click button[aria-haspopup=dialog] --wait 300 --scenario simple" },
     ],
     social: { title: "Every plan limit, one glance from any page" },
+  }),
+
+  /* ======== Web hub: team and sign-in ======== */
+
+  team({
+    id: "hub/signin",
+    title: "Sign in",
+    what: "The sign-in page of a hub with user accounts (a control box): email and password.",
+    files: [{ state: "signed out", shoot: "pnpm shoot hub/signin.png /signin --team --signed-out" }],
+  }),
+  team({
+    id: "hub/invite-accept",
+    title: "Accept an invitation",
+    what: "What an invitation link opens: who invited whom, to which organization and team, as which role, until when; then a name and a password.",
+    from: "hub/invitations",
+    via: "Open the link the invite dialog made",
+    files: [{ state: "signed out", shoot: "pnpm shoot hub/invite-accept.png /invite/fx-invite-sam-3k9q7m2x4p8w --team --signed-out" }],
+    notes: ["/signin/invite/<token> renders the same page (kept for links that went through the sign-in redirect), so it has no picture of its own."],
+  }),
+  team({
+    id: "hub/dashboard-team",
+    title: "Hub dashboard on a hub with users",
+    what: "The overview as the owner sees it: an approval from Jonas's box, Live now with each box's owner, the Team section of the sidebar and the signed-in person at its foot.",
+    files: [{ shoot: "pnpm shoot hub/dashboard-team.png / --team" }],
+  }),
+  team({
+    id: "hub/boxes-team",
+    title: "Team boxes with the Owner column",
+    what: "Every box in the organization with its owner (\"you\" for Maya's), the Mine / Team switch, and the facets.",
+    files: [
+      { shoot: `pnpm shoot hub/boxes-team.png / --team --size 1800x1100 --scroll-to 'h2:text-is("Team boxes")'` },
+      { shoot: `pnpm shoot hub/boxes-team.simple.png / --team --size 1800x1100 --scenario simple --scroll-to 'h2:text-is("Team boxes")'` },
+    ],
+    notes: ["Taken 1800 wide: at 1440 the Owner column squeezes the Task column to a few characters."],
+  }),
+  team({
+    id: "hub/box-owner",
+    title: "A box page: its owner and Assign",
+    what: "Theo's box, created by Maya: the Running as card (his subscription, git identity and GitHub login), who may attach, and Assign to reassign it.",
+    from: "hub/boxes-team",
+    via: "Click a box someone else owns",
+    files: [
+      { shoot: "pnpm shoot hub/box-owner.png /boxes/2b98d6f1e0a7 --team --full" },
+      { shoot: "pnpm shoot hub/box-owner.simple.png /boxes/2b98d6f1e0a7 --team --full --scenario simple" },
+    ],
+  }),
+  team({
+    id: "hub/box-account-switch",
+    title: "Switch a box to another subscription",
+    what: "Maya's box on claude/work, with claude/personal picked in the claude account row of Details and Switch ready.",
+    from: "hub/boxes-team",
+    via: "Open one of your boxes, pick another account in Details",
+    files: [{ shoot: `pnpm shoot hub/box-account-switch.png /boxes/c41e07a95b2f --team --size 1440x1000 --scroll-to 'text="Running as"' --select 'select[aria-label="claude account"]=personal'` }],
+    edits: ["The shoot picks personal in the select; nothing is switched."],
+    notes: ["The select is narrow in the Details card, so the option reads \"personal · lo…\"."],
+  }),
+  team({
+    id: "hub/members",
+    title: "Members",
+    what: "Four people with their roles (owner, admin, member), teams, second-factor state and when they joined.",
+    files: [{ shoot: "pnpm shoot hub/members.png /settings/members --team --full" }],
+  }),
+  team({
+    id: "hub/member-page",
+    title: "A member's page",
+    what: "Theo, an admin: what a box started as him gets (subscriptions, skills, git identity, GitHub login), then his boxes, past sessions and open tasks.",
+    from: "hub/members",
+    via: "Click a member",
+    files: [{ shoot: "pnpm shoot hub/member-page.png /members/b034868a17ffede95ba8c7e061cff1d6 --team --full" }],
+  }),
+  team({
+    id: "hub/invitations",
+    title: "Invitations and the invite dialog",
+    what: "The pending invitation (sam@example.com, Mobile team), then Invite member: the dialog, and the one-time link it makes.",
+    files: [
+      { state: "pending", shoot: "pnpm shoot hub/invitations.png /settings/invitations --team" },
+      { state: "the link", shoot: `pnpm shoot hub/invite-dialog.png /settings/invitations --team --click 'button:has-text("Invite member")' --fill 'input[type=email]=sam@example.com' --click 'button:has-text("Create invitation")'` },
+    ],
+    notes: ["The link carries the fixture hub's own address, 127.0.0.1:3127."],
+  }),
+  team({
+    id: "hub/teams",
+    title: "Teams",
+    what: "The Default team with everyone, Commerce and Mobile, with Add member, Rename and Delete.",
+    files: [{ shoot: "pnpm shoot hub/teams.png /settings/teams --team --full" }],
+  }),
+  team({
+    id: "hub/organization",
+    title: "Organization",
+    what: "The organization's name and the two-step sign-in policy, listing the two members with no second step yet.",
+    files: [{ shoot: "pnpm shoot hub/organization.png /settings/organization --team --full" }],
+  }),
+  team({
+    id: "hub/devices-team",
+    title: "Devices on a hub with users",
+    what: "Maya's two PCs (\"you\"), Theo's and Priya's, a CI runner, a revoked iMac, and build-server waiting for its code to be approved.",
+    files: [{ shoot: "pnpm shoot hub/devices-team.png /settings/devices --team --full" }],
+  }),
+  team({
+    id: "hub/subscriptions-team",
+    title: "Subscriptions by owner",
+    what: "Maya's own claude/work and claude/personal with their limit meters, then Priya's and Theo's, as the owner sees them.",
+    files: [
+      { shoot: "pnpm shoot hub/subscriptions-team.png /settings/subscriptions --team --full" },
+      { shoot: "pnpm shoot hub/subscriptions-team.simple.png /settings/subscriptions --team --full --scenario simple" },
+    ],
   }),
 
   /* ======== Public site ======== */
@@ -441,10 +551,13 @@ export const SCREENS = [
     title: "Setup wizard",
     what: "`agentbox install` (and the first command on a new machine): the system check, then the provider choice.",
     files: [
-      { state: "pick a provider", shoot: "pnpm shoot:cli cli/install-provider.png --first-run --cols 122 --rows 22 --wait-for Which -- install" },
-      { state: "Hetzner API token", shoot: "pnpm shoot:cli cli/install-hetzner.png --first-run --cols 110 --rows 34 --wait-for Which --send '<Down><Down>' --send '<Enter>' --settle 2500 -- install" },
+      { state: "pick a provider", shoot: "pnpm shoot:cli cli/install-provider.png --first-run --cols 122 --rows 40 --wait-for 'Set up Portless' --send '<Right>' --send '<Enter>' --wait-for Which -- install" },
+      { state: "Hetzner API token", shoot: "pnpm shoot:cli cli/install-hetzner.png --first-run --cols 110 --rows 48 --wait-for 'Set up Portless' --send '<Right>' --send '<Enter>' --wait-for Which --send '<Down><Down>' --send '<Enter>' --settle 2500 -- install" },
     ],
-    notes: ["The \"system warn: optional sshfs, macfuse\" line is this Mac's real check result."],
+    notes: [
+      "The \"system warn: optional sshfs, macfuse\" line is this Mac's real check result.",
+      "The Portless step shows because the scratch HOME has no Portless set up; the shoot answers No.",
+    ],
     social: { title: "Set up in one command" },
   }),
   cli({
@@ -478,6 +591,28 @@ export const SCREENS = [
       { state: "new on the Hub", shoot: "pnpm shoot:cli cli/skills.simple-skill-new.png --cols 140 --rows 20 --settle 3000 --scenario simple-skill-new -- skills" },
     ],
     edits: ["shoot-cli writes Acme's PC skills (the scenario's studio-mac comparison) into the scratch HOME first. In full they are short stand-ins, so the TUI counts each as differing from the hub's copy and none as the same; the simple scenarios write the exact files, so the in-sync ones read same."],
+  }),
+  cli({
+    id: "cli/hub-login",
+    title: "agentbox hub login",
+    what: "Enrolling a PC on a hub: the code to approve on the hub's Devices page, and the wait for it.",
+    setup: "fixture-cli-team",
+    files: [{ shoot: `pnpm shoot:cli cli/hub-login.png --team --hostname build-server --replace http://127.0.0.1:3127=https://hub.acme.test --cols 100 --rows 20 --wait-for "waiting for approval" --settle 1500 -- hub login http://127.0.0.1:3127 --no-browser` }],
+    edits: ["The hub's address, 127.0.0.1:3127, reads https://hub.acme.test (--replace).", "The computer's name is build-server, not this Mac's (--hostname)."],
+  }),
+  cli({
+    id: "cli/hub-devices",
+    title: "agentbox hub devices list",
+    what: "The PCs enrolled on the hub, with their state and owner.",
+    setup: "fixture-cli-team",
+    files: [{ shoot: "pnpm shoot:cli cli/hub-devices.png --team --cols 130 --rows 14 -- hub devices list" }],
+  }),
+  cli({
+    id: "cli/credentials-list",
+    title: "agentbox credentials list",
+    what: "Every subscription on the hub with its owner, kind, identity, status, limits, whether it is a default, and its boxes.",
+    setup: "fixture-cli-team",
+    files: [{ shoot: "pnpm shoot:cli cli/credentials-list.png --team --cols 200 --rows 14 -- credentials list" }],
   }),
   cli({
     id: "cli/help",

@@ -24,16 +24,19 @@
  *   --scenario <name>  the demo data set (fixtures/scenarios.mjs; default full), sent
  *                      as the fixture-scenario cookie
  *   --base <url>       the fixture hub (default $HUB_FIXTURE_URL or http://127.0.0.1:3126)
+ *   --team             the hub with users (`pnpm fixture-hub --team`, http://127.0.0.1:3127),
+ *                      signed in as Maya, the owner
+ *   --signed-out       with --team: no sign-in (the sign-in and invitation pages)
  *
  * Steps run in the order given, after the page loads. Selectors are Playwright's.
- *   --click <sel>  --hover <sel>  --fill <sel>=<value>  --wait-for <sel>
+ *   --click <sel>  --hover <sel>  --fill <sel>=<value>  --select <sel>=<option value>  --wait-for <sel>
  *   --scroll-to <sel>  --hide <sel>  --wait <ms>
  */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { NOW } from "../fixtures/acme.mjs";
+import { FIXTURE_PASSWORD, ME, NOW } from "../fixtures/acme.mjs";
 import { SCENARIOS } from "../fixtures/scenarios.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,13 +45,14 @@ const STEP_FLAGS = {
   "--click": "click",
   "--hover": "hover",
   "--fill": "fill",
+  "--select": "select",
   "--wait-for": "waitFor",
   "--scroll-to": "scrollTo",
   "--hide": "hide",
   "--wait": "wait",
 };
 const args = process.argv.slice(2);
-const opts = { size: "1440x900", scale: 2, base: process.env.HUB_FIXTURE_URL ?? "http://127.0.0.1:3126" };
+const opts = { size: "1440x900", scale: 2 };
 const steps = [];
 const rest = [];
 for (let i = 0; i < args.length; i++) {
@@ -57,11 +61,16 @@ for (let i = 0; i < args.length; i++) {
     const value = args[++i];
     const action = STEP_FLAGS[a];
     if (action === "wait") steps.push({ action, ms: Number(value) });
-    else if (action === "fill")
-      steps.push({ action, target: value.slice(0, value.indexOf("=")), value: value.slice(value.indexOf("=") + 1) });
+    else if (action === "fill" || action === "select") {
+      /* The first "=" after any [attr=value] in the selector. */
+      const at = value.indexOf("=", value.lastIndexOf("]") + 1);
+      steps.push({ action, target: value.slice(0, at), value: value.slice(at + 1) });
+    }
     else steps.push({ action, target: value });
   } else if (a === "--full") opts.full = true;
   else if (a === "--dark") opts.dark = true;
+  else if (a === "--team") opts.team = true;
+  else if (a === "--signed-out") opts.signedOut = true;
   else if (a === "--storage") (opts.storage ??= []).push(args[++i]);
   else if (["--size", "--scale", "--el", "--base", "--scenario"].includes(a)) opts[a.slice(2)] = args[++i];
   else if (a.startsWith("--")) throw new Error(`Unknown option ${a}`);
@@ -78,6 +87,7 @@ async function run(page, step) {
   if (step.action === "click") return el.click();
   if (step.action === "hover") return el.hover();
   if (step.action === "fill") return el.fill(step.value);
+  if (step.action === "select") return el.selectOption(step.value);
   if (step.action === "waitFor") return el.waitFor({ state: "visible" });
   /* The hub's top bar is sticky: leave room for it above the element. */
   if (step.action === "scrollTo")
@@ -87,6 +97,8 @@ async function run(page, step) {
   return page.waitForTimeout(step.ms);
 }
 
+opts.base ??= opts.team ? (process.env.HUB_TEAM_FIXTURE_URL ?? "http://127.0.0.1:3127") : (process.env.HUB_FIXTURE_URL ?? "http://127.0.0.1:3126");
+if (opts.signedOut && !opts.team) throw new Error("--signed-out is for the hub with users: add --team");
 if (opts.scenario && !SCENARIOS[opts.scenario]) throw new Error(`unknown scenario "${opts.scenario}": ${Object.keys(SCENARIOS).join(", ")}`);
 const [width, height] = opts.size.split("x").map(Number);
 const url = opts.base.replace(/\/$/, "") + path;
@@ -112,6 +124,19 @@ try {
     await context.addInitScript((list) => {
       for (const [k, v] of list) localStorage.setItem(k, v);
     }, entries);
+  }
+  if (opts.team && !opts.signedOut) {
+    /* The scratch auth database's own sign-in (scripts/seed-team.mts). The
+       session is kept between shots: the hub limits sign-ins to a few a minute. */
+    const saved = join(root, ".cache/team-session.json");
+    if (existsSync(saved)) await context.addCookies(JSON.parse(readFileSync(saved, "utf8")));
+    const live = await context.request.get(`${opts.base}/api/auth/get-session`);
+    if (!(live.ok() && (await live.json())?.session)) {
+      await context.clearCookies();
+      const r = await context.request.post(`${opts.base}/api/auth/sign-in/email`, { headers: { origin: opts.base }, data: { email: ME.email, password: FIXTURE_PASSWORD } });
+      if (!r.ok()) throw new Error(`sign-in as ${ME.email} answered ${r.status()}: is \`pnpm fixture-hub --team\` running?`);
+      writeFileSync(saved, JSON.stringify((await context.cookies()).filter((c) => c.name.includes("better-auth"))));
+    }
   }
   const page = await context.newPage();
   const missing = [];

@@ -20,6 +20,20 @@ export const SETUPS = {
     ],
   },
 
+  "fixture-hub-team": {
+    title: "Fixture hub with users: the hub of a control box, signed in as Maya",
+    what: "The same build and fixtures, served by `pnpm fixture-hub --team` on 127.0.0.1:3127 as a hub with password sign-in (profile hetzner). Before it starts, scripts/seed-team.mts writes the Acme people, teams and invitations (fixtures/acme.mjs) into a scratch auth database under .cache/team-home, so the sign-in, the session and every name the pages read from it are real better-auth. The /api/v1 routes a local hub refuses (members, teams, invitations, organization) answer only here, and boxes, accounts and devices carry their owners.",
+    commands: [
+      "pnpm fixture-hub --team               # http://127.0.0.1:3127, leave it running next to the plain one",
+      "pnpm shoot <file> <path> --team       # signed in as maya@example.com",
+      "pnpm shoot <file> /signin --team --signed-out",
+    ],
+    notes: [
+      "shoot keeps the session in .cache/team-session.json: the hub allows only a few sign-ins a minute. Delete it after restarting the hub with a new database.",
+      "A route with no fixture prints \"unhandled ...\" in its output, as on the plain fixture hub.",
+    ],
+  },
+
   "fixture-tray": {
     title: "Tray app in fixture mode (AgentBoxE2E.app --fixtures)",
     what: "A second tray instance from ../agentbox-tray (own bundle id and process name, so the owner's real tray is never touched), launched with --fixtures: the tray's in-memory FixtureBoxSource, the same Acme story as the hub fixtures, no hub, no shell-outs. Driven through Accessibility by e2e/tray-driver.",
@@ -48,6 +62,16 @@ export const SETUPS = {
       "The prompt line (\"~/Projects/commerce ❯ agentbox ...\") is drawn, not typed.",
       "Checks that read the real machine (the system compatibility step of the wizard) show this Mac's result.",
     ],
+  },
+
+  "fixture-cli-team": {
+    title: "CLI pointed at the fixture hub with users",
+    what: "fixture-cli with --team: the scratch config sets relay.port to 3127, so the CLI reads the hub with users (owners on accounts and devices, device enrollment).",
+    commands: [
+      "pnpm fixture-hub --team        # leave it running",
+      "pnpm shoot:cli <file> --team [options] -- <agentbox args>",
+    ],
+    notes: ["--hostname gives the CLI a made-up computer name (a preload overrides os.hostname()), for commands that print it."],
   },
 
   "web-dev": {

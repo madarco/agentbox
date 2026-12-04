@@ -10,6 +10,7 @@ AgentBox-branded canvas.
 ```bash
 cd catalog
 pnpm install --ignore-workspace     # its own package, outside the repo's workspace
+pnpm screens pull                   # the pictures, from the blob store (not in git)
 pnpm screens serve                  # http://127.0.0.1:3124/catalog/screens/
 ```
 
@@ -35,11 +36,42 @@ export command to copy.
 | `scripts/shoot-cli.mjs` | A CLI screenshot: the real CLI in a PTY, drawn into a terminal window. |
 | `scripts/frame.mjs` | The social canvas, shared by the export and the gallery preview. |
 | `scripts/export.mjs` | Writes the social PNGs to `out/social/`. |
-| `shots/` | The pictures, by surface: `hub/`, `tray/`, `cli/`. |
+| `scripts/shots-store.mjs` | `pnpm screens upload` and `pull`: the pictures in the Vercel Blob store. |
+| `scripts/seed-team.mts` | Writes the Acme people, teams and invitations into the scratch auth database of `pnpm fixture-hub --team`. |
+| `shots.manifest.json` | Every picture's blob URL, sha256, bytes, width and height. In git. |
+| `shots/` | The pictures, by surface: `hub/`, `tray/`, `cli/`. Git-ignored: `pnpm screens pull` fills it. |
 
 Nothing here reads the owner's `~/.agentbox` or touches the hub on 8787: the
 fixture hub and the CLI run with a scratch `HOME` under `.cache/`, and the
 tray runs as a second app with its own bundle id.
+
+## Pictures
+
+The PNGs are not in git. They live in the `agentbox-screens` Vercel Blob
+store (public, connected to the agentbox-web project), and git keeps
+`shots.manifest.json`: for each file under `shots/`, its blob URL, sha256,
+size in bytes and pixel size.
+
+```bash
+pnpm screens pull              # a fresh clone: download every picture
+pnpm screens pull hub/         # one surface, or one file
+pnpm screens upload            # after a retake: put the changed pictures, rewrite the manifest
+pnpm screens upload cli/
+```
+
+- **upload** puts each local picture whose sha256 differs from the manifest at
+  `catalog/<surface>/<name>.<sha8>.png` and rewrites its manifest entry.
+  Commit the manifest. Old blobs are never deleted, so an older manifest still
+  resolves.
+- **pull** downloads the pictures missing here, and the ones the manifest
+  moved past since this checkout last synced them. A picture retaken here and
+  not uploaded yet is kept (`--force` replaces it).
+- **The token.** upload reads `BLOB_READ_WRITE_TOKEN` from the environment,
+  else from `apps/web/.env.local` (this checkout's, then the main checkout's,
+  so a worktree finds it). If neither has it, run `vercel env pull` in
+  `apps/web`. pull needs no token: the store is public.
+- The gallery shows the local file when there is one, else the manifest's URL.
+  `pnpm export` pulls the picture it needs first.
 
 ## Add a screen
 
@@ -50,6 +82,10 @@ tray runs as a second app with its own bundle id.
    - **Tray:** `make e2e-app` in `../agentbox-tray` (builds `AgentBoxE2E.app`)
      and `swift build -c release` in `e2e/tray-driver`, once.
    - **CLI:** `pnpm fixture-hub` running, and a built CLI (`apps/cli/dist`).
+   - **A hub with users** (sign-in, members, teams, owners):
+     `pnpm fixture-hub --team` (127.0.0.1:3127) next to the plain one, then
+     `--team` on `shoot` (signed in as Maya, the owner; `--signed-out` for the
+     sign-in and invitation pages) or on `shoot:cli`.
 2. Take the picture:
 
    ```bash
@@ -70,10 +106,12 @@ tray runs as a second app with its own bundle id.
    helper. Put the exact shoot command in `files[].shoot`, so
    `pnpm screens retake <id>` can take it again. A picture in another
    scenario is another file of the same entry (see Scenarios).
-4. Run `pnpm screens check`. It fails on a missing file (unless the file's
-   `check` starts "Not taken yet"), a picture under `shots/` that no entry
-   lists, a duplicate id, an unknown topic, or a name that doesn't match its
-   scenario.
+4. Run `pnpm screens upload`, then `pnpm screens check`, and commit the
+   manifest with the catalog entry. check fails on a file with no manifest
+   entry (unless its `check` starts "Not taken yet"), a local picture that
+   differs from the manifest ("not uploaded"), a picture under `shots/` that
+   no entry lists, a duplicate id, an unknown topic, or a name that doesn't
+   match its scenario.
 
 If a hub page shows an error or an empty state, the fixture hub's log has an
 `unhandled GET /api/v1/...` line and `shoot` warns "answered 404". Add that
@@ -160,7 +198,9 @@ frame (tray menus, terminal windows) keeps the picture's own transparent edge.
 pnpm screens retake          # every entry
 pnpm screens retake hub/     # one surface
 pnpm screens retake hub/skills
+pnpm screens upload          # then commit shots.manifest.json
 ```
 
-Run it after a UI change, then look at the gallery before posting anything.
+Run it after a UI change (with both fixture hubs running for `hub/` and
+`cli/`), then look at the gallery before posting anything, and upload.
 An entry with a `check` shows a red warning in the gallery: read it first.
