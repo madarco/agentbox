@@ -264,6 +264,8 @@ export async function buildRepoParams(opts: PushOptions, extra: string[]): Promi
  * HOST-side through the relay, so FETCH_HEAD lands in the host's git dir, not
  * in this worktree's (`.git/worktrees/<name>/`), where it does not resolve.
  */
+export class UpstreamGoneError extends Error {}
+
 export async function resolveMergeTarget(
   remote: string,
   cwd: string,
@@ -273,6 +275,20 @@ export async function resolveMergeTarget(
   if (upstream) return upstream;
   const branch = await probe(['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
   if (branch && branch !== 'HEAD') {
+    // An upstream that is configured but gone (the remote deleted it, or a
+    // fetch pruned it) must stop the pull: falling through would merge some
+    // other branch, the default one at worst, into this one without a word.
+    const merge = await probe(['config', '--get', `branch.${branch}.merge`], cwd);
+    if (merge) {
+      const name = merge.replace(/^refs\/heads\//, '');
+      throw new UpstreamGoneError(
+        `the upstream of ${branch} (${merge}) is gone; nothing was merged. ` +
+          `Point it at an existing branch with \`git branch --set-upstream-to=${remote}/<branch>\`, ` +
+          `or drop it with \`git branch --unset-upstream\` to pull ${remote}/${branch} or ${remote}/HEAD` +
+          (name !== branch ? ` (it named ${name})` : '') +
+          '.',
+      );
+    }
     const tracking = `${remote}/${branch}`;
     if (await probe(['rev-parse', '--verify', '--quiet', tracking], cwd)) return tracking;
   }
@@ -419,7 +435,7 @@ export const gitCommand = new Command('git')
       .allowUnknownOption(true)
       .argument(
         '[args...]',
-        'extra flags appended to the host-built `git fetch <remote> <branch>` (e.g. `--prune`, `--tags`). Do NOT re-pass the remote or branch; they come from --remote and the registered worktree (same gotcha as `push`).',
+        'fetch flags: `--prune`/`-p`, `--prune-tags`, `--tags`/`--no-tags`, `--force`/`-f`, `--dry-run`, `--quiet`/`--verbose`/`--progress`. A docker box appends them to the host-built `git fetch <remote> <branch>`; a cloud box honours exactly these and refuses anything else. Do NOT re-pass the remote or branch; they come from --remote and the registered worktree (same gotcha as `push`).',
       )
       .action(async (args: string[], opts: CommonOptions) => {
         if (isDirectMode()) {
@@ -481,7 +497,13 @@ export const gitCommand = new Command('git')
           mergeArgs.push('--ff-only');
         }
         mergeArgs.push(...passthroughMergeArgs);
-        mergeArgs.push(await resolveMergeTarget(remote, cwd));
+        try {
+          mergeArgs.push(await resolveMergeTarget(remote, cwd));
+        } catch (err) {
+          if (!(err instanceof UpstreamGoneError)) throw err;
+          process.stderr.write(`agentbox-ctl git pull: ${err.message}\n`);
+          process.exit(1);
+        }
         const mergeCode = await runRealGit(mergeArgs, cwd);
         process.exit(mergeCode);
       }),

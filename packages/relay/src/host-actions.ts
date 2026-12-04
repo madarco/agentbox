@@ -43,7 +43,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { boxFetchFromHost } from './fetch-bundle.js';
+import { boxFetchFromHost, parseFetchFlags } from './fetch-bundle.js';
 import {
   isResolvedBranch,
   isScratchBranch,
@@ -2378,20 +2378,29 @@ async function runGitRpc(
     // `refs/remotes/<remote>/*` are made to mirror the host's (fetch-bundle.ts).
     // Both host shapes leave the remote's view in the same namespace: a
     // checkout through its own remote, a scratch repo (no remotes) by mapping
-    // the registered URL's branches there. Of the box's fetch flags only
-    // `--prune` reaches the host: the rest of the argv is never trusted on the
-    // host, and the box's own refs are pruned to the host's view regardless.
-    const prune = (params.args ?? []).some((a) => a === '--prune' || a === '-p');
+    // the registered URL's branches there. The box's argv never reaches the
+    // host's git: each supported flag is mapped here, anything else refused.
+    const flags = parseFetchFlags(params.args ?? []);
+    if ('error' in flags) return { exitCode: 2, stdout: '', stderr: `${flags.error}\n` };
     const fetchArgs = repo.scratch
       ? [
           '-C',
           repo.dir,
           'fetch',
+          ...(flags.dryRun ? ['--dry-run'] : []),
           repo.remote,
           `+refs/heads/*:refs/remotes/${remoteName}/*`,
           '--tags',
         ]
-      : ['-C', repo.dir, 'fetch', ...(prune ? ['--prune'] : []), repo.remote];
+      : [
+          '-C',
+          repo.dir,
+          'fetch',
+          ...(flags.prune ? ['--prune'] : []),
+          ...(flags.tags === 'all' ? ['--tags'] : []),
+          ...(flags.dryRun ? ['--dry-run'] : []),
+          repo.remote,
+        ];
     const hostFetch = await execa(realGit(), fetchArgs, {
       reject: false,
       env: gitEnv,
@@ -2403,6 +2412,14 @@ async function runGitRpc(
         stderr: `host git fetch failed: ${hostFetch.stderr ?? ''}`,
       };
     }
+    if (flags.dryRun) {
+      // What the host would fetch; the box is not touched.
+      return {
+        exitCode: 0,
+        stdout: hostFetch.stdout ?? '',
+        stderr: `${hostFetch.stderr ?? ''}${hostFetch.stderr ? '\n' : ''}(dry run: nothing changed in the box)\n`,
+      };
+    }
     return await boxFetchFromHost({
       backend,
       handle,
@@ -2410,6 +2427,7 @@ async function runGitRpc(
       containerPath,
       remoteName,
       scratch: repo.scratch,
+      flags,
       stage,
       log: deps.log,
     });

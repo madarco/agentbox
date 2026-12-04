@@ -59,4 +59,17 @@ describe('resolveMergeTarget', () => {
     });
     expect(await resolveMergeTarget('upstream', '/workspace', probe)).toBe('upstream/agentbox/x');
   });
+
+  it('refuses, rather than merging the default branch, when a configured upstream is gone', async () => {
+    // The upgrade case: the box tracked origin/feat-x (once a host-local branch)
+    // and the first fetch mirroring the real origin dropped it.
+    const probe = fakeGit({
+      'rev-parse --abbrev-ref HEAD': 'feat-x',
+      'config --get branch.feat-x.merge': 'refs/heads/feat-x',
+      'rev-parse --verify --quiet origin/HEAD': 'deadbeef',
+    });
+    await expect(resolveMergeTarget('origin', '/workspace', probe)).rejects.toThrow(
+      /upstream of feat-x .* is gone; nothing was merged/,
+    );
+  });
 });

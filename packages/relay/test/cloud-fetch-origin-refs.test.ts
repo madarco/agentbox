@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BOX_REAL_GIT, realGit, type CloudBackend } from '@agentbox/core';
 import { executeCloudAction, setCloudBackendLoader } from '../src/host-actions.js';
-import { planFetch } from '../src/fetch-bundle.js';
+import { parseFetchFlags, planFetch } from '../src/fetch-bundle.js';
 import type { HostAction } from '../src/types.js';
 
 /**
@@ -259,14 +259,109 @@ describe('cloud git.fetch mirrors the host origin view', () => {
     expect(ref(box, 'refs/remotes/origin/feature')).toBe(pushed);
   });
 
-  it('drops a remote HEAD left pointing at a pruned branch, and leaves no temp refs', async () => {
+  it("points the box's remote HEAD where the host's points, and leaves no temp refs", async () => {
     expect((await fetch()).exitCode).toBe(0);
     git(box, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/old');
     git(bare, 'branch', '-D', 'old');
     const r = await fetch(['--prune']);
     expect(r.exitCode, r.stderr).toBe(0);
-    expect(() => git(box, 'symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD')).toThrow();
+    expect(git(box, 'symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/main');
     expect(git(box, 'for-each-ref', 'refs/agentbox-fetch/')).toBe('');
+  });
+
+  it('drops a remote HEAD left pointing at a pruned branch when the host has none', async () => {
+    expect((await fetch()).exitCode).toBe(0);
+    git(host, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+    git(box, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/old');
+    git(bare, 'branch', '-D', 'old');
+    const r = await fetch(['--prune']);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(() => git(box, 'symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD')).toThrow();
+  });
+
+  it('replaces origin/feature with origin/feature/x (a directory/file clash)', async () => {
+    git(seed, 'push', '-q', bare, 'main:refs/heads/feature');
+    expect((await fetch()).exitCode).toBe(0);
+    expect(ref(box, 'refs/remotes/origin/feature')).not.toBeNull();
+    git(bare, 'branch', '-D', 'feature');
+    git(seed, 'push', '-q', bare, 'main:refs/heads/feature/x');
+    const r = await fetch(['--prune']);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(ref(box, 'refs/remotes/origin/feature')).toBeNull();
+    expect(ref(box, 'refs/remotes/origin/feature/x')).not.toBeNull();
+  });
+
+  it('replaces origin/release/1.0 with origin/release (the clash the other way)', async () => {
+    git(seed, 'push', '-q', bare, 'main:refs/heads/release/1.0');
+    expect((await fetch()).exitCode).toBe(0);
+    git(box, 'pack-refs', '--all');
+    git(bare, 'branch', '-D', 'release/1.0');
+    git(seed, 'push', '-q', bare, 'main:refs/heads/release');
+    const r = await fetch(['--prune']);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(ref(box, 'refs/remotes/origin/release/1.0')).toBeNull();
+    expect(ref(box, 'refs/remotes/origin/release')).not.toBeNull();
+  });
+
+  it('changes nothing in the box on --dry-run', async () => {
+    const before = git(box, 'for-each-ref');
+    await commit(seed, 'upstream');
+    git(seed, 'push', '-q', bare, 'main');
+    const r = await fetch(['--dry-run']);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(r.stderr).toContain('dry run');
+    expect(git(box, 'for-each-ref')).toBe(before);
+  });
+
+  it('refuses a flag it would otherwise ignore, and never hands it to the host', async () => {
+    const r = await fetch(['--upload-pack=touch /tmp/x']);
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain("does not support '--upload-pack=touch /tmp/x'");
+  });
+
+  it('--tags brings an old tag outside the new history without sinking the fetch', async () => {
+    git(bare, 'branch', '-D', 'old');
+    git(host, 'fetch', '-q', '--prune', 'origin');
+    git(seed, 'tag', '-a', '-m', 'v0', 'v0', 'main~5');
+    git(seed, 'push', '-q', bare, 'v0');
+    const tip = await commit(seed, 'upstream');
+    git(seed, 'push', '-q', bare, 'main');
+    const r = await fetch(['--tags']);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(ref(box, 'refs/remotes/origin/main')).toBe(tip);
+    // v0's commit is below the shallow boundary: the tag is skipped, nothing else is.
+    expect(
+      uploads.filter((u) => u.endsWith('.bundle') && !u.endsWith('.tags.bundle')),
+    ).toHaveLength(1);
+    expect(ref(box, 'refs/tags/v0')).toBeNull();
+    // A tag whose commit the box does hold does arrive.
+    git(seed, 'tag', 'v1', 'main~1');
+    git(seed, 'push', '-q', bare, 'v1');
+    expect((await fetch(['--tags'])).exitCode).toBe(0);
+    expect(ref(box, 'refs/tags/v1')).toBe(git(bare, 'rev-parse', 'v1'));
+  });
+
+  it('moves a box tag only with --force, and prunes box tags only with --prune --prune-tags', async () => {
+    const tip = await commit(seed, 'tagged');
+    git(seed, 'tag', 'v2');
+    git(seed, 'push', '-q', bare, 'main', 'v2');
+    git(box, 'tag', 'v2', 'HEAD');
+    git(box, 'tag', 'box-only', 'HEAD');
+    expect((await fetch(['--tags'])).exitCode).toBe(0);
+    expect(git(box, 'rev-parse', 'v2')).not.toBe(tip);
+    expect((await fetch(['--tags', '--force'])).exitCode).toBe(0);
+    expect(git(box, 'rev-parse', 'v2')).toBe(tip);
+    expect((await fetch(['--prune-tags'])).exitCode).toBe(0);
+    expect(ref(box, 'refs/tags/box-only')).not.toBeNull();
+    expect((await fetch(['--prune', '--prune-tags'])).exitCode).toBe(0);
+    expect(ref(box, 'refs/tags/box-only')).toBeNull();
+  });
+
+  it('uploads no empty plan file', async () => {
+    expect((await fetch()).exitCode).toBe(0);
+    uploads.length = 0;
+    expect((await fetch()).exitCode).toBe(0);
+    expect(uploads).toEqual([]);
   });
 
   it("runs the fetch's in-box git through the real binary, never the shim", async () => {
@@ -301,15 +396,12 @@ describe('planFetch', () => {
         { sha: A, ref: 'HEAD' },
       ],
     });
+    expect(plan.deletes).toEqual(['delete refs/remotes/origin/gone']);
     expect(plan.updates.sort()).toEqual(
-      [
-        `update refs/remotes/origin/main ${B}`,
-        `update refs/remotes/origin/new ${C}`,
-        'delete refs/remotes/origin/gone',
-      ].sort(),
+      [`update refs/remotes/origin/main ${B}`, `update refs/remotes/origin/new ${C}`].sort(),
     );
     expect(plan.required.sort()).toEqual([B, C].sort());
-    expect(plan.tags).toEqual([{ sha: C, ref: 'refs/tags/v1' }]);
+    expect(plan.tags).toEqual([{ sha: C, ref: 'refs/tags/v1', op: 'create' }]);
     expect(plan.boxShas).toEqual([A]);
   });
 
@@ -321,5 +413,14 @@ describe('planFetch', () => {
     });
     expect(plan.tags).toEqual([]);
     expect(plan.tips).toEqual([]);
+  });
+
+  it('parses fetch flags, refusing what it does not honour', () => {
+    expect(parseFetchFlags(['--prune', '-q', '--tags'])).toMatchObject({
+      prune: true,
+      tags: 'all',
+    });
+    expect(parseFetchFlags(['--depth=1'])).toHaveProperty('error');
+    expect(parseFetchFlags(['origin'])).toHaveProperty('error');
   });
 });

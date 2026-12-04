@@ -944,60 +944,52 @@ async function runShallowClone(
  * at the host's own `refs/remotes/origin/<b>` instead (what the host last
  * fetched), or drop it when the host has none (a host-only branch). The box's
  * own branch comes from the clone's `refs/heads`, which this never touches.
+ * `origin/HEAD` then names the host's `origin/HEAD` (the remote's default
+ * branch, which a pull with no upstream merges), brought in when needed.
  */
 export async function alignCloneOriginRefs(
   hostRepo: string,
   cloneDir: string,
   depth: number | null,
 ): Promise<void> {
-  const list = await execa(
-    realGit(),
-    ['-C', cloneDir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/'],
-    { reject: false },
-  );
+  const git = (dir: string, ...a: string[]) =>
+    execa(realGit(), ['-C', dir, ...a], { reject: false });
+  const list = await git(cloneDir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/');
   const head = 'refs/remotes/origin/HEAD';
   const refs = (list.stdout ?? '').split('\n').filter((r) => r && r !== head);
-  for (const ref of refs) {
-    const upstream = await execa(
-      realGit(),
-      ['-C', hostRepo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`],
-      { reject: false },
-    );
+  for (const ref of refs) await mirrorHostRef(ref);
+
+  const target = await git(hostRepo, 'symbolic-ref', '--quiet', head);
+  const defaultRef = (target.stdout ?? '').trim();
+  if (target.exitCode === 0 && defaultRef && (await mirrorHostRef(defaultRef))) {
+    await git(cloneDir, 'symbolic-ref', head, defaultRef);
+    return;
+  }
+  // No default the host knows: never leave `origin/HEAD` pointing nowhere.
+  if ((await git(cloneDir, 'rev-parse', '--quiet', '--verify', head)).exitCode !== 0) {
+    await git(cloneDir, 'update-ref', '-d', '--no-deref', head);
+  }
+
+  /** Set the clone's `ref` to the host's; false (and no ref) when the host has none. */
+  async function mirrorHostRef(ref: string): Promise<boolean> {
+    const upstream = await git(hostRepo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
     const sha = (upstream.stdout ?? '').trim();
     if (upstream.exitCode !== 0 || !sha) {
-      await execa(realGit(), ['-C', cloneDir, 'update-ref', '-d', ref], { reject: false });
-      continue;
+      await git(cloneDir, 'update-ref', '-d', ref);
+      return false;
     }
-    const has = await execa(realGit(), ['-C', cloneDir, 'cat-file', '-e', `${sha}^{commit}`], {
-      reject: false,
-    });
-    if (has.exitCode === 0) {
-      await execa(realGit(), ['-C', cloneDir, 'update-ref', ref, sha], { reject: false });
-      continue;
+    if ((await git(cloneDir, 'cat-file', '-e', `${sha}^{commit}`)).exitCode === 0) {
+      return (await git(cloneDir, 'update-ref', ref, sha)).exitCode === 0;
     }
     // Upstream is ahead of (or diverged from) the host's branch: fetch it at the
     // clone's depth. On failure drop the ref rather than leave the host's branch
     // posing as the remote's; the box's first fetch brings it.
-    const fetchArgs = ['-C', cloneDir, 'fetch', '--quiet', '--no-tags'];
+    const fetchArgs = ['fetch', '--quiet', '--no-tags'];
     if (depth !== null) fetchArgs.push(`--depth=${String(depth)}`);
     fetchArgs.push(`file://${hostRepo}`, `+${ref}:${ref}`);
-    const fetched = await execa(realGit(), fetchArgs, { reject: false });
-    if (fetched.exitCode !== 0) {
-      await execa(realGit(), ['-C', cloneDir, 'update-ref', '-d', ref], { reject: false });
-    }
-  }
-  // A dropped ref would leave `origin/HEAD` pointing nowhere.
-  const resolves = await execa(
-    realGit(),
-    ['-C', cloneDir, 'rev-parse', '--quiet', '--verify', head],
-    {
-      reject: false,
-    },
-  );
-  if (resolves.exitCode !== 0) {
-    await execa(realGit(), ['-C', cloneDir, 'update-ref', '-d', '--no-deref', head], {
-      reject: false,
-    });
+    if ((await git(cloneDir, ...fetchArgs)).exitCode === 0) return true;
+    await git(cloneDir, 'update-ref', '-d', ref);
+    return false;
   }
 }
 

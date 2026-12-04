@@ -345,7 +345,12 @@ agentbox git push 2 --host-only --as feat/login   # ...under a chosen name
 
 Passing a branch to `pull` checks it out, then pulls latest — the clean way to rebase a box onto a fresh base and [reuse it for a new task](/docs/background-and-parallel). For all flags and the local `checkout`/`status` ops, see [CLI commands](/docs/cli).
 
-In a cloud box, `fetch` (and the fetch half of `pull`) makes the box's `origin/*` match what your machine's `origin/*` hold after it fetched: the remote's branches, not your local ones. Your local branches stay on your machine until you push them. A branch the remote deleted disappears from the box only after your machine prunes it, for example with `git fetch --prune` in the box, which is passed on. New tags come along with the commits they point at, and a tag the box already has is never moved. The fetch never touches the box's own branches. A docker box shares your repo's `.git`, so it already sees exactly what your machine sees. A new cloud box starts the same way: its `origin/<base>` is your machine's `origin/<base>`, so the box does not report your unpushed commits as already on the remote.
+In a cloud box, `fetch` (and the fetch half of `pull`) makes the box's `origin/*` match what your machine's `origin/*` hold after it fetched: the remote's branches, not your local ones, which stay on your machine until you push them. The fetch never touches the box's own branches, and `origin/HEAD` points where your machine's does.
+
+- **Deleted branches.** A branch leaves the box's `origin/*` once your machine's view no longer has it. On a control box that is every fetch (it fetches fresh each time). On your PC it is after your machine prunes, through its `fetch.prune` setting or `git fetch --prune` in the box, which is passed on. The first fetch after upgrading also removes the `origin/<name>` refs that were really your local branches. If the box's branch tracked one of those, `git pull` stops and says so instead of merging some other branch: point it at an existing branch with `git branch --set-upstream-to`, or drop it with `git branch --unset-upstream`.
+- **Tags.** New tags come along with the commits they point at, as with plain `git fetch`. That includes a tag that only your machine has, if it points at one of those commits; a tag on one of your local branches never comes along. A tag the box already has is never moved, unless you pass `--force`.
+
+A docker box shares your repo's `.git`, so it already sees exactly what your machine sees. A new cloud box starts the same way as a fetch leaves it: its `origin/<base>` is your machine's `origin/<base>`, so the box does not report your unpushed commits as already on the remote.
 
 ### Which flags the in-box shim accepts
 
@@ -359,6 +364,14 @@ The relay builds the remote and branch itself from the box's registered worktree
 | `clone` | `--branch <name>`, `--depth <n>`                                                  |
 
 A `clone` whose source is unmistakably local (a `file://` URL or a filesystem path) needs no host credentials, so it falls through to real `git` before the gate.
+
+In a cloud box the `fetch` flags mean:
+
+- `--prune` also prunes your machine's view of the remote.
+- `--tags` brings every tag the remote's branches reach, and `--no-tags` brings none.
+- `--force` moves a box tag to your machine's tag of the same name.
+- `--prune --prune-tags` deletes box tags your machine has none of.
+- `--dry-run` shows what your machine would fetch and changes nothing in the box.
 
 All of `push`/`pull`/`fetch` additionally take `--quiet`/`-q`, `--verbose`/`-v`, and `--progress`/`--no-progress`. Anything else exits `2` with `unsupported flag '<x>'`. Flags that would rewrite or delete remote refs (`--delete`, `--mirror`, `push --prune`, `push --force`) stay off the list on purpose — use `--force-with-lease` for a force-push.
 

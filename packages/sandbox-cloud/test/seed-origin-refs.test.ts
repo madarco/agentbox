@@ -105,7 +105,16 @@ describe('workspace seed origin refs', () => {
     const box = await seed();
     expect(ref(box, 'refs/heads/host-only')).toBe(local);
     expect(ref(box, 'refs/remotes/origin/host-only')).toBeNull();
-    // and no origin/HEAD left pointing at it
+    // origin/HEAD names the remote's default branch, which the box now has.
+    expect(git(box, 'symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/main');
+    expect(ref(box, 'refs/remotes/origin/main')).toBe(git(host, 'rev-parse', 'origin/main'));
+  });
+
+  it('leaves no origin/HEAD pointing nowhere when the host knows no default', async () => {
+    git(host, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+    git(host, 'checkout', '-q', '-b', 'host-only');
+    commit(host, 'mine');
+    const box = await seed();
     expect(() => git(box, 'symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD')).toThrow();
   });
 });
