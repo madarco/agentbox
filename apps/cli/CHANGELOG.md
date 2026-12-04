@@ -11,6 +11,31 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Added
+
+- **A team on one hub.** On a deployed hub with users, every box, job, approval, manager and device belongs to a person. `agentbox create --owner <user-id|email>` (and `agentbox <agent> --owner`) builds a box for another member; members work on any box, but only its owner attaches. `agentbox assign <box> [--to <user-id>]` moves a box to a new owner, detaching whoever was attached, and `ls` gains an OWNER column.
+- **Each owner's own context in their boxes.** A box runs on its owner's subscriptions (custody slots per person; `credentials use --global` sets your own default), commits and opens PRs as its owner (GitHub App or the owner's git identity, set with `agentbox hub git-identity`), and uses its owner's skills and history.
+- **Tasks for someone else.** `agentbox tasks add --for <member>` puts a task on another person's list. Their manager runs it as them, and the timeline names who added it.
+- **Removing a member, end to end.** Their computers and sessions stop working at once, their subscriptions leave custody and their boxes, and those boxes stop and become unassigned. Their history keeps their name.
+- **Member pages in the web UI.** Members, owners, reassign, "Running as" and a profile group with your git identity and devices.
+- **Your own box instructions.** `agentbox instructions show|edit|set|clear|apply` stores Markdown that is appended to the system prompt of every box you own, for every agent.
+- **One-time sign-in links for testing a hub with users.** `agentbox hub sign-in-link <email>`, off unless the hub sets `hub.signInLinks` (`hub update --sign-in-links`).
+- **`agentbox hub update --rebake`** queues a bake of every provider base on the hub after an update.
+
+### Changed
+
+- **The hub's default GitHub token becomes a git account** on a hub with users, so pushes keep working after an update without adding one by hand.
+- **Host copies go to the box owner's computers** before the cache, and only the computer that created a box auto-approves its requests.
+- **A bake deletes only a base image this machine made**, and a recorded base that is gone is noticed and baked again instead of failing the create.
+
+### Fixed
+
+- **An out-of-memory kill takes a build, not the agent**, and a box whose agent died stops showing `working`.
+- **A cloud box's `origin/*` mirrors the host's `origin`**, not the host's local branches.
+- **A replaced setup token or API key reaches running boxes**, and `credentials add` names the id the account was stored under.
+- **A computer with no cloud token can attach to and start hub boxes**, and `-d` without a terminal exits 0 after a successful create.
+- **agentbox's own git calls inside a box bypass the box's git shim.**
+
 ## [0.35.0] - 2026-12-03
 
 ### Added
