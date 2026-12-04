@@ -19,6 +19,7 @@ import {
 import { startServer } from '../socket.js';
 import { StatusReporter } from '../status-reporter.js';
 import { ResourceSampler } from '../resource-sampler.js';
+import { OomGuard } from '../oom-guard.js';
 import { CredentialsWatcher } from '../credentials-watcher.js';
 import { ToolLinksWatcher } from '../tool-links-watcher.js';
 import { startBoxRelayForwarder, type BoxRelayForwarderHandle } from '../box-relay-forwarder.js';
@@ -102,6 +103,31 @@ export const daemonCommand = new Command('daemon')
       sampler: new ResourceSampler(),
     });
     reporter.start();
+
+    // Keep the agent, its tmux server and ctl alive through an OOM: the kernel
+    // must pick a build or test. AGENTBOX_OOM_GUARD=0 turns it off.
+    const oomGuard =
+      process.env.AGENTBOX_OOM_GUARD === '0'
+        ? null
+        : new OomGuard({
+            agents: () => reporter.watchedSessions().map((w) => w.agent),
+            // A service agent (openclaw) is one of ctl's own units: without this
+            // it would be raised to +500 with the builds.
+            agentServices: () =>
+              agentUnits.flatMap((u) =>
+                u.services.flatMap((s) => {
+                  const pid = sup.get(s.name)?.getStatus().pid;
+                  return pid ? [{ agent: u.agent, pid }] : [];
+                }),
+              ),
+            log: (line) => process.stderr.write(`agentbox-ctl: ${line}\n`),
+          });
+    try {
+      oomGuard?.start();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`agentbox-ctl: oom guard failed to start: ${msg}\n`);
+    }
 
     // Fan refreshed agent credentials out through the host relay (claude's
     // OAuth refresh rotates the refresh token, invalidating every other copy).
@@ -398,6 +424,7 @@ export const daemonCommand = new Command('daemon')
         await credentialsWatcher.flush();
       }
       toolLinks.stop();
+      oomGuard?.stop();
       reporter.stop();
       reporter.flush();
       server.close();

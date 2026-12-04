@@ -159,7 +159,7 @@ Before AgentBox creates any billable resource (firewall, SSH key, server), it va
 
 ## Memory and swap
 
-Every Hetzner box gets a `/swapfile` when it boots: min(RAM, 8 GiB), at least 2 GiB, never more than a quarter of the free disk, with `vm.swappiness=10` so it only catches overflow. Without it, an agent running subagents on the default `cx23` (4 GB) can be killed by the kernel's out-of-memory killer while `agentbox list` still says `working`. The swap survives stop/start and reboots, and control boxes made with `agentbox hub deploy hetzner` get it too.
+Every Hetzner box gets a `/swapfile` when it boots: min(RAM, 8 GiB), at least 2 GiB, never more than a quarter of the free disk, with `vm.swappiness=10` so it only catches overflow. Without it, an agent running subagents on the default `cx23` (4 GB) can run out of memory. Even then the kernel kills a build rather than the agent: see [When a box runs out of memory](/docs/run-an-agent#when-a-box-runs-out-of-memory). The swap survives stop/start and reboots, and control boxes made with `agentbox hub deploy hetzner` get it too.
 
 Set the size, or turn it off, with `box.swap`:
 

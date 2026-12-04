@@ -45,4 +45,6 @@ Check the status with `agentbox-ctl status`.
 
 To view any web services, open the browser to https://<AGENTBOX_BOX_HOST>. The AGENTBOX_BOX_HOST env var is available in the box and the same url will work from the host as well via a local proxy.
 
+The box's RAM is limited (check with `free -h`): run memory-heavy builds and test suites one at a time, not in parallel subagents or worktrees.
+
 Box identity: /etc/agentbox/box.env and the AGENTBOX_* env vars.

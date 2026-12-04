@@ -289,7 +289,15 @@ export type CtlResponse = { ok: true; data: unknown } | { ok: false; error: stri
  */
 export interface AgentSessionStatus {
   running: boolean;
+  /**
+   * Set when `running` is false only because the probe itself failed (tmux did
+   * not start, or answered something other than "no such session/server"), so
+   * the session may well still be up. Absent on a definite answer.
+   */
+  probeFailed?: true;
   sessionName: string;
+  /** tmux's rename-proof session id (`$3`), when running. */
+  tmuxSessionId?: string;
   /** ISO-8601 timestamp from tmux's `#{session_created}`, or null when not running. */
   startedAt: string | null;
   /**

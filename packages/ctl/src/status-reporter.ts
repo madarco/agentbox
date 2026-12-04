@@ -124,6 +124,15 @@ export class StatusReporter {
   private readonly agents = new Map<AgentId, AgentRuntimeState>();
   /** Last-seen tmux liveness per agent, for the running->stopped edge. */
   private readonly lastRunning = new Map<AgentId, boolean>();
+  /** Each agent's last probed pane title, reused while a probe fails. */
+  private readonly lastTitle = new Map<AgentId, string | null>();
+  /** Each agent's tmux session id (`$N`), so a renamed session is still found. */
+  private readonly lastTmuxId = new Map<AgentId, string>();
+  /** Agents whose session was seen to end and has not come back. */
+  private readonly ended = new Set<AgentId>();
+  /** The push in flight, and whether another was asked for meanwhile. */
+  private pushing: Promise<void> | null = null;
+  private pushAgain = false;
   private debounceTimer: NodeJS.Timeout | null = null;
   private periodicTimer: NodeJS.Timeout | null = null;
   private readonly onChange = (): void => this.schedulePush();
@@ -306,7 +315,30 @@ export class StatusReporter {
     this.debounceTimer.unref();
   }
 
-  private async push(): Promise<void> {
+  /**
+   * One push at a time: two overlapping probe passes could otherwise apply a
+   * running->gone edge out of order and wipe a live agent's state. A push
+   * asked for while one runs is coalesced into one more afterwards.
+   */
+  private push(): Promise<void> {
+    if (this.pushing) {
+      this.pushAgain = true;
+      return this.pushing;
+    }
+    this.pushing = (async () => {
+      try {
+        do {
+          this.pushAgain = false;
+          await this.pushOnce();
+        } while (this.pushAgain);
+      } finally {
+        this.pushing = null;
+      }
+    })();
+    return this.pushing;
+  }
+
+  private async pushOnce(): Promise<void> {
     if (!this.relay.enabled) return;
     try {
       const snapshot = await this.snapshot();
@@ -375,29 +407,62 @@ export class StatusReporter {
   private async agentStatusMap(): Promise<AgentStatusMap> {
     const out: AgentStatusMap = {};
     for (const { agent, sessionName, paneTitle } of this.sessions) {
-      const probe = await probeAgentSession(sessionName);
+      const probeStart = Date.now();
+      const probe = await probeAgentSession(sessionName, this.lastTmuxId.get(agent));
 
       // Clear the per-box session pointer/marker when an agent's tmux session
       // ends (running -> not running). This keeps a box restart from resuming an
       // agent the user already exited — restore should only bring back what was
       // actually running when the box went down. A fresh daemon starts from
       // `false`, so a just-restored agent (rising edge) is never cleared.
-      if (this.lastRunning.get(agent) && !probe.running) {
-        clearAgentSessionPointer(agent);
-        const ended = this.agents.get(agent);
-        if (ended) ended.sessionId = undefined;
+      //
+      // The reported state goes too. An agent that dies without a last hook (an
+      // OOM kill of its tmux server, a crash) would otherwise keep its final
+      // `working` forever; reset to `unknown`, an entry with no running session
+      // drops out of the snapshot, exactly like an agent that never started.
+      // A probe that failed says nothing either way: keep the last answer, and
+      // never take the edge on it (a timeout under memory pressure must not
+      // erase a pending question).
+      const running = probe.probeFailed ? (this.lastRunning.get(agent) ?? false) : probe.running;
+      //
+      // After the edge, while the session stays gone, a state that arrived is a
+      // late hook from the dying agent (its Stop hook racing the kill): it goes
+      // at the next probe too, or it would stick with no session to clear it.
+      // Only a state set BEFORE this probe started is reset: a hook that landed
+      // while the probe ran may come from an agent that is already back.
+      if (!probe.probeFailed) {
+        if (this.lastRunning.get(agent) && !running) {
+          clearAgentSessionPointer(agent);
+          this.ended.add(agent);
+        }
+        if (running) this.ended.delete(agent);
+        const cur = this.agents.get(agent);
+        const setAt = cur?.updatedAt ? Date.parse(cur.updatedAt) : -Infinity;
+        if (this.ended.has(agent) && cur && cur.state !== 'unknown' && setAt < probeStart) {
+          this.agents.set(agent, {
+            state: 'unknown',
+            updatedAt: new Date().toISOString(),
+            marked: false,
+          });
+        }
+        this.lastRunning.set(agent, running);
+        this.lastTitle.set(agent, probe.title);
+        if (probe.tmuxSessionId) this.lastTmuxId.set(agent, probe.tmuxSessionId);
+        else if (!running) this.lastTmuxId.delete(agent);
       }
-      this.lastRunning.set(agent, probe.running);
 
       const cur = this.agents.get(agent);
-      if (!probe.running && (!cur || cur.state === 'unknown')) continue;
+      if (!running && (!cur || cur.state === 'unknown')) continue;
 
-      const title = probe.title ? cleanPaneTitle(probe.title, paneTitle) : null;
-      const sessionId = this.currentSessionId(agent, cur?.sessionId, title, probe.running);
+      // A failed probe has no title either: keep the last one, so the title and
+      // the session id resolved from it do not flicker.
+      const rawTitle = probe.probeFailed ? (this.lastTitle.get(agent) ?? null) : probe.title;
+      const title = rawTitle ? cleanPaneTitle(rawTitle, paneTitle) : null;
+      const sessionId = this.currentSessionId(agent, cur?.sessionId, title, running);
       const entry: AgentStatusEntry = {
         state: cur?.state ?? 'unknown',
         updatedAt: cur?.updatedAt ?? null,
-        sessionRunning: probe.running,
+        sessionRunning: running,
         ...(title ? { sessionTitle: title } : {}),
         ...(sessionId ? { sessionId } : {}),
         ...(cur?.plan ? { plan: cur.plan } : {}),

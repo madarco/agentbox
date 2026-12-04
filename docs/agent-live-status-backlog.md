@@ -111,3 +111,41 @@ done; Phase 4 (surfaces) tracks its own items in the plan.
   came from; a `taskSource` field would make this exact when the hub picked another agent's title.
 - **The catalog fixture's `fix-webhooks` box reports `thinking`**, not an `AgentActivityState`
   (pre-existing); align it with the tray's fixture when that story is next retold.
+
+## A dead agent (fix/box-agent-oom)
+
+- **Done:** when an agent's tmux session goes from running to gone, ctl resets that agent's state
+  to `unknown` (dropping plan, question and session id), so the entry leaves the snapshot and no
+  client keeps showing the last `working`. No new activity state: an unknown state string is
+  dropped by every older TS reader and could fail the tray's decoder, while an absent entry is
+  what every client already shows for an agent that never started.
+- **Open: ctl itself dies.** The relay keeps the last snapshot, so its states stay frozen. ctl
+  re-sends every 15s, so the hub could treat a running box's snapshot older than a few intervals
+  as "agents unknown"; not built, because a paused or unreachable cloud box (whose snapshot is
+  legitimately old) has to be told apart first. ctl is now `oom_score_adj` -900, which makes this
+  much rarer.
+- **Done (review of #637):** status pushes are serialized (a coalesced re-run, never two probe passes
+  at once), and the reset only touches a state set before the probe that saw the session gone, so
+  a slow probe of a dead session cannot wipe an agent that came back. While the session stays gone,
+  a late hook from the dying agent is dropped at the next probe. A `tmux rename-session` no longer
+  reads as dead: ctl remembers the session's `$N` id and asks by it when the name misses.
+- **Open: `isSessionGone` is too generous.** It treats any `error connecting to` as gone, but only
+  a missing socket (ENOENT) proves no server; a permission or EAGAIN error under memory pressure
+  should be `probeFailed`. `runTool` in `packages/ctl/src/tmux.ts` also has no timeout, so a hung
+  tmux stalls the (now serialized) status push.
+
+## OOM guard (fix/box-agent-oom), open items
+
+- **Which processes are agents.** The guard recognises an agent by its program name (comm or argv)
+  among the ids of `reporter.watchedSessions()`, in any tmux pane, so `--session-name` /
+  `<agent>.sessionName` overrides and renamed sessions are covered. Still missing: a plugin agent
+  that is not in the watched list (no `activitySource`), whose process is raised as a tool, and an
+  agent whose binary does not carry its id. A registry field naming the agent's program(s) would
+  close both.
+- **The docker system prompt's `free -h`** shows the Docker VM's (or host's) memory, not the
+  container's `--memory` limit. Point it at `/sys/fs/cgroup/memory.max` there, or have ctl write the
+  effective limit into the box env.
+- **First sweep on a cloud box.** Before the first sudo batch lowers the agent, its score is 0, so
+  the orphan rule raises every box-user process at 0 once (ssh shells included). Harmless, and the
+  steady state on docker anyway, but noted.
+
