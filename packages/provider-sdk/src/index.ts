@@ -38,6 +38,9 @@ export type {
   BoxRuntimeState,
   PrepareOptions,
   PrepareResult,
+  BakeResource,
+  BakeResourceEvent,
+  BakeCleanupResult,
   ResyncResult,
   ResolvedCarryEntry,
 } from '@agentbox/core';

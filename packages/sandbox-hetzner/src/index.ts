@@ -16,7 +16,7 @@ import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
 import { hetznerBackend, HETZNER_DEFAULT_BOX_IMAGE_REF } from './backend.js';
 import { checkHetznerPlacement } from './placement-check.js';
-import { prepareHetznerProvider } from './prepare.js';
+import { cleanupHetznerBakeResources, prepareHetznerProvider } from './prepare.js';
 import {
   currentHetznerBaseFingerprintLive,
   currentHetznerBaseFileHashes,
@@ -31,6 +31,7 @@ const cloudProvider = createCloudProvider(hetznerBackend, {
 export const hetznerProvider: Provider = {
   ...cloudProvider,
   prepare: prepareHetznerProvider,
+  cleanupBakeResources: (resources, opts) => cleanupHetznerBakeResources(resources, opts),
   baseFingerprint: () => currentHetznerBaseFingerprintLive(),
 };
 

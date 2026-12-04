@@ -597,6 +597,40 @@ export interface PrepareOptions {
    * Daytona's `onLogs` chunks). Wired to the CLI spinner / latest.log.
    */
   onLog?: (line: string) => void;
+  /**
+   * Billable resources the bake creates, reported as they come and go. The hub
+   * worker writes them to a ledger on disk so that a bake killed mid-flight (a
+   * hub restart, an update) can be cleaned up by the next hub start through
+   * {@link Provider.cleanupBakeResources}: a killed process never reaches the
+   * provider's own failure cleanup. Report `created` right after the API call
+   * that made the resource, and `released` once it is deleted or has become
+   * the recorded artifact (a snapshot written to prepared state).
+   */
+  onResource?: (event: BakeResourceEvent) => void;
+}
+
+/**
+ * A cloud resource a bake created, enough to find and delete it again. `kind`
+ * and `id` are the provider's own (`server` + a numeric id, `snapshot` + a
+ * name, ...); only that provider's `cleanupBakeResources` reads them.
+ */
+export interface BakeResource {
+  kind: string;
+  id: string;
+  /** Region / location the resource lives in, when the API needs it to address it. */
+  region?: string;
+}
+
+export interface BakeResourceEvent {
+  type: 'created' | 'released';
+  resource: BakeResource;
+}
+
+/** Outcome of {@link Provider.cleanupBakeResources}. */
+export interface BakeCleanupResult {
+  /** Deleted, or already gone. */
+  deleted: BakeResource[];
+  failed: Array<{ resource: BakeResource; error: string }>;
 }
 
 /** Result of `Provider.prepare`. */
@@ -786,6 +820,16 @@ export interface Provider {
    * omit it and the CLI surfaces a clear "prepare not supported" error.
    */
   prepare?(opts: PrepareOptions): Promise<PrepareResult>;
+  /**
+   * Delete what an interrupted `prepare` left behind: the resources it reported
+   * through `PrepareOptions.onResource` and never released. Idempotent; a
+   * resource that is already gone counts as deleted. Providers whose bake
+   * creates nothing billable (docker, e2b) omit it.
+   */
+  cleanupBakeResources?(
+    resources: BakeResource[],
+    opts?: { onLog?: (line: string) => void },
+  ): Promise<BakeCleanupResult>;
   /**
    * Compute the CURRENT build-context fingerprint for this provider's base
    * image / snapshot WITHOUT building anything. Side-effect-free: resolves

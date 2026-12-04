@@ -46,7 +46,7 @@ agentbox hetzner claude
 
 ## Prepare snapshot
 
-Hetzner can't build an image from a Dockerfile, so a one-time base snapshot must be baked before the first `create`. `agentbox prepare --provider hetzner` boots a throwaway VPS, runs the install script, snapshots the result, then cleans up.
+Hetzner can't build an image from a Dockerfile, so a one-time base snapshot must be baked before the first `create`. `agentbox prepare --provider hetzner` boots a throwaway VPS, runs the install script, snapshots the result, then cleans up. If the hub running the bake stops or restarts mid-bake, the next hub start deletes the throwaway VPS, its firewall and any unrecorded snapshot, and the bake reports `interrupted:`; run it again.
 
 ```bash
 agentbox prepare --provider hetzner

@@ -315,6 +315,8 @@ agentbox hub deploy hetzner --package nightly           # a different npm spec
 
 A CLI you built yourself from the monorepo has no published version to install, so it falls back to building `nightly` automatically.
 
+A source build runs the hub from the same bundle layout the npm package ships, and the image build stops, naming the module, if the hub could not load one of its dependencies there. The control box's data directory and its `.env` stay out of the image: the build never copies them, even though they live inside the clone on the VPS.
+
 <Callout type="warn" title="Building from source pins you to that ref">
   The deploy is a two-sided contract: with `--ref`, the VPS builds `apps/hub` from the cloned ref
   while your CLI generates the Caddy config and `.env` that wrap it, and they only line up when both
@@ -549,6 +551,8 @@ agentbox hub update --channel stable    # newest published release
 agentbox hub update --package 0.28.0    # an exact version
 agentbox hub update --ref my-branch     # switch to building from source
 ```
+
+An update restarts the hub, so a bake running on the control box at that moment stops. It fails with a reason starting `interrupted:`, and the updated hub deletes the temporary server, firewall, builder sandbox or unrecorded snapshot it had created. Run the bake again from **Settings** or with `agentbox prepare`.
 
 **Rotating the shared keys.** `agentbox hub update --rotate-keys` writes a new admin token and API
 key into `control-plane.env`, keeping the old file as `control-plane.env.prev` until the hub
