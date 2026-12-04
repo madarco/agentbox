@@ -5,6 +5,7 @@ import { deleteJob, dropLoginClear, readJob } from '@agentbox/relay';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
   autoWriteSshConfig,
+  isControlBoxProcess,
   readState,
   setBoxDisplayName,
   syncAgentboxSshConfig,
@@ -13,6 +14,7 @@ import { ensureBoxBrowserShowingApp } from '@agentbox/sandbox-docker';
 import { lifecycleHistoryFlush } from '../../(history)/lib/history-flush';
 import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
 import { clearPendingLogins } from './box-removal';
+import { controlBoxCopyOf, controlBoxCopyRefusal } from './control-box-copy';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
   errMsg,
@@ -168,6 +170,8 @@ export function createLifecycleBackend(
       // REAL cloud resource — not just a state reap.
       const box = await findOrHydrateBox(id, hydrate);
       if (box && isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
+      const owner = box ? controlBoxCopyOf(box, isControlBoxProcess()) : null;
+      if (box && owner) return { ok: false, error: controlBoxCopyRefusal(box.name, owner) };
       if (!box) {
         // Nothing under this id to tear down. Reap any dangling Store registration
         // + custody so it stops showing, but report `not found` — we did NOT
