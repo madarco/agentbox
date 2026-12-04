@@ -175,9 +175,9 @@ export const devicesRouter = hub.devices.router({
       case 'approved':
         return { token: res.token, device: deviceJson(res.device) };
       case 'authorization_pending':
-        throw apiError(res.status, 'waiting for the owner to approve this device in the hub');
+        throw apiError(res.status, 'waiting for this device to be approved on the hub');
       case 'access_denied':
-        throw apiError(res.status, 'the owner denied this device');
+        throw apiError(res.status, 'the hub denied this device');
       case 'expired_token':
         throw apiError(res.status, 'this enrollment code expired; run `agentbox hub login` again');
     }

@@ -339,6 +339,15 @@ export async function runServiceAgent(
     // project root is that directory verbatim — it lives under the ORIGINAL
     // project's `.agentbox/`, so walking up would seed from the template.
     let restored: RestoreRequest | undefined;
+    if (opts.restore && opts.owner?.trim()) {
+      // Before anything is staged: --restore builds the box here.
+      throw new UserFacingError(
+        ownerRouteRefusal(opts.owner, {
+          where: 'local',
+          fellBackReason: '--restore builds the box from a backup on this machine',
+        })!,
+      );
+    }
     if (opts.restore) {
       const refRefusal = boxRefWithRestoreRefusal(boxRef);
       if (refRefusal) throw new Error(refRefusal);
@@ -395,7 +404,7 @@ export async function runServiceAgent(
 
     if (existing && opts.owner?.trim()) {
       throw new UserFacingError(
-        `--owner is for a new box, and ${existing.name} already exists; reassign it with \`agentbox assign ${existing.name} --to <user>\``,
+        `--owner is for a new box, and ${existing.name} already exists; reassign it with \`agentbox assign ${existing.name} --to <user-id>\``,
       );
     }
     if (existing) {
@@ -521,14 +530,6 @@ export async function runServiceAgent(
       // Not for `--restore`: its workspace is a staged bundle on THIS machine,
       // and a hub create seeds the box from a clone of `origin`.
       let adopted: BoxRecord | HubBoxForOther | null = null;
-      if (restored && opts.owner?.trim()) {
-        throw new UserFacingError(
-          ownerRouteRefusal(opts.owner, {
-            where: 'local',
-            fellBackReason: '--restore builds the box from a backup on this machine',
-          })!,
-        );
-      }
       if (!restored) {
         const route = await resolveCreateRouting({
           providerName,

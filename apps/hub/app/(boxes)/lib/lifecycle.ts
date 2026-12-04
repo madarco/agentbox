@@ -7,6 +7,7 @@ import {
   autoWriteSshConfig,
   isControlBoxProcess,
   readState,
+  removeBoxRecord,
   setBoxDisplayName,
   syncAgentboxSshConfig,
 } from '@agentbox/sandbox-core';
@@ -171,7 +172,14 @@ export function createLifecycleBackend(
       const box = await findOrHydrateBox(id, hydrate);
       if (box && isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
       const owner = box ? controlBoxCopyOf(box, isControlBoxProcess()) : null;
-      if (box && owner) return { ok: false, error: controlBoxCopyRefusal(box.name, owner) };
+      if (box && owner) {
+        // This machine's copy goes either way: the box is the control box's, and
+        // a copy of one it already destroyed could otherwise never be removed.
+        await removeBoxRecord(box.id).catch(() => false);
+        await reapStoreState(handle, id);
+        await syncAgentboxSshConfig().catch(() => {});
+        return { ok: false, error: controlBoxCopyRefusal(box.name, owner) };
+      }
       if (!box) {
         // Nothing under this id to tear down. Reap any dangling Store registration
         // + custody so it stops showing, but report `not found` — we did NOT

@@ -390,15 +390,16 @@ export async function createCloudBoxViaHubAndAdopt(
   const boxId = res.job?.boxId;
   if (!boxId) throw new Error('the control box created the box but returned no id to adopt');
   if (args.owner?.trim()) {
+    // Never adopted or attached here, whatever `access` says (an operator key
+    // may attach anywhere): the box runs in its owner's context. The owner the
+    // hub RECORDED is what is reported, so a hub that ignored the field shows.
     const box = (await client.resolveBox(boxId)).find((b) => b.id === boxId);
-    if (box?.access?.attach === false) {
-      return {
-        forOther: true,
-        id: boxId,
-        name: box.name ?? boxId,
-        owner: box.owner?.name ?? args.owner.trim(),
-      };
-    }
+    return {
+      forOther: true,
+      id: boxId,
+      name: box?.name ?? boxId,
+      owner: box?.owner?.name ?? 'nobody (this hub records no box owners)',
+    };
   }
 
   return adoptCreatedHubBox({

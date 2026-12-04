@@ -34,5 +34,5 @@ export function controlBoxCopyOf(
  * on `not_found`, which is the control box, so its destroy still lands there.
  */
 export function controlBoxCopyRefusal(name: string, url: string): string {
-  return `box ${name} is not found on this hub as its own: the control box at ${url} built it and owns it, so destroy it there (\`agentbox destroy ${name}\` from a current CLI goes there by itself)`;
+  return `box ${name} is not found on this hub as its own: the control box at ${url} built it and owns it, so this computer's copy was removed and the box is destroyed there (\`agentbox destroy ${name}\` from a current CLI goes there by itself)`;
 }
