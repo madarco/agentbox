@@ -391,6 +391,17 @@ const gitIdentitySettingSchema = z.object({
   unchanged: z.literal(true).optional(),
 });
 
+export const boxInstructionsSchema = z.object({
+  text: z.string().nullable().describe('The Markdown, or null when there is none.'),
+  scope: z
+    .enum(['user', 'hub'])
+    .describe(
+      "`user`: the caller's own (a hub with users). `hub`: the one text of a hub without users.",
+    ),
+  maxBytes: z.number().int().describe('The size cap, in UTF-8 bytes (16384).'),
+});
+export type BoxInstructionsView = z.infer<typeof boxInstructionsSchema>;
+
 const gitAccessSchema = z.object({
   mode: z.enum(['local', 'gh', 'app']),
   host: z.string().describe('`github.com` unless `GH_HOST` is set.'),
@@ -901,6 +912,40 @@ export const systemContract = {
         ),
       )
       .output(asReturned(gitIdentitySettingSchema)),
+
+    boxInstructions: hubContract
+      .route({
+        method: 'GET',
+        path: '/settings/box-instructions',
+        tags: ACCOUNTS,
+        summary: 'Your own box instructions',
+        description:
+          "The Markdown appended to the system prompt of every agent (claude's `/etc/claude-code/CLAUDE.md`, codex's `developer_instructions`, opencode's `instructions`, a pi extension, openclaw's box facts) in every box you own, under `## Your own instructions`, after the provider's text. On a hub with users it is the caller's own (the API key, the hub token and a device with no owner act for the hub's first owner); a hub without users has one.",
+        successDescription: 'Your instructions',
+      })
+      .errors(apiErrors('unauthorized', 'not_found'))
+      .output(asReturned(boxInstructionsSchema)),
+
+    setBoxInstructions: hubContract
+      .route({
+        method: 'PUT',
+        path: '/settings/box-instructions',
+        tags: ACCOUNTS,
+        summary: 'Set your own box instructions',
+        description:
+          'Plain text (Markdown), at most 16 KiB; `text: null` or empty clears it. New boxes you own get it at create; a box you own now gets it with `POST /boxes/{id}/instructions/apply`.',
+        successDescription: 'Your instructions now',
+      })
+      .errors(apiErrors('invalid_request', 'unauthorized', 'not_found'))
+      .input(
+        asReturned(
+          z.object(
+            { text: z.string().nullable() },
+            { error: 'body must be {text: string | null}' },
+          ),
+        ),
+      )
+      .output(asReturned(boxInstructionsSchema)),
 
     gitAccess: hubContract
       .route({

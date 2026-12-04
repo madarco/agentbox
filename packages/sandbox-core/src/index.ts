@@ -582,3 +582,11 @@ export {
   writeBakeLedger,
   type BakeLedger,
 } from './bake-ledger.js';
+export {
+  adoptHubWideBoxInstructions,
+  applyOwnerBoxInstructions,
+  boxInstructionsForOwner,
+  boxInstructionsPath,
+  readBoxInstructions,
+  writeBoxInstructions,
+} from './box-instructions-store.js';

@@ -282,6 +282,61 @@ change to AgentBox — run `agentbox config list` to see what an agent declares.
   concepts](/docs/core-concepts) and [run an agent](/docs/run-an-agent).
 </Callout>
 
+## Your own box instructions
+
+Every box has a system prompt: `/etc/claude-code/CLAUDE.md`, which Claude Code
+reads as managed instructions. It holds facts about the box (it is a sandbox,
+`/workspace` is its own branch, `git push` goes through your computer). You can
+add your own rules for every agent (Claude Code, Codex, OpenCode, Pi, OpenClaw),
+in every box you own, on every provider:
+
+```console
+$ agentbox instructions edit          # opens $EDITOR
+$ agentbox instructions set rules.md  # or `-` for stdin
+$ agentbox instructions show
+$ agentbox instructions clear
+```
+
+The web hub has the same field under **Settings > General > Boxes**. Plain text
+(Markdown), at most 16 KiB.
+
+What a box gets:
+
+- **Claude Code**: your text is appended to `/etc/claude-code/CLAUDE.md`, after the
+  provider's facts, under `## Your own instructions`. The facts are never replaced.
+- **Codex**: the same text as `developer_instructions` in the box's own
+  `/etc/codex/config.toml`. If your own `~/.codex/config.toml` sets
+  `developer_instructions`, yours wins and the box text is not seen.
+- **OpenClaw**: the same text, in the box facts it reads on every start.
+- **OpenCode**: the same text, in a file of the box (`/etc/agentbox/box-instructions.md`)
+  listed in `instructions` of the box's own `~/.config/opencode/opencode.json`.
+  Your own `instructions` still apply; the box file is added to them.
+- **Pi**: the same text, added after Pi's own system prompt (and your
+  `APPEND_SYSTEM.md`) by an AgentBox extension in `~/.pi/agent/extensions/`.
+
+An agent added to a box that already runs gets it with
+`agentbox instructions apply <box>`. If a new box cannot receive its owner's text,
+the create still succeeds and shows a warning; if it holds text from the checkpoint
+it was made from and that cannot be removed, the create fails.
+
+When it applies:
+
+- **At create**, on every provider, with no image rebuild or re-bake. A box made
+  from a checkpoint gets its owner's text, never the one it was captured with.
+- **At a [reassign](/docs/teams)**: the box takes its new owner's text, or loses the
+  old one when the new owner has none. A box that is not running stops the reassign.
+- **On demand**, for a box that already runs: `agentbox instructions apply <box>`.
+  Starting or resuming a box does not change it: an edit reaches an existing box
+  only through `apply`.
+
+Where it is kept: on the hub that builds your boxes, next to your git identity
+(`~/.agentbox/hub/users/<id>/box-instructions.md` on a hub with people,
+`~/.agentbox/hub/box-instructions.md` on a hub without). On a hub with several
+people each person edits only their own, and a box only ever gets its owner's.
+With a [control box](/docs/deployed-hub) configured, `agentbox instructions` edits
+the copy there; `--local` edits this computer's hub, which builds your local
+docker boxes.
+
 ## attach
 
 | Key                  | Type                               | Default | Meaning                                                                                                                                                       |

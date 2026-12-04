@@ -287,3 +287,21 @@ export {
   RESOURCE_AGENT_STATES,
   RESOURCE_TASK_STATES,
 } from './box-resources.js';
+export type { BoxInstructionsCheck, BoxInstructionsExecResult } from './box-instructions.js';
+export {
+  applyBoxInstructions,
+  BOX_INSTRUCTIONS_BEGIN,
+  BOX_INSTRUCTIONS_DONE_MARKER,
+  BOX_INSTRUCTIONS_END,
+  BOX_INSTRUCTIONS_FILE,
+  BOX_INSTRUCTIONS_HEADING,
+  BOX_INSTRUCTIONS_MAX_BYTES,
+  boxHoldsInstructions,
+  boxInstructionsArgv,
+  boxInstructionsPresentArgv,
+  boxInstructionsBlock,
+  boxInstructionsProgramForTest,
+  boxInstructionsScript,
+  BOX_INSTRUCTIONS_EXTENSION_REL,
+  checkBoxInstructions,
+} from './box-instructions.js';

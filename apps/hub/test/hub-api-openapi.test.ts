@@ -71,6 +71,10 @@ const ADDED_SINCE: readonly string[] = [
   // A person's skill into the team library (multi-user Phase 8).
   'post /skills/{name}/team',
   'delete /skills/{name}/team',
+  // A person's own box instructions.
+  'get /settings/box-instructions',
+  'put /settings/box-instructions',
+  'post /boxes/{id}/instructions/apply',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */

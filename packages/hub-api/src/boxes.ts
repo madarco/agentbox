@@ -1733,6 +1733,34 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ ok: z.literal(true) }))),
+  instructions: {
+    apply: hubContract
+      .route({
+        method: 'POST',
+        path: '/boxes/{id}/instructions/apply',
+        inputStructure: 'detailed',
+        tags: ['Boxes'],
+        summary: "Write the box owner's instructions into the box now",
+        description:
+          "Writes the box OWNER's current box instructions (`GET /settings/box-instructions`) into the running box, whoever asks; an owner with none removes the block. Answers `{boxId, status: applied|not-running, detail?}`; a box that is not running is not woken. Boxes get them at create and at a reassign on their own; this is for an edit made after.",
+        successDescription: 'The outcome',
+      })
+      .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+      .input(
+        asReturned(z.object({ params: z.object({ id: z.string().describe('Box id') }) }), {
+          check: z.object({ params: z.object({ id: z.string() }) }),
+        }),
+      )
+      .output(
+        asReturned(
+          z.object({
+            boxId: z.string(),
+            status: z.enum(['applied', 'not-running']),
+            detail: z.string().optional(),
+          }),
+        ),
+      ),
+  },
   skills: {
     status: hubContract
       .route({
