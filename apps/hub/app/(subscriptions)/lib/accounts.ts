@@ -20,6 +20,7 @@ import {
   accountConfigVolume,
   accountIdProblem,
   accountSecretPath,
+  accountTokenProblem,
   modelAuthSourceId,
   agentAccountKinds,
   findAccount,
@@ -30,6 +31,7 @@ import {
   type BoxRecord,
   type BoxRuntimeState,
   type LlmAccount,
+  type LlmAccountKind,
 } from '@agentbox/core';
 import type {
   AccountAuthView,
@@ -669,7 +671,9 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       }
       if (!req)
         return { ok: false, code: 'invalid_request', error: 'a named account id is required' };
-      const problem = pastedSecretProblem(token);
+      const problem =
+        pastedSecretProblem(token) ??
+        accountTokenProblem(spec, req.kind as Exclude<LlmAccountKind, 'login'>, token);
       if (problem) return { ok: false, code: 'invalid_request', error: problem };
       const existing = findAccount(await readAccounts(store), spec.id, req.id);
       // `replace`: a new token for the same account (a rotated or expiring setup

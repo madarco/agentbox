@@ -269,7 +269,7 @@
     "body": {
       "error": {
         "code": "authorization_pending",
-        "message": "waiting for the owner to approve this device in the hub"
+        "message": "waiting for this device to be approved on the hub"
       }
     }
   },
@@ -535,7 +535,7 @@
     "body": {
       "error": {
         "code": "access_denied",
-        "message": "the owner denied this device"
+        "message": "the hub denied this device"
       }
     }
   },

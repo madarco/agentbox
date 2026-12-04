@@ -201,8 +201,8 @@ The default team cannot be deleted.
 ### Who a box belongs to
 
 On a hub with accounts every box has an **owner**: the person whose box it is. A box you create
-is yours. You can create one for another member instead, with `agentbox create --owner <user-id>`
-or `ownerUserId` on [`POST /boxes`](/docs/api#creating-a-box). The hub refuses a user who is not
+is yours. You can create one for another member instead, with `agentbox create --owner <user-id|email>`
+(the agent commands take `--owner` too) or `ownerUserId` / `ownerEmail` on [`POST /boxes`](/docs/api#creating-a-box). The hub refuses a user who is not
 a member of the organization. Whoever asked is recorded beside the owner as the box's creator. A
 box a manager session asks for belongs to that manager's owner, and a clone belongs to its
 source's owner.
@@ -1157,7 +1157,7 @@ The keys `hub setup` writes to `~/.agentbox/control-plane/control-plane.env` are
 agentbox hub login https://<your-hub-url>
 ```
 
-It prints a link and a short code (`XXXX-XXXX`) and waits. Open the link — on that computer or any other — and sign in as yourself: every member enrolls their own computers. The link opens the hub's **Settings → Devices** page (`/settings/devices`) with the **Approve a computer** dialog filled in with the code; check it matches the one on your screen and click **Approve**. Codes are never listed for one-click approval: anyone who can reach the hub can open a code labelled like your laptop, so the code you read on your own screen is the proof. Typing it in works too. The **Waiting** list shows each code's computer name, address and age so you can deny strangers (or **Deny all**); one address can hold at most three waiting codes. The CLI receives a token for this computer only, saves it to `~/.agentbox/control-plane/device.json` (`0600`), points `relay.controlPlaneUrl` at the hub and restarts the local hub so its relay drains your `cp` and host-tool requests with it. From then on every command uses that token. It is never sent to a different hub.
+It prints a link and a short code (`XXXX-XXXX`), opens the link in your browser when the computer has one (a server without `xdg-open` just prints it; `--no-browser` never opens it) and waits. Open the link — on that computer or any other — and sign in as yourself: every member enrolls their own computers. The link opens the hub's **Settings → Devices** page (`/settings/devices`) with the **Approve a computer** dialog filled in with the code; check it matches the one on your screen and click **Approve**. Codes are never listed for one-click approval: anyone who can reach the hub can open a code labelled like your laptop, so the code you read on your own screen is the proof. Typing it in works too. The **Waiting** list shows each code's computer name, address and age so you can deny strangers (or **Deny all**); one address can hold at most three waiting codes. The CLI receives a token for this computer only, saves it to `~/.agentbox/control-plane/device.json` (`0600`), points `relay.controlPlaneUrl` at the hub and restarts the local hub so its relay drains your `cp` and host-tool requests with it. From then on every command uses that token. It is never sent to a different hub.
 
 **A computer belongs to whoever approves it**, and acts with that person's role: a member's computer reads what a member reads, an owner's does what an owner does, and a role change applies from its next request. The Devices page has an **Owner** column; everyone sees every computer, an owner can rename and revoke any of them, and everyone else only their own. A computer someone else holds cannot be enrolled by you until it is revoked (the approval answers `409`). If your organization requires two-step sign-in, set it up before you approve a computer.
 

@@ -88,13 +88,14 @@ import {
 } from './_restore.js';
 import { registerCurrentSession } from '../lib/host-session.js';
 import { LOCATION_OPTION, SIZE_OPTION, locationIgnoredWarning } from '../lib/cloud-sizing.js';
+import { OWNER_FLAG, OWNER_HELP, ownerFields } from '../lib/box-owner-flag.js';
 
 interface CreateOptions {
   workspace: string;
   name?: string;
   /** --tasks T-1,T-2: assign these workspace tasks to the box being created. */
   tasks?: string;
-  /** --owner <user-id>: create the box for another member of the hub (default: you). */
+  /** --owner <user-id|email>: create the box for another member of the hub (default: you). */
   owner?: string;
   /** Override the sandbox backend. Resolved via the provider registry. */
   provider?: string;
@@ -364,7 +365,7 @@ async function runCreateViaHubApi(
     }
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
-      ...(opts.owner?.trim() ? { ownerUserId: opts.owner.trim() } : {}),
+      ...ownerFields(opts.owner),
       // Checked by the hub before anything is enqueued: each task must be on the
       // box owner's list, and its author is recorded as what triggered the box.
       ...(taskWorkspace ? { tasks: { workspaceId: taskWorkspace, ids: taskIds } } : {}),
@@ -463,10 +464,7 @@ export const createCommand = new Command('create')
     '--tasks <ids>',
     'comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)',
   )
-  .option(
-    '--owner <user-id>',
-    "create the box for another member of a hub with users: it runs in that person's context (default: you)",
-  )
+  .option(OWNER_FLAG, OWNER_HELP)
   .option(
     '--provider <name>',
     "sandbox backend: docker (default), daytona, hetzner, digitalocean, vercel, e2b, remote-docker. `docker:<host>` runs the box on that machine's docker engine over SSH.",
@@ -1098,7 +1096,7 @@ export const createCommand = new Command('create')
     const outcome = await withHubClient({ preferLocal: true }, async (client) => {
       const { jobId } = await client.createBox({
         ...(sessionManagerId ? { managerId: sessionManagerId } : {}),
-        ...(opts.owner?.trim() ? { ownerUserId: opts.owner.trim() } : {}),
+        ...ownerFields(opts.owner),
         ...(taskWorkspace ? { tasks: { workspaceId: taskWorkspace, ids: taskIds } } : {}),
         projectId: hashProjectPath(projectRoot),
         provider: opts.provider ?? providerName,

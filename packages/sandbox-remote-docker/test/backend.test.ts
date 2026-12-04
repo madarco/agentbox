@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRunArgv,
+  containerRemoveProblem,
   makeSnapshotName,
   mapDockerState,
   parseDockerPort,
@@ -149,5 +150,35 @@ describe('buildRunArgv', () => {
   it('ends with the image and a command that keeps the container alive', () => {
     const argv = buildRunArgv(base);
     expect(argv.slice(-3)).toEqual(['agentbox/box:abc', 'sleep', 'infinity']);
+  });
+});
+
+describe('containerRemoveProblem', () => {
+  it('a removed or already-missing container is gone', () => {
+    expect(containerRemoveProblem({ exitCode: 0, stdout: 'c1\n', stderr: '' })).toBeNull();
+    expect(
+      containerRemoveProblem({
+        exitCode: 1,
+        stdout: '',
+        stderr: 'Error response from daemon: No such container: c1',
+      }),
+    ).toBeNull();
+  });
+
+  it('any other failure leaves the box running, so destroy must not report it gone', () => {
+    expect(
+      containerRemoveProblem({
+        exitCode: 127,
+        stdout: '',
+        stderr: 'bash: docker: command not found',
+      }),
+    ).toMatch(/exit 127: bash: docker: command not found/);
+    expect(
+      containerRemoveProblem({
+        exitCode: 1,
+        stdout: '',
+        stderr: 'permission denied while trying to connect to the Docker daemon socket',
+      }),
+    ).toMatch(/permission denied/);
   });
 });
