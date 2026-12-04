@@ -72,9 +72,9 @@ export function BoxInstructionsCard() {
         <div className="min-w-0 flex-1">
           <div className="text-[14.5px] font-semibold">Your box instructions</div>
           <div className="mt-0.5 text-[12.5px] text-muted-foreground">
-            Added to the system prompt of every box {mine ? 'you own' : 'on this hub'}, after the
-            box facts: house rules, how you like to work. New boxes get them when they are created;
-            a running box with{' '}
+            Added to the system prompt of every agent (Claude Code, Codex, OpenCode, Pi, OpenClaw)
+            in every box {mine ? 'you own' : 'on this hub'}, after the box facts: house rules, how
+            you like to work. New boxes get them when they are created; a running box with{' '}
             <span className="font-mono">agentbox instructions apply &lt;box&gt;</span>.
           </div>
           <div className="mt-3 text-[13px]">

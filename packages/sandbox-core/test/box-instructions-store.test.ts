@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseProviderWarning } from '@agentbox/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   adoptHubWideBoxInstructions,
@@ -72,14 +73,55 @@ describe('box instructions store', () => {
     expect(logs[0]).toMatch(/applied the owner's/);
   });
 
-  it('never fails the create', async () => {
+  // The apply's script runs node; the presence check is a plain `sh` grep.
+  const isCheck = (argv: string[]) => (argv[2] ?? '').includes('grep -qsF');
+  const failedApply = (check: { exitCode: number }) => async (argv: string[]) =>
+    isCheck(argv)
+      ? { ...check, stdout: '', stderr: '' }
+      : { exitCode: 1, stdout: '', stderr: 'disk full' };
+
+  it("fails the create when the write fails and the box holds someone's block", async () => {
+    await expect(
+      applyOwnerBoxInstructions({
+        exec: failedApply({ exitCode: 3 }),
+        log: () => undefined,
+        dir,
+      }),
+    ).rejects.toThrow(/holds instructions it could not replace.*disk full/);
+  });
+
+  it('fails the create when it cannot even check', async () => {
+    await expect(
+      applyOwnerBoxInstructions({
+        exec: failedApply({ exitCode: 255 }),
+        log: () => undefined,
+        dir,
+      }),
+    ).rejects.toThrow(/nor check/);
+  });
+
+  it('warns the owner, and goes on, when only their own text is missing', async () => {
+    await writeBoxInstructions('alice', 'alice rules', dir);
     const logs: string[] = [];
     await applyOwnerBoxInstructions({
-      exec: async () => ({ exitCode: 127, stdout: '', stderr: 'node not found' }),
+      exec: failedApply({ exitCode: 0 }),
+      ownerUserId: 'alice',
       log: (l) => logs.push(l),
       dir,
     });
-    expect(logs[0]).toMatch(/not applied \(continuing\): .*node not found/);
+    const warning = logs.map(parseProviderWarning).find((w) => w !== null);
+    expect(warning).toMatch(/without your own box instructions.*disk full/);
+    expect(logs.join('\n')).not.toContain('alice rules');
+  });
+
+  it('goes on quietly when there was nothing to write and nothing in the box', async () => {
+    const logs: string[] = [];
+    await applyOwnerBoxInstructions({
+      exec: failedApply({ exitCode: 0 }),
+      log: (l) => logs.push(l),
+      dir,
+    });
+    expect(logs.map(parseProviderWarning).every((w) => w === null)).toBe(true);
   });
 
   it('hands a pre-users hub-wide text to the first owner, never over their own', async () => {

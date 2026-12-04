@@ -920,7 +920,7 @@ export const systemContract = {
         tags: ACCOUNTS,
         summary: 'Your own box instructions',
         description:
-          "The Markdown appended to the system prompt (`/etc/claude-code/CLAUDE.md`, codex's `developer_instructions`, openclaw's box facts) of every box you own, under `## Your own instructions`, after the provider's text. On a hub with users it is the caller's own (the API key, the hub token and a device with no owner act for the hub's first owner); a hub without users has one.",
+          "The Markdown appended to the system prompt of every agent (claude's `/etc/claude-code/CLAUDE.md`, codex's `developer_instructions`, opencode's `instructions`, a pi extension, openclaw's box facts) in every box you own, under `## Your own instructions`, after the provider's text. On a hub with users it is the caller's own (the API key, the hub token and a device with no owner act for the hub's first owner); a hub without users has one.",
         successDescription: 'Your instructions',
       })
       .errors(apiErrors('unauthorized', 'not_found'))

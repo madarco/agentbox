@@ -1,7 +1,8 @@
 /**
  * `agentbox instructions` — your own box instructions: Markdown appended to the
- * system prompt of every box you own (claude's `/etc/claude-code/CLAUDE.md`,
- * codex's `developer_instructions`, openclaw's box facts), under
+ * system prompt of every agent in every box you own (claude's
+ * `/etc/claude-code/CLAUDE.md`, codex's `developer_instructions`, opencode's
+ * `instructions`, a pi extension, openclaw's box facts), under
  * `## Your own instructions`, after the provider's text.
  *
  * Kept by the hub that builds the boxes (the configured control box, else this
@@ -174,7 +175,7 @@ const applyCommand = new Command('apply')
 
 export const instructionsCommand = new Command('instructions')
   .description(
-    `Your own box instructions: Markdown (at most ${String(BOX_INSTRUCTIONS_MAX_BYTES / 1024)} KiB) appended to the system prompt of every box you own`,
+    `Your own box instructions: Markdown (at most ${String(BOX_INSTRUCTIONS_MAX_BYTES / 1024)} KiB) appended to the system prompt of every agent (claude, codex, opencode, pi, openclaw) in every box you own`,
   )
   .addCommand(showCommand)
   .addCommand(editCommand)

@@ -9,7 +9,9 @@ import { dirname, join } from 'node:path';
 import { STATE_DIR, withFileLock } from '@agentbox/config';
 import {
   applyBoxInstructions,
+  boxHoldsInstructions,
   checkBoxInstructions,
+  providerWarning,
   type BoxInstructionsExecResult,
 } from '@agentbox/core';
 
@@ -94,8 +96,13 @@ export async function boxInstructionsForOwner(
 
 /**
  * The create-time step: write the box owner's text (or none, which strips a
- * block a checkpoint carried in) through the provider's own exec. Never throws:
- * a box without its owner's instructions is logged, not refused.
+ * block a checkpoint carried in) through the provider's own exec.
+ *
+ * Fails closed: when the write fails and the box still holds instructions
+ * (a block a checkpoint or snapshot carried in from somebody's box), or that
+ * cannot be checked, it throws and the create fails. When the box holds none,
+ * the owner's own text is the only loss: a warning the person sees, and the
+ * create goes on.
  */
 export async function applyOwnerBoxInstructions(opts: {
   exec: (argv: string[]) => Promise<BoxInstructionsExecResult>;
@@ -104,8 +111,9 @@ export async function applyOwnerBoxInstructions(opts: {
   log: (line: string) => void;
   dir?: string;
 }): Promise<void> {
+  let text: string | null = null;
   try {
-    const text = await boxInstructionsForOwner(
+    text = await boxInstructionsForOwner(
       {
         ...(opts.ownerUserId ? { ownerUserId: opts.ownerUserId } : {}),
         ...(opts.hasUsers ? { hasUsers: true } : {}),
@@ -114,10 +122,26 @@ export async function applyOwnerBoxInstructions(opts: {
     );
     const done = await applyBoxInstructions(opts.exec, text);
     if (text) opts.log(`box instructions: applied the owner's (${done})`);
+    return;
   } catch (err) {
-    opts.log(
-      `box instructions: not applied (continuing): ${err instanceof Error ? err.message : String(err)}`,
-    );
+    const why = err instanceof Error ? err.message : String(err);
+    const holds = await boxHoldsInstructions(opts.exec);
+    if (holds !== false) {
+      throw new Error(
+        holds
+          ? `box instructions: this box holds instructions it could not replace (from the checkpoint or snapshot it was made from), so it is not created: ${why}`
+          : `box instructions: could not write them, nor check that the box holds nobody else's, so it is not created: ${why}`,
+      );
+    }
+    if (text) {
+      opts.log(
+        providerWarning(
+          `This box was created without your own box instructions (${why}). Retry with \`agentbox instructions apply <box>\`.`,
+        ),
+      );
+    } else {
+      opts.log(`box instructions: none to write, and none in the box (${why})`);
+    }
   }
 }
 

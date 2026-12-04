@@ -7,9 +7,11 @@ import {
   applyBoxInstructions,
   BOX_INSTRUCTIONS_BEGIN,
   BOX_INSTRUCTIONS_END,
+  BOX_INSTRUCTIONS_FILE,
   boxInstructionsProgramForTest,
   boxInstructionsScript,
   checkBoxInstructions,
+  BOX_INSTRUCTIONS_EXTENSION_REL,
 } from '../src/box-instructions.js';
 
 describe('checkBoxInstructions', () => {
@@ -133,6 +135,94 @@ describe('the in-box program', () => {
     run(null);
     expect(readFileSync(clawMd(), 'utf8')).not.toContain('claw rule');
     expect(readFileSync(clawMd(), 'utf8')).toContain('NUDGE');
+  });
+
+  describe('opencode and pi', () => {
+    const home = () => join(root, 'home/vscode');
+    const alone = () => join(root, BOX_INSTRUCTIONS_FILE);
+    const ocJson = () => join(home(), '.config/opencode/opencode.json');
+    const piExt = () => join(home(), '.pi/agent', BOX_INSTRUCTIONS_EXTENSION_REL);
+    beforeEach(() => mkdirSync(home(), { recursive: true }));
+
+    it('keeps the text alone in a box-local file, removed when there is none', () => {
+      run('alone rule');
+      const t = readFileSync(alone(), 'utf8');
+      expect(t.startsWith('## Your own instructions\n')).toBe(true);
+      expect(t).toContain('alone rule');
+      expect(t).not.toContain('agentbox:box-instructions');
+      run(null);
+      expect(existsSync(alone())).toBe(false);
+    });
+
+    it("lists the file in opencode's instructions after the person's own, and takes only its entry back", () => {
+      mkdirSync(join(home(), '.config/opencode'), { recursive: true });
+      writeFileSync(ocJson(), JSON.stringify({ mcp: { a: 1 }, instructions: ['mine.md'] }));
+      expect(run('oc rule')).toContain('opencode=set');
+      expect(JSON.parse(readFileSync(ocJson(), 'utf8'))).toEqual({
+        mcp: { a: 1 },
+        instructions: ['mine.md', BOX_INSTRUCTIONS_FILE],
+      });
+      run('oc rule');
+      expect(JSON.parse(readFileSync(ocJson(), 'utf8')).instructions).toHaveLength(2);
+      expect(run(null)).toContain('opencode=cleared');
+      expect(JSON.parse(readFileSync(ocJson(), 'utf8'))).toEqual({
+        mcp: { a: 1 },
+        instructions: ['mine.md'],
+      });
+    });
+
+    it('creates the opencode config in an opencode box, and removes it when only ours was in it', () => {
+      mkdirSync(join(home(), '.local/share/opencode'), { recursive: true });
+      run('oc rule');
+      expect(JSON.parse(readFileSync(ocJson(), 'utf8'))).toEqual({
+        instructions: [BOX_INSTRUCTIONS_FILE],
+      });
+      run(null);
+      expect(existsSync(ocJson())).toBe(false);
+    });
+
+    it('leaves opencode alone in a box without it, and a config it cannot parse', () => {
+      expect(run('rule')).not.toContain('opencode');
+      expect(existsSync(join(home(), '.config'))).toBe(false);
+      mkdirSync(join(home(), '.config/opencode'), { recursive: true });
+      writeFileSync(ocJson(), '{ // jsonc\n}');
+      expect(run('rule')).toContain('opencode=skipped');
+      expect(readFileSync(ocJson(), 'utf8')).toBe('{ // jsonc\n}');
+      writeFileSync(ocJson(), '{}');
+      run(null);
+      expect(readFileSync(ocJson(), 'utf8')).toBe('{}');
+    });
+
+    it("installs pi's extension, which appends the box-local file to pi's own prompt", async () => {
+      mkdirSync(join(home(), '.pi/agent'), { recursive: true });
+      expect(run('pi rule')).toContain('pi=set');
+      const src = readFileSync(piExt(), 'utf8');
+      // The extension holds no text: a shared docker volume serves every box.
+      expect(src).not.toContain('pi rule');
+      // Load it with the path pointed at this test's file, and drive the hook.
+      const mod = join(root, 'ext.mjs');
+      writeFileSync(mod, src.split(BOX_INSTRUCTIONS_FILE).join(alone()));
+      const ext = (await import(mod)) as {
+        default: (pi: {
+          on: (e: string, h: (ev: { systemPrompt: string }) => unknown) => void;
+        }) => void;
+      };
+      let hook: ((ev: { systemPrompt: string }) => unknown) | undefined;
+      ext.default({ on: (e, h) => (e === 'before_agent_start' ? (hook = h) : undefined) });
+      const out = hook?.({ systemPrompt: 'BASE + APPEND_SYSTEM' }) as { systemPrompt: string };
+      expect(out.systemPrompt.startsWith('BASE + APPEND_SYSTEM\n\n## Your own instructions')).toBe(
+        true,
+      );
+      expect(out.systemPrompt).toContain('pi rule');
+      run(null);
+      expect(existsSync(piExt())).toBe(true);
+      expect(hook?.({ systemPrompt: 'BASE' })).toBeUndefined();
+    });
+
+    it('leaves pi alone in a box without it', () => {
+      expect(run('rule')).not.toContain('pi=');
+      expect(existsSync(join(home(), '.pi'))).toBe(false);
+    });
   });
 
   it("never touches a workspace AGENTS.md that is not openclaw's own", () => {

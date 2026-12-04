@@ -725,7 +725,7 @@ agentbox instructions clear
 agentbox instructions apply my-box      # write the owner's current text into a running box
 ```
 
-`instructions` keeps your own Markdown (at most 16 KiB) on the hub that builds your boxes and adds it after the box facts in `/etc/claude-code/CLAUDE.md` (and as codex's `developer_instructions`) of every box you own, at create and at a reassign. `apply <box...>` writes the box **owner's** current text into a running box, whoever runs it; a box that is not running is left as it is. Every subcommand takes `--local` to use this computer's hub when a control box is configured. See [Your own box instructions](/docs/configuration#your-own-box-instructions).
+`instructions` keeps your own Markdown (at most 16 KiB) on the hub that builds your boxes and adds it to the system prompt of every agent in every box you own (after the box facts in `/etc/claude-code/CLAUDE.md`, codex's `developer_instructions`, opencode's `instructions`, a pi extension, openclaw's box facts), at create and at a reassign. `apply <box...>` writes the box **owner's** current text into a running box, whoever runs it; a box that is not running is left as it is. Every subcommand takes `--local` to use this computer's hub when a control box is configured. See [Your own box instructions](/docs/configuration#your-own-box-instructions).
 
 See [Configuration](/docs/configuration), [agentbox.yaml](/docs/agentbox-yaml), and [Environment](/docs/environment).
 

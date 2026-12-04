@@ -532,6 +532,7 @@ Every box carries `/etc/claude-code/CLAUDE.md`, the provider's box facts
 reads it as managed instructions; codex gets it folded into
 `~/.codex/AGENTS.override.md` at create (`buildCodexAgentsOverrideScript`);
 openclaw copies it into `/workspace/.agentbox/AGENTS.md` on every supervisor start.
+opencode and pi do not get the box facts.
 
 A person's own box instructions (`agentbox instructions`, `GET/PUT
 /api/v1/settings/box-instructions`) are added on top, per box OWNER:
@@ -555,6 +556,24 @@ A person's own box instructions (`agentbox instructions`, `GET/PUT
     in the config volume every box shares, so per-owner text there would leak.
     A user `developer_instructions` in `~/.codex/config.toml` wins over it.
   - openclaw: the block replaced in place in its generated AGENTS.md copy.
+  - the text alone in the box-local `/etc/agentbox/box-instructions.md`, for
+    the two agents that read a file of their own:
+  - opencode (when `~/.local/share/opencode` or the box-local
+    `~/.config/opencode/opencode.json` exists): that file is listed in
+    `instructions` of the box-local global config. opencode concatenates
+    `instructions` across config layers, so the person's own list (on the
+    `OPENCODE_CONFIG_DIR` volume) still applies (measured, 1.19.6).
+  - pi (when `~/.pi/agent` exists): a generic extension,
+    `extensions/agentbox-box-instructions.js`, appends that file in
+    `before_agent_start`. It holds no text, because on docker `~/.pi/agent` is
+    the volume every box shares; pull skips it like the `agentbox-state` seed.
+    Not `--append-system-prompt`, which REPLACES the person's `APPEND_SYSTEM.md`,
+    and not `-e <path>`, which stops pi when the path is missing (measured, 1.8.0).
+  - An agent added to a box that already runs gets it at the next `apply`.
+- **Fails closed** at create: when the write fails and the box still holds a
+  block (or that cannot be checked), the create fails rather than hand over a
+  box with someone else's instructions. When the box holds none, the owner only
+  misses their own text: a `providerWarning` the person sees.
 - **Refreshed** at a reassign (the `box-instructions` assign step: the new
   owner's text or none; a stopped box stops the reassign) and on demand
   (`POST /api/v1/boxes/{id}/instructions/apply`, always the owner's text). Not
@@ -562,6 +581,8 @@ A person's own box instructions (`agentbox instructions`, `GET/PUT
 - **Not** a ctl RPC pull: ctl is baked into images and snapshots, so a pull would
   need a re-bake before it worked at all. A community provider gets it once it
   rebuilds against the republished provider SDK (no interface change).
+- **Open items** (removal, creates that bypass the hub, the plane path):
+  [`box-instructions-backlog.md`](./box-instructions-backlog.md).
 
 ## Adding a new agent
 

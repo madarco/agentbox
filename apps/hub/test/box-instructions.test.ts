@@ -6,12 +6,19 @@ import type { BoxRecord } from '@agentbox/core';
 import { writeBoxInstructions } from '@agentbox/sandbox-core';
 import { assignSteps, type AssignDeps, type AssignStepContext } from '../app/(boxes)/lib/assign';
 import '../app/(user)/lib/assign-box-instructions';
+import { createBoxInstructionsBackend } from '../app/(boxes)/lib/box-instructions-backend';
 import {
   boxInstructionsAssignStep,
   describeBoxInstructions,
   setBoxInstructions,
   writeOwnerInstructionsIntoBox,
 } from '../app/(user)/lib/box-instructions';
+
+const resolveBoxProvider = vi.hoisted(() => vi.fn());
+vi.mock('../app/(boxes)/lib/box-access', async (orig) => ({
+  ...(await orig<typeof import('../app/(boxes)/lib/box-access')>()),
+  resolveBoxProvider,
+}));
 
 const b64 = (t: string) => Buffer.from(t).toString('base64');
 const ok = { exitCode: 0, stdout: 'agentbox-box-instructions: claude=set\n', stderr: '' };
@@ -146,5 +153,71 @@ describe('the box-instructions step of a reassign', () => {
         deps(async () => null),
       ),
     ).rejects.toThrow(/not running.*previous owner's instructions/);
+  });
+});
+
+describe('POST /boxes/{id}/instructions/apply (the backend)', () => {
+  const box = { id: 'b1', name: 'b1', ownerUserId: 'alice' } as unknown as BoxRecord;
+  let state = 'running';
+  const execs: string[][] = [];
+
+  beforeEach(() => {
+    state = 'running';
+    execs.length = 0;
+    resolveBoxProvider.mockResolvedValue({
+      box,
+      provider: {
+        probeState: async () => state,
+        exec: async (_b: BoxRecord, argv: string[]) => {
+          execs.push(argv);
+          return ok;
+        },
+      },
+    });
+  });
+
+  function backend(registrationOwner: string | null) {
+    return createBoxInstructionsBackend(
+      {
+        handle: {
+          store: {
+            getBox: async () => (registrationOwner ? { ownerUserId: registrationOwner } : {}),
+          },
+        },
+        hydrate: async () => null,
+      } as unknown as Parameters<typeof createBoxInstructionsBackend>[0],
+      { dir, hasUsers: () => true },
+    );
+  }
+
+  it("writes the registration's owner's text: a reassign moves it before the record", async () => {
+    await writeBoxInstructions('alice', 'alice rules', dir);
+    await writeBoxInstructions('bob', 'bob rules', dir);
+    const r = await backend('bob').applyBoxInstructions('b1');
+    expect(r).toMatchObject({ ok: true, status: 'applied' });
+    expect(execs[0]?.[2]).toContain(b64('bob rules'));
+    expect(execs[0]?.[2]).not.toContain(b64('alice rules'));
+  });
+
+  it("falls back to the record's owner when the registration names none", async () => {
+    await writeBoxInstructions('alice', 'alice rules', dir);
+    await backend(null).applyBoxInstructions('b1');
+    expect(execs[0]?.[2]).toContain(b64('alice rules'));
+  });
+
+  it('answers not-running for a box that is not running, without waking or writing', async () => {
+    await writeBoxInstructions('alice', 'alice rules', dir);
+    state = 'paused';
+    const r = await backend(null).applyBoxInstructions('b1');
+    expect(r).toEqual({ ok: true, boxId: 'b1', status: 'not-running' });
+    expect(execs).toHaveLength(0);
+  });
+
+  it('answers not_found for an unknown box', async () => {
+    resolveBoxProvider.mockResolvedValue(null);
+    expect(await backend(null).applyBoxInstructions('nope')).toMatchObject({
+      ok: false,
+      code: 'not_found',
+    });
   });
 });

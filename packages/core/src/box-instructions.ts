@@ -19,6 +19,45 @@ const TOML_END = '# agentbox:box-instructions:end';
 export const BOX_INSTRUCTIONS_HEADING = '## Your own instructions';
 const BOX_INSTRUCTIONS_INTRO =
   'The person who owns this box set these in their AgentBox settings. Follow them together with the box facts above; where the two disagree, the box facts describe how this box actually works.';
+/** The intro in the standalone file opencode and pi read, which has no box facts above it. */
+const BOX_INSTRUCTIONS_INTRO_ALONE =
+  'The person who owns this box set these in their AgentBox settings. Follow them.';
+
+/**
+ * The text alone, box-local, for the agents that read a file of their own
+ * (opencode's `instructions`, pi's extension). Absent when the owner has none.
+ */
+export const BOX_INSTRUCTIONS_FILE = '/etc/agentbox/box-instructions.md';
+
+/**
+ * pi's extension, relative to pi's agent dir (`~/.pi/agent`); pi's registry
+ * row lists it in `ownedFiles`, so a pull never offers it. pi auto-loads
+ * every file in `extensions/`; on docker that dir is the `agentbox-pi-config`
+ * volume every box shares, so the extension holds no text: it reads the
+ * box-local {@link BOX_INSTRUCTIONS_FILE} before each run.
+ */
+export const BOX_INSTRUCTIONS_EXTENSION_REL = 'extensions/agentbox-box-instructions.js';
+
+/**
+ * Appends the box-local file to pi's system prompt. Additive on purpose:
+ * `--append-system-prompt` would REPLACE the person's own `APPEND_SYSTEM.md`
+ * (measured, pi 1.8.0), and a missing `-e` path stops pi from starting.
+ */
+const PI_EXTENSION_SOURCE = [
+  "// AgentBox: the box owner's own instructions (written by agentbox, do not edit).",
+  '// Reads the box-local file on every run, so this one file serves every box that',
+  "// shares this folder and each still gets only its own owner's text.",
+  "import { readFileSync } from 'node:fs';",
+  'export default function (pi) {',
+  "  pi.on('before_agent_start', (event) => {",
+  "    let text = '';",
+  `    try { text = readFileSync(${JSON.stringify(BOX_INSTRUCTIONS_FILE)}, 'utf8').trim(); } catch { return undefined; }`,
+  '    if (!text) return undefined;',
+  "    return { systemPrompt: event.systemPrompt + '\\n\\n' + text + '\\n' };",
+  '  });',
+  '}',
+  '',
+].join('\n');
 
 /** Printed by the in-box program on success, followed by what it did per file. */
 export const BOX_INSTRUCTIONS_DONE_MARKER = 'agentbox-box-instructions:';
@@ -72,6 +111,14 @@ export function boxInstructionsBlock(text: string): string {
  * - `/workspace/.agentbox/AGENTS.md` (openclaw's copy of the box facts, made on
  *   every supervisor start): the block replaced in place, so a running bot
  *   sees the change without a restart.
+ * - {@link BOX_INSTRUCTIONS_FILE}: the text alone, removed when there is none.
+ * - opencode (when its data dir or global config exists): the box-local global
+ *   `~/.config/opencode/opencode.json` lists that file in `instructions`.
+ *   opencode concatenates `instructions` across config layers, so the person's
+ *   own list (on the `OPENCODE_CONFIG_DIR` volume) still applies (measured,
+ *   opencode 1.19.6).
+ * - pi (when `~/.pi/agent` exists): the extension at
+ *   {@link BOX_INSTRUCTIONS_EXTENSION_REL}, which reads that file.
  *
  * Each rewrite is atomic and keeps the file's mode and owner.
  */
@@ -90,6 +137,26 @@ function boxInstructionsProgram(): string {
     "const CODEX = root + '/etc/codex/config.toml';",
     "const OPENCLAW = root + '/workspace/.agentbox/AGENTS.md';",
     "const OPENCLAW_SENTINEL = '<!-- agentbox:box-facts';",
+    `const ALONE = root + ${c(BOX_INSTRUCTIONS_FILE)};`,
+    "const HOME = root + '/home/vscode';",
+    "const OC_DATA = HOME + '/.local/share/opencode';",
+    "const OC_JSON = HOME + '/.config/opencode/opencode.json';",
+    "const PI_DIR = HOME + '/.pi/agent';",
+    `const PI_EXT = PI_DIR + '/' + ${c(BOX_INSTRUCTIONS_EXTENSION_REL)};`,
+    `const PI_SRC = ${c(PI_EXTENSION_SOURCE)};`,
+    `const OC_PATH = ${c(BOX_INSTRUCTIONS_FILE)};`,
+    `const INTRO_ALONE = ${c(BOX_INSTRUCTIONS_INTRO_ALONE)};`,
+    'const exists = (f) => fs.existsSync(f);',
+    // Files under the home are the box user's: new dirs and files get the home's owner.
+    'function owned(f, content) {',
+    '  const h = fs.statSync(HOME);',
+    '  const dirs = [];',
+    '  for (let d = path.dirname(f); !exists(d); d = path.dirname(d)) dirs.unshift(d);',
+    '  for (const d of dirs) { fs.mkdirSync(d, { mode: 0o755 }); fs.chownSync(d, h.uid, h.gid); }',
+    '  const isNew = !exists(f);',
+    '  write(f, content, 0o644);',
+    '  if (isNew) fs.chownSync(f, h.uid, h.gid);',
+    '}',
     'function read(f) {',
     "  try { return fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }",
     '}',
@@ -144,6 +211,35 @@ function boxInstructionsProgram(): string {
     "  done.push('codex=cleared');",
     '} else {',
     "  done.push('codex=none');",
+    '}',
+    // The text alone, for opencode and pi.
+    'const alone = read(ALONE);',
+    "const aloneNext = text ? HEADING + '\\n\\n' + INTRO_ALONE + '\\n\\n' + text + '\\n' : null;",
+    'if (aloneNext !== null && aloneNext !== alone) write(ALONE, aloneNext, 0o644);',
+    'if (aloneNext === null && alone !== null) fs.unlinkSync(ALONE);',
+    // opencode: our path in `instructions`, only when text, nothing else touched.
+    'const ocText = read(OC_JSON);',
+    'if (ocText !== null || exists(OC_DATA)) {',
+    '  let oc = null;',
+    "  try { oc = ocText === null || ocText.trim() === '' ? {} : JSON.parse(ocText); } catch (e) { oc = null; }",
+    "  if (oc === null || typeof oc !== 'object' || Array.isArray(oc)) {",
+    "    done.push('opencode=skipped(opencode.json is not a JSON object)');",
+    '  } else {',
+    '    const had = Array.isArray(oc.instructions) ? oc.instructions : [];',
+    '    const rest = had.filter((x) => x !== OC_PATH);',
+    '    const list = text ? rest.concat([OC_PATH]) : rest;',
+    '    if (list.length > 0) oc.instructions = list; else delete oc.instructions;',
+    '    if (JSON.stringify(list) !== JSON.stringify(had)) {',
+    '      if (Object.keys(oc).length === 0) { if (ocText !== null) fs.unlinkSync(OC_JSON); }',
+    "      else owned(OC_JSON, JSON.stringify(oc, null, 2) + '\\n');",
+    '    }',
+    "    done.push(text ? 'opencode=set' : 'opencode=cleared');",
+    '  }',
+    '}',
+    // pi: the extension is generic (it reads ALONE), so it stays when there is no text.
+    'if (exists(PI_DIR)) {',
+    '  if (read(PI_EXT) !== PI_SRC) owned(PI_EXT, PI_SRC);',
+    "  done.push(text ? 'pi=set' : 'pi=cleared');",
     '}',
     // openclaw: only our own generated file.
     'const claw = read(OPENCLAW);',
@@ -223,4 +319,47 @@ export async function applyBoxInstructions(
     );
   }
   return line.slice(BOX_INSTRUCTIONS_DONE_MARKER.length).trim();
+}
+
+/** Exit code of {@link boxInstructionsPresentArgv} when some block is in the box. */
+const PRESENT_EXIT = 3;
+
+/**
+ * An argv that exits {@link PRESENT_EXIT} when the box holds any person's
+ * instructions (a marked block in a file the program writes, or the
+ * box-local file), 0 when it holds none.
+ */
+export function boxInstructionsPresentArgv(): string[] {
+  const marker = 'agentbox:box-instructions:begin';
+  const files = [
+    '/etc/claude-code/CLAUDE.md',
+    '/etc/codex/config.toml',
+    '/workspace/.agentbox/AGENTS.md',
+  ];
+  return [
+    'sh',
+    '-c',
+    [
+      `for f in ${files.join(' ')}; do grep -qsF '${marker}' "$f" && exit ${String(PRESENT_EXIT)}; done`,
+      `[ -e ${BOX_INSTRUCTIONS_FILE} ] && exit ${String(PRESENT_EXIT)}`,
+      'exit 0',
+    ].join('; '),
+  ];
+}
+
+/**
+ * Whether the box holds anybody's instructions: true, false, or null when the
+ * check itself could not run (a caller that must not leak treats null as true).
+ */
+export async function boxHoldsInstructions(
+  exec: (argv: string[]) => Promise<BoxInstructionsExecResult>,
+): Promise<boolean | null> {
+  try {
+    const r = await exec(boxInstructionsPresentArgv());
+    if (r.exitCode === PRESENT_EXIT) return true;
+    if (r.exitCode === 0) return false;
+    return null;
+  } catch {
+    return null;
+  }
 }
