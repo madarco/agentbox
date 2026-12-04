@@ -92,13 +92,17 @@ A box you create is yours. To create one for a colleague, pick them in **Run for
 or:
 
 ```bash
-agentbox create --owner <user-id>
+agentbox create --owner <user-id|email>
+agentbox claude --owner ada@example.com      # also codex, opencode, pi, openclaw
 ```
 
 The box is theirs (its **owner**), and you are recorded as its **creator**. Both show on the box
 page, in `agentbox ls` (the OWNER column) and in the API (`owner`, `createdBy`). The hub refuses a
 user who is not in the organization. A box a manager session creates belongs to the manager's
-owner, and a clone belongs to its source's owner. See [Who a box belongs
+owner, and a clone belongs to its source's owner. An agent command with `--owner` builds the box on
+the hub and does not attach you to it: its owner starts the agent with `agentbox <agent> attach
+<box>`. It refuses a create it would build on your computer (a docker box, no control box, a
+`--resume` run), which would make the box yours. See [Who a box belongs
 to](/docs/deployed-hub#who-a-box-belongs-to).
 
 <Figure caption="New box with Run for set to a colleague" />
