@@ -1,5 +1,5 @@
 import { Command, Option } from 'commander';
-import { resolveRemote, type GitRpcParams } from '@agentbox/core';
+import { realGit, resolveRemote, type GitRpcParams } from '@agentbox/core';
 import { spawn } from 'node:child_process';
 import { postRpc, postRpcAndExit, postRpcAwait } from '../relay-rpc.js';
 import { buildPrCommand } from './pr-subcommands.js';
@@ -63,38 +63,21 @@ export function buildParams(opts: PushOptions, extra: string[]): GitRpcParams {
   return params;
 }
 
-/**
- * Run a local `git` command inside the box, streaming output to the parent's
- * stdio. Used by `pull` for the in-container merge step (no creds needed —
- * the fetch already happened host-side via the relay).
- */
-function runLocalGit(args: string[], cwd: string): Promise<number> {
-  return new Promise((resolve) => {
-    const child = spawn('git', args, { cwd, stdio: 'inherit' });
-    child.on('close', (code) => resolve(code ?? 1));
-    child.on('error', (err) => {
-      process.stderr.write(`agentbox-ctl git: ${String(err.message ?? err)}\n`);
-      resolve(126);
-    });
-  });
-}
-
 /** True in `git.pushMode=direct` boxes (credentials copied in; push direct). */
 function isDirectMode(): boolean {
   return process.env.AGENTBOX_GIT_DIRECT === '1';
 }
 
 /**
- * Run the REAL git binary (never the PATH `git` shim) for a network op in
- * `direct` mode: the box holds a copy of the user's credentials, so it pushes /
- * fetches straight to the remote with no relay and no host. Bypassing the shim
- * is load-bearing — spawning bare `git push` would re-enter the shim and loop.
- * `AGENTBOX_REAL_GIT_PATH` mirrors the shim's own override for unit tests.
+ * Run the REAL git binary (never the PATH `git` shim), streaming to the
+ * parent's stdio: `pull`'s in-box merge, and the network ops of `direct` mode,
+ * where the box holds a copy of the user's credentials and pushes / fetches
+ * straight to the remote. Bypassing the shim is load-bearing there — spawning
+ * bare `git push` would re-enter the shim and loop.
  */
 function runRealGit(args: string[], cwd: string): Promise<number> {
-  const bin = process.env.AGENTBOX_REAL_GIT_PATH ?? '/usr/bin/git';
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { cwd, stdio: 'inherit' });
+    const child = spawn(realGit(), args, { cwd, stdio: 'inherit' });
     child.on('close', (code) => resolve(code ?? 1));
     child.on('error', (err) => {
       process.stderr.write(`agentbox-ctl git: ${String(err.message ?? err)}\n`);
@@ -210,7 +193,7 @@ export function partitionPullArgs(args: string[]): { fetchArgs: string[]; mergeA
 /** Run a local `git` command and capture its trimmed stdout ('' on failure). */
 function captureGit(args: string[], cwd: string): Promise<string> {
   return new Promise((resolve) => {
-    const child = spawn('git', args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(realGit(), args, { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     child.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
     child.on('close', () => resolve(out.trim()));
@@ -228,7 +211,7 @@ function captureGit(args: string[], cwd: string): Promise<string> {
  */
 export function repoToplevel(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', ['rev-parse', '--show-toplevel'], {
+    const child = spawn(realGit(), ['rev-parse', '--show-toplevel'], {
       cwd: path,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -357,7 +340,7 @@ async function leaseAndPush(opts: CommonOptions, extra: string[]): Promise<numbe
  */
 function hasGitIdentity(cwd: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = spawn('git', ['config', 'user.email'], {
+    const child = spawn(realGit(), ['config', 'user.email'], {
       cwd,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -499,7 +482,7 @@ export const gitCommand = new Command('git')
         }
         mergeArgs.push(...passthroughMergeArgs);
         mergeArgs.push(await resolveMergeTarget(remote, cwd));
-        const mergeCode = await runLocalGit(mergeArgs, cwd);
+        const mergeCode = await runRealGit(mergeArgs, cwd);
         process.exit(mergeCode);
       }),
   )

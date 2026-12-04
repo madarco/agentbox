@@ -305,3 +305,4 @@ export {
   BOX_INSTRUCTIONS_EXTENSION_REL,
   checkBoxInstructions,
 } from './box-instructions.js';
+export { BOX_REAL_GIT, realGit, resolveRealGit } from './real-git.js';

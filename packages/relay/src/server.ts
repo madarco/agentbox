@@ -47,6 +47,7 @@ import {
   sanitizeGitArgs,
   upstreamRef,
   accountIdProblem,
+  realGit,
   namedAccounts,
   ALL_ORGANIZATIONS,
   DEFAULT_ORGANIZATION_ID,
@@ -3031,7 +3032,7 @@ async function hostOriginUrl(
   if (!w) return reg.originUrl;
   const registered = registeredOriginUrl(reg, w);
   if (registered || !w.hostMainRepo || !existsSync(w.hostMainRepo)) return registered;
-  const r = await runHostCommand(['git', '-C', w.hostMainRepo, 'remote', 'get-url', 'origin']);
+  const r = await runHostCommand([realGit(), '-C', w.hostMainRepo, 'remote', 'get-url', 'origin']);
   const url = r.exitCode === 0 ? r.stdout.trim() : '';
   return url ? stripRepoUrlCredentials(url) : undefined;
 }
@@ -3073,7 +3074,14 @@ async function handleGitSaveToHost(
     };
   }
   const refspec = landRefspec(src, dest, params?.force);
-  const result = await runHostCommand(['git', '-C', worktree.hostMainRepo, 'fetch', '.', refspec]);
+  const result = await runHostCommand([
+    realGit(),
+    '-C',
+    worktree.hostMainRepo,
+    'fetch',
+    '.',
+    refspec,
+  ]);
   if (result.exitCode === 0) {
     return {
       exitCode: 0,
@@ -3118,7 +3126,7 @@ async function handleGitRpc(
   // refspecs — which is why the gate above vets the tail's targets before
   // letting a push bypass approval.
   const pushBranch = worktree.sanctionedBranch ?? worktree.branch;
-  const argv = ['git', '-C', worktree.hostMainRepo, op, remote, pushBranch];
+  const argv = [realGit(), '-C', worktree.hostMainRepo, op, remote, pushBranch];
   argv.push(...sanitizeGitArgs(params?.args));
   // The GitHub account is the REGISTERED origin's, whatever remote or URL the
   // args name (docs/hub-git-accounts-plan.md).
@@ -3140,7 +3148,7 @@ async function handleGitRpc(
   // during the push; only the upstream config is missing.
   if (method === 'git.push' && result.exitCode === 0 && !isScratchBranch(pushBranch)) {
     await runHostCommand([
-      'git',
+      realGit(),
       '-C',
       worktree.hostMainRepo,
       'branch',

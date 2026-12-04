@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { BOX_REAL_GIT, realGit } from '@agentbox/core';
 import type { BoxRepoSource, CloudBackend, CloudHandle, ResyncResult } from '@agentbox/core';
 import type { DetectedGitRepo } from '@agentbox/sandbox-core';
 import {
@@ -833,9 +834,11 @@ async function tryReseedRepoDelta(args: SeedFromGitCloneArgs): Promise<RepoSeedC
     if (needTarget) fetchRefspecs.push(`+${DELTA_TARGET_REF}:${DELTA_TARGET_REF}`);
     if (stashRefCreated)
       fetchRefspecs.push(`+${STASH_CARRYOVER_REF}:refs/remotes/origin/agentbox-carryover/stash`);
+    // The real git: the box's git shim (first on PATH) refuses a positional
+    // bundle path, as it would from the agent.
     const fetchStep =
       haveBundle && fetchRefspecs.length > 0
-        ? `git -C ${wd} fetch --no-tags ${quoteShellArgv([REMOTE_DELTA_BUNDLE])} ${fetchRefspecs.map((s) => quoteShellArgv([s])).join(' ')}`
+        ? `${BOX_REAL_GIT} -C ${wd} fetch --no-tags ${quoteShellArgv([REMOTE_DELTA_BUNDLE])} ${fetchRefspecs.map((s) => quoteShellArgv([s])).join(' ')}`
         : ': # no delta bundle to fetch';
     // Box ends at the host target SHA (drop the checkpoint's own commits), on a
     // fresh per-box branch; gitignored warm artifacts are untouched by checkout/reset.
@@ -919,7 +922,7 @@ async function runShallowClone(
   // host-side and pass a branch/tag name instead, or skip --from-branch).
   if (fromBranch) cloneArgs.push('--branch', fromBranch);
   cloneArgs.push(`file://${hostRepo}`, cloneDir);
-  await execa('git', cloneArgs);
+  await execa(realGit(), cloneArgs);
   if (includeStashRef) {
     // Soft-fail: the stash commit's parents could in principle fall outside
     // a very shallow window; the in-box `stash apply` already soft-fails,
@@ -930,7 +933,7 @@ async function runShallowClone(
       `file://${hostRepo}`,
       `+${STASH_CARRYOVER_REF}:refs/remotes/origin/agentbox-carryover/stash`,
     );
-    await execa('git', fetchArgs, { reject: false });
+    await execa(realGit(), fetchArgs, { reject: false });
   }
 }
 

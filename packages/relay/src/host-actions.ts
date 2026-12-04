@@ -48,8 +48,10 @@ import {
   isScratchBranch,
   landRefspec,
   parseDownloadKind,
+  BOX_REAL_GIT,
   pushDestructiveReason,
   realpathSafe,
+  realGit,
   remoteTrackingRef,
   resolveHostPath,
   resolveLandDest,
@@ -1823,7 +1825,7 @@ export async function resolveHostGitRepo(
   // side fails for every SSH-origin project.
   const origin = httpsOriginForScratchPush(rawOrigin);
   const dir = await mkdtemp(join(tmpdir(), 'agentbox-git-scratch-'));
-  const init = await execa('git', ['-C', dir, 'init', '--quiet'], { reject: false });
+  const init = await execa(realGit(), ['-C', dir, 'init', '--quiet'], { reject: false });
   if ((init.exitCode ?? 1) !== 0) {
     await rm(dir, { recursive: true, force: true });
     throw new Error(`could not initialize a scratch git repo: ${init.stderr ?? ''}`);
@@ -2083,7 +2085,7 @@ async function runGitRpc(
       }
       await backend.downloadFile(handle, remoteBundleSave, hostBundleSave);
       const refspec = landRefspec(branch, dest, params.force);
-      const landed = await execa('git', ['-C', hostRepoDir, 'fetch', hostBundleSave, refspec], {
+      const landed = await execa(realGit(), ['-C', hostRepoDir, 'fetch', hostBundleSave, refspec], {
         reject: false,
       });
       if ((landed.exitCode ?? 1) !== 0) {
@@ -2296,7 +2298,7 @@ async function runGitRpc(
       // 3. Fast-forward the host repo's per-box branch ref to the sandbox tip.
       //    In a scratch repo this is what materializes the branch at all.
       const fetch = await execa(
-        'git',
+        realGit(),
         ['-C', repo.dir, 'fetch', hostBundle, `${branch}:${branch}`],
         { reject: false },
       );
@@ -2318,7 +2320,7 @@ async function runGitRpc(
       argv.push(...sanitizeGitArgs(params.args));
       // The GitHub account is the REGISTERED origin's, never one the args name
       // (docs/hub-git-accounts-plan.md).
-      const push = await execa('git', argv, {
+      const push = await execa(realGit(), argv, {
         reject: false,
         env: gitEnv,
       });
@@ -2338,7 +2340,9 @@ async function runGitRpc(
       // local-only by design.
       if ((push.exitCode ?? 1) === 0 && !isScratchBranch(branch)) {
         try {
-          const sha = await execa('git', ['-C', repo.dir, 'rev-parse', branch], { reject: false });
+          const sha = await execa(realGit(), ['-C', repo.dir, 'rev-parse', branch], {
+            reject: false,
+          });
           const shaText = (sha.stdout ?? '').trim();
           if (sha.exitCode === 0 && shaText.length > 0) {
             // These are refs INSIDE the box, so they must use the remote NAME —
@@ -2376,7 +2380,7 @@ async function runGitRpc(
     const fetchArgs = repo.scratch
       ? ['-C', repo.dir, 'fetch', repo.remote, '+refs/heads/*:refs/remotes/origin/*', '--tags']
       : ['-C', repo.dir, 'fetch', repo.remote];
-    const hostFetch = await execa('git', fetchArgs, {
+    const hostFetch = await execa(realGit(), fetchArgs, {
       reject: false,
       env: gitEnv,
     });
@@ -2388,9 +2392,13 @@ async function runGitRpc(
       };
     }
     // Bundle origin's remote-tracking refs so the sandbox sees the updates.
-    const bundle = await execa('git', ['-C', repo.dir, 'bundle', 'create', hostBundle, `--all`], {
-      reject: false,
-    });
+    const bundle = await execa(
+      realGit(),
+      ['-C', repo.dir, 'bundle', 'create', hostBundle, `--all`],
+      {
+        reject: false,
+      },
+    );
     if (bundle.exitCode !== 0) {
       return {
         exitCode: bundle.exitCode ?? 1,
@@ -2399,9 +2407,11 @@ async function runGitRpc(
       };
     }
     await backend.uploadFile(handle, hostBundle, remoteBundle);
+    // The real git, not PATH's: the box's git shim is first on PATH and
+    // refuses this argv (a positional bundle path) as it would the agent's.
     const sandboxFetch = await backend.exec(
       handle,
-      `git -C ${shellQuote(containerPath)} fetch ${shellQuote(remoteBundle)} '+refs/heads/*:refs/remotes/origin/*' --tags`,
+      `${BOX_REAL_GIT} -C ${shellQuote(containerPath)} fetch ${shellQuote(remoteBundle)} '+refs/heads/*:refs/remotes/origin/*' --tags`,
     );
     return {
       exitCode: sandboxFetch.exitCode,
