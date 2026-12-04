@@ -228,7 +228,12 @@ export function boxesRemovalStep(deps: BoxRemovalDeps): RemovalStepDef {
       if (state === 'stopped' || state === 'missing') return `unassigned; already ${state}`;
       const r = await deps.stop(boxId);
       if (!r.ok) return { retry: `unassigned, not stopped: ${r.error ?? 'the stop failed'}` };
-      return 'stopped and unassigned';
+      // Where a stop is a pause (e2b, and hetzner's powered-off server), `ls`
+      // shows the box as paused: say so, rather than a state it never shows.
+      const after = await deps.probe(record).catch(() => 'unknown');
+      return after === 'paused'
+        ? `stopped and unassigned (${record.provider ?? 'docker'} shows a stopped box as paused)`
+        : 'stopped and unassigned';
     },
   };
 }

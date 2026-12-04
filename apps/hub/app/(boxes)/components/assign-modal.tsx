@@ -33,8 +33,12 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
   const router = useRouter();
   const me = useIdentity();
   const [members, setMembers] = useState<{ userId: string; name: string }[] | null>(null);
+  // A reassign that did not finish is resumed by sending it to the same person,
+  // its owner now: the one choice that is not a no-op then.
+  const resume = box.assignIncomplete?.to.id;
+  const current = resume ? undefined : box.owner?.id;
   // Me, unless the box is mine already: then whoever comes first once the list loads.
-  const [to, setTo] = useState<string>(me && me.user.id !== box.owner?.id ? me.user.id : '');
+  const [to, setTo] = useState<string>(resume ?? (me && me.user.id !== current ? me.user.id : ''));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<AssignJob | null>(null);
@@ -47,7 +51,7 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
         if (!live) return;
         const list = res.members.map((m) => ({ userId: m.userId, name: m.name }));
         setMembers(list);
-        setTo((cur) => cur || list.find((m) => m.userId !== box.owner?.id)?.userId || '');
+        setTo((cur) => cur || list.find((m) => m.userId !== current)?.userId || '');
       })
       .catch((e: unknown) => live && setError(errText(e)));
     return () => {
@@ -85,7 +89,14 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
         <div>
           <DialogTitle>Assign {label}</DialogTitle>
           <DialogDescription>
-            {ownerName ? <>It is {ownerName}&rsquo;s now. </> : null}
+            {box.assignIncomplete ? (
+              <>
+                Its reassign to {box.assignIncomplete.to.name} did not finish; assigning it to them
+                again runs the steps that failed.{' '}
+              </>
+            ) : ownerName ? (
+              <>It is {ownerName}&rsquo;s now. </>
+            ) : null}
             The box moves to the person you pick: only they attach to it, and anyone attached now is
             detached. Everyone in the organization can still see and use it.
           </DialogDescription>
@@ -147,11 +158,7 @@ export function AssignModal({ box, onClose }: { box: Box; onClose: () => void })
           {job && job.status !== 'running' ? 'Close' : 'Cancel'}
         </Button>
         {job ? null : (
-          <Button
-            size="sm"
-            disabled={busy || !to || to === box.owner?.id}
-            onClick={() => void submit()}
-          >
+          <Button size="sm" disabled={busy || !to || to === current} onClick={() => void submit()}>
             {busy ? <span className="spin" style={{ width: 12, height: 12 }} /> : <Icons.user />}
             Assign
           </Button>

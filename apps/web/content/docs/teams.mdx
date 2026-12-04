@@ -134,6 +134,16 @@ did it. A reassign is a job of steps, and nobody attaches until it has finished:
 - **Git identity.** The box's commits move to the new owner's identity (a box that is not running
   keeps the old one: start it and reassign again).
 
+When a step fails after the owner has moved, the box can still run on the previous owner's
+subscription. The hub keeps it in that state, a hub restart included: `agentbox ls` shows
+`(assign incomplete)` next to the owner, the box page names the failed step, and nobody attaches.
+Only the hub's operator key can still attach, to repair the box. Fix the cause, then run the same
+`agentbox assign` again, or **Assign** to the same person on the box page. That runs the failed
+steps again. Assigning it to someone else runs the whole reassign again from the previous owner.
+
+A move onto an API key or a setup token restarts the agent with the new token. For Claude, the key
+is approved in the box first, so Claude does not stop to ask whether to use it.
+
 After a reassign, the box's file copies and host tools go to the new owner's computers.
 
 <Figure caption="The Assign dialog on a box page, with the job's steps" />
@@ -197,7 +207,10 @@ member's page, **New task** does the same from the web. See [Tasks](/docs/api#ta
    that ran on them.
 3. Their GitHub link and the git accounts they added are removed.
 4. Their boxes and managers are stopped and left with **no owner**, never destroyed. Reassign
-   each one or destroy it. Their open tasks are listed.
+   each one or destroy it. Their open tasks are listed. A stopped Hetzner or E2B box shows as
+   `paused` in `agentbox ls`, because on those providers a stop and a pause are the same thing.
+   A box that ran on one of their deleted accounts shows `none` in the SUBSCRIPTION column until
+   it is reassigned.
 
 The job ends **waiting for the key rotation**: everyone held the hub's shared keys, so run
 `agentbox hub update --rotate-keys` on the machine that deployed the hub, then confirm on the

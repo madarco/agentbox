@@ -286,7 +286,7 @@ export function createDashboardState(deps: {
         const pr = prOf(box);
         const repos = prOf.repos?.(box);
         const accountsInfo = accountsInfoOf(box.accounts, accountFile);
-        const subscriptions = subscriptionsOf(box);
+        const subscriptions = subscriptionsOf(box, undefined, accountFile);
         return {
           ...box,
           ...(subscriptions ? { subscriptions } : {}),

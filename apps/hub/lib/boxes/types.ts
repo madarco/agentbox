@@ -217,6 +217,8 @@ export interface Box {
   createdBy?: UserRef;
   triggeredBy?: UserRef;
   access?: BoxAccess;
+  // A reassign that failed part-way: the box refuses attach until one finishes.
+  assignIncomplete?: { to: UserRef; step?: string; error: string };
   // The box's pull request, from the workspace timeline (matched by box id, else
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":
   // no known PR, no workspace, or the hosted path.

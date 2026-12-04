@@ -17,6 +17,7 @@ vi.mock('../app/(iam)/lib/people', () => ({
 
 const creates: unknown[][] = [];
 let reassigning = false;
+let incomplete: { to: string; step?: string; error: string } | null = null;
 const assigns: unknown[][] = [];
 const box = (id: string, extra: object = {}) => ({
   id,
@@ -42,6 +43,7 @@ beforeEach(() => {
   creates.length = 0;
   assigns.length = 0;
   reassigning = false;
+  incomplete = null;
   globalThis.__AGENTBOX_HUB_BACKEND = {
     create: async (...args: unknown[]) => {
       creates.push(args);
@@ -68,6 +70,7 @@ beforeEach(() => {
     listJobs: async () => [{ id: 'j1', status: 'queued', ownerUserId: 'u-a' }],
     boxInOrganization: async () => true,
     boxReassigning: () => reassigning,
+    assignIncomplete: async (id: string) => (id === 'owned' ? incomplete : null),
     clearLoginsBeforeAttach: async () => ({ ok: true as const }),
     assignBox: async (...args: unknown[]) => {
       assigns.push(args);
@@ -222,6 +225,45 @@ describe('POST /boxes/{id}/attach', () => {
       boxes: { id: string; access?: { attach: boolean } }[];
     };
     expect(boxes.find((b) => b.id === 'owned')?.access?.attach).toBe(false);
+  });
+});
+
+describe('a reassign that did not finish', () => {
+  beforeEach(() => {
+    incomplete = { to: 'u-a', step: 'subscriptions', error: 'claude could not move' };
+  });
+
+  it('refuses the new owner, naming the failed step and how to finish it', async () => {
+    const res = await call('/boxes/owned/attach', 'u-a', {}, 'member');
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe('reassigning');
+    expect(body.error.message).toMatch(/reassign to Ada did not finish/);
+    expect(body.error.message).toMatch(/subscriptions: claude could not move/);
+    expect(body.error.message).toMatch(/`agentbox assign owned`/);
+    // Someone else is told to name the target.
+    const other = await call('/boxes/owned/attach', 'u-b', {}, 'member');
+    expect(((await other.json()) as { error: { message: string } }).error.message).toMatch(
+      /`agentbox assign owned --to u-a`/,
+    );
+  });
+
+  it('lets an operator key attach, to repair it', async () => {
+    expect((await call('/boxes/owned/attach', null, {})).status).toBe(200);
+  });
+
+  it('shows on the listing, with attach off', async () => {
+    const { boxes } = (await (await call('/boxes', 'u-a')).json()) as {
+      boxes: { id: string; access?: { attach: boolean }; assignIncomplete?: unknown }[];
+    };
+    const owned = boxes.find((b) => b.id === 'owned')!;
+    expect(owned.assignIncomplete).toEqual({
+      to: { id: 'u-a', name: 'Ada' },
+      step: 'subscriptions',
+      error: 'claude could not move',
+    });
+    expect(owned.access?.attach).toBe(false);
+    expect(boxes.find((b) => b.id === 'old')).not.toHaveProperty('assignIncomplete');
   });
 });
 

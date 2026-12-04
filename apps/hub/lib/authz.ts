@@ -5,8 +5,10 @@
 // - every member of the box's organization views, manages, pushes from,
 //   destroys and reassigns any box, and answers any approval;
 // - only the box's owner attaches to it (a box with no owner: anyone), and
-//   nobody while a reassign is moving it. Members share the hub's keys, so this
-//   keeps two people out of one session; it is not a security boundary;
+//   nobody while a reassign is moving it. A reassign that failed part-way
+//   leaves the box refusing every person (the operator keys still attach, to
+//   repair it) until one finishes. Members share the hub's keys, so this keeps
+//   two people out of one session; it is not a security boundary;
 // - the hub-wide subscriptions stay with admins, devices with their owners.
 // A caller that is not a person (the API key, the hub token, a hub without
 // users) passes every rule; an unknown action is refused.
@@ -42,6 +44,8 @@ export interface AuthzObject {
   ownerUserId?: string;
   /** A reassign is moving the box right now. */
   reassigning?: boolean;
+  /** A reassign of the box failed part-way: it still runs in the previous owner's context. */
+  assignIncomplete?: boolean;
 }
 
 const OPERATOR_ACTORS = new Set<RequestActor['kind']>(['api-key', 'hub-token', 'open']);
@@ -55,6 +59,7 @@ export function can(caller: AuthzCaller, action: string, object: AuthzObject = {
   const a = action as AuthzAction;
   if (a === 'box.attach' && object.reassigning) return false;
   if (isOperator(caller)) return true;
+  if (a === 'box.attach' && object.assignIncomplete) return false;
   if (object.organizationId !== undefined && object.organizationId !== caller.organizationId) {
     return false;
   }

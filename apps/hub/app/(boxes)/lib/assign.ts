@@ -4,13 +4,26 @@
 // test. Every step's `check` runs before any step does.
 //
 // While a reassign runs, nobody attaches (`boxReassigning`), so the new owner
-// never types into a box still set up for the old one. Jobs live in memory: a
-// hub restart forgets the record of a finished one, never the new owner, which
-// the first step has already written.
+// never types into a box still set up for the old one. A reassign that did not
+// finish every step stays recorded (`assign-pending.ts`, on disk): the box keeps
+// refusing attach (`assignIncomplete`) until a later reassign finishes it, and
+// assigning it to the same person again resumes it. Jobs themselves live in
+// memory: a hub restart forgets a finished one, never an unfinished one.
 import { randomUUID } from 'node:crypto';
 import type { BoxRecord, TenantScope } from '@agentbox/core';
 import type { BoxRegistration } from '@agentbox/relay';
-import type { AssignBoxInput, AssignBoxResult, AssignCaller, AssignJobView } from './backend-types';
+import type {
+  AssignBoxInput,
+  AssignBoxResult,
+  AssignCaller,
+  AssignIncompleteView,
+  AssignJobView,
+} from './backend-types';
+import {
+  memoryAssignPendingStore,
+  type AssignPending,
+  type AssignPendingStore,
+} from './assign-pending';
 
 /** What a step knows about the reassign it is part of. */
 export interface AssignStepContext {
@@ -49,6 +62,8 @@ export interface AssignDeps {
     argv: string[],
   ): Promise<{ exitCode: number; stdout: string; stderr: string } | null>;
   isMember(userId: string, organizationId: string): Promise<boolean>;
+  /** Unfinished reassigns; in memory when absent. */
+  pending?: AssignPendingStore;
   now?(): number;
 }
 
@@ -62,6 +77,11 @@ export interface AssignStep {
   check?(ctx: AssignStepContext, deps: AssignDeps): Promise<string | null | void>;
   /** A note for the job's step row (what it did, or why it did nothing). */
   run(ctx: AssignStepContext, deps: AssignDeps): Promise<string | void>;
+  /**
+   * Not run again when a reassign resumes after it had finished (the activity
+   * row). Every other step runs again: each one is safe to repeat.
+   */
+  once?: boolean;
 }
 
 const STEPS: AssignStep[] = [];
@@ -93,6 +113,7 @@ registerAssignStep({
 
 registerAssignStep({
   name: 'activity',
+  once: true,
   async run(ctx, deps) {
     await deps.recordAssigned(ctx);
   },
@@ -139,13 +160,40 @@ const sameJob = (j: Job): AssignJobView => {
 
 export function createAssignBackend(deps: AssignDeps) {
   const jobs = new Map<string, Job>();
+  const pending = deps.pending ?? memoryAssignPendingStore();
   // Boxes a reassign is being set up for, before its job exists: claimed
   // before the first await, so two reassigns sent at once cannot both run.
   const claimed = new Set<string>();
   const now = (): number => (deps.now ? deps.now() : Date.now());
   const iso = (): string => new Date(now()).toISOString();
 
-  async function runSteps(job: Job, ctx: AssignStepContext): Promise<void> {
+  async function runSteps(
+    job: Job,
+    ctx: AssignStepContext,
+    resumed: AssignPending | undefined,
+  ): Promise<void> {
+    // What is on disk while it runs: no failure yet, and the steps a resumed
+    // reassign had already finished.
+    const record: AssignPending = {
+      jobId: job.jobId,
+      to: ctx.to,
+      ...(ctx.from ? { from: ctx.from } : {}),
+      ...(ctx.by ? { by: ctx.by } : {}),
+      startedAt: job.startedAt,
+      done: [...(resumed?.done ?? [])],
+    };
+    const fail = async (step: string, error: string): Promise<void> => {
+      job.status = 'failed';
+      job.error = `${step}: ${error}`;
+      job.finishedAt = iso();
+      // Nothing changed yet on a fresh reassign refused by a check; anything
+      // else leaves the box half-moved, which must stay recorded.
+      if (resumed || !step.endsWith('(check)')) {
+        await pending
+          .put(ctx.boxId, { ...record, step, error, failedAt: job.finishedAt })
+          .catch(() => undefined);
+      }
+    };
     // Every check first: one that refuses stops the reassign before the owner
     // (the first step) changes.
     for (const step of STEPS) {
@@ -159,25 +207,50 @@ export function createAssignBackend(deps: AssignDeps) {
       }
       if (refusal) {
         job.steps.push({ name: `${step.name} (check)`, ok: false, ms: now() - t0, note: refusal });
-        job.status = 'failed';
-        job.error = `${step.name}: ${refusal}`;
-        job.finishedAt = iso();
+        await fail(`${step.name} (check)`, refusal);
         return;
       }
     }
+    // Recorded before the owner moves: from here the box is not fully anyone's
+    // until the last step has run.
+    try {
+      await pending.put(ctx.boxId, record);
+    } catch (err) {
+      const error = `could not record the reassign: ${err instanceof Error ? err.message : String(err)}`;
+      job.steps.push({ name: 'owner', ok: false, ms: 0, note: error });
+      job.status = 'failed';
+      job.error = `owner: ${error}`;
+      job.finishedAt = iso();
+      return;
+    }
     for (const step of STEPS) {
+      if (step.once && resumed?.done.includes(step.name)) {
+        job.steps.push({ name: step.name, ok: true, ms: 0, note: 'done by the earlier attempt' });
+        continue;
+      }
       const t0 = now();
       try {
         const note = await step.run(ctx, deps);
         job.steps.push({ name: step.name, ok: true, ms: now() - t0, ...(note ? { note } : {}) });
+        if (!record.done.includes(step.name)) record.done.push(step.name);
+        if (step.once) await pending.put(ctx.boxId, record).catch(() => undefined);
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         job.steps.push({ name: step.name, ok: false, ms: now() - t0, note: error });
-        job.status = 'failed';
-        job.error = `${step.name}: ${error}`;
-        job.finishedAt = iso();
+        await fail(step.name, error);
         return;
       }
+    }
+    try {
+      await pending.drop(ctx.boxId);
+    } catch (err) {
+      // Still recorded, so the box keeps refusing attach: say so rather than
+      // report a reassign done that the gate does not see as done.
+      const error = `could not clear the reassign record: ${err instanceof Error ? err.message : String(err)}`;
+      job.status = 'failed';
+      job.error = error;
+      job.finishedAt = iso();
+      return;
     }
     job.status = 'done';
     job.finishedAt = iso();
@@ -218,6 +291,22 @@ export function createAssignBackend(deps: AssignDeps) {
       return claimed.has(boxId) || jobs.get(boxId)?.status === 'running';
     },
 
+    /**
+     * A reassign of the box that did not finish every step (failed, or the hub
+     * stopped while it ran): null while one runs, and for every other box.
+     */
+    async assignIncomplete(boxId: string): Promise<AssignIncompleteView | null> {
+      if (claimed.has(boxId) || jobs.get(boxId)?.status === 'running') return null;
+      const p = await pending.get(boxId).catch(() => undefined);
+      if (!p) return null;
+      return {
+        to: p.to,
+        ...(p.from ? { from: p.from } : {}),
+        ...(p.step ? { step: p.step } : {}),
+        error: p.error ?? 'the hub stopped before the reassign finished',
+      };
+    },
+
     /** Tests: wait for a box's reassign to finish. */
     async settled(boxId: string): Promise<void> {
       await jobs.get(boxId)?.done;
@@ -239,7 +328,12 @@ export function createAssignBackend(deps: AssignDeps) {
     if (!registration && !record) {
       return { ok: false, code: 'not_found', error: `box ${boxId} not found` };
     }
-    const from = registration?.ownerUserId ?? record?.ownerUserId;
+    const current = registration?.ownerUserId ?? record?.ownerUserId;
+    const unfinished = await pending.get(boxId).catch(() => undefined);
+    // An unfinished reassign to the same person resumes it; to anyone else it
+    // starts over from the owner before it.
+    const resumed = unfinished?.to === to ? unfinished : undefined;
+    const from = unfinished ? unfinished.from : current;
     const jobId = `assign-${randomUUID()}`;
     const base = {
       jobId,
@@ -250,7 +344,7 @@ export function createAssignBackend(deps: AssignDeps) {
       startedAt: iso(),
       steps: [],
     };
-    if (from === to) {
+    if (!unfinished && from === to) {
       const job: Job = {
         ...base,
         status: 'done',
@@ -273,7 +367,7 @@ export function createAssignBackend(deps: AssignDeps) {
       jobId,
     };
     jobs.set(boxId, job);
-    job.done = runSteps(job, ctx);
+    job.done = runSteps(job, ctx, resumed);
     return { ok: true, job: sameJob(job) };
   }
 }

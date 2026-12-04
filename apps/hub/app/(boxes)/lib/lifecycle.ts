@@ -13,6 +13,7 @@ import { ensureBoxBrowserShowingApp } from '@agentbox/sandbox-docker';
 import { lifecycleHistoryFlush } from '../../(history)/lib/history-flush';
 import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
 import { clearPendingLogins } from './box-removal';
+import { hubAssignPending } from './assign-pending';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
   errMsg,
@@ -186,6 +187,10 @@ export function createLifecycleBackend(
         await syncAgentboxSshConfig().catch(() => {});
         // Its pending login removals (and a blocked agent) went with it.
         await dropLoginClear(box.id).catch(() => {});
+        // And a reassign it never finished.
+        await hubAssignPending()
+          .drop(box.id)
+          .catch(() => {});
       } catch (err) {
         // The provider teardown FAILED (no creds here, provider unreachable, ...).
         // The resource may still be running, so do NOT reap the registration (keep

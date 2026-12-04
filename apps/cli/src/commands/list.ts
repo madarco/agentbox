@@ -3,7 +3,7 @@ import { LEGACY_AGENT_STATUS_KEYS, type AgentStatusEntry } from '@agentbox/core'
 import { execa } from 'execa';
 import { findProjectRoot, loadEffectiveConfig, projectBaseName } from '@agentbox/config';
 import { repoMatchKey } from '@agentbox/relay';
-import { serviceAgentForBox } from '@agentbox/sandbox-core';
+import { readState, serviceAgentForBox } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -429,11 +429,11 @@ async function buildCmuxText(live: boolean, color: boolean, linkNames = false): 
   // The dock/overlay is global: it runs from the config base (home), not the
   // focused project, so per-project scoping can't follow the active workspace.
   // Always show every box across all projects.
-  const { boxes } = await scopedBoxes(true, live);
+  const { boxes, listing } = await scopedBoxes(true, live);
   if (boxes.length === 0) return cmuxEmptyMessage();
   // Re-read width each tick so a resized panel re-truncates.
   const width = process.stdout.columns ?? 30;
-  return renderCmuxRows(boxes, color, width, linkNames);
+  return renderCmuxRows(await locallyIndexed(boxes, listing), color, width, linkNames);
 }
 
 /**
@@ -476,6 +476,12 @@ function providerCell(b: HubApiBox, muted: boolean, color: boolean): Cell {
   return { text: color ? colorize(text, 'dim') : text, width: text.length };
 }
 
+/** The OWNER cell: the owner, and a reassign that did not finish (nobody attaches then). */
+export function ownerCell(b: Pick<HubApiBox, 'owner' | 'assignIncomplete'>): string {
+  const name = b.owner?.name ?? '-';
+  return b.assignIncomplete ? `${name} (assign incomplete)` : name;
+}
+
 function renderTable(
   boxes: HubApiBox[],
   stream: NodeJS.WriteStream,
@@ -502,7 +508,7 @@ function renderTable(
     plain(typeof b.projectIndex === 'number' ? String(b.projectIndex) : ''),
     plain(boxLabelOf(b)),
     plain(stateCell(b)),
-    ...(owners ? [plain(b.owner?.name ?? '-')] : []),
+    ...(owners ? [plain(ownerCell(b))] : []),
     // One column for every agent (claude / codex / opencode) — see agentSummary.
     plain(agentSummary(b)),
     plain(subscriptionSummary(b)),
@@ -651,6 +657,36 @@ async function readCwdOriginUrl(root: string): Promise<string | undefined> {
   return r.exitCode === 0 && url.length > 0 ? url : undefined;
 }
 
+/**
+ * The N column as this computer resolves it. `agentbox attach <n>` looks the
+ * number up in THIS machine's state (a box adopted here gets an index in the
+ * cwd's project), so a remote hub's own index, which numbers each box inside
+ * the hub's throwaway clone folder and so reads `1` on every row, is no use
+ * here. A box this machine knows shows its local index; a box it does not
+ * shows none, unless the listing came from the local hub, whose state is this
+ * machine's. Pure.
+ */
+export function withLocalIndices(
+  boxes: readonly HubApiBox[],
+  local: ReadonlyMap<string, number | undefined>,
+  hubIsLocal: boolean,
+): HubApiBox[] {
+  return boxes.map((b) => {
+    const index = local.has(b.id) ? local.get(b.id) : hubIsLocal ? b.projectIndex : undefined;
+    if (index === b.projectIndex) return b;
+    const rest = { ...b };
+    delete rest.projectIndex;
+    return typeof index === 'number' ? { ...rest, projectIndex: index } : rest;
+  });
+}
+
+/** {@link withLocalIndices} over this machine's state.json. */
+async function locallyIndexed(boxes: HubApiBox[], listing: BoxListing): Promise<HubApiBox[]> {
+  const state = await readState().catch(() => ({ boxes: [] }));
+  const local = new Map(state.boxes.map((b) => [b.id, b.projectIndex] as const));
+  return withLocalIndices(boxes, local, listing.target?.mode === 'local');
+}
+
 /** The staleness footer for a listing served from the offline cache. */
 function staleNote(listing: BoxListing): string {
   if (listing.stale !== true) return '';
@@ -683,7 +719,12 @@ async function buildListText(all: boolean, live: boolean): Promise<string> {
     }
     return `no boxes — run \`agentbox create\` to make one${note}`;
   }
-  const table = renderTable(boxes, process.stdout, muted.ids, listing.target);
+  const table = renderTable(
+    await locallyIndexed(boxes, listing),
+    process.stdout,
+    muted.ids,
+    listing.target,
+  );
   if (!scoped) return table + note;
   const here = boxes.find((b) => b.projectRoot === projectRoot);
   const name =

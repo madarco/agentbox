@@ -840,10 +840,16 @@ export function subscriptionOf(
   return `${owner}/${box.accounts?.[owner] ?? 'default'}`;
 }
 
+/** What `Box.subscriptions` says for an account the hub no longer has. */
+export const NO_SUBSCRIPTION = 'none';
+
 /**
  * Every agent's subscription in a box (`Box.subscriptions`), for the agents the
  * box was created for: its own agents, else its last agent. Undefined when the
- * box names no agent. Pure apart from the default registry lookup.
+ * box names no agent. With the account store (`file`), a named account it no
+ * longer has (a removed member's, deleted by the removal) reads `none`: the
+ * record still names it, but nothing on the hub backs it. Pure apart from the
+ * default registry lookup.
  */
 export function subscriptionsOf(
   box: Pick<BoxRecord, 'accounts' | 'borrowedCredentials'> & {
@@ -851,10 +857,19 @@ export function subscriptionsOf(
     lastAgent?: string;
   },
   specOf?: Parameters<typeof subscriptionOf>[2],
+  file?: { accounts: readonly Pick<LlmAccount, 'agent' | 'id'>[] } | null,
 ): Record<string, string> | undefined {
   const agents = box.agents?.length ? box.agents : box.lastAgent ? [box.lastAgent] : [];
   if (agents.length === 0) return undefined;
-  return Object.fromEntries(agents.map((a) => [a, subscriptionOf(box, a, specOf)]));
+  const backed = (sub: string): string => {
+    if (!file) return sub;
+    const cut = sub.indexOf('/');
+    const agent = sub.slice(0, cut);
+    const id = sub.slice(cut + 1);
+    if (isDefaultAccount(id)) return sub;
+    return file.accounts.some((a) => a.agent === agent && a.id === id) ? sub : NO_SUBSCRIPTION;
+  };
+  return Object.fromEntries(agents.map((a) => [a, backed(subscriptionOf(box, a, specOf))]));
 }
 
 /**

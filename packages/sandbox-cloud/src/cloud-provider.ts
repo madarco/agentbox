@@ -525,6 +525,7 @@ export function createCloudProvider(
   async function pauseWithPollerStopped(
     box: BoxRecord,
     doPause: () => Promise<void>,
+    after: () => Promise<BoxRuntimeState> = () => Promise.resolve('paused'),
   ): Promise<void> {
     await stopBoxPollerOnRelay(box.id);
     try {
@@ -537,7 +538,7 @@ export function createCloudProvider(
       }
       throw err;
     }
-    await persistLastState(box, 'paused');
+    await persistLastState(box, await after());
   }
 
   async function reEnsureCloudBox(box: BoxRecord, h: CloudHandle): Promise<BoxRecord> {
@@ -1948,8 +1949,17 @@ export function createCloudProvider(
     },
 
     async stop(box: BoxRecord): Promise<void> {
-      // On e2b, stop IS pause, so it needs the same poller handling.
-      await pauseWithPollerStopped(box, () => backend.stop(handleFor(box)));
+      const h = handleFor(box);
+      // On e2b, stop IS pause, so it needs the same poller handling. What it
+      // records is what the backend reads after it, as `agentbox ls --live`
+      // shows: `stopped`, or `paused` where a stop is a pause (e2b; hetzner,
+      // which reports a powered-off server as paused).
+      await pauseWithPollerStopped(
+        box,
+        () => backend.stop(h),
+        async () =>
+          (await backend.state(h).catch(() => 'stopped')) === 'paused' ? 'paused' : 'stopped',
+      );
     },
 
     async destroy(box: BoxRecord): Promise<void> {

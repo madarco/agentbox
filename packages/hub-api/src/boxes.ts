@@ -263,6 +263,21 @@ export const boxSchema = z.object({
   ...ownerFields,
   ...triggeredByField,
   access: accessSchema.optional(),
+  assignIncomplete: z
+    .object({
+      to: userRefSchema.describe('Who the reassign was moving the box to (already its `owner`).'),
+      step: z
+        .string()
+        .describe(
+          'The step that failed (`subscriptions`, `skills (check)`, ...). Absent when the hub stopped while it ran.',
+        )
+        .optional(),
+      error: z.string().describe("The step's error."),
+    })
+    .optional()
+    .describe(
+      "A reassign of the box that did not finish every step: the owner has moved but the box may still run on the previous owner's subscriptions. Nobody attaches (`access.attach` false, `409 reassigning` from POST /boxes/{id}/attach) until a reassign finishes: assigning it to the same person again resumes the failed steps. Absent for every other box.",
+    ),
   loginMismatch: z
     .array(z.object({ agent: z.string(), since: z.string() }))
     .optional()
@@ -432,7 +447,7 @@ export const boxSchema = z.object({
   subscriptions: z
     .record(z.string(), z.string())
     .describe(
-      'The subscription each of the box\'s agents runs on, `<agent>/<account>` (e.g. `{ "claude": "claude/work", "openclaw": "codex/default" }`; an agent on a borrowed login counts under its lender). Derived from `accounts` and the borrowed logins.',
+      'The subscription each of the box\'s agents runs on, `<agent>/<account>` (e.g. `{ "claude": "claude/work", "openclaw": "codex/default" }`; an agent on a borrowed login counts under its lender). Derived from `accounts` and the borrowed logins. `none` when the box\'s account was deleted from the hub (a removed member\'s): the box has no subscription until it is reassigned or switched.',
     )
     .optional(),
   accountsInfo: z

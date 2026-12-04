@@ -622,6 +622,15 @@ export interface AssignJobView {
   steps: AssignStepView[];
 }
 
+/** A reassign that did not finish every step: the box refuses attach until one does. */
+export interface AssignIncompleteView {
+  to: string;
+  from?: string;
+  /** The step that failed (`subscriptions`, `skills (check)`, ...); absent when the hub stopped mid-run. */
+  step?: string;
+  error: string;
+}
+
 export type AssignBoxResult =
   | { ok: true; job: AssignJobView }
   | { ok: false; code: 'invalid_request' | 'not_found' | 'reassigning'; error: string };
@@ -632,6 +641,8 @@ export interface BoxesBackend {
   assignBox(id: string, input: AssignBoxInput, caller: AssignCaller): Promise<AssignBoxResult>;
   assignStatus(id: string): AssignJobView | null;
   boxReassigning(id: string): boolean;
+  /** The box's reassign that did not finish; null for a box with none (or one running now). */
+  assignIncomplete(id: string): Promise<AssignIncompleteView | null>;
   /**
    * Before an attach: a box that still holds a removed person's login is
    * started through the hub, which deletes it first (`box-removal.ts`).

@@ -130,8 +130,9 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   // Phase 6b: a folder of clones' top agentbox.yaml.
   // Owners (multi-user): the member a box is for.
   CreateBox: ['repos', 'config', 'ownerUserId', 'tasks'],
-  // Owners (multi-user): whose it is, who asked, what the caller may do.
-  Box: ['owner', 'createdBy', 'triggeredBy', 'access', 'loginMismatch'],
+  // Owners (multi-user): whose it is, who asked, what the caller may do, and a
+  // reassign that did not finish.
+  Box: ['owner', 'createdBy', 'triggeredBy', 'access', 'loginMismatch', 'assignIncomplete'],
   Job: ['owner', 'createdBy', 'triggeredBy'],
   JobListItem: ['owner', 'createdBy', 'triggeredBy'],
   Manager: ['owner', 'createdBy', 'access'],

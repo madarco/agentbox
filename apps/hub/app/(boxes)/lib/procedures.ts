@@ -19,7 +19,12 @@ import { boxSkillsStatus } from '@/app/(skills)/lib/skill-boxes';
 import { CUSTODY_UNAVAILABLE, skillsErrorParts } from '@/app/(skills)/lib/http';
 import { backendOrNull, readState } from '@/lib/api-state';
 import { redactBoxesForRole, redactBoxForRole } from '@/lib/box-redaction';
-import type { AssignJobView, BoxOpResult, HubBackend } from '@/lib/boxes/backend-types';
+import type {
+  AssignIncompleteView,
+  AssignJobView,
+  BoxOpResult,
+  HubBackend,
+} from '@/lib/boxes/backend-types';
 import { can } from '@/lib/authz';
 import { userNames } from '../../(iam)/lib/people';
 import type { Box } from '@/lib/boxes/types';
@@ -160,15 +165,52 @@ const boxViews = async <T extends Box>(boxes: readonly T[], context: HubRpcConte
   const views = await withOwnerViews(boxes, context, { access: true });
   const backend = backendOrNull();
   const mismatchesOf = globalThis.__AGENTBOX_HUB_LOGIN_MISMATCHES;
-  // Nobody attaches while a reassign is moving the box.
+  // A reassign always leaves an owner: a box with none has nothing pending.
+  const incomplete = await incompleteViews(
+    views.filter((v) => v.owner).map((v) => v.id),
+    backend,
+  );
+  // Nobody attaches while a reassign is moving the box, or after one that did
+  // not finish (operator keys excepted, as `can()` says).
   return views.map((v) => {
     const mismatch = mismatchesOf?.(v.id) ?? [];
-    const marked = mismatch.length > 0 ? { ...v, loginMismatch: mismatch } : v;
-    return marked.access && backend?.boxReassigning(v.id)
+    const half = incomplete.get(v.id);
+    const marked = {
+      ...v,
+      ...(mismatch.length > 0 ? { loginMismatch: mismatch } : {}),
+      ...(half ? { assignIncomplete: half } : {}),
+    };
+    const refused = (): boolean =>
+      Boolean(backend?.boxReassigning(v.id)) ||
+      (half !== undefined && !can(context, 'box.attach', { assignIncomplete: true }));
+    return marked.access && refused()
       ? { ...marked, access: { ...marked.access, attach: false } }
       : marked;
   });
 };
+
+/** Each listed box's unfinished reassign, its target named. */
+async function incompleteViews(
+  ids: readonly string[],
+  backend: HubBackend | null,
+): Promise<Map<string, NonNullable<Box['assignIncomplete']>>> {
+  const out = new Map<string, NonNullable<Box['assignIncomplete']>>();
+  if (!backend) return out;
+  const found = await Promise.all(
+    ids.map(async (id) => [id, await backend.assignIncomplete(id).catch(() => null)] as const),
+  );
+  const half = found.filter((f): f is readonly [string, AssignIncompleteView] => f[1] !== null);
+  if (half.length === 0) return out;
+  const names = await userNames(half.map(([, h]) => h.to)).catch(() => new Map<string, string>());
+  for (const [id, h] of half) {
+    out.set(id, {
+      to: { id: h.to, name: names.get(h.to) ?? h.to },
+      ...(h.step ? { step: h.step } : {}),
+      error: h.error,
+    });
+  }
+  return out;
+}
 
 /**
  * Refuse a caller who may not attach to box `id`: someone else owns it
@@ -185,6 +227,20 @@ async function assertMayAttach(
   }
   const box = (await stateFor(context)).boxes.find((b) => b.id === id);
   if (!box) throw apiError('not_found', `box ${id} not found`);
+  const half = await backend.assignIncomplete(id);
+  if (half && !can(context, 'box.attach', { assignIncomplete: true })) {
+    const ref = box.name ?? id;
+    const to = (await userNames([half.to]).catch(() => new Map<string, string>())).get(half.to);
+    const again =
+      context.userId === half.to
+        ? `agentbox assign ${ref}`
+        : `agentbox assign ${ref} --to ${half.to}`;
+    // `reassigning`, not a new code: an older CLI stops on it too.
+    throw apiError(
+      'reassigning',
+      `box ${ref}'s reassign to ${to ?? half.to} did not finish (${half.step ? `${half.step}: ` : ''}${half.error}), so it may still run on the previous owner's subscriptions and nobody attaches to it. Fix the cause, then run \`${again}\` to finish it.`,
+    );
+  }
   if (can(context, 'box.attach', { ownerUserId: box.ownerUserId })) return;
   const [view] = await withOwnerViews([box], context);
   const owner = view?.owner ?? { id: box.ownerUserId!, name: box.ownerUserId! };

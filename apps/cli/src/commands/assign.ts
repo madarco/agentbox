@@ -53,6 +53,14 @@ export const assignCommand = new Command('assign')
           ? `the reassign failed: ${job.error ?? 'unknown error'}`
           : 'the reassign is still running; check it with `agentbox status`',
       );
+      // A step that failed after the owner moved: the box is half-moved, and
+      // the hub keeps everyone out of it until a reassign finishes.
+      if (job.status === 'failed' && !job.steps.every((s) => s.name.endsWith('(check)'))) {
+        const again = opts.to?.trim() ? ` --to ${opts.to.trim()}` : '';
+        log.info(
+          `nobody can attach to ${box.name} until it finishes: fix the cause, then run \`agentbox assign ${box.name}${again}\` to resume it`,
+        );
+      }
       process.exitCode = 1;
     } catch (err) {
       handleLifecycleError(err);
