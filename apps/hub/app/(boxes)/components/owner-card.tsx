@@ -143,7 +143,7 @@ export function RunningAsView({
               </span>
             </Fact>
           ) : null}
-          <Fact k="Commits as">
+          <Fact k="Git identity">
             <CommitsAs profile={profile} error={profileError} who={who} />
           </Fact>
           <Fact k="GitHub">

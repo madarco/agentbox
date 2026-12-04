@@ -125,7 +125,12 @@ describe('Running as card', () => {
     );
     expect(html).toContain('Only Ada attaches to it.');
     expect(html).toContain('assign it to yourself first');
-    expect(html).toContain('new boxes for Ada fail until they set one');
+    expect(html).toContain(
+      'Not set: a box created for Ada by someone else, or from the web, fails',
+    );
+    expect(html).toContain(
+      'Boxes Ada creates from their own PC commit as that PC&#x27;s git config.',
+    );
     expect(html).toContain('Not linked: PRs open as the App, naming Ada');
     expect(html).toContain('Assign');
   });
@@ -138,6 +143,39 @@ describe('Running as card', () => {
 
   it('renders nothing on a hub without users', () => {
     expect(as(null, <OwnerCard box={box()} />)).toBe('');
+  });
+
+  it("names the owner's identity, never what this box commits as", () => {
+    // The owner created this box from their own PC: it commits as that PC's
+    // git config, which the hub does not record. The card must not claim the
+    // box will fail, nor that it commits as the profile identity.
+    const noProfile = as(
+      identity(ADA),
+      <RunningAsView box={adaBox} meId={ADA.id} profile={UNLINKED} />,
+    );
+    expect(noProfile).toContain('Git identity');
+    expect(noProfile).not.toContain('Commits as');
+    expect(noProfile).toContain('a box created for you by someone else, or from the web, fails');
+    expect(noProfile).toContain(
+      'Boxes you create from your own PC commit as that PC&#x27;s git config.',
+    );
+    expect(noProfile).not.toMatch(/new boxes for you fail/);
+    const set = as(identity(ADA), <RunningAsView box={adaBox} meId={ADA.id} profile={PROFILE} />);
+    expect(set).toContain('From your profile.');
+    expect(set).toContain('own PC commit as that PC&#x27;s git config');
+  });
+
+  it('says unavailable, not "not set", when the identity could not be read', () => {
+    const html = as(
+      identity(BO),
+      <RunningAsView
+        box={adaBoxForBo}
+        meId={BO.id}
+        profile={{ ...UNLINKED, unavailable: ['gitIdentity'] }}
+      />,
+    );
+    expect(html).toContain('Unavailable right now');
+    expect(html).not.toContain('Not set');
   });
 
   it("lists each agent's subscription, from the accounts when the box sends no subscriptions", () => {
@@ -237,6 +275,24 @@ describe('member page', () => {
     expect(html).not.toContain('Start a box as');
   });
 
+  it('says why a list failed instead of loading forever', () => {
+    const html = as(
+      identity(BO),
+      <memberPage.MemberPageView
+        userId={ADA.id}
+        meId={BO.id}
+        initialTab="sessions"
+        data={data({
+          sessions: null,
+          loadErrors: { sessions: 'session history is not enabled on this hub' },
+        })}
+      />,
+    );
+    expect(html).toContain('Sessions are unavailable.');
+    expect(html).toContain('session history is not enabled on this hub');
+    expect(html).not.toContain('Loading…');
+  });
+
   it('has no member pages on a hub without users', () => {
     expect(as(null, <memberPage.default />)).toContain('This hub has no user accounts');
   });
@@ -279,6 +335,25 @@ describe('member tasks', () => {
     expect(html).toContain('New task for Ada');
     expect(html).toContain('On Ada&#x27;s list');
     expect(html).not.toContain('title="Put this task on another person');
+  });
+});
+
+describe('member tasks when workspaces fail to load', () => {
+  it('disables New task and says why', () => {
+    const html = as(
+      identity(BO),
+      <MemberTasks
+        userId={ADA.id}
+        meId={BO.id}
+        name={ADA.name}
+        tasks={TASKS}
+        workspaces={null}
+        members={MEMBERS}
+        workspacesError="backend down"
+      />,
+    );
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>.*New task/);
+    expect(html).toContain('cursor-not-allowed');
   });
 });
 

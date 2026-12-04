@@ -7,6 +7,7 @@
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { STATE_DIR, withFileLock } from '@agentbox/config';
+import type { UserGitIdentity } from '@agentbox/hub-api';
 import {
   parseGitIdentity,
   resolveOwnerGitIdentity,
@@ -107,8 +108,36 @@ export async function boxCreateGitIdentity(
     },
     ...(name ? { ownerLabel: name } : {}),
   });
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw new NoOwnerGitIdentityError(result.error);
   return result.identity;
+}
+
+/** Nothing resolves for the owner: not a failure to read, an identity they lack. */
+export class NoOwnerGitIdentityError extends Error {
+  override name = 'NoOwnerGitIdentityError';
+}
+
+/**
+ * The person's own identity, and what a box of theirs created by someone else
+ * (or from the web) commits as: `effective` null when nothing resolves. A
+ * failure to read (the user table, the GitHub link store) throws, so a reader
+ * can say "unavailable" rather than "not set".
+ */
+export async function describeUserGitIdentity(
+  userId: string,
+  deps: OwnerIdentityDeps = {},
+): Promise<UserGitIdentity> {
+  const identity = await (deps.profile ?? ((id) => readUserGitIdentity(id)))(userId);
+  try {
+    const resolved = await boxCreateGitIdentity(undefined, { ownerUserId: userId }, deps);
+    return { identity, effective: resolved ?? null };
+  } catch (err) {
+    // By name: the hub server may hold another bundle's copy of the class.
+    if (err instanceof Error && err.name === 'NoOwnerGitIdentityError') {
+      return { identity, effective: null };
+    }
+    throw err;
+  }
 }
 
 /** The in-box command that makes `identity` the box's global author and committer. */

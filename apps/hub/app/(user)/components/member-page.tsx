@@ -50,6 +50,8 @@ export interface MemberPageData {
   sessions: HistorySession[] | null;
   tasks: WorkTask[] | null;
   tasksError?: string | null;
+  /** Why a side list failed to load (history disabled, a backend down). */
+  loadErrors?: { skills?: string; sessions?: string; workspaces?: string; members?: string };
   workspaces: WorkspaceView[] | null;
   members: Member[] | null;
 }
@@ -67,6 +69,8 @@ export default function MemberPage() {
   const [workspaces, setWorkspaces] = useState<WorkspaceView[] | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Why a side list did not load, so its tab says so instead of loading forever.
+  const [failed, setFailed] = useState<NonNullable<MemberPageData['loadErrors']>>({});
 
   const loadTasks = useCallback(async () => {
     try {
@@ -81,19 +85,32 @@ export default function MemberPage() {
   useEffect(() => {
     if (!identity || !userId) return;
     let live = true;
-    const quiet = <T,>(p: Promise<T>, set: (v: T) => void) =>
-      p.then((v) => live && set(v)).catch(() => undefined);
-    quiet(hubRpc.skills.list(), (l) =>
+    setFailed({});
+    const quiet = <T,>(
+      key: keyof NonNullable<MemberPageData['loadErrors']>,
+      p: Promise<T>,
+      set: (v: T) => void,
+    ) =>
+      p
+        .then((v) => live && set(v))
+        .catch((e: unknown) => {
+          if (live) setFailed((f) => ({ ...f, [key]: errorMessage(e) }));
+        });
+    quiet('skills', hubRpc.skills.list(), (l) =>
       setSkills({
         own: l.skills.filter((s) => s.owner?.id === userId),
         team: l.skills.filter((s) => !s.owner).length,
       }),
     );
-    quiet(hubRpc.history.sessions({ user: userId, limit: String(SESSION_LIMIT) }), (r) =>
-      setSessions(r.sessions),
+    quiet(
+      'sessions',
+      hubRpc.history.sessions({ user: userId, limit: String(SESSION_LIMIT) }),
+      (r) => setSessions(r.sessions),
     );
-    quiet(hubRpc.workspaces.list({}), (r) => setWorkspaces(r.workspaces as WorkspaceView[]));
-    quiet(hubRpc.iam.members(), (r) => setMembers(r.members));
+    quiet('workspaces', hubRpc.workspaces.list({}), (r) =>
+      setWorkspaces(r.workspaces as WorkspaceView[]),
+    );
+    quiet('members', hubRpc.iam.members(), (r) => setMembers(r.members));
     void loadTasks();
     return () => {
       live = false;
@@ -115,6 +132,7 @@ export default function MemberPage() {
         profile,
         profileError: error,
         tasksError: loadError,
+        loadErrors: failed,
         boxes: state.boxes.filter((b) => b.owner?.id === userId && !b.id.startsWith('job:')),
         accounts: accounts ? accounts.filter((a) => a.owner?.id === userId) : null,
         skills,
@@ -275,10 +293,12 @@ export function MemberPageView({
               icon={Icons.book}
               label={`Own skills, plus ${String(data.skills?.team ?? 0)} team`}
               value={data.skills ? data.skills.own.length : '—'}
+              title={data.loadErrors?.skills}
               href="/settings/skills"
             />
             <Tile
               icon={Icons.clock}
+              title={data.loadErrors?.sessions}
               label="Past sessions"
               value={
                 data.sessions
@@ -291,7 +311,7 @@ export function MemberPageView({
             <Tile icon={Icons.list} label="Open tasks" value={data.tasks ? openTasks : '—'} />
           </div>
           <div className="mt-3 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px]">
-            <span className="text-muted-foreground">Commits as</span>
+            <span className="text-muted-foreground">Git identity</span>
             <CommitsAs profile={profile} who={first} />
             <span className="text-muted-foreground">GitHub</span>
             <GitHubAs profile={profile} who={first} />
@@ -347,7 +367,13 @@ export function MemberPageView({
         </div>
       ) : null}
 
-      {tab === 'sessions' ? <SessionList sessions={data.sessions} boxes={data.boxes} /> : null}
+      {tab === 'sessions' ? (
+        <SessionList
+          sessions={data.sessions}
+          boxes={data.boxes}
+          error={data.loadErrors?.sessions}
+        />
+      ) : null}
 
       {tab === 'tasks' ? (
         <MemberTasks
@@ -358,6 +384,7 @@ export function MemberPageView({
           error={data.tasksError}
           workspaces={data.workspaces}
           members={data.members}
+          workspacesError={data.loadErrors?.workspaces ?? data.loadErrors?.members}
           onChanged={onTasksChanged}
         />
       ) : null}
@@ -365,7 +392,25 @@ export function MemberPageView({
   );
 }
 
-function SessionList({ sessions, boxes }: { sessions: HistorySession[] | null; boxes: Box[] }) {
+function SessionList({
+  sessions,
+  boxes,
+  error,
+}: {
+  sessions: HistorySession[] | null;
+  boxes: Box[];
+  error?: string;
+}) {
+  if (!sessions && error) {
+    return (
+      <div className="mt-4">
+        <EmptyBox>
+          <div>Sessions are unavailable.</div>
+          <div className="mt-1.5 font-mono text-xs text-muted-foreground">{error}</div>
+        </EmptyBox>
+      </div>
+    );
+  }
   if (!sessions) return <div className="mt-4 text-sm text-muted-foreground">Loading…</div>;
   if (sessions.length === 0)
     return (

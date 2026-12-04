@@ -54,6 +54,7 @@ export function MemberTasks({
   members,
   onChanged,
   error,
+  workspacesError,
 }: {
   userId: string;
   meId: string;
@@ -63,6 +64,8 @@ export function MemberTasks({
   members: Member[] | null;
   onChanged?: () => Promise<void> | void;
   error?: string | null;
+  /** Why the workspaces or members did not load: New task cannot be filled in. */
+  workspacesError?: string;
 }) {
   const [adding, setAdding] = useState(false);
   const [moving, setMoving] = useState<WorkTask | null>(null);
@@ -151,7 +154,13 @@ export function MemberTasks({
           the boxes it starts run as {me ? 'you' : 'them'}.
         </p>
         {isMember ? (
-          noWorkspace ? (
+          workspacesError && (workspaces === null || members === null) ? (
+            <DisabledTip reason={`Can’t add a task: ${workspacesError}`}>
+              <Button size="sm" disabled>
+                <Icons.plus /> New task
+              </Button>
+            </DisabledTip>
+          ) : noWorkspace ? (
             <DisabledTip reason="No workspace on this hub yet: a manager session creates one">
               <Button size="sm" disabled>
                 <Icons.plus /> New task
