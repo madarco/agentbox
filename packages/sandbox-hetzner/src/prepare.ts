@@ -30,7 +30,13 @@
  */
 
 import { join } from 'node:path';
-import type { AgentId, Provider } from '@agentbox/core';
+import type {
+  AgentId,
+  BakeCleanupResult,
+  BakeResource,
+  BakeResourceEvent,
+  Provider,
+} from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
 import {
   computeContextManifest,
@@ -51,7 +57,7 @@ import { type StageResult, stageAllAgentStatic } from '@agentbox/sandbox-cloud';
 import { ensureHetznerCredentials } from './credentials.js';
 import { detectEgressCidr } from './egress-ip.js';
 import { createPerBoxFirewall, deletePerBoxFirewall, normalizeSourceCidr } from './firewall.js';
-import { makeHetznerClient } from './client.js';
+import { makeHetznerClient, type HetznerClient } from './client.js';
 import { generateDerivedPrepareCloudInit, generatePrepareCloudInit } from './cloud-init.js';
 import {
   preparedEntryFor,
@@ -109,6 +115,8 @@ export interface PrepareHetznerOptions {
    */
   agents?: string[];
   onLog?: (line: string) => void;
+  /** Resource ledger hook (`PrepareOptions.onResource`). */
+  onResource?: (event: BakeResourceEvent) => void;
 }
 
 export interface PrepareHetznerResult {
@@ -139,6 +147,8 @@ export async function prepareHetzner(
   const client = makeHetznerClient();
   const log = opts.onLog ?? (() => {});
   const progress = (step: string) => log(`prepare-hetzner: ${step}`);
+  const report = (type: BakeResourceEvent['type'], kind: HetznerBakeKind, id: number) =>
+    opts.onResource?.({ type, resource: { kind, id: String(id) } });
 
   // Skip-fast: if a base snapshot is already recorded *and* its image is
   // still on Hetzner *and* the build-context fingerprint hasn't changed *and*
@@ -210,6 +220,9 @@ export async function prepareHetzner(
   const key = await mintPrepareKey();
   let firewallId: number | null = null;
   let serverId: number | null = null;
+  // A snapshot requested but not yet recorded in hetzner-prepared.json: nothing
+  // would ever boot or reap it, so a failed bake deletes it too.
+  let unrecordedImageId: number | null = null;
   try {
     progress('detecting host egress IP');
     const source = opts.firewallSource
@@ -227,6 +240,7 @@ export async function prepareHetzner(
       labels: { 'agentbox.role': 'prepare' },
     });
     firewallId = firewall.id;
+    report('created', 'firewall', firewall.id);
 
     // 3. Create temp VPS.
     //
@@ -270,6 +284,7 @@ export async function prepareHetzner(
       start_after_create: true,
     });
     serverId = created.server.id;
+    report('created', 'server', serverId);
     const ip = created.server.public_net.ipv4?.ip;
     if (!ip) {
       throw new Error('hetzner: temp VPS came up without an IPv4 address');
@@ -488,6 +503,8 @@ export async function prepareHetzner(
         'agentbox.agents': derived ? variantKey.replaceAll(',', '-') : 'none',
       },
     });
+    unrecordedImageId = snap.image.id;
+    report('created', 'image', snap.image.id);
     progress(
       `snapshot create requested (image id ${String(snap.image.id)}); polling until available`,
     );
@@ -534,6 +551,8 @@ export async function prepareHetzner(
     // permanent false "stale".
     if (!derived) state.base = entry;
     writePreparedState(state);
+    unrecordedImageId = null;
+    report('released', 'image', ready.id);
     log(`prepare-hetzner: wrote ${preparedStatePath()}`);
 
     // Reap the snapshot this bake replaces — ONLY after the new one is
@@ -555,9 +574,11 @@ export async function prepareHetzner(
     // then the firewall.
     progress(`deleting temp VPS ${String(serverId)}`);
     await client.deleteServer(serverId);
+    report('released', 'server', serverId);
     serverId = null;
     progress(`deleting per-prepare firewall ${String(firewallId)}`);
     await deletePerBoxFirewall(client, firewallId);
+    report('released', 'firewall', firewallId);
     firewallId = null;
 
     progress(`prepare complete — base snapshot ${String(ready.id)} (${ready.description})`);
@@ -566,10 +587,26 @@ export async function prepareHetzner(
     // Failure cleanup — best-effort. Always try to delete the VPS first
     // (it costs €4/mo if left running). Surface the original error in any
     // case.
+    if (unrecordedImageId !== null) {
+      log(
+        `prepare-hetzner: cleanup — deleting unrecorded snapshot ${String(unrecordedImageId)} after failure`,
+      );
+      try {
+        await client.deleteImage(unrecordedImageId);
+        report('released', 'image', unrecordedImageId);
+      } catch (cleanupErr) {
+        log(
+          `prepare-hetzner: WARN — failed to delete snapshot ${String(unrecordedImageId)}; the next hub start retries. ${
+            cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)
+          }`,
+        );
+      }
+    }
     if (serverId !== null) {
       log(`prepare-hetzner: cleanup — deleting temp VPS ${String(serverId)} after failure`);
       try {
         await client.deleteServer(serverId);
+        report('released', 'server', serverId);
       } catch (cleanupErr) {
         log(
           `prepare-hetzner: WARN — failed to delete temp VPS ${String(serverId)}; check the Hetzner dashboard manually. ${
@@ -584,6 +621,7 @@ export async function prepareHetzner(
       );
       try {
         await deletePerBoxFirewall(client, firewallId);
+        report('released', 'firewall', firewallId);
       } catch (cleanupErr) {
         log(
           `prepare-hetzner: WARN — failed to delete firewall ${String(firewallId)}; check the Hetzner dashboard manually. ${
@@ -618,7 +656,48 @@ export const prepareHetznerProvider: NonNullable<Provider['prepare']> = (req) =>
     ...(req.agentSettings ? { agentSettings: req.agentSettings } : {}),
     // Empty/absent bakes the agentless base; a set bakes a derived snapshot.
     ...(req.agents ? { agents: req.agents } : {}),
+    ...(req.onResource ? { onResource: req.onResource } : {}),
   });
+
+type HetznerBakeKind = 'image' | 'server' | 'firewall';
+
+/**
+ * Delete what an interrupted bake left on Hetzner. Snapshot first (it was taken
+ * from the server), then the server, then the firewall it was attached to. All
+ * three deletes are idempotent on 404, so a resource already gone counts as
+ * deleted.
+ */
+export async function cleanupHetznerBakeResources(
+  resources: BakeResource[],
+  opts: { onLog?: (line: string) => void; client?: HetznerClient } = {},
+): Promise<BakeCleanupResult> {
+  const log = opts.onLog ?? (() => {});
+  const order: Record<string, number> = { image: 0, server: 1, firewall: 2 };
+  const sorted = [...resources].sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+  const result: BakeCleanupResult = { deleted: [], failed: [] };
+  let client = opts.client;
+  for (const r of sorted) {
+    const id = Number.parseInt(r.id, 10);
+    try {
+      if (!Number.isFinite(id)) throw new Error(`not a Hetzner id: ${r.id}`);
+      if (!client) {
+        await ensureHetznerCredentials();
+        client = makeHetznerClient();
+      }
+      if (r.kind === 'image') await client.deleteImage(id);
+      else if (r.kind === 'server') await client.deleteServer(id);
+      else if (r.kind === 'firewall') await deletePerBoxFirewall(client, id);
+      else throw new Error(`unknown Hetzner bake resource kind '${r.kind}'`);
+      log(`prepare-hetzner: deleted ${r.kind} ${r.id}`);
+      result.deleted.push(r);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log(`prepare-hetzner: could not delete ${r.kind} ${r.id}: ${error}`);
+      result.failed.push({ resource: r, error });
+    }
+  }
+  return result;
+}
 
 /**
  * First-use gate. If no base snapshot is recorded in

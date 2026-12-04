@@ -11,7 +11,7 @@ import { recordCreateJobTimeline } from './timeline-hooks.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { closeSync, existsSync, openSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -21,7 +21,13 @@ import {
   type GitPushMode,
   type UserConfig,
 } from '@agentbox/config';
-import { readState, STATE_DIR, STATE_FILE } from '@agentbox/sandbox-core';
+import {
+  listBakeLedgerJobIds,
+  readBakeLedger,
+  readState,
+  STATE_DIR,
+  STATE_FILE,
+} from '@agentbox/sandbox-core';
 import { normalizeAgentStatus, pickPrimaryAgent } from '@agentbox/core';
 import type {
   AgentActivityState,
@@ -785,6 +791,14 @@ export interface QueueLoopDeps {
   spawnWorker?: (job: QueueJob) => Promise<number | null>;
   /** Hook invoked when a manifest's status flips. Tests inject to assert. */
   onStatusChange?: (job: QueueJob) => void;
+  /**
+   * Delete the cloud resources an interrupted bake left behind (its ledger, see
+   * `@agentbox/sandbox-core` bake-ledger). Defaults to spawning
+   * `node <cliEntry> _run-queued-prepare <id> --reap`.
+   */
+  reapBake?: (jobId: string) => Promise<void>;
+  /** Job ids with a bake ledger on disk. Injectable for tests. */
+  listBakeLedgers?: () => string[];
   intervalMs?: number;
 }
 
@@ -808,6 +822,23 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
   const spawnWorker = deps.spawnWorker ?? defaultSpawnWorker;
   const intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
   const { log, onStatusChange } = deps;
+  const reapBake = deps.reapBake ?? defaultReapBake;
+  const listBakeLedgers = deps.listBakeLedgers ?? (() => listBakeLedgerJobIds());
+  // One reaper per ledger per process: a tick must not spawn a second one
+  // while the first is still deleting.
+  const reaping = new Set<string>();
+  const startReap = (jobId: string): void => {
+    if (reaping.has(jobId)) return;
+    reaping.add(jobId);
+    log(`queue: deleting the cloud resources bake ${jobId} left behind`);
+    void reapBake(jobId)
+      .catch((err: unknown) => {
+        log(
+          `queue: bake cleanup for ${jobId} failed to start: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      })
+      .finally(() => reaping.delete(jobId));
+  };
 
   const countWorking: CountWorkingFn | null =
     deps.countWorking ??
@@ -819,9 +850,23 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
   let stopped = false;
   let warnedNoWorkingDeps = false;
   let lastSweepAt = 0;
-  let inFlight: Promise<void> = recoverOrphanedWorkers(log, onStatusChange).catch((err) => {
-    log(`queue: orphan recovery failed: ${err instanceof Error ? err.message : String(err)}`);
-  });
+  // Startup: fail what the previous process left `running`, then reap every
+  // bake ledger whose job is no longer live — including one whose reaper was
+  // itself interrupted by this restart.
+  let inFlight: Promise<void> = recoverOrphanedWorkers(log, onStatusChange)
+    .then(async () => {
+      const ids = listBakeLedgers();
+      if (ids.length === 0) return;
+      const live = new Set(
+        (await loadQueue())
+          .filter((j) => j.status === 'queued' || j.status === 'running')
+          .map((j) => j.id),
+      );
+      for (const id of ids) if (!live.has(id)) startReap(id);
+    })
+    .catch((err) => {
+      log(`queue: orphan recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
 
   async function tick(): Promise<void> {
     if (ticking) return;
@@ -848,9 +893,11 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
       // no-queued-work early return below, or a dead worker with nothing else
       // queued is never noticed — which is precisely the case that leaves a UI
       // progress card waiting on a job that will never finish.
-      await recoverOrphanedWorkers(log, onStatusChange, true).catch((err) => {
+      const reaped = await recoverOrphanedWorkers(log, onStatusChange, true).catch((err) => {
         log(`queue: orphan reap failed: ${err instanceof Error ? err.message : String(err)}`);
+        return [] as QueueJob[];
       });
+      for (const j of reaped) if (j.kind === 'prepare' && readBakeLedger(j.id)) startReap(j.id);
 
       const jobs = await loadQueue();
       const hasQueued = jobs.some((j) => j.status === 'queued');
@@ -1077,22 +1124,60 @@ async function recoverOrphanedWorkers(
   log: (line: string) => void,
   onChange?: (job: QueueJob) => void,
   requirePid = false,
-): Promise<void> {
+): Promise<QueueJob[]> {
   const jobs = await loadQueue();
+  const recovered: QueueJob[] = [];
   for (const j of jobs) {
     if (j.status !== 'running') continue;
-    if (typeof j.pid === 'number' ? processAlive(j.pid) : requirePid) continue;
+    if (typeof j.pid === 'number') {
+      // At startup a live pid may not be our worker at all: a restarted
+      // container hands out the same low pids again, and a dead bake that
+      // stays `running` is never cleaned up. Per tick it is this process's own
+      // spawn, so the plain check is enough there.
+      const alive = requirePid ? processAlive(j.pid) : workerAlive(j.pid, j.id);
+      if (alive) continue;
+    } else if (requirePid) {
+      continue;
+    }
     const failed: QueueJob = {
       ...j,
       status: 'failed',
       finishedAt: new Date().toISOString(),
-      reason: 'worker-died',
+      reason: j.kind === 'prepare' ? interruptedBakeReason(j) : 'worker-died',
     };
     await writeJob(failed);
     onChange?.(failed);
     void recordCreateJobTimeline(failed);
+    recovered.push(failed);
     log(`queue: recovered orphan job ${j.id} (pid ${String(j.pid ?? '?')} not alive) -> failed`);
   }
+  return recovered;
+}
+
+/** The `reason` of a bake whose worker is gone (the reaper appends what it deleted). */
+export function interruptedBakeReason(job: Pick<QueueJob, 'id' | 'providerName'>): string {
+  const ledger = readBakeLedger(job.id);
+  const what =
+    ledger && ledger.resources.length > 0
+      ? `deleting the ${job.providerName} resources it created (${ledger.resources.map((r) => `${r.kind} ${r.id}`).join(', ')})`
+      : `it had created no ${job.providerName} resources that need deleting`;
+  return `interrupted: the hub stopped or restarted while this bake ran, so it did not finish; ${what}. Run the bake again.`;
+}
+
+/**
+ * Is `pid` alive AND the worker for `jobId`? Every worker is spawned with the
+ * job id in its argv, so on Linux `/proc/<pid>/cmdline` tells a reused pid from
+ * ours. Where there is no `/proc` (macOS) the plain liveness check stands.
+ */
+export function workerAlive(pid: number, jobId: string): boolean {
+  if (!processAlive(pid)) return false;
+  let cmdline: string;
+  try {
+    cmdline = readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8');
+  } catch {
+    return !existsSync('/proc/self/cmdline') || existsSync(`/proc/${String(pid)}`);
+  }
+  return cmdline.split('\0').includes(jobId);
 }
 
 /** Terminal job manifests older than this are swept so `queue list` and the
@@ -1346,6 +1431,35 @@ async function defaultSpawnWorker(job: QueueJob): Promise<number | null> {
     /* the child still holds its own fd */
   }
   return typeof child.pid === 'number' ? child.pid : null;
+}
+
+/**
+ * Default bake reaper: a detached `node <cliEntry> _run-queued-prepare <id> --reap`
+ * appending to the job's log. A separate CLI process because the cleanup needs
+ * the provider packages and their credentials, which the relay does not load.
+ */
+async function defaultReapBake(jobId: string): Promise<void> {
+  const entry = process.env.AGENTBOX_CLI_ENTRY;
+  if (!entry || !existsSync(entry)) {
+    throw new Error(`AGENTBOX_CLI_ENTRY not set or missing (${String(entry)})`);
+  }
+  await mkdir(QUEUE_LOGS_DIR, { recursive: true });
+  const fd = openSync(queueLogPath(jobId), 'a');
+  const child = spawn(process.execPath, [entry, '_run-queued-prepare', jobId, '--reap'], {
+    detached: true,
+    stdio: ['ignore', fd, fd],
+    env: process.env,
+    cwd: STATE_DIR,
+  });
+  try {
+    closeSync(fd);
+  } catch {
+    /* the child holds its own fd */
+  }
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', () => resolve());
+  });
 }
 
 /** Re-export the path for callers (CLI submit helper, tests). */

@@ -572,3 +572,13 @@ export {
   gitAccountPinEnvForRepo,
   remoteHostOwner,
 } from './git-account-pin.js';
+export {
+  BAKE_LEDGER_DIR,
+  applyBakeResourceEvent,
+  bakeLedgerPath,
+  listBakeLedgerJobIds,
+  readBakeLedger,
+  removeBakeLedger,
+  writeBakeLedger,
+  type BakeLedger,
+} from './bake-ledger.js';
