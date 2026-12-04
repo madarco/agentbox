@@ -271,6 +271,9 @@ describe('cloud git.fetch mirrors the host origin view', () => {
 
   it('drops a remote HEAD left pointing at a pruned branch when the host has none', async () => {
     expect((await fetch()).exitCode).toBe(0);
+    // git >= 2.48 re-creates the host's origin/HEAD on every fetch
+    // (`followRemoteHEAD`, default `create`); older git ignores the key.
+    git(host, 'config', 'remote.origin.followRemoteHEAD', 'never');
     git(host, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
     git(box, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/old');
     git(bare, 'branch', '-D', 'old');

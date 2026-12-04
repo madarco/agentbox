@@ -749,7 +749,9 @@ supported" error so the in-box RPC unblocks):
   --dry-run`, box untouched) and the output flags, and refuses the rest
   (exit 2). Deletes are applied in their own transaction before the
   updates, as `git fetch --prune` does, so `feature` and `feature/x` can
-  replace each other. `refs/remotes/<remote>/HEAD` follows the host's. A
+  replace each other. `refs/remotes/<remote>/HEAD` follows the host's
+  (which git >= 2.48 re-creates on every host fetch, `followRemoteHEAD`;
+  older git keeps whatever the clone set). A
   bundle fetch that fails counts every required commit as missing (a failed
   connectivity check has already written its objects), and a tag is created
   only when it peels to an object the box has. Round 2 ships the full history
