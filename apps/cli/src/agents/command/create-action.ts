@@ -1110,6 +1110,8 @@ export async function runAgentCreate(
     await localLlmProxy();
     if (signInLeftToHub) await assertHostLoginWhenNonTty();
     if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();
+    // The rest of the before-gates block the hub route skipped.
+    if (signInLeftToHub) await offerPortless();
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.
     const withPlaywright = cfg.box.withPlaywright || cfg.browser.default !== 'agent-browser';

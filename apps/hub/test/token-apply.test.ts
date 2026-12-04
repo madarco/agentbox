@@ -38,7 +38,8 @@ describe('applyTokenToBoxes', () => {
       b('e1', 'e2b', 'stopped'),
     ]);
     const r = await applyTokenToBoxes(d, { agent: 'claude', account: 'mu4' });
-    expect(calls).toEqual(['env:h1']);
+    // Approved without a restart too: a later CLI start never approves it.
+    expect(calls).toEqual(['env:h1', 'prepare:h1', 'prepare:d1']);
     expect(r).toMatchObject({ pushed: 2, failed: 0 });
     const out = 'output' in r ? r.output : [];
     expect(out[0]).toMatch(/n-h1: claude uses the new token from its next start/);
@@ -65,7 +66,7 @@ describe('applyTokenToBoxes', () => {
   it('one box failing does not stop the others', async () => {
     const { d, calls } = deps([b('h1', 'hetzner'), b('h2', 'hetzner')], 'h1');
     const r = await applyTokenToBoxes(d, { agent: 'claude', account: 'mu4' });
-    expect(calls).toEqual(['env:h2']);
+    expect(calls).toEqual(['env:h2', 'prepare:h2']);
     expect(r).toMatchObject({ pushed: 1, failed: 1 });
   });
 });

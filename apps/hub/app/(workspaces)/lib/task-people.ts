@@ -39,7 +39,10 @@ export async function resolveAssignee(
 
 /**
  * Who `named` means among `members` (pure): an email matches case-blind; an id
- * matches exactly, else a display name case-blind when exactly one member has it.
+ * matches exactly; else a display name, exactly (case-blind) and only when
+ * nobody else could be meant. Members choose their own display names, so a
+ * name that also starts another member's name or email is refused, listing
+ * them by email: renaming yourself "alice" must not take Alice Smith's tasks.
  */
 export function matchMember(
   members: readonly { id: string; email: string; name: string | null }[],
@@ -55,13 +58,19 @@ export function matchMember(
   const v = named.idOrName.trim();
   const byId = members.find((m) => m.id === v);
   if (byId) return { ok: true, id: byId.id };
-  const byName = members.filter((m) => (m.name ?? '').trim().toLowerCase() === v.toLowerCase());
-  if (byName.length === 1) return { ok: true, id: byName[0]!.id };
-  if (byName.length > 1) {
-    return {
-      ok: false,
-      error: `${String(byName.length)} members are named ${v}; name them by email`,
-    };
+  const want = v.toLowerCase();
+  const nameOf = (m: { name: string | null }): string => (m.name ?? '').trim().toLowerCase();
+  const exact = members.filter((m) => nameOf(m) === want);
+  const alsoMeant = members.filter(
+    (m) =>
+      !exact.includes(m) &&
+      want.length > 0 &&
+      (nameOf(m).startsWith(want) || m.email.toLowerCase().startsWith(want)),
+  );
+  if (exact.length === 1 && alsoMeant.length === 0) return { ok: true, id: exact[0]!.id };
+  if (exact.length > 0) {
+    const candidates = [...exact, ...alsoMeant].map((m) => m.email).join(', ');
+    return { ok: false, error: `${v} could mean ${candidates}; name them by email` };
   }
   return {
     ok: false,

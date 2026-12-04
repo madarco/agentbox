@@ -18,6 +18,7 @@ import {
 import { homedir } from 'node:os';
 import {
   accountConfigVolume,
+  accountOwnedBy,
   accountIdProblem,
   accountSecretPath,
   accountTokenProblem,
@@ -666,6 +667,18 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       // that row and its owner, whoever (an admin) replaces the token.
       const replacing =
         b.replace === true && Boolean(findAccount(await readAccounts(store), spec.id, id));
+      // Defence in depth behind the route's check: on a hub with users a
+      // replace reaches only the caller's own row, unless an admin asks.
+      if (replacing && owner?.userId && !owner.admin) {
+        const row = findAccount(await readAccounts(store), spec.id, id)!;
+        if (!accountOwnedBy(row, owner.userId, owner.firstOwner)) {
+          return {
+            ok: false,
+            code: 'forbidden',
+            error: `${spec.id}/${id} belongs to another person; only its owner or an admin can change it`,
+          };
+        }
+      }
       if (owner?.userId && id && !replacing) {
         const placed = idForOwner(
           await readAccounts(store),

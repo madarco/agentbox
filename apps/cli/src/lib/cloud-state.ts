@@ -27,7 +27,9 @@ export async function applyLiveCloudStates(boxes: ListedBox[]): Promise<void> {
   await Promise.all(
     cloud.map(async (b) => {
       if (viaHub.has(b)) {
-        const state = hubStates?.get(b.id) ?? hubStates?.get(b.name);
+        // By id; by name only when no box of the hub has this id and the
+        // name is unique there.
+        const state = hubStates?.byId.get(b.id) ?? hubStates?.byUniqueName.get(b.name);
         if (state) b.state = state;
         return;
       }
@@ -42,19 +44,25 @@ export async function applyLiveCloudStates(boxes: ListedBox[]): Promise<void> {
   );
 }
 
-/** The configured hub's box states by id and by name; empty when it does not answer. */
-async function hubListStates(): Promise<Map<string, BoxRuntimeState>> {
-  const out = new Map<string, BoxRuntimeState>();
+/** The configured hub's box states by id, and by name where only one box has it. */
+async function hubListStates(): Promise<{
+  byId: Map<string, BoxRuntimeState>;
+  byUniqueName: Map<string, BoxRuntimeState>;
+}> {
+  const byId = new Map<string, BoxRuntimeState>();
+  const byUniqueName = new Map<string, BoxRuntimeState>();
   const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
   const r = await withHubClientQuiet({}, (c) => c.listBoxes());
-  if (!r.ok) return out;
+  if (!r.ok) return { byId, byUniqueName };
+  const names = new Map<string, number>();
+  for (const hb of r.value) if (hb.name) names.set(hb.name, (names.get(hb.name) ?? 0) + 1);
   for (const hb of r.value) {
     const state = runtimeStateOf(hb.state ?? hb.status);
     if (!state) continue;
-    out.set(hb.id, state);
-    if (hb.name) out.set(hb.name, state);
+    byId.set(hb.id, state);
+    if (hb.name && names.get(hb.name) === 1) byUniqueName.set(hb.name, state);
   }
-  return out;
+  return { byId, byUniqueName };
 }
 
 /** Resolve to the promise's value, or `null` if it doesn't settle within `ms`. */

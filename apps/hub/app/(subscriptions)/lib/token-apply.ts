@@ -70,8 +70,10 @@ export async function applyTokenToBoxes(
         continue;
       }
       if (!isDocker(box)) await deps.rewriteCloudEnv(box);
+      // Approved now, restart or not: the next start may be a CLI one that
+      // never approves (claude then sits on "use this API key?", default No).
+      await deps.prepareToken?.(box, req.agent, req.account);
       if (req.restart) {
-        await deps.prepareToken?.(box, req.agent, req.account);
         await deps.restartAgent(box, req.agent);
         output.push(`${box.name}: ${req.agent} restarted on the new token`);
       } else {

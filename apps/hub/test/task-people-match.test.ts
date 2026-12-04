@@ -17,9 +17,28 @@ describe('matchMember', () => {
     expect(matchMember(members, { idOrName: 'u2' })).toEqual({ ok: true, id: 'u2' });
     expect(matchMember(members, { idOrName: 'ANN' })).toEqual({ ok: true, id: 'u1' });
   });
-  it('a name two members share is refused with what to give instead', () => {
+  it('a name two members share is refused, listing them by email', () => {
     const r = matchMember(members, { idOrName: 'bob' });
-    expect(r).toMatchObject({ ok: false, error: '2 members are named bob; name them by email' });
+    expect(r).toMatchObject({
+      ok: false,
+      error: 'bob could mean bob@example.com, bob2@example.com; name them by email',
+    });
+  });
+
+  it('a display name someone chose to look like another member is refused', () => {
+    const team = [
+      { id: 'u-alice', email: 'alice@example.com', name: 'Alice Smith' },
+      { id: 'u-mallory', email: 'mallory@example.com', name: 'alice' },
+    ];
+    expect(matchMember(team, { idOrName: 'alice' })).toEqual({
+      ok: false,
+      error: 'alice could mean mallory@example.com, alice@example.com; name them by email',
+    });
+    expect(matchMember(team, { idOrName: 'Alice Smith' })).toEqual({ ok: true, id: 'u-alice' });
+  });
+
+  it('a name only part of a display name matches nobody', () => {
+    expect(matchMember(members, { idOrName: 'An' })).toMatchObject({ ok: false });
   });
   it('nobody: says what it takes', () => {
     expect(matchMember(members, { idOrName: 'carol' })).toMatchObject({

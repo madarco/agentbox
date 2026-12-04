@@ -32,6 +32,7 @@ describe('a hub-routed create on a PC with no cloud token or agent login', () =>
     // A hub route that falls back to a local build checks the host login and
     // makes the offer first.
     expect(src).toContain('if (signInLeftToHub) await assertHostLoginWhenNonTty();');
+    expect(src).toContain('if (signInLeftToHub) await offerPortless();');
     expect(src).toContain(
       "if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();",
     );

@@ -17,7 +17,7 @@ import {
   type Provider,
 } from '@agentbox/core';
 import { hasLocalProviderCredential } from '../provider/registry.js';
-import type { HubApiClient } from '../control-plane/hub-api-client.js';
+import { HubApiError, type HubApiClient } from '../control-plane/hub-api-client.js';
 
 /** What the hub can say about, and do to, a box it manages. */
 export interface HubBoxOps {
@@ -111,40 +111,51 @@ export async function startBoxVia(
   }
 }
 
+/** Run `fn` against the hub at `url` (undefined: the configured hub), quietly. */
+export type RunOnHub = <T>(
+  url: string | undefined,
+  fn: (c: HubApiClient) => Promise<T>,
+) => Promise<{ ok: true; value: T } | { ok: false; error: string }>;
+
+const isNotFound = (err: unknown): boolean =>
+  err instanceof HubApiError && (err.status === 404 || err.code === 'not_found');
+
 /**
- * The hub that manages the box (its `cloud.controlPlaneUrl`), else the
- * configured one, quietly: a failure is a null state, never a printed error.
+ * The hub's view of a box and its start. The box is looked up by id, and by
+ * name only when the hub says the id is unknown (a 404): a refusal (403) must
+ * never land on another box that happens to share the name. A read may fall
+ * back from the box's own hub to the configured one; a start acts only on the
+ * box's own hub.
  */
-function defaultHubOps(): HubBoxOps {
-  const onHub = async <T>(
-    box: BoxRecord,
-    fn: (c: HubApiClient) => Promise<T>,
-  ): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
-    const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
-    const url = box.cloud?.controlPlaneUrl;
-    const own = url ? await withHubClientQuiet({ url }, fn) : null;
-    return own?.ok ? own : withHubClientQuiet({}, fn);
+export function hubBoxOps(run: RunOnHub): HubBoxOps {
+  const lookup = (box: BoxRecord) => async (c: HubApiClient) => {
+    try {
+      return await c.getBox(box.id);
+    } catch (err) {
+      if (isNotFound(err)) return c.getBox(box.name);
+      throw err;
+    }
   };
-  const find = async (box: BoxRecord) => {
-    const r = await onHub(box, async (c) => {
-      try {
-        return await c.getBox(box.id);
-      } catch {
-        return await c.getBox(box.name);
-      }
-    });
-    return r.ok ? r.value : null;
-  };
+  const own = (box: BoxRecord): string | undefined => box.cloud?.controlPlaneUrl;
   return {
     async state(box) {
-      const b = await find(box);
-      return b ? runtimeStateOf(b.state ?? b.status) : null;
+      const first = own(box) ? await run(own(box), lookup(box)) : null;
+      const r = first?.ok ? first : await run(undefined, lookup(box));
+      return r.ok ? runtimeStateOf(r.value.state ?? r.value.status) : null;
     },
     async start(box) {
-      const b = await find(box);
-      if (!b) throw new UserFacingError(`the hub does not know ${box.name}`);
-      const r = await onHub(box, (c) => c.lifecycle(b.id, 'start'));
+      const r = await run(own(box), async (c) => {
+        const b = await lookup(box)(c);
+        await c.lifecycle(b.id, 'start');
+      });
       if (!r.ok) throw new UserFacingError(`the hub could not start ${box.name}: ${r.error}`);
     },
   };
+}
+
+function defaultHubOps(): HubBoxOps {
+  return hubBoxOps(async (url, fn) => {
+    const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
+    return withHubClientQuiet(url ? { url } : {}, fn);
+  });
 }

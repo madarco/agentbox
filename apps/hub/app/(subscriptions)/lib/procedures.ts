@@ -22,7 +22,13 @@ import {
   setPersonalChoice,
 } from './account-owners';
 import type { AccountImportItem } from './account-import';
-import { findAccount, accountOwnedBy, isDefaultAccount } from '@agentbox/core';
+import {
+  findAccount,
+  accountOwnedBy,
+  isDefaultAccount,
+  normalizeAccountName,
+  type AccountsFile,
+} from '@agentbox/core';
 import { readAccounts, upsertAccount } from '@agentbox/sandbox-core';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
@@ -102,6 +108,18 @@ const ownAccount = (creates: boolean) =>
 const ownAccountOnly = ownAccount(false);
 const ownAccountOrNew = ownAccount(true);
 
+/**
+ * The id a replace names: an existing row's id as given (older ids may hold
+ * `-`), else the name normalized the way the backend stores a new one, so a
+ * differently cased name cannot slip past the ownership check.
+ */
+function replaceIdOf(file: AccountsFile, agent: string, id: string): string {
+  const raw = id.trim();
+  if (findAccount(file, agent, raw)) return raw;
+  const n = normalizeAccountName(raw);
+  return n.problem === undefined ? n.name : raw;
+}
+
 function unwrap<T>(r: AccountResult<T>): T {
   if (!r.ok) throw apiError(r.code, r.error);
   return r.value;
@@ -180,18 +198,25 @@ export const accountsRouter = hub.accounts.router({
           (input as { ownerUserId?: unknown } | null)?.ownerUserId,
         );
         // Replacing a token: only on an account the caller may change, by the
-        // name they gave it.
+        // name they gave it. The name is matched as the backend will store it
+        // (`Work` is `work`), and a replace never creates a row: a name the
+        // caller has no row of is refused, never resolved to someone else's.
         const b = input as { agent?: unknown; id?: unknown; replace?: unknown } | null;
         let body = input;
         if (b?.replace === true && typeof b.agent === 'string' && typeof b.id === 'string') {
-          const meant = accountMeant(caller, await readAccounts(), b.agent, b.id);
+          const file = await readAccounts();
+          const meant = accountMeant(caller, file, b.agent, replaceIdOf(file, b.agent, b.id));
           if ('problem' in meant) throw apiError('forbidden', meant.problem);
+          if ('create' in meant) {
+            throw apiError('not_found', `you have no ${b.agent} account '${b.id}' to replace`);
+          }
           body = { ...b, id: meant.id } as typeof input;
         }
         const { applied, ...account } = unwrap(
           await context.backend.addPastedAccount(body, {
             ...(ownerUserId ? { userId: ownerUserId } : {}),
             firstOwner: caller.firstOwner,
+            ...(caller.admin ? { admin: true } : {}),
           }),
         );
         return { account, ...(applied ? { applied } : {}) };

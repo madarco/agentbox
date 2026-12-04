@@ -2,11 +2,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BoxRecord, BoxRuntimeState, Provider } from '@agentbox/core';
 import {
+  hubBoxOps,
   probeBoxState,
   runtimeStateOf,
   startBoxVia,
   type HubBoxOps,
+  type RunOnHub,
 } from '../src/lib/box-live-state.js';
+import { HubApiError, type HubApiClient } from '../src/control-plane/hub-api-client.js';
 
 const hubBox = {
   id: 'b1',
@@ -91,5 +94,60 @@ describe('runtimeStateOf', () => {
     expect(runtimeStateOf('destroyed')).toBe('missing');
     expect(runtimeStateOf('paused')).toBe('paused');
     expect(runtimeStateOf('error')).toBeNull();
+  });
+});
+
+describe('hubBoxOps', () => {
+  type Box = { id: string; name: string; state: string };
+  // Hubs by url ('' = the configured one): their boxes, and a status code to refuse with.
+  function hubs(def: Record<string, { boxes: Box[]; refuse?: number }>) {
+    const started: string[] = [];
+    const run: RunOnHub = async (url, fn) => {
+      const h = def[url ?? ''];
+      if (!h) return { ok: false, error: 'unreachable' };
+      const client = {
+        getBox: async (ref: string) => {
+          if (h.refuse)
+            throw new HubApiError('no', h.refuse === 404 ? 'not_found' : 'forbidden', h.refuse);
+          const b = h.boxes.find((x) => x.id === ref || x.name === ref);
+          if (!b) throw new HubApiError(`no box ${ref}`, 'not_found', 404);
+          return b;
+        },
+        lifecycle: async (id: string) => void started.push(`${url ?? ''}:${id}`),
+      } as unknown as HubApiClient;
+      try {
+        return { ok: true, value: await fn(client) };
+      } catch (err) {
+        return { ok: false, error: String(err) };
+      }
+    };
+    return { ops: hubBoxOps(run), started };
+  }
+
+  it('looks the box up by name only when its id is unknown (404)', async () => {
+    const { ops } = hubs({
+      'https://hub.example.com': { boxes: [{ id: 'other', name: 'mu4-a', state: 'paused' }] },
+    });
+    expect(await ops.state(hubBox)).toBe('paused');
+  });
+
+  it('a refusal (403) is never retried by name, nor answered by another hub for an action', async () => {
+    const { ops, started } = hubs({
+      'https://hub.example.com': { boxes: [], refuse: 403 },
+      '': { boxes: [{ id: 'x', name: 'mu4-a', state: 'stopped' }] },
+    });
+    await expect(ops.start(hubBox)).rejects.toThrow(/could not start mu4-a/);
+    expect(started).toEqual([]);
+  });
+
+  it('a read may fall back to the configured hub; a start acts on the box own hub only', async () => {
+    const { ops, started } = hubs({
+      'https://hub.example.com': { boxes: [{ id: 'b1', name: 'mu4-a', state: 'stopped' }] },
+      '': { boxes: [] },
+    });
+    await ops.start(hubBox);
+    expect(started).toEqual(['https://hub.example.com:b1']);
+    const read = hubs({ '': { boxes: [{ id: 'b1', name: 'mu4-a', state: 'running' }] } });
+    expect(await read.ops.state(hubBox)).toBe('running');
   });
 });
