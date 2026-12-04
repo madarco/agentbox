@@ -275,6 +275,8 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
 export interface HubApiCreateBoxInput {
   /** The member the box is for (`--owner`); default the caller. */
   ownerUserId?: string;
+  /** The same member by email (`--owner a@example.com`); give one of the two. */
+  ownerEmail?: string;
   /** The workspace tasks the box is for (`--tasks`): checked against its owner, author recorded. */
   tasks?: { workspaceId: string; ids: string[] };
   /** Exactly one of projectId / repoUrl / repos; `repos` may narrow a multi-repo projectId. */

@@ -8,7 +8,7 @@
 import { apiError } from '@agentbox/hub-api';
 import type { BoxOwnerStamp } from '@agentbox/core';
 import { can, type AuthzCaller } from '../../../lib/authz';
-import { hasUsers, isMember, userNames } from '../../(iam)/lib/people';
+import { hasUsers, isMember, memberIdByEmail, userNames } from '../../(iam)/lib/people';
 import type { BoxAccess, UserRef } from '../../../lib/boxes/types';
 
 /** Who is asking, as far as ownership goes. */
@@ -28,10 +28,29 @@ export interface OwnerCaller {
 export async function resolveCreateOwner(input: {
   caller: OwnerCaller;
   requested?: string;
+  /** The same member by email (`--owner a@example.com`). */
+  requestedEmail?: string;
   inherited?: string;
 }): Promise<BoxOwnerStamp> {
   const { caller } = input;
   const createdBy = caller.userId ? { createdByUserId: caller.userId } : {};
+  const email = input.requestedEmail?.trim();
+  if (email) {
+    if (!hasUsers()) {
+      throw apiError(
+        'invalid_request',
+        'this hub has no user accounts, so its boxes have no owner: leave out ownerEmail',
+      );
+    }
+    const id = await memberIdByEmail(email, caller.organizationId);
+    if (!id) {
+      throw apiError(
+        'invalid_request',
+        `${email} is not a member of this organization: a box can only be created for a member`,
+      );
+    }
+    return { ownerUserId: id, ...createdBy };
+  }
   const requested = input.requested?.trim();
   if (requested) {
     if (!hasUsers()) {

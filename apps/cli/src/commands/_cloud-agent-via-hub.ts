@@ -44,6 +44,7 @@ import { ReposConfigError } from '@agentbox/ctl';
 import { BoxReposError } from '../lib/box-repos.js';
 import { registerCurrentSession } from '../lib/host-session.js';
 import { readCurrentBranch } from '@agentbox/relay';
+import { ownerFields } from '../lib/box-owner-flag.js';
 
 /**
  * Run a hub create under ONE self-updating status line.
@@ -113,6 +114,8 @@ export interface CloudAgentViaHubArgs {
   providerName: string;
   /** `--tasks`: the hub checks them against the box owner and records their author. */
   tasks?: { workspaceId: string; ids: string[] };
+  /** `--owner <user-id|email>`: the member the box is for (default: the caller). */
+  owner?: string;
   /**
    * remote-docker only: the engine alias. The hub is sent `docker:<alias>`, not
    * the bare name — a bare `remote-docker` there would name no engine at all.
@@ -339,15 +342,25 @@ export function hubLogSink(
   };
 }
 
+/** A box the hub built for another member (`--owner`): not this caller's to adopt or attach. */
+export interface HubBoxForOther {
+  forOther: true;
+  id: string;
+  name: string;
+  owner: string;
+}
+
 /**
  * Create the box on the control box, then adopt it locally. Returns the adopted
  * `BoxRecord` ready to attach, or `null` when the control box isn't fully
  * configured for it (no admin token / no git `origin`) so the caller can fall
- * back to a local build. Throws when the enqueued create job fails.
+ * back to a local build. Throws when the enqueued create job fails. A box built
+ * for another member (`--owner`) is theirs to attach: it comes back as
+ * `HubBoxForOther`, not adopted.
  */
 export async function createCloudBoxViaHubAndAdopt(
   args: CloudAgentViaHubArgs,
-): Promise<BoxRecord | null> {
+): Promise<BoxRecord | HubBoxForOther | null> {
   const { providerName, remoteHost, projectRoot, agent, name, persistent } = args;
   const { borrowCredentials, accounts, opts: boxOpts, onStatus, onLog } = args;
   const prep = await prepareHubCreate(args);
@@ -358,6 +371,7 @@ export async function createCloudBoxViaHubAndAdopt(
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
     ...(args.tasks ? { tasks: args.tasks } : {}),
+    ...ownerFields(args.owner),
     ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,
@@ -375,6 +389,17 @@ export async function createCloudBoxViaHubAndAdopt(
   }
   const boxId = res.job?.boxId;
   if (!boxId) throw new Error('the control box created the box but returned no id to adopt');
+  if (args.owner?.trim()) {
+    const box = (await client.resolveBox(boxId)).find((b) => b.id === boxId);
+    if (box?.access?.attach === false) {
+      return {
+        forOther: true,
+        id: boxId,
+        name: box.name ?? boxId,
+        owner: box.owner?.name ?? args.owner.trim(),
+      };
+    }
+  }
 
   return adoptCreatedHubBox({
     client,
@@ -463,6 +488,7 @@ export async function enqueueAgentJobViaHub(
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
     ...(args.tasks ? { tasks: args.tasks } : {}),
+    ...ownerFields(args.owner),
     ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,

@@ -59,8 +59,9 @@ export async function preflightTaskAssignment(
   }
   // A box runs as its owner, so it takes only tasks on that person's list. Only
   // a hub with users assigns tasks; ask it for the caller's own list then.
+  // An owner named by email is checked by the hub alone (the create's `tasks`).
   const wanted = ids.map((id) => known.get(id)!).filter((t) => t.assigneeUserId);
-  if (wanted.length > 0) {
+  if (wanted.length > 0 && !owner?.includes('@')) {
     const mine = owner
       ? null
       : new Set((await client.listTasks(ws.id, { assigneeUserId: 'me' })).map((t) => t.id));

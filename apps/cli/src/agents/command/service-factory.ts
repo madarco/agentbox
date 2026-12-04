@@ -53,6 +53,7 @@ import {
   stopUnit,
   type ServiceAgentOptions,
 } from './service-action.js';
+import { OWNER_FLAG, OWNER_HELP } from '../../lib/box-owner-flag.js';
 
 const BOX_REF_HELP =
   'box ref: project index, id, id prefix, name, or container (default: the only box in this project)';
@@ -107,6 +108,7 @@ export function buildServiceAgentCommand(spec: AgentSyncSpec): Command {
       '--no-persistent',
       'create an expendable box instead — it can be auto-paused, idle-lapsed and pruned',
     )
+    .option(OWNER_FLAG, OWNER_HELP)
     .option('--timeout <seconds>', 'how long to wait for the service to report ready', '180')
     .option('--verbose', 'stream create progress instead of a spinner')
     .option('--model-auth <source...>', modelAuthHelp(spec))

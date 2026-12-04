@@ -70,6 +70,7 @@ import { buildHubCreateOpts } from '../../lib/hub-create-opts.js';
 import { resolveProviderChoice } from '../../provider/spec.js';
 import {
   createCloudBoxViaHubAndAdopt,
+  type HubBoxForOther,
   withHubJobLine,
 } from '../../commands/_cloud-agent-via-hub.js';
 import { resolveCreateRouting } from '../../control-plane/route-create.js';
@@ -79,6 +80,7 @@ import {
 } from '../../control-plane/remote-hub.js';
 import { withOwningHub } from '../../control-plane/with-hub.js';
 import type { HubApiServiceView } from '../../control-plane/hub-api-client.js';
+import { ownerRouteRefusal } from '../../lib/box-owner-flag.js';
 
 /** Flags the service create surface accepts. Deliberately a small subset. */
 export interface ServiceAgentOptions {
@@ -111,6 +113,8 @@ export interface ServiceAgentOptions {
   into?: string;
   /** `--force`: restore even when the source box runs / the destination is not empty. */
   force?: boolean;
+  /** `--owner <user-id|email>`: create the bot's box for another member of a hub with users. */
+  owner?: string;
 }
 
 /**
@@ -389,6 +393,11 @@ export async function runServiceAgent(
     let box: BoxRecord;
     let learnedAgent = false;
 
+    if (existing && opts.owner?.trim()) {
+      throw new UserFacingError(
+        `--owner is for a new box, and ${existing.name} already exists; reassign it with \`agentbox assign ${existing.name} --to <user>\``,
+      );
+    }
     if (existing) {
       box = existing;
       // The box may not have been created for this agent (`agentbox create`,
@@ -511,7 +520,15 @@ export async function runServiceAgent(
       //
       // Not for `--restore`: its workspace is a staged bundle on THIS machine,
       // and a hub create seeds the box from a clone of `origin`.
-      let adopted: BoxRecord | null = null;
+      let adopted: BoxRecord | HubBoxForOther | null = null;
+      if (restored && opts.owner?.trim()) {
+        throw new UserFacingError(
+          ownerRouteRefusal(opts.owner, {
+            where: 'local',
+            fellBackReason: '--restore builds the box from a backup on this machine',
+          })!,
+        );
+      }
       if (!restored) {
         const route = await resolveCreateRouting({
           providerName,
@@ -519,6 +536,8 @@ export async function runServiceAgent(
           effective: cfg,
           projectRoot: project.root,
         });
+        const ownerRefusal = ownerRouteRefusal(opts.owner, route);
+        if (ownerRefusal) throw new UserFacingError(ownerRefusal);
         if (route.where === 'hub') {
           const declared = await declaresRepos(opts.workspace, undefined);
           if (declared) {
@@ -547,6 +566,7 @@ export async function runServiceAgent(
                 agent: spec.id,
                 carry,
                 name: opts.name,
+                ...(opts.owner?.trim() ? { owner: opts.owner.trim() } : {}),
                 ...(persistent !== undefined ? { persistent } : {}),
                 ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
                 // A service agent's command has no box-shaping flags, so this
@@ -566,6 +586,21 @@ export async function runServiceAgent(
         }
       }
 
+      if (adopted && 'forOther' in adopted) {
+        // Theirs: a box runs in its owner's context, so its service is theirs to wait on.
+        outro(
+          `box ${adopted.name} is being set up for ${adopted.owner}; they follow ${service.name} with \`agentbox ${spec.id} ${adopted.name}\``,
+        );
+        return;
+      }
+      if (!adopted && opts.owner?.trim()) {
+        throw new UserFacingError(
+          ownerRouteRefusal(opts.owner, {
+            where: 'local',
+            fellBackReason: 'the control box is not set up for it',
+          })!,
+        );
+      }
       if (adopted) {
         box = adopted;
       } else {

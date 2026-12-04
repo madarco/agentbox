@@ -46,6 +46,7 @@ import {
   parseTaskIdsOrExit,
   preflightOrExit,
 } from '../../lib/tasks-assign.js';
+import { ownerRouteRefusal } from '../../lib/box-owner-flag.js';
 import { withHubClient, withHubClientQuiet } from '../../control-plane/with-hub.js';
 import { parseMaxOption } from '../../lib/queue/parse-max-option.js';
 import { submitQueueJob } from '../../lib/queue/submit.js';
@@ -269,7 +270,7 @@ export async function runAgentCreate(
   if (taskIds.length > 0) {
     taskWorkspaceId =
       (await withHubClient(workspaceHub(), (client) =>
-        preflightOrExit(client, projectRoot, taskIds),
+        preflightOrExit(client, projectRoot, taskIds, opts.owner?.trim() || undefined),
       )) ?? null;
     if (!taskWorkspaceId) process.exit(process.exitCode || 1);
   }
@@ -377,6 +378,16 @@ export async function runAgentCreate(
   const base = await resolveResumeSeed(a, ctx, opts);
   const preflight: AgentPreflight = a.hooks?.preflight ? await a.hooks.preflight(ctx, base) : base;
   late.preflight = preflight;
+  // `--owner`: only a hub with users stamps one, so refuse a create built here
+  // before anything is spent on it.
+  if (opts.owner?.trim()) {
+    const refusal = ownerRouteRefusal(
+      opts.owner,
+      await routing(),
+      Boolean(preflight.hubIncompatible),
+    );
+    if (refusal) fail(refusal, 1);
+  }
 
   // Docker off under a remote hub (Step 12): a docker box built here can't run
   // with the laptop off, so it's refused under a control box unless hub.mode=local.
@@ -640,6 +651,7 @@ export async function runAgentCreate(
         (onStatus, ask) =>
           enqueueAgentJobViaHub({
             ...(taskWorkspaceId ? { tasks: { workspaceId: taskWorkspaceId, ids: taskIds } } : {}),
+            ...(opts.owner?.trim() ? { owner: opts.owner.trim() } : {}),
             ...(opts.repo ? { repoFlags: opts.repo } : {}),
             ...(opts.carryYes ? { carryYes: true } : {}),
             ask,
@@ -682,6 +694,11 @@ export async function runAgentCreate(
         return;
       }
     }
+    const iOwnerRefusal = ownerRouteRefusal(opts.owner, {
+      where: 'local',
+      fellBackReason: 'the control box is not set up for it',
+    });
+    if (iOwnerRefusal) fail(iOwnerRefusal, 1);
     if (iRouting.where === 'local' && iRouting.fellBackReason) {
       log.warn(
         `control box configured but ${iRouting.fellBackReason}; running this -i job locally.`,
@@ -971,6 +988,7 @@ export async function runAgentCreate(
         (onStatus, ask) =>
           createCloudBoxViaHubAndAdopt({
             ...(taskWorkspaceId ? { tasks: { workspaceId: taskWorkspaceId, ids: taskIds } } : {}),
+            ...(opts.owner?.trim() ? { owner: opts.owner.trim() } : {}),
             ...(opts.repo ? { repoFlags: opts.repo } : {}),
             ...(opts.carryYes ? { carryYes: true } : {}),
             ask,
@@ -998,6 +1016,15 @@ export async function runAgentCreate(
       // Same as the create path: a providerWarning from the control box's worker
       // reached the log and was never shown.
       for (const w of cmdLog.warnings()) log.warn(w);
+      if (adopted && 'forOther' in adopted) {
+        // Theirs to attach: a box runs in its owner's context.
+        await recordCreate({ boxId: adopted.id });
+        outro(
+          `box ${adopted.name} is ready for ${adopted.owner}; they start ${a.shortName} with \`agentbox ${a.id} attach ${adopted.name}\``,
+        );
+        cmdLog.close();
+        return;
+      }
       if (adopted) {
         await recordCreate({ boxId: adopted.id });
         // Asked for the LLM proxy but the box came back without it (a control
@@ -1021,6 +1048,11 @@ export async function runAgentCreate(
         return;
       }
       // adopted === null → control box not fully configured for it; fall to local.
+      const ownerRefusal = ownerRouteRefusal(opts.owner, {
+        where: 'local',
+        fellBackReason: 'the control box is not set up for it',
+      });
+      if (ownerRefusal) fail(ownerRefusal, 1);
     } else if (route.fellBackReason) {
       log.warn(
         `control box configured but ${route.fellBackReason}; building ${providerName} box locally.`,
