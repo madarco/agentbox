@@ -44,6 +44,7 @@ GET    /api/v1/boxes/:id                                          member
 GET    /api/v1/boxes/:id/agent                                    member
 GET    /api/v1/boxes/:id/assign                                   member
 GET    /api/v1/boxes/:id/branches                                 member
+GET    /api/v1/boxes/:id/file                                     member
 GET    /api/v1/boxes/:id/git                                      member
 GET    /api/v1/boxes/:id/logs                                     member
 GET    /api/v1/boxes/:id/perf                                     member
@@ -161,6 +162,7 @@ POST   /api/v1/boxes/:id/attach                                   member
 POST   /api/v1/boxes/:id/backup                                   member
 POST   /api/v1/boxes/:id/checkpoint                               member
 POST   /api/v1/boxes/:id/clone                                    member
+POST   /api/v1/boxes/:id/exec                                     member
 POST   /api/v1/boxes/:id/git/:op                                  member
 POST   /api/v1/boxes/:id/open                                     member
 POST   /api/v1/boxes/:id/rename                                   member
@@ -240,6 +242,7 @@ PUT    /api/v1/accounts/default                                   member
 PUT    /api/v1/accounts/policy                                    admin
 PUT    /api/v1/bench/lab/schedule                                 admin
 PUT    /api/v1/bench/lab/token                                    admin
+PUT    /api/v1/boxes/:id/file                                     member
 PUT    /api/v1/checkouts                                          admin
 PUT    /api/v1/checkpoints/default                                admin
 PUT    /api/v1/custody/:path*                                     member

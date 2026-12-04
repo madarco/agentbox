@@ -53,6 +53,13 @@ export function hostReachRouteFor(
    * an owned box's requests go only to its owner's PCs and machines of nobody.
    */
   machineOwner?: (machineId: string) => string | null | undefined,
+  /**
+   * The box owner's enrolled computers (`devicesOf(ownerUserId)`). With it, an
+   * owned box is never left to "any PC": a copy the creating computer cannot
+   * serve (there is none, or it is someone else's since a reassign) goes to its
+   * owner's computers, then the cache.
+   */
+  ownerDevices?: readonly { id: string; label?: string }[],
 ): HostReachRouteResult {
   const box = candidateBoxFromRegistration(reg);
   const owner = reg.ownerUserId;
@@ -64,11 +71,44 @@ export function hostReachRouteFor(
   const labelOf = (deviceId: string): string | undefined =>
     deviceId === reg.originMachineId
       ? (reg.originMachineLabel ?? checkouts.find((c) => c.machineId === deviceId)?.label)
-      : checkouts.find((c) => c.machineId === deviceId)?.label;
+      : (checkouts.find((c) => c.machineId === deviceId)?.label ??
+        ownerDevices?.find((d) => d.id === deviceId)?.label);
 
   const key = box.repos[0]?.repoKey;
-  const originOnly = (): HostReachRouteResult => {
-    if (!reg.originMachineId) return { kind: 'unrouted' };
+  // The per-person rule applies: the hub knows whose computers are whose.
+  // An owner with no computer enrolled to them (one enrolled before devices had
+  // owners) keeps the previous behaviour rather than going straight to the cache.
+  const ownerKnown = Boolean(owner && machineOwner && ownerDevices && ownerDevices.length > 0);
+  const originUsable = Boolean(reg.originMachineId && !someoneElses(reg.originMachineId));
+  /** The owner's computers not in `taken`, as the last candidates before the cache. */
+  const ownerCandidates = (taken: ReadonlySet<string>): HostReachCandidate[] =>
+    (ownerDevices ?? [])
+      .filter((d) => !taken.has(d.id))
+      .map((d): HostReachCandidate => {
+        const label = labelOf(d.id);
+        // Its own checkout of the repo, when it reported one; else it finds one itself.
+        const folder = key
+          ? checkouts.find((c) => c.machineId === d.id && c.repoKey === key)?.folder
+          : undefined;
+        return {
+          deviceId: d.id,
+          role: 'owner',
+          ...(label ? { label } : {}),
+          ...(folder ? { folder } : {}),
+        };
+      });
+  const ownerRoute = (): HostReachRouteResult => ({
+    kind: 'routed',
+    route: { candidates: ownerCandidates(new Set()), ...(key ? { repoKey: key } : {}) },
+  });
+  const originOnly = (opts: { ownerFallback?: boolean } = {}): HostReachRouteResult => {
+    // A path on one computer's disk with no creating computer to ask (a box made
+    // through the API), or one that is someone else's now (a reassign): the
+    // owner's own computers, never "any PC".
+    if (opts.ownerFallback && ownerKnown && !originUsable) return ownerRoute();
+    if (!reg.originMachineId) {
+      return opts.ownerFallback && ownerKnown ? ownerRoute() : { kind: 'unrouted' };
+    }
     // Reassigned since: the computer it was made on is no longer its owner's.
     if (someoneElses(reg.originMachineId)) {
       return {
@@ -119,7 +159,7 @@ export function hostReachRouteFor(
   // origin's. A repo-relative path can be served by any PC with the repo.
   const hostAbsolute = (p: string): boolean => p.startsWith('/') || p.startsWith('~');
   const absolute = paths.filter(hostAbsolute);
-  if (absolute.length === paths.length) return originOnly();
+  if (absolute.length === paths.length) return originOnly({ ownerFallback: true });
   if (absolute.length > 0) {
     return {
       kind: 'refused',
@@ -153,6 +193,15 @@ export function hostReachRouteFor(
       ordered === undefined
         ? here
         : ordered.filter((c) => here.some((h) => h.deviceId === c.deviceId));
+  }
+  if (ownerKnown) {
+    // Then the owner's other computers: one that never reported a checkout of
+    // the repo may still have one, and finds it itself. An empty list goes
+    // straight to the cache.
+    const taken = new Set((ordered ?? []).map((c) => c.deviceId));
+    const all = [...(ordered ?? []), ...ownerCandidates(taken)];
+    const k = repoKey ?? key;
+    return { kind: 'routed', route: { candidates: all, ...(k ? { repoKey: k } : {}) } };
   }
   // An owned box whose candidates were all someone else's: none of them, and
   // the cache answers instead (an empty route goes straight to it).

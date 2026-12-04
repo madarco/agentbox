@@ -17279,6 +17279,315 @@
      }
     }
    }
+  },
+  "/boxes/{id}/exec": {
+   "post": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "Run one command in a docker:hub box (for a computer that cannot dial its engine)",
+    "description": "Runs `cmd` with `bash -lc` in a remote-docker box this hub owns, as `user` (default `vscode`), in `cwd`, with `env`, for at most `timeoutMs` (default 5 minutes, at most 30). For a `docker:hub` box reached from a computer that did not deploy this control box: that computer may not dial the engine, so its exec goes through here. The box is started first if it is not running. Owner only, like attach (`403 not_box_owner`); `409 conflict` for a box of any other provider, which a computer reaches directly.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "cmd"
+        ],
+        "properties": {
+         "cmd": {
+          "type": "string"
+         },
+         "user": {
+          "type": "string"
+         },
+         "cwd": {
+          "type": "string"
+         },
+         "env": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string"
+          }
+         },
+         "timeoutMs": {
+          "type": "number"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The command ran (whatever its exit code)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "exitCode",
+          "stdout",
+          "stderr"
+         ],
+         "properties": {
+          "exitCode": {
+           "type": "integer"
+          },
+          "stdout": {
+           "type": "string"
+          },
+          "stderr": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/boxes/{id}/file": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "path",
+     "in": "query",
+     "required": true,
+     "schema": {
+      "type": "string"
+     },
+     "description": "Absolute path inside the box."
+    }
+   ],
+   "get": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "Read one file out of a docker:hub box",
+    "description": "Raw `application/octet-stream`. The file at `path` in a remote-docker box this hub owns, for a computer that cannot dial its engine (`agentbox cp <box>:… ./` to a `docker:hub` box). Owner only, like attach.",
+    "responses": {
+     "200": {
+      "description": "The file",
+      "content": {
+       "application/octet-stream": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "Write one file into a docker:hub box",
+    "description": "Raw `application/octet-stream` body, written to `path` in a remote-docker box this hub owns (parent folders created), at most `box.cpMaxBytes` (100 MiB by default). For a computer that cannot dial the engine (`agentbox cp ./x <box>:…` to a `docker:hub` box). Owner only, like attach.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Written",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          },
+          "size": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {

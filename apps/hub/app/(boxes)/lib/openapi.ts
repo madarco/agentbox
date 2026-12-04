@@ -1,6 +1,13 @@
-// The boxes routes that are not contract procedures: two event streams, and the
-// service log, which answers JSON or a stream.
+// The boxes routes that are not contract procedures: two event streams, the
+// service log, which answers JSON or a stream, and the exec and raw file
+// routes a computer uses for a `docker:hub` box it cannot dial.
 import type { PlainOperations } from '@/lib/openapi-document';
+
+const ERROR = {
+  description: 'Error',
+  content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+};
+const ERRORS = { '400': ERROR, '401': ERROR, '403': ERROR, '404': ERROR, '409': ERROR };
 
 export const plainOperations: PlainOperations = {
   paths: {
@@ -94,6 +101,103 @@ export const plainOperations: PlainOperations = {
             description: 'Error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
           },
+        },
+      },
+    },
+    '/boxes/{id}/exec': {
+      post: {
+        tags: ['Boxes'],
+        summary: 'Run one command in a docker:hub box (for a computer that cannot dial its engine)',
+        description:
+          'Runs `cmd` with `bash -lc` in a remote-docker box this hub owns, as `user` (default `vscode`), in `cwd`, with `env`, for at most `timeoutMs` (default 5 minutes, at most 30). For a `docker:hub` box reached from a computer that did not deploy this control box: that computer may not dial the engine, so its exec goes through here. The box is started first if it is not running. Owner only, like attach (`403 not_box_owner`); `409 conflict` for a box of any other provider, which a computer reaches directly.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['cmd'],
+                properties: {
+                  cmd: { type: 'string' },
+                  user: { type: 'string' },
+                  cwd: { type: 'string' },
+                  env: { type: 'object', additionalProperties: { type: 'string' } },
+                  timeoutMs: { type: 'number' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'The command ran (whatever its exit code)',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['exitCode', 'stdout', 'stderr'],
+                  properties: {
+                    exitCode: { type: 'integer' },
+                    stdout: { type: 'string' },
+                    stderr: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          ...ERRORS,
+        },
+      },
+    },
+    '/boxes/{id}/file': {
+      parameters: [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        {
+          name: 'path',
+          in: 'query',
+          required: true,
+          schema: { type: 'string' },
+          description: 'Absolute path inside the box.',
+        },
+      ],
+      get: {
+        tags: ['Boxes'],
+        summary: 'Read one file out of a docker:hub box',
+        description:
+          'Raw `application/octet-stream`. The file at `path` in a remote-docker box this hub owns, for a computer that cannot dial its engine (`agentbox cp <box>:… ./` to a `docker:hub` box). Owner only, like attach.',
+        responses: {
+          '200': {
+            description: 'The file',
+            content: {
+              'application/octet-stream': { schema: { type: 'string', format: 'binary' } },
+            },
+          },
+          ...ERRORS,
+        },
+      },
+      put: {
+        tags: ['Boxes'],
+        summary: 'Write one file into a docker:hub box',
+        description:
+          'Raw `application/octet-stream` body, written to `path` in a remote-docker box this hub owns (parent folders created), at most `box.cpMaxBytes` (100 MiB by default). For a computer that cannot dial the engine (`agentbox cp ./x <box>:…` to a `docker:hub` box). Owner only, like attach.',
+        requestBody: {
+          required: true,
+          content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+        },
+        responses: {
+          '200': {
+            description: 'Written',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { path: { type: 'string' }, size: { type: 'integer' } },
+                },
+              },
+            },
+          },
+          ...ERRORS,
         },
       },
     },

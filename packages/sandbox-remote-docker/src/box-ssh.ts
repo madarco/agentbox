@@ -28,9 +28,9 @@
 import type { BoxRecord, SshTargetRecord } from '@agentbox/core';
 import { bashScript, quoteShellArg } from '@agentbox/sandbox-cloud';
 import { defaultBoxSshDir, mintSshKey } from '@agentbox/sandbox-core';
-import { CONTAINER_USER, dockerExecArgv, dockerOnRemote, ensureTunnel } from './remote-docker.js';
+import { ensureBoxTunnel } from './dial-guard.js';
+import { CONTAINER_USER, dockerExecArgv, dockerOnRemote } from './remote-docker.js';
 import { resolveConnection } from './hosts-registry.js';
-import { parseSandboxId } from './target.js';
 import { parseDockerPort } from './backend.js';
 
 /** The box image's sshd listens here; we publish it on the engine's loopback. */
@@ -49,8 +49,7 @@ const SSH_CONTAINER_PORT = 22;
 export async function resolveBoxSshTarget(box: BoxRecord): Promise<SshTargetRecord | null> {
   const sandboxId = box.cloud?.sandboxId;
   if (!sandboxId) return null;
-  const { target: remote, container } = parseSandboxId(sandboxId);
-  const conn = await ensureTunnel(sandboxId, remote);
+  const { target: conn, remote, container } = await ensureBoxTunnel(sandboxId);
 
   const key = await mintSshKey(
     defaultBoxSshDir(sandboxId, 'remote-docker'),

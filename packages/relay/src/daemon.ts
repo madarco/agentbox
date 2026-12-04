@@ -1,5 +1,10 @@
 import { ALL_ORGANIZATIONS } from '@agentbox/core';
-import { checkoutEntriesFor, deviceTokenFor } from '@agentbox/sandbox-core';
+import {
+  checkoutEntriesFor,
+  deviceTokenFor,
+  readState,
+  recordHostFolder,
+} from '@agentbox/sandbox-core';
 import { loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
 import { homedir } from 'node:os';
 import { askPrompt } from './prompts.js';
@@ -243,6 +248,8 @@ export async function executeHostReachAction(
     repoKeyOf?: (folder: string) => Promise<string | undefined>;
     /** This machine's id (tests stub it). */
     machineId?: () => string | undefined;
+    /** A folder on this machine that is a checkout of `repoKey` (tests stub it). */
+    localCheckoutOf?: (repoKey: string) => Promise<string | undefined>;
   },
 ): Promise<HostActionResult | HostReachDecline> {
   if (isPcSkillsMethod(action.method)) return executePcSkillsReach(action, deps);
@@ -257,7 +264,12 @@ export async function executeHostReachAction(
     recordPath !== undefined &&
     existsSync(recordPath) &&
     (!route?.repoKey || (await repoKeyOf(recordPath)) === route.repoKey);
-  const folder = recordOk ? undefined : route?.folder;
+  let folder = recordOk ? undefined : route?.folder;
+  // Asked as the box OWNER's computer with no checkout the hub knows of (it
+  // never reported one): it looks for its own.
+  if (route?.role === 'owner' && !recordOk && folder === undefined && route.repoKey) {
+    folder = await (deps.localCheckoutOf ?? defaultLocalCheckoutOf)(route.repoKey);
+  }
   if (folder !== undefined && !existsSync(folder)) {
     return {
       decline: `its checkout ${folder} is gone (run \`agentbox workspace rescan\` there to update the hub)`,
@@ -278,8 +290,19 @@ export async function executeHostReachAction(
   // paths inside that checkout and nothing else: it must never read or write
   // the rest of its own disk for someone else's box.
   const servingFolder = folder ?? (recordOk ? recordPath : undefined);
-  if (route?.role === 'has-repo' && action.method.startsWith('cp.')) {
-    const outside = servingFolder ? cpPathsOutside(action, servingFolder) : ['(no checkout)'];
+  // A PC asked only because it has the repo, or because it is the owner's and
+  // the path is in the repo, serves paths inside its checkout and nothing else.
+  // An owner's computer asked for a host-absolute path (no creating computer to
+  // ask) serves it from its own disk: it is that person's, and it always asks.
+  const containedOnly =
+    route?.role === 'has-repo' || (route?.role === 'owner' && cpNamesRepoPath(action));
+  if (containedOnly && action.method.startsWith('cp.')) {
+    if (!servingFolder) {
+      return {
+        decline: `no checkout of ${route?.repoKey ?? 'the repo'} on this computer`,
+      };
+    }
+    const outside = cpPathsOutside(action, servingFolder);
     if (outside.length > 0) {
       return { decline: `${outside.join(', ')} is outside its checkout of the repo` };
     }
@@ -293,10 +316,11 @@ export async function executeHostReachAction(
   // hub, and the record was never written): the box's own approval rules apply,
   // exactly as if the record existed. A fallback PC that merely has the repo
   // has no such standing, so it always asks.
+  const myMachineId = (deps.machineId ?? tryGetMachineId)();
   const isOrigin =
     route?.role === 'origin' &&
     route.box?.originMachineId !== undefined &&
-    route.box.originMachineId === (deps.machineId ?? tryGetMachineId)();
+    route.box.originMachineId === myMachineId;
   const routeAgents = route?.box ? registrationAgents(route.box) : undefined;
   const ephemeral =
     !owner && route && folder && route.box?.backend
@@ -360,7 +384,14 @@ export async function executeHostReachAction(
       ...(prepareBox ? { prepareBox } : {}),
       prompts: deps.prompts,
       subscribers: deps.subscribers,
-      autoApproveSafeHostActions: serve.autoApproveSafeHostActions,
+      // Only the computer the box was created from gets the box's own rules (a
+      // contained copy needs no confirm). Any other computer asks, even one that
+      // holds a record of the box (it adopted it for an earlier copy, `hub
+      // adopt`, a by-name command): having the box is not having made it.
+      autoApproveSafeHostActions:
+        route && !isOrigin && !(route.role === 'origin' && owner && myMachineId === undefined)
+          ? false
+          : serve.autoApproveSafeHostActions,
       ...(serve.agents ? { boxAgents: serve.agents } : {}),
       log: deps.log,
     });
@@ -464,6 +495,36 @@ function cpPathsOutside(action: HostAction, folder: string): string[] {
     const abs = real(resolveHostPath(folder, p));
     return abs !== root && !abs.startsWith(`${root.replace(/\/+$/, '')}/`);
   });
+}
+
+/** Whether a cp action names a repo-relative host path (not `/…` or `~…`). */
+function cpNamesRepoPath(action: HostAction): boolean {
+  let norm: { sources: string[]; dest: string };
+  try {
+    norm = normalizeCpParams(action.method as CpMethod, action.params as CpRpcParams | undefined);
+  } catch {
+    return false;
+  }
+  const hostPaths = action.method === 'cp.toHost' ? [norm.dest] : norm.sources;
+  return hostPaths.some((p) => !p.startsWith('/') && !p.startsWith('~'));
+}
+
+/**
+ * A checkout of `repoKey` on this machine, from the folders its own box records
+ * name (the projects it created or linked boxes from). First match wins.
+ */
+async function defaultLocalCheckoutOf(repoKey: string): Promise<string | undefined> {
+  const state = await readState().catch(() => null);
+  const folders = [
+    ...new Set(
+      (state?.boxes ?? [])
+        .map((b) => recordHostFolder(b))
+        .filter((f): f is string => typeof f === 'string' && existsSync(f)),
+    ),
+  ];
+  if (folders.length === 0) return undefined;
+  const entries = await checkoutEntriesFor(folders).catch(() => []);
+  return entries.find((e) => e.repoKey === repoKey)?.folder;
 }
 
 async function defaultRepoKeyOf(folder: string): Promise<string | undefined> {

@@ -58,6 +58,7 @@ import {
   type RemoteTarget,
 } from './target.js';
 import { requireHostAlias } from './hosts-registry.js';
+import { ensureBoxTunnel, hubProxyFor } from './dial-guard.js';
 
 export const BACKEND_NAME = 'remote-docker';
 
@@ -146,9 +147,7 @@ async function remoteIsNested(target: SshTargetArgs): Promise<boolean> {
 
 /** Resolve a handle into a live SSH connection + the container it names. */
 async function ctxFor(h: CloudHandle): Promise<Ctx> {
-  const { target: remote, container } = parseSandboxId(h.sandboxId);
-  const target = await ensureTunnel(h.sandboxId, remote);
-  return { target, remote, container };
+  return ensureBoxTunnel(h.sandboxId);
 }
 
 /** `docker inspect` state string -> the provider-neutral CloudState. */
@@ -445,6 +444,8 @@ export const remoteDockerBackend: CloudBackend = {
   },
 
   async state(h): Promise<CloudState> {
+    const viaHub = await hubProxyFor(h.sandboxId).catch(() => null);
+    if (viaHub) return viaHub.state().catch((): CloudState => 'missing');
     let ctx: Ctx;
     try {
       ctx = await ctxFor(h);
@@ -456,6 +457,8 @@ export const remoteDockerBackend: CloudBackend = {
   },
 
   async exec(h, cmd: string, opts: CloudExecOptions = {}): Promise<CloudExecResult> {
+    const viaHub = await hubProxyFor(h.sandboxId);
+    if (viaHub) return viaHub.exec(cmd, opts);
     const ctx = await ctxFor(h);
     const argv = dockerExecArgv(ctx.container, cmd, {
       user: opts.user ?? CONTAINER_USER,
@@ -469,6 +472,8 @@ export const remoteDockerBackend: CloudBackend = {
   },
 
   async uploadFile(h, localPath: string, remotePath: string): Promise<void> {
+    const viaHub = await hubProxyFor(h.sandboxId);
+    if (viaHub) return viaHub.uploadFile(localPath, remotePath);
     const ctx = await ctxFor(h);
     // The seed tars land in /tmp before an in-box extract; make sure the parent
     // exists, since `cat >` won't create it.
@@ -482,6 +487,8 @@ export const remoteDockerBackend: CloudBackend = {
   },
 
   async downloadFile(h, remotePath: string, localPath: string): Promise<void> {
+    const viaHub = await hubProxyFor(h.sandboxId);
+    if (viaHub) return viaHub.downloadFile(remotePath, localPath);
     const ctx = await ctxFor(h);
     await mkdir(dirname(localPath), { recursive: true });
     await pipeFileFromContainer(
@@ -493,14 +500,14 @@ export const remoteDockerBackend: CloudBackend = {
   },
 
   async listFiles(h, remoteDir: string): Promise<CloudFileEntry[]> {
-    const ctx = await ctxFor(h);
-    const res = await dockerOnRemote(
-      ctx.target,
-      dockerExecArgv(
-        ctx.container,
-        `find ${quote(remoteDir)} -mindepth 1 -maxdepth 1 -printf '%f\\t%y\\n'`,
-      ),
-    );
+    const listCmd = `find ${quote(remoteDir)} -mindepth 1 -maxdepth 1 -printf '%f\\t%y\\n'`;
+    const viaHub = await hubProxyFor(h.sandboxId);
+    const res = viaHub
+      ? await viaHub.exec(listCmd)
+      : await (async () => {
+          const ctx = await ctxFor(h);
+          return dockerOnRemote(ctx.target, dockerExecArgv(ctx.container, listCmd));
+        })();
     if (res.exitCode !== 0) return [];
     const out: CloudFileEntry[] = [];
     for (const line of res.stdout.split(/\r?\n/)) {
@@ -535,6 +542,7 @@ export const remoteDockerBackend: CloudBackend = {
    * port, so a forward to the old one would connect to nothing.
    */
   async refreshPreviewUrl(h, port: number): Promise<CloudPreviewUrl> {
+    await ensureBoxTunnel(h.sandboxId);
     const { target: remote } = parseSandboxId(h.sandboxId);
     await refreshTunnel(h.sandboxId, remote);
     return remoteDockerBackend.previewUrl(h, port);

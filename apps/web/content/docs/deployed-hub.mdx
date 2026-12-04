@@ -679,6 +679,14 @@ A provider can be driven **by the control box** only if it can reach the machine
 | `agentbox docker:hub …`                           | The control box's **own** Docker | full custody — registered by setup, and the default when your default was plain docker                  |
 | `agentbox <cloud> …` (e2b/daytona/hetzner/vercel) | The cloud provider               | full custody — registers automatically; **built on the control box by default** when one is configured  |
 
+A `docker:hub` box runs on the control box's engine, which only the computer that deployed it can
+reach over SSH. From that computer, `agentbox cp`, `attach` and `shell` dial the engine directly.
+From any other computer (or one whose own `hub` engine is a different control box), `agentbox cp`
+both ways and a copy the box asks of your computer go **through the control box** instead
+(`POST /api/v1/boxes/{id}/exec`, `GET`/`PUT /api/v1/boxes/{id}/file`); `attach` and `shell` say so
+and point you to the web UI. A computer never dials an engine it merely calls `hub` for another
+control box's box.
+
 A control box **turns local docker boxes off** on your machine (one built on your laptop dies with your laptop), so setup gives you a docker-shaped box that doesn't: it registers the control box's own Docker engine as the host `hub` and, if your default was still plain `docker`, sets `box.provider: docker:hub` (stored as `box.provider: remote-docker` + `box.remoteDockerHost: hub`). Plain `agentbox create` then keeps making the same kind of box, on the always-on machine. `agentbox hub destroy` puts the default back.
 
 Your **own** remote machines can join the same model: `agentbox remote-docker share <alias>` gives the control box a connection and a key for that engine (see [Remote Docker](/docs/remote-docker)), after which those creates are built there too. **Cloud** providers are built on the control box by default once one is configured (see below).
@@ -1093,11 +1101,20 @@ add`/`rescan`), keyed by the repo, not the folder, so the same repo at a differe
    against it. Such a computer serves only paths **inside** that checkout; anything else it refuses,
    and the next computer is tried. (The creating computer keeps using the folder the box was created
    from, even if it has other checkouts of the repo.)
-3. **The hub's cache** (`fromHost` only), as above.
+3. **The box owner's other computers**, on a hub with users. A box created through the API or the
+   web UI has no creating computer, and after a [reassign](/docs/teams) the creating computer is
+   someone else's: the copy then goes to the computers its owner enrolled. One that never reported
+   the repo looks for its own checkout of it (among the projects it created or linked boxes from)
+   and serves only paths inside it; with none, it hands the copy on. Another person's computer is
+   never asked.
+4. **The hub's cache** (`fromHost` only), as above.
 
 A computer with a different checkout, or none, is never asked. A copy that names a path outside the
 repo (`/Users/you/Downloads/x`, `~/.npmrc`), and every host tool, goes to the creating computer only;
-a copy that mixes such a path with a repo path is refused with a message (copy them separately).
+a copy that mixes such a path with a repo path is refused with a message (copy them separately). On
+a hub with users, such a copy goes to the owner's computers when there is no creating computer or it
+is no longer the owner's. A host tool never moves: after a reassign it is refused, as the grant lives
+on the old owner's computer.
 A box created before this routing existed, with no creating computer recorded and no computer
 reporting its repo, is served as before, by any computer that knows the box. If no
 computer serves it, the box is told which computers were tried and why ("laptop: not connected",
@@ -1107,7 +1124,9 @@ A computer that has the repo but never adopted the box can still serve it: it al
 approval (nothing remembered about that box yet), and only once you approve does it adopt the box
 from the hub (the same as `agentbox hub adopt`). A denied copy leaves nothing behind on that
 computer. The computer the box was created from is the exception: it gets the box's usual approval
-rules (a contained copy needs no confirm), adopting the box if it has no record of it. `agentbox
+rules (a contained copy needs no confirm), adopting the box if it has no record of it. Every other
+computer asks for every copy, including one that already holds a record of the box (it adopted it
+for an earlier copy, or ran a command on it by name) and the box owner's own computers. `agentbox
 create` routed through the hub writes that record anyway, as `agentbox claude` and the other agent
 commands do. Output parked for the creating computer (`toHost` while it was offline) is landed by that
 computer only.

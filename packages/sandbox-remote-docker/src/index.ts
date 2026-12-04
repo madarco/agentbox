@@ -141,3 +141,11 @@ export {
   type RemoteDockerEngine,
   type SigninDockerChoice,
 } from './signin-engine.js';
+export {
+  hubEngineDialDecision,
+  HubEngineUnreachableError,
+  resolveHubEngineDial,
+  sameControlBox,
+  type HubEngineDial,
+} from './dial-guard.js';
+export { cloudStateFromHub, hubBoxProxy, type HubBoxProxy } from './hub-proxy.js';

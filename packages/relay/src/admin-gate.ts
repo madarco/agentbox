@@ -47,6 +47,12 @@ export interface RelayDeviceAuth {
    * host requests are routed as if no box had an owner.
    */
   ownerOf?(deviceId: string): string | null | undefined;
+  /**
+   * A person's enrolled, non-revoked computers. Optional: without it, an owned
+   * box with no usable origin is served only by computers that reported a
+   * checkout of its repo.
+   */
+  devicesOf?(userId: string): { id: string; label: string }[];
 }
 
 /** Whether a socket peer address is loopback (IPv4 range, `::1`, IPv4-mapped). */
