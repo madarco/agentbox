@@ -1,3 +1,5 @@
+import { UserFacingError } from '@agentbox/core';
+
 /**
  * Stopping the CLI (Ctrl-C, a kill) while it follows a hub job does not stop
  * the job: the hub owns it, by design (a laptop going to sleep must not cancel
@@ -16,27 +18,28 @@ export function interruptedJobLine(kind: 'create' | 'bake', jobId: string): stri
 }
 
 /**
- * While `fn` runs, an interrupt prints {@link interruptedJobLine} and exits
- * 130. The handlers are removed when `fn` settles.
+ * While `fn` runs, Ctrl-C (SIGINT) ends the wait with an error carrying
+ * {@link interruptedJobLine}, so the caller's `finally` blocks (stopping the
+ * log stream and the approval watcher) still run before the CLI prints it and
+ * exits. SIGTERM keeps its default: a parent stopping a background run gets no
+ * message. The listener is removed when `fn` settles.
  */
 export async function sayJobContinuesOnInterrupt<T>(
   kind: 'create' | 'bake',
   jobId: string,
   fn: () => Promise<T>,
-  io: { write?: (s: string) => void; exit?: (code: number) => void } = {},
 ): Promise<T> {
-  const write = io.write ?? ((s: string) => process.stderr.write(s));
-  const exit = io.exit ?? ((code: number) => process.exit(code));
-  const onSignal = (): void => {
-    write(interruptedJobLine(kind, jobId));
-    exit(130);
-  };
+  let onSignal = (): void => {};
+  const interrupted = new Promise<never>((_, reject) => {
+    onSignal = () => {
+      process.exitCode = 130;
+      reject(new UserFacingError(interruptedJobLine(kind, jobId).trim()));
+    };
+  });
   process.once('SIGINT', onSignal);
-  process.once('SIGTERM', onSignal);
   try {
-    return await fn();
+    return await Promise.race([fn(), interrupted]);
   } finally {
     process.removeListener('SIGINT', onSignal);
-    process.removeListener('SIGTERM', onSignal);
   }
 }

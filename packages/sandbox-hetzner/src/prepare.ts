@@ -43,6 +43,7 @@ import {
   bakedByStamp,
   bakerLabel,
   keptSupersededLine,
+  type ReapDecision,
   computeContextManifest,
   readCliStamp,
   bakeSkillsStamp,
@@ -575,8 +576,14 @@ export async function prepareHetzner(
     if (superseded !== undefined && superseded !== ready.id) {
       // Only a snapshot this machine baked: the record may have come from
       // another hub (bake sharing), which may still boot from it.
-      const image = await client.getImage(superseded).catch(() => null);
-      const decision = planHetznerReap(supersededEntry, image, me);
+      // A failed read is no answer: the image's label is the check a copied
+      // record cannot fake, so without it nothing is deleted.
+      let decision: ReapDecision;
+      try {
+        decision = planHetznerReap(supersededEntry, await client.getImage(superseded), me);
+      } catch {
+        decision = { reap: false, reason: 'unverified' };
+      }
       if (!decision.reap) {
         log(`prepare-hetzner: ${keptSupersededLine('hetzner', String(superseded), decision)}`);
       } else {

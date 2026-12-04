@@ -80,6 +80,10 @@ describe('pushPreparedToCustody', () => {
     expect(puts).toHaveLength(1);
     expect(puts[0]!.path).toBe('prepared/hetzner.json');
     expect(puts[0]!.body).toMatchObject({ base: { imageRef: 42, contextSha256: FINGERPRINT } });
+    // The control box may boot it now: this machine's later bakes must keep it.
+    expect(readPreparedStateRaw('hetzner')).toMatchObject({ base: { imageRef: 42, shared: true } });
+    // ...but the record the control box got does not carry the mark.
+    expect((puts[0]!.body as { base: Record<string, unknown> }).base.shared).toBeUndefined();
   });
 
   it('uploads nothing when this machine has no bake', async () => {

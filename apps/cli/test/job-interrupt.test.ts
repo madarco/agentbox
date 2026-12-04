@@ -16,20 +16,20 @@ describe('a hub job outlives the CLI that follows it', () => {
     );
   });
 
-  it('says it on SIGINT while following, and stops listening after', async () => {
-    const out: string[] = [];
-    const codes: number[] = [];
+  it('ends the wait on SIGINT with the line, so callers clean up, and stops listening after', async () => {
     const before = process.listenerCount('SIGINT');
-    await sayJobContinuesOnInterrupt(
-      'bake',
-      'j-3',
-      async () => {
-        process.emit('SIGINT');
-      },
-      { write: (s) => out.push(s), exit: (c) => codes.push(c) },
-    );
-    expect(out.join('')).toContain('job j-3');
-    expect(codes).toEqual([130]);
+    let cleaned = false;
+    const run = (async () => {
+      try {
+        await sayJobContinuesOnInterrupt('bake', 'j-3', () => new Promise(() => {}));
+      } finally {
+        cleaned = true;
+      }
+    })();
+    process.emit('SIGINT');
+    await expect(run).rejects.toThrow(/The bake keeps running on the hub \(job j-3\)/);
+    expect(cleaned).toBe(true);
     expect(process.listenerCount('SIGINT')).toBe(before);
+    process.exitCode = 0;
   });
 });

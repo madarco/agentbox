@@ -23,6 +23,8 @@ export async function hydratePreparedFromCustody(
   providerName: string,
   provider: { baseFingerprint?: () => Promise<string | undefined> },
   log: (l: string) => void,
+  /** The provider module's `preparedBaseExists`, asked with the hub's own credentials. */
+  baseExists?: (record: unknown) => Promise<boolean | undefined>,
 ): Promise<void> {
   if (providerName === 'docker') return; // local image, not a shareable snapshot
   try {
@@ -46,6 +48,14 @@ export async function hydratePreparedFromCustody(
     if (stored !== nativeFingerprint) {
       log(
         `prepared: the shared ${providerName} bake is from a different build context — ignoring it`,
+      );
+      return;
+    }
+    // A record naming a base the provider no longer has would make every
+    // create fail on a missing snapshot: leave it, so the base reads unbaked.
+    if (baseExists && (await baseExists(record).catch(() => undefined)) === false) {
+      log(
+        `prepared: the shared ${providerName} record names a base that no longer exists at the provider — not adopting it; bake one with \`agentbox prepare --provider ${providerName}\``,
       );
       return;
     }

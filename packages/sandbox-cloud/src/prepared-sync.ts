@@ -85,7 +85,7 @@ export async function pushPreparedToCustody(
         Authorization: `Bearer ${target.adminToken}`,
       },
       body: JSON.stringify({
-        data: Buffer.from(JSON.stringify(local), 'utf8').toString('base64'),
+        data: Buffer.from(JSON.stringify(forSharing(local)), 'utf8').toString('base64'),
       }),
     });
     if (!res.ok) {
@@ -95,12 +95,48 @@ export async function pushPreparedToCustody(
       return false;
     }
     log(`prepared: shared the ${provider} bake with the control box`);
+    markShared(provider, local);
     return true;
   } catch (err) {
     log(
       `prepared: could not share the ${provider} bake (${err instanceof Error ? err.message : String(err)})`,
     );
     return false;
+  }
+}
+
+/**
+ * The record as another machine receives it: without the `shared` marks, which
+ * say what THIS machine pushed and mean nothing anywhere else.
+ */
+function forSharing(local: PreparedRecord): PreparedRecord {
+  const copy = JSON.parse(JSON.stringify(local)) as PreparedRecord & {
+    variants?: Record<string, Record<string, unknown>>;
+  };
+  if (copy.base) delete (copy.base as Record<string, unknown>).shared;
+  for (const v of Object.values(copy.variants ?? {})) delete v.shared;
+  return copy;
+}
+
+/**
+ * Mark this machine's record of the base it just pushed as shared: the control
+ * box may boot it from now on, so this machine's later bakes must never reap it
+ * (`mayReapSuperseded`). Only when the record still names the base that was
+ * pushed (a bake may have replaced it meanwhile). Best-effort.
+ */
+function markShared(provider: PreparedProviderKind, pushed: PreparedRecord): void {
+  try {
+    const cur = readPreparedStateRaw(provider) as
+      | (PreparedRecord & { variants?: Record<string, Record<string, unknown>> })
+      | null;
+    if (!cur?.base || JSON.stringify(cur.base) !== JSON.stringify(pushed.base)) return;
+    const base = cur.base as Record<string, unknown>;
+    base.shared = true;
+    const agentless = cur.variants?.[''];
+    if (agentless) agentless.shared = true;
+    writePreparedStateRaw(provider, cur);
+  } catch {
+    /* the push itself succeeded; a missing mark only loses the reap guard */
   }
 }
 
@@ -128,7 +164,10 @@ export async function writePreparedToCustodyStore(
 ): Promise<boolean> {
   const local = readPreparedStateRaw(provider) as PreparedRecord | null;
   if (!local?.base) return false;
-  await store.put(preparedCustodyPath(provider), Buffer.from(JSON.stringify(local), 'utf8'));
+  await store.put(
+    preparedCustodyPath(provider),
+    Buffer.from(JSON.stringify(forSharing(local)), 'utf8'),
+  );
   log(`prepared: recorded the ${provider} bake in custody`);
   return true;
 }

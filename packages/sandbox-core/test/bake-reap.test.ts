@@ -22,6 +22,13 @@ describe('mayReapSuperseded', () => {
     });
   });
 
+  it('keeps its own base once it was shared with the control box, which may boot it', () => {
+    expect(mayReapSuperseded({ bakedBy: 'm-pc', shared: true }, 'm-pc')).toEqual({
+      reap: false,
+      reason: 'shared',
+    });
+  });
+
   it('falls back to skillsHost, the machine id older records carry', () => {
     expect(mayReapSuperseded({ skillsHost: 'm-hub' }, 'm-hub')).toEqual({ reap: true });
     expect(mayReapSuperseded({ skillsHost: 'm-other' }, 'm-hub')).toMatchObject({ reap: false });
@@ -59,6 +66,9 @@ describe('every snapshot reaper asks the rule before it deletes', () => {
     ],
     ['sandbox-vercel', /mayReapSuperseded\(supersededEntry\)/, /await old\.delete\(\)/],
   ];
+  it('sandbox-hetzner: a failed image read keeps the snapshot', () => {
+    expect(src('sandbox-hetzner')).toContain("decision = { reap: false, reason: 'unverified' };");
+  });
   for (const [pkg, check, del] of cases) {
     it(`${pkg}: the check comes before the delete`, () => {
       const s = src(pkg);
