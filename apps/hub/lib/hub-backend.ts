@@ -191,8 +191,15 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what
     // workspaces and projects name, never anything a client sends.
-    knownRepoUrls: async () => {
+    knownRepoUrls: async (scope) => {
       const regs = await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []);
+      // One person's repos: workspaces and multi-repo projects carry no owner.
+      if (scope) {
+        return regs
+          .filter((r) => (r.ownerUserId ?? r.createdByUserId) === scope.ownerUserId)
+          .flatMap((r) => [r.originUrl ?? '', ...(r.worktrees ?? []).map((w) => w.originUrl ?? '')])
+          .filter((u) => u.length > 0);
+      }
       const ws = await listWorkspaceRecords().catch(() => []);
       const projects = await multiRepoStore.list().catch(() => []);
       return [

@@ -70,6 +70,11 @@ export interface GitAccount {
    * Absent on an older account (hub-wide; a removal only lists it).
    */
   addedByUserId?: string;
+  /**
+   * Owners removed from a `hub-default` account by hand (`git-account rm
+   * --owner`): the hub never puts them back on it by itself.
+   */
+  removedOwners?: string[];
 }
 
 export interface GitAccountsFile {
@@ -131,6 +136,13 @@ function parseFile(raw: string): GitAccountsFile {
         ...(row.lastCheck ? { lastCheck: row.lastCheck } : {}),
         ...(typeof row.addedByUserId === 'string' && row.addedByUserId
           ? { addedByUserId: row.addedByUserId }
+          : {}),
+        ...(Array.isArray(row.removedOwners) && row.removedOwners.length > 0
+          ? {
+              removedOwners: row.removedOwners
+                .filter((o): o is string => typeof o === 'string')
+                .map(lc),
+            }
           : {}),
       });
     }

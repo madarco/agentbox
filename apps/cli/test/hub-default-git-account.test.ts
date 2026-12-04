@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { log } from '@clack/prompts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HubApiError } from '../src/control-plane/hub-api-client.js';
 import {
@@ -65,5 +66,51 @@ describe('registerHubDefaultGitAccount', () => {
     expect(await registerHubDefaultGitAccount({ addGitAccount }, git)).toBe('unsupported');
     const failing = vi.fn().mockRejectedValue(new HubApiError('down', 'backend_unavailable', 503));
     expect(await registerHubDefaultGitAccount({ addGitAccount: failing }, git)).toBe('failed');
+  });
+
+  it('a hub without users needs nothing and says nothing', async () => {
+    const warn = vi.mocked(log.warn);
+    warn.mockClear();
+    const addGitAccount = vi
+      .fn()
+      .mockRejectedValue(
+        new HubApiError('this hub has no users: its default GitHub token …', 'conflict', 409),
+      );
+    expect(await registerHubDefaultGitAccount({ addGitAccount }, git)).toBe('not-needed');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('promises a retry at the next start only when the hub will make one', async () => {
+    const warn = vi.mocked(log.warn);
+    const said = async (e: Error): Promise<string> => {
+      warn.mockClear();
+      await registerHubDefaultGitAccount({ addGitAccount: vi.fn().mockRejectedValue(e) }, git);
+      return String(warn.mock.calls[0]?.[0]);
+    };
+    const retried = /tries again at its next start/;
+    expect(await said(new Error('fetch failed'))).toMatch(retried);
+    expect(await said(new HubApiError('down', 'backend_unavailable', 503))).toMatch(retried);
+    expect(
+      await said(
+        new HubApiError('could not check the token with github.com: timeout', 'conflict', 409),
+      ),
+    ).toMatch(retried);
+    expect(
+      await said(new HubApiError('github.com refused this token (401): …', 'invalid_request', 400)),
+    ).not.toMatch(retried);
+    expect(
+      await said(
+        new HubApiError(
+          'github.com: every owner this token serves already uses another account',
+          'conflict',
+          409,
+        ),
+      ),
+    ).not.toMatch(retried);
+    expect(
+      await said(
+        new HubApiError('This hub authenticates to GitHub with a GitHub App', 'conflict', 409),
+      ),
+    ).not.toMatch(retried);
   });
 });

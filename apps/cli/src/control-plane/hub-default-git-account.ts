@@ -48,10 +48,26 @@ function sourceUnknown(e: unknown): boolean {
   );
 }
 
+/** A hub without users: its default token already serves every repo. */
+function hubWithoutUsers(e: unknown): boolean {
+  return e instanceof HubApiError && e.code === 'conflict' && /has no users/.test(e.message);
+}
+
+/**
+ * Whether the hub's own start-up upgrade will try again: only after a failure
+ * that left nothing settled (the hub or GitHub did not answer). Not for a
+ * refused token, every owner already taken, or a hub where accounts are off.
+ */
+function retriedAtNextStart(e: unknown): boolean {
+  if (!(e instanceof HubApiError)) return true;
+  if (e.status >= 500) return true;
+  return e.code === 'conflict' && /could not check the token/.test(e.message);
+}
+
 export async function registerHubDefaultGitAccount(
   client: Pick<HubApiClient, 'addGitAccount'>,
   git: HubDefaultGitToken,
-): Promise<'added' | 'unsupported' | 'failed'> {
+): Promise<'added' | 'unsupported' | 'not-needed' | 'failed'> {
   try {
     const r = await client.addGitAccount({
       host: git.host,
@@ -67,10 +83,12 @@ export async function registerHubDefaultGitAccount(
     return 'added';
   } catch (e) {
     if (sourceUnknown(e)) return 'unsupported';
+    if (hubWithoutUsers(e)) return 'not-needed';
     log.warn(
       `Could not register your GitHub token as a git account on the hub ` +
-        `(${e instanceof Error ? e.message : String(e)}). The hub does it itself at its next start; ` +
-        'or run `agentbox hub git-account add --owner <owner> --gh-user <login>`.',
+        `(${e instanceof Error ? e.message : String(e)}). ` +
+        (retriedAtNextStart(e) ? 'The hub tries again at its next start; or run ' : 'Run ') +
+        '`agentbox hub git-account add --owner <owner> --gh-user <login>`.',
     );
     return 'failed';
   }

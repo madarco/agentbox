@@ -80,6 +80,9 @@ export function loadHubGitToken(): string | undefined {
     if (typeof value === 'string' && value.length > 0) {
       process.env[key] = value;
       process.env['GH_TOKEN'] ??= value;
+      // A GitHub Enterprise Server token: `hub setup` stores its host beside it.
+      const host = parsed['GH_HOST'];
+      if (host && !process.env['GH_HOST']) process.env['GH_HOST'] = host;
       return value;
     }
   }

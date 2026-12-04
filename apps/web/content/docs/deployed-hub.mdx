@@ -331,8 +331,16 @@ agentbox-hub: git accounts: the default GitHub token is now account @you on gith
 
 Nothing needs to be run by hand. An owner that another account already serves keeps that account.
 A token without `read:org` sees only your public organization memberships; add a missing one with
-`agentbox hub git-account add --owner <org>`. On GitHub Enterprise Server the hub uses the host set in
-`GH_HOST` (`hub setup` sends the right host itself).
+`agentbox hub git-account add --owner <org>`. On GitHub Enterprise Server, `hub setup` stores the
+token's host as `GH_HOST` next to the token, and the hub uses it. A hub set up with a GHES token before
+this has no `GH_HOST`: add `GH_HOST=<your GHES host>` to `secrets.env` on the hub and restart it.
+
+If GitHub does not answer while the hub works out the owners (an outage or a rate limit), the hub
+keeps what it found and checks again at its next start. On a hub that already has several members
+when it is updated, it looks only at the repos of boxes owned by the person the token belongs to.
+The hub checks at most 20 repo owners; it logs any it skipped, and you can add those with
+`git-account add`. On a hub without users the default token already serves every repo, so the hub
+does not store it as an account.
 
 ### Repos cloned through an ssh host alias
 
@@ -399,7 +407,11 @@ repos instead. Replacing the **default** token still takes `hub setup`.
 
 **The default token's account.** `git-account ls` shows it with the source `hub-default`. Removing
 it (`git-account rm <login>`) is final: the hub does not add it again on a later start, and a repo of
-its owners then fails until an account or the App serves it. When a box needs a repo of an owner no
+its owners then fails until an account or the App serves it. Removing one owner
+(`git-account rm <login> --owner <owner>`) is final too: the hub never puts that owner back on the
+account by itself. Adding the owner again with `git-account add --owner <owner>` brings it back. Running
+`hub setup` again does not replace the token of an account that login already has: the hub only adds
+owners that the account does not serve yet. When a box needs a repo of an owner no
 account lists:
 
 - on a hub with **one member**, the hub asks GitHub whether the default token can push to that repo,

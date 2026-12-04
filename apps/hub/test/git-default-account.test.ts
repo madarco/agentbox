@@ -6,13 +6,17 @@ import { createGitAccountsBackend, type GitHubUserResult } from '../app/(system)
 import {
   defaultTokenMarkerKey,
   discoverDefaultOwners,
+  repoPermissionViaApi,
   userOrgsViaApi,
+  type UserOrgsAnswer,
 } from '../app/(system)/lib/git-default-account';
 
 // Made-up names only. `deployer` owns the hub's default token, `acme` is its org,
 // `widgets-co` a repo owner it can read, `closed-co` one it cannot.
 const TOKEN = 'ghp_DEPLOYERtoken0000000000000000000000';
 const OTHER = 'ghp_OTHERtoken0000000000000000000000000';
+// A second token of the same person (`hub setup` run again, a new `gh` token).
+const TOKEN2 = 'ghp_DEPLOYERsecond00000000000000000000';
 const BAD = 'ghp_REVOKEDtoken000000000000000000000000';
 
 let dir: string;
@@ -27,9 +31,11 @@ afterEach(() => {
 });
 
 interface Over {
-  orgs?: string[] | null;
+  orgs?: UserOrgsAnswer | (() => UserOrgsAnswer);
   readable?: (slug: string) => number;
   repos?: string[];
+  /** Box origins by owner, for a probe limited to one person's boxes. */
+  reposOf?: Record<string, string[]>;
   hasUsers?: boolean;
   members?: number;
 }
@@ -38,29 +44,44 @@ function harness(over: Over = {}) {
   const markers = new Set<string>();
   const logs: string[] = [];
   const probes: string[] = [];
+  const scopes: (string | null)[] = [];
   const b = createGitAccountsBackend({
     file: () => file,
     inactiveReason: async () => 'off',
     githubUser: async (_host, token): Promise<GitHubUserResult> =>
-      token === TOKEN
+      token === TOKEN || token === TOKEN2
         ? { ok: true, login: 'Deployer', scopes: ['repo'] }
         : token === OTHER
           ? { ok: true, login: 'other-user', scopes: ['repo'] }
           : { ok: false, rejected: true, error: 'GitHub refused the token (401 Bad credentials)' },
-    userOrgs: async () => (over.orgs === undefined ? ['Acme'] : over.orgs),
+    userOrgs: async () =>
+      over.orgs === undefined
+        ? ['Acme']
+        : typeof over.orgs === 'function'
+          ? over.orgs()
+          : over.orgs,
     repoStatus: async () => 200,
     repoPermission: async (_host, _token, slug) => {
       probes.push(slug);
       const status = over.readable?.(slug) ?? (slug.startsWith('closed-co/') ? 404 : 200);
       // `public-co` repos are public: every token reads them, none pushes.
-      return { status, push: status === 200 && !slug.startsWith('public-co/') };
+      return {
+        status,
+        push: status === 200 && !slug.startsWith('public-co/'),
+        transient: status >= 500,
+      };
     },
-    knownRepoUrls: async () =>
-      over.repos ?? [
-        'https://github.com/widgets-co/app.git',
-        'git@github.com:closed-co/secret.git',
-        'https://gitlab.com/elsewhere/thing.git',
-      ],
+    knownRepoUrls: async (scope) => {
+      scopes.push(scope?.ownerUserId ?? null);
+      if (scope) return over.reposOf?.[scope.ownerUserId] ?? [];
+      return (
+        over.repos ?? [
+          'https://github.com/widgets-co/app.git',
+          'git@github.com:closed-co/secret.git',
+          'https://gitlab.com/elsewhere/thing.git',
+        ]
+      );
+    },
     refresh: () => {},
     now: () => Date.parse('2026-12-03T12:00:00Z'),
     hasUsers: () => over.hasUsers ?? true,
@@ -74,13 +95,20 @@ function harness(over: Over = {}) {
     }),
     log: (line) => logs.push(line),
   });
-  return { b, markers, logs, probes };
+  return { b, markers, logs, probes, scopes };
 }
 
 const accounts = () =>
   (
     JSON.parse(readFileSync(file, 'utf8')) as {
-      accounts: { login: string; owners: string[]; source: string; addedByUserId?: string }[];
+      accounts: {
+        login: string;
+        owners: string[];
+        source: string;
+        token: string;
+        addedByUserId?: string;
+        removedOwners?: string[];
+      }[];
     }
   ).accounts;
 
@@ -112,7 +140,11 @@ describe('discoverDefaultOwners', () => {
       'Deployer',
     );
     // A public repo the token only reads does not make its owner the token's.
-    expect(owners).toEqual(['acme', 'deployer', 'widgets-co']);
+    expect(owners).toEqual({
+      owners: ['acme', 'deployer', 'widgets-co'],
+      complete: true,
+      unchecked: [],
+    });
     // A deleted first repo does not lose the owner; no probe once it is found,
     // none for owners already known, none for another host.
     expect(probes.sort()).toEqual([
@@ -134,7 +166,66 @@ describe('discoverDefaultOwners', () => {
       TOKEN,
       'deployer',
     );
-    expect(owners).toEqual(['deployer', 'widgets-co']);
+    expect(owners.owners).toEqual(['deployer', 'widgets-co']);
+    expect(owners.complete).toBe(true);
+  });
+
+  it('is incomplete when GitHub did not answer, and complete after a plain refusal', async () => {
+    const run = (orgs: UserOrgsAnswer, status: number) =>
+      discoverDefaultOwners(
+        {
+          userOrgs: async () => orgs,
+          repoPermission: async () => ({ status, push: false, transient: status >= 500 }),
+          knownRepoUrls: async () => ['https://github.com/widgets-co/app.git'],
+        },
+        'github.com',
+        TOKEN,
+        'deployer',
+      );
+    expect((await run('retry', 404)).complete).toBe(false);
+    expect((await run(['acme'], 503)).complete).toBe(false);
+    expect((await run(null, 404)).complete).toBe(true);
+    expect((await run(['acme'], 403)).complete).toBe(true);
+  });
+
+  it('names the owners past the probe limit instead of dropping them silently', async () => {
+    const urls = Array.from(
+      { length: 25 },
+      (_, i) => `https://github.com/owner${String(i).padStart(2, '0')}/r.git`,
+    );
+    const r = await discoverDefaultOwners(
+      {
+        userOrgs: async () => [],
+        repoPermission: async () => ({ status: 404, push: false }),
+        knownRepoUrls: async () => urls,
+      },
+      'github.com',
+      TOKEN,
+      'deployer',
+    );
+    expect(r.unchecked).toEqual(['owner20', 'owner21', 'owner22', 'owner23', 'owner24']);
+  });
+
+  it('does not probe owners it was told to skip', async () => {
+    const probes: string[] = [];
+    await discoverDefaultOwners(
+      {
+        userOrgs: async () => [],
+        repoPermission: async (_h, _t, slug) => {
+          probes.push(slug);
+          return { status: 200, push: true };
+        },
+        knownRepoUrls: async () => [
+          'https://github.com/taken-co/a.git',
+          'https://github.com/widgets-co/app.git',
+        ],
+      },
+      'github.com',
+      TOKEN,
+      'deployer',
+      new Set(['taken-co']),
+    );
+    expect(probes).toEqual(['widgets-co/app']);
   });
 });
 
@@ -154,6 +245,40 @@ describe('userOrgsViaApi', () => {
       (async () => new Response('{}', { status: 403 })) as unknown as typeof fetch,
     );
     expect(refused).toBeNull();
+  });
+
+  it('answers retry when GitHub fails, rate-limits or does not answer', async () => {
+    const answer = (res: () => Response) =>
+      userOrgsViaApi('https://api.example', TOKEN, (async () => res()) as unknown as typeof fetch);
+    expect(await answer(() => new Response('{}', { status: 502 }))).toBe('retry');
+    expect(await answer(() => new Response('{}', { status: 429 }))).toBe('retry');
+    expect(
+      await answer(
+        () => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
+      ),
+    ).toBe('retry');
+    expect(
+      await userOrgsViaApi('https://api.example', TOKEN, (async () => {
+        throw new Error('ECONNRESET');
+      }) as unknown as typeof fetch),
+    ).toBe('retry');
+  });
+});
+
+describe('repoPermissionViaApi', () => {
+  it('marks a failure GitHub may answer later as transient, a 404 not', async () => {
+    const perm = (res: () => Response) =>
+      repoPermissionViaApi('https://api.example', TOKEN, 'o/r', (async () =>
+        res()) as unknown as typeof fetch);
+    expect((await perm(() => new Response('{}', { status: 404 }))).transient).toBe(false);
+    expect((await perm(() => new Response('{}', { status: 503 }))).transient).toBe(true);
+    expect(
+      (await perm(() => new Response('{}', { status: 403, headers: { 'retry-after': '60' } })))
+        .transient,
+    ).toBe(true);
+    expect(await perm(() => new Response(JSON.stringify({ permissions: { push: true } })))).toEqual(
+      { status: 200, push: true },
+    );
   });
 });
 
@@ -390,5 +515,119 @@ describe('adoptGitAccountOwner', () => {
     );
     expect(await h.b.adoptGitAccountOwner(ref)).toEqual({ adopted: true });
     expect(accounts().find((a) => a.login === 'Deployer')?.owners).not.toContain('newco');
+  });
+});
+
+describe('review fixes', () => {
+  it('a GitHub outage during discovery leaves no marker; the next start adds what it missed', async () => {
+    let orgs: UserOrgsAnswer = 'retry';
+    const h = harness({
+      orgs: () => orgs,
+      readable: (slug) =>
+        slug.startsWith('closed-co/')
+          ? 404
+          : slug === 'widgets-co/app' && orgs === 'retry'
+            ? 503
+            : 200,
+    });
+    expect(await h.b.migrateDefaultGitToken(TOKEN, 'github.com')).toBe('retry');
+    expect(h.markers.size).toBe(0);
+    // The login is served meanwhile.
+    expect(accounts()[0]?.owners).toEqual(['deployer']);
+    expect(h.logs.at(-1)).toContain('tried again at the next start');
+
+    orgs = ['Acme'];
+    expect(await h.b.migrateDefaultGitToken(TOKEN, 'github.com')).toBe('account-exists');
+    expect(accounts()[0]?.owners).toEqual(['acme', 'deployer', 'widgets-co']);
+    expect(h.markers.has(defaultTokenMarkerKey('github.com', 'deployer'))).toBe(true);
+  });
+
+  it('logs the owners past the probe limit', async () => {
+    const repos = Array.from(
+      { length: 22 },
+      (_, i) => `https://github.com/owner${String(i).padStart(2, '0')}/r.git`,
+    );
+    const h = harness({ repos, readable: () => 404 });
+    await h.b.migrateDefaultGitToken(TOKEN, 'github.com');
+    expect(h.logs.join('\n')).toContain('2 owner(s) of known repos were not checked');
+    expect(h.logs.join('\n')).toContain('owner20, owner21');
+  });
+
+  it('rm --owner on the default account is not undone by the adopt or a later discovery', async () => {
+    const h = harness();
+    await h.b.migrateDefaultGitToken(TOKEN, 'github.com');
+    expect((await h.b.removeGitAccount('github.com', 'deployer', 'widgets-co')).ok).toBe(true);
+    expect(accounts()[0]).toMatchObject({
+      owners: ['acme', 'deployer'],
+      removedOwners: ['widgets-co'],
+    });
+    h.probes.length = 0;
+    const r = await h.b.adoptGitAccountOwner({
+      host: 'github.com',
+      owner: 'widgets-co',
+      repo: 'app',
+    });
+    expect(r.adopted).toBe(false);
+    expect(r.hint).toContain('removed from @Deployer');
+    expect(h.probes).toEqual([]);
+    // `hub setup` again: discovery skips it too.
+    await h.b.addGitAccount({ token: TOKEN, source: 'hub-default' });
+    expect(accounts()[0]?.owners).toEqual(['acme', 'deployer']);
+    expect(h.probes).not.toContain('widgets-co/app');
+    // Named by hand, it comes back and is no longer marked removed.
+    await h.b.addGitAccount({ owners: ['widgets-co'], token: TOKEN, source: 'gh-user' });
+    expect(accounts()[0]?.owners).toContain('widgets-co');
+    expect(accounts()[0]?.removedOwners).toBeUndefined();
+  });
+
+  it('removing the whole default account is final even before discovery finished', async () => {
+    const h = harness({ orgs: 'retry' });
+    expect(await h.b.migrateDefaultGitToken(TOKEN, 'github.com')).toBe('retry');
+    await h.b.removeGitAccount('github.com', 'deployer');
+    expect(await h.b.migrateDefaultGitToken(TOKEN, 'github.com')).toBe('already-done');
+    expect(accounts()).toEqual([]);
+  });
+
+  it('refuses source hub-default on a hub without users', async () => {
+    const h = harness({ hasUsers: false });
+    const r = await h.b.addGitAccount({ token: TOKEN, source: 'hub-default' });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe('conflict');
+    expect(r.error).toContain('has no users');
+    expect(() => statSync(file)).toThrow();
+    expect(h.probes).toEqual([]);
+  });
+
+  it('on a hub with several members probes only the boxes of the account holder', async () => {
+    const h = harness({
+      members: 2,
+      reposOf: { user_first: ['https://github.com/mine-co/app.git'] },
+    });
+    expect(await h.b.migrateDefaultGitToken(TOKEN, 'github.com')).toBe('added');
+    expect(h.scopes).toContain('user_first');
+    expect(h.scopes).not.toContain(null);
+    // widgets-co and closed-co are only in the hub-wide list: never asked about.
+    expect(h.probes).toEqual(['mine-co/app']);
+    expect(accounts()[0]?.owners).toEqual(['acme', 'deployer', 'mine-co']);
+  });
+
+  it('keeps all known repos on a one-member hub', async () => {
+    const h = harness({ members: 1 });
+    await h.b.migrateDefaultGitToken(TOKEN, 'github.com');
+    expect(h.scopes.length).toBeGreaterThan(0);
+    expect(h.scopes.every((x) => x === null)).toBe(true);
+  });
+
+  it('sending hub-default again keeps the stored token and only adds owners', async () => {
+    const h = harness();
+    await h.b.addGitAccount({ owners: ['solo'], token: TOKEN, source: 'gh-user' }, 'user_a');
+    const r = await h.b.addGitAccount({ token: TOKEN2, source: 'hub-default' }, 'user_b');
+    expect(r.ok).toBe(true);
+    const [a] = accounts();
+    expect(a?.token).toBe(TOKEN);
+    expect(a?.addedByUserId).toBe('user_a');
+    expect(a?.owners).toEqual(['acme', 'deployer', 'solo', 'widgets-co']);
+    expect(JSON.stringify(r)).not.toContain(TOKEN2);
   });
 });
