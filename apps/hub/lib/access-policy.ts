@@ -307,6 +307,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'changing a role',
   },
   {
+    methods: ['POST'],
+    path: '/api/v1/members/sign-in-link',
+    level: 'owner',
+    why: 'signs in as any member; the procedure also wants the API key with the admin token',
+  },
+  {
     methods: ['GET'],
     path: '/api/v1/invitations',
     level: 'admin',

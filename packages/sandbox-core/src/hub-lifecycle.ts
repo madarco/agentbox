@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { existsSync, openSync } from 'node:fs';
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { scrubAgentSessionEnv } from './agent-session-env.js';
+import { ensurePrivateDir, openPrivateAppend } from './private-files.js';
 import {
   buildExposedHubEnv,
   EXPOSED_HUB_PROFILE,
@@ -285,7 +286,8 @@ async function reclaimPort(
 export async function ensureHub(opts: EnsureHubOptions = {}): Promise<HubEndpoint> {
   const log = opts.onLog ?? (() => {});
   assertNodeSupported();
-  await mkdir(STATE_DIR, { recursive: true });
+  // The hub's log and tokens live here: owner-only, also on an older install.
+  ensurePrivateDir(STATE_DIR);
 
   // Exposed? Resolve the flip from disk so this call (whoever made it) brings the
   // hub up in the machine's configured mode. `desiredProfile` defaults to
@@ -383,7 +385,7 @@ async function spawnHub(
   portlessEnabled: boolean | undefined,
   exposedEnv?: Record<string, string>,
 ): Promise<HubEndpoint> {
-  const logFd = openSync(HUB_LOG_FILE, 'a');
+  const logFd = openPrivateAppend(HUB_LOG_FILE);
   const child = spawn(process.execPath, [...nodeFlags(), hubServer], {
     detached: true,
     stdio: ['ignore', logFd, logFd],

@@ -8,7 +8,9 @@
  * upgrade in place.
  *
  * Plugins: organization (with teams), two-factor (TOTP + backup codes) and
- * passkey. There is no sign-up, no email and no magic link.
+ * passkey. There is no sign-up and no email. The one link sign-in is the
+ * owner-minted, off-by-default `/sign-in-link` (lib/sign-in-links.ts), not
+ * better-auth's self-service magic link.
  *
  * NOTE: intentionally NO `import 'server-only'`. This module is imported by
  * `server.ts` and `scripts/auth-migrate.ts` under plain node/tsx (where the
@@ -24,6 +26,7 @@ import { passkey } from '@better-auth/passkey';
 import { hubAccessControl, hubRoles } from './auth-access';
 import { assertMaySignIn, hubAuthGuards } from './auth-guards';
 import { hubScopePlugin } from './auth-scope';
+import { hubSignInLinkPlugin } from './sign-in-links';
 import { cookieSecure, hubProfile, passkeyOrigin } from './auth-config';
 import { ensureDefaultTenant, resolveMembership } from './auth-tenant';
 import { type AuthDb, getAuthDb } from './db/index';
@@ -164,7 +167,8 @@ function authOptions(authDb: AuthDb) {
       // TOTP and backup codes. The emailed-OTP factor needs a mail sender the hub
       // does not have. The plugin's own after-hook turns a password sign-in of an
       // enrolled user into a challenge; that is the only password path the hub has
-      // (no magic link, social, username or email verification).
+      // (no magic link, social, username or email verification). The owner-minted
+      // sign-in link starts the same challenge itself (lib/sign-in-links.ts).
       twoFactor({
         issuer: AUTH_APP_NAME,
         twoFactorCookieMaxAge: TWO_FACTOR_CHALLENGE_MAX_AGE_SECONDS,
@@ -183,6 +187,8 @@ function authOptions(authDb: AuthDb) {
       }),
       hubAuthGuards(authDb),
       hubScopePlugin(authDb),
+      // One-time links the owner mints on the hub's host (`hub.signInLinks`, off by default).
+      hubSignInLinkPlugin(authDb),
       nextCookies(),
     ],
   };

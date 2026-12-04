@@ -590,3 +590,5 @@ export {
   readBoxInstructions,
   writeBoxInstructions,
 } from './box-instructions-store.js';
+
+export { ensurePrivateDir, ensurePrivateFile, openPrivateAppend } from './private-files.js';
