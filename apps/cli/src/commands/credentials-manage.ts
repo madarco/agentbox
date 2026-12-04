@@ -17,6 +17,7 @@ import { cancel, confirm, isCancel, log, note, outro, select, spinner, text } fr
 import {
   accountConfigVolume,
   accountIdProblem,
+  accountTokenProblem,
   isDefaultAccount,
   normalizeAccountName,
 } from '@agentbox/core';
@@ -229,6 +230,9 @@ async function addPasted(
   const token = await readPastedSecret(replace ? `new ${noun}` : noun);
   if (token === null) return false;
   if (!token) throw new Error(`no ${noun} given`);
+  // Before the hub: an older hub stores any shape, and the switch refuses it later.
+  const shape = accountTokenProblem(resolveAgentSpec(agent), kind, token);
+  if (shape) throw new Error(`${shape}; paste the whole ${noun}`);
   const stored = await withHubClient(hubOpts(), (client) =>
     client.addPastedAccount({
       agent,

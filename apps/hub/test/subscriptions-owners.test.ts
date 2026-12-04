@@ -492,7 +492,7 @@ describe('more of the accounts routes', () => {
       boxes: () => Promise.resolve([]),
     }) as never;
     await upsertAccount({ ...row('ci', 'u-b'), kind: 'setup-token' });
-    const token = 'sk-ant-oat01-' + 'z'.repeat(40);
+    const token = 'sk-ant-oat01-' + 'z'.repeat(80);
     const r = await dispatchAccounts(
       as('u-c', 'admin', 'POST', '/accounts', {
         agent: 'claude',

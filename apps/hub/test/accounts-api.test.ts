@@ -30,7 +30,8 @@ let removed: string[];
 let volumeAnswer: { removed: boolean; error?: string } = { removed: true };
 let boxes: Array<{ name: string; accounts?: Record<string, string> }>;
 const LOGIN = JSON.stringify({ claudeAiOauth: { refreshToken: 'r', expiresAt: 1 } });
-const TOKEN = 'sk-ant-oat01-' + 'q'.repeat(24);
+const TOKEN = 'sk-ant-oat01-' + 'q'.repeat(80);
+const API_KEY = 'sk-ant-api03-' + 'k'.repeat(48);
 
 function backend() {
   return createAccountBackend({
@@ -115,6 +116,39 @@ describe('POST /api/v1/accounts (backend)', () => {
     });
     expect(!bad.ok && bad.error).toMatch(/not a usable name/);
   });
+  it('refuses a key the agent would ignore, with the rule the account switch applies', async () => {
+    const b = backend();
+    // 20 characters after the prefix: claude wants 40 or more.
+    const short = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'k1',
+      kind: 'api-key',
+      token: 'sk-ant-api03-TESTONLY' + 'x'.repeat(12),
+    });
+    expect(!short.ok && short.code).toBe('invalid_request');
+    expect(!short.ok && short.error).toMatch(/does not look like a claude api-key/);
+    const setup = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'k2',
+      kind: 'setup-token',
+      token: 'sk-ant-oat01-' + 'q'.repeat(30),
+    });
+    expect(!setup.ok && setup.error).toMatch(/does not look like a claude setup-token/);
+    const codex = await b.addPastedAccount({
+      agent: 'codex',
+      id: 'k3',
+      kind: 'api-key',
+      token: 'not-a-codex-key-at-all',
+    });
+    expect(!codex.ok && codex.error).toMatch(/does not look like a codex api-key/);
+    const ok = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'k4',
+      kind: 'api-key',
+      token: API_KEY,
+    });
+    expect(ok.ok).toBe(true);
+  });
   it('refuses a login, an unknown agent, a bad id, a short token, an existing id, and an unsupported kind', async () => {
     const b = backend();
     const code = async (input: unknown) => {
@@ -124,16 +158,16 @@ describe('POST /api/v1/accounts (backend)', () => {
     expect(await code({ agent: 'claude', id: 'x1', kind: 'login', token: TOKEN })).toBe(
       'invalid_request',
     );
-    expect(await code({ agent: 'nope', id: 'x1', kind: 'api-key', token: TOKEN })).toBe(
+    expect(await code({ agent: 'nope', id: 'x1', kind: 'api-key', token: API_KEY })).toBe(
       'invalid_request',
     );
-    expect(await code({ agent: 'claude', id: 'Bad.Id', kind: 'api-key', token: TOKEN })).toBe(
+    expect(await code({ agent: 'claude', id: 'Bad.Id', kind: 'api-key', token: API_KEY })).toBe(
       'invalid_request',
     );
     expect(await code({ agent: 'claude', id: 'x1', kind: 'api-key', token: 'short' })).toBe(
       'invalid_request',
     );
-    expect(await code({ agent: 'claude', id: 'work', kind: 'api-key', token: TOKEN })).toBe(
+    expect(await code({ agent: 'claude', id: 'work', kind: 'api-key', token: API_KEY })).toBe(
       'conflict',
     );
     expect(await code({ agent: 'codex', id: 'x1', kind: 'setup-token', token: TOKEN })).toBe(
