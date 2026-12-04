@@ -21,6 +21,19 @@ describe('splitHubGitToken', () => {
     expect(env).toContain('AGENTBOX_RELAY_ADMIN_TOKEN=abc');
   });
 
+  it('takes GH_HOST out of the compose env with the token', () => {
+    const { env, token, host } = splitHubGitToken(
+      'GH_TOKEN=gho_secret\nGH_HOST=ghe.example.com\nX=1\n',
+    );
+    expect(token).toBe('gho_secret');
+    expect(host).toBe('ghe.example.com');
+    expect(env).not.toContain('GH_HOST');
+    expect(env).toContain('X=1');
+    expect(splitHubGitToken('GH_TOKEN=t\n').host).toBeNull();
+    // A host without a token is no git credential to ship.
+    expect(splitHubGitToken('GH_HOST=ghe.example.com\n').host).toBeNull();
+  });
+
   it('handles an `export ` prefix and surrounding whitespace', () => {
     expect(splitHubGitToken('  export GH_TOKEN=ghp_x  \n').token).toBe('ghp_x');
   });

@@ -80,6 +80,7 @@ export function buildExposedHubEnv(
     'AGENTBOX_HUB_ADMIN_EMAIL',
     'AGENTBOX_HUB_ADMIN_PASSWORD',
     'GH_TOKEN',
+    'GH_HOST',
     'GITHUB_APP_ID',
     'GITHUB_APP_PRIVATE_KEY',
   ]) {

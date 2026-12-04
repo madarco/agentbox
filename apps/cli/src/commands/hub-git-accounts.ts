@@ -269,7 +269,8 @@ const lsSub = new Command('ls')
       }
       if (list.accounts.length === 0) {
         log.info(
-          'No accounts: every repo uses the hub default GitHub token. Add one with `agentbox hub git-account add --owner <owner>`.',
+          'No accounts. Add one with `agentbox hub git-account add --owner <owner>`. ' +
+            "On a hub without users every repo uses the hub's default GitHub token.",
         );
         return;
       }
@@ -306,8 +307,8 @@ const rmSub = new Command('rm')
         const r = await client.removeGitAccount(host, target, owner);
         log.success(
           r.accountRemoved
-            ? `removed @${r.login} on ${r.host}; ${r.owners.join(', ')} now use the default token`
-            : `${r.owners.join(', ')} now use the default token (@${r.login} keeps its other owners)`,
+            ? `removed @${r.login} on ${r.host}; ${r.owners.join(', ')} no longer use it`
+            : `@${r.login} no longer serves ${r.owners.join(', ')} (it keeps its other owners)`,
         );
       } catch (e) {
         if (e instanceof HubApiError && e.code === 'not_found') {

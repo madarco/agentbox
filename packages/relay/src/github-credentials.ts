@@ -161,7 +161,19 @@ export interface GitHubCredentialDeps {
   userName?: (userId: string) => Promise<string | null>;
   /** Where the repo-token helper lives. */
   helperPath?: () => string;
+  /**
+   * Asked when nothing serves a repo on a hub with users: may add its owner to
+   * an existing account (the hub's own policy) and say so, or give a hint for
+   * the error. Absent: the repo fails as before.
+   */
+  adoptOwner?: (ref: { host: string; owner: string; repo: string }) => Promise<GitOwnerAdoption>;
   env?: NodeJS.ProcessEnv;
+}
+
+export interface GitOwnerAdoption {
+  adopted: boolean;
+  /** A sentence the "no credential" error adds when nothing was adopted. */
+  hint?: string;
 }
 
 export class GitHubCredentialError extends Error {
@@ -237,7 +249,27 @@ export class GitHubCredentials {
     }
   }
 
-  private noCredential(repoUrl: string | undefined): GitHubCredentialError {
+  /**
+   * Nothing serves `repoUrl` on a hub with users: give the hub's adopt policy
+   * one chance, then fail naming the repo.
+   */
+  private async adoptOrFail(repoUrl: string | undefined, base: NodeJS.ProcessEnv): Promise<void> {
+    const ref = repoRef(repoUrl);
+    let hint: string | undefined;
+    if (ref && this.deps.adoptOwner) {
+      const r = await this.deps.adoptOwner(ref).catch(
+        (err: unknown): GitOwnerAdoption => ({
+          adopted: false,
+          hint: maskTokens(err instanceof Error ? err.message : String(err)),
+        }),
+      );
+      if (r.adopted && this.hasAccount(repoUrl, base)) return;
+      hint = r.hint;
+    }
+    throw this.noCredential(repoUrl, hint);
+  }
+
+  private noCredential(repoUrl: string | undefined, hint?: string): GitHubCredentialError {
     const ref = repoRef(repoUrl);
     const name = ref ? `${ref.host}/${ref.owner}/${ref.repo}` : repoUrl || '(no repo)';
     const app = this.appServes(ref)
@@ -250,7 +282,8 @@ export class GitHubCredentials {
     return new GitHubCredentialError(
       name,
       `no GitHub App installation or git account of this hub reaches ${name}` +
-        (fixes ? `: ${fixes}` : ''),
+        (fixes ? `: ${fixes}` : '') +
+        (hint ? `. ${hint}` : ''),
     );
   }
 
@@ -281,7 +314,8 @@ export class GitHubCredentials {
       return { source: 'account', env: gitAccountEnv(base, repoUrl) };
     }
     if (!this.deps.hasUsers()) return { source: 'default', env: gitAccountEnv(base, repoUrl) };
-    throw this.noCredential(repoUrl);
+    await this.adoptOrFail(repoUrl, base);
+    return { source: 'account', env: gitAccountEnv(base, repoUrl) };
   }
 
   /** Whether this hub can reach `repoUrl` at all, for a create's clone check. */
@@ -290,7 +324,8 @@ export class GitHubCredentials {
     if (await this.appTokenOrAccount(repoUrl, this.env()).then(Boolean)) return 'app';
     if (this.hasAccount(repoUrl, this.env())) return 'account';
     if (!this.deps.hasUsers()) return 'default';
-    throw this.noCredential(repoUrl);
+    await this.adoptOrFail(repoUrl, this.env());
+    return 'account';
   }
 
   /**
@@ -346,7 +381,8 @@ export class GitHubCredentials {
     if (!this.deps.hasUsers()) {
       return { ...(await ghAccountSpawnEnv(base, repoUrl)), source: 'default' };
     }
-    throw this.noCredential(repoUrl);
+    await this.adoptOrFail(repoUrl, base);
+    return { ...(await ghAccountSpawnEnv(base, repoUrl)), source: 'account' };
   }
 }
 

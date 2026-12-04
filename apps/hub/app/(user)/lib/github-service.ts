@@ -42,6 +42,9 @@ export function hubGitHubCredentials(
       return { login: rec.login, ...(token ? { token } : {}) };
     },
     userName: async (userId) => (await userNames([userId])).get(userId) ?? null,
+    // Built after this resolver, so read at call time.
+    adoptOwner: async (ref) =>
+      (await globalThis.__AGENTBOX_HUB_BACKEND?.adoptGitAccountOwner?.(ref)) ?? { adopted: false },
   });
 }
 

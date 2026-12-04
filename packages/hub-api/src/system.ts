@@ -416,7 +416,7 @@ export const gitAccountSchema = z.object({
   host: z.string(),
   login: z.string(),
   owners: z.array(z.string()),
-  source: z.enum(['device', 'token', 'gh-user']),
+  source: z.enum(['device', 'token', 'gh-user', 'hub-default']),
   addedAt: isoDate,
   lastCheck: z
     .object({
@@ -952,9 +952,16 @@ export const systemContract = {
         asReturned(
           z.object({
             host: hostField,
-            owners: ownersSchema,
+            owners: ownersSchema.describe(
+              'Required, except with `source: hub-default`, where the hub adds the owners the token serves.',
+            ),
             token: z.string().describe('A classic or fine-grained token. Write-only.'),
-            source: z.enum(['token', 'gh-user']).optional(),
+            source: z
+              .enum(['token', 'gh-user', 'hub-default'])
+              .optional()
+              .describe(
+                "`hub-default`: the hub's own default token (`hub setup`). The hub adds the token's login, its organizations and the owners of known repos it can push to, and skips every owner another account holds instead of refusing.",
+              ),
             replace: z.boolean().optional(),
           }),
         ),

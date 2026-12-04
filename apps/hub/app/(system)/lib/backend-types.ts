@@ -4,7 +4,7 @@
 // remote-docker host aliases, and the git settings (committer identity, GitHub
 // access and accounts). Pure types: the Next bundle and the custom server share it.
 import type { TenantFilter } from '@agentbox/core';
-import type { GitAccountView } from '@agentbox/relay';
+import type { GitAccountView, GitOwnerAdoption } from '@agentbox/relay';
 import type {
   AccountResult,
   ActionResult,
@@ -222,6 +222,20 @@ export interface GitAccountsBackend {
   ): Promise<AccountResult<GitAccountLoginView>>;
   getGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
   cancelGitAccountLogin(session: string): Promise<AccountResult<GitAccountLoginView>>;
+  /**
+   * Once per `(host, login)` at boot on a hub with users: the default token
+   * (`hub setup`) becomes a `hub-default` account. What it did, for tests.
+   */
+  migrateDefaultGitToken?(
+    token: string | undefined,
+    host: string,
+  ): Promise<'off' | 'no-token' | 'already-done' | 'account-exists' | 'added' | 'retry'>;
+  /** The resolver's adopt policy for a repo nothing serves (one-member hub only). */
+  adoptGitAccountOwner?(ref: {
+    host: string;
+    owner: string;
+    repo: string;
+  }): Promise<GitOwnerAdoption>;
 }
 
 export interface SystemBackend extends GitIdentityBackend, GitAccessBackend, GitAccountsBackend {

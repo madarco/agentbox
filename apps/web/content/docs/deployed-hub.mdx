@@ -333,7 +333,33 @@ The box runs `git push`, the hub pulls the branch out of it as a git bundle, and
 
 **Settings → General → Git** on the hub shows which account the token pushes as, and says so when
 GitHub rejects it (a revoked or expired token). The hub reads the token when it starts, and
-`hub update` does not send a new one: re-running `hub setup` is the only way to replace it today.
+`hub update` does not send a new one: re-running `hub setup` is the only way to replace it today. On
+a hub with users, that also gives the `hub-default` account below the new token, as long as it
+belongs to the same GitHub login.
+
+A deployed hub has users (you, the owner it creates, and anyone you invite), and on a hub with users
+the token is used as a [git account](#repos-only-another-github-account-can-read) of the person who
+deployed it. `hub setup` and `hub deploy` register it that way, with the source `hub-default`: the
+hub adds the token's login, its organizations, and the owners of the repos it already knows (boxes,
+projects, workspaces) that the token can push to (a public repo it can only read does not count). A hub set up before this does the same by itself the
+first time it starts after `hub update`, and its log says so in one line:
+
+```text
+agentbox-hub: git accounts: the default GitHub token is now account @you on github.com (owners: acme, you)
+```
+
+Nothing needs to be run by hand. An owner that another account already serves keeps that account.
+A token without `read:org` sees only your public organization memberships; add a missing one with
+`agentbox hub git-account add --owner <org>`. On GitHub Enterprise Server, `hub setup` stores the
+token's host as `GH_HOST` next to the token, and the hub uses it. A hub set up with a GHES token before
+this has no `GH_HOST`: add `GH_HOST=<your GHES host>` to `secrets.env` on the hub and restart it.
+
+If GitHub does not answer while the hub works out the owners (an outage or a rate limit), the hub
+keeps what it found and checks again at its next start. On a hub that already has several members
+when it is updated, it looks only at the repos of boxes owned by the person the token belongs to.
+The hub checks at most 20 repo owners; it logs any it skipped, and you can add those with
+`git-account add`. On a hub without users the default token already serves every repo, so the hub
+does not store it as an account.
 
 ### Repos cloned through an ssh host alias
 
@@ -360,8 +386,8 @@ section) instead of the ssh key.
 
 ### Repos only another GitHub account can read
 
-The control box's default token serves every repo it can read. For repos owned by someone only
-your **other** GitHub account can reach (say `acme/*`, readable by `second-user`), add that account
+The control box's default token serves the owners of its `hub-default` account (previous
+section). For repos owned by someone only your **other** GitHub account can reach (say `acme/*`, readable by `second-user`), add that account
 for those owners:
 
 ```bash
@@ -382,7 +408,7 @@ Before saving, the hub checks the token: it shows the login and its scopes (warn
 `admin:org`, `delete_repo` and the like), and tries to read the repos of those owners it already
 knows. A repo it cannot read is a warning, usually a sign-in as the wrong account. Every repo of a
 listed owner (case does not matter) then uses that account for clone, fetch, push, Git LFS and
-`gh`, PR sync included; everything else keeps the default token. One owner belongs to one account
+`gh`, PR sync included. One owner belongs to one account
 per host: adding an owner another account serves is refused unless you pass `--replace`, and
 adding the same login again replaces its token. `--host <ghes-host>` adds an account on a GitHub
 Enterprise Server.
@@ -398,6 +424,24 @@ This needs a control box (a deployed one or `hub expose`) with `hub.gitAuth=gh`.
 your own `gh` logins already; with `hub.gitAuth=app`, install the GitHub App on the other account's
 repos instead. Replacing the **default** token still takes `hub setup`.
 
+**The default token's account.** `git-account ls` shows it with the source `hub-default`. Removing
+it (`git-account rm <login>`) is final: the hub does not add it again on a later start, and a repo of
+its owners then fails until an account or the App serves it. Removing one owner
+(`git-account rm <login> --owner <owner>`) is final too: the hub never puts that owner back on the
+account by itself. Adding the owner again with `git-account add --owner <owner>` brings it back. Running
+`hub setup` again with a new token of the same login (after you revoked or rotated it) replaces the
+`hub-default` account's token and keeps its owners, including the ones removed by hand. A token of
+another login gets its own account. If you added an account for that login yourself
+(`git-account add`), it keeps its own token: the hub only adds owners it does not serve yet. When a box needs a repo of an owner no
+account lists:
+
+- on a hub with **one member**, the hub asks GitHub whether the default token can push to that repo,
+  and if it can push to it, adds the owner to the `hub-default` account and goes on (the log names the owner);
+- on a hub with **two or more members**, it never does: the token is the deployer's, and a teammate
+  naming a URL must not reach what that person can read. The create fails with
+  `no GitHub App installation or git account of this hub reaches <repo>`, and the fix it names
+  (`agentbox hub git-account add --owner <owner>`, or the App for a team).
+
 ### GitHub for a team: the GitHub App
 
 On a hub with accounts, a box acts on GitHub as **its owner**, whoever started it. The hub reaches
@@ -406,7 +450,8 @@ GitHub through a GitHub App:
 - **Clone, fetch and push** use an installation token of the App, minted for that one repo (with
   `contents`, `pull_requests` and `workflows` write) and kept in memory only. A repo the App is not
   installed on uses a [per-owner git account](#repos-only-another-github-account-can-read) if one
-  serves its owner. The hub's default token serves only a hub without accounts. When nothing
+  serves its owner. The hub's default token serves a hub with users only through its `hub-default`
+  account, which `hub setup` creates and an updated hub creates by itself. When nothing
   matches, the create (or the push) fails and names the repo. A box with several repos gets one
   token per repo, so its repos may sit in different organizations or installations.
 - **PRs, comments and `gh`** run with the owner's own GitHub login when they have linked it, so the

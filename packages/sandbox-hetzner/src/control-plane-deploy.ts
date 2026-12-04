@@ -35,6 +35,7 @@ import { scpUpload, sshExec, waitForSsh, type SshTargetArgs } from './ssh-cli.js
 import { withHetznerRetry } from './retry.js';
 import {
   filterProviderSecrets,
+  HUB_GIT_HOST_KEY,
   HUB_GIT_TOKEN_KEY,
   installControlPlaneSecrets,
   shQuote,
@@ -95,23 +96,32 @@ const REMOTE_DATA_DIR = '/opt/agentbox/hub-data';
  * file becomes the compose env-file — and a compose `environment:` value is
  * readable via `docker inspect` and shows up in compose logs. The deploy already
  * routes provider credentials to the data-volume `secrets.env` for exactly this
- * reason, so the git token rides along with them instead.
+ * reason, so the git token rides along with them instead. `GH_HOST` (a GitHub
+ * Enterprise Server token's host) travels with it.
  *
- * Returns the remaining env body and the extracted token (if any). Pure.
+ * Returns the remaining env body, the extracted token and its host (if any). Pure.
  */
-export function splitHubGitToken(envContent: string): { env: string; token: string | null } {
+export function splitHubGitToken(envContent: string): {
+  env: string;
+  token: string | null;
+  host: string | null;
+} {
   const kept: string[] = [];
   let token: string | null = null;
+  let host: string | null = null;
   for (const line of envContent.split(/\r?\n/)) {
-    const m = /^(?:export\s+)?GH_TOKEN=(.*)$/.exec(line.trim());
+    const m = /^(?:export\s+)?(GH_TOKEN|GH_HOST)=(.*)$/.exec(line.trim());
     if (m) {
-      const value = m[1]?.trim() ?? '';
-      if (value.length > 0) token = value;
+      const value = m[2]?.trim() ?? '';
+      if (value.length > 0) {
+        if (m[1] === 'GH_TOKEN') token = value;
+        else host = value;
+      }
       continue;
     }
     kept.push(line);
   }
-  return { env: kept.join('\n'), token };
+  return { env: kept.join('\n'), token, host: token ? host : null };
 }
 
 /**
@@ -477,9 +487,14 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
   }
   // The hub's own git credential travels with the provider secrets, not in the
   // compose env — see `splitHubGitToken`.
-  const { env: composeEnv, token: hubGitToken } = splitHubGitToken(opts.envContent);
+  const {
+    env: composeEnv,
+    token: hubGitToken,
+    host: hubGitHost,
+  } = splitHubGitToken(opts.envContent);
   const dataSecrets = hubGitToken
-    ? `${providerSecrets}${HUB_GIT_TOKEN_KEY}=${hubGitToken}\n`
+    ? `${providerSecrets}${HUB_GIT_TOKEN_KEY}=${hubGitToken}\n` +
+      (hubGitHost ? `${HUB_GIT_HOST_KEY}=${hubGitHost}\n` : '')
     : providerSecrets;
   log(
     hubGitToken

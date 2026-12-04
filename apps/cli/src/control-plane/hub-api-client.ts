@@ -787,7 +787,7 @@ export interface HubApiGitAccount {
   host: string;
   login: string;
   owners: string[];
-  source: 'device' | 'token' | 'gh-user';
+  source: 'device' | 'token' | 'gh-user' | 'hub-default';
   addedAt: string;
   lastCheck?: { at: string; ok: boolean; login?: string; error?: string };
 }
@@ -2565,7 +2565,7 @@ export class HubApiClient {
     host?: string;
     owners: string[];
     token: string;
-    source: 'token' | 'gh-user';
+    source: 'token' | 'gh-user' | 'hub-default';
     replace?: boolean;
   }): Promise<HubApiGitAccountAddResult> {
     return this.call((api) =>
