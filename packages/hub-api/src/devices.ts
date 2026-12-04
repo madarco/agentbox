@@ -42,7 +42,7 @@ export const pendingCodeSchema = z.object({
   userCode: z
     .string()
     .describe(
-      'Empty unless the caller manages every device (an owner): whoever reads a code could approve that computer as theirs',
+      "Empty unless the caller manages every device (an owner or admin), or the code is a re-login that presented the token of the caller's own device: whoever reads a code could approve that computer as theirs. A first login's person reads it on that computer's screen",
     ),
   deviceId: z.string(),
   label: z.string(),

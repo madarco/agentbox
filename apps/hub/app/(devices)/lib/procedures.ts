@@ -9,6 +9,7 @@ import { getAuthDb } from '@/lib/db/index';
 import { hub, memberProcedure, type HubRpcContext } from '@/lib/orpc';
 import { SOURCE_IP_HEADER } from '@/lib/peer';
 import { canApproveDevices, canManageAllDevices, canManageDevice } from '@/lib/permissions';
+import { pendingCodeVisible } from './pending-view';
 import { twoFactorRequirementUnmet } from '@/lib/two-factor-requirement';
 
 /** The service the custom server built; a hub without one (a local single-PC hub, or vercel) answers 503. */
@@ -183,13 +184,17 @@ export const devicesRouter = hub.devices.router({
   }),
 
   pending: memberProcedure.devices.pending.use(withDevices).handler(({ context }) => {
-    // The code is the proof of a computer's own screen: whoever reads it could
-    // approve that computer as theirs. Only those who manage every device see it.
-    const showCodes = canManageAllDevices(context, { adminToken: context.adminToken });
+    const caller = {
+      userId: context.userId,
+      organizationId: context.organizationId,
+      managesAll: canManageAllDevices(context, { adminToken: context.adminToken }),
+    };
+    const enrolled = new Map(context.devices.list().map((x) => [x.id, x]));
+    const device = (id: string) => enrolled.get(id) ?? null;
     return {
       pending: context.devices.listPending().map((p) => ({
         ...p,
-        userCode: showCodes ? p.userCode : '',
+        userCode: pendingCodeVisible(p, caller, device) ? p.userCode : '',
         createdAt: new Date(p.createdAt).toISOString(),
         expiresAt: new Date(p.expiresAt).toISOString(),
       })),
