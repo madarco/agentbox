@@ -1,6 +1,6 @@
 import { log } from '@agentbox/cli-kit';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { probeBoxState, startBoxVia } from './box-live-state.js';
+import { needsHub, probeBoxState, startBoxVia } from './box-live-state.js';
 
 /**
  * Bring a box up so a file operation can reach it, whatever provider it is on.
@@ -18,7 +18,9 @@ export async function ensureBoxRunningVia(provider: Provider, box: BoxRecord): P
   if (state === 'missing') {
     throw new Error(`box ${box.name} no longer exists; was it destroyed?`);
   }
-  if (box.cloud?.controlPlaneUrl) return startBoxVia(provider, box);
+  // Only when this PC cannot reach the provider; else as before (a paused
+  // remote-docker container needs `resume`, never `start`).
+  if (await needsHub(box)) return startBoxVia(provider, box);
   if (state === 'paused') {
     log.info('box is paused; resuming');
     await provider.resume(box);

@@ -309,6 +309,18 @@ describe('a switch to the account the box already runs on', () => {
     expect(calls).toEqual([]);
   });
 
+  it('a paused box is refused: its agent holds the old token until it restarts', async () => {
+    const { d, calls } = deps({
+      findBox: onTok({ provider: 'hetzner' }),
+      boxState: async () => 'paused',
+    });
+    expect(await switchBoxAccount(d, 'web', { account: 'tok' })).toMatchObject({
+      kind: 'refused',
+      error: 'web is paused; resume it, then switch again',
+    });
+    expect(calls).toEqual([]);
+  });
+
   it('a login points at renew', async () => {
     const { d } = deps({ findBox: async () => box({ accounts: { claude: 'work' } }) });
     const r = await switchBoxAccount(d, 'web', { account: 'work' });

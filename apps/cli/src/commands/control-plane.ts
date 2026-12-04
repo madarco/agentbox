@@ -2394,8 +2394,9 @@ async function reportBasesLostByUpdate(
   before: string[] | null,
   opts: UpdateOpts,
 ): Promise<boolean> {
-  if (before === null) return false;
-  if (before.length === 0) return true;
+  // Nothing fresh before: nothing this update made stale, and the per-provider
+  // note still says what to bake.
+  if (before === null || before.length === 0) return false;
   const after = await withHubClientQuiet(url ? { url } : {}, (c) =>
     c.listProviders({ freshness: true }),
   );

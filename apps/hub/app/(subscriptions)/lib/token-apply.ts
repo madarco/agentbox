@@ -57,6 +57,14 @@ export async function applyTokenToBoxes(
   for (const box of boxes) {
     try {
       const state = await deps.boxState(box);
+      if (state === 'paused') {
+        // A pause keeps the agent's process, and with it the old token: a
+        // resume does not restart it.
+        output.push(
+          `${box.name}: paused; its ${req.agent} keeps the old token until it restarts (resume the box, then \`agentbox credentials renew ${ref} --skip-sign-in --box ${box.name}\`)`,
+        );
+        continue;
+      }
       if (state !== 'running') {
         output.push(`${box.name}: ${state}; it gets the new token when it starts`);
         continue;

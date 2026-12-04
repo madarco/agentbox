@@ -422,11 +422,18 @@ const gitIdentitySub = new Command('git-identity')
       }
       if (write !== undefined)
         log.success(write ? 'commit identity set' : 'commit identity cleared');
-      log.info(
-        r.effective
-          ? `Your boxes commit as ${r.effective.name} <${r.effective.email}> (${r.effective.source}).`
-          : 'Nothing resolves for you: set one with `agentbox hub git-identity --name <name> --email <email>`, or your boxes cannot be created.',
-      );
+      // An older hub answers `identity` only: no word on what resolves then.
+      if (r.effective) {
+        log.info(
+          `Your boxes commit as ${r.effective.name} <${r.effective.email}> (${r.effective.source}).`,
+        );
+      } else if (r.identity) {
+        log.info(`Your commit identity: ${r.identity.name} <${r.identity.email}>.`);
+      } else if (r.effective === null) {
+        log.warn(
+          'Nothing resolves for you: set one with `agentbox hub git-identity --name <name> --email <email>`, or your boxes cannot be created.',
+        );
+      }
     } catch (err) {
       handleLifecycleError(err);
     }

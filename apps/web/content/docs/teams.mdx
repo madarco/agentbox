@@ -58,7 +58,8 @@ agentbox hub login https://hub.example.com
 It prints a link and a code. They open the link, sign in as themselves and approve the code. The
 computer then belongs to them and acts with their role: a member's laptop can do what a member
 can do. The token lands in `~/.agentbox/control-plane/device.json` and every command on that laptop
-uses it.
+uses it. When they have no commit identity on the hub yet, `hub login` sets it from that laptop's
+global git config (see [Git identity and GitHub](#git-identity-and-github)).
 
 **Settings > Devices** lists every computer with its owner. Each person renames and revokes their
 own; an owner can revoke anyone's. From the CLI:
@@ -78,6 +79,16 @@ A revoked computer's next request is refused. See
 Each person's agent logins are their own. `agentbox hub credentials push` from your colleague's
 laptop stores their Claude, Codex, OpenCode or Pi login in their own slot on the hub. A setup token
 or an API key added with `agentbox credentials add` belongs to whoever added it.
+
+Names are per person. When your colleague adds `claude/work` and you already have a `claude/work`,
+theirs is stored as `claude/work_2`: `credentials add` prints the stored name, `credentials list`
+and the removal preview show it, and `--account work` still finds theirs for them.
+
+A new token for a setup token or API key (`agentbox credentials renew claude/work`, or
+`credentials add --replace`) is written into every running box on it at once; each agent uses it
+from its next start. `credentials renew claude/work --skip-sign-in --box <box>` restarts that box's
+agent on it now, and so does `agentbox credentials switch <box> claude/work` on a box already on
+it. A paused box keeps its agent, and the old token with it, until it is resumed and restarted.
 
 **A box runs on its owner's subscription**, whoever started it: the owner's chosen account for
 that agent (**Make default** on the Subscriptions page), else their default login. It never uses
@@ -165,8 +176,9 @@ approval, and the activity log records who did.
 ## Git identity and GitHub
 
 **Commits.** A box commits as its owner: the identity in **My profile > Account > Commits** (also
-`PUT /api/v1/me/git-identity`), else the owner's name with the noreply address of their linked
-GitHub account. A box the owner creates from their own computer commits as that computer's git
+`PUT /api/v1/me/git-identity`, or from an enrolled computer `agentbox hub git-identity --name <name>
+--email <email>`), else the owner's name with the noreply address of their linked
+GitHub account. `agentbox hub login` sets it from the computer's git config when it is empty. A box the owner creates from their own computer commits as that computer's git
 config. When the owner has neither, a create for them fails and says whose identity is missing.
 See [Who the box commits as](/docs/deployed-hub#who-the-box-commits-as).
 
@@ -192,11 +204,13 @@ A workspace task is on one person's list. Anyone can put a task on a colleague's
 
 ```bash
 agentbox tasks add "Review the retry PR" --for ada@example.com
+agentbox tasks add "Fix the flaky test" --for Ada   # a display name, when only one member has it
 agentbox tasks update T-12 --for <user-id>     # move it
 agentbox tasks list --for-me                   # your own list
 ```
 
-The task's **assignee** is that person and its **author** is you, and the assignee's live-update
+The task's **assignee** is that person and its **author** is you (the workspace timeline's
+`task.created` row names you too), and the assignee's live-update
 stream gets a `task.assigned` event. A task runs as its assignee, so it goes only to a box of theirs: their own
 manager session picks it up, and `--tasks` on a create refuses a teammate's task before anything is
 built. A box created for someone else's task shows the task's author as `triggeredBy`. On a
@@ -219,9 +233,12 @@ member's page, **New task** does the same from the web. See [Tasks](/docs/api#ta
    A box that ran on one of their deleted accounts shows `none` in the SUBSCRIPTION column until
    it is reassigned.
 
-The job ends **waiting for the key rotation**: everyone held the hub's shared keys, so run
+Removing an owner or an admin ends **waiting for the key rotation**: they may have held the hub's
+shared keys (the API key and admin token in the deploying machine's `control-plane.env`), so run
 `agentbox hub update --rotate-keys` on the machine that deployed the hub, then confirm on the
-Members page. Full details: [Removing someone](/docs/deployed-hub#removing-someone).
+Members page. A member's removal ends at once: a member's computers held only their own device
+tokens, which step 1 revoked. If you gave a member `~/.agentbox/control-plane` yourself, rotate the
+keys anyway. Full details: [Removing someone](/docs/deployed-hub#removing-someone).
 
 <Figure caption="The removal preview and the finished job waiting for key rotation" />
 

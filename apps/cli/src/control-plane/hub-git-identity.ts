@@ -163,7 +163,8 @@ export async function ownGitIdentity(
   | {
       ok: true;
       identity: GitIdentity | null;
-      effective: { name: string; email: string; source: string } | null;
+      /** Undefined from an older hub that does not say. */
+      effective?: { name: string; email: string; source: string } | null;
     }
   | { ok: false; status: number }
 > {

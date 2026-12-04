@@ -17,6 +17,7 @@ import {
   type Provider,
 } from '@agentbox/core';
 import { hasLocalProviderCredential } from '../provider/registry.js';
+import type { HubApiClient } from '../control-plane/hub-api-client.js';
 
 /** What the hub can say about, and do to, a box it manages. */
 export interface HubBoxOps {
@@ -51,7 +52,8 @@ export function runtimeStateOf(state: string | undefined): BoxRuntimeState | nul
   }
 }
 
-async function needsHub(box: BoxRecord, deps: LiveStateDeps): Promise<boolean> {
+/** True when this PC must ask the hub for `box` (a hub box, and no credential here for its provider). */
+export async function needsHub(box: BoxRecord, deps: LiveStateDeps = {}): Promise<boolean> {
   if (!isHubBox(box)) return false;
   const has = deps.hasCredential ?? hasLocalProviderCredential;
   return !(await has(box.provider ?? 'docker'));
@@ -92,7 +94,14 @@ export async function startBoxVia(
   const deadline = Date.now() + (deps.startTimeoutMs ?? 5 * 60_000);
   const pollMs = deps.pollMs ?? 3000;
   for (;;) {
-    if ((await hub.state(box).catch(() => null)) === 'running') return box;
+    const state = await hub.state(box).catch(() => null);
+    // The record is returned as it was: an SSH box (hetzner, digitalocean)
+    // keeps its address across a start, and this PC cannot ask the provider
+    // for anything newer.
+    if (state === 'running') return box;
+    if (state === 'missing') {
+      throw new UserFacingError(`the hub says ${box.name} no longer exists; was it destroyed?`);
+    }
     if (Date.now() > deadline) {
       throw new UserFacingError(
         `the hub started ${box.name}, but it is not running yet; try again in a minute`,
@@ -102,11 +111,22 @@ export async function startBoxVia(
   }
 }
 
-/** The configured hub, quietly: a failure is a null state, never a printed error. */
+/**
+ * The hub that manages the box (its `cloud.controlPlaneUrl`), else the
+ * configured one, quietly: a failure is a null state, never a printed error.
+ */
 function defaultHubOps(): HubBoxOps {
-  const find = async (box: BoxRecord) => {
+  const onHub = async <T>(
+    box: BoxRecord,
+    fn: (c: HubApiClient) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
     const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
-    const r = await withHubClientQuiet({}, async (c) => {
+    const url = box.cloud?.controlPlaneUrl;
+    const own = url ? await withHubClientQuiet({ url }, fn) : null;
+    return own?.ok ? own : withHubClientQuiet({}, fn);
+  };
+  const find = async (box: BoxRecord) => {
+    const r = await onHub(box, async (c) => {
       try {
         return await c.getBox(box.id);
       } catch {
@@ -121,10 +141,9 @@ function defaultHubOps(): HubBoxOps {
       return b ? runtimeStateOf(b.state ?? b.status) : null;
     },
     async start(box) {
-      const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
       const b = await find(box);
       if (!b) throw new UserFacingError(`the hub does not know ${box.name}`);
-      const r = await withHubClientQuiet({}, (c) => c.lifecycle(b.id, 'start'));
+      const r = await onHub(box, (c) => c.lifecycle(b.id, 'start'));
       if (!r.ok) throw new UserFacingError(`the hub could not start ${box.name}: ${r.error}`);
     },
   };

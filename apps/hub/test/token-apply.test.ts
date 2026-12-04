@@ -31,14 +31,20 @@ function deps(boxes: (BoxRecord & { state: string })[], failOn?: string) {
 
 describe('applyTokenToBoxes', () => {
   it('rewrites every running cloud box, restarts none, and says how to restart', async () => {
-    const { d, calls } = deps([b('h1', 'hetzner'), b('d1', 'docker'), b('v1', 'vercel', 'paused')]);
+    const { d, calls } = deps([
+      b('h1', 'hetzner'),
+      b('d1', 'docker'),
+      b('v1', 'vercel', 'paused'),
+      b('e1', 'e2b', 'stopped'),
+    ]);
     const r = await applyTokenToBoxes(d, { agent: 'claude', account: 'mu4' });
     expect(calls).toEqual(['env:h1']);
     expect(r).toMatchObject({ pushed: 2, failed: 0 });
     const out = 'output' in r ? r.output : [];
     expect(out[0]).toMatch(/n-h1: claude uses the new token from its next start/);
     expect(out[0]).toMatch(/credentials renew claude\/mu4 --skip-sign-in --box n-h1/);
-    expect(out[2]).toBe('n-v1: paused; it gets the new token when it starts');
+    expect(out[2]).toMatch(/n-v1: paused; its claude keeps the old token until it restarts/);
+    expect(out[3]).toBe('n-e1: stopped; it gets the new token when it starts');
   });
 
   it('restarts the named boxes on it, and refuses one that is not on the account', async () => {

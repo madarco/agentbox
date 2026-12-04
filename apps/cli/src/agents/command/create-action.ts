@@ -843,25 +843,27 @@ export async function runAgentCreate(
   // Set when the offer was left to the hub: a hub route that falls back to a
   // build here makes it before building.
   const signInLeftToHub = a.signInOfferTiming === 'before-gates' && (await builtOnHub());
-  if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {
-    // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
-    // in-box /login, so fail fast with the same actionable message the prompt
-    // would give instead of booting a box whose agent then silently sits on its
-    // login screen. `-y` in a real TTY is exempt — that's the documented "boot
-    // and log in inside the box" escape hatch (the user is present).
-    if (!process.stdin.isTTY && (await a.runtime.requireCredsWhenNonTty?.())) {
-      try {
-        await assertAgentCredsAvailable({
-          agent: a.spec.wireId ?? a.id,
-          image: cfg.box.image,
-          providerName,
-          hostCredStatus: (o) => a.runtime.hostCredStatus(o),
-        });
-      } catch (err) {
-        if (err instanceof MissingAgentCredsError) fail(err.message);
-        throw err;
-      }
+  // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
+  // in-box /login, so fail fast with the same actionable message the prompt
+  // would give instead of booting a box whose agent then silently sits on its
+  // login screen. `-y` in a real TTY is exempt — that's the documented "boot
+  // and log in inside the box" escape hatch (the user is present).
+  const assertHostLoginWhenNonTty = async (): Promise<void> => {
+    if (process.stdin.isTTY || !(await a.runtime.requireCredsWhenNonTty?.())) return;
+    try {
+      await assertAgentCredsAvailable({
+        agent: a.spec.wireId ?? a.id,
+        image: cfg.box.image,
+        providerName,
+        hostCredStatus: (o) => a.runtime.hostCredStatus(o),
+      });
+    } catch (err) {
+      if (err instanceof MissingAgentCredsError) fail(err.message);
+      throw err;
     }
+  };
+  if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {
+    await assertHostLoginWhenNonTty();
     await offerSignIn();
     await offerPortless();
   }
@@ -1093,6 +1095,7 @@ export async function runAgentCreate(
     const accounts = await boxAccounts();
     // A missing llm.proxyUrl fails before the sign-in offer.
     await localLlmProxy();
+    if (signInLeftToHub) await assertHostLoginWhenNonTty();
     if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.

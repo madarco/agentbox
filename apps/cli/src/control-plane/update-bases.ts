@@ -13,9 +13,10 @@ export function freshBases(providers: readonly HubApiProvider[]): string[] {
 }
 
 /**
- * Providers fresh before the update that are not fresh after it, skipping one
- * whose bake is already running (pure). A provider the hub no longer lists is
- * dropped: there is nothing to bake.
+ * Providers fresh before the update that are stale or unprepared after it,
+ * skipping one whose bake is already running (pure). `unknown` is not a loss: a
+ * freshly restarted hub may not have hashed its build context yet. A provider
+ * the hub no longer lists is dropped: there is nothing to bake.
  */
 export function basesLostByUpdate(
   before: readonly string[],
@@ -23,7 +24,8 @@ export function basesLostByUpdate(
 ): string[] {
   return before.filter((id) => {
     const now = after.find((p) => p.id === id);
-    return now !== undefined && now.baseStatus !== 'fresh' && !now.jobId;
+    const lost = now?.baseStatus === 'stale' || now?.baseStatus === 'unprepared';
+    return lost && !now?.jobId;
   });
 }
 

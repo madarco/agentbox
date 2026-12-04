@@ -25,11 +25,13 @@ describe('a hub-routed create on a PC with no cloud token or agent login', () =>
     const gate = src.indexOf(
       "const signInLeftToHub = a.signInOfferTiming === 'before-gates' && (await builtOnHub());",
     );
-    const check = src.indexOf('await assertAgentCredsAvailable({', gate);
     expect(gate).toBeGreaterThan(-1);
-    expect(check).toBeGreaterThan(gate);
-    expect(src).toContain("if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {");
-    // A hub route that falls back to a local build still makes the offer first.
+    expect(src).toContain(
+      "if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {\n    await assertHostLoginWhenNonTty();",
+    );
+    // A hub route that falls back to a local build checks the host login and
+    // makes the offer first.
+    expect(src).toContain('if (signInLeftToHub) await assertHostLoginWhenNonTty();');
     expect(src).toContain(
       "if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();",
     );

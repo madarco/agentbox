@@ -27,8 +27,10 @@ describe('the bases an update made stale', () => {
     expect(basesLostByUpdate(before, after)).toEqual(['hetzner']);
   });
 
-  it('a base still fresh, or a provider gone, is nothing to say', () => {
+  it('a base still fresh, one the hub cannot grade yet, or a provider gone, is nothing to say', () => {
     expect(basesLostByUpdate(['hetzner', 'daytona'], [p('hetzner', 'fresh')])).toEqual([]);
+    expect(basesLostByUpdate(['hetzner'], [p('hetzner', 'unknown')])).toEqual([]);
+    expect(basesLostByUpdate(['hetzner'], [p('hetzner', undefined)])).toEqual([]);
   });
 
   it('one line naming each command', () => {

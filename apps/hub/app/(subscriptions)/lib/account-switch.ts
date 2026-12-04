@@ -371,6 +371,10 @@ async function reapply(
   if (problem) return { kind: 'invalid', error: problem };
   const state = await deps.boxState(box);
   if (state === 'missing') return { kind: 'refused', error: 'the box is missing' };
+  // A paused box keeps its agent's process and the old token with it.
+  if (state === 'paused') {
+    return { kind: 'refused', error: `${box.name} is paused; resume it, then switch again` };
+  }
   const done = { kind: 'ok' as const, boxId: box.id, agent, from: to, to, how: 'env' as const };
   if (state !== 'running') return { ...done, restarted: false };
   try {

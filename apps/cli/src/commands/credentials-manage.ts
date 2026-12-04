@@ -422,15 +422,14 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
     // A pasted kind is renewed by pasting its new token over it (the hub
     // rewrites it into every running box on it); `--box` then restarts those
     // boxes' agents on it, and `--skip-sign-in` re-applies the stored token.
+    // `--box` first: a typo must fail before the token is replaced.
+    const boxIds = opts.box?.length ? await boxIdsOf(opts.box) : undefined;
     if (!opts.skipSignIn && !(await addPasted(agent, id, account.kind, true))) {
       process.exitCode = 1;
       return;
     }
-    if (opts.skipSignIn || opts.box?.length) {
-      await fanOutLogin(agent, hubId, {
-        ...hubOpts(),
-        ...(opts.box?.length ? { boxIds: await boxIdsOf(opts.box) } : {}),
-      });
+    if (opts.skipSignIn || boxIds) {
+      await fanOutLogin(agent, hubId, { ...hubOpts(), ...(boxIds ? { boxIds } : {}) });
     }
     return;
   }
