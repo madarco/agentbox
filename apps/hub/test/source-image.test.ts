@@ -112,6 +112,13 @@ describe('check-hub-externals.mjs', () => {
     expect(res.stderr).toContain('cannot resolve: next, kysely');
   });
 
+  it('fails when the bundle it is asked about does not exist', () => {
+    const server = tree();
+    const res = run(join(server, '..', 'missing', 'server.js'));
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('does not exist');
+  });
+
   // The --ref image's tree: every name resolves, plain Node even loads next (it
   // realpaths into .pnpm), and the hub still 500s on every page.
   it('fails when next cannot load its own deps through the symlink it resolved to', () => {

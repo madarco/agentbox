@@ -24,8 +24,12 @@ RUN pnpm turbo run build --filter=@madarco/agentbox
 # build:standalone, stage — the CLI build's onSuccess stages). The runtime stage
 # installs THIS tarball with npm, so a --ref image runs the same flat npm tree a
 # --package image does instead of the pnpm workspace, whose symlinked `next`
-# cannot see its own deps (`@swc/helpers`) when turbopack loads it unrealpathed.
-RUN mkdir /pack && cd apps/cli && npm pack --silent --pack-destination /pack \
+# cannot see its own deps (`@swc/helpers`) when it is loaded unrealpathed. Like
+# the published package, the install resolves the CLI's dependency ranges from
+# the registry, not from pnpm-lock.yaml. stage-runtime only warns on a missing
+# source, so a tarball without the hub bundle fails here instead.
+RUN test -f apps/cli/runtime/hub/apps/hub/server.js \
+  && mkdir /pack && cd apps/cli && npm pack --silent --pack-destination /pack \
   && mv /pack/*.tgz /pack/agentbox.tgz
 
 FROM node:22-slim AS runtime
