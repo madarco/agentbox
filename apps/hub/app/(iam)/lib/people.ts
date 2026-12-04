@@ -2,7 +2,7 @@
 // user belongs to an organization, and who the hub's first owner is. Every
 // lookup answers empty on a hub without users (the localhost token gate), and
 // never loads better-auth there.
-import { and, asc, eq, inArray, isNull, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import { authMode } from '../../../lib/auth-config';
 import { getAuthDb } from '../../../lib/db/index';
 
@@ -48,6 +48,27 @@ export async function isMember(userId: string, organizationId: string): Promise<
     .where(and(eq(t.member.userId, userId), eq(t.member.organizationId, organizationId)))
     .limit(1);
   return rows.length > 0;
+}
+
+/** The user id of the member of `organizationId` with this email (any case), or null. */
+export async function memberIdByEmail(
+  email: string,
+  organizationId: string,
+): Promise<string | null> {
+  if (authMode() !== 'password') return null;
+  const { db, t } = await getAuthDb();
+  const rows = await db
+    .select({ id: t.user.id })
+    .from(t.member)
+    .innerJoin(t.user, eq(t.user.id, t.member.userId))
+    .where(
+      and(
+        eq(t.member.organizationId, organizationId),
+        sql`lower(${t.user.email}) = ${email.trim().toLowerCase()}`,
+      ),
+    )
+    .limit(1);
+  return rows[0]?.id ?? null;
 }
 
 /**

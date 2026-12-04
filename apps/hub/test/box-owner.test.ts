@@ -7,6 +7,10 @@ const names = new Map<string, string>();
 vi.mock('../app/(iam)/lib/people', () => ({
   hasUsers: () => users,
   isMember: async (userId: string, org: string) => members.get(userId) === org,
+  memberIdByEmail: async (email: string, org: string) => {
+    const id = `u-${email.trim().toLowerCase().split('@')[0]}`;
+    return members.get(id) === org ? id : null;
+  },
   userNames: async (ids: Iterable<string>) =>
     new Map([...ids].filter((id) => names.has(id)).map((id) => [id, names.get(id)!])),
 }));
@@ -43,6 +47,21 @@ describe('resolveCreateOwner', () => {
         requested: 'u-a',
       }),
     ).toEqual({ ownerUserId: 'u-a', createdByUserId: 'u-b' });
+  });
+
+  it('takes the member by email, as `--owner a@example.com` sends it', async () => {
+    expect(
+      await resolveCreateOwner({
+        caller: { userId: 'u-b', organizationId: ORG },
+        requestedEmail: 'A@example.com',
+      }),
+    ).toEqual({ ownerUserId: 'u-a', createdByUserId: 'u-b' });
+    await expect(
+      resolveCreateOwner({
+        caller: { userId: 'u-b', organizationId: ORG },
+        requestedEmail: 'elsewhere@example.com',
+      }),
+    ).rejects.toThrow(/elsewhere@example.com is not a member of this organization/);
   });
 
   it('refuses a user who is not a member of the organization', async () => {

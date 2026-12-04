@@ -16,6 +16,7 @@
 // reads as logged out, with nothing saying why.
 import {
   accountConfigVolume,
+  accountTokenProblem,
   agentConfigVolume,
   isDefaultAccount,
   primaryAgent,
@@ -159,17 +160,10 @@ export function tokenShapeProblem(
   token: string | undefined,
 ): string | null {
   if (!token) return `the ${kind} for this ${spec.id} account is missing; paste it again`;
-  const pattern = spec.accountTokenPattern?.[kind];
-  if (!pattern) return null;
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern);
-  } catch {
-    return null;
-  }
-  return re.test(token)
-    ? null
-    : `the stored ${kind} does not look like a ${spec.id} ${kind} (${spec.id} would ignore it); paste it again`;
+  const problem = accountTokenProblem(spec, kind, token);
+  return problem
+    ? `the stored ${kind} does not look like a ${spec.id} ${kind} (${spec.id} would ignore it); paste it again`
+    : null;
 }
 
 /**

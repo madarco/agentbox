@@ -16,6 +16,7 @@ import type { AgentCliSpec } from '@agentbox/cli-kit';
 import { modelAuthHelp } from '../../lib/model-auth-gate.js';
 import { LOCATION_OPTION, SIZE_OPTION } from '../../lib/cloud-sizing.js';
 import { REPO_FLAG_HELP } from '../../lib/box-repos-cli.js';
+import { OWNER_FLAG, OWNER_HELP } from '../../lib/box-owner-flag.js';
 
 /** Flags shared by the create action and both subcommands. */
 export interface AgentCreateOptions {
@@ -67,6 +68,8 @@ export interface AgentCreateOptions {
   sessionName?: string;
   /** `--tasks T-1,T-2`: workspace tasks to assign to the box being created. */
   tasks?: string;
+  /** `--owner <user-id|email>`: create the box for another member of a hub with users. */
+  owner?: string;
   memory?: string;
   cpus?: string;
   pidsLimit?: string;
@@ -144,6 +147,7 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
       '--tasks <ids>',
       'comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)',
     )
+    .option(OWNER_FLAG, OWNER_HELP)
     .option(
       '--host-snapshot',
       'APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)',

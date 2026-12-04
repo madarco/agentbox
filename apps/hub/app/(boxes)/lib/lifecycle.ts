@@ -5,7 +5,9 @@ import { deleteJob, dropLoginClear, readJob } from '@agentbox/relay';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
   autoWriteSshConfig,
+  isControlBoxProcess,
   readState,
+  removeBoxRecord,
   setBoxDisplayName,
   syncAgentboxSshConfig,
 } from '@agentbox/sandbox-core';
@@ -15,6 +17,7 @@ import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
 import { clearPendingLogins } from './box-removal';
 import { hubAssignPending } from './assign-pending';
 import { prepareBoxTokenAccounts } from './agent-restart';
+import { controlBoxCopyOf, controlBoxCopyRefusal } from './control-box-copy';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
   errMsg,
@@ -185,6 +188,15 @@ export function createLifecycleBackend(
       // REAL cloud resource — not just a state reap.
       const box = await findOrHydrateBox(id, hydrate);
       if (box && isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
+      const owner = box ? controlBoxCopyOf(box, isControlBoxProcess()) : null;
+      if (box && owner) {
+        // This machine's copy goes either way: the box is the control box's, and
+        // a copy of one it already destroyed could otherwise never be removed.
+        await removeBoxRecord(box.id).catch(() => false);
+        await reapStoreState(handle, id);
+        await syncAgentboxSshConfig().catch(() => {});
+        return { ok: false, error: controlBoxCopyRefusal(box.name, owner) };
+      }
       if (!box) {
         // Nothing under this id to tear down. Reap any dangling Store registration
         // + custody so it stops showing, but report `not found` — we did NOT

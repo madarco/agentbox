@@ -150,6 +150,22 @@ async function ctxFor(h: CloudHandle): Promise<Ctx> {
   return ensureBoxTunnel(h.sandboxId);
 }
 
+/**
+ * Why a `docker rm -f <c>` did not remove the container, or null when it is
+ * gone (removed now, or already missing: older docker exits 1 on "No such
+ * container" even with `-f`).
+ */
+export function containerRemoveProblem(res: {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}): string | null {
+  if (res.exitCode === 0) return null;
+  const out = `${res.stderr}\n${res.stdout}`;
+  if (/no such container/i.test(out)) return null;
+  return `exit ${String(res.exitCode)}: ${res.stderr.trim() || res.stdout.trim() || '(no output)'}`;
+}
+
 /** `docker inspect` state string -> the provider-neutral CloudState. */
 export function mapDockerState(status: string): CloudState {
   switch (status.trim()) {
@@ -437,8 +453,15 @@ export const remoteDockerBackend: CloudBackend = {
   async destroy(h): Promise<void> {
     const ctx = await ctxFor(h);
     // Idempotent: `rm -f` on a missing container is a no-op we tolerate, since
-    // destroy must converge even after a partially-failed create.
-    await dockerOnRemote(ctx.target, ['rm', '-f', ctx.container], { timeoutMs: 120_000 });
+    // destroy must converge even after a partially-failed create. Any OTHER
+    // failure (no docker on PATH, a permission error, a dead engine) leaves the
+    // box running, so it fails the destroy instead of reporting it gone.
+    const rm = await dockerOnRemote(ctx.target, ['rm', '-f', ctx.container], {
+      timeoutMs: 120_000,
+    });
+    const rmProblem = containerRemoveProblem(rm);
+    if (rmProblem)
+      throw new Error(`remote-docker: could not remove ${ctx.container}: ${rmProblem}`);
     await dockerOnRemote(ctx.target, ['volume', 'rm', '-f', `agentbox-docker-${ctx.container}`]);
     await tunnels.close(h.sandboxId);
   },

@@ -156,6 +156,32 @@ export function accountKindProblem(spec: AgentSyncSpec, kind: LlmAccountKind): s
 }
 
 /**
+ * Whether a pasted token has the shape the agent accepts
+ * (`spec.accountTokenPattern`), or a message. One check for every place a token
+ * enters or leaves the store: the CLI and the hub refuse it at add time with
+ * the same rule the account switch applies later, so a key the agent would
+ * ignore is never stored. Null for an agent with no pattern for `kind`, or a
+ * pattern that does not compile.
+ */
+export function accountTokenProblem(
+  spec: Pick<AgentSyncSpec, 'id' | 'accountTokenPattern'>,
+  kind: Exclude<LlmAccountKind, 'login'>,
+  token: string,
+): string | null {
+  const pattern = spec.accountTokenPattern?.[kind];
+  if (!pattern) return null;
+  let re: RegExp;
+  try {
+    re = new RegExp(pattern);
+  } catch {
+    return null;
+  }
+  return re.test(token)
+    ? null
+    : `this does not look like a ${spec.id} ${kind} (${spec.id} would ignore it)`;
+}
+
+/**
  * Host file holding one account's secret.
  *
  * `default` keeps the legacy `~/.agentbox/<agent>-credentials.json`

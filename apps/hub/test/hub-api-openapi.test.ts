@@ -129,7 +129,7 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   // multi-repo Phase 6: several repos in one create.
   // Phase 6b: a folder of clones' top agentbox.yaml.
   // Owners (multi-user): the member a box is for.
-  CreateBox: ['repos', 'config', 'ownerUserId', 'tasks'],
+  CreateBox: ['repos', 'config', 'ownerUserId', 'ownerEmail', 'tasks'],
   // Owners (multi-user): whose it is, who asked, what the caller may do, and a
   // reassign that did not finish.
   Box: ['owner', 'createdBy', 'triggeredBy', 'access', 'loginMismatch', 'assignIncomplete'],

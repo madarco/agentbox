@@ -17,6 +17,7 @@ import { cancel, confirm, isCancel, log, note, outro, select, spinner, text } fr
 import {
   accountConfigVolume,
   accountIdProblem,
+  accountTokenProblem,
   isDefaultAccount,
   normalizeAccountName,
 } from '@agentbox/core';
@@ -229,6 +230,9 @@ async function addPasted(
   const token = await readPastedSecret(replace ? `new ${noun}` : noun);
   if (token === null) return false;
   if (!token) throw new Error(`no ${noun} given`);
+  // Before the hub: an older hub stores any shape, and the switch refuses it later.
+  const shape = accountTokenProblem(resolveAgentSpec(agent), kind, token);
+  if (shape) throw new Error(`${shape}; paste the whole ${noun}`);
   const stored = await withHubClient(hubOpts(), (client) =>
     client.addPastedAccount({
       agent,
@@ -585,6 +589,11 @@ export async function useCommand(ref: string | undefined, opts: UseOpts): Promis
   await setDefault(agent, account, scope, project);
 }
 
+/** Whether the listing is a hub with users': there every account names its owner. */
+export function hubHasUsers(list: Pick<HubApiAccountList, 'accounts'>): boolean {
+  return list.accounts.some((a) => a.owner !== undefined);
+}
+
 async function setDefault(
   agent: string,
   account: string | null,
@@ -596,12 +605,16 @@ async function setDefault(
     // name is checked against the hub's list, which resolves it.
     const key = `${agent}.account`;
     const cwd = scope === 'project' ? project : homedir();
+    // A named account is checked against the hub's list before anything is
+    // written; `default` and a clear touch only this PC's config first.
+    const named = account !== null && !isDefaultAccount(account);
+    let list = named ? await loadList() : undefined;
+    if (named && !list) return;
+    let hubAccount: string | null = account;
     if (account === null) {
       await unsetConfigValue(scope, key, cwd);
     } else {
-      if (!isDefaultAccount(account)) {
-        const list = await loadList();
-        if (!list) return;
+      if (named && list) {
         const { tryGetMachineId } = await import('@agentbox/config');
         const me = tryGetMachineId();
         // This PC's own name first, as the hub resolves it at create time.
@@ -616,6 +629,7 @@ async function setDefault(
         if (mapped && mapped.id !== account) {
           log.info(`the hub holds this PC's ${agent}/${account} as ${agent}/${mapped.id}`);
         }
+        hubAccount = mapped?.id ?? account;
       }
       await setConfigValue(scope, key, account, cwd);
     }
@@ -625,6 +639,26 @@ async function setDefault(
         ? `cleared the ${scope} ${agent} account on this PC`
         : `new ${agent} boxes from this PC in ${where} use ${agent}/${account}`,
     );
+    // On a hub with users `--global` is also the person's own default there
+    // (PUT /accounts/default is per person), which the web UI, the tray and
+    // other PCs create with. A hub with users names every account's owner.
+    if (scope === 'global' && !list) {
+      list = await loadList();
+      if (!list) {
+        log.warn(`the hub could not be reached, so your ${agent} default there is unchanged`);
+        return;
+      }
+    }
+    if (scope === 'global' && list && hubHasUsers(list)) {
+      await withHubClient(hubOpts(), async (client) => {
+        await client.setAccountDefault({ agent, account: hubAccount, scope: 'global' });
+        log.success(
+          hubAccount === null || isDefaultAccount(hubAccount)
+            ? `your ${agent} default on the hub is your own login again`
+            : `your ${agent} default on the hub is ${agent}/${hubAccount} (boxes from the web UI, the tray and your other computers)`,
+        );
+      });
+    }
     return;
   }
   await withHubClient(hubOpts(), async (client) => {
