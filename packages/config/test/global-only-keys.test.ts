@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -72,5 +72,20 @@ describe('stamped keys', () => {
     expect(Date.parse((await loadGlobalConfigValues()).hub!.signInLinksSince!)).toBeGreaterThan(
       Date.parse(second!),
     );
+  });
+});
+
+describe('stamps stay in the global file', () => {
+  it('unsetting hub.signInLinks at project scope writes no stamp there', async () => {
+    const path = projectConfigFile(cwd);
+    await mkdir(join(path, '..'), { recursive: true });
+    await writeFile(path, 'schema: 1\nhub:\n  signInLinks: true\n');
+    const r = await unsetConfigValue('project', 'hub.signInLinks', cwd);
+    expect(r.existed).toBe(true);
+    const body = await readFile(path, 'utf8');
+    expect(body).not.toMatch(/signInLinksSince/);
+    const loaded = await loadEffectiveConfig(cwd);
+    expect(loaded.warnings.join('\n')).not.toMatch(/hub\.signInLinks/);
+    expect((await loadGlobalConfigValues()).hub?.signInLinksSince).toBeUndefined();
   });
 });

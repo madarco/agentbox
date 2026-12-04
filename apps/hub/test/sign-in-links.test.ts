@@ -4,6 +4,23 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { BetterAuthPlugin } from 'better-auth';
 import { setConfigValue } from '@agentbox/config';
 
+// The race test holds every read of the global config at a barrier, so the
+// requests behind them run their checks interleaved, as on a busy hub.
+const configGate = vi.hoisted(() => ({ hold: null as null | Array<() => void> }));
+vi.mock('@agentbox/config', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@agentbox/config')>();
+  return {
+    ...real,
+    loadGlobalConfigValues: async () => {
+      // Read first, then wait: the release lets every caller go on in one tick.
+      const values = await real.loadGlobalConfigValues();
+      const waiting = configGate.hold;
+      if (waiting) await new Promise<void>((resolve) => waiting.push(resolve));
+      return values;
+    },
+  };
+});
+
 // One-time sign-in links (`hub.signInLinks`): minted only with the hub's admin
 // credential, through the real gate; opened as a browser opens them, against
 // the hub's real better-auth. A link works once, signs in an existing member
@@ -24,7 +41,8 @@ const { handleRest } = await import('../lib/orpc-handlers');
 const { proxy } = await import('../proxy');
 const { NextRequest } = await import('next/server');
 const { ACTOR_HEADER } = await import('../lib/request-actor');
-const { endSignInLinksAtStart } = await import('../lib/sign-in-links');
+const { endSignInLinksAtStart, mintSignInLink, signInLinksState } =
+  await import('../lib/sign-in-links');
 const { ORGANIZATION_HEADER, ROLE_HEADER, USER_HEADER } = await import('../lib/request-scope');
 const { eq } = await import('drizzle-orm');
 
@@ -338,6 +356,44 @@ describe('sign-in links', () => {
     expect(hasSessionToken(opened)).toBe(false);
     // A link minted under the new setting works.
     expect(hasSessionToken(await open(await mint('bob@example.com')))).toBe(true);
+  });
+
+  it('a change seen by many requests at once neither fails one nor deletes a fresh link', async () => {
+    await enable(false);
+    await enable(true);
+    const authDb = await getAuthDb();
+    const mintOne = async () =>
+      (
+        await mintSignInLink(
+          authDb,
+          { user: 'bob@example.com' },
+          (await signInLinksState(authDb)).since,
+          () => {},
+        )
+      ).path;
+    // Two mints and a crowd of checks (opens, other mints' gates), all reading
+    // the new setting in the same tick and then racing on the hub's record of it.
+    configGate.hold = [];
+    const running = Promise.allSettled([
+      ...Array.from({ length: 4 }, () => signInLinksState(authDb)),
+      mintOne(),
+      mintOne(),
+      ...Array.from({ length: 4 }, () => signInLinksState(authDb)),
+    ]);
+    // Release every read together, round after round, until nobody waits.
+    for (let round = 0; round < 20; round++) {
+      await new Promise((r) => setTimeout(r, 5));
+      const waiting = configGate.hold.splice(0);
+      for (const go of waiting) go();
+    }
+    configGate.hold = null;
+    const results = await running;
+    expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
+    const paths = results
+      .map((r) => (r.status === 'fulfilled' && typeof r.value === 'string' ? r.value : null))
+      .filter((p): p is string => p !== null);
+    expect(paths).toHaveLength(2);
+    for (const path of paths) expect(hasSessionToken(await open(path))).toBe(true);
   });
 
   it('do not survive a hub restart (also how rotated keys take effect)', async () => {

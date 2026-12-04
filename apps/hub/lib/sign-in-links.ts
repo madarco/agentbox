@@ -27,7 +27,7 @@ import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { generateRandomString } from 'better-auth/crypto';
-import { and, eq, like, lt } from 'drizzle-orm';
+import { and, eq, inArray, like, lt } from 'drizzle-orm';
 import { loadGlobalConfigValues } from '@agentbox/config';
 import { authMode, hubProfile } from './auth-config';
 import { assertMaySignIn } from './auth-guards';
@@ -74,46 +74,94 @@ export interface SignInLinksState {
  * Also ends the links of a previous enablement: with the feature off, every
  * pending link is deleted; with it on under a `since` the hub has not seen yet
  * (the flag was written since, e.g. turned off and on again while nobody used a
- * link), every pending link is deleted and the new value recorded. So no link
+ * link), the new value is recorded and every link minted under another one is
+ * deleted. So no link
  * outlives a change of the setting, whether or not the hub saw it off. The
  * stamp is compared as a value, never as a time: on a control box it comes from
  * the PC's clock.
  */
 export async function signInLinksState(authDb: AuthDb): Promise<SignInLinksState> {
-  let unavailable: string | null = null;
-  let since = '';
-  if (authMode() !== 'password') {
-    unavailable = 'this hub has no members to sign in (it is a local hub)';
-  } else if (hubProfile() === 'vercel') {
-    unavailable = 'a vercel hub does not offer sign-in links';
-  } else {
-    let hub: { signInLinks?: boolean; signInLinksSince?: string } | undefined;
-    try {
-      hub = (await loadGlobalConfigValues()).hub;
-    } catch {
-      // An unreadable config is the default: off.
+  let read = await readSetting();
+  if (read.unavailable) {
+    // Re-read before deleting anything: a request that read the file just
+    // before it was turned back on must not delete links minted after.
+    read = await readSetting();
+    if (read.unavailable) {
+      await dropPendingSignInLinks(authDb);
+      return read;
     }
-    since = hub?.signInLinksSince ?? '';
-    if (hub?.signInLinks !== true) {
-      unavailable =
-        "sign-in links are off on this hub (set hub.signInLinks: true in the hub machine's global config)";
-    }
-  }
-  if (unavailable) {
-    await dropPendingSignInLinks(authDb);
-    return { unavailable, since };
   }
   const { db, meta } = authDb;
   const seen = await db
     .select({ value: meta.value })
     .from(meta)
     .where(eq(meta.key, SINCE_META_KEY));
-  if (seen[0]?.value !== since) {
+  const old = seen[0]?.value;
+  if (old === read.since) return read;
+  // The stamp changed, or this request read the file before it did: re-read,
+  // so a stale read never moves the hub back to an older stamp.
+  const fresh = await readSetting();
+  if (fresh.unavailable) {
     await dropPendingSignInLinks(authDb);
-    await db.delete(meta).where(eq(meta.key, SINCE_META_KEY));
-    await db.insert(meta).values({ key: SINCE_META_KEY, value: since });
+    return fresh;
+  }
+  if (fresh.since === old) return fresh;
+  // Compare-and-swap, one statement each: of several requests that saw the
+  // change at once, exactly one moves the recorded stamp and sweeps.
+  const moved =
+    old === undefined
+      ? await db
+          .insert(meta)
+          .values({ key: SINCE_META_KEY, value: fresh.since })
+          .onConflictDoNothing()
+          .returning({ key: meta.key })
+      : await db
+          .update(meta)
+          .set({ value: fresh.since })
+          .where(and(eq(meta.key, SINCE_META_KEY), eq(meta.value, old)))
+          .returning({ key: meta.key });
+  // Only links of another stamp go: one a parallel request minted under the
+  // new stamp stays.
+  if (moved.length > 0) await dropSignInLinksNotUnder(authDb, fresh.since);
+  return fresh;
+}
+
+/** The setting as the hub machine's global config file has it now. */
+async function readSetting(): Promise<SignInLinksState> {
+  if (authMode() !== 'password') {
+    return { unavailable: 'this hub has no members to sign in (it is a local hub)', since: '' };
+  }
+  if (hubProfile() === 'vercel') {
+    return { unavailable: 'a vercel hub does not offer sign-in links', since: '' };
+  }
+  let hub: { signInLinks?: boolean; signInLinksSince?: string } | undefined;
+  try {
+    hub = (await loadGlobalConfigValues()).hub;
+  } catch {
+    // An unreadable config is the default: off.
+  }
+  const since = hub?.signInLinksSince ?? '';
+  if (hub?.signInLinks !== true) {
+    return {
+      unavailable:
+        "sign-in links are off on this hub (set hub.signInLinks: true in the hub machine's global config)",
+      since,
+    };
   }
   return { unavailable: null, since };
+}
+
+/** Delete the pending links minted under any stamp but `since`. */
+async function dropSignInLinksNotUnder(authDb: AuthDb, since: string): Promise<void> {
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ identifier: t.verification.identifier, value: t.verification.value })
+    .from(t.verification)
+    .where(like(t.verification.identifier, `${IDENTIFIER_PREFIX}%`));
+  const stale = rows.filter((r) => parseRecord(r.value)?.since !== since).map((r) => r.identifier);
+  if (stale.length > 0) {
+    await db.delete(t.verification).where(inArray(t.verification.identifier, stale));
+  }
 }
 
 /**

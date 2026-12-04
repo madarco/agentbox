@@ -93,8 +93,13 @@ export function mergeConfigYaml(body: string, key: string, value: unknown): stri
  * detached worker), and without the lock the later writer's read would predate
  * the earlier one's write and silently drop its key.
  */
-/** Record the write time of a key that declares a `stampKey`. */
-function stampWrite(doc: Partial<UserConfig>, key: string): void {
+/**
+ * Record the write time of a key that declares a `stampKey`. Global scope only:
+ * the stamped keys are global-only, so a stamp in a project file would be read
+ * by nobody and warn on every command.
+ */
+function stampWrite(doc: Partial<UserConfig>, scope: ConfigScope, key: string): void {
+  if (scope !== 'global') return;
   const stamp = lookupKey(key)?.stampKey;
   if (stamp) setLeaf(doc, stamp, new Date().toISOString());
 }
@@ -128,7 +133,7 @@ export async function setConfigValue(
     // Both leaves land under ONE lock: a half-written pair would leave the
     // provider pointing at remote-docker with no engine to reach.
     for (const leaf of written) setLeaf(current, leaf.key, leaf.value);
-    stampWrite(current, key);
+    stampWrite(current, scope, key);
     stampSchema(current);
     // Re-parse to validate the merged document; any change that produces an
     // invalid file (shouldn't be possible here, but defence-in-depth) throws.
@@ -163,7 +168,7 @@ export async function setConfigValues(
     const current = await readExistingDoc(path);
     for (const e of entries) {
       for (const leaf of providerSpecLeaves(e.key, e.value)) setLeaf(current, leaf.key, leaf.value);
-      stampWrite(current, e.key);
+      stampWrite(current, scope, e.key);
     }
     stampSchema(current);
     parseUserConfig(stringifyYaml(current), path);
@@ -190,7 +195,7 @@ export async function unsetConfigValue(
   const existed = await withFileLock(path, async () => {
     const current = await readExistingDoc(path);
     if (!unsetLeaf(current, key)) return false;
-    stampWrite(current, key);
+    stampWrite(current, scope, key);
     stampSchema(current);
     await atomicWriteYaml(path, current);
     return true;
