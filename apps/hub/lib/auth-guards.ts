@@ -199,11 +199,17 @@ export function hubAuthGuards(authDb: AuthDb): BetterAuthPlugin {
 }
 
 /**
+ * Sign-ins that prove one factor: the password, and a one-time sign-in link
+ * minted by the hub's owner (lib/sign-in-links.ts), which stands in for it.
+ */
+const SINGLE_FACTOR_PATHS = new Set(['/sign-in/email', '/sign-in-link']);
+
+/**
  * Who may get a session at all. A user in no organization (removed, or never
  * joined) is refused: a session would pass the gate and reach every route that
  * does not check membership. A person with only a passkey is refused a
- * password sign-in while an organization of theirs requires two-step sign-in,
- * since the password alone is one factor; they sign in with the passkey.
+ * password (or sign-in link) sign-in while an organization of theirs requires
+ * two-step sign-in, since either alone is one factor; they sign in with the passkey.
  */
 export async function assertMaySignIn(
   authDb: AuthDb,
@@ -233,7 +239,7 @@ export async function assertMaySignIn(
       code: 'NO_MEMBERSHIP',
     });
   }
-  if (path !== '/sign-in/email') return;
+  if (!SINGLE_FACTOR_PATHS.has(path ?? '')) return;
   const [user, keys] = await Promise.all([
     db.select({ on: t.user.twoFactorEnabled }).from(t.user).where(eq(t.user.id, userId)).limit(1),
     db.select({ id: t.passkey.id }).from(t.passkey).where(eq(t.passkey.userId, userId)).limit(1),

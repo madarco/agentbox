@@ -333,6 +333,8 @@ export interface UserConfig {
   hub?: {
     gitAuth?: HubGitAuthMode;
     mode?: HubMode;
+    /** One-time sign-in links minted on the hub's host (a testing aid; default false). */
+    signInLinks?: boolean;
   };
   vnc?: {
     containerPort?: number;
@@ -607,6 +609,7 @@ export interface EffectiveConfig {
   hub: {
     gitAuth: HubGitAuthMode;
     mode: HubMode;
+    signInLinks: boolean;
   };
   vnc: {
     containerPort: number;
@@ -848,6 +851,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   hub: {
     gitAuth: 'gh',
     mode: 'auto',
+    signInLinks: false,
   },
   vnc: {
     containerPort: 6080,
@@ -1571,6 +1575,12 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     enumValues: ['gh', 'app'] as const,
     description:
       'Which git credential a deployed hub (control box) uses: `gh` (default — the hub holds a GitHub token taken from your own `gh` login and does the git work itself, so boxes never receive a credential and nothing needs installing or approving on GitHub) or `app` (the hub holds a GitHub App private key and leases a 1-hour, single-repo token to each box, which is tighter but requires the repo owner to install the App). Deploy intent: it selects what `agentbox hub setup` / `hub deploy` provisions and which push mode a cloud box gets — it cannot reconfigure a hub that is already running.',
+  },
+  {
+    key: 'hub.signInLinks',
+    type: 'bool',
+    description:
+      "A testing aid, off by default: let the hub's owner mint one-time sign-in links for any member (`agentbox hub sign-in-link <email>`), so an automated tester signs in as each person without a password. A link works once, for 10 minutes by default, and only for an existing member; one with two-step sign-in on still gets the second step. Minting needs the hub's admin credential (the API key with the admin token), never a member's session or device token, and every minted link is also written to the hub's log. The risk: anyone holding that credential or able to read the hub's log can become any member, so leave it off on a hub real people use. Read by the hub from the GLOBAL config of its own machine; on a control box set it with `agentbox hub update --sign-in-links` (`--no-sign-in-links` to turn it off). A vercel hub has no such config and never offers links.",
   },
   {
     key: 'vnc.containerPort',

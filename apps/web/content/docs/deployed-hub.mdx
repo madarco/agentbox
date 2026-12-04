@@ -198,6 +198,46 @@ only through a new invitation, which starts them with no computers, subscription
 **Teams** group members. For now a team is a label: everyone in the organization sees every box.
 The default team cannot be deleted.
 
+### Sign-in links for testing
+
+Testing a hub with several people (invitations, device approvals, profile settings) needs a
+browser signed in as each of them. An automated tester, such as a coding agent driving a browser,
+should not type passwords, so the hub's owner can mint a **one-time sign-in link** for any member
+instead. It is a testing aid and is off by default.
+
+Turn it on where the hub runs:
+
+```bash
+agentbox hub update --sign-in-links          # a control box (--no-sign-in-links turns it off)
+agentbox config set hub.signInLinks true --global   # a hub you exposed on this machine
+```
+
+`hub deploy hetzner|digitalocean` take the same flags. Then, on the computer that deployed the hub:
+
+```bash
+agentbox hub sign-in-link alice@example.com --redirect /settings/profile
+```
+
+It prints a link. Opening it signs Alice in and lands on that page. The hub also writes each link
+to its own log, so someone on the hub's machine can read it there (`~/.agentbox/hub.log` on an
+exposed hub, the container log on a control box). The rules:
+
+- A link works once, for 10 minutes by default (`--ttl`, at most 60). Turning the setting off
+  refuses every link at once and deletes the ones not used yet.
+- It signs in an existing member only. It never creates an account, and a removed person gets
+  nothing.
+- It stands in for the password only. A member with two-step sign-in on is sent to the code page,
+  and a passkey-only member of an organization that requires two steps is refused, as with a
+  password.
+- Only the hub's admin credential mints: the API key together with the admin token, which only the
+  computer that deployed or exposed the hub holds. A signed-in owner in the browser and an enrolled
+  computer's device token are both refused.
+- A link opened in a browser creates a session like any other sign-in, listed with its address and
+  browser, and the hub logs each use.
+
+**The risk:** anyone who holds the admin credential, or can read the hub's log, can become any
+member. Leave the setting off on a hub real people use. A vercel hub never offers links.
+
 ### Who a box belongs to
 
 On a hub with accounts every box has an **owner**: the person whose box it is. A box you create

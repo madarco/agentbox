@@ -115,6 +115,62 @@ agentbox hub devices revoke <id>                             # both curls now 40
 The device is stored in `~/.agentbox/hub/devices.db` on the hub; pending codes are in
 memory only, so a hub restart drops them (`hub login` says to re-run).
 
+### Signing in as each person (sign-in links, for agents)
+
+Testing anything with two or more people (invitations, device approvals, profile settings,
+removal) needs a browser session per person. An agent driving `agent-browser` must not type
+passwords: mint a **one-time sign-in link** on the hub's host and open it. Off by default
+(`hub.signInLinks`); the code is `apps/hub/lib/sign-in-links.ts`, the route
+`POST /api/v1/members/sign-in-link`.
+
+```sh
+# 1. Turn it on where the hub runs (read per request, no restart needed)
+agentbox config set hub.signInLinks true --global   # exposed hub (this machine)
+agentbox hub update --sign-in-links                 # a real control box (writes its config.yaml)
+
+# 2. A second person: invite through the API as the env admin, register from the link
+H=http://127.0.0.1:8787
+curl -s -c admin.jar -H 'content-type: application/json' -H "origin: $H" \
+  -d '{"email":"test@example.com","password":"<env admin password>"}' $H/api/auth/sign-in/email
+curl -s -b admin.jar -H 'content-type: application/json' -H "origin: $H" -H 'sec-fetch-site: same-origin' \
+  -d '{"email":"bob@example.com","role":"member"}' $H/api/v1/invitations      # -> {"path":"/invite/<token>"}
+curl -s -H 'content-type: application/json' -H "origin: $H" -H 'sec-fetch-site: same-origin' \
+  -d '{"token":"<token, url-decoded>","name":"bob","password":"<any>"}' $H/api/v1/invitations/register
+
+# 3. One link per person, on the machine that ran `hub setup` / `hub expose` (it holds the admin token)
+A=$(agentbox hub sign-in-link test@example.com --redirect /settings/profile)
+B=$(agentbox hub sign-in-link bob@example.com --redirect /settings/profile)
+
+# 4. One isolated browser session per person
+agent-browser --session alice open "$A"
+agent-browser --session bob open "$B"
+agent-browser --session bob get url        # .../settings/profile
+agent-browser --session bob eval "fetch('/api/auth/get-session').then(r=>r.json()).then(j=>j.user.email)"
+```
+
+Stdout is the bare URL (the expiry note goes to stderr), so `$(...)` works. Without the CLI, the
+same line is in the hub's log: `grep 'sign-in link for' ~/.agentbox/hub.log` on an exposed hub,
+`ssh agentbox-hub 'cd /opt/agentbox/apps/hub && docker compose logs app' | grep 'sign-in link for'`
+on a control box (the log says `<hub address>` when the hub knows no URL of its own; prefix the
+hub's URL).
+
+What to expect, and what to assert when you change this area:
+
+- A link works once (a second open lands on `/signin?reason=link-invalid`), for 10 minutes
+  (`--ttl`, max 60). A `Sec-Purpose: prefetch` request does not spend it.
+- A member with TOTP on lands on `/signin/two-factor`: generate the code from the secret the test
+  enrolled. A removed member gets `/signin?reason=link-refused`.
+- Minting answers `403` to the API key alone, a signed-in owner's cookie and a device token (even
+  with the admin token beside it); `404` with the setting off, and turning it off deletes every
+  unused link.
+- Unlike better-auth's own magic-link plugin, opening a link never touches the member's password
+  or passkeys (that plugin deletes them for an `emailVerified: false` user, which every hub member
+  is). `apps/hub/test/sign-in-links.test.ts` pins all of the above.
+
+Turn it off again when you are done (`agentbox config set hub.signInLinks false --global`, or
+`hub update --no-sign-in-links`): anyone holding the admin credential or the hub's log can become
+any member while it is on.
+
 ---
 
 ## 2. Inside an agentbox

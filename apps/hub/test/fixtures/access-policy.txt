@@ -201,6 +201,7 @@ POST   /api/v1/me/two-factor/disable                              member
 POST   /api/v1/members/:id/removal                                admin
 POST   /api/v1/members/:id/removal/rotated                        admin
 POST   /api/v1/members/leave                                      member
+POST   /api/v1/members/sign-in-link                               owner
 POST   /api/v1/organizations/active                               member
 POST   /api/v1/perf/share/send                                    admin
 POST   /api/v1/projects                                           admin

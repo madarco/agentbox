@@ -55,6 +55,12 @@ export interface ControlPlaneHetznerDeployOptions {
   serverType?: string;
   location?: string;
   serverImage?: string;
+  /**
+   * Hub config keys to merge into the control box's own `config.yaml` (the
+   * hub's GLOBAL config), e.g. `hub.signInLinks` from `--sign-in-links`. Merged
+   * over the migrated agent settings; keys left out keep their current value.
+   */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
   /**
    * Fired as soon as the VPS exists and its IP + SSH key are known — BEFORE the
@@ -419,6 +425,12 @@ export interface ApplyControlPlaneOptions {
    * the caller has already checked out the ref itself.
    */
   requireClonedRepo?: boolean;
+  /**
+   * Hub config keys to merge into the control box's own `config.yaml` (the
+   * hub's GLOBAL config), e.g. `hub.signInLinks` from `--sign-in-links`. Merged
+   * over the migrated agent settings; keys left out keep their current value.
+   */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
 }
 
@@ -531,7 +543,7 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
     // MIGRATED_CONFIG_KEYS). Read-modify-write against the VPS's existing file:
     // the hub writes this same config itself, so generating a fresh one would
     // drop its keys on every redeploy.
-    const migrated = await collectMigratedConfig();
+    const migrated = { ...(await collectMigratedConfig()), ...(opts.hubConfig ?? {}) };
     if (Object.keys(migrated).length > 0) {
       const remoteCfg = await sshExec(
         target,
@@ -832,6 +844,7 @@ export async function deployControlPlaneToHetzner(
     stamp,
     onLog: log,
     requireClonedRepo: true,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
 
   return provisioned;
@@ -844,6 +857,12 @@ export interface ControlPlaneUpdateOptions {
   source: HubDeploySource;
   /** Contents of `control-plane.env`. */
   envContent: string;
+  /**
+   * Hub config keys to merge into the control box's own `config.yaml` (the
+   * hub's GLOBAL config), e.g. `hub.signInLinks` from `--sign-in-links`. Merged
+   * over the migrated agent settings; keys left out keep their current value.
+   */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
 }
 
@@ -930,6 +949,7 @@ export async function updateControlPlaneOnHetzner(opts: ControlPlaneUpdateOption
     hostCidr,
     stamp,
     onLog: log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
 }
 

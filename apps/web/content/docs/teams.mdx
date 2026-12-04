@@ -225,6 +225,14 @@ Members page. Full details: [Removing someone](/docs/deployed-hub#removing-someo
 
 <Figure caption="The removal preview and the finished job waiting for key rotation" />
 
+## Testing a team hub
+
+To test a hub with several people without typing their passwords, turn on one-time sign-in links
+and mint one for each person on the computer that deployed the hub:
+`agentbox hub sign-in-link <email>`. They are off by default, and anyone holding the hub's admin
+credential or its log can use them to become any member. See
+[Sign-in links for testing](/docs/deployed-hub#sign-in-links-for-testing).
+
 ## The localhost hub
 
 The hub on your laptop (`agentbox hub`, on `127.0.0.1:8787`) has no users and none of this
