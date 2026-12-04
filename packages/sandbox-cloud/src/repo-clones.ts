@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execa } from 'execa';
-import type { BoxRepoSource } from '@agentbox/core';
+import { realGit, type BoxRepoSource } from '@agentbox/core';
 import { STATE_DIR } from '@agentbox/sandbox-core';
 
 export function repoClonesDir(boxId: string): string {
@@ -48,11 +48,11 @@ export function batchSshCommand(userCommand: string | undefined): string {
 export async function cloneRepoOnHost(r: BoxRepoSource, dest: string): Promise<void> {
   let userSsh = process.env.GIT_SSH_COMMAND;
   if (!userSsh) {
-    const cfg = await execa('git', ['config', '--get', 'core.sshCommand'], { reject: false });
+    const cfg = await execa(realGit(), ['config', '--get', 'core.sshCommand'], { reject: false });
     userSsh = cfg.exitCode === 0 ? String(cfg.stdout ?? '') : undefined;
   }
   await mkdir(join(dest, '..'), { recursive: true });
-  const res = await execa('git', hostCloneArgs(r, dest), {
+  const res = await execa(realGit(), hostCloneArgs(r, dest), {
     reject: false,
     stdin: 'ignore',
     env: { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: batchSshCommand(userSsh) },

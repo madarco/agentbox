@@ -14,7 +14,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { CloudBackend } from '@agentbox/core';
+import { BOX_REAL_GIT, resolveRealGit, type CloudBackend } from '@agentbox/core';
 import { cloneRepoWithLfs } from '../src/create-worker.js';
 import { _resetGhReadyCacheForTests } from '../src/gh.js';
 import { editGitAccounts } from '../src/git-accounts.js';
@@ -31,7 +31,8 @@ let root: string;
 let gitLog: string;
 let saved: NodeJS.ProcessEnv;
 
-const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+// Resolved before the stub below lands on PATH, and never the box's git shim.
+const realGit = resolveRealGit(process.env);
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync(realGit, ['-C', cwd, '-c', 'commit.gpgsign=false', ...args], {
     encoding: 'utf8',
@@ -229,12 +230,16 @@ describe('cloud executeCloudAction', () => {
     );
   }
 
+  let boxExecs: string[];
+
   beforeEach(async () => {
     const { host } = await checkout();
     await writeState(host);
+    boxExecs = [];
     const backend = {
       name: 'fake',
       async exec(_h: unknown, cmd: string) {
+        boxExecs.push(cmd);
         if (cmd.includes('rev-parse --abbrev-ref HEAD')) {
           return { exitCode: 0, stdout: `${BRANCH}\n`, stderr: '' };
         }
@@ -282,6 +287,16 @@ describe('cloud executeCloudAction', () => {
     expect(calls.find((c) => c.includes(`push origin ${BRANCH}`))).toMatch(
       /^PIN=github\.com\/acme /,
     );
+  });
+
+  it('fetches the bundle in the box with the real git, not the git shim on PATH', async () => {
+    // The box's git shim refuses a positional bundle path, so a bare `git`
+    // here made every cloud `agentbox-ctl git fetch` fail.
+    const r = await run('git.fetch', {}, SOMEONE);
+    expect(r.exitCode).toBe(0);
+    const fetch = boxExecs.find((c) => c.includes(' fetch /tmp/agentbox-rpc.bundle '));
+    expect(fetch).toBeDefined();
+    expect(fetch?.startsWith(`${BOX_REAL_GIT} -C `)).toBe(true);
   });
 
   it('runGhExecRpc gives gh the registered account only', async () => {

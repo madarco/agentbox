@@ -1,3 +1,4 @@
+import { realGit } from '@agentbox/core';
 import { Command } from 'commander';
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
@@ -250,7 +251,7 @@ function realDeps(log: Logger): BootstrapDeps {
     isDockerdLive: async () => (await run('docker', ['-H', `unix://${DOCKER_SOCK}`, 'info'])) === 0,
     isVncLive: () => isTcpPortLive('127.0.0.1', VNC_WEBSOCKIFY_PORT),
     isWorkspacePopulated: async () =>
-      (await run('git', ['-C', WORKSPACE_DIR, 'rev-parse', '--is-inside-work-tree'])) === 0,
+      (await run(realGit(), ['-C', WORKSPACE_DIR, 'rev-parse', '--is-inside-work-tree'])) === 0,
     cloneWorkspace: (args) => cloneWorkspace({ ...args, workspaceDir: WORKSPACE_DIR }),
     ensureRuntimeDirs: async () => {
       const sudo = (await hasSudo()) ? 'sudo -n ' : '';
@@ -323,10 +324,12 @@ export async function cloneWorkspace(args: {
   if (args.depth) cloneArgs.push('--depth', args.depth);
   if (args.branch) cloneArgs.push('--branch', args.branch);
   cloneArgs.push(args.cloneUrl, args.workspaceDir);
-  const code = await run('git', cloneArgs);
+  // The real git: the box's git shim would hand this token-bearing remote URL
+  // to `agentbox-ctl git clone` instead of cloning it.
+  const code = await run(realGit(), cloneArgs);
   if (code !== 0) throw new Error(`git clone failed (exit ${String(code)})`);
   // Scrub the token: leave origin pointing at the bare URL.
-  await run('git', ['-C', args.workspaceDir, 'remote', 'set-url', 'origin', args.originUrl]);
+  await run(realGit(), ['-C', args.workspaceDir, 'remote', 'set-url', 'origin', args.originUrl]);
 }
 
 export const bootstrapCommand = new Command('bootstrap')

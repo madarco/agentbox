@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import {
   cloneWorkspace,
   runBootstrap,
@@ -168,7 +177,10 @@ describe('cloneWorkspace', () => {
   });
 
   afterEach(() => {
-    process.env = { ...originalEnv };
+    // In place: assigning a plain object to process.env detaches it from the
+    // environment children inherit, so a later test's env writes go nowhere.
+    for (const k of Object.keys(process.env)) if (!(k in originalEnv)) delete process.env[k];
+    Object.assign(process.env, originalEnv);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -188,5 +200,31 @@ describe('cloneWorkspace', () => {
       encoding: 'utf8',
     }).trim();
     expect(head).toBe('true');
+  });
+
+  it('clones a remote URL with the real git even when the git shim is first on PATH', async () => {
+    // The shim classifies a token-bearing https URL as remote and hands it to
+    // `agentbox-ctl git clone`; a stub ctl that fails proves it never got it.
+    const shimDir = join(dir, 'shim');
+    mkdirSync(shimDir);
+    copyFileSync(resolve(__dirname, '../../sandbox-docker/scripts/git-shim'), join(shimDir, 'git'));
+    chmodSync(join(shimDir, 'git'), 0o755);
+    const ctl = join(dir, 'ctl-stub');
+    writeFileSync(ctl, '#!/bin/sh\necho "relayed: $*" >&2\nexit 3\n', { mode: 0o755 });
+    process.env.AGENTBOX_CTL_PATH = ctl;
+    delete process.env.AGENTBOX_REAL_GIT_PATH;
+    process.env.PATH = `${shimDir}${delimiter}${process.env.PATH ?? ''}`;
+    // Served locally, so the test never touches the network.
+    const cloneUrl = 'https://x-access-token:t@example.com/acme/widgets.git';
+    process.env.GIT_CONFIG_COUNT = '1';
+    process.env.GIT_CONFIG_KEY_0 = `url.file://${bare}.insteadOf`;
+    process.env.GIT_CONFIG_VALUE_0 = cloneUrl;
+
+    await cloneWorkspace({
+      cloneUrl,
+      originUrl: 'https://example.com/acme/widgets.git',
+      workspaceDir: dest,
+    });
+    expect(existsSync(join(dest, 'readme.md'))).toBe(true);
   });
 });

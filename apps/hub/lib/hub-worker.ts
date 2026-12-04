@@ -88,6 +88,7 @@ import {
   custodyStoragePath,
   ownerStampOf,
   resolveAgentLauncher,
+  realGit,
   toQueueKind,
   type BoxOwnerStamp,
   type ResolvedCarryEntry,
@@ -137,7 +138,7 @@ async function runGit(
   env?: Record<string, string>,
   timeoutMs?: number,
 ): Promise<void> {
-  await execFileAsync('git', args, {
+  await execFileAsync(realGit(), args, {
     maxBuffer: 64 * 1024 * 1024,
     env: env ? { ...process.env, ...env } : process.env,
     ...(timeoutMs ? { timeout: timeoutMs } : {}),
