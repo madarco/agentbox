@@ -42,6 +42,7 @@ import { loadPtyBackend } from '@agentbox/cli-kit';
 import { applySkipPermissions, type SkipPermissionsRule } from '@agentbox/cli-kit';
 import { clampSpinnerLine } from '@agentbox/cli-kit';
 import { addClaudeLoginOptions, runClaudeLoginCommand } from './login-command.js';
+import { approveBoxApiKey } from '../box-api-key-approval.js';
 import type { AgentRuntime, SignInResult } from '@agentbox/cli-kit';
 
 /**
@@ -315,6 +316,11 @@ export const claudeRuntime: AgentRuntime = {
   // Claude's create always derives an image with the agent baked in and has
   // never probed for the binary afterwards; see `ensureInstalledOnCreate`.
   ensureInstalledOnCreate: false,
+
+  // A key claude has not seen stops it on "use this API key?" (default No).
+  prepareTokenAccount: async ({ provider, box, account }) => {
+    await approveBoxApiKey(provider, box, account);
+  },
 
   resume: {
     // Claude exposes the exact session id on every hook payload, so the in-box

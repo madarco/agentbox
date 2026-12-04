@@ -152,6 +152,18 @@ export function RunningAsView({
         </div>
       ) : null}
       <div className="space-y-2 border-t border-border px-4 py-3 text-[12.5px] text-muted-foreground">
+        {box.assignIncomplete ? (
+          <p className="flex items-start gap-1.5 text-destructive">
+            <Icons.lock className="mt-0.5 size-3.5 flex-none" />
+            <span>
+              The reassign to {box.assignIncomplete.to.name} did not finish (
+              {box.assignIncomplete.step ? `${box.assignIncomplete.step}: ` : ''}
+              {box.assignIncomplete.error}), so the box may still run on the previous owner&apos;s
+              subscriptions. Nobody attaches until it does: fix the cause and reassign it to{' '}
+              {firstName(box.assignIncomplete.to.name)} again.
+            </span>
+          </p>
+        ) : null}
         <p>{note}</p>
         {createdBy ? (
           <p className="flex items-center gap-1.5">

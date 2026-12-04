@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BoxRecord } from '@agentbox/core';
 import type { BoxRegistration } from '@agentbox/relay';
@@ -7,6 +10,10 @@ import {
   registerAssignStep,
   type AssignDeps,
 } from '../app/(boxes)/lib/assign';
+import {
+  fileAssignPendingStore,
+  memoryAssignPendingStore,
+} from '../app/(boxes)/lib/assign-pending';
 
 const TENANT = { organizationId: 'org_default', teamId: null };
 
@@ -198,5 +205,154 @@ describe('reassign', () => {
       name: 'test-login',
       note: 'switched',
     });
+  });
+});
+
+describe('a reassign that fails part-way', () => {
+  /** A world whose `notify` step (after the owner and the activity) throws until `fixed`. */
+  function failing(pending = memoryAssignPendingStore()) {
+    let fixed = false;
+    const w = world({
+      notify: () => {
+        if (!fixed) throw new Error('subscriptions moved nowhere');
+        w.calls.push('notify');
+      },
+      pending,
+    });
+    return { ...w, fix: () => (fixed = true) };
+  }
+
+  it('keeps the box refusing attach, with the failed step, after the owner moved', async () => {
+    const w = failing();
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed' });
+    // The owner did move: what keeps the attach off is the record, not the job.
+    expect(w.reg()?.ownerUserId).toBe('u-b');
+    expect(backend.boxReassigning('b1')).toBe(false);
+    expect(await backend.assignIncomplete('b1')).toEqual({
+      to: 'u-b',
+      from: 'u-a',
+      step: 'notify',
+      error: 'subscriptions moved nowhere',
+    });
+  });
+
+  it('resumes on a second assign to the same person instead of saying "already the owner"', async () => {
+    const w = failing();
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    w.fix();
+    w.calls.length = 0;
+    const res = await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    expect(res).toMatchObject({ ok: true, job: { status: 'running', from: 'u-a', to: 'u-b' } });
+    await backend.settled('b1');
+    const job = backend.assignStatus('b1')!;
+    expect(job.status).toBe('done');
+    // The activity row is not written twice; every other step runs again.
+    expect(job.steps.find((s) => s.name === 'activity')?.note).toMatch(/earlier attempt/);
+    expect(w.calls).toEqual(['registration:u-b', 'record:u-b', 'notify', 'detach']);
+    expect(await backend.assignIncomplete('b1')).toBeNull();
+    // Now it is done: a third one is the no-op again.
+    const third = await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    expect(third).toMatchObject({ ok: true, job: { steps: [{ note: 'already the owner' }] } });
+  });
+
+  it('survives a hub restart, which forgets the job', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'assign-pending-'));
+    try {
+      const path = join(dir, 'hub', 'assign-pending.json');
+      const w = failing(fileAssignPendingStore(path));
+      const first = createAssignBackend(w.deps);
+      await first.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+      await first.settled('b1');
+      const restarted = createAssignBackend({ ...w.deps, pending: fileAssignPendingStore(path) });
+      expect(restarted.assignStatus('b1')).toBeNull();
+      expect(await restarted.assignIncomplete('b1')).toMatchObject({ to: 'u-b', step: 'notify' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says so for a reassign the hub stopped in the middle of', async () => {
+    const pending = memoryAssignPendingStore();
+    await pending.put('b1', {
+      jobId: 'assign-x',
+      to: 'u-b',
+      from: 'u-a',
+      startedAt: '2026-01-01T00:00:00.000Z',
+      done: ['owner'],
+    });
+    const backend = createAssignBackend(world({ pending }).deps);
+    expect(await backend.assignIncomplete('b1')).toMatchObject({
+      to: 'u-b',
+      error: expect.stringMatching(/hub stopped/),
+    });
+  });
+
+  it('records nothing when a check refuses before anything changed', async () => {
+    const before = assignSteps().length;
+    registerAssignStep({
+      name: 'test-refusing-check',
+      check: async (ctx) => (ctx.to === 'u-refused' ? 'no login for them' : null),
+      run: async () => {},
+    });
+    expect(assignSteps()).toHaveLength(before + 1);
+    const w = world({ isMember: async () => true });
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', { userId: 'u-refused' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed' });
+    expect(w.calls).toEqual([]);
+    expect(await backend.assignIncomplete('b1')).toBeNull();
+  });
+
+  it('tells the caller whether the box is left locked', async () => {
+    const w = failing();
+    const backend = createAssignBackend({ ...w.deps, isMember: async () => true });
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed', incomplete: true });
+    // A check that refuses a fresh reassign to someone else changes nothing,
+    // but the earlier unfinished one still locks the box: say so.
+    await backend.assignBox('b1', { userId: 'u-refused' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed', incomplete: true });
+    expect(await backend.assignIncomplete('b1')).toMatchObject({ to: 'u-b', step: 'notify' });
+  });
+
+  it('keeps no record of a box destroyed while its reassign ran', async () => {
+    let exists = true;
+    const w = world({
+      notify: () => {
+        exists = false;
+        throw new Error('box is gone');
+      },
+    });
+    const backend = createAssignBackend({
+      ...w.deps,
+      getRegistration: async () => (exists ? w.reg() : undefined),
+      getRecord: async () => (exists ? ({ id: 'b1', name: 'b1' } as BoxRecord) : undefined),
+    });
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')).toMatchObject({ status: 'failed', incomplete: false });
+    expect(await backend.assignIncompleteAll()).toEqual(new Map());
+  });
+
+  it('starts over from the previous owner when it is sent to someone else', async () => {
+    const w = failing();
+    const backend = createAssignBackend({ ...w.deps, isMember: async () => true });
+    await backend.assignBox('b1', {}, { userId: 'u-b', tenant: TENANT });
+    await backend.settled('b1');
+    w.fix();
+    const res = await backend.assignBox('b1', { userId: 'u-c' }, { userId: 'u-b', tenant: TENANT });
+    expect(res).toMatchObject({ ok: true, job: { from: 'u-a', to: 'u-c' } });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')?.status).toBe('done');
+    expect(w.reg()?.ownerUserId).toBe('u-c');
+    expect(await backend.assignIncomplete('b1')).toBeNull();
   });
 });

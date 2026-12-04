@@ -178,7 +178,9 @@ you confirm. Then it runs as a job, in this order:
    **Settings > Applications**: revoking it needs the App's client secret, which the hub does not
    hold. A git account added before accounts recorded who added them is listed, not deleted.
 5. **Boxes and managers.** Theirs are stopped and left with no owner, never destroyed. The job lists
-   them: reassign each one to someone, or destroy it. Pending approvals of those boxes stay, and any
+   them: reassign each one to someone, or destroy it. On Hetzner and E2B, where a stop is a pause,
+   the job says so and `agentbox ls` shows the box as `paused`. A box that ran on one of their
+   deleted subscriptions shows `none` as its subscription until it is reassigned. Pending approvals of those boxes stay, and any
    member can answer them. Their open tasks are listed too: nothing runs them until someone takes
    them.
 

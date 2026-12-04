@@ -379,6 +379,21 @@ describe('Box.subscriptions', () => {
     expect(subscriptionsOf({ lastAgent: 'claude' })).toEqual({ claude: 'claude/default' });
     expect(subscriptionsOf({})).toBeUndefined();
   });
+
+  it("reads none for an account the hub deleted (a removed member's)", () => {
+    const box = { agents: ['claude', 'codex'], accounts: { claude: 'bo', codex: 'work' } };
+    const file = { accounts: [{ agent: 'codex', id: 'work' }] };
+    expect(subscriptionsOf(box, undefined, file)).toEqual({
+      claude: 'none',
+      codex: 'codex/work',
+    });
+    // The default login has no row and is never "deleted".
+    expect(subscriptionsOf({ agents: ['claude'] }, undefined, { accounts: [] })).toEqual({
+      claude: 'claude/default',
+    });
+    // An unreadable store says nothing either way.
+    expect(subscriptionsOf(box, undefined, null)).toMatchObject({ claude: 'claude/bo' });
+  });
 });
 
 describe('GET /api/v1/accounts: the default login and a corrupt store', () => {

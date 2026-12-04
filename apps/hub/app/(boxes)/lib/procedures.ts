@@ -55,6 +55,7 @@ import {
 import { loginForRole } from './job-login';
 import { resolveBoxRefView } from './resolve';
 import { parseVncTtl } from './vnc-link';
+import { withReassignState } from './reassign-view';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
 
@@ -160,14 +161,13 @@ const boxViews = async <T extends Box>(boxes: readonly T[], context: HubRpcConte
   const views = await withOwnerViews(boxes, context, { access: true });
   const backend = backendOrNull();
   const mismatchesOf = globalThis.__AGENTBOX_HUB_LOGIN_MISMATCHES;
-  // Nobody attaches while a reassign is moving the box.
-  return views.map((v) => {
+  const marked = views.map((v) => {
     const mismatch = mismatchesOf?.(v.id) ?? [];
-    const marked = mismatch.length > 0 ? { ...v, loginMismatch: mismatch } : v;
-    return marked.access && backend?.boxReassigning(v.id)
-      ? { ...marked, access: { ...marked.access, attach: false } }
-      : marked;
+    return mismatch.length > 0 ? { ...v, loginMismatch: mismatch } : v;
   });
+  // Nobody attaches while a reassign is moving the box, or after one that did
+  // not finish (operator keys excepted, as `can()` says).
+  return withReassignState(marked, context, backend);
 };
 
 /**
@@ -185,6 +185,22 @@ async function assertMayAttach(
   }
   const box = (await stateFor(context)).boxes.find((b) => b.id === id);
   if (!box) throw apiError('not_found', `box ${id} not found`);
+  const half = await backend.assignIncomplete(id);
+  if (half && !can(context, 'box.attach', { assignIncomplete: true })) {
+    const ref = box.name ?? id;
+    const to = (await userNames([half.to]).catch(() => new Map<string, string>())).get(half.to);
+    // Finishing it needs its target to still be a member; taking it (or giving
+    // it to anyone else) runs the whole reassign again, which also works.
+    const again =
+      context.userId === half.to
+        ? `agentbox assign ${ref}\``
+        : `agentbox assign ${ref} --to ${half.to}\` to finish it, or \`agentbox assign ${ref}\` to take it`;
+    // `reassigning`, not a new code: an older CLI stops on it too.
+    throw apiError(
+      'reassigning',
+      `box ${ref}'s reassign to ${to ?? half.to} did not finish (${half.step ? `${half.step}: ` : ''}${half.error}), so it may still run on the previous owner's subscriptions and nobody attaches to it. Fix the cause, then run \`${again}.`,
+    );
+  }
   if (can(context, 'box.attach', { ownerUserId: box.ownerUserId })) return;
   const [view] = await withOwnerViews([box], context);
   const owner = view?.owner ?? { id: box.ownerUserId!, name: box.ownerUserId! };
@@ -211,6 +227,7 @@ async function assignJobOut(job: AssignJobView) {
     startedAt: job.startedAt,
     ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
     ...(job.error ? { error: job.error } : {}),
+    ...(job.incomplete !== undefined ? { incomplete: job.incomplete } : {}),
     steps: job.steps.map((s) => ({ ...s })),
   };
 }

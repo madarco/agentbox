@@ -103,6 +103,14 @@ export function BoxTable({
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
+                  {box.assignIncomplete ? (
+                    <span
+                      className="mt-0.5 block font-mono text-[10.5px] text-destructive"
+                      title={box.assignIncomplete.error}
+                    >
+                      assign incomplete
+                    </span>
+                  ) : null}
                 </TableCell>
               ) : null}
               {showProject ? (

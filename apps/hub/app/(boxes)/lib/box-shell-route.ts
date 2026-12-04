@@ -27,6 +27,18 @@ export async function boxShellGate(
   }
   const box = (await readState({ tenant: context.tenant })).boxes.find((b) => b.id === id);
   if (!box) return fail('not_found', `box ${id} not found`);
+  // A reassign that did not finish keeps the box closed, as attach does: the
+  // previous owner's login may still be in it.
+  if (
+    (await backend.assignIncomplete(id)) &&
+    !can(context, 'box.attach', { assignIncomplete: true })
+  ) {
+    const ref = box.name ?? id;
+    return fail(
+      'reassigning',
+      `box ${ref}: its reassign did not finish; run \`agentbox assign ${ref}\` to finish it`,
+    );
+  }
   if (!can(context, 'box.attach', { ownerUserId: box.ownerUserId })) {
     const ref = box.name ?? id;
     return fail(

@@ -102,6 +102,49 @@ describe('switchBoxAccount', () => {
     expect(calls).toEqual(['record:default>tok:env:limit', 'register', 'env-file', 'restart']);
   });
 
+  it('token to token on a cloud box: the agent is readied for the new key before it restarts', async () => {
+    const { d, calls } = deps({
+      kinds: { key_a: 'api-key', key_b: 'api-key' },
+      findBox: async () => box({ provider: 'remote-docker', accounts: { claude: 'key_a' } }),
+      accountInject: async (): Promise<Record<string, string>> => ({
+        ANTHROPIC_API_KEY: 'sk-ant-api03-x',
+      }),
+      prepareToken: async (_b, agent, account) => void calls.push(`prepare:${agent}/${account}`),
+    });
+    const r = await switchBoxAccount(d, 'web', { account: 'key_b' });
+    expect(r).toMatchObject({ kind: 'ok', from: 'key_a', to: 'key_b', how: 'env' });
+    expect(calls).toEqual([
+      'record:key_a>key_b:env:manual',
+      'register',
+      'prepare:claude/key_b',
+      'env-file',
+      'restart',
+    ]);
+  });
+
+  it('puts the box back when the new key cannot be readied', async () => {
+    const { d, calls } = deps({
+      kinds: { key_a: 'api-key', key_b: 'api-key' },
+      findBox: async () => box({ provider: 'hetzner', accounts: { claude: 'key_a' } }),
+      accountInject: async (): Promise<Record<string, string>> => ({
+        ANTHROPIC_API_KEY: 'sk-ant-api03-x',
+      }),
+      prepareToken: async () => {
+        throw new Error('jq: not found');
+      },
+    });
+    const r = await switchBoxAccount(d, 'web', { account: 'key_b' });
+    expect(r).toMatchObject({ kind: 'error', error: expect.stringMatching(/stays on key_a.*jq/) });
+    // Back on key_a: its env file and a restart on it, never a restart on key_b.
+    expect(calls.slice(calls.indexOf('revert'))).toEqual([
+      'revert',
+      'register',
+      'env-file',
+      'restart',
+    ]);
+    expect(calls.filter((c) => c === 'restart')).toHaveLength(1);
+  });
+
   it('a stopped box is recorded only; the switch applies at its next start', async () => {
     const { d, calls } = deps({ boxState: async () => 'stopped' });
     const r = await switchBoxAccount(d, 'web', { account: 'tok' });

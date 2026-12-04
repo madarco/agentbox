@@ -16,6 +16,7 @@ import { personalChoices } from '../../(subscriptions)/lib/account-owners';
 import { subscriptionsAssignStep } from '../../(subscriptions)/lib/subscription-reassign';
 import { skillsAssignStep } from '../../(skills)/lib/skill-reassign';
 import { createAssignBackend, registerAssignStep } from './assign';
+import { hubAssignPending } from './assign-pending';
 // Registers the git identity step (multi-user phase 7) with every reassign.
 import '../../(user)/lib/assign-git-identity';
 import { providerForBox, type BoxBackendDeps } from './box-access';
@@ -133,5 +134,6 @@ export function createBoxAssignBackend({ handle }: Pick<BoxBackendDeps, 'handle'
       return provider.exec(record, argv, { user: 'vscode' });
     },
     isMember,
+    pending: hubAssignPending(),
   });
 }

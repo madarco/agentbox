@@ -12,6 +12,7 @@ import * as backup from '../app/(boxes)/api/v1/boxes/[id]/backup/route';
 import * as branches from '../app/(boxes)/api/v1/boxes/[id]/branches/route';
 import * as checkpoint from '../app/(boxes)/api/v1/boxes/[id]/checkpoint/route';
 import * as clone from '../app/(boxes)/api/v1/boxes/[id]/clone/route';
+import * as exec from '../app/(boxes)/api/v1/boxes/[id]/exec/route';
 import * as git from '../app/(boxes)/api/v1/boxes/[id]/git/route';
 import * as gitOp from '../app/(boxes)/api/v1/boxes/[id]/git/[op]/route';
 import * as logs from '../app/(boxes)/api/v1/boxes/[id]/logs/route';
@@ -48,6 +49,7 @@ const ROUTES: [RegExp, Record<string, unknown>, string[]][] = [
   [sub('branches'), branches, ['id']],
   [sub('checkpoint'), checkpoint, ['id']],
   [sub('clone'), clone, ['id']],
+  [sub('exec'), exec, ['id']],
   [sub('git'), git, ['id']],
   [new RegExp(`^/boxes/${ID}/git/([^/]+)$`), gitOp, ['id', 'op']],
   [sub('logs'), logs, ['id']],

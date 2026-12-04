@@ -19,7 +19,7 @@
  *   a sixth, the body is not actually shared and forking it is the honest answer.
  */
 import type { AttachOpenIn, EffectiveConfig, UserConfig } from '@agentbox/config';
-import type { AgentId, ResolvedCarryEntry } from '@agentbox/core';
+import type { AgentId, Provider, ResolvedCarryEntry } from '@agentbox/core';
 import type {
   AccountIdentityReader,
   BoxRecord,
@@ -323,6 +323,16 @@ export interface AgentRuntime {
   ensureInstalledOnCreate: boolean;
 
   resume?: AgentResumeSupport;
+
+  /**
+   * Before the hub restarts this agent in a box onto a pasted token account (an
+   * account switch, the subscription move of a reassign): make the box's own
+   * config take that token. For an agent that asks before using a key it has
+   * not seen: claude's "Do you want to use this API key?" defaults to No, and a
+   * detached session would sit on it. Throws when it could not. Any provider;
+   * absent = nothing to do.
+   */
+  prepareTokenAccount?(o: { provider: Provider; box: BoxRecord; account: string }): Promise<void>;
 }
 
 /** Per-agent help strings that are genuinely different, not just re-spelled. */

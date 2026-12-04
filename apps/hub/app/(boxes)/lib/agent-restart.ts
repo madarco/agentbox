@@ -3,10 +3,29 @@
 // hub cannot import. Used after an account switch (hub settings 3c), when the
 // running session holds the old account's env.
 import { loadEffectiveConfig } from '@agentbox/config';
-import type { BoxRecord, Provider } from '@agentbox/core';
+import { isDefaultAccount, type BoxRecord, type Provider } from '@agentbox/core';
 import { loadAgentCliModule } from '@agentbox/agent-modules';
 import { startDetachedCloudAgent } from '@agentbox/sandbox-cloud';
 import { resolveAgentSpec, runModelAuthIngest } from '@agentbox/sandbox-core';
+
+/**
+ * Make a running box's config take each pasted token its agents run on (see
+ * `AgentRuntime.prepareTokenAccount`): after an account switch, and on every
+ * start and resume, since a switch made while the box was stopped could not
+ * reach it. A login account is left alone by the agent's own hook.
+ */
+export async function prepareBoxTokenAccounts(
+  provider: Provider,
+  box: BoxRecord,
+  only?: { agent: string; account: string },
+): Promise<void> {
+  const pairs = only ? [[only.agent, only.account] as const] : Object.entries(box.accounts ?? {});
+  for (const [agent, account] of pairs) {
+    if (isDefaultAccount(account)) continue;
+    const mod = await loadAgentCliModule(agent).catch(() => null);
+    await mod?.runtime.prepareTokenAccount?.({ provider, box, account });
+  }
+}
 
 const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 

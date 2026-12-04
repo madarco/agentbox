@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { withApprovalOwners } from '@/app/(approvals)/lib/approval-owners';
 import { withOwnerViews } from '@/app/(boxes)/lib/box-owner';
+import { withReassignState } from '@/app/(boxes)/lib/reassign-view';
 import { getShellIdentity } from '@/app/(iam)/lib/shell-identity';
 import { HubShell } from '@/components/hub-shell';
 import { headers } from 'next/headers';
@@ -23,13 +24,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const state = await getDashboardData({ tenant: { organizationId, teamId } });
   const data = {
     ...state,
-    boxes: (
-      await withOwnerViews(state.boxes, { actor, role, userId, organizationId }, { access: true })
-    ).map((b) =>
-      // Nobody attaches while a reassign is moving the box, as `GET /boxes` says.
-      b.access && globalThis.__AGENTBOX_HUB_BACKEND?.boxReassigning(b.id)
-        ? { ...b, access: { ...b.access, attach: false } }
-        : b,
+    // Nobody attaches while a reassign is moving the box or after one that did
+    // not finish, as `GET /boxes` says.
+    boxes: await withReassignState(
+      await withOwnerViews(state.boxes, { actor, role, userId, organizationId }, { access: true }),
+      { actor, role, userId, organizationId },
+      globalThis.__AGENTBOX_HUB_BACKEND,
     ),
     // Whose box each approval is: the page lists the viewer's own first.
     approvals: await withApprovalOwners(state.approvals, state.boxes, userId),

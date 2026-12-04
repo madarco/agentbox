@@ -67,6 +67,12 @@ export interface AccountSwitchDeps {
   rewriteCloudEnv(box: BoxRecord): Promise<void>;
   /** Kill the agent's session and start it again, resuming its conversation. */
   restartAgent(box: BoxRecord, agent: string): Promise<void>;
+  /**
+   * Before a running box's agent restarts onto a pasted token: make the box's
+   * own config take it (claude asks before using a key it has not seen, and
+   * defaults to No). Absent: nothing to do.
+   */
+  prepareToken?(box: BoxRecord, agent: string, account: string): Promise<void>;
   recordSwitch(boxId: string, entry: AccountSwitchRecord): Promise<BoxRecord | undefined>;
   /** Undo the last `recordSwitch`: `accounts` back to `previous`, the entry dropped. */
   revertSwitch(
@@ -326,6 +332,7 @@ async function switchLocked(
     let restarted = false;
     if (running && restart) {
       try {
+        if (how === 'env' && kind !== 'login') await deps.prepareToken?.(current, agent, to);
         if (!isDocker) await deps.rewriteCloudEnv(current);
         await deps.restartAgent(current, agent);
       } catch (err) {

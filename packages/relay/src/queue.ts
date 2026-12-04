@@ -1268,11 +1268,12 @@ async function uncachedBoxStateCount(): Promise<{ boxCount: number; stateIds: Se
 
 /**
  * Whether a non-docker box occupies a queue slot: yes unless agentbox itself
- * paused it (`cloud.lastState`). Absent (a pre-feature record) counts as
- * running, matching that field's own default.
+ * paused or stopped it (`cloud.lastState`). Absent (a pre-feature record)
+ * counts as running, matching that field's own default.
  */
 export function cloudBoxCountsAsRunning(box: Pick<BoxRecord, 'cloud'>): boolean {
-  return box.cloud?.lastState !== 'paused';
+  const state = box.cloud?.lastState;
+  return state !== 'paused' && state !== 'stopped';
 }
 
 function inspectDockerState(containerName: string): Promise<'running' | 'other'> {

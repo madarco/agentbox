@@ -841,6 +841,12 @@ describe('cloudBoxCountsAsRunning', () => {
         cloud: { backend: 'vercel', sandboxId: 'x', lastState: 'paused' },
       }),
     ).toBe(false);
+    // A stop records `stopped` now, not `paused`: still no slot.
+    expect(
+      cloudBoxCountsAsRunning({
+        cloud: { backend: 'remote-docker', sandboxId: 'x', lastState: 'stopped' },
+      }),
+    ).toBe(false);
   });
 
   it('counts a running or pre-feature record as occupying a slot', () => {
