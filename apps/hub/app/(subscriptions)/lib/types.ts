@@ -216,8 +216,8 @@ export interface AccountBackend {
   /** A pasteable kind (`api-key` / `setup-token`); a login is interactive only. */
   addPastedAccount(
     input: unknown,
-    owner?: { userId?: string; firstOwner: string | null },
-  ): Promise<AccountResult<AccountView>>;
+    owner?: { userId?: string; firstOwner: string | null; admin?: boolean },
+  ): Promise<AccountResult<AccountView & { applied?: AccountRenewView }>>;
   /** A PC's logins and keys into this hub's store (Phase 9). */
   importAccounts(input: unknown): Promise<AccountResult<AccountImportResultView[]>>;
   removeAccount(

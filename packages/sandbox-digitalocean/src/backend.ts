@@ -14,6 +14,7 @@
  *     firewall id is a UUID string, discovered at destroy/sync time by tag.
  */
 
+import { readDigitalOceanCredStatus } from './credentials.js';
 import { existsSync } from 'node:fs';
 import { rm, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -505,7 +506,11 @@ async function firewallBlockHintFor(sandboxId: string): Promise<string | null> {
  * Open the ControlMaster (if not already up) and return an SshTargetArgs
  * whose `controlPath` is set to the live master so exec/scp reuse it.
  */
-async function ensureLiveTarget(sandboxId: string): Promise<{
+async function ensureLiveTarget(
+  sandboxId: string,
+  /** The record's address, used with no API call when this host has no token. */
+  knownHost?: string,
+): Promise<{
   target: SshTargetArgs;
   state: PerBoxState;
   vpsIp: string;
@@ -514,8 +519,13 @@ async function ensureLiveTarget(sandboxId: string): Promise<{
   if (!Number.isFinite(id)) {
     throw new Error(`digitalocean: invalid sandboxId ${sandboxId}`);
   }
-  const droplet = await getDropletStrict(id);
-  const vpsIp = publicIpv4(droplet);
+  // A host with no DigitalOcean token (a teammate's PC on a hub box) cannot
+  // ask the API; the address the record carries is the droplet's. The SSH key
+  // is the box's own either way.
+  const vpsIp =
+    knownHost && !readDigitalOceanCredStatus().token
+      ? knownHost
+      : publicIpv4(await getDropletStrict(id));
   if (!vpsIp) {
     throw new Error(`digitalocean: droplet ${String(id)} has no public IPv4 address`);
   }
@@ -980,7 +990,7 @@ export const digitaloceanBackend: CloudBackend = {
   },
 
   async exec(h, cmd, opts): Promise<CloudExecResult> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     const argv = [
       ...sshOptArgs(target),
       `${target.user}@${target.host}`,
@@ -999,7 +1009,7 @@ export const digitaloceanBackend: CloudBackend = {
   },
 
   async uploadFile(h, localPath, remotePath): Promise<void> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     const argv = [...sshOptArgs(target), localPath, `${target.user}@${target.host}:${remotePath}`];
     const res = await execa('scp', argv, { reject: false, timeout: 300_000 });
     if (res.exitCode !== 0) {
@@ -1010,7 +1020,7 @@ export const digitaloceanBackend: CloudBackend = {
   },
 
   async downloadFile(h, remotePath, localPath): Promise<void> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     const argv = [...sshOptArgs(target), `${target.user}@${target.host}:${remotePath}`, localPath];
     const res = await execa('scp', argv, { reject: false, timeout: 300_000 });
     if (res.exitCode !== 0) {
@@ -1036,7 +1046,7 @@ export const digitaloceanBackend: CloudBackend = {
   },
 
   async previewUrl(h, port): Promise<CloudPreviewUrl> {
-    await ensureLiveTarget(h.sandboxId);
+    await ensureLiveTarget(h.sandboxId, h.publicHost);
     const localPort = await tunnels.forward(h.sandboxId, port);
     // Plain loopback URL — the SSH local forward is already auth-gated by the
     // tunnel. The cloud-provider layer adds the Portless alias.
@@ -1052,7 +1062,7 @@ export const digitaloceanBackend: CloudBackend = {
     // Tear down the (likely dead) ControlMaster + cached `-L` forwards and
     // re-open from scratch. Called by the host poller after ECONNREFUSED on
     // the local port (host sleep/wake, network blip).
-    const { state, vpsIp } = await ensureLiveTarget(h.sandboxId);
+    const { state, vpsIp } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     await tunnels.refresh({
       boxId: h.sandboxId,
       vpsHost: vpsIp,
@@ -1089,7 +1099,7 @@ export const digitaloceanBackend: CloudBackend = {
   },
 
   async attachArgv(h): Promise<string[]> {
-    const { target } = await ensureLiveTarget(h.sandboxId);
+    const { target } = await ensureLiveTarget(h.sandboxId, h.publicHost);
     // Reuse the ControlMaster via `-S <sock>` — no new auth handshake. Callers
     // append `-t '<cmd>'` in the `buildAttach` helper.
     return ['ssh', ...sshOptArgs(target), `${target.user}@${target.host}`];

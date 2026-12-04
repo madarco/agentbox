@@ -187,9 +187,12 @@ you confirm. Then it runs as a job, in this order:
 A box the hub cannot reach is marked to retry. The job says which one, and the hub retries it every
 10 minutes and when it restarts. The Members page lists unfinished removals under **Removing**.
 
-The job ends **waiting for the key rotation**. Everyone in the organization holds the shared hub
-keys (the API key and the admin token), so a removed person who copied them is locked out only
-when they change. Run `agentbox hub update --rotate-keys` on the computer that deployed the hub,
+Removing an owner or an admin ends **waiting for the key rotation**. The shared hub keys (the API
+key and the admin token) live in the `control-plane.env` of whoever set the hub up or deployed it,
+which is an owner's or an admin's job, so a removed owner or admin who copied them is locked out
+only when they change. No route hands the keys out, and a member's computers hold only their own
+device tokens (revoked in step 1), so a member's removal ends without waiting; its note names the
+command, in case you gave them `~/.agentbox/control-plane` yourself. Run `agentbox hub update --rotate-keys` on the computer that deployed the hub,
 then click **The keys are rotated**. The hub refuses that while it still runs with the old keys.
 
 Leaving runs the same job for yourself; an owner confirms the rotation. A removed person comes back
@@ -594,6 +597,11 @@ agentbox hub update --channel stable    # newest published release
 agentbox hub update --package 0.28.0    # an exact version
 agentbox hub update --ref my-branch     # switch to building from source
 ```
+
+A new build moves the build context, so the provider bases baked for the old one go stale. `hub
+update` compares the hub's bases before and after and names the ones it made stale in one line,
+with the `agentbox prepare --provider <name>` to run; at a terminal it offers to bake them on the
+hub now, and `--rebake` queues those bakes without asking (watch them with `agentbox hub jobs`).
 
 An update restarts the hub, so a bake running on the control box at that moment stops. It fails with a reason starting `interrupted:`, and the updated hub deletes the temporary server, firewall, builder sandbox or unrecorded snapshot it had created. Run the bake again from **Settings** or with `agentbox prepare`.
 
@@ -1201,6 +1209,17 @@ agentbox hub login https://<your-hub-url>
 ```
 
 It prints a link and a short code (`XXXX-XXXX`), opens the link in your browser when the computer has one (a server without `xdg-open` just prints it; `--no-browser` never opens it) and waits. Open the link — on that computer or any other — and sign in as yourself: every member enrolls their own computers. The link opens the hub's **Settings → Devices** page (`/settings/devices`) with the **Approve a computer** dialog filled in with the code; check it matches the one on your screen and click **Approve**. Codes are never listed for one-click approval: anyone who can reach the hub can open a code labelled like your laptop, so the code you read on your own screen is the proof. Typing it in works too. The **Waiting** list shows each code's computer name, address and age so you can deny strangers (or **Deny all**); one address can hold at most three waiting codes. The CLI receives a token for this computer only, saves it to `~/.agentbox/control-plane/device.json` (`0600`), points `relay.controlPlaneUrl` at the hub and restarts the local hub so its relay drains your `cp` and host-tool requests with it. From then on every command uses that token. It is never sent to a different hub.
+
+**Your commit identity.** On a hub with users a box commits as its owner, so `hub login` sets your
+own commit identity on the hub from this computer's global git `user.name` / `user.email` when you
+have none (it never touches one you set). Show or change it with `agentbox hub git-identity`
+(`--name <name> --email <email>`, `--from-git`, or `--clear`); a device token reaches only its
+owner's own identity.
+
+**A computer with no cloud token.** A teammate's computer needs no Hetzner, Vercel or other cloud
+token of its own: a create goes to the hub and runs on the hub's credentials, and for a box the hub
+manages (`agentbox hub adopt`) `shell`, `attach` and `claude start` ask the hub for the box's state,
+and ask the hub to start it when it is down, then connect with the box's own SSH key.
 
 **A computer belongs to whoever approves it**, and acts with that person's role: a member's computer reads what a member reads, an owner's does what an owner does, and a role change applies from its next request. The Devices page has an **Owner** column; everyone sees every computer, an owner can rename and revoke any of them, and everyone else only their own. A computer someone else holds cannot be enrolled by you until it is revoked (the approval answers `409`). If your organization requires two-step sign-in, set it up before you approve a computer.
 

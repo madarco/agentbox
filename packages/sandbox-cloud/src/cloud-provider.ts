@@ -415,6 +415,9 @@ export function createCloudProvider(
       sandboxId,
       inbound: box.cloud?.inbound,
       sandboxClass: box.cloud?.sandboxClass,
+      // A VPS backend reaches the box at it with no provider call when this
+      // host has no token for the provider (a teammate's PC on a hub box).
+      ...(box.cloud?.publicHost ? { publicHost: box.cloud.publicHost } : {}),
     };
   }
 

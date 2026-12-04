@@ -18,18 +18,33 @@ import { findAccount, type BoxRecord, type Provider } from '@agentbox/core';
 import { decodePastedSecret, readAccounts, readAccountSecret } from '@agentbox/sandbox-core';
 import { API_KEY_APPROVAL_SUFFIX } from './docker-sync.js';
 
+/**
+ * Node, not jq: no box image installs jq (a box always has node), so the jq
+ * version failed in every box and claude then sat on its "use this API key?"
+ * question. Adds the suffix read on stdin to `approved` of the file named in
+ * argv[1] (sorted and unique, as before) and drops it from `rejected`, into
+ * `<file>.tmp`. A file it cannot parse fails the script rather than being
+ * replaced. Double quotes only: it is single-quoted on the command line.
+ */
+export const APPROVE_KEY_NODE =
+  'const fs=require("fs");const f=process.argv[1];const k=fs.readFileSync(0,"utf8");' +
+  'const j=JSON.parse(fs.readFileSync(f,"utf8"));' +
+  'const r=j.customApiKeyResponses&&typeof j.customApiKeyResponses==="object"?j.customApiKeyResponses:(j.customApiKeyResponses={});' +
+  'r.approved=[...new Set([...(Array.isArray(r.approved)?r.approved:[]),k])].sort();' +
+  'r.rejected=(Array.isArray(r.rejected)?r.rejected:[]).filter((x)=>x!==k);' +
+  'fs.writeFileSync(f+".tmp",JSON.stringify(j,null,2)+"\\n");';
+
 /** The in-box script: add the suffix in `file` to the approved list, then delete `file`. */
 export function approveKeyScript(file: string): string {
   const q = `'${file.replace(/'/g, `'\\''`)}'`;
   // An upload can land root-owned (docker cp): read and delete it as root when
-  // sudo is there. The suffix reaches jq on stdin, never on its argv.
+  // sudo is there. The suffix reaches node on stdin, never on its argv.
   const asroot = `asroot() { if command -v sudo >/dev/null 2>&1; then sudo -n "$@"; else "$@"; fi; }; `;
   return (
     'set -o pipefail; ' +
     asroot +
     `f="$HOME/.claude/_claude.json"; [ -f "$f" ] || echo '{}' > "$f"; ` +
-    `asroot cat ${q} | jq --rawfile k /dev/stdin '.customApiKeyResponses.approved = (((.customApiKeyResponses.approved // []) + [$k]) | unique) ` +
-    `| .customApiKeyResponses.rejected = ((.customApiKeyResponses.rejected // []) - [$k])' "$f" > "$f.tmp" ` +
+    `asroot cat ${q} | node -e '${APPROVE_KEY_NODE}' "$f" ` +
     `&& mv "$f.tmp" "$f"; rc=$?; asroot rm -f ${q}; exit $rc`
   );
 }

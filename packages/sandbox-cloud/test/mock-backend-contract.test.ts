@@ -126,6 +126,32 @@ describe('CloudBackend contract (mock)', () => {
     expect(spec.argv[0]).toBe('ssh');
   });
 
+  it("hands the backend the record's public address, so a VPS backend can reach the box without its API", async () => {
+    const backend = makeMockCloudBackend();
+    const h = await backend.provision({ name: 'b1', image: 'img' });
+    const provider = createCloudProvider(backend);
+    await provider.exec(
+      {
+        id: 'b1',
+        name: 'b1',
+        provider: 'mock' as const,
+        container: `cloud:${h.sandboxId}`,
+        image: 'img',
+        workspacePath: '/tmp',
+        createdAt: new Date().toISOString(),
+        cloud: {
+          backend: 'mock',
+          sandboxId: h.sandboxId,
+          webPort: 8080,
+          publicHost: '203.0.113.7',
+        },
+      },
+      ['true'],
+    );
+    const exec = backend.calls.find((c) => c.method === 'exec');
+    expect((exec?.args[0] as CloudHandle).publicHost).toBe('203.0.113.7');
+  });
+
   it('exec / listFiles / preview all refuse missing sandboxes', async () => {
     const backend = makeMockCloudBackend();
     const ghost: CloudHandle = { sandboxId: 'does-not-exist' };

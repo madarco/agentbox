@@ -47,9 +47,11 @@ async function api(
   method: string,
   path: string,
   body?: unknown,
+  extra: Record<string, string> = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const url = `${ORIGIN}/api/v1${path}`;
   const headers: Record<string, string> = {
+    ...extra,
     ...(cookie ? { cookie } : {}),
     origin: ORIGIN,
     'sec-fetch-site': 'same-origin',
@@ -1026,5 +1028,55 @@ describe('third review', () => {
     } finally {
       delete process.env.BETTER_AUTH_URL;
     }
+  });
+});
+
+describe("a person's own commit identity from an enrolled computer", () => {
+  // What server.ts stamps after verifying a device Bearer (lib/peer.ts).
+  const device = (userId: string, role = 'member') => ({
+    'x-agentbox-device-id': `dev-${userId}`,
+    'x-agentbox-device-organization': 'org_default',
+    'x-agentbox-device-user': userId,
+    'x-agentbox-device-role': role,
+  });
+
+  it("a device token reads and sets its owner's identity, and only theirs", async () => {
+    const dana = await onboard(owner, 'dana@example.com', 'member');
+    const danaId = String(((await api(dana, 'GET', '/me')).body.user as { id: string }).id);
+    const put = await api(
+      null,
+      'PUT',
+      '/me/git-identity',
+      { identity: { name: 'Dana', email: 'dana@example.com' } },
+      device(danaId),
+    );
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    expect(put.body.identity).toEqual({ name: 'Dana', email: 'dana@example.com' });
+    // The same person on the web sees what their computer set.
+    expect((await api(dana, 'GET', '/me/git-identity')).body.identity).toEqual({
+      name: 'Dana',
+      email: 'dana@example.com',
+    });
+    // The hub-wide default stays an admin's: a member's device cannot set it.
+    expect(
+      (
+        await api(
+          null,
+          'PUT',
+          '/settings/git-identity',
+          { identity: { name: 'Dana', email: 'dana@example.com' } },
+          device(danaId),
+        )
+      ).status,
+    ).toBe(403);
+  });
+
+  it('a device of nobody is still refused', async () => {
+    const res = await api(null, 'GET', '/me/git-identity', undefined, {
+      'x-agentbox-device-id': 'dev-orphan',
+      'x-agentbox-device-organization': 'org_default',
+      'x-agentbox-device-role': 'member',
+    });
+    expect(res.status).toBe(401);
   });
 });

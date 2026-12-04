@@ -251,7 +251,7 @@ export const accountsContract = {
       tags: ['Accounts'],
       summary: 'Add a setup token or API key account',
       description:
-        'Store a pasteable account (`api-key` / `setup-token`). A `login` is interactive and runs on the machine (`agentbox credentials add <agent>/<id> --login`), so it is refused here. With `replace: true` the token goes over an existing account of the same kind (a rotated or expiring setup token); the boxes on it stay on it. `409` when the id exists and `replace` is not set, or the existing account is of another kind; `404` for `replace` on no account. The token is never echoed back.',
+        'Store a pasteable account (`api-key` / `setup-token`). A `login` is interactive and runs on the machine (`agentbox credentials add <agent>/<id> --login`), so it is refused here. With `replace: true` the token goes over an existing account of the same kind (a rotated or expiring setup token); the boxes on it stay on it, and the hub rewrites the agent env of every running one (`applied`): each agent uses the new token from its next start (`POST /accounts/{agent}/{id}/renew` with `boxIds` restarts them now). `409` when the id exists and `replace` is not set, or the existing account is of another kind; `404` for `replace` on no account. The token is never echoed back.',
       successDescription: 'The stored account (no secret)',
     })
     .errors(
@@ -290,7 +290,18 @@ export const accountsContract = {
         }),
       ),
     )
-    .output(asReturned(z.object({ account: accountSchema }))),
+    .output(
+      asReturned(
+        z.object({
+          account: accountSchema,
+          applied: accountRenewSchema
+            .optional()
+            .describe(
+              '`replace` only: one line per box on the account (its agent env rewritten, or not running).',
+            ),
+        }),
+      ),
+    ),
 
   import: hubContract
     .route({
@@ -447,7 +458,7 @@ export const accountsContract = {
       tags: ['Accounts'],
       summary: "Fan an account's login out to its boxes",
       description:
-        "Pushes the account's stored login into every box on it: docker config volumes, and each running cloud box over its transport (a stopped one is reconciled on resume). Run after signing the login in again (`agentbox credentials renew`, which signs in on the machine first). A setup token or API key is refused (400): remove it and add the new one.",
+        "Pushes the account's stored login into every box on it: docker config volumes, and each running cloud box over its transport (a stopped one is reconciled on resume). Run after signing the login in again (`agentbox credentials renew`, which signs in on the machine first). A setup token or API key is an env var instead: its stored token is written into the agent env of every running box on it (or only `boxIds`), and the agent restarts on the `boxIds` ones; a box that is not running gets it when it starts.",
       successDescription: '`{ pushed, failed, output: string[] }` (one output line per target)',
     })
     .errors(

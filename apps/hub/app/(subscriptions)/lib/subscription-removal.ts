@@ -51,7 +51,7 @@ export function subscriptionsRemovalStep(deps: SubscriptionRemovalDeps): Removal
         if (!accountOwnedBy(row, t.userId, t.firstOwnerId)) continue;
         const shown = row.personalDefault
           ? `${row.agent}: ${t.name}'s default login`
-          : `${row.agent}/${row.name ?? row.id}${row.ownerUserId ? '' : ' (from before owners)'}`;
+          : `${row.agent}/${row.id}${row.name && row.name !== row.id ? ` (asked for as ${row.name})` : ''}${row.ownerUserId ? '' : ' (from before owners)'}`;
         items.push({ id: account(row.agent, row.id), label: shown });
       }
       if (t.userId === t.firstOwnerId) {

@@ -154,7 +154,21 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
  * Optional fields newer than the frozen document in a success response's inline
  * schema: `[method path, json path to its properties, fields]`.
  */
-const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
+const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[], string[]?][] = [
+  // The signed-in person behind a task change on the timeline, and their name.
+  [
+    'get /workspaces/{id}/timeline',
+    ['properties', 'items', 'items', 'properties'],
+    ['actorUserId', 'author'],
+  ],
+  ['post /managers/{id}/notes', ['properties'], ['actorUserId']],
+  // `anyOf` in the generated document, `oneOf` in the hand-written one (the 4th entry).
+  [
+    'post /managers/{id}/message',
+    ['properties', 'event', 'anyOf', '0', 'properties'],
+    ['actorUserId'],
+    ['properties', 'event', 'oneOf', '0', 'properties'],
+  ],
   // Whose subscription it is, and a person's own default login (multi-user Phase 6).
   [
     'get /accounts',
@@ -291,9 +305,9 @@ describe('generated OpenAPI matches the hand-written description', async () => {
     for (const k of at) cur = deref(doc, cur[k]) as Json;
     return cur;
   };
-  for (const [key, at, fields] of RESPONSE_FIELDS_ADDED_SINCE) {
+  for (const [key, at, fields, handAt] of RESPONSE_FIELDS_ADDED_SINCE) {
     const from = responseAt(gen, key, at);
-    const to = responseAt(hand, key, at);
+    const to = responseAt(hand, key, handAt ?? at);
     for (const f of fields) to[f] = from[f];
   }
 

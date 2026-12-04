@@ -76,6 +76,8 @@ export interface TimelineItem extends Omit<TimelineEvent, 'type'> {
   count?: number;
   /** `pr.merged`: a message about this PR was sent to the manager before it merged. */
   approvedByYou?: boolean;
+  /** `actorUserId`'s name; added at read time where the hub knows the person. */
+  author?: { id: string; name: string };
   /** The branch on the web (`…/tree/<branch>`); added at read time, only when its GitHub repo is known. */
   branchUrl?: string;
   lane?: TimelineLane;

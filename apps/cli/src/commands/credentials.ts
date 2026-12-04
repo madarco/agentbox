@@ -413,7 +413,7 @@ export const credentialsCommand = new Command('credentials')
       .option('--api-key', 'store an API key')
       .option(
         '--replace',
-        'paste a new token over an existing setup token or API key (boxes on it keep it)',
+        "paste a new token over an existing setup token or API key (running boxes on it get it at their agent's next start)",
       )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code')
@@ -422,13 +422,16 @@ export const credentialsCommand = new Command('credentials')
   .addCommand(
     new Command('renew')
       .description(
-        "sign a login in again, then push it to every box on the account (a box showing 'Login expired' works again); for a setup token or API key, paste its new token",
+        "sign a login in again, then push it to every box on the account (a box showing 'Login expired' works again); for a setup token or API key, paste its new token: every running box on it gets it at its agent's next start",
       )
       .argument('<agent/account>', 'e.g. claude/default, claude/work')
-      .option('--skip-sign-in', 'push the stored login as it is (only a box lost it)')
+      .option(
+        '--skip-sign-in',
+        'push the stored login (or setup token / API key) as it is (only a box lost it)',
+      )
       .option(
         '--box <box>',
-        'push only to this box (id or name; repeatable); the box must be on the account',
+        'push only to this box (id or name; repeatable); the box must be on the account. For a setup token or API key, its agent restarts on it',
         (v: string, acc: string[] = []) => [...acc, v],
       )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')

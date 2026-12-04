@@ -152,25 +152,29 @@ export const userRouter = hub.user.router({
     return profile;
   }),
 
+  // A person's own, from the web or from a computer they enrolled (a CLI-only
+  // person has no other way to set the identity their boxes commit as).
   gitIdentity: p.gitIdentity
-    .use(member())
+    .use(member({ devices: true }))
     .handler(({ context }) => describeUserGitIdentity(context.session.user.id)),
 
-  setGitIdentity: p.setGitIdentity.use(member()).handler(async ({ context, input }) => {
-    const userId = context.session.user.id;
-    if (input.identity) {
-      const name = input.identity.name.trim();
-      const email = input.identity.email.trim();
-      const problem =
-        gitIdentityFieldProblem(name, 'identity.name') ??
-        gitIdentityFieldProblem(email, 'identity.email');
-      if (problem) throw apiError('invalid_request', problem);
-      if (!email.includes('@'))
-        throw apiError('invalid_request', 'identity.email is not an email address');
-      await writeUserGitIdentity(userId, { name, email });
-    } else {
-      await writeUserGitIdentity(userId, null);
-    }
-    return describeUserGitIdentity(userId);
-  }),
+  setGitIdentity: p.setGitIdentity
+    .use(member({ devices: true }))
+    .handler(async ({ context, input }) => {
+      const userId = context.session.user.id;
+      if (input.identity) {
+        const name = input.identity.name.trim();
+        const email = input.identity.email.trim();
+        const problem =
+          gitIdentityFieldProblem(name, 'identity.name') ??
+          gitIdentityFieldProblem(email, 'identity.email');
+        if (problem) throw apiError('invalid_request', problem);
+        if (!email.includes('@'))
+          throw apiError('invalid_request', 'identity.email is not an email address');
+        await writeUserGitIdentity(userId, { name, email });
+      } else {
+        await writeUserGitIdentity(userId, null);
+      }
+      return describeUserGitIdentity(userId);
+    }),
 });

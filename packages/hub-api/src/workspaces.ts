@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { hubContract } from './base.js';
 import { apiErrors } from './errors.js';
 import { asReturned } from './as-returned.js';
-import { accessSchema, ownerFields } from './owners.js';
+import { accessSchema, ownerFields, userRefSchema } from './owners.js';
 
 // ── shared input pieces ──
 
@@ -102,10 +102,10 @@ const optString = (field: string) => z.string({ error: `${field} must be a strin
 /** A string the old route dropped when empty. */
 const optNonEmpty = (field: string) => optString(field).transform((v) => (v ? v : undefined));
 
-/** Who a task is for: a member's user id, or their email (the hub resolves it). */
+/** Who a task is for: a member's user id or display name, or their email (the hub resolves it). */
 const assigneeInput = {
   assigneeUserId: optNonEmpty('assigneeUserId').describe(
-    'The member whose list this task goes on (default: the caller). 400 for someone who is not a member of the organization.',
+    'The member whose list this task goes on (default: the caller): their user id, or their display name when exactly one member of the organization has it (case-blind). 400 for someone who is not a member of the organization, and for a name several members share.',
   ),
   assigneeEmail: optNonEmpty('assigneeEmail').describe(
     'The same, named by email (what `agentbox tasks add --for` sends).',
@@ -387,6 +387,12 @@ const timelineEventFields = {
   at: z.string().describe('ISO time.'),
   type: z.enum(TIMELINE_EVENT_TYPES),
   actor: z.enum(['human', 'manager', 'box', 'hub', 'github']),
+  actorUserId: z
+    .string()
+    .optional()
+    .describe(
+      'The signed-in person whose request made the change (a task added, moved or noted), on a hub with users.',
+    ),
   managerId: z.string().optional(),
   turn: z
     .number()
@@ -440,6 +446,9 @@ export const timelineItemSchema = z
     type: z.enum([...TIMELINE_EVENT_TYPES, 'plan']),
     count: z.number().optional().describe('`plan`: how many tasks it created.'),
     approvedByYou: z.boolean().optional(),
+    author: userRefSchema
+      .optional()
+      .describe("`actorUserId`'s name, added at read time where the hub knows the person."),
     branchUrl: timelineBranchUrlSchema.optional(),
     lane: timelineLaneSchema.optional(),
   })

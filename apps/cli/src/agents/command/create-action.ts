@@ -22,7 +22,7 @@ import {
   type UserConfig,
 } from '@agentbox/config';
 import type { ResolvedCarryEntry } from '@agentbox/core';
-import { persistentRefusal, resolveCreatePersistent } from '@agentbox/core';
+import { isDefaultAccount, persistentRefusal, resolveCreatePersistent } from '@agentbox/core';
 import {
   createBox,
   DEFAULT_BOX_IMAGE,
@@ -54,7 +54,7 @@ import { captureOpenTerminalContext } from '../../terminal/queue-open.js';
 import { hostAwareOpenIn } from '../../terminal/host.js';
 import { buildResyncWarning } from '../../lib/resync-warning.js';
 import { resolveAttachInOption } from '../../commands/_attach-in.js';
-import { cloudAgentAttach } from '../../commands/_cloud-attach.js';
+import { cloudAgentAttach, cloudAgentStartDetached } from '../../commands/_cloud-attach.js';
 import { cloudAgentCreate } from '../../commands/_cloud-agent-create.js';
 import {
   createCloudBoxViaHubAndAdopt,
@@ -572,6 +572,12 @@ export async function runAgentCreate(
       }
     })());
 
+  /** The box runs this agent on a named account, not the host's default login. */
+  const namesAccount = async (): Promise<boolean> => {
+    const named = (await hubAccountNames())[a.spec.id];
+    return Boolean(named) && !isDefaultAccount(named!);
+  };
+
   if (opts.initialPrompt && opts.initialPrompt.length > 0) {
     // Captured as a const so the narrowing survives into the status-line
     // callback below (TS drops property narrowing inside a closure).
@@ -720,13 +726,17 @@ export async function runAgentCreate(
       throw err;
     }
     try {
-      await assertAgentCredsAvailable({
-        agent: a.spec.wireId ?? a.id,
-        image: cfg.box.image,
-        providerName,
-        // The agent's own check, not a chain in the shared helper.
-        hostCredStatus: (o) => a.runtime.hostCredStatus(o),
-      });
+      // A named account carries its own credential; only the default login is
+      // this PC's to check.
+      if (!(await namesAccount())) {
+        await assertAgentCredsAvailable({
+          agent: a.spec.wireId ?? a.id,
+          image: cfg.box.image,
+          providerName,
+          // The agent's own check, not a chain in the shared helper.
+          hostCredStatus: (o) => a.runtime.hostCredStatus(o),
+        });
+      }
     } catch (err) {
       if (err instanceof MissingAgentCredsError) fail(err.message);
       throw err;
@@ -835,25 +845,38 @@ export async function runAgentCreate(
     });
   };
 
-  if (a.signInOfferTiming === 'before-gates') {
-    // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
-    // in-box /login, so fail fast with the same actionable message the prompt
-    // would give instead of booting a box whose agent then silently sits on its
-    // login screen. `-y` in a real TTY is exempt — that's the documented "boot
-    // and log in inside the box" escape hatch (the user is present).
-    if (!process.stdin.isTTY && (await a.runtime.requireCredsWhenNonTty?.())) {
-      try {
-        await assertAgentCredsAvailable({
-          agent: a.spec.wireId ?? a.id,
-          image: cfg.box.image,
-          providerName,
-          hostCredStatus: (o) => a.runtime.hostCredStatus(o),
-        });
-      } catch (err) {
-        if (err instanceof MissingAgentCredsError) fail(err.message);
-        throw err;
-      }
+  // A create the control box builds runs on the hub's subscriptions (the
+  // person's own, or `--account`), never this PC's login: no host check and no
+  // sign-in offer for it. The hub fails the create itself when it has none.
+  const builtOnHub = async (): Promise<boolean> =>
+    isCloud && !preflight.hubIncompatible && (await routing()).where === 'hub';
+  // Set when the offer was left to the hub: a hub route that falls back to a
+  // build here makes it before building.
+  const signInLeftToHub = a.signInOfferTiming === 'before-gates' && (await builtOnHub());
+  // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
+  // in-box /login, so fail fast with the same actionable message the prompt
+  // would give instead of booting a box whose agent then silently sits on its
+  // login screen. `-y` in a real TTY is exempt — that's the documented "boot
+  // and log in inside the box" escape hatch (the user is present).
+  const assertHostLoginWhenNonTty = async (): Promise<void> => {
+    if (process.stdin.isTTY || !(await a.runtime.requireCredsWhenNonTty?.())) return;
+    // A named account (`--account`, `<agent>.account`) brings its own login or
+    // token: this PC's default login is not what the box runs on.
+    if (await namesAccount()) return;
+    try {
+      await assertAgentCredsAvailable({
+        agent: a.spec.wireId ?? a.id,
+        image: cfg.box.image,
+        providerName,
+        hostCredStatus: (o) => a.runtime.hostCredStatus(o),
+      });
+    } catch (err) {
+      if (err instanceof MissingAgentCredsError) fail(err.message);
+      throw err;
     }
+  };
+  if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {
+    await assertHostLoginWhenNonTty();
     await offerSignIn();
     await offerPortless();
   }
@@ -938,7 +961,6 @@ export async function runAgentCreate(
     !a.acceptsSeedPrompt || seeds.some((s) => s.ownsFirstTurn) || Boolean(adjust.seedsFirstTurn);
 
   if (isCloud) {
-    const provider = await providerForCreate({ flag: opts.provider, config: cfg });
     // Route the create to the control box when one is configured, then adopt +
     // attach here so the agent starts. Foreground only (we already returned for
     // -i above). Teleported host state is resolved at create time, which the
@@ -1036,6 +1058,22 @@ export async function runAgentCreate(
             `box ${adopted.name} was created without the LLM proxy (the control box did not apply --llm-proxy forward; upgrade it), so the agent was not started. Destroy it with \`agentbox destroy ${adopted.name}\`, or attach anyway with \`agentbox ${a.id} attach ${adopted.name}\` to run it direct.`,
           );
         }
+        if (opts.attach === false) {
+          // `-d`: the session starts detached and the command ends, as on the
+          // local cloud path. Never an attach: with no terminal it fails after
+          // a box that was created fine.
+          await cloudAgentStartDetached({
+            box: adopted,
+            binary: a.spec.binary,
+            sessionName,
+            extraArgs: effectiveArgs,
+          });
+          outro(
+            `box ${adopted.name} is ready; ${a.shortName} runs detached. Attach with \`agentbox ${a.id} attach ${adopted.name}\``,
+          );
+          cmdLog.close();
+          return;
+        }
         await cloudAgentAttach({
           box: adopted,
           binary: a.spec.binary,
@@ -1059,6 +1097,10 @@ export async function runAgentCreate(
       );
     }
 
+    // Resolved only for a build here: it runs the provider's credential setup,
+    // which a create the control box builds does not need (a teammate's PC has
+    // no cloud token at all).
+    const provider = await providerForCreate({ flag: opts.provider, config: cfg });
     // Cloud sign-in offer: capture a host login to ~/.agentbox so the per-box
     // push seeds it (the docker offer only seeds via the shared volume). Placed
     // after the hub route on purpose — see `offerSignIn`.
@@ -1066,7 +1108,10 @@ export async function runAgentCreate(
     const accounts = await boxAccounts();
     // A missing llm.proxyUrl fails before the sign-in offer.
     await localLlmProxy();
-    if (a.signInOfferTiming === 'before-create') await offerSignIn();
+    if (signInLeftToHub) await assertHostLoginWhenNonTty();
+    if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();
+    // The rest of the before-gates block the hub route skipped.
+    if (signInLeftToHub) await offerPortless();
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.
     const withPlaywright = cfg.box.withPlaywright || cfg.browser.default !== 'agent-browser';

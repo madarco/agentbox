@@ -27,6 +27,12 @@ export interface RemovalTarget {
   /** They are leaving (not removed by someone else). */
   self?: boolean;
   /**
+   * Their role when the removal started. Only an owner or admin can have held
+   * the shared hub keys, so only their removal waits on a rotation. Absent on a
+   * record from before roles: it waits, as it always did.
+   */
+  role?: 'owner' | 'admin' | 'member';
+  /**
    * The hub's first owner when the removal started. Rows with no owner are the
    * first owner's (`accountOwnedBy`), so when the person IS the first owner,
    * those are theirs too. Kept here because dropping the membership changes it.
@@ -190,6 +196,24 @@ export function removalFailure(err: unknown): Extract<RemovalResult, { ok: false
 const ROTATE_NOTE =
   'Anyone who held the shared hub keys (the API key and the admin token) can still use them: rotate them, then confirm.';
 
+/**
+ * Whether `t` could have held the shared hub keys. No route hands them out: a
+ * PC enrolled with `agentbox hub login` holds only its own device token (the
+ * access step revokes it), and a box gets a relay token. They live in the
+ * `control-plane.env` of whoever set the hub up or deployed it, which is an
+ * owner's or an admin's job. A record from before roles counts as one that could.
+ */
+export function couldHoldHubKeys(t: Pick<RemovalTarget, 'role'>): boolean {
+  return t.role === undefined || t.role === 'owner' || t.role === 'admin';
+}
+
+/** For a member: the keys were never theirs to read, so nothing waits on them. */
+const memberKeysNote = (rotate: string | undefined): string =>
+  'As a member they could not read the shared hub keys from the hub (their computers held only their own device tokens, revoked above), so the removal does not wait on a rotation.' +
+  (rotate
+    ? ` If you gave them ~/.agentbox/control-plane yourself, rotate the keys: \`${rotate}\`.`
+    : '');
+
 export function createRemovalBackend(deps: RemovalDeps) {
   const now = (): number => (deps.now ? deps.now() : Date.now());
   const iso = (): string => new Date(now()).toISOString();
@@ -197,9 +221,10 @@ export function createRemovalBackend(deps: RemovalDeps) {
   const running = new Map<string, Promise<void>>();
   const log = (line: string): void => deps.log?.(`[removal] ${line}`);
 
-  function notesOf(defs: readonly RemovalStepDef[], keys: boolean): string[] {
+  /** `keys`: the hub has shared keys; `holder`: the person could have held them. */
+  function notesOf(defs: readonly RemovalStepDef[], keys: boolean, holder: boolean): string[] {
     const out = defs.flatMap((d) => d.notes ?? []);
-    if (keys) out.push(ROTATE_NOTE);
+    if (keys) out.push(holder ? ROTATE_NOTE : memberKeysNote(deps.rotateCommand));
     return out;
   }
 
@@ -238,7 +263,12 @@ export function createRemovalBackend(deps: RemovalDeps) {
       ...(rec.finishedAt ? { finishedAt: rec.finishedAt } : {}),
       steps: rec.steps.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i })) })),
       ...(rec.keysAtStart && deps.rotateCommand ? { rotateCommand: deps.rotateCommand } : {}),
-      notes: notesOf(defs, rec.keysAtStart !== null),
+      notes: notesOf(
+        defs,
+        rec.keysAtStart !== null ||
+          (!couldHoldHubKeys(rec.target) && deps.keysFingerprint() !== null),
+        rec.keysAtStart !== null,
+      ),
     };
   }
 
@@ -376,6 +406,7 @@ export function createRemovalBackend(deps: RemovalDeps) {
       const defs = steps();
       const planned = await Promise.all(defs.map((d) => planStep(d, t)));
       const keys = deps.keysFingerprint() !== null;
+      const holder = couldHoldHubKeys(t);
       return {
         memberId: t.memberId,
         userId: t.userId,
@@ -384,8 +415,8 @@ export function createRemovalBackend(deps: RemovalDeps) {
         self,
         status: 'preview',
         steps: planned,
-        ...(keys && deps.rotateCommand ? { rotateCommand: deps.rotateCommand } : {}),
-        notes: notesOf(defs, keys),
+        ...(keys && holder && deps.rotateCommand ? { rotateCommand: deps.rotateCommand } : {}),
+        notes: notesOf(defs, keys, holder),
       };
     },
 
@@ -423,7 +454,7 @@ export function createRemovalBackend(deps: RemovalDeps) {
           status: 'running',
           startedAt: iso(),
           updatedAt: iso(),
-          keysAtStart: deps.keysFingerprint(),
+          keysAtStart: couldHoldHubKeys(target) ? deps.keysFingerprint() : null,
           steps: planned,
         };
         // On disk before anything changes: a crash past the membership's end

@@ -18,6 +18,7 @@ import {
 import { homedir } from 'node:os';
 import {
   accountConfigVolume,
+  accountOwnedBy,
   accountIdProblem,
   accountSecretPath,
   accountTokenProblem,
@@ -42,6 +43,7 @@ import type {
   AccountView,
 } from './types';
 import type { LimitsSource } from './account-limits';
+import type { TokenApplyRequest } from './token-apply';
 import { createAccountImporter, type AccountImporter, type ImportCustody } from './account-import';
 import { idForOwner } from './account-owners';
 import type { HistoryAccountAuth } from '@/app/(history)/lib/history';
@@ -146,6 +148,12 @@ export interface AccountBackendDeps {
   custody?: () => ImportCustody | null;
   /** The importer (tests); default one over `store`, `custody` and `machineId`. */
   importer?: AccountImporter;
+  /**
+   * A pasted account's stored token into the boxes on it (`token-apply.ts`).
+   * Absent: a replaced token reaches a box only at its next wake, and a renew
+   * of a pasted kind is refused.
+   */
+  applyToken?: (req: TokenApplyRequest) => Promise<AccountRenewView | { error: string }>;
 }
 
 /** A setup token from `claude setup-token` lives one year. */
@@ -600,11 +608,21 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       const row = findAccount(await readAccounts(store), spec.id, id);
       if (!row) return { ok: false, code: 'not_found', error: `no ${spec.id} account '${id}'` };
       if (row.kind !== 'login') {
-        return {
-          ok: false,
-          code: 'invalid_request',
-          error: `${spec.id}/${id} is a ${row.kind}: remove it and add the new one (\`agentbox credentials add\`)`,
-        };
+        if (!deps.applyToken) {
+          return {
+            ok: false,
+            code: 'invalid_request',
+            error: `${spec.id}/${id} is a ${row.kind}: remove it and add the new one (\`agentbox credentials add\`)`,
+          };
+        }
+        // Its stored token into every box on it; the named boxes restart on it.
+        const applied = await deps.applyToken({
+          agent: spec.id,
+          account: row.id,
+          ...(opts.boxIds?.length ? { boxIds: opts.boxIds, restart: true } : {}),
+        });
+        if ('error' in applied) return { ok: false, code: 'invalid_request', error: applied.error };
+        return { ok: true, value: applied };
       }
       const r = opts.boxIds?.length
         ? await renewBoxes(spec.id, row.id, opts.boxIds)
@@ -649,6 +667,18 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       // that row and its owner, whoever (an admin) replaces the token.
       const replacing =
         b.replace === true && Boolean(findAccount(await readAccounts(store), spec.id, id));
+      // Defence in depth behind the route's check: on a hub with users a
+      // replace reaches only the caller's own row, unless an admin asks.
+      if (replacing && owner?.userId && !owner.admin) {
+        const row = findAccount(await readAccounts(store), spec.id, id)!;
+        if (!accountOwnedBy(row, owner.userId, owner.firstOwner)) {
+          return {
+            ok: false,
+            code: 'forbidden',
+            error: `${spec.id}/${id} belongs to another person; only its owner or an admin can change it`,
+          };
+        }
+      }
       if (owner?.userId && id && !replacing) {
         const placed = idForOwner(
           await readAccounts(store),
@@ -729,7 +759,27 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
           throw err;
         }
       });
-      return { ok: true, value: await view(row) };
+      // A new token for boxes already on the account: their agent env files are
+      // rewritten now, so the next agent start takes it (nothing restarts).
+      const applied =
+        replace && deps.applyToken
+          ? await deps.applyToken({ agent: spec.id, account: req.id }).catch(
+              (err: unknown): AccountRenewView => ({
+                pushed: 0,
+                failed: 1,
+                output: [
+                  `could not reach the boxes on it: ${err instanceof Error ? err.message : String(err)}`,
+                ],
+              }),
+            )
+          : undefined;
+      return {
+        ok: true,
+        value: {
+          ...(await view(row)),
+          ...(applied && !('error' in applied) ? { applied } : {}),
+        },
+      };
     },
 
     async importAccounts(input) {

@@ -2640,8 +2640,14 @@ export class HubApiClient {
     token: string;
     /** A new token for an existing account of the same kind. */
     replace?: boolean;
-  }): Promise<HubApiAccount> {
-    return (await this.call((api) => api.accounts.add(body))).account;
+  }): Promise<
+    HubApiAccount & {
+      /** `replace`: the boxes on it, one line each (an older hub sends none). */
+      applied?: { pushed: number; failed: number; output: string[] };
+    }
+  > {
+    const r = await this.call((api) => api.accounts.add(body));
+    return { ...r.account, ...(r.applied ? { applied: r.applied } : {}) };
   }
 
   /**

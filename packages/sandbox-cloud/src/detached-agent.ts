@@ -13,7 +13,7 @@
  */
 import { spawn } from 'node:child_process';
 import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
-import type { AgentSettings, BoxRecord, Provider } from '@agentbox/core';
+import type { AgentSettings, BoxRecord, BoxRuntimeState, Provider } from '@agentbox/core';
 import { agentSettingsFor } from '@agentbox/config';
 import {
   agentTuiEnv,
@@ -357,6 +357,13 @@ export interface StartDetachedCloudAgentArgs {
   binary: string;
   /** tmux session name (usually the binary name). */
   sessionName: string;
+  /**
+   * The box's state, and bringing it up, where the caller cannot ask the
+   * provider itself (a PC with no credential for it asks the hub). Default:
+   * `provider.probeState` / `provider.start`.
+   */
+  probeState?: (box: BoxRecord) => Promise<BoxRuntimeState>;
+  start?: (box: BoxRecord) => Promise<BoxRecord>;
   /** Seed prompt (already shaped into args) + any post-`--` user args. */
   extraArgs?: string[];
   /**
@@ -436,12 +443,12 @@ export async function startDetachedCloudAgent(
 ): Promise<BoxRecord> {
   const { provider, binary, sessionName } = args;
   let box = args.box;
-  const state = await provider.probeState(box);
+  const state = await (args.probeState ?? ((b) => provider.probeState(b)))(box);
   if (state === 'missing') {
     throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
   }
   if (state !== 'running') {
-    box = await provider.start(box);
+    box = await (args.start ?? ((b) => provider.start(b)))(box);
   }
   // AFTER the box is running: a seed exec against a paused sandbox fails, and
   // best-effort means that failure is silent. Seeded here rather than at the

@@ -219,6 +219,33 @@ function kindOf(opts: AddOpts): Kind | undefined {
   return picked[0];
 }
 
+/**
+ * What `add` stored, by its stored id. On a hub with users a name another
+ * person holds is stored suffixed (`work_2`), and the asked-for name still
+ * finds it for its owner.
+ */
+export function savedAsLine(noun: string, agent: string, asked: string, stored: string): string {
+  return stored === asked
+    ? `saved the ${noun} as ${agent}/${stored}`
+    : `saved the ${noun} as ${agent}/${stored} (${agent}/${asked} is taken on this hub; \`--account ${asked}\` still finds yours)`;
+}
+
+/**
+ * What a replaced token reached (pure): the hub rewrote the agent env of each
+ * running box on the account, so its agent takes the token at its next start.
+ * An older hub rewrites nothing: then only a restart of the box does it.
+ */
+export function replacedTokenLines(
+  agent: string,
+  stored: { id: string; boxes: readonly string[]; applied?: { output: readonly string[] } },
+): string[] {
+  if (stored.applied) return [...stored.applied.output];
+  if (stored.boxes.length === 0) return [];
+  return [
+    `${stored.boxes.join(', ')} still hold${stored.boxes.length === 1 ? 's' : ''} the old token: this hub predates rewriting it in place, so stop and start ${stored.boxes.length === 1 ? 'the box' : 'each box'} (\`agentbox stop <box>\`, then \`agentbox ${agent} start <box>\`)`,
+  ];
+}
+
 /** Store a pasted kind through the hub. Returns false when nothing was stored. */
 async function addPasted(
   agent: string,
@@ -244,15 +271,10 @@ async function addPasted(
   );
   if (!stored) return false;
   if (!replace) {
-    log.success(`saved the ${noun} as ${agent}/${id}`);
+    log.success(savedAsLine(noun, agent, id, stored.id));
   } else {
-    log.success(`replaced the ${noun} of ${agent}/${id}`);
-    if (stored.boxes.length > 0) {
-      // The token reaches an agent as an env var at its start.
-      log.info(
-        `${stored.boxes.join(', ')} pick${stored.boxes.length === 1 ? 's' : ''} it up when the agent restarts (\`agentbox <agent> start <box>\` after stopping its session, or restart the box)`,
-      );
-    }
+    log.success(`replaced the ${noun} of ${agent}/${stored.id}`);
+    for (const line of replacedTokenLines(agent, stored)) log.info(line);
   }
   return true;
 }
@@ -397,8 +419,18 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
   // list cannot tell apart here.
   const hubId = isDefaultAccount(id) ? id : account.id;
   if (account.kind !== 'login') {
-    // A pasted kind is renewed by pasting its new token over it.
-    if (!(await addPasted(agent, id, account.kind, true))) process.exitCode = 1;
+    // A pasted kind is renewed by pasting its new token over it (the hub
+    // rewrites it into every running box on it); `--box` then restarts those
+    // boxes' agents on it, and `--skip-sign-in` re-applies the stored token.
+    // `--box` first: a typo must fail before the token is replaced.
+    const boxIds = opts.box?.length ? await boxIdsOf(opts.box) : undefined;
+    if (!opts.skipSignIn && !(await addPasted(agent, id, account.kind, true))) {
+      process.exitCode = 1;
+      return;
+    }
+    if (opts.skipSignIn || boxIds) {
+      await fanOutLogin(agent, hubId, { ...hubOpts(), ...(boxIds ? { boxIds } : {}) });
+    }
     return;
   }
   const remote = await onRemoteHub();

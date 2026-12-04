@@ -70,6 +70,11 @@ describe('the subscriptions a removal deletes', () => {
     ]);
   });
 
+  it('labels a suffixed row by its stored id, with the name its owner asked for', async () => {
+    const labels = (await subs().plan(target('u_b'))).map((i) => i.label);
+    expect(labels[0]).toBe('claude/work_2 (asked for as work)');
+  });
+
   it("the first owner's: the rows with no owner and the hub's default login too", async () => {
     const ids = (
       await subs({ claude: '/home/x/.agentbox/claude-credentials.json' }).plan(target('u_first'))

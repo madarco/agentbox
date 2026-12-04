@@ -385,7 +385,11 @@ export async function createCloudBoxViaHubAndAdopt(
   onStatus?.('enqueued on the remote hub');
   const res = await streamHubCreate(client, jobId, args);
   if (res.status !== 'done') {
-    throw new Error(`create job failed: ${res.detail ?? res.job?.error ?? 'unknown error'}`);
+    // The hub's own message (the worker's error): a stack of this throw site
+    // says nothing about it.
+    throw new UserFacingError(
+      `create job failed: ${res.detail ?? res.job?.error ?? 'unknown error'}`,
+    );
   }
   const boxId = res.job?.boxId;
   if (!boxId) throw new Error('the control box created the box but returned no id to adopt');

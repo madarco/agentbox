@@ -135,7 +135,8 @@ import {
   importChanged,
   pullNamedLoginsFromHub,
 } from '../control-plane/credential-import.js';
-import { hubApiTargetFrom, withHubClient } from '../control-plane/with-hub.js';
+import { hubApiTargetFrom, withHubClient, withHubClientQuiet } from '../control-plane/with-hub.js';
+import { basesLostByUpdate, freshBases, lostBasesLine } from '../control-plane/update-bases.js';
 import { loadControlPlaneEnv } from '../control-plane/env-file.js';
 import { AGENT_SYNC_SPECS } from '@agentbox/sandbox-core';
 /**
@@ -2400,7 +2401,65 @@ interface UpdateOpts {
   yes?: boolean;
   rotateKeys?: boolean;
   rotateAdminPassword?: boolean;
+  rebake?: boolean;
   signInLinks?: boolean;
+}
+
+/**
+ * The hub's fresh provider bases, or null when it cannot say (an older hub, or
+ * one that does not answer). `url` undefined: this machine's own hub.
+ */
+async function hubFreshBases(url: string | undefined): Promise<string[] | null> {
+  const r = await withHubClientQuiet(url ? { url } : {}, (c) =>
+    c.listProviders({ freshness: true }),
+  );
+  return r.ok ? freshBases(r.value) : null;
+}
+
+/**
+ * After an update: the bases it made stale, in one line, or queued for a bake
+ * on the hub (`--rebake`, or a yes at a terminal). False when the hub could not
+ * be read either side, so the caller's per-provider note still runs.
+ */
+async function reportBasesLostByUpdate(
+  url: string | undefined,
+  before: string[] | null,
+  opts: UpdateOpts,
+): Promise<boolean> {
+  // Nothing fresh before: nothing this update made stale, and the per-provider
+  // note still says what to bake.
+  if (before === null || before.length === 0) return false;
+  const after = await withHubClientQuiet(url ? { url } : {}, (c) =>
+    c.listProviders({ freshness: true }),
+  );
+  if (!after.ok) return false;
+  const lost = basesLostByUpdate(before, after.value);
+  if (lost.length === 0) return true;
+  let rebake = opts.rebake === true;
+  if (!rebake && !opts.yes && process.stdin.isTTY) {
+    const ok = await confirm({
+      message: `The new build needs new ${lost.join(', ')} base(s). Bake them on the hub now?`,
+      initialValue: true,
+    });
+    rebake = !isCancel(ok) && ok;
+  }
+  if (!rebake) {
+    log.warn(lostBasesLine(lost));
+    return true;
+  }
+  for (const provider of lost) {
+    const r = await withHubClientQuiet(url ? { url } : {}, (c) => c.prepareProvider(provider));
+    if (r.ok) {
+      log.info(
+        `queued the ${provider} bake on the hub (job ${r.value}); watch it with \`agentbox hub jobs\``,
+      );
+    } else {
+      log.warn(
+        `could not queue the ${provider} bake (${r.error}); run \`agentbox prepare --provider ${provider}\``,
+      );
+    }
+  }
+  return true;
 }
 
 /**
@@ -2536,6 +2595,7 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
     log.info(`hub.signInLinks: ${String(opts.signInLinks)}`);
   }
   const rotated = await rotateKeysBeforeUpdate(opts);
+  const basesBefore = await hubFreshBases(undefined);
   const s = spinner();
   s.start('restarting the exposed hub');
   try {
@@ -2558,7 +2618,9 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
       : `Hub did not answer just now (${after.detail}) — check with \`agentbox hub status\`.`,
   );
   if (rotated) await reportRotatedKeys(loopback, rotated);
-  await syncBakesWithControlBox(loopback);
+  await syncBakesWithControlBox(loopback, {
+    rebakeNote: !(await reportBasesLostByUpdate(undefined, basesBefore, opts)),
+  });
 }
 
 /** `hub destroy` for a LOCAL control box: stop exposing, revert to the plain hub. */
@@ -2631,6 +2693,7 @@ const updateSub = new Command('update')
     '--rotate-admin-password',
     'with --rotate-keys: also give the env admin a new password (their sessions end)',
   )
+  .option('--rebake', 'queue a bake on the hub for every provider base the new build makes stale')
   .option('--sign-in-links', SIGN_IN_LINKS_HELP)
   .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .option('-y, --yes', 'skip the confirmation prompt')
@@ -2684,6 +2747,7 @@ const updateSub = new Command('update')
       // box (the same gap `hub deploy hetzner` covers for a redeploy).
       await ensureHubApiKeyInEnv();
       const rotated = await rotateKeysBeforeUpdate(opts);
+      const basesBefore = live.healthy ? await hubFreshBases(record.url) : null;
 
       const isDigitalOcean = record.provider === 'digitalocean';
       const runVpsUpdate = isDigitalOcean ? runDigitalOceanUpdate : runHetznerUpdate;
@@ -2736,7 +2800,8 @@ const updateSub = new Command('update')
       // side (the `hub` host alias + the `docker:hub` default) has to be brought
       // up with it. All of it is idempotent and best-effort.
       if (rotated) await reportRotatedKeys(record.url, rotated);
-      await finalizeControlBoxState(record.url);
+      const reported = await reportBasesLostByUpdate(record.url, basesBefore, opts);
+      await finalizeControlBoxState(record.url, null, { rebakeNote: !reported });
     } catch (err) {
       cmdLog.write(`FAILED: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
       handleLifecycleError(err);
@@ -2985,7 +3050,10 @@ async function cliNativeFingerprint(provider: string): Promise<string | undefine
  * Best-effort: a fresh deploy is still perfectly usable without any of this (it
  * just bakes on demand).
  */
-async function syncBakesWithControlBox(url: string | undefined): Promise<void> {
+async function syncBakesWithControlBox(
+  url: string | undefined,
+  opts: { rebakeNote?: boolean } = {},
+): Promise<void> {
   const target = await resolveCustodyTarget(url, { quiet: true });
   if (!target) return;
   // The version the box actually runs decides whether its fingerprint matches
@@ -3044,7 +3112,8 @@ async function syncBakesWithControlBox(url: string | undefined): Promise<void> {
       `Adopted the control box's ${adopted.join(', ')} base bake(s) — no re-bake needed here.`,
     );
   }
-  const rebakeNote = buildRebakeNote(mismatched);
+  // After an update the hub's own read already said which bases it lacks.
+  const rebakeNote = opts.rebakeNote === false ? null : buildRebakeNote(mismatched);
   if (rebakeNote) log.warn(rebakeNote);
   const failedNote = buildShareFailedNote(shareFailed);
   if (failedNote) log.warn(failedNote);
@@ -3183,6 +3252,7 @@ async function finalizeControlBoxState(
   url: string | undefined,
   /** The GitHub token a fresh setup or deploy gave the hub; `hub update` passes none. */
   git: HubDefaultGitToken | null = null,
+  opts: { rebakeNote?: boolean } = {},
 ): Promise<void> {
   // The shared keys in control-plane.env stay on this (the operator's) machine.
   // Every other computer enrolls with its own revocable token instead.
@@ -3196,7 +3266,7 @@ async function finalizeControlBoxState(
     );
   }
   await syncAgentCredentials(url, { announce: true });
-  await syncBakesWithControlBox(url);
+  await syncBakesWithControlBox(url, opts);
   // First time only: seed the hub's skills library from this PC. After that the
   // hub is the source and adding a skill is an explicit `agentbox skills` upload.
   const { autoSeedSkills } = await import('../lib/skills/auto-seed.js');

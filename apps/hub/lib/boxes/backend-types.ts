@@ -93,4 +93,4 @@ export interface HubBackend
 
 export type AccountResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict'; error: string };
+  | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict' | 'forbidden'; error: string };

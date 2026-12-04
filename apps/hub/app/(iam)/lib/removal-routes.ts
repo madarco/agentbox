@@ -4,6 +4,7 @@
 import { eq } from 'drizzle-orm';
 import { apiError, type Removal } from '@agentbox/hub-api';
 import type { AuthDb } from '@/lib/db/index';
+import type { MemberRole } from '@/lib/permissions';
 import { firstOwnerId } from './people';
 import { accessRemovalStep } from './removal-access';
 import type { RemovalResult, RemovalSlice, RemovalStepDef, RemovalTarget } from './removal';
@@ -11,7 +12,7 @@ import type { RemovalResult, RemovalSlice, RemovalStepDef, RemovalTarget } from 
 export async function removalTarget(
   authDb: AuthDb,
   organizationId: string,
-  member: { id: string; userId: string },
+  member: { id: string; userId: string; role?: MemberRole },
   self: boolean,
 ): Promise<RemovalTarget> {
   const { db, t } = authDb;
@@ -28,6 +29,7 @@ export async function removalTarget(
     name: user?.name || user?.email || member.userId,
     email: user?.email ?? '',
     ...(self ? { self: true } : {}),
+    ...(member.role ? { role: member.role } : {}),
     firstOwnerId: await firstOwnerId(),
   };
 }

@@ -507,6 +507,71 @@ describe('more of the accounts routes', () => {
     expect(rows.map((a) => [a.id, a.ownerUserId])).toEqual([['ci', 'u-b']]);
   });
 
+  it("a member cannot replace another member's token under any case of its name; the owner can", async () => {
+    const { dispatchAccounts } = await import('./_accounts-dispatch');
+    const { createAccountBackend } = await import('../app/(subscriptions)/lib/accounts');
+    const { readAccountSecret } = await import('@agentbox/sandbox-core');
+    const applied: string[] = [];
+    globalThis.__AGENTBOX_HUB_BACKEND = createAccountBackend({
+      boxes: () => Promise.resolve([]),
+      applyToken: async (req) => {
+        applied.push(`${req.agent}/${req.account}`);
+        return { pushed: 0, failed: 0, output: [] };
+      },
+    }) as never;
+    await upsertAccount({ ...row('work', 'u-b'), kind: 'api-key' });
+    const bobs = 'sk-ant-api03-' + 'b'.repeat(48);
+    const { writeAccountSecret, encodePastedSecret } = await import('@agentbox/sandbox-core');
+    await writeAccountSecret(
+      'claude',
+      'work',
+      encodePastedSecret({ kind: 'api-key', token: bobs }),
+    );
+    const hers = 'sk-ant-api03-' + 'm'.repeat(48);
+    for (const id of ['Work', 'work', 'WORK', ' work ']) {
+      const r = await dispatchAccounts(
+        as('u-m', 'member', 'POST', '/accounts', {
+          agent: 'claude',
+          id,
+          kind: 'api-key',
+          token: hers,
+          replace: true,
+        }),
+      );
+      expect([403, 404], `${JSON.stringify(id)} answered ${String(r.status)}`).toContain(r.status);
+    }
+    expect(await readAccountSecret('claude', 'work')).toContain(bobs);
+    expect(applied).toEqual([]);
+    const own = await dispatchAccounts(
+      as('u-b', 'member', 'POST', '/accounts', {
+        agent: 'claude',
+        id: 'work',
+        kind: 'api-key',
+        token: 'sk-ant-api03-' + 'n'.repeat(48),
+        replace: true,
+      }),
+    );
+    expect(own.status).toBe(200);
+    expect(applied).toEqual(['claude/work']);
+  });
+
+  it("a replace that reaches past the route still never touches another person's row", async () => {
+    const { createAccountBackend } = await import('../app/(subscriptions)/lib/accounts');
+    const b = createAccountBackend({ boxes: () => Promise.resolve([]) });
+    await upsertAccount({ ...row('work', 'u-b'), kind: 'api-key' });
+    const r = await b.addPastedAccount(
+      {
+        agent: 'claude',
+        id: 'Work',
+        kind: 'api-key',
+        token: 'sk-ant-api03-' + 'm'.repeat(48),
+        replace: true,
+      },
+      { userId: 'u-m', firstOwner: 'u-a' },
+    );
+    expect(!r.ok && r.code).toBe('forbidden');
+  });
+
   it('a member with no default login yet signs in `default` into their own row', async () => {
     const { dispatchAccounts } = await import('./_accounts-dispatch');
     globalThis.__AGENTBOX_HUB_BACKEND = {
