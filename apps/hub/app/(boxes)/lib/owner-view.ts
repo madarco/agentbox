@@ -66,7 +66,7 @@ function fromFlag(flag: boolean | undefined, roleDenied: string | undefined): Co
  * without users) leaves to go by, exactly as the page behaved before.
  */
 export function boxControls(
-  box: Pick<Box, 'access' | 'owner'>,
+  box: Pick<Box, 'access' | 'owner' | 'assignIncomplete'>,
   roleDenied: string | undefined,
   meId?: string,
 ): BoxControls {
@@ -77,8 +77,9 @@ export function boxControls(
     a && !a.attach
       ? {
           show: true,
-          disabledReason:
-            box.owner && box.owner.id !== meId
+          disabledReason: box.assignIncomplete
+            ? `The reassign to ${firstName(box.assignIncomplete.to.name)} did not finish: reassign it again to open a terminal`
+            : box.owner && box.owner.id !== meId
               ? `Assigned to ${firstName(box.owner.name)}: reassign it to yourself to open a terminal`
               : 'A reassign is moving this box: try again in a moment',
         }

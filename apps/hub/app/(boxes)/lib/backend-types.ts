@@ -621,7 +621,18 @@ export interface AssignJobView {
   startedAt: string;
   finishedAt?: string;
   error?: string;
+  /** A failed reassign that leaves the box refusing attach until one finishes. */
+  incomplete?: boolean;
   steps: AssignStepView[];
+}
+
+/** A reassign that did not finish every step: the box refuses attach until one does. */
+export interface AssignIncompleteView {
+  to: string;
+  from?: string;
+  /** The step that failed (`subscriptions`, `skills (check)`, ...); absent when the hub stopped mid-run. */
+  step?: string;
+  error: string;
 }
 
 export type AssignBoxResult =
@@ -634,6 +645,10 @@ export interface BoxesBackend {
   assignBox(id: string, input: AssignBoxInput, caller: AssignCaller): Promise<AssignBoxResult>;
   assignStatus(id: string): AssignJobView | null;
   boxReassigning(id: string): boolean;
+  /** The box's reassign that did not finish; null for a box with none (or one running now). */
+  assignIncomplete(id: string): Promise<AssignIncompleteView | null>;
+  /** Every box's unfinished reassign, in one read (a listing). */
+  assignIncompleteAll(): Promise<Map<string, AssignIncompleteView>>;
   /**
    * Before an attach: a box that still holds a removed person's login is
    * started through the hub, which deletes it first (`box-removal.ts`).
@@ -821,6 +836,17 @@ export interface BoxesBackend {
   // wins every conflict either way, and the skipped host paths come back so the
   // caller can surface them.
   uploadBox(id: string, opts?: UploadBoxInput): Promise<UploadBoxResult>;
+
+  // ── a docker:hub box, driven for a computer that cannot dial its engine ──
+
+  // Run one command in a remote-docker box this hub owns (`bash -lc`, as the
+  // backend's own exec). Refused for every other provider: a computer reaches
+  // those directly.
+  execInBox(id: string, input: BoxExecInput): Promise<BoxExecResult>;
+  // Write one file into such a box from `localPath` on this machine.
+  putBoxFile(id: string, remotePath: string, localPath: string): Promise<ActionResult>;
+  // Read one file out of such a box into `localPath` on this machine.
+  getBoxFile(id: string, remotePath: string, localPath: string): Promise<ActionResult>;
   // Stage a clone: export the source box's workspace files into a fresh host
   // dir and register it as a project. Returns what `create` needs to build the
   // new box; the agent's config volume and credential are deliberately NOT
@@ -837,3 +863,15 @@ export interface BoxesBackend {
   // knows what it holds rather than discovering it halfway through.
   backupBox(id: string, input?: BackupBoxInput): Promise<BackupBoxResult>;
 }
+
+export interface BoxExecInput {
+  cmd: string;
+  user?: string;
+  cwd?: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export type BoxExecResult =
+  | { ok: true; exitCode: number; stdout: string; stderr: string }
+  | { ok: false; error: string };

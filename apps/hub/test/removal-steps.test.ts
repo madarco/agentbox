@@ -116,6 +116,33 @@ describe('the boxes a removal touches', () => {
   });
 });
 
+describe('the boxes step says what the stop left', () => {
+  const run = async (provider: string, after: string) => {
+    let state = 'running';
+    const step = boxesRemovalStep({
+      boxes: async () => [{ id: 'a', name: 'a', ownerUserId: 'u_b' }],
+      clearOwner: async () => {},
+      record: async (id: string) => ({ id, name: id, provider }),
+      probe: async () => state,
+      stop: async () => {
+        state = after;
+        return { ok: true };
+      },
+    } as unknown as Parameters<typeof boxesRemovalStep>[0]);
+    return step.run!(target('u_b'), { id: 'box:a', label: 'a' }, { wake: false });
+  };
+
+  it('stopped, where the box reads stopped after it', async () => {
+    expect(await run('remote-docker', 'stopped')).toBe('stopped and unassigned');
+  });
+
+  it('names the paused state a provider shows for a stopped box', async () => {
+    expect(await run('hetzner', 'paused')).toBe(
+      'stopped and unassigned (hetzner shows a stopped box as paused)',
+    );
+  });
+});
+
 describe('the GitHub a removal drops', () => {
   it('their link and the git accounts they added; older ones listed, not deleted', async () => {
     const step = githubRemovalStep({

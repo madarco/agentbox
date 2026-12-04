@@ -1969,6 +1969,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           body.params,
           body.method.startsWith('cp.') ? await listCheckouts().catch(() => []) : [],
           deviceAuth?.ownerOf ? (id) => deviceAuth.ownerOf!(id) : undefined,
+          reg.ownerUserId && deviceAuth?.devicesOf
+            ? deviceAuth.devicesOf(reg.ownerUserId)
+            : undefined,
         );
         if (routing.kind === 'refused') {
           send(res, 500, { exitCode: 64, stdout: '', stderr: `${routing.error}\n` });

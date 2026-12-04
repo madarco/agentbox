@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -16,12 +17,14 @@ import {
   selectNextRunnablePrepare,
   startQueueLoop,
   STARTUP_GRACE_MS,
+  workerAlive,
   writeJob,
   type QueueConfig,
   type QueueJob,
   type WorkingSlotEntry,
 } from '../src/queue.js';
 import { BoxRegistry } from '../src/registry.js';
+import { applyBakeResourceEvent, removeBakeLedger } from '@agentbox/sandbox-core';
 import type { BoxStatusStore } from '../src/status-store.js';
 
 // QUEUE_DIR is derived from $HOME at module-eval time, so these tests write
@@ -841,6 +844,12 @@ describe('cloudBoxCountsAsRunning', () => {
         cloud: { backend: 'vercel', sandboxId: 'x', lastState: 'paused' },
       }),
     ).toBe(false);
+    // A stop records `stopped` now, not `paused`: still no slot.
+    expect(
+      cloudBoxCountsAsRunning({
+        cloud: { backend: 'remote-docker', sandboxId: 'x', lastState: 'stopped' },
+      }),
+    ).toBe(false);
   });
 
   it('counts a running or pre-feature record as occupying a slot', () => {
@@ -851,5 +860,127 @@ describe('cloudBoxCountsAsRunning', () => {
     ).toBe(true);
     expect(cloudBoxCountsAsRunning({ cloud: { backend: 'vercel', sandboxId: 'x' } })).toBe(true);
     expect(cloudBoxCountsAsRunning({})).toBe(true);
+  });
+});
+
+describe('interrupted bakes (the hub restarted while a prepare job ran)', () => {
+  const quietConfig = async (): Promise<QueueConfig> => ({
+    enabled: true,
+    maxConcurrent: 1,
+    maxWorking: 0,
+    idleGraceMs: 15_000,
+  });
+
+  // A hub restart killed the bake's worker; its hetzner server and firewall
+  // stayed on the bill and the job never said why it stopped.
+  it('fails a running bake left by the previous process and reaps its ledger at start', async () => {
+    const { QUEUE_DIR } = await import('../src/queue.js');
+    const id = `queue-vitest-${String(process.pid)}-bake-restart`;
+    const reaped: string[] = [];
+    try {
+      applyBakeResourceEvent(id, 'hetzner', {
+        type: 'created',
+        resource: { kind: 'server', id: '42' },
+      });
+      await writeJob(
+        job({ id, kind: 'prepare', providerName: 'hetzner', status: 'running', pid: 999999 }),
+      );
+      const handle = startQueueLoop({
+        log: () => {},
+        loadConfig: quietConfig,
+        countRunning: async () => 0,
+        spawnWorker: async () => 123,
+        reapBake: async (jobId) => {
+          reaped.push(jobId);
+        },
+        intervalMs: 10,
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      await handle.stop();
+
+      const failed = (await loadQueue()).find((j) => j.id === id);
+      expect(failed?.status).toBe('failed');
+      expect(failed?.reason).toMatch(/^interrupted: the hub stopped or restarted/);
+      expect(failed?.reason).toContain('server 42');
+      // Once, though both the startup pass and the ledger scan see it.
+      expect(reaped).toEqual([id]);
+    } finally {
+      await rm(join(QUEUE_DIR, `${id}.json`), { force: true });
+      removeBakeLedger(id);
+    }
+  });
+
+  it('reaps the ledger of a bake whose worker dies while the hub runs', async () => {
+    const { QUEUE_DIR } = await import('../src/queue.js');
+    const id = `queue-vitest-${String(process.pid)}-bake-tick`;
+    const reaped: string[] = [];
+    try {
+      const handle = startQueueLoop({
+        log: () => {},
+        loadConfig: quietConfig,
+        countRunning: async () => 0,
+        spawnWorker: async () => 123,
+        reapBake: async (jobId) => {
+          reaped.push(jobId);
+        },
+        listBakeLedgers: () => [],
+        intervalMs: 10,
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      applyBakeResourceEvent(id, 'vercel', {
+        type: 'created',
+        resource: { kind: 'sandbox', id: 'builder' },
+      });
+      await writeJob(job({ id, kind: 'prepare', status: 'running', pid: 999999 }));
+      // A bake that created nothing has no ledger, and spawns no reaper.
+      await writeJob(job({ id: `${id}-empty`, kind: 'prepare', status: 'running', pid: 999999 }));
+      await new Promise((r) => setTimeout(r, 80));
+      await handle.stop();
+      expect(reaped).toEqual([id]);
+    } finally {
+      await rm(join(QUEUE_DIR, `${id}.json`), { force: true });
+      await rm(join(QUEUE_DIR, `${id}-empty.json`), { force: true });
+      removeBakeLedger(id);
+    }
+  });
+
+  it('does not reap for a box create, nor for a bake that is still running', async () => {
+    const { QUEUE_DIR } = await import('../src/queue.js');
+    const createId = `queue-vitest-${String(process.pid)}-create-dead`;
+    const liveId = `queue-vitest-${String(process.pid)}-bake-live`;
+    const reaped: string[] = [];
+    try {
+      await writeJob(job({ id: createId, status: 'running', pid: 999999 }));
+      await writeJob(job({ id: liveId, kind: 'prepare', status: 'queued' }));
+      const handle = startQueueLoop({
+        log: () => {},
+        loadConfig: quietConfig,
+        countRunning: async () => 9999,
+        spawnWorker: async () => null,
+        reapBake: async (jobId) => {
+          reaped.push(jobId);
+        },
+        listBakeLedgers: () => [liveId],
+        intervalMs: 10,
+      });
+      await new Promise((r) => setTimeout(r, 60));
+      await handle.stop();
+      const create = (await loadQueue()).find((j) => j.id === createId);
+      expect(create?.reason).toBe('worker-died');
+      expect(reaped).toEqual([]);
+    } finally {
+      await rm(join(QUEUE_DIR, `${createId}.json`), { force: true });
+      await rm(join(QUEUE_DIR, `${liveId}.json`), { force: true });
+    }
+  });
+
+  // A restarted container reuses low pids: the dead bake's pid can belong to
+  // an unrelated live process, which kept the job `running` forever.
+  it.runIf(process.platform === 'linux')('tells a reused pid from the job worker', () => {
+    expect(workerAlive(process.pid, 'not-a-job-of-this-process')).toBe(false);
+    // process.argv is a worker thread's view here; the OS cmdline is the truth.
+    const ownArg = readFileSync('/proc/self/cmdline', 'utf8').split('\0').filter(Boolean).at(-1)!;
+    expect(workerAlive(process.pid, ownArg)).toBe(true);
+    expect(workerAlive(999999, ownArg)).toBe(false);
   });
 });

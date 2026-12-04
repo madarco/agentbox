@@ -61,9 +61,12 @@ export interface HostReachCandidate {
   /**
    * `origin`: the PC the box was created from (serves any path it may);
    * `has-repo`: another PC with a checkout, which serves only paths inside
-   * that checkout. Handed to the machine with the action.
+   * that checkout; `owner`: a computer of the box's owner, asked when the
+   * creating computer cannot be (none, or someone else's since a reassign),
+   * which serves repo paths from its own checkout. Handed to the machine with
+   * the action.
    */
-  role?: 'origin' | 'has-repo';
+  role?: 'origin' | 'has-repo' | 'owner';
   /** That machine's checkout of the box's repo, handed to it with the action. */
   folder?: string;
 }

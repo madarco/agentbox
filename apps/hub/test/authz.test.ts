@@ -41,6 +41,16 @@ describe('can', () => {
     expect(can(operator, 'box.attach', { ownerUserId: 'a', reassigning: true })).toBe(false);
   });
 
+  it('refuses every person, the new owner too, after a reassign that did not finish', () => {
+    const half = { ownerUserId: 'a', assignIncomplete: true };
+    expect(can(person('a'), 'box.attach', half)).toBe(false);
+    expect(can(person('b', 'owner'), 'box.attach', half)).toBe(false);
+    // An operator key still attaches, to repair the box.
+    expect(can(operator, 'box.attach', half)).toBe(true);
+    // Only attach: the box is still everyone's to manage and reassign.
+    expect(can(person('b'), 'box.reassign', half)).toBe(true);
+  });
+
   it('lets an operator key and a caller with no person pass', () => {
     for (const action of AUTHZ_ACTIONS)
       expect(can(operator, action, { ownerUserId: 'a' })).toBe(true);

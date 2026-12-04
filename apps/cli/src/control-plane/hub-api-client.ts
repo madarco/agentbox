@@ -42,11 +42,16 @@ export interface HubApiBox {
   createdBy?: { id: string; name: string };
   /** What the caller may do with it, computed by the hub. */
   access?: { attach: boolean; reassign: boolean };
+  /** A reassign that failed part-way: nobody attaches until `agentbox assign` finishes it. */
+  assignIncomplete?: { to: { id: string; name: string }; step?: string; error: string };
   /** A box with two or more repos: each one's folder (`.` at /workspace), key and branch. */
   repos?: Array<{ path: string; repoKey?: string; branch: string; primary?: boolean }>;
   /** Named LLM account per agent (`{ claude: 'work' }`); absent = default logins. */
   accounts?: Record<string, string>;
-  /** Each agent's subscription, `<agent>/<account>` (a borrower under its lender). */
+  /**
+   * Each agent's subscription, `<agent>/<account>` (a borrower under its lender);
+   * `none` when the account was deleted from the hub.
+   */
   subscriptions?: Record<string, string>;
   /** The kind of each entry of `accounts`, from the hub machine's store. */
   accountsInfo?: Array<{ agent: string; account: string; kind?: string }>;
@@ -1423,6 +1428,8 @@ export interface HubApiAssignJob {
   startedAt: string;
   finishedAt?: string;
   error?: string;
+  /** On a failed reassign: the box is left half-moved and refuses attach (absent on an older hub). */
+  incomplete?: boolean;
   steps: Array<{ name: string; ok: boolean; ms: number; note?: string }>;
 }
 

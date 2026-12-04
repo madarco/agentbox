@@ -15,6 +15,8 @@ import { ensureBoxBrowserShowingApp } from '@agentbox/sandbox-docker';
 import { lifecycleHistoryFlush } from '../../(history)/lib/history-flush';
 import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
 import { clearPendingLogins } from './box-removal';
+import { hubAssignPending } from './assign-pending';
+import { prepareBoxTokenAccounts } from './agent-restart';
 import { controlBoxCopyOf, controlBoxCopyRefusal } from './control-box-copy';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
@@ -67,6 +69,19 @@ async function hubWriteSshConfig(box: BoxRecord, provider: Provider): Promise<vo
   }
 }
 
+/**
+ * Before its agent runs again: a token account switched onto while the box was
+ * stopped gets approved in it now. Best effort: a failure is logged, the start
+ * stands (the agent then asks about the key, as before).
+ */
+async function readyTokenAccounts(box: BoxRecord, provider: Provider): Promise<void> {
+  try {
+    await prepareBoxTokenAccounts(provider, box);
+  } catch (err) {
+    console.warn(`[hub] ${box.name}: could not ready its token account: ${errMsg(err)}`);
+  }
+}
+
 export function createLifecycleBackend(
   deps: BoxBackendDeps & { flushHistoryBefore: ReturnType<typeof lifecycleHistoryFlush> },
 ): Pick<HubBackend, 'start' | 'pause' | 'resume' | 'stop' | 'screen' | 'destroy' | 'rename'> {
@@ -93,6 +108,7 @@ export function createLifecycleBackend(
           // Before anything runs its agent again (the CLI's session restore,
           // an attach): a login a removal could not reach goes now.
           await clearPendingLogins(box, provider);
+          await readyTokenAccounts(box, provider);
         },
         hydrate,
       ),
@@ -114,6 +130,7 @@ export function createLifecycleBackend(
           await hubWriteSshConfig(box, provider);
           // A resumed snapshot may bring back an agent holding that login: it goes too.
           await clearPendingLogins(box, provider);
+          await readyTokenAccounts(box, provider);
         },
         hydrate,
       ),
@@ -198,6 +215,10 @@ export function createLifecycleBackend(
         await syncAgentboxSshConfig().catch(() => {});
         // Its pending login removals (and a blocked agent) went with it.
         await dropLoginClear(box.id).catch(() => {});
+        // And a reassign it never finished.
+        await hubAssignPending()
+          .drop(box.id)
+          .catch(() => {});
       } catch (err) {
         // The provider teardown FAILED (no creds here, provider unreachable, ...).
         // The resource may still be running, so do NOT reap the registration (keep
