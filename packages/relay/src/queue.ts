@@ -853,7 +853,7 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
   // Startup: fail what the previous process left `running`, then reap every
   // bake ledger whose job is no longer live — including one whose reaper was
   // itself interrupted by this restart.
-  let inFlight: Promise<void> = recoverOrphanedWorkers(log, onStatusChange)
+  const startup: Promise<void> = recoverOrphanedWorkers(log, onStatusChange)
     .then(async () => {
       const ids = listBakeLedgers();
       if (ids.length === 0) return;
@@ -867,11 +867,15 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
     .catch((err) => {
       log(`queue: orphan recovery failed: ${err instanceof Error ? err.message : String(err)}`);
     });
+  let inFlight: Promise<void> = startup;
 
   async function tick(): Promise<void> {
     if (ticking) return;
     ticking = true;
     try {
+      // A tick racing the startup pass would see the same dead `running` job,
+      // fail it a second time and start a second reaper for its bake.
+      await startup;
       const cfg = await loadConfig();
       // NOTE: `cfg.enabled` gates only the BACKGROUND box/working lane below (it
       // bounds background `-i` fan-out). The foreground lane (an interactive

@@ -32,6 +32,7 @@ import { createBoxPrLookup } from '../app/(boxes)/lib/box-prs';
 import { createBoxServicesBackend } from '../app/(boxes)/lib/box-services';
 import { createBoxTransferBackend } from '../app/(boxes)/lib/box-transfer';
 import { createBoxShellBackend } from '../app/(boxes)/lib/box-shell';
+import { createBoxInstructionsBackend } from '../app/(boxes)/lib/box-instructions-backend';
 import { localFolderOf } from '../app/(boxes)/lib/box-view';
 import { createBoxCreateBackend } from '../app/(boxes)/lib/create';
 import { createDashboardState } from '../app/(boxes)/lib/dashboard-state';
@@ -269,6 +270,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createHubRemovalSlice({ notify: () => handle.hubNotifier.notify() }),
     ...createBoxTransferBackend(boxDeps),
     ...createBoxShellBackend(boxDeps),
+    ...createBoxInstructionsBackend(boxDeps),
     ...openInBackend,
     listApprovals: (filter) => listApprovals(handle, filter),
     answerApproval: (...args) => answerApproval(handle, ...args),

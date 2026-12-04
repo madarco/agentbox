@@ -6,6 +6,7 @@ import { ConfigError, loadConfig } from '@agentbox/ctl';
 import { skipWebProxyAlias } from './direct-web-url.js';
 import {
   AGENT_SYNC_SPECS,
+  applyOwnerBoxInstructions,
   borrowedCredentialCarry,
   findAgentSpec,
   makeSyncContext,
@@ -40,6 +41,7 @@ import {
   dockerInfo,
   dockerStorageDriver,
   ensureVolume,
+  execInBox,
   publishedHostPort,
   runBox,
 } from './docker.js';
@@ -1446,6 +1448,15 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     // the whole `carry:` block exists to deliver.
     if (result.errors.length > 0) throw new CarryCopyError(result.errors);
   }
+
+  // The owner's own box instructions, after the provider's facts and before
+  // the supervisor starts (openclaw copies the file on its first boot). Run on
+  // every create: an empty text strips a block a checkpoint image carried in.
+  await applyOwnerBoxInstructions({
+    exec: (argv) => execInBox(containerName, argv),
+    ownerUserId: opts.ownerUserId ?? null,
+    log,
+  });
 
   step('bootstrap');
   // dockerd: always-on, mirrors launchVncDaemon. Launched (and awaited ready)

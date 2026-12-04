@@ -439,4 +439,73 @@ const gitIdentitySub = new Command('git-identity')
     }
   });
 
-export const hubDeviceSubcommands = [loginSub, logoutSub, gitIdentitySub, devicesCmd] as const;
+interface SignInLinkOpts {
+  ttl?: string;
+  redirect?: string;
+  json?: boolean;
+}
+
+/** The link to open: the hub's own full URL when it knows one, else this target's address. */
+export function signInLinkUrl(hubUrl: string, data: { url?: string; path: string }): string {
+  return data.url ?? `${hubUrl.replace(/\/+$/, '')}${data.path}`;
+}
+
+const signInLinkSub = new Command('sign-in-link')
+  .description(
+    'Mint a one-time sign-in link for a hub member (a testing aid; needs hub.signInLinks on the hub and its admin token)',
+  )
+  .argument('<user>', "the member's email or user id")
+  .option('--ttl <minutes>', 'how long the link works (default 10, at most 60)')
+  .option('--redirect <path>', 'the hub page to land on after signing in (default /)')
+  .option('--json', 'print JSON')
+  .action(async (user: string, opts: SignInLinkOpts) => {
+    try {
+      const ttlMinutes = opts.ttl === undefined ? undefined : Number(opts.ttl);
+      if (ttlMinutes !== undefined && !Number.isInteger(ttlMinutes)) {
+        log.error('--ttl takes a whole number of minutes');
+        process.exitCode = 64;
+        return;
+      }
+      const t = await ownerTarget();
+      const { hubApiClient, hubCall } = await contract();
+      const res = await hubCall(
+        hubApiClient(t.url, ownerOptions(t)).iam.signInLink({
+          user,
+          ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
+          ...(opts.redirect ? { redirect: opts.redirect } : {}),
+        }),
+      );
+      if (!res.ok) {
+        fail(res);
+        if (res.status === 404 && /sign-in links are off/i.test(res.message)) {
+          log.info(
+            "Turn them on where the hub runs: `agentbox config set hub.signInLinks true --global` on the hub's machine, or `agentbox hub update --sign-in-links` for a control box.",
+          );
+        } else if (res.status === 403) {
+          log.info(
+            'Run this on the machine that ran `agentbox hub setup` / `hub expose`: it holds the admin token.',
+          );
+        }
+        return;
+      }
+      const url = signInLinkUrl(t.url, res.data);
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify({ ...res.data, url }, null, 2)}\n`);
+        return;
+      }
+      process.stdout.write(`${url}\n`);
+      process.stderr.write(
+        `Signs in ${res.data.user.email} once, until ${res.data.expiresAt}. Anyone holding it can use it.\n`,
+      );
+    } catch (err) {
+      handleLifecycleError(err);
+    }
+  });
+
+export const hubDeviceSubcommands = [
+  loginSub,
+  logoutSub,
+  gitIdentitySub,
+  devicesCmd,
+  signInLinkSub,
+] as const;

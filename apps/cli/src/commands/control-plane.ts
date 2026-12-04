@@ -2087,6 +2087,31 @@ interface DeployOpts {
   domain?: string;
   location?: string;
   size?: string;
+  signInLinks?: boolean;
+}
+
+const SIGN_IN_LINKS_HELP =
+  "let the hub's owner mint one-time sign-in links for any member (`hub sign-in-link`), a testing aid; sets hub.signInLinks in the control box's config";
+
+/**
+ * The hub config keys a deploy or update writes into the control box's own
+ * config, from its flags. Undefined when no flag asked for a change, so the
+ * control box keeps what it has.
+ */
+export function deployHubConfig(
+  opts: { signInLinks?: boolean },
+  now: Date = new Date(),
+): Record<string, unknown> | undefined {
+  if (opts.signInLinks === undefined) return undefined;
+  // The stamp `config set` writes with the key: the hub ends every link minted
+  // before it changes (compared as a value, so the PC's clock does not matter).
+  return { 'hub.signInLinks': opts.signInLinks, 'hub.signInLinksSince': now.toISOString() };
+}
+
+/** `{ hubConfig }` for a deploy or update call, or nothing when no flag asked for a change. */
+function hubConfigOption(opts: { signInLinks?: boolean }): { hubConfig?: Record<string, unknown> } {
+  const hubConfig = deployHubConfig(opts);
+  return hubConfig ? { hubConfig } : {};
 }
 
 /**
@@ -2141,6 +2166,8 @@ const deployHetznerSub = new Command('hetzner')
     '--size <type>',
     `Hetzner server type, e.g. cx33 or ccx13 (default ${VPS_DEFAULTS.hetzner.size} in the EU, cpx21 in ash/hil, cpx22 in sin)`,
   )
+  .option('--sign-in-links', SIGN_IN_LINKS_HELP)
+  .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .action(async (opts: DeployOpts) => {
     // Tee the spinner's progress to ~/.agentbox/logs/hub-deploy.log — a deploy
     // that dies at `compose up` or on a 502 otherwise leaves nothing to read.
@@ -2188,6 +2215,7 @@ const deployHetznerSub = new Command('hetzner')
             location: placement.location,
             serverType: placement.size,
             ...(opts.domain ? { domain: opts.domain } : {}),
+            ...hubConfigOption(opts),
             log: (line) => {
               ds.message(line);
               cmdLog.write(line);
@@ -2263,6 +2291,8 @@ const deployDigitalOceanSub = new Command('digitalocean')
     '--size <slug>',
     `Droplet size slug, e.g. s-4vcpu-8gb (default ${VPS_DEFAULTS.digitalocean.size})`,
   )
+  .option('--sign-in-links', SIGN_IN_LINKS_HELP)
+  .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .action(async (opts: DeployDigitalOceanOpts) => {
     const cmdLog = openCommandLog('hub-deploy');
     try {
@@ -2320,6 +2350,7 @@ const deployDigitalOceanSub = new Command('digitalocean')
             envPath: ENV_PATH,
             source,
             ...(opts.domain ? { domain: opts.domain } : {}),
+            ...hubConfigOption(opts),
             region: placement.location,
             size: placement.size,
             log: (line) => {
@@ -2371,6 +2402,7 @@ interface UpdateOpts {
   rotateKeys?: boolean;
   rotateAdminPassword?: boolean;
   rebake?: boolean;
+  signInLinks?: boolean;
 }
 
 /**
@@ -2557,6 +2589,11 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
     }
   }
   await ensureHubApiKeyInEnv();
+  if (opts.signInLinks !== undefined) {
+    // The exposed hub reads this machine's own global config.
+    await setConfigValue('global', 'hub.signInLinks', opts.signInLinks, process.cwd());
+    log.info(`hub.signInLinks: ${String(opts.signInLinks)}`);
+  }
   const rotated = await rotateKeysBeforeUpdate(opts);
   const basesBefore = await hubFreshBases(undefined);
   const s = spinner();
@@ -2657,6 +2694,8 @@ const updateSub = new Command('update')
     'with --rotate-keys: also give the env admin a new password (their sessions end)',
   )
   .option('--rebake', 'queue a bake on the hub for every provider base the new build makes stale')
+  .option('--sign-in-links', SIGN_IN_LINKS_HELP)
+  .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .option('-y, --yes', 'skip the confirmation prompt')
   .action(async (opts: UpdateOpts) => {
     const cmdLog = openCommandLog('hub-update');
@@ -2720,6 +2759,7 @@ const updateSub = new Command('update')
         await runVpsUpdate({
           envPath: ENV_PATH,
           source,
+          ...hubConfigOption(opts),
           log: (line) => {
             ds.message(line);
             cmdLog.write(line);

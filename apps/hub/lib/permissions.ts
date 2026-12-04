@@ -210,6 +210,20 @@ export function canManageAllDevices(
 }
 
 /**
+ * Whether the caller may mint a one-time sign-in link (lib/sign-in-links.ts):
+ * only the API key together with the admin token, the credential that exists
+ * on the hub's host and the machine that set it up. Never a session (an owner
+ * in a browser must not become another member from the web UI) and never a
+ * device token (a member's laptop must not be able to sign in as anyone else).
+ */
+export function canMintSignInLinks(
+  caller: Caller,
+  proof: OwnerProof = { adminToken: false },
+): boolean {
+  return caller.actor.kind === 'api-key' && proof.adminToken;
+}
+
+/**
  * Whether the caller may revoke or rename `device`: whoever manages every
  * device; its owner signed in; the device itself (`agentbox hub logout`). A
  * stolen laptop must not be able to lock its owner's other computers out, so a

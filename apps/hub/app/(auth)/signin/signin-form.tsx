@@ -78,6 +78,18 @@ export function SignInForm({ passkeys }: { passkeys: boolean }) {
           invitation.
         </p>
       ) : null}
+      {reason === 'link-invalid' ? (
+        <p className="text-[12.5px] text-destructive">
+          That sign-in link is not valid: it was already used, it expired, or it was never issued.
+          Ask the hub owner for a new one.
+        </p>
+      ) : null}
+      {reason === 'link-refused' ? (
+        <p className="text-[12.5px] text-destructive">
+          That sign-in link can&apos;t sign this account in: it was removed from the hub, or its
+          organization requires two-step sign-in. Sign in another way.
+        </p>
+      ) : null}
       <div>
         <Label htmlFor="email">Email</Label>
         <Input

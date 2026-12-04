@@ -383,6 +383,50 @@ export const iamContract = {
     .errors(apiErrors('unauthorized', 'not_found', 'conflict'))
     .output(okSchema.extend({ removal: removalSchema.optional() })),
 
+  signInLink: hubContract
+    .route({
+      method: 'POST',
+      path: '/members/sign-in-link',
+      tags: tag('Members'),
+      summary: 'Mint a one-time sign-in link for a member (testing aid)',
+      description:
+        "Off unless the hub's machine sets `hub.signInLinks: true` (404 otherwise, and on a hub without users). Only the hub's admin credential mints: the API key together with `X-Agentbox-Admin-Token`. A signed-in session and a device token are refused (403). The link signs an existing, active member in once, within `ttlMinutes` (default 10, at most 60); a member with two-step sign-in on still gets the second step. A change of the setting or a hub restart ends every unused link, and the hub logs only a fingerprint of the link. Anyone holding the admin credential can become any member: keep it off on a hub real people use.",
+      successDescription: 'The link',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found'))
+    .input(
+      z.object(
+        {
+          user: z
+            .string({ error: 'user must be an email or a user id' })
+            .trim()
+            .min(1, 'user must be an email or a user id'),
+          ttlMinutes: z
+            .number({ error: 'ttlMinutes must be a number' })
+            .optional()
+            .describe('Default 10, at most 60'),
+          redirect: z
+            .string({ error: 'redirect must be a path' })
+            .optional()
+            .describe('A same-origin path to land on after sign-in (default `/`)'),
+        },
+        { error: 'body must be {user, ttlMinutes?, redirect?}' },
+      ),
+    )
+    .output(
+      z.object({
+        path: z.string().describe('`/api/auth/sign-in-link?token=…`, relative to the hub address'),
+        url: z
+          .string()
+          .optional()
+          .describe(
+            'The full link, when the hub knows its own address (`BETTER_AUTH_URL`, else its public URL)',
+          ),
+        expiresAt: isoDate,
+        user: z.object({ id: z.string(), email: z.string(), name: z.string() }),
+      }),
+    ),
+
   // ---------------------------------------------------------------- teams
   teams: hubContract
     .route({

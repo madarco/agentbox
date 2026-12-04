@@ -20,7 +20,8 @@ import {
   removableMember,
   updateMemberRole,
 } from './members';
-import { hasPermission } from '@/lib/permissions';
+import { canMintSignInLinks, hasPermission } from '@/lib/permissions';
+import { mintSignInLink, SignInLinkRefusal, signInLinksState } from '@/lib/sign-in-links';
 import { accessOnly, removalSlice, removalTarget, unwrapRemoval } from './removal-routes';
 import type { SignedInSession } from './context';
 import type { RemovalTarget } from './removal';
@@ -152,6 +153,30 @@ export const iamRouter = hub.iam.router({
     const target = await removalTarget(context.authDb, context.session.organizationId, m, true);
     return start(context.authDb, target, context.session);
   }),
+
+  // A testing aid, off by default. 404 first (as if the route did not exist),
+  // then the admin credential: a session or a device token never mints.
+  signInLink: p.signInLink
+    .use(withAuthDb)
+    .use(async ({ context, next }) => {
+      const state = await signInLinksState(context.authDb);
+      if (state.unavailable) throw apiError('not_found', state.unavailable);
+      if (!canMintSignInLinks(context, { adminToken: context.adminToken })) {
+        throw apiError(
+          'forbidden',
+          "only the hub's admin credential (the API key with the admin token) mints sign-in links",
+        );
+      }
+      return next({ context: { signInLinksSince: state.since } });
+    })
+    .handler(async ({ context, input }) => {
+      try {
+        return await mintSignInLink(context.authDb, input, context.signInLinksSince);
+      } catch (err) {
+        if (err instanceof SignInLinkRefusal) throw apiError(err.code, err.message);
+        throw err;
+      }
+    }),
 
   teams: p.teams.use(member({ permission: 'viewTeams' })).handler(async ({ context }) => ({
     teams: await listTeams(context.authDb, context.session.organizationId),

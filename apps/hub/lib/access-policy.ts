@@ -264,6 +264,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'your own commit identity',
   },
   {
+    methods: ['PUT'],
+    path: '/api/v1/settings/box-instructions',
+    level: 'member',
+    why: "your own box instructions (the procedure writes only the caller's)",
+  },
+  {
     methods: ['POST'],
     path: '/api/v1/me/two-factor/disable',
     level: 'member',
@@ -299,6 +305,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     path: '/api/v1/members/:id',
     level: 'owner',
     why: 'changing a role',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/members/sign-in-link',
+    level: 'owner',
+    why: 'signs in as any member; the procedure also wants the API key with the admin token',
   },
   {
     methods: ['GET'],

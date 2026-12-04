@@ -90,6 +90,7 @@ export {
 
 export {
   loadEffectiveConfig,
+  loadGlobalConfigValues,
   loadProjectAgentboxDefaults,
   setConfigWarningSink,
   type LoadEffectiveConfigOptions,

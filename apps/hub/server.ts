@@ -651,6 +651,9 @@ async function main(): Promise<void> {
   if (bootMode === 'password') {
     const { ensureAuthReady } = await import('./lib/auth');
     await ensureAuthReady();
+    // No one-time sign-in link survives a restart (lib/sign-in-links.ts).
+    const { endSignInLinksAtStart } = await import('./lib/sign-in-links');
+    await endSignInLinksAtStart(await (await import('./lib/db/index')).getAuthDb());
     process.stdout.write('agentbox-hub: auth ready\n');
     // Enrolled PCs (`agentbox hub login`). Only a password profile has an owner to
     // approve them; a local single-PC hub needs no enrollment at all.
@@ -1089,6 +1092,20 @@ async function main(): Promise<void> {
     }).catch((e: unknown) => {
       warn(`owners: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
     });
+    // The box instructions from before users become the first owner's, so a
+    // box with no owner never gets them (box-instructions-store.ts).
+    await people
+      .firstOwnerId()
+      .then(async (owner) => {
+        if (!owner) return;
+        const r = await sandboxCore.adoptHubWideBoxInstructions(owner);
+        if (r) warn(`box instructions: the hub-wide text was ${r} for user ${owner}`);
+      })
+      .catch((e: unknown) => {
+        warn(
+          `box instructions: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
     await import('./app/(subscriptions)/lib/account-owners')
       .then((m) =>
         m.backfillAccountOwners({
