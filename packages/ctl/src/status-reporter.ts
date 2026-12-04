@@ -124,6 +124,8 @@ export class StatusReporter {
   private readonly agents = new Map<AgentId, AgentRuntimeState>();
   /** Last-seen tmux liveness per agent, for the running->stopped edge. */
   private readonly lastRunning = new Map<AgentId, boolean>();
+  /** Each agent's last probed pane title, reused while a probe fails. */
+  private readonly lastTitle = new Map<AgentId, string | null>();
   private debounceTimer: NodeJS.Timeout | null = null;
   private periodicTimer: NodeJS.Timeout | null = null;
   private readonly onChange = (): void => this.schedulePush();
@@ -401,12 +403,16 @@ export class StatusReporter {
           });
         }
         this.lastRunning.set(agent, running);
+        this.lastTitle.set(agent, probe.title);
       }
 
       const cur = this.agents.get(agent);
       if (!running && (!cur || cur.state === 'unknown')) continue;
 
-      const title = probe.title ? cleanPaneTitle(probe.title, paneTitle) : null;
+      // A failed probe has no title either: keep the last one, so the title and
+      // the session id resolved from it do not flicker.
+      const rawTitle = probe.probeFailed ? (this.lastTitle.get(agent) ?? null) : probe.title;
+      const title = rawTitle ? cleanPaneTitle(rawTitle, paneTitle) : null;
       const sessionId = this.currentSessionId(agent, cur?.sessionId, title, running);
       const entry: AgentStatusEntry = {
         state: cur?.state ?? 'unknown',

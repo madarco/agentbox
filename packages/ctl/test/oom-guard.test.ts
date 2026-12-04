@@ -57,8 +57,9 @@ describe('planOomAdjust', () => {
       2210: OOM_ADJ_DAEMON,
       2086: OOM_ADJ_DAEMON,
       2208: OOM_ADJ_DAEMON,
-      2280: OOM_ADJ_DAEMON,
       2209: OOM_ADJ_AGENT,
+      // ctl's MCP bridge is the agent's, as protected as the agent
+      2280: OOM_ADJ_AGENT,
       // tools: the agent's commands, ctl's service, the other pane, a one-shot hook
       2090: OOM_ADJ_TOOL,
       2281: OOM_ADJ_TOOL,
@@ -152,6 +153,47 @@ describe('planOomAdjust', () => {
     expect(plan[11]).toBe(OOM_ADJ_AGENT);
     expect(plan[13]).toBe(OOM_ADJ_AGENT);
     expect(plan[12]).toBe(OOM_ADJ_TOOL);
+  });
+
+  it('raises the build a user runs in the pane shell left after the agent exited', () => {
+    // `bash -lc '...; claude; exec bash'`: claude is gone, pnpm is bash's only child.
+    const procs = [
+      proc(10, 1, 'tmux: server', ['tmux']),
+      proc(11, 10, 'bash', ['bash']),
+      proc(12, 11, 'MainThread', ['node', '/usr/bin/pnpm', 'build']),
+    ];
+    const plan = adjOf(planOomAdjust(procs, [{ agent: 'claude', panePid: 11 }]));
+    expect(plan[11]).toBe(OOM_ADJ_AGENT);
+    expect(plan[12]).toBe(OOM_ADJ_TOOL);
+  });
+
+  it('keeps an agent someone set lower than -500 on purpose', () => {
+    const procs = [
+      proc(10, 1, 'tmux: server', ['tmux'], OOM_ADJ_DAEMON),
+      proc(11, 10, 'claude', ['claude'], -1000),
+    ];
+    expect(planOomAdjust(procs, [{ agent: 'claude', panePid: 11 }])).toEqual([]);
+  });
+
+  it("protects a service agent's unit under ctl, and still raises ctl's other services", () => {
+    const procs = [
+      proc(20, 1, 'MainThread', ['node', '/usr/local/bin/agentbox-ctl', 'daemon']),
+      // `bash -c 'openclaw gateway'` execs straight into the gateway
+      proc(21, 20, 'MainThread', ['node', '/usr/local/bin/openclaw', 'gateway']),
+      proc(22, 21, 'bash', ['bash', '-c', 'npm test']), // a command the gateway runs
+      proc(23, 20, 'MainThread', ['node', 'server.js']), // an agentbox.yaml service
+    ];
+    const plan = adjOf(planOomAdjust(procs, [], [{ agent: 'openclaw', panePid: 21 }]));
+    expect(plan).toEqual({
+      20: OOM_ADJ_DAEMON,
+      21: OOM_ADJ_AGENT,
+      22: OOM_ADJ_TOOL,
+      23: OOM_ADJ_TOOL,
+    });
+    // tmux not answering does not drop the service agent's protection
+    expect(adjOf(planOomAdjust(procs, null, [{ agent: 'openclaw', panePid: 21 }]))[21]).toBe(
+      OOM_ADJ_AGENT,
+    );
   });
 
   it('does not take `pip` or `ping` for the pi agent', () => {
@@ -256,7 +298,7 @@ describe('OomGuard.sweep', () => {
     });
   });
 
-  it('does not retry a write that needs root on a box without sudo (docker)', () => {
+  it('does not retry a write that needs root on a box without passwordless sudo', () => {
     const t = guard({ procs: table(), denied: new Set([10, 11]), privileged: null });
     const first = t.g.sweep();
     expect(adjOf(first)).toEqual({ 12: OOM_ADJ_TOOL, 21: OOM_ADJ_TOOL });

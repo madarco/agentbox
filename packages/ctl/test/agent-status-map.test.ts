@@ -20,7 +20,8 @@ vi.mock('../src/tmux.js', () => ({
       ...(PROBE_FAILS.has(sessionName) ? { probeFailed: true } : {}),
       sessionName,
       startedAt: null,
-      title: TITLES.get(sessionName) ?? null,
+      // A failed probe learns no title, as the real one.
+      title: PROBE_FAILS.has(sessionName) ? null : (TITLES.get(sessionName) ?? null),
     }),
 }));
 
@@ -207,6 +208,7 @@ describe('snapshot agent map', () => {
     // about the agent; it must not erase a question the user still has to answer.
     RUNNING.clear();
     RUNNING.add('claude');
+    TITLES.set('claude', 'Fix the login page');
     const { reporter, posted } = makeReporter();
     const question = { questions: [{ question: 'go?', options: [] }], capturedAt: 'x' };
     reporter.setAgentState('claude', 'question', { question });
@@ -215,7 +217,9 @@ describe('snapshot agent map', () => {
     const during = await latest(reporter, posted);
     expect(during.agents?.claude?.state).toBe('question');
     expect(during.agents?.claude?.sessionRunning).toBe(true);
+    expect(during.agents?.claude?.sessionTitle).toBe('Fix the login page');
     PROBE_FAILS.clear();
+    TITLES.clear();
     const after = await latest(reporter, posted);
     expect(after.agents?.claude?.state).toBe('question');
     expect(after.agents?.claude?.question).toEqual(question);

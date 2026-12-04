@@ -13,11 +13,14 @@
 // module, the cloud attach path, the detached queue launcher), while ctl is the
 // one process every box on every provider runs.
 //
-// Lowering a value needs CAP_SYS_RESOURCE (root, through `sudo -n`); raising one
-// a process owns needs nothing. A docker box has neither sudo nor that
-// capability, so there only the raise half applies: the agent stays at 0 and
-// every tool command goes to +500, which is still enough to make a build the
-// kernel's first choice.
+// Lowering a value needs CAP_SYS_RESOURCE (root, through `sudo -n`). Raising
+// needs only write access to `/proc/<pid>/oom_score_adj`, which the box user
+// has for its own processes EXCEPT node ones: every box image gives node
+// `cap_net_bind_service`, which makes a node process non-dumpable and its /proc
+// files root-owned, so raising a node build goes through sudo too. A docker
+// box has sudo but no CAP_SYS_RESOURCE: raises land, lowers fail (once per
+// pid, never retried), so the agent stays at 0 and every tool command goes to
+// +500, which is still enough to make a build the kernel's first choice.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -39,7 +42,7 @@ export interface ProcInfo {
   adj: number;
 }
 
-/** One agent tmux session's pane process. */
+/** Where an agent starts: its tmux session's pane process, or a service agent's unit process. */
 export interface AgentPane {
   agent: string;
   panePid: number;
@@ -77,18 +80,29 @@ function isTmuxServer(p: ProcInfo): boolean {
   return p.comm === 'tmux: server';
 }
 
-/** The long-lived ctl processes. A one-shot `agentbox-ctl claude-state` hook is left as a tool. */
-const CTL_DAEMON_SUBCOMMANDS = new Set(['daemon', 'mcp']);
+/**
+ * The long-lived ctl processes. `mcp` is the agent's MCP bridge, which the agent
+ * spawns: as protected as the agent, not more. A one-shot `agentbox-ctl
+ * claude-state` hook is left as a tool.
+ */
+const CTL_ROLES = new Map<string, OomRole>([
+  ['daemon', 'daemon'],
+  ['mcp', 'agent'],
+]);
 
 /** What a node process's comm reads as: node >= 22 renames its main thread. */
 const NODE_COMMS = new Set(['MainThread', 'node', 'agentbox-ctl']);
 
-function isCtl(p: ProcInfo): boolean {
+function ctlRole(p: ProcInfo): OomRole | undefined {
   // comm cannot tell ctl from any other node process; argv can:
   // `node /usr/local/bin/agentbox-ctl daemon`.
-  if (!NODE_COMMS.has(p.comm)) return false;
+  if (!NODE_COMMS.has(p.comm)) return undefined;
   const i = p.argv.slice(0, 2).findIndex((a) => basename(a) === 'agentbox-ctl');
-  return i !== -1 && CTL_DAEMON_SUBCOMMANDS.has(p.argv[i + 1] ?? '');
+  return i === -1 ? undefined : CTL_ROLES.get(p.argv[i + 1] ?? '');
+}
+
+function isCtlDaemon(p: ProcInfo): boolean {
+  return ctlRole(p) === 'daemon';
 }
 
 /** The box user's systemd and session bus; the system bus is not ours to move. */
@@ -104,7 +118,9 @@ function namesAgent(name: string, agent: string): boolean {
 }
 
 /**
- * Whether a process is the agent's own program rather than a tool it runs:
+ * Whether a process is the agent's own program rather than a tool it runs.
+ * Only a process that names the agent counts: a wrapper shell's lone child may
+ * as well be the `pnpm build` a user typed after the agent exited.
  * codex's npm launcher (`codex.js` under node) runs its native `codex-<target>`
  * binary as a child. Matched on the agent id, never on "same comm as the
  * parent": node-based agents (pi) and a `node build.js` tool share the comm
@@ -118,25 +134,28 @@ function isAgentProgram(p: ProcInfo, agent: string): boolean {
 /**
  * The `oom_score_adj` writes that bring the process table to the policy. Pure.
  *
- * - daemon (-900): tmux servers, the long-lived agentbox-ctl processes, the
- *   box user's systemd and session bus.
- * - agent (-500): each agent pane's launch chain (wrappers down to the agent)
- *   and the agent's own re-execs.
+ * - daemon (-900): tmux servers, the agentbox-ctl daemon, the box user's
+ *   systemd and session bus.
+ * - agent (-500): each agent pane's (or service agent unit's) launch chain
+ *   (wrappers down to the agent), the agent's own re-execs, and ctl's MCP bridge.
  * - tool (>= +500): every other descendant of a tmux pane, of ctl, or of an
  *   agent: the agent's commands, ctl's services and tasks, other panes' work.
  *
  * `panes` null means the pane -> session mapping is unknown (tmux did not
  * answer): nothing under a tmux server is touched then, because the agent
- * itself would read as a tool. A pane process that is not a watched agent's is
+ * itself would read as a tool. `services` are the unit processes of service
+ * agents (openclaw), children of ctl, protected like a pane. A pane process that is not a watched agent's is
  * never raised either (an agent whose session ctl has not learned yet); only
  * what runs inside it is.
  *
  * Never raises a protected process that is already lower, and never lowers a
- * tool that is already higher: a value someone set on purpose is kept.
+ * tool that is already higher: a value someone set on purpose is kept. The one
+ * exception is an agent process at exactly -900, which it inherited from tmux.
  */
 export function planOomAdjust(
   procs: readonly ProcInfo[],
   panes: readonly AgentPane[] | null,
+  services: readonly AgentPane[] = [],
 ): PlannedAdj[] {
   const byPid = new Map<number, ProcInfo>();
   const children = new Map<number, ProcInfo[]>();
@@ -150,14 +169,17 @@ export function planOomAdjust(
 
   const role = new Map<number, OomRole>();
   for (const p of procs) {
-    if (isTmuxServer(p) || isCtl(p) || isSessionDaemon(p)) role.set(p.pid, 'daemon');
+    if (isTmuxServer(p) || isSessionDaemon(p)) role.set(p.pid, 'daemon');
+    else {
+      const r = ctlRole(p);
+      if (r) role.set(p.pid, r);
+    }
   }
 
   // The agent chain of each watched pane: wrappers stay in it, and a wrapper's
-  // non-wrapper child is the agent when it names the agent, or when it is the
-  // wrapper's only such child (an agent whose binary is named otherwise). A
-  // `bash` pane running `pnpm build` beside the agent is not the agent.
-  for (const { agent, panePid } of panes ?? []) {
+  // non-wrapper child is the agent only when it names the agent. A `bash` pane
+  // running `pnpm build` beside (or after) the agent is not the agent.
+  for (const { agent, panePid } of [...(panes ?? []), ...services]) {
     const pane = byPid.get(panePid);
     if (!pane || role.has(pane.pid)) continue;
     const chain = (p: ProcInfo): void => {
@@ -166,12 +188,10 @@ export function planOomAdjust(
         reexecs(p);
         return;
       }
-      const cands = kids(p.pid).filter((c) => !role.has(c.pid));
-      const wrappers = cands.filter((c) => WRAPPER_COMMS.has(c.comm));
-      const others = cands.filter((c) => !WRAPPER_COMMS.has(c.comm));
-      const named = others.filter((c) => isAgentProgram(c, agent));
-      for (const c of wrappers) chain(c);
-      for (const c of named.length > 0 ? named : others.length === 1 ? others : []) chain(c);
+      for (const c of kids(p.pid)) {
+        if (role.has(c.pid)) continue;
+        if (WRAPPER_COMMS.has(c.comm) || isAgentProgram(c, agent)) chain(c);
+      }
     };
     const reexecs = (p: ProcInfo): void => {
       for (const c of kids(p.pid)) {
@@ -196,7 +216,7 @@ export function planOomAdjust(
       // A user unit started after the guard lowered systemd inherits -900;
       // anything the unit set for itself is left as it is.
       for (const c of kids(p.pid)) if (!role.has(c.pid) && c.adj <= OOM_ADJ_DAEMON) stack.push(c);
-    } else if (r === 'daemon') stack.push(...kids(p.pid));
+    } else if (r === 'daemon' && isCtlDaemon(p)) stack.push(...kids(p.pid));
   }
   while (stack.length > 0) {
     const p = stack.pop()!;
@@ -214,9 +234,9 @@ export function planOomAdjust(
       continue;
     }
     const target = r === 'daemon' ? OOM_ADJ_DAEMON : OOM_ADJ_AGENT;
-    // An agent's wrapper forked from tmux inherits -900; bring it up to -500, but
-    // never above: protected processes move only toward their target.
-    if (r === 'agent' ? p.adj !== target : p.adj > target) {
+    // An agent's wrapper forked from tmux inherits -900; bring it up to -500.
+    // Otherwise protected processes move only toward their target.
+    if (p.adj > target || (r === 'agent' && p.adj === OOM_ADJ_DAEMON)) {
       out.push({ pid: p.pid, adj: target, role: r });
     }
   }
@@ -306,7 +326,20 @@ const writeDirect: DirectWrite = (pid, adj) => {
  */
 export type PrivilegedWrite = (writes: readonly PlannedAdj[]) => Set<number> | null;
 
+/** Writes per `sudo` call: one `sh -c` argument must stay under MAX_ARG_STRLEN (128 KiB). */
+const SUDO_CHUNK = 500;
+
 const writeWithSudo: PrivilegedWrite = (writes) => {
+  const failed = new Set<number>();
+  for (let i = 0; i < writes.length; i += SUDO_CHUNK) {
+    const r = writeChunkWithSudo(writes.slice(i, i + SUDO_CHUNK));
+    if (r === null) return null;
+    for (const pid of r) failed.add(pid);
+  }
+  return failed;
+};
+
+function writeChunkWithSudo(writes: readonly PlannedAdj[]): Set<number> | null {
   // pid and adj are integers we produced, so the script needs no quoting.
   const script = writes
     .map(
@@ -327,7 +360,7 @@ const writeWithSudo: PrivilegedWrite = (writes) => {
       .map((l) => Number.parseInt(l, 10))
       .filter((n) => Number.isInteger(n)),
   );
-};
+}
 
 /** true / false when sudo answered, undefined when it could not (timeout, spawn hiccup): ask again later. */
 function hasPasswordlessSudo(): boolean | undefined {
@@ -341,6 +374,8 @@ function hasPasswordlessSudo(): boolean | undefined {
 export interface OomGuardOptions {
   /** Agent tmux sessions to protect; read on every sweep, so a later setSessions is seen. */
   sessionNames: () => readonly { agent: string; sessionName: string }[];
+  /** The running unit processes of service agents (openclaw), which have no tmux pane. */
+  agentServices?: () => readonly AgentPane[];
   intervalMs?: number;
   readProcs?: () => ProcInfo[];
   /** `session_name -> pane_pid` rows of every tmux pane, or null when tmux is not up. */
@@ -429,7 +464,7 @@ export class OomGuard {
   /** One pass; answers the writes that landed (tests, and the daemon's first-sweep log). */
   sweep(): PlannedAdj[] {
     const procs = this.readProcs();
-    const plan = planOomAdjust(procs, this.agentPanes(procs));
+    const plan = planOomAdjust(procs, this.agentPanes(procs), this.opts.agentServices?.() ?? []);
     const live = new Set(procs.map((p) => p.pid));
     for (const pid of this.failed.keys()) if (!live.has(pid)) this.failed.delete(pid);
 

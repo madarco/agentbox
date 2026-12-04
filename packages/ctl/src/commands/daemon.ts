@@ -111,6 +111,15 @@ export const daemonCommand = new Command('daemon')
         ? null
         : new OomGuard({
             sessionNames: () => reporter.watchedSessions(),
+            // A service agent (openclaw) is one of ctl's own units: without this
+            // it would be raised to +500 with the builds.
+            agentServices: () =>
+              agentUnits.flatMap((u) =>
+                u.services.flatMap((s) => {
+                  const pid = sup.get(s.name)?.getStatus().pid;
+                  return pid ? [{ agent: u.agent, panePid: pid }] : [];
+                }),
+              ),
             log: (line) => process.stderr.write(`agentbox-ctl: ${line}\n`),
           });
     try {
