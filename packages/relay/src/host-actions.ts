@@ -43,12 +43,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { boxFetchFromHost, parseFetchFlags } from './fetch-bundle.js';
 import {
   isResolvedBranch,
   isScratchBranch,
   landRefspec,
   parseDownloadKind,
-  BOX_REAL_GIT,
   pushDestructiveReason,
   realpathSafe,
   realGit,
@@ -2374,12 +2374,33 @@ async function runGitRpc(
         stderr: pushStderr,
       };
     }
-    // git.fetch: host fetches origin, bundles, uploads, sandbox fetches.
-    // A scratch repo has no configured remote, so fetch the registered URL
-    // straight into the remote-tracking namespace the bundle step reads back.
+    // git.fetch: the host fetches the remote, then the box's
+    // `refs/remotes/<remote>/*` are made to mirror the host's (fetch-bundle.ts).
+    // Both host shapes leave the remote's view in the same namespace: a
+    // checkout through its own remote, a scratch repo (no remotes) by mapping
+    // the registered URL's branches there. The box's argv never reaches the
+    // host's git: each supported flag is mapped here, anything else refused.
+    const flags = parseFetchFlags(params.args ?? []);
+    if ('error' in flags) return { exitCode: 2, stdout: '', stderr: `${flags.error}\n` };
     const fetchArgs = repo.scratch
-      ? ['-C', repo.dir, 'fetch', repo.remote, '+refs/heads/*:refs/remotes/origin/*', '--tags']
-      : ['-C', repo.dir, 'fetch', repo.remote];
+      ? [
+          '-C',
+          repo.dir,
+          'fetch',
+          ...(flags.dryRun ? ['--dry-run'] : []),
+          repo.remote,
+          `+refs/heads/*:refs/remotes/${remoteName}/*`,
+          '--tags',
+        ]
+      : [
+          '-C',
+          repo.dir,
+          'fetch',
+          ...(flags.prune ? ['--prune'] : []),
+          ...(flags.tags === 'all' ? ['--tags'] : []),
+          ...(flags.dryRun ? ['--dry-run'] : []),
+          repo.remote,
+        ];
     const hostFetch = await execa(realGit(), fetchArgs, {
       reject: false,
       env: gitEnv,
@@ -2391,41 +2412,36 @@ async function runGitRpc(
         stderr: `host git fetch failed: ${hostFetch.stderr ?? ''}`,
       };
     }
-    // Bundle origin's remote-tracking refs so the sandbox sees the updates.
-    const bundle = await execa(
-      realGit(),
-      ['-C', repo.dir, 'bundle', 'create', hostBundle, `--all`],
-      {
-        reject: false,
-      },
-    );
-    if (bundle.exitCode !== 0) {
+    if (flags.dryRun) {
+      // What the host would fetch; the box is not touched.
       return {
-        exitCode: bundle.exitCode ?? 1,
-        stdout: '',
-        stderr: `host git bundle create failed: ${bundle.stderr ?? ''}`,
+        exitCode: 0,
+        stdout: hostFetch.stdout ?? '',
+        stderr: `${hostFetch.stderr ?? ''}${hostFetch.stderr ? '\n' : ''}(dry run: nothing changed in the box)\n`,
       };
     }
-    await backend.uploadFile(handle, hostBundle, remoteBundle);
-    // The real git, not PATH's: the box's git shim is first on PATH and
-    // refuses this argv (a positional bundle path) as it would the agent's.
-    const sandboxFetch = await backend.exec(
+    return await boxFetchFromHost({
+      backend,
       handle,
-      `${BOX_REAL_GIT} -C ${shellQuote(containerPath)} fetch ${shellQuote(remoteBundle)} '+refs/heads/*:refs/remotes/origin/*' --tags`,
-    );
-    return {
-      exitCode: sandboxFetch.exitCode,
-      stdout: sandboxFetch.stdout,
-      stderr: sandboxFetch.stderr,
-    };
+      repoDir: repo.dir,
+      containerPath,
+      remoteName,
+      scratch: repo.scratch,
+      flags,
+      stage,
+      log: deps.log,
+    });
   } finally {
     await rm(stage, { recursive: true, force: true });
     await repo.cleanup().catch(() => {
       /* best-effort */
     });
-    await backend.exec(handle, `rm -f ${shellQuote(remoteBundle)}`).catch(() => {
-      /* best-effort */
-    });
+    // Only a push used this path; a fetch cleans up its own per-RPC files.
+    if (action.method === 'git.push') {
+      await backend.exec(handle, `rm -f ${shellQuote(remoteBundle)}`).catch(() => {
+        /* best-effort */
+      });
+    }
   }
 }
 

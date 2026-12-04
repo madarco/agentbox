@@ -610,6 +610,12 @@ the host workspace into the sandbox:
    the root repo and every nested git repo (1.4). Default cap: last 200
    commits, redo at 100 if the resulting tar exceeds 20 MB. Override via
    `box.bundleDepth` / `--bundle-depth <n>` (0 = full history) (1.3).
+   The clone names the host's LOCAL branches `origin/*`; each is then
+   repointed at the host's own `refs/remotes/origin/<b>` (fetched at the same
+   depth when the clone lacks it) or dropped when the host has none, so a
+   new box does not report the host's unpushed commits as on the remote;
+   `origin/HEAD` then names the host's `origin/HEAD`, its branch brought in
+   the same way (`alignCloneOriginRefs`).
 2. `git stash create` + `git ls-files --others` on the host capture the
    user's uncommitted changes; the stash SHA is fetched into the shallow
    clone under `refs/remotes/origin/agentbox-carryover/stash`, untracked
@@ -718,6 +724,41 @@ supported" error so the in-box RPC unblocks):
   shallow boundary) and the host fetches the bundle's prerequisites from the
   registered origin at depth 1 before taking the bundle
   (`packages/relay/src/push-bundle.ts`).
+  `git.fetch` goes the other way: the host fetches the remote (a scratch
+  repo maps the remote's branches into `refs/remotes/<remote>/*` too), then
+  the box's `refs/remotes/<remote>/*` are made to mirror the host's: updated,
+  created and pruned to the host's view (a box ref the host's fetch refspec
+  cannot produce, e.g. on a single-branch host, is never pruned); the box's
+  `refs/heads/*` are never written, and its `refs/remotes/<remote>/HEAD` only
+  re-pointed with the host's (or removed when left pointing at a pruned
+  branch the host has no default for). Tags auto-follow: a host tag
+  whose target is reachable from a remote tip but from nothing the box holds
+  (`for-each-ref --merged/--no-merged`), so it rides the thin bundle with no
+  prerequisite of its own (a host-local tag on such a commit does ship;
+  one on a host-local branch never does); `--tags` adds the rest in a
+  separate best-effort bundle; box tags move only with `--force` and are
+  pruned only with `--prune --prune-tags`. Host-only local branches are not
+  shipped. The bundle is thin and carries objects only: the
+  box reports its remote-tracking tips, tags and HEAD, and the host bundles
+  what it lacks `--not` those (`bundle create` drops a ref whose tip is
+  excluded, so the refs travel separately, through `update-ref --stdin`). A shallow box that cannot take it, or lacks an old tip, gets
+  a second bundle of just the still-missing remote refs, without exclusions.
+  The box's fetch argv never reaches the host's git: `parseFetchFlags`
+  honours `--prune`, `--prune-tags` (box tags, with `--prune`), `--tags` /
+  `--no-tags`, `--force` (tags), `--dry-run` (the host's own `fetch
+  --dry-run`, box untouched) and the output flags, and refuses the rest
+  (exit 2). Deletes are applied in their own transaction before the
+  updates, as `git fetch --prune` does, so `feature` and `feature/x` can
+  replace each other. `refs/remotes/<remote>/HEAD` follows the host's
+  (which git >= 2.48 re-creates on every host fetch, `followRemoteHEAD`;
+  older git keeps whatever the clone set). A
+  bundle fetch that fails counts every required commit as missing (a failed
+  connectivity check has already written its objects), and a tag is created
+  only when it peels to an object the box has. Round 2 ships the full history
+  of every branch still missing, once. The box-side
+  files are named per RPC (`/tmp/agentbox-rpc-fetch-<token>.*`), and the
+  temporary object refs are dropped even when the final transaction fails
+  (`packages/relay/src/fetch-bundle.ts`).
 - `cp.toHost` / `cp.fromHost` — via `uploadToCloudBox` /
   `downloadFromCloudBox` from sandbox-cloud, gated by `askPrompt`. On a
   **control box** these are brokered instead of executed: the files are on the

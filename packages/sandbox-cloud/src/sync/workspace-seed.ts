@@ -923,6 +923,7 @@ async function runShallowClone(
   if (fromBranch) cloneArgs.push('--branch', fromBranch);
   cloneArgs.push(`file://${hostRepo}`, cloneDir);
   await execa(realGit(), cloneArgs);
+  await alignCloneOriginRefs(hostRepo, cloneDir, depth);
   if (includeStashRef) {
     // Soft-fail: the stash commit's parents could in principle fall outside
     // a very shallow window; the in-box `stash apply` already soft-fails,
@@ -934,6 +935,61 @@ async function runShallowClone(
       `+${STASH_CARRYOVER_REF}:refs/remotes/origin/agentbox-carryover/stash`,
     );
     await execa(realGit(), fetchArgs, { reject: false });
+  }
+}
+
+/**
+ * The clone of the host repo names the HOST's local branches `origin/*`, so a
+ * new box would claim the remote has the host's unpushed commits. Point each
+ * at the host's own `refs/remotes/origin/<b>` instead (what the host last
+ * fetched), or drop it when the host has none (a host-only branch). The box's
+ * own branch comes from the clone's `refs/heads`, which this never touches.
+ * `origin/HEAD` then names the host's `origin/HEAD` (the remote's default
+ * branch, which a pull with no upstream merges), brought in when needed.
+ */
+export async function alignCloneOriginRefs(
+  hostRepo: string,
+  cloneDir: string,
+  depth: number | null,
+): Promise<void> {
+  const git = (dir: string, ...a: string[]) =>
+    execa(realGit(), ['-C', dir, ...a], { reject: false });
+  const list = await git(cloneDir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/');
+  const head = 'refs/remotes/origin/HEAD';
+  const refs = (list.stdout ?? '').split('\n').filter((r) => r && r !== head);
+  for (const ref of refs) await mirrorHostRef(ref);
+
+  const target = await git(hostRepo, 'symbolic-ref', '--quiet', head);
+  const defaultRef = (target.stdout ?? '').trim();
+  if (target.exitCode === 0 && defaultRef && (await mirrorHostRef(defaultRef))) {
+    await git(cloneDir, 'symbolic-ref', head, defaultRef);
+    return;
+  }
+  // No default the host knows: never leave `origin/HEAD` pointing nowhere.
+  if ((await git(cloneDir, 'rev-parse', '--quiet', '--verify', head)).exitCode !== 0) {
+    await git(cloneDir, 'update-ref', '-d', '--no-deref', head);
+  }
+
+  /** Set the clone's `ref` to the host's; false (and no ref) when the host has none. */
+  async function mirrorHostRef(ref: string): Promise<boolean> {
+    const upstream = await git(hostRepo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+    const sha = (upstream.stdout ?? '').trim();
+    if (upstream.exitCode !== 0 || !sha) {
+      await git(cloneDir, 'update-ref', '-d', ref);
+      return false;
+    }
+    if ((await git(cloneDir, 'cat-file', '-e', `${sha}^{commit}`)).exitCode === 0) {
+      return (await git(cloneDir, 'update-ref', ref, sha)).exitCode === 0;
+    }
+    // Upstream is ahead of (or diverged from) the host's branch: fetch it at the
+    // clone's depth. On failure drop the ref rather than leave the host's branch
+    // posing as the remote's; the box's first fetch brings it.
+    const fetchArgs = ['fetch', '--quiet', '--no-tags'];
+    if (depth !== null) fetchArgs.push(`--depth=${String(depth)}`);
+    fetchArgs.push(`file://${hostRepo}`, `+${ref}:${ref}`);
+    if ((await git(cloneDir, ...fetchArgs)).exitCode === 0) return true;
+    await git(cloneDir, 'update-ref', '-d', ref);
+    return false;
   }
 }
 
