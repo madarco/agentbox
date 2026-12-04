@@ -315,7 +315,7 @@ agentbox hub deploy hetzner --package nightly           # a different npm spec
 
 A CLI you built yourself from the monorepo has no published version to install, so it falls back to building `nightly` automatically.
 
-A source build runs the hub from the same bundle layout the npm package ships, and the image build stops, naming the module, if the hub could not load one of its dependencies there. The control box's data directory and its `.env` stay out of the image: the build never copies them, even though they live inside the clone on the VPS.
+A source build packs the CLI it just built and installs that package with npm, the same way the default deploy installs the published one, so `--ref` and `--package` run the hub from the same kind of install. Like the published package, it takes the newest dependency versions the CLI's ranges allow at build time, not the versions in the ref's lockfile. The image build stops, naming the module, if the hub could not load one of its dependencies there. The control box's data directory and its `.env` stay out of the image: the build never copies them, even though they live inside the clone on the VPS.
 
 <Callout type="warn" title="Building from source pins you to that ref">
   The deploy is a two-sided contract: with `--ref`, the VPS builds `apps/hub` from the cloned ref
