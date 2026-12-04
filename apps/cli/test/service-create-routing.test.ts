@@ -52,7 +52,7 @@ describe('service-agent create routing', () => {
     expect(SRC).toContain('box = adopted;');
     // `null` back means the control box is not fully configured for this create,
     // so the local build below is the fallback, not a second box.
-    expect(SRC).toContain('let adopted: BoxRecord | null = null;');
+    expect(SRC).toContain('let adopted: BoxRecord | HubBoxForOther | null = null;');
   });
 
   it('the hub create carries the approved carry, the name and the model auth', () => {

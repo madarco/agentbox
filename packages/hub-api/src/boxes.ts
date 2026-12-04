@@ -610,6 +610,14 @@ export const createBoxSchema = z.object({
       "The member the box is for, on a hub with users: it runs in that person's context. Default: the caller (with `managerId`, the manager's owner). A user who is not a member of the caller's organization is refused. Who asked is recorded as `createdBy` from the caller, never from the body.",
     )
     .optional(),
+  ownerEmail: z
+    .string()
+    .min(3)
+    .max(320)
+    .describe(
+      "The same member as `ownerUserId`, named by email (any case), as `agentbox <agent> --owner a@example.com` sends it. Give one of the two. An email that is no member of the caller's organization is refused (400).",
+    )
+    .optional(),
   opts: z
     .looseObject({
       snapshot: z

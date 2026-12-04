@@ -107,6 +107,7 @@ export {
   accountIdProblem,
   normalizeAccountName,
   accountKindProblem,
+  accountTokenProblem,
   accountSecretPath,
   agentAccountKinds,
   agentIdProblem,

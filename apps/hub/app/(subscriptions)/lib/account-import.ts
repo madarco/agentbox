@@ -13,6 +13,7 @@ import {
   ACCOUNTS_CUSTODY_SEGMENT,
   accountCustodyPath,
   accountIdProblem,
+  accountTokenProblem,
   accountSecretPath,
   agentAccountKinds,
   DEFAULT_ACCOUNT_ID,
@@ -527,8 +528,11 @@ export function importItemProblem(item: unknown, specs = AGENT_SYNC_SPECS): stri
   if (i.kind === 'login' && !isRealAgentCredential(spec.id, i.secret)) {
     return `not a usable ${spec.id} login`;
   }
-  if (i.kind !== 'login' && decodePastedSecret(i.secret)?.kind !== i.kind) {
-    return `a ${i.kind} secret must be its {kind, token} encoding`;
+  if (i.kind !== 'login') {
+    const pasted = decodePastedSecret(i.secret);
+    if (pasted?.kind !== i.kind) return `a ${i.kind} secret must be its {kind, token} encoding`;
+    const shape = accountTokenProblem(spec, i.kind, pasted.token);
+    if (shape) return shape;
   }
   if (typeof i.machine !== 'string' || i.machine.length === 0) return 'machine is required';
   if (i.machine.includes('/') || i.machine.includes('..')) return 'machine is not a machine id';

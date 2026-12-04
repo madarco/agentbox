@@ -289,6 +289,7 @@ export const boxesRouter = hub.boxes.router({
     const stamp = await resolveCreateOwner({
       caller: ownerCaller(context),
       ...(value.ownerUserId ? { requested: value.ownerUserId } : {}),
+      ...(value.ownerEmail ? { requestedEmail: value.ownerEmail } : {}),
       ...(managerOwner ? { inherited: managerOwner } : {}),
     });
     const tasks = input?.body?.tasks;

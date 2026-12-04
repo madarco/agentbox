@@ -35,6 +35,13 @@
         "negate": false
       },
       {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--host-snapshot",
         "description": "APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)",
         "defaultValue": null,
@@ -561,6 +568,13 @@
       {
         "flags": "--tasks <ids>",
         "description": "comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -1139,6 +1153,13 @@
         "negate": true
       },
       {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--timeout <seconds>",
         "description": "how long to wait for the service to report ready",
         "defaultValue": "180",
@@ -1348,6 +1369,13 @@
       {
         "flags": "--tasks <ids>",
         "description": "comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -1851,6 +1879,13 @@
       {
         "flags": "--tasks <ids>",
         "description": "comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false

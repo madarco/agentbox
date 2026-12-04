@@ -3,8 +3,8 @@
  * remote hub with its own revocable token (multi-PC Phase 1b), instead of copying
  * the hub-wide shared secrets in `control-plane.env` onto every machine.
  *
- * `login` is a device-code flow: the hub opens a short code, the owner approves
- * it on the hub's Devices page (signed in with the admin password), and the poll
+ * `login` is a device-code flow: the hub opens a short code, the person approves
+ * it on the hub's Devices page (signed in as themselves), and the poll
  * here receives the token once. It lands in `~/.agentbox/control-plane/device.json`
  * (0600), which the CLI and the relay read wherever they used the shared keys.
  * A local single-PC hub needs none of this.
@@ -64,6 +64,19 @@ interface LoginOpts {
   browser?: boolean;
 }
 
+/**
+ * What `hub login` asks for. Each person approves their own computer, signed in
+ * as themselves (an owner or admin may approve anyone's), so it names no role.
+ */
+export function approvalNote(link: string, userCode: string, label: string): string {
+  return (
+    `Approve this computer on the hub's Devices page, signed in as yourself:\n\n` +
+    `  ${link}\n\n` +
+    `Code: ${userCode}   (${label})\n\n` +
+    'Check the code matches before approving. The link works from any machine.'
+  );
+}
+
 const loginSub = new Command('login')
   .description('Enroll this computer on a remote hub with its own revocable token')
   .argument('[url]', 'the hub URL (default: relay.controlPlaneUrl)')
@@ -106,13 +119,7 @@ const loginSub = new Command('login')
       }
       const { deviceCode, userCode, verificationPath, expiresIn, interval } = started.data;
       const link = `${url}${verificationPath}`;
-      note(
-        `Approve this computer on the hub's Devices page (signed in as the owner):\n\n` +
-          `  ${link}\n\n` +
-          `Code: ${userCode}   (${label})\n\n` +
-          'Check the code matches before approving. The link works from any machine.',
-        'Device login',
-      );
+      note(approvalNote(link, userCode, label), 'Device login');
       if (opts.browser !== false) openInBrowser(link);
 
       const s = spinner();
@@ -148,7 +155,7 @@ const loginSub = new Command('login')
         s.stop(code === 'access_denied' ? 'denied' : 'expired');
         log.error(
           code === 'access_denied'
-            ? 'The owner denied this computer.'
+            ? 'The hub denied this computer.'
             : 'The code expired or the hub restarted. Run `agentbox hub login` again.',
         );
         process.exitCode = 1;

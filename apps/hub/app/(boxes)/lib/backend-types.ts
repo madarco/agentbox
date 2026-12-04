@@ -297,6 +297,8 @@ export interface CreateBoxInput {
   // The member the box is for (default: the caller). The procedure checks it
   // and passes the resolved stamp to `create`; the backend never reads this.
   ownerUserId?: string;
+  // The same member named by email (`agentbox <agent> --owner a@example.com`).
+  ownerEmail?: string;
   // Exactly one of projectId / repoUrl. projectId → local workspace → file queue;
   // repoUrl (or a projectId with no local folder) → control-plane clone queue.
   projectId?: string;
