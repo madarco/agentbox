@@ -903,9 +903,12 @@ omit from the control box's own config pins (`box.sizeDaytona`, `box.daytonaClas
 **A bake deletes only a base it made itself.** When a bake replaces a base, it deletes the snapshot
 it superseded only if this machine baked it and never shared it: every bake record names the machine
 that baked it (`bakedBy`; Hetzner also labels the image `agentbox.baked-by`). A record shared from
-another hub, a base this machine pushed to its control box (which may boot it), or an older record
-that names no baker, is left in place, and the bake log says which snapshot it kept, so you can
-delete it by hand once no hub boots from it. Several hubs can then share one provider project without
+another hub, a base this machine pushed to its control box (which may boot it), or a record an older
+CLI wrote (it names no baker, and may have been shared unmarked), is left in place, and the bake log
+says which snapshot it kept. Clean kept snapshots up by hand: list them in the provider's console
+(on Hetzner, the images labelled `agentbox.role=base`), compare with the bases every hub records
+(`agentbox prepare --status` on each machine, and the control box's **Settings**), and delete the
+ones no hub names. Several hubs can then share one provider project without
 a bake on one deleting the base another one boots. The machine id lives in `~/.agentbox/machine-id`,
 so a machine set up from a copy of another's `~/.agentbox` counts as the same machine: give it a
 fresh `~/.agentbox` instead.

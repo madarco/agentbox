@@ -42,8 +42,6 @@ import { tryGetMachineId } from '@agentbox/config';
 import {
   bakedByStamp,
   bakerLabel,
-  keptSupersededLine,
-  type ReapDecision,
   computeContextManifest,
   readCliStamp,
   bakeSkillsStamp,
@@ -71,7 +69,7 @@ import {
   writePreparedState,
 } from './prepared-state.js';
 import { pollUntil } from './poll.js';
-import { BAKED_BY_LABEL, planHetznerReap } from './bake-reap.js';
+import { BAKED_BY_LABEL, reapHetznerSuperseded } from './bake-reap.js';
 import {
   findStagedCliRuntimeRoot,
   resolveRuntimeAssets,
@@ -573,29 +571,14 @@ export async function prepareHetzner(
     // the entry for this exact variant (a claude re-bake must not touch the
     // codex snapshot). Hetzner had no base-snapshot GC at all before this:
     // every re-bake orphaned its predecessor, and nothing prunes them.
-    if (superseded !== undefined && superseded !== ready.id) {
-      // Only a snapshot this machine baked: the record may have come from
-      // another hub (bake sharing), which may still boot from it.
-      // A failed read is no answer: the image's label is the check a copied
-      // record cannot fake, so without it nothing is deleted.
-      let decision: ReapDecision;
-      try {
-        decision = planHetznerReap(supersededEntry, await client.getImage(superseded), me);
-      } catch {
-        decision = { reap: false, reason: 'unverified' };
-      }
-      if (!decision.reap) {
-        log(`prepare-hetzner: ${keptSupersededLine('hetzner', String(superseded), decision)}`);
-      } else {
-        progress(`removing superseded snapshot ${String(superseded)}`);
-        await client.deleteImage(superseded).catch((err: unknown) => {
-          log(
-            `prepare-hetzner: could not delete superseded snapshot ${String(superseded)} ` +
-              `(continuing): ${err instanceof Error ? err.message : String(err)}`,
-          );
-        });
-      }
-    }
+    await reapHetznerSuperseded({
+      client,
+      entry: supersededEntry,
+      superseded,
+      replacement: ready.id,
+      me,
+      log: (l) => log(`prepare-hetzner: ${l}`),
+    });
 
     // 9. Cleanup: delete server first (cleanly detaches from firewall),
     // then the firewall.

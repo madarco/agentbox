@@ -86,6 +86,18 @@ describe('pushPreparedToCustody', () => {
     expect((puts[0]!.body as { base: Record<string, unknown> }).base.shared).toBeUndefined();
   });
 
+  it('marks every variant that travelled as shared: the control box may boot any of them', async () => {
+    writePreparedStateRaw('hetzner', {
+      ...record(FINGERPRINT, 42),
+      variants: { '': { imageRef: 42 }, claude: { imageRef: 43 } },
+    });
+    const { fetchImpl } = fakeCustody();
+    await pushPreparedToCustody('hetzner', target(fetchImpl));
+    expect(readPreparedStateRaw('hetzner')).toMatchObject({
+      variants: { '': { shared: true }, claude: { imageRef: 43, shared: true } },
+    });
+  });
+
   it('uploads nothing when this machine has no bake', async () => {
     const { fetchImpl, puts } = fakeCustody();
     await expect(pushPreparedToCustody('e2b', target(fetchImpl))).resolves.toBe(false);
@@ -117,6 +129,22 @@ describe('pullPreparedFromCustody', () => {
     });
     expect(res).toMatchObject({ adopted: false, gone: true });
     expect(readPreparedStateRaw('hetzner')).toBeNull();
+  });
+
+  it('adopts the base but leaves out an agent variant whose snapshot is gone', async () => {
+    const withVariants = {
+      ...record(FINGERPRINT, 99),
+      variants: { '': { imageRef: 99 }, claude: { imageRef: 100 }, codex: { imageRef: 101 } },
+    };
+    const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': withVariants });
+    const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, {
+      ...target(fetchImpl),
+      baseExists: async (_r, v) => v !== 'claude',
+    });
+    expect(res.adopted).toBe(true);
+    expect(
+      Object.keys((readPreparedStateRaw('hetzner') as { variants: object }).variants).sort(),
+    ).toEqual(['', 'codex']);
   });
 
   it('adopts when the provider cannot tell (no credential here): only a definite "gone" refuses', async () => {

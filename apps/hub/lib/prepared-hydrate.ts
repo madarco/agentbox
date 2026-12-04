@@ -1,5 +1,6 @@
 import { FsCustodyStore } from '@agentbox/relay/control-plane';
 import { readPreparedStateRaw, writePreparedStateRaw } from '@agentbox/sandbox-core';
+import { checkRecordAtProvider } from '@agentbox/sandbox-cloud';
 
 /**
  * Adopt a shared bake record from custody into this machine's prepared-state,
@@ -24,7 +25,7 @@ export async function hydratePreparedFromCustody(
   provider: { baseFingerprint?: () => Promise<string | undefined> },
   log: (l: string) => void,
   /** The provider module's `preparedBaseExists`, asked with the hub's own credentials. */
-  baseExists?: (record: unknown) => Promise<boolean | undefined>,
+  baseExists?: (record: unknown, variant?: string) => Promise<boolean | undefined>,
 ): Promise<void> {
   if (providerName === 'docker') return; // local image, not a shareable snapshot
   try {
@@ -53,13 +54,19 @@ export async function hydratePreparedFromCustody(
     }
     // A record naming a base the provider no longer has would make every
     // create fail on a missing snapshot: leave it, so the base reads unbaked.
-    if (baseExists && (await baseExists(record).catch(() => undefined)) === false) {
+    const checked = baseExists
+      ? await checkRecordAtProvider(record, baseExists)
+      : { baseGone: false, record, goneVariants: [] as string[] };
+    if (checked.baseGone) {
       log(
         `prepared: the shared ${providerName} record names a base that no longer exists at the provider — not adopting it; bake one with \`agentbox prepare --provider ${providerName}\``,
       );
       return;
     }
-    writePreparedStateRaw(providerName, record);
+    for (const v of checked.goneVariants) {
+      log(`prepared: the shared ${providerName} ${v} snapshot is gone at the provider; left out`);
+    }
+    writePreparedStateRaw(providerName, checked.record);
     log(`prepared: adopted the shared ${providerName} base from custody (no bake needed)`);
   } catch {
     // Best-effort: fall through to the provider's own "run prepare first" error.

@@ -74,6 +74,8 @@ export interface DaytonaVariantRecord {
   skillsHost?: string;
   /** The machine id that baked it: only that machine's bakes reap it (`mayReapSuperseded`). */
   bakedBy?: string;
+  /** This machine pushed it to its control box, which may boot it: never reaped here. */
+  shared?: boolean;
   createdAt?: string;
   extras?: DaytonaPreparedExtras;
 }
@@ -109,6 +111,7 @@ export function preparedEntryFor(
     ...(state.base.skillsDigest !== undefined ? { skillsDigest: state.base.skillsDigest } : {}),
     ...(state.base.skillsHost !== undefined ? { skillsHost: state.base.skillsHost } : {}),
     ...(state.base.bakedBy !== undefined ? { bakedBy: state.base.bakedBy } : {}),
+    ...(state.base.shared ? { shared: true } : {}),
     ...(state.extras ? { extras: state.extras } : {}),
   };
 }

@@ -78,13 +78,13 @@ export interface ProviderModule {
   /** Normalized credential state for the install wizard. Absent for docker. */
   readCredStatus?: () => Promise<CredStatusSummary> | CredStatusSummary;
   /**
-   * Whether the agentless base a prepared-state record names still exists at
-   * the provider: false when it is gone (deleted out of band, or reaped by a
+   * Whether the snapshot a prepared-state record names for `variant` (an agent
+   * set, `''` = the agentless base) still exists at the provider: false when it is gone (deleted out of band, or reaped by a
    * bake elsewhere), undefined when this machine cannot tell (no credential,
    * an API error). Adoption refuses a record whose base is gone, and
    * `prepare --status` reports it. Absent: never checked.
    */
-  preparedBaseExists?: (record: unknown) => Promise<boolean | undefined>;
+  preparedBaseExists?: (record: unknown, variant?: string) => Promise<boolean | undefined>;
   /**
    * Non-interactive credential write (the headless path a hub/API driver uses,
    * bypassing the TTY-gated `ensureCredentials` prompts). Validates the given

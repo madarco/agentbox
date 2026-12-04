@@ -42,7 +42,7 @@ export interface PreparedSyncTarget {
    * provider is not adopted (adopting it would skip the bake and leave every
    * create failing on a missing snapshot). Absent: not checked.
    */
-  baseExists?: (record: unknown) => Promise<boolean | undefined>;
+  baseExists?: (record: unknown, variant?: string) => Promise<boolean | undefined>;
 }
 
 /** Custody path holding a provider's bake record. */
@@ -126,15 +126,24 @@ function forSharing(local: PreparedRecord): PreparedRecord {
  */
 function markShared(provider: PreparedProviderKind, pushed: PreparedRecord): void {
   try {
-    const cur = readPreparedStateRaw(provider) as
-      | (PreparedRecord & { variants?: Record<string, Record<string, unknown>> })
-      | null;
-    if (!cur?.base || JSON.stringify(cur.base) !== JSON.stringify(pushed.base)) return;
-    const base = cur.base as Record<string, unknown>;
-    base.shared = true;
-    const agentless = cur.variants?.[''];
-    if (agentless) agentless.shared = true;
-    writePreparedStateRaw(provider, cur);
+    type Rec = PreparedRecord & { variants?: Record<string, Record<string, unknown>> };
+    const cur = readPreparedStateRaw(provider) as Rec | null;
+    if (!cur) return;
+    const sent = pushed as Rec;
+    const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+    let changed = false;
+    // The base and every variant that travelled: the control box may boot any of them.
+    if (cur.base && sent.base && same(cur.base, sent.base)) {
+      (cur.base as Record<string, unknown>).shared = true;
+      changed = true;
+    }
+    for (const [key, entry] of Object.entries(cur.variants ?? {})) {
+      if (sent.variants?.[key] && same(entry, sent.variants[key])) {
+        entry.shared = true;
+        changed = true;
+      }
+    }
+    if (changed) writePreparedStateRaw(provider, cur);
   } catch {
     /* the push itself succeeded; a missing mark only loses the reap guard */
   }
@@ -231,19 +240,52 @@ export async function pullPreparedFromCustody(
       );
       return { adopted: false, mismatch: { stored, current: nativeFingerprint } };
     }
-    if (target.baseExists && (await target.baseExists(record).catch(() => undefined)) === false) {
+    const checked = target.baseExists
+      ? await checkRecordAtProvider(record, target.baseExists)
+      : { baseGone: false, record, goneVariants: [] };
+    if (checked.baseGone) {
       log(
         `prepared: the control box's ${provider} record names a base that no longer exists at the provider — not adopting it; baking instead`,
       );
       return { adopted: false, gone: true };
     }
-    writePreparedStateRaw(provider, record);
+    for (const v of checked.goneVariants) {
+      log(
+        `prepared: the ${provider} ${v} snapshot in that record is gone at the provider; left out`,
+      );
+    }
+    writePreparedStateRaw(provider, checked.record);
     log(
       `prepared: adopted the control box's ${provider} base (build context matches — no re-bake needed)`,
     );
-    return { adopted: true, record };
+    return { adopted: true, record: checked.record };
   } catch {
     // Offline / unparseable / unreachable: fall through to a normal bake.
     return { adopted: false };
   }
+}
+
+/**
+ * A shared record as the provider sees it: whether its base is gone (then the
+ * record must not be adopted), and the record without the agent variants whose
+ * snapshot is gone (adopting those would make a create of that agent set boot
+ * a missing snapshot, and a plain prepare would not notice). "Cannot tell"
+ * (undefined) keeps an entry: only a definite "gone" removes one.
+ */
+export async function checkRecordAtProvider<R extends object>(
+  record: R,
+  exists: (record: unknown, variant?: string) => Promise<boolean | undefined>,
+): Promise<{ baseGone: boolean; record: R; goneVariants: string[] }> {
+  const ask = (v: string): Promise<boolean | undefined> => exists(record, v).catch(() => undefined);
+  if ((await ask('')) === false) return { baseGone: true, record, goneVariants: [] };
+  const variants = (record as { variants?: Record<string, unknown> }).variants;
+  const goneVariants: string[] = [];
+  for (const key of Object.keys(variants ?? {})) {
+    if (key !== '' && (await ask(key)) === false) goneVariants.push(key);
+  }
+  if (goneVariants.length === 0) return { baseGone: false, record, goneVariants };
+  const kept = Object.fromEntries(
+    Object.entries(variants ?? {}).filter(([k]) => !goneVariants.includes(k)),
+  );
+  return { baseGone: false, record: { ...record, variants: kept }, goneVariants };
 }

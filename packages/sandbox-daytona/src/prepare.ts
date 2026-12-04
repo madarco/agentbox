@@ -20,6 +20,7 @@
  * https://www.daytona.io/docs/en/snapshots/
  */
 
+import { reapDaytonaSuperseded } from './bake-reap.js';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,8 +35,6 @@ import type {
 import { providerWarning } from '@agentbox/core';
 import { DAYTONA_VM_REGION, type DaytonaSandboxClass } from '@agentbox/config';
 import {
-  keptSupersededLine,
-  mayReapSuperseded,
   type AgentStaticStage,
   bakeSkillsStamp,
   skillsMatchForSkip,
@@ -405,16 +404,14 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
     // recorded — a failed bake must never leave the user with no snapshot.
     const supersededEntry = preparedEntryFor(prepared, variantKey);
     const superseded = supersededEntry?.imageRef;
-    if (superseded && superseded !== baked.snapshotName) {
-      // Only a snapshot this machine baked (the record may be another hub's).
-      const decision = mayReapSuperseded(supersededEntry);
-      if (!decision.reap) {
-        log(keptSupersededLine('daytona', superseded, decision));
-      } else {
-        log(`removing superseded ${variantKey} snapshot '${superseded}'`);
-        await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
-      }
-    }
+    await reapDaytonaSuperseded({
+      deleteSnapshot: (name) =>
+        deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), name),
+      entry: supersededEntry,
+      superseded,
+      replacement: baked.snapshotName,
+      log,
+    });
     return { snapshotName: baked.snapshotName };
   }
 
@@ -476,19 +473,15 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       // class back would want it).
       const supersededEntry = preparedEntryFor(prepared, '');
       const superseded = supersededEntry?.imageRef;
-      if (
-        superseded &&
-        superseded !== baked.snapshotName &&
-        prepared?.extras?.class === 'linux-vm'
-      ) {
-        // Only a snapshot this machine baked (the record may be another hub's).
-        const decision = mayReapSuperseded(supersededEntry);
-        if (!decision.reap) {
-          log(keptSupersededLine('daytona', superseded, decision));
-        } else {
-          log(`removing superseded snapshot '${superseded}'`);
-          await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
-        }
+      if (prepared?.extras?.class === 'linux-vm') {
+        await reapDaytonaSuperseded({
+          deleteSnapshot: (name) =>
+            deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), name),
+          entry: supersededEntry,
+          superseded,
+          replacement: baked.snapshotName,
+          log,
+        });
       }
       return { snapshotName: baked.snapshotName };
     } catch (err) {
@@ -620,15 +613,14 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       const supersededEntry = preparedEntryFor(prepared, variantKey);
       const superseded = supersededEntry?.imageRef;
       const created = snapshot.name ?? snapshotName;
-      if (superseded && superseded !== created && supersededEntry?.extras?.class === 'container') {
-        // Only a snapshot this machine baked (the record may be another hub's).
-        const decision = mayReapSuperseded(supersededEntry);
-        if (!decision.reap) {
-          log(keptSupersededLine('daytona', superseded, decision));
-        } else {
-          log(`removing superseded ${variantKey || 'base'} snapshot '${superseded}'`);
-          await deleteSnapshotQuietly(getClient(opts.location ?? ''), superseded);
-        }
+      if (supersededEntry?.extras?.class === 'container') {
+        await reapDaytonaSuperseded({
+          deleteSnapshot: (name) => deleteSnapshotQuietly(getClient(opts.location ?? ''), name),
+          entry: supersededEntry,
+          superseded,
+          replacement: created,
+          log,
+        });
       }
     }
     report({ type: 'released', resource: { kind: 'snapshot', id: snapshotName } });

@@ -23,6 +23,7 @@
  * bake.
  */
 
+import { reapVercelSuperseded } from './bake-reap.js';
 import { readFile } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import type {
@@ -36,8 +37,6 @@ import { UserFacingError } from '@agentbox/core';
 import {
   agentSetArg,
   bakedByStamp,
-  keptSupersededLine,
-  mayReapSuperseded,
   computeContextManifest,
   normalizeAgentSet,
   readCliStamp,
@@ -347,22 +346,16 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // Reap the snapshot this bake replaces -- ONLY after the new one is recorded,
   // so a failed bake never leaves the user with no base, and only for this exact
   // variant, so a codex re-bake can't delete the claude snapshot.
-  // Only a snapshot this machine baked: the record may have come from another
-  // hub (bake sharing), which may still boot from it.
-  const decision = mayReapSuperseded(supersededEntry);
-  if (superseded !== undefined && superseded !== snap.snapshotId && !decision.reap) {
-    progress(keptSupersededLine('vercel', superseded, decision));
-  } else if (superseded !== undefined && superseded !== snap.snapshotId) {
-    progress(`removing superseded snapshot ${superseded}`);
-    try {
-      const old = await Snapshot.get({ snapshotId: superseded, ...creds });
+  await reapVercelSuperseded({
+    deleteSnapshot: async (snapshotId) => {
+      const old = await Snapshot.get({ snapshotId, ...creds });
       await old.delete();
-    } catch (err) {
-      progress(
-        `could not delete superseded snapshot ${superseded} (continuing): ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
+    },
+    entry: supersededEntry,
+    superseded,
+    replacement: snap.snapshotId,
+    log: progress,
+  });
 
   // 8. Delete the builder. The snapshot is an independent resource that
   // survives this (verified live), and its id is already persisted above, so

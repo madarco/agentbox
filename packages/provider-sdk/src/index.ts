@@ -125,6 +125,17 @@ export {
   hostOpenCommand,
 } from '@agentbox/sandbox-core';
 
+// ---- a bake's superseded-snapshot reap: delete only what this machine baked and never shared ----
+export {
+  bakedByStamp,
+  keptSupersededLine,
+  mayReapSuperseded,
+  prepareCommandFor,
+  reapSuperseded,
+  type BakedByFields,
+  type ReapDecision,
+} from '@agentbox/sandbox-core';
+
 // ---- prepared-state / base-image fingerprint primitives ----
 export {
   computeContextSha256,

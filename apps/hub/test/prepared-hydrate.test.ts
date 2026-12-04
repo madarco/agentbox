@@ -47,4 +47,22 @@ describe('hydratePreparedFromCustody', () => {
     );
     expect(readPreparedStateRaw('hetzner-hydrate-test')).not.toBeNull();
   });
+
+  it('adopts the base but leaves out a variant whose snapshot is gone', async () => {
+    const withVariant = { ...record, variants: { '': { imageId: 7 }, claude: { imageId: 9 } } };
+    const store = {
+      get: async () => ({ data: Buffer.from(JSON.stringify(withVariant), 'utf8') }),
+    } as never;
+    await hydratePreparedFromCustody(
+      store,
+      'hetzner-hydrate-test',
+      provider,
+      () => {},
+      async (_r, v) => v !== 'claude',
+    );
+    expect(readPreparedStateRaw('hetzner-hydrate-test')).toEqual({
+      ...record,
+      variants: { '': { imageId: 7 } },
+    });
+  });
 });

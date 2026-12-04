@@ -74,6 +74,7 @@ import {
 import { ensureHetznerBaseSnapshot } from './prepare.js';
 import { mintSshKey } from './ssh-key.js';
 import {
+  prepareCommandFor,
   ADMIN_DEVICE_KEY,
   agentSetArg,
   createTimeSelf,
@@ -239,7 +240,9 @@ export async function resolveImageId(
     // carries the agent, so the box skips the per-box install. Falling back to
     // the agentless base is not a failure: `ensureAgentInstalled` puts the agent
     // in at first use, which is also what an un-re-prepared older base does.
-    const entry = preparedEntryFor(state, agentSetArg(normalizeAgentSet(req.agents))) ?? state.base;
+    const agentSet = agentSetArg(normalizeAgentSet(req.agents));
+    const variantEntry = preparedEntryFor(state, agentSet);
+    const entry = variantEntry ?? state.base;
     if (!entry) {
       throw new Error(
         'no Hetzner base snapshot found — run `agentbox prepare --provider hetzner` to bake one.',
@@ -251,7 +254,7 @@ export async function resolveImageId(
       throw new Error(
         `hetzner: the prepared snapshot '${entry.description}' (id ${String(entry.imageId)}) no ` +
           'longer exists in this project (a bake on another machine likely replaced it). ' +
-          'Run `agentbox prepare --provider hetzner` to refresh it.',
+          `Run \`${prepareCommandFor('hetzner', variantEntry && agentSet ? agentSet : '')}\` to refresh it.`,
       );
     }
     return entry.imageId;

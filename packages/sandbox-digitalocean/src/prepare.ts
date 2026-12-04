@@ -24,6 +24,7 @@
  * never end up with a forgotten paid Droplet due to a prepare error).
  */
 
+import { reapDigitalOceanSuperseded } from './bake-reap.js';
 import { join } from 'node:path';
 import type {
   AgentId,
@@ -35,8 +36,6 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import {
   bakedByStamp,
-  keptSupersededLine,
-  mayReapSuperseded,
   agentSetArg,
   computeContextManifest,
   normalizeAgentSet,
@@ -592,22 +591,13 @@ export async function prepareDigitalOcean(
     // the entry for this exact variant, so a codex re-bake can't delete the
     // claude snapshot. Best-effort: an orphaned snapshot costs storage, a
     // failed prepare costs the user their base.
-    // Only a snapshot this machine baked: the record may have come from
-    // another hub (bake sharing), which may still boot from it.
-    const decision = mayReapSuperseded(supersededEntry);
-    if (superseded !== undefined && superseded !== snapshotId && !decision.reap) {
-      log(
-        `prepare-digitalocean: ${keptSupersededLine('digitalocean', String(superseded), decision)}`,
-      );
-    } else if (superseded !== undefined && superseded !== snapshotId) {
-      progress(`removing superseded snapshot ${String(superseded)}`);
-      await client.deleteSnapshot(String(superseded)).catch((err: unknown) => {
-        log(
-          `prepare-digitalocean: could not delete superseded snapshot ${String(superseded)} (continuing): ` +
-            `${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    }
+    await reapDigitalOceanSuperseded({
+      client,
+      entry: supersededEntry,
+      superseded,
+      replacement: snapshotId,
+      log: (l) => log(`prepare-digitalocean: ${l}`),
+    });
 
     // 9. Cleanup: delete droplet first (cleanly detaches the firewall), then
     // the firewall.

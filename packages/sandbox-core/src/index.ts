@@ -597,6 +597,8 @@ export {
   bakerLabel,
   keptSupersededLine,
   mayReapSuperseded,
+  prepareCommandFor,
+  reapSuperseded,
   type BakedByFields,
   type ReapDecision,
 } from './bake-reap.js';

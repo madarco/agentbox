@@ -1,12 +1,13 @@
-// A bake deletes the snapshot it supersedes only when this machine baked it.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+// A bake deletes the snapshot it supersedes only when this machine baked it
+// (and says so in the record), and never shared it.
+import { describe, expect, it, vi } from 'vitest';
 import {
   bakedByStamp,
   bakerLabel,
   keptSupersededLine,
   mayReapSuperseded,
+  prepareCommandFor,
+  reapSuperseded,
 } from '../src/bake-reap.js';
 
 describe('mayReapSuperseded', () => {
@@ -14,7 +15,7 @@ describe('mayReapSuperseded', () => {
     expect(mayReapSuperseded({ bakedBy: 'm-hub' }, 'm-hub')).toEqual({ reap: true });
   });
 
-  it('keeps one another machine baked: the record came from it (bake sharing), and it may boot from it', () => {
+  it('keeps one another machine baked: the record came from it, and it may boot from it', () => {
     expect(mayReapSuperseded({ bakedBy: 'm-control-box' }, 'm-scratch')).toEqual({
       reap: false,
       reason: 'baked-elsewhere',
@@ -29,13 +30,12 @@ describe('mayReapSuperseded', () => {
     });
   });
 
-  it('falls back to skillsHost, the machine id older records carry', () => {
-    expect(mayReapSuperseded({ skillsHost: 'm-hub' }, 'm-hub')).toEqual({ reap: true });
-    expect(mayReapSuperseded({ skillsHost: 'm-other' }, 'm-hub')).toMatchObject({ reap: false });
-  });
-
-  it('keeps a record that names no baker, and keeps everything when this machine has no id', () => {
-    expect(mayReapSuperseded({}, 'm-hub')).toEqual({ reap: false, reason: 'baker-unknown' });
+  it('keeps a record an older CLI wrote (no bakedBy), even one that names this machine in skillsHost', () => {
+    // An older CLI shared bases without marking them, so its own record proves nothing.
+    expect(mayReapSuperseded({ skillsHost: 'm-pc' } as { bakedBy?: string }, 'm-pc')).toEqual({
+      reap: false,
+      reason: 'baker-unknown',
+    });
     expect(mayReapSuperseded(undefined, 'm-hub')).toEqual({ reap: false, reason: 'baker-unknown' });
     expect(mayReapSuperseded({ bakedBy: 'm-hub' }, null)).toEqual({
       reap: false,
@@ -43,7 +43,7 @@ describe('mayReapSuperseded', () => {
     });
   });
 
-  it('stamps, labels without exposing the id, and says why a snapshot was kept', () => {
+  it('stamps, labels without exposing the id, says why it kept one, and names the bake command', () => {
     expect(bakedByStamp('m-hub')).toEqual({ bakedBy: 'm-hub' });
     expect(bakedByStamp(null)).toEqual({});
     expect(bakerLabel('m-hub')).toMatch(/^[0-9a-f]{16}$/);
@@ -51,38 +51,54 @@ describe('mayReapSuperseded', () => {
     expect(
       keptSupersededLine('hetzner', '123', { reap: false, reason: 'baked-elsewhere' }),
     ).toMatch(/kept the superseded hetzner snapshot 123: another machine baked it/);
+    expect(prepareCommandFor('hetzner')).toBe('agentbox prepare --provider hetzner');
+    expect(prepareCommandFor('hetzner', 'claude')).toBe(
+      'agentbox prepare --provider hetzner --agents claude',
+    );
   });
 });
 
-describe('every snapshot reaper asks the rule before it deletes', () => {
-  const src = (pkg: string) =>
-    readFileSync(join(__dirname, '..', '..', pkg, 'src', 'prepare.ts'), 'utf8');
-  const cases: [string, RegExp, RegExp][] = [
-    ['sandbox-hetzner', /planHetznerReap\(supersededEntry/, /client\.deleteImage\(superseded\)/],
-    [
-      'sandbox-digitalocean',
-      /mayReapSuperseded\(supersededEntry\)/,
-      /client\.deleteSnapshot\(String\(superseded\)\)/,
-    ],
-    ['sandbox-vercel', /mayReapSuperseded\(supersededEntry\)/, /await old\.delete\(\)/],
-  ];
-  it('sandbox-hetzner: a failed image read keeps the snapshot', () => {
-    expect(src('sandbox-hetzner')).toContain("decision = { reap: false, reason: 'unverified' };");
-  });
-  for (const [pkg, check, del] of cases) {
-    it(`${pkg}: the check comes before the delete`, () => {
-      const s = src(pkg);
-      const at = s.search(check);
-      expect(at, 'no reap check').toBeGreaterThan(-1);
-      expect(s.slice(at).search(del), 'the delete is not after the check').toBeGreaterThan(0);
-      expect(s.slice(0, at).search(del), 'a delete before the check').toBe(-1);
+describe('reapSuperseded', () => {
+  const run = (over: Partial<Parameters<typeof reapSuperseded>[0]> = {}) => {
+    const remove = vi.fn(async () => {});
+    const lines: string[] = [];
+    const result = reapSuperseded({
+      provider: 'hetzner',
+      superseded: 'old',
+      replacement: 'new',
+      entry: { bakedBy: 'm1' },
+      remove,
+      log: (l) => lines.push(l),
+      me: 'm1',
+      ...over,
     });
-  }
-  it('sandbox-daytona: each of its three superseded deletes is behind the rule', () => {
-    const s = src('sandbox-daytona');
-    const deletes = [...s.matchAll(/deleteSnapshotQuietly\(.*superseded\)/g)].length;
-    const checks = [...s.matchAll(/mayReapSuperseded\(supersededEntry\)/g)].length;
-    expect(deletes).toBe(3);
-    expect(checks).toBe(3);
+    return { result, remove, lines };
+  };
+
+  it('deletes its own superseded snapshot', async () => {
+    const r = run();
+    expect(await r.result).toBe('reaped');
+    expect(r.remove).toHaveBeenCalledOnce();
+  });
+
+  it('the incident: an old-CLI record of this machine that it had shared is kept', async () => {
+    const r = run({ entry: { skillsHost: 'm1' } as { bakedBy?: string } });
+    expect(await r.result).toBe('kept');
+    expect(r.remove).not.toHaveBeenCalled();
+    expect(r.lines[0]).toMatch(/does not say which machine baked it/);
+  });
+
+  it('never deletes the snapshot it just made, nor anything when there was none', async () => {
+    expect(await run({ superseded: 'new' }).result).toBe('none');
+    expect(await run({ superseded: undefined }).result).toBe('none');
+  });
+
+  it('a decision that throws keeps it; a delete that throws is logged, not thrown', async () => {
+    const kept = run({ decide: async () => Promise.reject(new Error('503')) });
+    expect(await kept.result).toBe('kept');
+    expect(kept.remove).not.toHaveBeenCalled();
+    const failed = run({ remove: async () => Promise.reject(new Error('boom')) });
+    expect(await failed.result).toBe('failed');
+    expect(failed.lines.join('\n')).toMatch(/could not delete superseded/);
   });
 });
