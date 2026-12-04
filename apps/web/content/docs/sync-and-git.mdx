@@ -345,6 +345,8 @@ agentbox git push 2 --host-only --as feat/login   # ...under a chosen name
 
 Passing a branch to `pull` checks it out, then pulls latest — the clean way to rebase a box onto a fresh base and [reuse it for a new task](/docs/background-and-parallel). For all flags and the local `checkout`/`status` ops, see [CLI commands](/docs/cli).
 
+In a cloud box, `fetch` (and the fetch half of `pull`) makes the box's `origin/*` match what your machine's `origin/*` hold after it fetched: the remote's branches, not your local ones. Your local branches stay on your machine until you push them. A branch the remote deleted disappears from the box only after your machine prunes it, for example with `git fetch --prune` in the box, which is passed on. New tags come along with the commits they point at, and a tag the box already has is never moved. The fetch never touches the box's own branches. A docker box shares your repo's `.git`, so it already sees exactly what your machine sees. A new cloud box starts the same way: its `origin/<base>` is your machine's `origin/<base>`, so the box does not report your unpushed commits as already on the remote.
+
 ### Which flags the in-box shim accepts
 
 The relay builds the remote and branch itself from the box's registered worktree, so the shim refuses them as positionals (`git push`, not `git push origin main`) and accepts a small set of flags per op:

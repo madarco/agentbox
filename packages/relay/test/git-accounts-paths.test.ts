@@ -294,9 +294,8 @@ describe('cloud executeCloudAction', () => {
     // here made every cloud `agentbox-ctl git fetch` fail.
     const r = await run('git.fetch', {}, SOMEONE);
     expect(r.exitCode).toBe(0);
-    const fetch = boxExecs.find((c) => c.includes(' fetch /tmp/agentbox-rpc.bundle '));
-    expect(fetch).toBeDefined();
-    expect(fetch?.startsWith(`${BOX_REAL_GIT} -C `)).toBe(true);
+    const fetch = boxExecs.find((c) => c.includes('/tmp/agentbox-rpc-fetch-'));
+    expect(fetch).toContain(`${BOX_REAL_GIT} fetch --quiet --no-tags`);
   });
 
   it('runGhExecRpc gives gh the registered account only', async () => {

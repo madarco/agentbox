@@ -610,6 +610,11 @@ the host workspace into the sandbox:
    the root repo and every nested git repo (1.4). Default cap: last 200
    commits, redo at 100 if the resulting tar exceeds 20 MB. Override via
    `box.bundleDepth` / `--bundle-depth <n>` (0 = full history) (1.3).
+   The clone names the host's LOCAL branches `origin/*`; each is then
+   repointed at the host's own `refs/remotes/origin/<b>` (fetched at the same
+   depth when the clone lacks it) or dropped when the host has none, so a
+   new box does not report the host's unpushed commits as on the remote
+   (`alignCloneOriginRefs`).
 2. `git stash create` + `git ls-files --others` on the host capture the
    user's uncommitted changes; the stash SHA is fetched into the shallow
    clone under `refs/remotes/origin/agentbox-carryover/stash`, untracked
@@ -718,6 +723,26 @@ supported" error so the in-box RPC unblocks):
   shallow boundary) and the host fetches the bundle's prerequisites from the
   registered origin at depth 1 before taking the bundle
   (`packages/relay/src/push-bundle.ts`).
+  `git.fetch` goes the other way: the host fetches the remote (a scratch
+  repo maps the remote's branches into `refs/remotes/<remote>/*` too), then
+  the box's `refs/remotes/<remote>/*` are made to mirror the host's: updated,
+  created and pruned to the host's view (a box ref the host's fetch refspec
+  cannot produce, e.g. on a single-branch host, is never pruned); the box's
+  `refs/heads/*` are never written, and its `refs/remotes/<remote>/HEAD` only
+  removed when left pointing at a pruned branch. Tags auto-follow: a host tag
+  whose target is reachable from a remote tip but from nothing the box holds
+  (`for-each-ref --merged/--no-merged`), so it rides the thin bundle with no
+  prerequisite of its own; box tags are never moved or pruned. Host-only local
+  branches and their tags are not shipped. The bundle is thin and carries objects only: the
+  box reports its remote-tracking tips, tags and HEAD, and the host bundles
+  what it lacks `--not` those (`bundle create` drops a ref whose tip is
+  excluded, so the refs travel separately, as one `update-ref --stdin`
+  transaction). A shallow box that cannot take it, or lacks an old tip, gets
+  a second bundle of just the still-missing remote refs, without exclusions.
+  Of the box's fetch flags only `--prune` reaches the host. The box-side
+  files are named per RPC (`/tmp/agentbox-rpc-fetch-<token>.*`), and the
+  temporary object refs are dropped even when the final transaction fails
+  (`packages/relay/src/fetch-bundle.ts`).
 - `cp.toHost` / `cp.fromHost` — via `uploadToCloudBox` /
   `downloadFromCloudBox` from sandbox-cloud, gated by `askPrompt`. On a
   **control box** these are brokered instead of executed: the files are on the
