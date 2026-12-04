@@ -5,6 +5,7 @@ import { SectionLabel } from '@/components/section-label';
 import { GitAccessCard } from './git-access';
 import { GitIdentityCard } from './git-identity';
 import { LimitPolicyCard } from '@/app/(subscriptions)/components/limit-policy';
+import { BoxInstructionsCard } from '@/app/(user)/components/box-instructions';
 import { hubRpc } from '@/lib/orpc-client';
 import { ProvidersSection } from './provider-actions';
 
@@ -42,6 +43,9 @@ export default function SettingsPage() {
         Sandbox providers
       </SectionLabel>
       <ProvidersSection />
+
+      <SectionLabel>Boxes</SectionLabel>
+      <BoxInstructionsCard />
 
       <SectionLabel>Subscriptions</SectionLabel>
       <LimitPolicyCard />

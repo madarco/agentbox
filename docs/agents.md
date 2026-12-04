@@ -525,6 +525,44 @@ Secrets never belong in the overlay: `agentbox.yaml` is committed. Real values
 ride a `carry:` entry into a 0600 env file and the overlay references them by
 name; the render lints for a secret-shaped literal and warns.
 
+## The box system prompt and your own box instructions
+
+Every box carries `/etc/claude-code/CLAUDE.md`, the provider's box facts
+(`packages/sandbox-*/scripts/custom-system-CLAUDE.md`, baked or uploaded). Claude
+reads it as managed instructions; codex gets it folded into
+`~/.codex/AGENTS.override.md` at create (`buildCodexAgentsOverrideScript`);
+openclaw copies it into `/workspace/.agentbox/AGENTS.md` on every supervisor start.
+
+A person's own box instructions (`agentbox instructions`, `GET/PUT
+/api/v1/settings/box-instructions`) are added on top, per box OWNER:
+
+- **Stored** on the hub that builds boxes, next to the git identity:
+  `~/.agentbox/hub/users/<id>/box-instructions.md`, or
+  `~/.agentbox/hub/box-instructions.md` on a hub without users (a hub that gains
+  users hands that file to its first owner at boot). Model:
+  `packages/sandbox-core/src/box-instructions-store.ts`; the pure half (check,
+  markers, the in-box program) is `packages/core/src/box-instructions.ts`.
+- **Written** by one in-box node program run through the provider's own exec,
+  from docker `createBox` and the shared cloud `createCloudProvider.create`
+  (so every built-in provider, remote-docker included, with no re-bake), before
+  the ctl daemon starts. It always runs: an empty text strips a block a
+  checkpoint carried from someone else's box.
+  - claude: a `<!-- agentbox:box-instructions:begin/end -->` block appended to
+    `/etc/claude-code/CLAUDE.md` under `## Your own instructions`.
+  - codex: `developer_instructions` in the box-local `/etc/codex/config.toml`
+    (codex's system layer; measured on 0.174: sent as a developer message). NOT
+    the AGENTS.override fold, which strips the block: on docker that file lives
+    in the config volume every box shares, so per-owner text there would leak.
+    A user `developer_instructions` in `~/.codex/config.toml` wins over it.
+  - openclaw: the block replaced in place in its generated AGENTS.md copy.
+- **Refreshed** at a reassign (the `box-instructions` assign step: the new
+  owner's text or none; a stopped box stops the reassign) and on demand
+  (`POST /api/v1/boxes/{id}/instructions/apply`, always the owner's text). Not
+  at start/resume: the block lives on the box's disk.
+- **Not** a ctl RPC pull: ctl is baked into images and snapshots, so a pull would
+  need a re-bake before it worked at all. A community provider gets it once it
+  rebuilds against the republished provider SDK (no interface change).
+
 ## Adding a new agent
 
 1. **Add the row** to `AGENT_SYNC_SPECS`: `id`, `binary`, `install`

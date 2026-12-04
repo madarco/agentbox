@@ -133,6 +133,10 @@ did it. A reassign is a job of steps, and nobody attaches until it has finished:
   must lose a login file is not running, the reassign stops before anything changes and says so.
 - **Git identity.** The box's commits move to the new owner's identity (a box that is not running
   keeps the old one: start it and reassign again).
+- **Box instructions.** The box's system prompt drops the previous owner's
+  [own instructions](/docs/configuration#your-own-box-instructions) and takes the new owner's, or
+  none (a box that is not running stops here too). Each person keeps their own text, and a box only
+  ever carries its owner's.
 
 When a step fails after the owner has moved, the box can still run on the previous owner's
 subscription. The hub keeps it in that state, a hub restart included: `agentbox ls` shows

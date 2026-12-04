@@ -716,6 +716,17 @@ agentbox tools rm terraform
 
 <Callout title="TIP">`agentbox config get <key> --all` shows which layer each value comes from. See the full key reference in [Configuration](/docs/configuration).</Callout>
 
+```bash
+# Your own box instructions: appended to the system prompt of every box you own
+agentbox instructions edit              # in $EDITOR
+agentbox instructions set rules.md      # from a file, or - for stdin
+agentbox instructions show
+agentbox instructions clear
+agentbox instructions apply my-box      # write the owner's current text into a running box
+```
+
+`instructions` keeps your own Markdown (at most 16 KiB) on the hub that builds your boxes and adds it after the box facts in `/etc/claude-code/CLAUDE.md` (and as codex's `developer_instructions`) of every box you own, at create and at a reassign. `apply <box...>` writes the box **owner's** current text into a running box, whoever runs it; a box that is not running is left as it is. Every subcommand takes `--local` to use this computer's hub when a control box is configured. See [Your own box instructions](/docs/configuration#your-own-box-instructions).
+
 See [Configuration](/docs/configuration), [agentbox.yaml](/docs/agentbox-yaml), and [Environment](/docs/environment).
 
 ## Multi-repo projects

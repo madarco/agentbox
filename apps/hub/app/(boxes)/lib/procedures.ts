@@ -703,6 +703,21 @@ export const boxesRouter = hub.boxes.router({
     return { ok: true as const };
   }),
 
+  instructions: {
+    apply: write.boxes.instructions.apply.handler(async ({ context, input }) => {
+      const { id } = input.params;
+      refuseJobRow(id, 'its instructions cannot be written yet');
+      const backend = await backendForBox(context, id);
+      const r = await backend.applyBoxInstructions(id);
+      if (!r.ok) throw apiError(r.code, r.error);
+      return {
+        boxId: r.boxId,
+        status: r.status,
+        ...(r.detail ? { detail: r.detail } : {}),
+      };
+    }),
+  },
+
   skills: {
     status: read.boxes.skills.status.handler(async ({ context, input }) => {
       const store = globalThis.__AGENTBOX_HUB_CUSTODY;

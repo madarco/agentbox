@@ -19,6 +19,8 @@ import { createAssignBackend, registerAssignStep } from './assign';
 import { hubAssignPending } from './assign-pending';
 // Registers the git identity step (multi-user phase 7) with every reassign.
 import '../../(user)/lib/assign-git-identity';
+// ...and the owner's own box instructions, right after it.
+import '../../(user)/lib/assign-box-instructions';
 import { providerForBox, type BoxBackendDeps } from './box-access';
 
 /** Detach every client of the box user's tmux server; prints how many. */

@@ -637,7 +637,13 @@ export type AssignBoxResult =
   | { ok: true; job: AssignJobView }
   | { ok: false; code: 'invalid_request' | 'not_found' | 'reassigning'; error: string };
 
+export type BoxInstructionsApplyResult =
+  | { ok: true; boxId: string; status: 'applied' | 'not-running'; detail?: string }
+  | { ok: false; code: 'not_found' | 'conflict'; error: string };
+
 export interface BoxesBackend {
+  /** Write the box owner's own instructions into the running box (never another person's). */
+  applyBoxInstructions(id: string): Promise<BoxInstructionsApplyResult>;
   // Make a box another member's, as a job of steps; `assignStatus` reads its
   // latest one, `boxReassigning` holds attach off while one runs.
   assignBox(id: string, input: AssignBoxInput, caller: AssignCaller): Promise<AssignBoxResult>;

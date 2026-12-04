@@ -22,7 +22,7 @@ import type {
 } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
-import type { LabScheduleInput, LabStartInput } from '@agentbox/hub-api';
+import type { BoxInstructionsView, LabScheduleInput, LabStartInput } from '@agentbox/hub-api';
 import type { PerfBootReport, PerfBoxRow, PerfTurnGroup } from '../lib/perf-format.js';
 import type { HubContractClient } from './hub-contract-client.js';
 
@@ -2070,6 +2070,25 @@ export class HubApiClient {
         api.boxes.skills.status({
           params: { id: boxId },
         }) as Promise<unknown> as Promise<HubApiBoxSkills>,
+    );
+  }
+
+  // ── your own box instructions ──
+
+  boxInstructions(): Promise<BoxInstructionsView> {
+    return this.call((api) => api.system.settings.boxInstructions());
+  }
+
+  setBoxInstructions(text: string | null): Promise<BoxInstructionsView> {
+    return this.call((api) => api.system.settings.setBoxInstructions({ text }));
+  }
+
+  /** Write the box OWNER's current instructions into the running box. */
+  applyBoxInstructions(
+    boxId: string,
+  ): Promise<{ boxId: string; status: 'applied' | 'not-running'; detail?: string }> {
+    return this.call((api) =>
+      api.boxes.instructions.apply({ params: { id: boxId } }, callSignal({ timeoutMs: 120_000 })),
     );
   }
 

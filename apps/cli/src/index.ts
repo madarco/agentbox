@@ -46,6 +46,7 @@ import { agentCommands, hiddenAgentCommandIds } from './agents/commands.js';
 import { agentIds, benchLabEnabled } from '@agentbox/sandbox-core';
 import { checkpointCommand } from './commands/checkpoint.js';
 import { credentialsCommand } from './commands/credentials.js';
+import { instructionsCommand } from './commands/instructions.js';
 import { codeCommand } from './commands/code.js';
 import { configCommand } from './commands/config.js';
 import { cpCommand } from './commands/cp.js';
@@ -259,6 +260,7 @@ program.addCommand(pruneCommand);
 program.addCommand(checkpointCommand);
 // Hidden: spawned by the relay's credential fan-out (also a manual recovery tool).
 program.addCommand(credentialsCommand);
+program.addCommand(instructionsCommand);
 program.addCommand(configCommand);
 program.addCommand(queueCommand);
 program.addCommand(workspaceCommand);
