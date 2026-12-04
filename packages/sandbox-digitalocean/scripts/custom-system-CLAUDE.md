@@ -36,4 +36,6 @@ ask the user for confirmation on the wrapper that runs `agentbox claude`;
 deny returns exit 10 (`denied by user`).
 Don't put any timeout on the command, it will run forever and the user will be notified through multiple channels.
 
+The box's RAM is limited (check with `free -h`): run memory-heavy builds and test suites one at a time, not in parallel subagents or worktrees.
+
 Box identity: /etc/agentbox/box.env and the AGENTBOX_* env vars.

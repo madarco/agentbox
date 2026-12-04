@@ -111,3 +111,16 @@ done; Phase 4 (surfaces) tracks its own items in the plan.
   came from; a `taskSource` field would make this exact when the hub picked another agent's title.
 - **The catalog fixture's `fix-webhooks` box reports `thinking`**, not an `AgentActivityState`
   (pre-existing); align it with the tray's fixture when that story is next retold.
+
+## A dead agent (fix/box-agent-oom)
+
+- **Done:** when an agent's tmux session goes from running to gone, ctl resets that agent's state
+  to `unknown` (dropping plan, question and session id), so the entry leaves the snapshot and no
+  client keeps showing the last `working`. No new activity state: an unknown state string is
+  dropped by every older TS reader and could fail the tray's decoder, while an absent entry is
+  what every client already shows for an agent that never started.
+- **Open: ctl itself dies.** The relay keeps the last snapshot, so its states stay frozen. ctl
+  re-sends every 15s, so the hub could treat a running box's snapshot older than a few intervals
+  as "agents unknown"; not built, because a paused or unreachable cloud box (whose snapshot is
+  legitimately old) has to be told apart first. ctl is now `oom_score_adj` -900, which makes this
+  much rarer.

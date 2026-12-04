@@ -25,6 +25,16 @@ export function sanitizePaneTitle(
   return t.length > MAX_TITLE_LEN ? t.slice(0, MAX_TITLE_LEN) : t;
 }
 
+/**
+ * Whether a failed `tmux has-session` means the session is really gone: tmux
+ * ran and said there is no such session, or no server to ask. A spawn failure
+ * (127) or any other answer under, say, memory pressure proves nothing.
+ */
+export function isSessionGone(exitCode: number, stderr: string): boolean {
+  if (exitCode !== 1) return false;
+  return /can't find session|no server running|error connecting to/i.test(stderr);
+}
+
 interface ToolResult {
   exitCode: number;
   stdout: string;
@@ -54,7 +64,15 @@ function runTool(cmd: string, args: string[]): Promise<ToolResult> {
  */
 export async function probeAgentSession(sessionName: string): Promise<AgentSessionStatus> {
   const has = await runTool('tmux', ['has-session', '-t', sessionName]);
-  if (has.exitCode !== 0) return { running: false, sessionName, startedAt: null, title: null };
+  if (has.exitCode !== 0) {
+    return {
+      running: false,
+      sessionName,
+      startedAt: null,
+      title: null,
+      ...(isSessionGone(has.exitCode, has.stderr) ? {} : { probeFailed: true as const }),
+    };
+  }
   const ts = await runTool('tmux', [
     'display-message',
     '-p',

@@ -382,22 +382,36 @@ export class StatusReporter {
       // agent the user already exited — restore should only bring back what was
       // actually running when the box went down. A fresh daemon starts from
       // `false`, so a just-restored agent (rising edge) is never cleared.
-      if (this.lastRunning.get(agent) && !probe.running) {
-        clearAgentSessionPointer(agent);
-        const ended = this.agents.get(agent);
-        if (ended) ended.sessionId = undefined;
+      //
+      // The reported state goes too. An agent that dies without a last hook (an
+      // OOM kill of its tmux server, a crash) would otherwise keep its final
+      // `working` forever; reset to `unknown`, an entry with no running session
+      // drops out of the snapshot, exactly like an agent that never started.
+      // A probe that failed says nothing either way: keep the last answer, and
+      // never take the edge on it (a timeout under memory pressure must not
+      // erase a pending question).
+      const running = probe.probeFailed ? (this.lastRunning.get(agent) ?? false) : probe.running;
+      if (!probe.probeFailed) {
+        if (this.lastRunning.get(agent) && !running) {
+          clearAgentSessionPointer(agent);
+          this.agents.set(agent, {
+            state: 'unknown',
+            updatedAt: new Date().toISOString(),
+            marked: false,
+          });
+        }
+        this.lastRunning.set(agent, running);
       }
-      this.lastRunning.set(agent, probe.running);
 
       const cur = this.agents.get(agent);
-      if (!probe.running && (!cur || cur.state === 'unknown')) continue;
+      if (!running && (!cur || cur.state === 'unknown')) continue;
 
       const title = probe.title ? cleanPaneTitle(probe.title, paneTitle) : null;
-      const sessionId = this.currentSessionId(agent, cur?.sessionId, title, probe.running);
+      const sessionId = this.currentSessionId(agent, cur?.sessionId, title, running);
       const entry: AgentStatusEntry = {
         state: cur?.state ?? 'unknown',
         updatedAt: cur?.updatedAt ?? null,
-        sessionRunning: probe.running,
+        sessionRunning: running,
         ...(title ? { sessionTitle: title } : {}),
         ...(sessionId ? { sessionId } : {}),
         ...(cur?.plan ? { plan: cur.plan } : {}),

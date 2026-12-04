@@ -7,15 +7,17 @@ import type { BoxStatus } from '../src/types.js';
 
 // `vi.mock` is hoisted above every const in the module, so the fake tmux state
 // has to be hoisted with it.
-const { RUNNING, TITLES } = vi.hoisted(() => ({
+const { RUNNING, TITLES, PROBE_FAILS } = vi.hoisted(() => ({
   RUNNING: new Set<string>(),
   TITLES: new Map<string, string>(),
+  PROBE_FAILS: new Set<string>(),
 }));
 
 vi.mock('../src/tmux.js', () => ({
   probeAgentSession: (sessionName: string) =>
     Promise.resolve({
-      running: RUNNING.has(sessionName),
+      running: RUNNING.has(sessionName) && !PROBE_FAILS.has(sessionName),
+      ...(PROBE_FAILS.has(sessionName) ? { probeFailed: true } : {}),
       sessionName,
       startedAt: null,
       title: TITLES.get(sessionName) ?? null,
@@ -170,6 +172,68 @@ describe('snapshot agent map', () => {
     const { reporter } = makeReporter();
     reporter.setSessions([]);
     expect(reporter.watchedSessions()).toEqual(BAKED_AGENT_SESSIONS);
+  });
+
+  it('drops a working agent whose tmux session died, so it stops reading `working`', async () => {
+    // An OOM took the box's tmux server down mid-turn: no Stop hook fired, so the
+    // last report was `working`, and the hub kept showing it for an hour.
+    for (const agent of ['claude', 'codex', 'opencode', 'pi']) {
+      RUNNING.clear();
+      RUNNING.add(agent);
+      const { reporter, posted } = makeReporter();
+      reporter.setAgentState(agent, 'working', { sessionId: 's1' });
+      expect((await latest(reporter, posted)).agents?.[agent]?.state).toBe('working');
+
+      RUNNING.clear();
+      const snap = await latest(reporter, posted);
+      expect(snap.agents?.[agent]).toBeUndefined();
+      expect(reporter.agentStates()[agent]?.state).toBe('unknown');
+    }
+    // An agent that reports again after the restart is live again.
+    RUNNING.clear();
+    RUNNING.add('claude');
+    const { reporter, posted } = makeReporter();
+    reporter.setAgentState('claude', 'working');
+    await latest(reporter, posted);
+    RUNNING.clear();
+    await latest(reporter, posted);
+    RUNNING.add('claude');
+    reporter.setAgentState('claude', 'idle');
+    expect((await latest(reporter, posted)).agents?.claude?.state).toBe('idle');
+  });
+
+  it('keeps the state and a pending question through a probe that failed', async () => {
+    // A `tmux has-session` that times out under memory pressure says nothing
+    // about the agent; it must not erase a question the user still has to answer.
+    RUNNING.clear();
+    RUNNING.add('claude');
+    const { reporter, posted } = makeReporter();
+    const question = { questions: [{ question: 'go?', options: [] }], capturedAt: 'x' };
+    reporter.setAgentState('claude', 'question', { question });
+    await latest(reporter, posted);
+    PROBE_FAILS.add('claude');
+    const during = await latest(reporter, posted);
+    expect(during.agents?.claude?.state).toBe('question');
+    expect(during.agents?.claude?.sessionRunning).toBe(true);
+    PROBE_FAILS.clear();
+    const after = await latest(reporter, posted);
+    expect(after.agents?.claude?.state).toBe('question');
+    expect(after.agents?.claude?.question).toEqual(question);
+  });
+
+  it('keeps a pending question off a dead agent', async () => {
+    RUNNING.clear();
+    RUNNING.add('claude');
+    const { reporter, posted } = makeReporter();
+    const question = { questions: [{ question: 'go?', options: [] }], capturedAt: 'x' };
+    reporter.setAgentState('claude', 'question', { question });
+    await latest(reporter, posted);
+    RUNNING.clear();
+    await latest(reporter, posted);
+    RUNNING.add('claude');
+    const snap = await latest(reporter, posted);
+    expect(snap.agents?.claude?.state).toBe('unknown');
+    expect(snap.agents?.claude?.question).toBeUndefined();
   });
 
   it('keeps the sticky end-plan payload per agent, independently', async () => {
