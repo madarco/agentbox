@@ -109,7 +109,7 @@ approvals. Members keep their own subscriptions (see [Each person's logins](#eac
 projects and settings stay closed to them. The pages hide or switch off the controls a role cannot
 use and say which role they need.
 A role change or a removal applies to that person's next request. The API key acts as an owner and
-an enrolled computer as an admin; see [Roles](/docs/api#roles) for the full table.
+an enrolled computer with its owner's role; see [Roles](/docs/api#roles) for the full table.
 
 The hub's sign-in also supports **two-factor sign-in** with an authenticator app (with one-time
 backup codes) and **passkeys**. Once an account has an authenticator app, its password alone no
@@ -126,6 +126,9 @@ On plain http the passkey endpoints answer 404. A passkey must verify you (a PIN
 each time it is used: a security key with no PIN set cannot be added or used.
 
 ### Members, teams and invitations
+
+For a walkthrough from the first invitation to removing someone, see
+[Work as a team on one hub](/docs/teams).
 
 Owners and admins add people from **Team > Members** (or **Team > Invitations**): enter an email,
 pick a role and a team, and choose how long the link works (1, 7 or 30 days). The hub sends no
@@ -265,7 +268,7 @@ A box commits, pushes and opens PRs as its owner (see
 [Who the box commits as](#who-the-box-commits-as)); a reassign rewrites its git identity to the new
 owner's.
 
-Later releases will also run a box on its owner's subscription. When a hub that already had accounts upgrades, it gives every box, job and
+A box also runs on its owner's subscription (see [Each person's logins](#each-persons-logins)). When a hub that already had accounts upgrades, it gives every box, job and
 manager it holds from before owners to its first owner (the seeded admin) once. A local hub has no
 accounts, so its boxes have no owner.
 
@@ -624,7 +627,7 @@ agentbox hub expose --public-url https://hub.example.com   # your own proxy/DNS
   tunnel.
 </Callout>
 
-By default the hub binds `0.0.0.0` so your LAN can reach it. `--bind 127.0.0.1` keeps it loopback-only, which only makes sense together with a tunnel.
+By default the hub binds `0.0.0.0` so your LAN can reach it. `--bind 127.0.0.1` keeps it loopback-only, which only makes sense together with a tunnel. On Linux it also cuts off this machine's own docker boxes, which reach the hub through the docker bridge rather than loopback.
 
 A tunnel connects to the hub from this machine's loopback, so the hub does not treat loopback alone as "local": the internal `/admin/*` routes skip the admin token only when the request names this machine in `Host` (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) and carries no tunnel or proxy headers. Anything arriving through the tunnel needs the admin token, like any other remote caller. If you put your own reverse proxy in front instead (`--public-url`), have it keep the public `Host` or add `X-Forwarded-For` (Caddy and most proxies do by default; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), and do not expose the hub port through a plain TCP forward.
 
@@ -1112,8 +1115,8 @@ computer only.
 The approval for a copy is raised where it runs, and **also in the hub**: it appears in the web UI's
 Approvals, the menu-bar app and `agentbox hub approvals`, and in the serving computer's attach footer.
 Answer it in any of them; the others clear. The copy itself still runs on the computer that has the
-files. Any enrolled computer can answer it, not only the one running the copy: a hub serves one
-person in this release.
+files. Any enrolled computer can answer it, not only the one running the copy, and on a hub with
+users that includes a teammate's computer: members are trusted (see [Work as a team](/docs/teams)).
 
 How long the hub waits for your machine before falling back is
 [`relay.hostReachTimeoutMs`](/docs/configuration#relay) (60s by default). Your machine long-polls the

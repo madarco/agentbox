@@ -54,6 +54,38 @@ registerAssignStep(
       agentSpec: (agent) => findAgentSpec(agent),
       switchAccount: (boxId, req) => backend.switchBoxAccount(boxId, req),
       personName: async (userId) => (await userNames([userId])).get(userId) ?? userId,
+      async loginClearProblem(boxId) {
+        const record = (await readState()).boxes.find((b) => b.id === boxId);
+        // A docker box's own login file is on the host, reachable in any state.
+        if (!record || (record.provider ?? 'docker') === 'docker') return null;
+        const state = await (await providerForBox(record))
+          .probeState(record)
+          .catch(() => 'unknown');
+        return state === 'running'
+          ? null
+          : "the box is not running, so the previous owner's login cannot be deleted from it: start it, then reassign";
+      },
+      async clearLoginFile(boxId, agent, opts) {
+        const record = (await readState()).boxes.find((b) => b.id === boxId);
+        if (!record) throw new Error(`box ${boxId} has no record here`);
+        // A docker box with no login file of its own reads the agent's config
+        // volume, which other boxes share: deleting it there signs them all out.
+        if (
+          (record.provider ?? 'docker') === 'docker' &&
+          !record.credentialFiles?.includes(agent)
+        ) {
+          return 'shared';
+        }
+        const provider = await providerForBox(record);
+        const [{ clearBoxLogin }, { stopBoxAgentSession }] = await Promise.all([
+          import('./box-login'),
+          import('./agent-restart'),
+        ]);
+        return clearBoxLogin(provider, record, agent, {
+          // A switch that restarted the agent left it on the token alone.
+          stopSession: opts.stopSession ? stopBoxAgentSession : () => Promise.resolve(),
+        });
+      },
     };
   }),
 );

@@ -34,7 +34,7 @@ const HELP = `pnpm e2e [options]   — pre-release e2e run (docs/release-e2e-pla
 
   --targets <list>     docker@mac,docker@linux,remote-docker,daytona,hetzner,vercel,e2b | all
                        (default docker@mac)
-  --scenarios <list>   s1..s9 (default all)
+  --scenarios <list>   s1..s10 (default all)
   --reuse-bake         keep the previous run's bakes; S1 checks them instead of re-baking
   --no-build           reuse the last packed tarball instead of rebuilding
   --tarball <path>     install this tarball (implies --no-build)

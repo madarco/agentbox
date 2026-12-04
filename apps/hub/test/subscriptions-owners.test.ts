@@ -159,6 +159,8 @@ describe('the owner upgrade', () => {
 describe('the subscriptions step of a reassign', () => {
   let switches: string[];
   let hasLogin: (account: string) => boolean;
+  let choices: Record<string, string>;
+  let clearProblem: string | null;
   const TENANT = { organizationId: 'org_default', teamId: null };
 
   if (!assignSteps().some((s) => s.name === 'subscriptions')) {
@@ -166,7 +168,7 @@ describe('the subscriptions step of a reassign', () => {
       subscriptionsAssignStep(() => ({
         firstOwner: () => Promise.resolve('u-a'),
         accounts: () => readAccounts(),
-        choices: () => Promise.resolve({}),
+        choices: () => Promise.resolve(choices),
         hasLogin: (_agent, account) => Promise.resolve(hasLogin(account)),
         agentSpec: (agent) => (agent === 'claude' ? ({ credential: {} } as never) : undefined),
         switchAccount: async (boxId, req) => {
@@ -174,6 +176,11 @@ describe('the subscriptions step of a reassign', () => {
           return { kind: 'ok', boxId, agent: req.agent ?? 'claude' } as never;
         },
         personName: (id) => Promise.resolve(id === 'u-b' ? 'Bob' : 'Alice'),
+        loginClearProblem: () => Promise.resolve(clearProblem),
+        clearLoginFile: (boxId, agent, opts) => {
+          switches.push(`${boxId}:${agent}:cleared${opts.stopSession ? '+stopped' : ''}`);
+          return Promise.resolve('cleared' as const);
+        },
       })),
     );
   }
@@ -204,6 +211,8 @@ describe('the subscriptions step of a reassign', () => {
   beforeEach(() => {
     switches = [];
     hasLogin = () => true;
+    choices = {};
+    clearProblem = null;
   });
   afterEach(() => undefined);
 
@@ -218,6 +227,57 @@ describe('the subscriptions step of a reassign', () => {
     expect(job.status).toBe('done');
     expect(w.owner()).toBe('u-b');
     expect(switches).toEqual(['b1:claude:bob_default']);
+  });
+
+  it("deletes the previous owner's login file once the box is on the token account", async () => {
+    await upsertAccount(row('work', 'u-a'));
+    await upsertAccount(row('bob_key', 'u-b', { kind: 'api-key' }));
+    choices = { claude: 'bob_key' };
+    const w = world();
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', { userId: 'u-b' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    expect(backend.assignStatus('b1')!.status).toBe('done');
+    // After the switch, so a failed switch keeps the box on a login it still has.
+    // The fake switch reports no restart, so the session ends with the file.
+    expect(switches).toEqual(['b1:claude:bob_key', 'b1:claude:cleared+stopped']);
+  });
+
+  it('treats a previous account the store no longer has as a login', async () => {
+    await upsertAccount(row('bob_key', 'u-b', { kind: 'api-key' }));
+    choices = { claude: 'bob_key' };
+    const w = world();
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', { userId: 'u-b' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    expect(switches).toContain('b1:claude:cleared+stopped');
+  });
+
+  it('stops before the owner changes when the login cannot be deleted', async () => {
+    await upsertAccount(row('work', 'u-a'));
+    await upsertAccount(row('bob_key', 'u-b', { kind: 'api-key' }));
+    choices = { claude: 'bob_key' };
+    clearProblem = 'the box is not running';
+    const w = world();
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', { userId: 'u-b' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    const job = backend.assignStatus('b1')!;
+    expect(job.status).toBe('failed');
+    expect(job.error).toMatch(/claude: the box is not running/);
+    expect(w.owner()).toBe('u-a');
+    expect(switches).toEqual([]);
+  });
+
+  it('leaves the login file alone when moving onto another login', async () => {
+    await upsertAccount(row('work', 'u-a'));
+    await upsertAccount(row('bob_work', 'u-b'));
+    choices = { claude: 'bob_work' };
+    const w = world();
+    const backend = createAssignBackend(w.deps);
+    await backend.assignBox('b1', { userId: 'u-b' }, { userId: 'u-a', tenant: TENANT });
+    await backend.settled('b1');
+    expect(switches).toEqual(['b1:claude:bob_work']);
   });
 
   it('stops before the owner changes when the new owner has no login', async () => {
