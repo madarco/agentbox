@@ -246,7 +246,7 @@ PUT    /api/v1/accounts/policy                                    admin
 PUT    /api/v1/bench/lab/schedule                                 admin
 PUT    /api/v1/bench/lab/token                                    admin
 PUT    /api/v1/boxes/:id/file                                     member
-PUT    /api/v1/checkouts                                          admin
+PUT    /api/v1/checkouts                                          member
 PUT    /api/v1/checkpoints/default                                admin
 PUT    /api/v1/custody/:path*                                     member
 PUT    /api/v1/custody/blob/:path*                                member
