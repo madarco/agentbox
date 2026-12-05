@@ -1019,7 +1019,12 @@ is a shell mirror of `packages/sandbox-docker/Dockerfile.box`: Node 24
 the docker provider ships, TigerVNC + noVNC + websockify + autocutsel,
 Google Chrome + agent-browser + playwright + portless, Claude Code (native
 installer) + Codex + OpenCode, sshd hardening drop-in, vscode user (UID
-1000) with passwordless sudo. Order matters: all small file-install
+1000) with passwordless sudo. It runs on amd64 and arm64 (Ubuntu 24.04
+either way): the browser is the only arch-specific step and follows
+`Dockerfile.box` — Google Chrome on amd64, and on arm64 (no linux/arm64
+Chrome exists) nothing baked, so the chromium resolver fetches Playwright's
+Chromium on first launch. Hetzner still rejects `cax*` types because its base
+snapshots are baked on x86. Order matters: all small file-install
 steps run BEFORE the long package installs — a failure late in one of
 those otherwise loses every install step that came after it.
 
