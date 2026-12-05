@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import type { AgentId } from '@agentbox/core';
+import { reviveCtlDaemon } from './daemon-launch.js';
 import type {
   AgentActivityState,
   AgentPlanPayload,
@@ -42,11 +43,15 @@ interface NodeErrno extends Error {
 async function tryReviveDaemon(socketPath: string): Promise<boolean> {
   if (process.env.AGENTBOX !== '1') return false;
   try {
-    const child = spawn('agentbox-ctl', ['daemon'], {
-      detached: true,
-      stdio: 'ignore',
+    await reviveCtlDaemon({
+      detached: () => {
+        const child = spawn('agentbox-ctl', ['daemon'], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.unref();
+      },
     });
-    child.unref();
   } catch {
     return false;
   }

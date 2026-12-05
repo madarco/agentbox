@@ -70,6 +70,22 @@ describe('runBootstrap idempotency', () => {
     expect(r).toMatchObject({ dockerd: 'skipped', ctl: 'already', vnc: 'skipped' });
   });
 
+  it('never launches dockerd where the box cannot run it (a macOS guest)', async () => {
+    let probed = 0;
+    const deps = makeDeps({
+      dockerdSupported: false,
+      isDockerdLive: async () => {
+        probed++;
+        return false;
+      },
+    });
+    const r = await runBootstrap(VNC_ENV, deps);
+    expect(r.dockerd).toBe('disabled');
+    expect(deps.calls.dockerd).toBe(0);
+    expect(probed).toBe(0);
+    expect(r.ctl).toBe('up');
+  });
+
   it('only relaunches the dead daemon (ctl dead, others live)', async () => {
     const deps = makeDeps({
       isDockerdLive: async () => true,
