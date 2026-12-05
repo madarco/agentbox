@@ -436,6 +436,12 @@ AgentBox assumes a Linux box in many places. The counts today: `/home/vscode` 20
   hetzner. Omarchy: wayvnc. macOS: Screen Sharing on 5900 behind noVNC, with a VNC password. `kickstart` turns
   it on headlessly, and the server then offers classic VNC auth, which noVNC speaks [T]. noVNC itself has not
   been run against it.
+- **Remote web VNC (owner requirement, 2026-12-05).** The screen of every `vz*` box, macOS Screen Sharing
+  included, must be usable from another device through the web UI (noVNC in the browser), not only on this Mac.
+  A `vz` box lives on the PC's local hub while the owner's CLI may target a remote control box, so Phase 4 decides
+  how the browser reaches it: the box web URL over the existing tunnel/Portless route, or the control box proxying
+  to the PC that holds the box (the multi-PC host-reach path). Measure noVNC against Screen Sharing first, since
+  Phase 0 did not run it.
 - **Native window (local only).** `POST /api/v1/boxes/:id/display` tells the box's helper to open an `NSWindow`
   with a `VZVirtualMachineView` (keyboard capture on, Command as Super for Omarchy). macOS guests draw there
   with the paravirtualized GPU, and it is the only screen during a macOS install. The helper runs as an accessory app so it
@@ -540,7 +546,7 @@ check, disk usage in `doctor`. First, the one Phase 0 check that was not run: re
 
 ### Phase 4: screen
 
-The native window route, `agentbox screen --native`, the tray's "Show screen", VNC through the existing route.
+The native window route, `agentbox screen --native`, the tray's "Show screen", VNC through the existing route. Web VNC must work remotely (from another device, through the hub web UI), for every guest kind including macOS (§8).
 
 ### Phase 5: macOS base
 
