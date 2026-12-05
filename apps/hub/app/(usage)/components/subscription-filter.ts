@@ -6,7 +6,12 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { subscriptionKey, subscriptionLabel, type SubscriptionAccount } from '@/lib/subscriptions';
+import {
+  subscriptionKey,
+  subscriptionLabel,
+  subscriptionText,
+  type SubscriptionAccount,
+} from '@/lib/subscriptions';
 import { hubRpc } from '@/lib/orpc-client';
 
 /** Every subscription key with recorded usage, whatever the page's filters. */
@@ -65,8 +70,10 @@ export function useSubscriptionFilter(): SubscriptionFilter {
     const opts = new Map<string, string>(
       known.map((a) => [subscriptionKey(a), subscriptionLabel(a)]),
     );
-    for (const k of usedKeys ?? []) if (!opts.has(k)) opts.set(k, k);
-    if (subscription && !opts.has(subscription)) opts.set(subscription, subscription);
+    for (const k of usedKeys ?? []) if (!opts.has(k)) opts.set(k, subscriptionText(k));
+    if (subscription && !opts.has(subscription)) {
+      opts.set(subscription, subscriptionText(subscription));
+    }
     return [...opts.entries()].sort(([, x], [, y]) => x.localeCompare(y));
   }, [known, usedKeys, subscription]);
 

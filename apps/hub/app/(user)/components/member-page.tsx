@@ -21,6 +21,7 @@ import { firstName } from '@/app/(boxes)/lib/owner-view';
 import { loginOf, useIdentity } from '@/app/(iam)/components/identity';
 import { errorMessage, RoleBadge } from '@/app/(iam)/components/ui';
 import { useAccounts, type Account } from '@/app/(subscriptions)/lib/accounts-client';
+import { subscriptionText } from '@/lib/subscriptions';
 import { Ago } from '@/components/ago';
 import { EmptyBox } from '@/components/empty-box';
 import { Icons, type Icon } from '@/components/icons';
@@ -433,7 +434,7 @@ function SessionList({
               </div>
               <div className="truncate font-mono text-[11px] text-muted-foreground">
                 {s.agent}
-                {s.account ? ` · ${s.account}` : ''} · {s.turns} turns
+                {s.account ? ` · ${subscriptionText(s.account)}` : ''} · {s.turns} turns
                 {s.boxId ? (
                   <>
                     {' · '}

@@ -401,10 +401,12 @@ export const credentialsCommand = new Command('credentials')
       .description(
         'add a named account: sign a login in here, or store a setup token / API key (read from a hidden prompt or stdin, never argv)',
       )
+      .argument('<agent>', 'e.g. claude')
       .argument(
-        '<agent/name>',
-        "e.g. claude/work; a new name is lowercased, spaces and '-' become '_' ('claude/Work Max' is claude/work_max)",
+        '[name]',
+        "e.g. work; a new name is lowercased, spaces and '-' become '_' (claude \"Work Max\" is claude work_max)",
       )
+      .usage('[options] <agent> <name>')
       .option('--login', 'sign in with the browser (the OAuth login)')
       .option(
         '--setup-token',
@@ -417,14 +419,20 @@ export const credentialsCommand = new Command('credentials')
       )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code')
-      .action(withRef((ref: string, opts: AddOpts) => addCommand(ref, opts))),
+      .action(
+        withRef((agent: string, name: string | undefined, opts: AddOpts) =>
+          addCommand(agent, name, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('renew')
       .description(
         "sign a login in again, then push it to every box on the account (a box showing 'Login expired' works again); for a setup token or API key, paste its new token: every running box on it gets it at its agent's next start",
       )
-      .argument('<agent/account>', 'e.g. claude/default, claude/work')
+      .argument('<agent>', 'e.g. claude')
+      .argument('[account]', 'e.g. default, work')
+      .usage('[options] <agent> <account>')
       .option(
         '--skip-sign-in',
         'push the stored login (or setup token / API key) as it is (only a box lost it)',
@@ -436,25 +444,40 @@ export const credentialsCommand = new Command('credentials')
       )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code, then push it')
-      .action(withRef((ref: string, opts: RenewOpts) => renewCommand(ref, opts))),
+      .action(
+        withRef((agent: string, account: string | undefined, opts: RenewOpts) =>
+          renewCommand(agent, account, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('use')
       .description(
-        'which account new boxes get: no argument shows it per agent for this project; <agent/account> sets it for this project (--global: everywhere)',
+        'which account new boxes get: no argument shows it per agent for this project; <agent> <account> sets it for this project (--global: everywhere)',
       )
-      .argument('[agent/account]', 'e.g. claude/work; with --clear, the agent alone')
+      .argument('[agent]', 'e.g. claude; with --clear, the agent alone')
+      .argument('[account]', 'e.g. work')
       .option('--global', 'the global default instead of this project')
       .option('--clear', 'remove the setting (this project, or with --global the global one)')
       .option('--json', 'with no argument: machine-readable output')
-      .action(withRef((ref: string | undefined, opts: UseOpts) => useCommand(ref, opts))),
+      .action(
+        withRef((agent: string | undefined, account: string | undefined, opts: UseOpts) =>
+          useCommand(agent, account, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('rm')
       .description('remove a named account: its stored login and its docker volume')
-      .argument('<agent/account>', 'e.g. claude/work')
+      .argument('<agent>', 'e.g. claude')
+      .argument('[account]', 'e.g. work')
+      .usage('[options] <agent> <account>')
       .option('-y, --yes', 'do not ask for confirmation')
-      .action(withRef((ref: string, opts: { yes?: boolean }) => removeCommand(ref, opts))),
+      .action(
+        withRef((agent: string, account: string | undefined, opts: { yes?: boolean }) =>
+          removeCommand(agent, account, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('switch')
@@ -462,7 +485,13 @@ export const credentialsCommand = new Command('credentials')
         "move a box's agent to another account: a login is written into the box and the agent keeps running, a setup token or API key restarts the agent with it; the conversation carries on",
       )
       .argument('<box>', 'box id or name')
-      .argument('<agent/account>', 'e.g. claude/work, or claude/default')
-      .action(withRef((box: string, ref: string) => switchCommand(box, ref))),
+      .argument('<agent>', 'e.g. claude')
+      .argument('[account]', 'e.g. work, or default')
+      .usage('<box> <agent> <account>')
+      .action(
+        withRef((box: string, agent: string, account: string | undefined) =>
+          switchCommand(box, agent, account),
+        ),
+      ),
   )
   .addCommand(propagateCommand, { hidden: true });

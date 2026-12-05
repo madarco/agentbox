@@ -43,7 +43,7 @@ describe('applyTokenToBoxes', () => {
     expect(r).toMatchObject({ pushed: 2, failed: 0 });
     const out = 'output' in r ? r.output : [];
     expect(out[0]).toMatch(/n-h1: claude uses the new token from its next start/);
-    expect(out[0]).toMatch(/credentials renew claude\/mu4 --skip-sign-in --box n-h1/);
+    expect(out[0]).toMatch(/credentials renew claude mu4 --skip-sign-in --box n-h1/);
     expect(out[2]).toMatch(/n-v1: paused; its claude keeps the old token until it restarts/);
     expect(out[3]).toBe('n-e1: stopped; it gets the new token when it starts');
   });
@@ -60,7 +60,7 @@ describe('applyTokenToBoxes', () => {
     expect(r).toMatchObject({ pushed: 1, failed: 0 });
     expect(
       await applyTokenToBoxes(d, { agent: 'claude', account: 'mu4', boxIds: ['other'] }),
-    ).toEqual({ error: 'other is not on claude/mu4' });
+    ).toEqual({ error: 'other is not on claude mu4' });
   });
 
   it('one box failing does not stop the others', async () => {

@@ -17,6 +17,7 @@ import {
   hubBoxState,
 } from '../control-plane/hub-api-client.js';
 import { clip } from '../lib/sessions-format.js';
+import { subscriptionText } from '../lib/credentials-view.js';
 import type { HubApiBox } from '../control-plane/hub-api-client.js';
 import { cacheAge, fetchBoxListing, type BoxListing } from '../control-plane/hub-list.js';
 import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
@@ -224,8 +225,8 @@ function agentSummary(b: HubApiBox): string {
 
 /**
  * The SUBSCRIPTION column: the account each agent runs on, `default` for an
- * agent on its own default login, else `<agent>/<account>` (a borrower shows
- * its lender's, e.g. `codex/default`). Read off the Box payload alone (the hub's
+ * agent on its own default login, else `<agent> <account>` (a borrower shows
+ * its lender's, e.g. `codex default`). Read off the Box payload alone (the hub's
  * `subscriptions`, or `accounts` from an older hub): no request per box.
  */
 export function subscriptionSummary(
@@ -241,7 +242,9 @@ export function subscriptionSummary(
     );
   const cells = [
     ...new Set(
-      Object.entries(subs).map(([agent, sub]) => (sub === `${agent}/default` ? 'default' : sub)),
+      Object.entries(subs).map(([agent, sub]) =>
+        sub === `${agent}/default` ? 'default' : subscriptionText(sub),
+      ),
     ),
   ];
   return cells.length > 0 ? cells.join(', ') : '-';

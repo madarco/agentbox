@@ -93,7 +93,7 @@ export async function accountActionProblem(
   if (!row) return null; // the backend answers not_found
   return mayActOn(c, row)
     ? null
-    : `${agent}/${id} belongs to another person; only its owner or an admin can change it`;
+    : `${agent} ${id} belongs to another person; only its owner or an admin can change it`;
 }
 
 /** The owner a NEW row gets: the caller, or (admins only) the person they name. */
@@ -411,7 +411,7 @@ export function accountMeant(
     return c.admin
       ? { id, existing: true }
       : {
-          problem: `${agent}/${id} belongs to another person; only its owner or an admin can change it`,
+          problem: `${agent} ${id} belongs to another person; only its owner or an admin can change it`,
         };
   }
   if (isDefaultAccount(id)) return { id, existing: true };

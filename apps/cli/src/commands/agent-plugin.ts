@@ -111,7 +111,7 @@ async function removeAgentPackage(
   const boxes = stored.length > 0 ? (await readState().catch(() => null))?.boxes : [];
   const inUse = boxes
     ? stored.flatMap((a) =>
-        boxesOnAccount(boxes, a.agent, a.id).map((b) => `${b.name} (${a.agent}/${a.id})`),
+        boxesOnAccount(boxes, a.agent, a.id).map((b) => `${b.name} (${a.agent} ${a.id})`),
       )
     : ['(the box registry cannot be read)'];
   let purge = opts.purgeAccounts === true;
@@ -125,7 +125,7 @@ async function removeAgentPackage(
   if (stored.length > 0 && inUse.length === 0 && !purge && !opts.keepAccounts) {
     if (process.stdin.isTTY) {
       const ok = await confirm({
-        message: `Also delete its ${String(stored.length)} named account(s) (${stored.map((a) => `${a.agent}/${a.id}`).join(', ')}) and their secrets?`,
+        message: `Also delete its ${String(stored.length)} named account(s) (${stored.map((a) => `${a.agent} ${a.id}`).join(', ')}) and their secrets?`,
         initialValue: false,
       });
       purge = ok === true;

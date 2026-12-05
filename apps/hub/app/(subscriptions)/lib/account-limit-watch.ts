@@ -156,7 +156,7 @@ export function createLimitWatch(deps: LimitWatchDeps): {
           void deps
             .confirm(
               box.id,
-              `${box.name} is at the limit on ${agent}/${p.current}: switch to ${asked.id}?`,
+              `${box.name} is at the limit on ${agent} ${p.current}: switch to ${agent} ${asked.id}?`,
               [
                 reset ? `The limit resets around ${new Date(reset).toLocaleString()}.` : '',
                 asked.kind === 'login' && box.provider === 'docker'

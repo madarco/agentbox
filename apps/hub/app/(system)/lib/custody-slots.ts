@@ -202,7 +202,7 @@ async function namedAccountProblem(
   const row = findAccount(await readAccounts(), named.agent, named.id);
   const firstOwner = await firstOwnerId();
   if (row && accountOwnedBy(row, slot.userId, firstOwner)) return null;
-  return `${named.agent}/${named.id} is another person's account`;
+  return `${named.agent} ${named.id} is another person's account`;
 }
 
 /**

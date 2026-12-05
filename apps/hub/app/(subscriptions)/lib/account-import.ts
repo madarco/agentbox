@@ -748,7 +748,7 @@ export function createAccountImporter(deps: AccountImporterDeps): AccountImporte
         // Another machine (or the hub itself) set the current token: this PC's
         // copy is not newer just because it differs.
         action = 'kept';
-        reason = `the hub's token was set elsewhere; to change it, replace it on the hub (\`agentbox credentials add ${spec.id}/${target.hubId} --replace\` with this hub configured, or its Subscriptions page)`;
+        reason = `the hub's token was set elsewhere; to change it, replace it on the hub (\`agentbox credentials add ${spec.id} ${target.hubId} --replace\` with this hub configured, or its Subscriptions page)`;
       }
     }
     const mapped = withMapping(

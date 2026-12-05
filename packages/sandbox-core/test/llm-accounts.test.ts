@@ -432,7 +432,7 @@ describe('resolveLoginAccount (Phase 2)', () => {
       kind: 'setup-token',
     });
     expect(() => resolveLoginAccount(claude, { apiKey: true })).toThrow(
-      /needs a name.*credentials add claude\/<name> --api-key/,
+      /needs a name.*credentials add claude <name> --api-key/,
     );
     expect(() => resolveLoginAccount(codex, { account: 'ci', setupToken: true })).toThrow(
       /setup-token/,

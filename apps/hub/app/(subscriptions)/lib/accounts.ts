@@ -612,7 +612,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
           return {
             ok: false,
             code: 'invalid_request',
-            error: `${spec.id}/${id} is a ${row.kind}: remove it and add the new one (\`agentbox credentials add\`)`,
+            error: `${spec.id} ${id} is a ${row.kind}: remove it and add the new one (\`agentbox credentials add\`)`,
           };
         }
         // Its stored token into every box on it; the named boxes restart on it.
@@ -646,7 +646,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
         return {
           ok: false,
           code: 'invalid_request',
-          error: `kind must be api-key or setup-token; sign a login in with \`agentbox credentials add ${spec.id}/<name> --login\``,
+          error: `kind must be api-key or setup-token; sign a login in with \`agentbox credentials add ${spec.id} <name> --login\``,
         };
       }
       const token = typeof b.token === 'string' ? b.token.trim() : '';
@@ -675,7 +675,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
           return {
             ok: false,
             code: 'forbidden',
-            error: `${spec.id}/${id} belongs to another person; only its owner or an admin can change it`,
+            error: `${spec.id} ${id} belongs to another person; only its owner or an admin can change it`,
           };
         }
       }

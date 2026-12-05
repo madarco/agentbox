@@ -11,13 +11,48 @@ export const KIND_TEXT: Record<HubApiAccount['kind'], string> = {
   'api-key': 'API key',
 };
 
-/** `<agent>/<id>` → its parts, or a message for the user. */
-export function parseAccountRef(ref: string): { agent: string; id: string } {
-  const slash = ref.indexOf('/');
-  if (slash <= 0 || slash === ref.length - 1 || ref.indexOf('/', slash + 1) !== -1) {
-    throw new Error(`expected <agent>/<account>, e.g. claude/work (got '${ref}')`);
+/**
+ * An account as typed, `<agent> <account>` (two arguments), as its parts, or
+ * a message for the user. A single `agent/account` is still read: older tray
+ * builds and scripts shell that form.
+ */
+export function parseAccountRef(agent: string, account?: string): { agent: string; id: string } {
+  const got = account === undefined ? agent : `${agent} ${account}`;
+  const usage = `expected <agent> <account>, e.g. claude work (got '${got}')`;
+  if (account !== undefined) {
+    if (!agent || agent.includes('/') || !account.trim() || account.includes('/')) {
+      throw new Error(usage);
+    }
+    return { agent, id: account };
   }
-  return { agent: ref.slice(0, slash), id: ref.slice(slash + 1) };
+  const slash = agent.indexOf('/');
+  if (slash <= 0 || slash === agent.length - 1 || agent.indexOf('/', slash + 1) !== -1) {
+    throw new Error(usage);
+  }
+  return { agent: agent.slice(0, slash), id: agent.slice(slash + 1) };
+}
+
+/** An account as a person reads and types it: `claude work`. */
+export function accountRefText(agent: string, id: string): string {
+  return `${agent} ${id}`;
+}
+
+/**
+ * A subscription key as the API spells it (`claude/work`), the way a person
+ * reads it (`claude work`); anything else as is.
+ */
+export function subscriptionText(key: string): string {
+  const slash = key.indexOf('/');
+  return slash > 0 ? `${key.slice(0, slash)} ${key.slice(slash + 1)}` : key;
+}
+
+/**
+ * A subscription a person typed, `claude work` (or `claude/work`), as the
+ * API's key `claude/work`; a bare account name as is.
+ */
+export function subscriptionKeyOf(typed: string): string {
+  const parts = typed.trim().split(/\s+/);
+  return parts.length === 2 ? `${parts[0]}/${parts[1]}` : typed.trim();
 }
 
 /** `email, plan` off the login; empty when it has none. */
@@ -103,13 +138,14 @@ export const ACCOUNT_HEADERS = [
 ] as const;
 
 /**
- * The account's NAME cell: `agent/id`, with its owner beside it on a hub with
- * accounts (`claude/work_2 (bob)`), and a person's own default login as
+ * The account's NAME cell: `agent id`, with its owner beside it on a hub with
+ * accounts (`claude work_2 (bob)`), and a person's own default login as
  * `claude: bob's default`, never its id.
  */
 export function accountName(a: HubApiAccount): string {
   if (a.personalDefault && a.owner) return `${a.agent}: ${a.owner.name}'s default`;
-  return a.owner ? `${a.agent}/${a.id} (${a.owner.name})` : `${a.agent}/${a.id}`;
+  const name = accountRefText(a.agent, a.id);
+  return a.owner ? `${name} (${a.owner.name})` : name;
 }
 
 /** One account's cells, shared by the plain table and the TUI. */
@@ -154,9 +190,9 @@ export function renderDefaultsTable(defaults: Record<string, HubApiAccountDefaul
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([agent, d]) => [
         agent,
-        `${agent}/${d.account}`,
+        accountRefText(agent, d.account),
         SOURCE_TEXT[d.source],
-        d.source === 'project' && d.global ? `${agent}/${d.global}` : '',
+        d.source === 'project' && d.global ? accountRefText(agent, d.global) : '',
       ]),
   );
 }

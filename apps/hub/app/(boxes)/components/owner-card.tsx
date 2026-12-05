@@ -16,6 +16,7 @@ import { PixelAvatar } from '@/components/pixel';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { Box } from '@/lib/boxes/types';
+import { subscriptionText } from '@/lib/subscriptions';
 import { boxControls, firstName } from '../lib/owner-view';
 import { AssignModal } from './assign-modal';
 import { OwnerChip, useMeId } from './owners';
@@ -42,7 +43,7 @@ export function OwnerCard({ box }: { box: Box }) {
   );
 }
 
-/** Each agent's subscription, `<agent>/<account>`, from what the box reports. */
+/** Each agent's subscription key, `<agent>/<account>`, from what the box reports. */
 export function boxSubscriptions(
   box: Pick<Box, 'subscriptions' | 'accounts'>,
 ): Array<[string, string]> {
@@ -135,9 +136,9 @@ export function RunningAsView({
                   <span
                     key={agent}
                     className="truncate font-mono"
-                    title={`${agent} runs on ${sub}`}
+                    title={`${agent} runs on ${subscriptionText(sub)}`}
                   >
-                    {sub}
+                    {subscriptionText(sub)}
                   </span>
                 ))}
               </span>

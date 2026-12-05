@@ -3,6 +3,8 @@ import {
   defaultText,
   parseAccountRef,
   renderAccountsTable,
+  subscriptionKeyOf,
+  subscriptionText,
   renderDefaultsTable,
   sortAccounts,
   statusText,
@@ -17,11 +19,36 @@ function acct(over: Partial<HubApiAccount> = {}): HubApiAccount {
 }
 
 describe('parseAccountRef', () => {
-  it('splits <agent>/<account>', () => {
+  it('takes <agent> <account> as two arguments', () => {
+    expect(parseAccountRef('claude', 'work')).toEqual({ agent: 'claude', id: 'work' });
+    // `add` normalizes a spaced name itself.
+    expect(parseAccountRef('claude', 'Work Max')).toEqual({ agent: 'claude', id: 'Work Max' });
+  });
+  it('still reads a single agent/account, as older tray builds send it', () => {
     expect(parseAccountRef('claude/work')).toEqual({ agent: 'claude', id: 'work' });
   });
-  it.each(['claude', '/work', 'claude/', 'claude/a/b', ''])('refuses %j', (ref) => {
-    expect(() => parseAccountRef(ref)).toThrow(/<agent>\/<account>/);
+  it.each([
+    ['claude'],
+    ['/work'],
+    ['claude/'],
+    ['claude/a/b'],
+    [''],
+    ['claude', ''],
+    ['claude/work', 'x'],
+    ['claude', 'a/b'],
+    ['', 'work'],
+  ])('refuses %j %j', (agent, account?: string) => {
+    expect(() => parseAccountRef(agent, account)).toThrow(/<agent> <account>, e\.g\. claude work/);
+  });
+});
+
+describe('subscription text', () => {
+  it('reads an API key as agent account, and a typed one back as the key', () => {
+    expect(subscriptionText('claude/work')).toBe('claude work');
+    expect(subscriptionText('none')).toBe('none');
+    expect(subscriptionKeyOf('claude work')).toBe('claude/work');
+    expect(subscriptionKeyOf('claude/work')).toBe('claude/work');
+    expect(subscriptionKeyOf('work')).toBe('work');
   });
 });
 
@@ -82,7 +109,7 @@ describe('the list', () => {
     expect(table.split('\n')[0]).toMatch(/^ACCOUNT +KIND +IDENTITY +STATUS/);
     expect(table).not.toContain('LABEL');
     expect(table.split('\n')[1]).toMatch(
-      /^claude\/default +login +me@example\.com, max +ok +5-hour 42%, Weekly 80% +global +web, api$/,
+      /^claude default +login +me@example\.com, max +ok +5-hour 42%, Weekly 80% +global +web, api$/,
     );
   });
 });
@@ -94,23 +121,23 @@ describe('renderDefaultsTable', () => {
       claude: { account: 'work', source: 'project', project: 'work', global: 'home' },
     });
     const [, claude, codex] = out.split('\n');
-    expect(claude).toMatch(/^claude +claude\/work +project setting +claude\/home$/);
-    expect(codex).toMatch(/^codex +codex\/default +the agent's default login$/);
+    expect(claude).toMatch(/^claude +claude work +project setting +claude home$/);
+    expect(codex).toMatch(/^codex +codex default +the agent's default login$/);
   });
 });
 
 describe('ls SUBSCRIPTION column', () => {
-  it('default for an agent on its own default login, else agent/account', () => {
+  it('default for an agent on its own default login, else agent account', () => {
     expect(subscriptionSummary({ subscriptions: { claude: 'claude/default' } })).toBe('default');
-    expect(subscriptionSummary({ subscriptions: { claude: 'claude/work' } })).toBe('claude/work');
+    expect(subscriptionSummary({ subscriptions: { claude: 'claude/work' } })).toBe('claude work');
     // A borrower shows its lender's subscription.
     expect(
       subscriptionSummary({ subscriptions: { openclaw: 'codex/default', codex: 'codex/default' } }),
-    ).toBe('codex/default, default');
+    ).toBe('codex default, default');
   });
   it('falls back to accounts from an older hub, and - with no agent', () => {
     expect(subscriptionSummary({ agents: ['claude'], accounts: { claude: 'ci' } })).toBe(
-      'claude/ci',
+      'claude ci',
     );
     expect(subscriptionSummary({ lastAgent: 'codex' })).toBe('default');
     expect(subscriptionSummary({})).toBe('-');

@@ -4,9 +4,9 @@ import { replacedTokenLines, savedAsLine } from '../src/commands/credentials-man
 
 describe('savedAsLine', () => {
   it('names the stored account, and the asked-for name when the hub had to suffix it', () => {
-    expect(savedAsLine('API key', 'claude', 'mu4', 'mu4')).toBe('saved the API key as claude/mu4');
+    expect(savedAsLine('API key', 'claude', 'mu4', 'mu4')).toBe('saved the API key as claude mu4');
     expect(savedAsLine('API key', 'claude', 'mu4', 'mu4_2')).toBe(
-      'saved the API key as claude/mu4_2 (claude/mu4 is taken on this hub; `--account mu4` still finds yours)',
+      'saved the API key as claude mu4_2 (claude mu4 is taken on this hub; `--account mu4` still finds yours)',
     );
   });
 });

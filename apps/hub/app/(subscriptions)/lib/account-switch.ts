@@ -235,7 +235,7 @@ async function switchLocked(
   if (deps.ownedByBoxOwner && !(await deps.ownedByBoxOwner(box, agent, to))) {
     return {
       kind: 'refused',
-      error: `${agent}/${to} is not an account of ${box.name}'s owner; a box runs on its owner's subscriptions (reassign the box first)`,
+      error: `${agent} ${to} is not an account of ${box.name}'s owner; a box runs on its owner's subscriptions (reassign the box first)`,
     };
   }
 
@@ -362,7 +362,7 @@ async function reapply(
   if (kind === 'login') {
     return {
       kind: 'invalid',
-      error: `${agent} already runs on ${to}; to push its login again, run \`agentbox credentials renew ${agent}/${to} --skip-sign-in --box ${box.name}\``,
+      error: `${agent} already runs on ${to}; to push its login again, run \`agentbox credentials renew ${agent} ${to} --skip-sign-in --box ${box.name}\``,
     };
   }
   const envKey = spec.accountEnv?.[kind];

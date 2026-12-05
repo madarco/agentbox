@@ -209,10 +209,12 @@ export async function readAccountsChecked(
 ): Promise<{ file: AccountsFile; problem: string | null }> {
   const o = resolveOpts(opts);
   const [read, legacy] = await Promise.all([
-    readRaw(o.path).catch((err: unknown): RawRead => ({
-      ok: false,
-      reason: err instanceof Error ? err.message : String(err),
-    })),
+    readRaw(o.path).catch(
+      (err: unknown): RawRead => ({
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+      }),
+    ),
     findLegacyAccountSlots(o.specs),
   ]);
   return {
@@ -577,8 +579,8 @@ export function resolveLoginAccount(
     if (kind !== 'login') {
       throw new Error(
         `${kind === 'api-key' ? 'an API key' : 'a setup token'} needs a name: the default account is ${spec.id}'s own login. ` +
-          `Save it as \`agentbox credentials add ${spec.id}/<name> --${kind}\`, then make it the default with ` +
-          `\`agentbox credentials use ${spec.id}/<name> --global\``,
+          `Save it as \`agentbox credentials add ${spec.id} <name> --${kind}\`, then make it the default with ` +
+          `\`agentbox credentials use ${spec.id} <name> --global\``,
       );
     }
     return null;

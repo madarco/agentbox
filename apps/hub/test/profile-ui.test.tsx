@@ -111,7 +111,7 @@ describe('Running as card', () => {
     expect(html).toContain('Running as');
     expect(html).toContain('Ada Lovelace (you)');
     expect(html).toContain('href="/members/u-a"');
-    expect(html).toContain('claude/work');
+    expect(html).toContain('claude work');
     expect(html).toContain('&lt;ada@acme.dev&gt;');
     expect(html).toContain('@ada-gh');
     expect(html).toContain('PRs open as you');

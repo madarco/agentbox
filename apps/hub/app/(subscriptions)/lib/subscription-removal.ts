@@ -51,7 +51,7 @@ export function subscriptionsRemovalStep(deps: SubscriptionRemovalDeps): Removal
         if (!accountOwnedBy(row, t.userId, t.firstOwnerId)) continue;
         const shown = row.personalDefault
           ? `${row.agent}: ${t.name}'s default login`
-          : `${row.agent}/${row.id}${row.name && row.name !== row.id ? ` (asked for as ${row.name})` : ''}${row.ownerUserId ? '' : ' (from before owners)'}`;
+          : `${row.agent} ${row.id}${row.name && row.name !== row.id ? ` (asked for as ${row.name})` : ''}${row.ownerUserId ? '' : ' (from before owners)'}`;
         items.push({ id: account(row.agent, row.id), label: shown });
       }
       if (t.userId === t.firstOwnerId) {
@@ -76,7 +76,7 @@ export function subscriptionsRemovalStep(deps: SubscriptionRemovalDeps): Removal
         const row = (await deps.accounts()).accounts.find((a) => a.agent === agent && a.id === id);
         if (!row) return 'already gone';
         if (!accountOwnedBy(row, t.userId, t.firstOwnerId)) {
-          return { skipped: `${agent}/${id} belongs to someone else now; left alone` };
+          return { skipped: `${agent} ${id} belongs to someone else now; left alone` };
         }
         const r = await deps.removeAccount(agent, id);
         if (r.ok) return 'deleted';

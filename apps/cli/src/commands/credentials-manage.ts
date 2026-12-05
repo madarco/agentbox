@@ -38,6 +38,7 @@ import {
   ACCOUNT_HEADERS,
   KIND_TEXT,
   accountCells,
+  accountRefText,
   identityText,
   limitsText,
   parseAccountRef,
@@ -191,7 +192,7 @@ export async function listCommand(opts: { json?: boolean }): Promise<void> {
   }
   if (list.accounts.length === 0) {
     log.info(
-      'No accounts yet. Sign in with `agentbox <agent> login`, or add a named one with `agentbox credentials add <agent>/<name>`.',
+      'No accounts yet. Sign in with `agentbox <agent> login`, or add a named one with `agentbox credentials add <agent> <name>`.',
     );
     return;
   }
@@ -226,8 +227,8 @@ function kindOf(opts: AddOpts): Kind | undefined {
  */
 export function savedAsLine(noun: string, agent: string, asked: string, stored: string): string {
   return stored === asked
-    ? `saved the ${noun} as ${agent}/${stored}`
-    : `saved the ${noun} as ${agent}/${stored} (${agent}/${asked} is taken on this hub; \`--account ${asked}\` still finds yours)`;
+    ? `saved the ${noun} as ${accountRefText(agent, stored)}`
+    : `saved the ${noun} as ${accountRefText(agent, stored)} (${accountRefText(agent, asked)} is taken on this hub; \`--account ${asked}\` still finds yours)`;
 }
 
 /**
@@ -273,7 +274,7 @@ async function addPasted(
   if (!replace) {
     log.success(savedAsLine(noun, agent, id, stored.id));
   } else {
-    log.success(`replaced the ${noun} of ${agent}/${stored.id}`);
+    log.success(`replaced the ${noun} of ${accountRefText(agent, stored.id)}`);
     for (const line of replacedTokenLines(agent, stored)) log.info(line);
   }
   return true;
@@ -323,13 +324,17 @@ export function accountNameFor(typed: string, existing: readonly string[]): stri
 export function defaultPastedMessage(agent: string, flag: '--setup-token' | '--api-key'): string {
   return (
     `the default account is ${agent}'s own login, so a ${flag === '--api-key' ? 'API key' : 'setup token'} needs a name: ` +
-    `\`agentbox credentials add ${agent}/<name> ${flag}\`, then make it the default for new boxes with ` +
-    `\`agentbox credentials use ${agent}/<name> --global\``
+    `\`agentbox credentials add ${agent} <name> ${flag}\`, then make it the default for new boxes with ` +
+    `\`agentbox credentials use ${agent} <name> --global\``
   );
 }
 
-export async function addCommand(ref: string, opts: AddOpts): Promise<void> {
-  const { agent: name, id: typed } = parseAccountRef(ref);
+export async function addCommand(
+  agentArg: string,
+  accountArg: string | undefined,
+  opts: AddOpts,
+): Promise<void> {
+  const { agent: name, id: typed } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
   // The list decides whether the name is an existing one (kept as is) or a new
   // one (normalized); without it a '-' name would silently become another
@@ -354,8 +359,8 @@ export async function addCommand(ref: string, opts: AddOpts): Promise<void> {
   }
   if (id !== typed.trim()) {
     // Off a terminal stdout is for results a script reads; the notice goes to stderr.
-    if (interactive()) log.info(`name: ${agent}/${id}`);
-    else process.stderr.write(`name: ${agent}/${id}\n`);
+    if (interactive()) log.info(`name: ${accountRefText(agent, id)}`);
+    else process.stderr.write(`name: ${accountRefText(agent, id)}\n`);
   }
   let kind = kindOf(opts);
   if (!kind) {
@@ -376,8 +381,8 @@ export async function addCommand(ref: string, opts: AddOpts): Promise<void> {
     if (existing) {
       throw new Error(
         existing.kind === 'login'
-          ? `${agent}/${id} already exists; sign it in again with \`agentbox credentials renew ${agent}/${id}\``
-          : `${agent}/${id} already exists as a ${KIND_TEXT[existing.kind]}; remove it first`,
+          ? `${accountRefText(agent, id)} already exists; sign it in again with \`agentbox credentials renew ${agent} ${id}\``
+          : `${accountRefText(agent, id)} already exists as a ${KIND_TEXT[existing.kind]}; remove it first`,
       );
     }
     await addLogin(agent, id, opts);
@@ -401,8 +406,12 @@ export interface RenewOpts {
  * relay's `credentials propagate`, run by the hub). A box signed out by another
  * box's refresh ("Login expired · Please run /login") works again after it.
  */
-export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> {
-  const { agent: name, id } = parseAccountRef(ref);
+export async function renewCommand(
+  agentArg: string,
+  accountArg: string | undefined,
+  opts: RenewOpts,
+): Promise<void> {
+  const { agent: name, id } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
   const list = await loadList();
   if (!list) return;
@@ -413,7 +422,9 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
     (isDefaultAccount(id)
       ? list.accounts.find((a) => a.agent === agent && a.personalDefault)
       : undefined);
-  if (!account) throw new Error(`no account ${agent}/${id} (see \`agentbox credentials\`)`);
+  if (!account) {
+    throw new Error(`no account ${accountRefText(agent, id)} (see \`agentbox credentials\`)`);
+  }
   // `default` stays `default`: the hub reads it as the caller's own default
   // login (the first owner's `default`, anyone else's own row), which an admin's
   // list cannot tell apart here.
@@ -454,7 +465,7 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
       // Finishing through `renew` again is what pushes the new login out.
       extra: {
         ...loginExtra(opts),
-        finishCommand: `agentbox credentials renew ${agent}/${id} --code <CODE>`,
+        finishCommand: `agentbox credentials renew ${agent} ${id} --code <CODE>`,
       },
     });
     if (startsOnly) return;
@@ -467,7 +478,7 @@ export async function renewCommand(ref: string, opts: RenewOpts): Promise<void> 
       // The sign-in was another subscription: it went to the hub on its own,
       // and fanning out `id` would push its old login, not a renewed one.
       throw new Error(
-        `this sign-in is another subscription than ${agent}/${id}; the hub filed it as ${agent}/${mine.hubId}, so ${agent}/${id} was not renewed. Sign in to ${agent}/${id}'s account, or renew it from the computer it came from.`,
+        `this sign-in is another subscription than ${accountRefText(agent, id)}; the hub filed it as ${accountRefText(agent, mine.hubId)}, so ${accountRefText(agent, id)} was not renewed. Sign in to ${accountRefText(agent, id)}'s account, or renew it from the computer it came from.`,
       );
     }
     if (mine && (mine.action === 'refused' || mine.action === 'removed')) {
@@ -501,8 +512,12 @@ async function boxIdsOf(refs: readonly string[]): Promise<string[]> {
 
 // ---- rm / label / switch ----------------------------------------------------
 
-export async function removeCommand(ref: string, opts: { yes?: boolean }): Promise<void> {
-  const { agent: name, id } = parseAccountRef(ref);
+export async function removeCommand(
+  agentArg: string,
+  accountArg: string | undefined,
+  opts: { yes?: boolean },
+): Promise<void> {
+  const { agent: name, id } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
   if (isDefaultAccount(id)) {
     throw new Error(
@@ -514,17 +529,19 @@ export async function removeCommand(ref: string, opts: { yes?: boolean }): Promi
   const list = await loadList();
   if (!list) return;
   const found = list.accounts.find((a) => a.agent === agent && a.id === id);
-  if (!found) throw new Error(`no account ${agent}/${id} (see \`agentbox credentials\`)`);
+  if (!found) {
+    throw new Error(`no account ${accountRefText(agent, id)} (see \`agentbox credentials\`)`);
+  }
   if (found.boxes.length > 0) {
     const boxes = found.boxes;
     throw new Error(
-      `${agent}/${id} is still used by ${boxes.join(', ')}; destroy ${boxes.length === 1 ? 'that box' : 'those boxes'} or move ${boxes.length === 1 ? 'it' : 'them'} to another account first`,
+      `${accountRefText(agent, id)} is still used by ${boxes.join(', ')}; destroy ${boxes.length === 1 ? 'that box' : 'those boxes'} or move ${boxes.length === 1 ? 'it' : 'them'} to another account first`,
     );
   }
   if (!opts.yes) {
     if (!process.stdin.isTTY) throw new Error('refusing to remove without a terminal; pass --yes');
     const ok = await confirm({
-      message: `Remove ${agent}/${id} and its stored login?`,
+      message: `Remove ${accountRefText(agent, id)} and its stored login?`,
       initialValue: false,
     });
     if (isCancel(ok) || !ok) {
@@ -538,21 +555,25 @@ export async function removeCommand(ref: string, opts: { yes?: boolean }): Promi
     const r = await client.removeAccount(agent, id);
     log.success(
       r.volumeRemoved
-        ? `removed ${agent}/${id} and its volume ${accountConfigVolume(resolveAgentSpec(agent).dockerVolume, id)}`
-        : `removed ${agent}/${id}`,
+        ? `removed ${accountRefText(agent, id)} and its volume ${accountConfigVolume(resolveAgentSpec(agent).dockerVolume, id)}`
+        : `removed ${accountRefText(agent, id)}`,
     );
     if (r.volumeError) log.warn(r.volumeError);
     if (r.defaultsError) log.warn(r.defaultsError);
     if (r.defaultsCleared?.length) {
       log.info(
-        `new ${agent} boxes there now use ${agent}/default: ${r.defaultsCleared.map((d) => (d === 'global' ? 'the global setting' : d)).join(', ')}`,
+        `new ${agent} boxes there now use ${accountRefText(agent, 'default')}: ${r.defaultsCleared.map((d) => (d === 'global' ? 'the global setting' : d)).join(', ')}`,
       );
     }
   });
 }
 
-export async function switchCommand(box: string, ref: string): Promise<void> {
-  const { agent: name, id } = parseAccountRef(ref);
+export async function switchCommand(
+  box: string,
+  agentArg: string,
+  accountArg?: string,
+): Promise<void> {
+  const { agent: name, id } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
   // A box the remote hub does not know is this PC's own (a docker box): its
   // switch goes to the local hub, which holds this PC's accounts.
@@ -582,13 +603,17 @@ export interface UseOpts {
 }
 
 /**
- * `credentials use`: no ref shows what a new box here gets per agent and where
- * it comes from; `use claude/work` sets this project's account (`--global`:
- * every project's); `use claude --clear` drops the setting.
+ * `credentials use`: no argument shows what a new box here gets per agent and
+ * where it comes from; `use claude work` sets this project's account
+ * (`--global`: every project's); `use claude --clear` drops the setting.
  */
-export async function useCommand(ref: string | undefined, opts: UseOpts): Promise<void> {
+export async function useCommand(
+  agentArg: string | undefined,
+  accountArg: string | undefined,
+  opts: UseOpts,
+): Promise<void> {
   const project = process.cwd();
-  if (!ref) {
+  if (!agentArg) {
     if (opts.clear)
       throw new Error('name the agent to clear, e.g. `credentials use claude --clear`');
     const list = await loadList(project);
@@ -609,12 +634,12 @@ export async function useCommand(ref: string | undefined, opts: UseOpts): Promis
   let agent: string;
   let account: string | null;
   if (opts.clear) {
-    if (ref.includes('/'))
+    if (agentArg.includes('/') || accountArg !== undefined)
       throw new Error('--clear takes the agent alone, e.g. `use claude --clear`');
-    agent = agentId(ref);
+    agent = agentId(agentArg);
     account = null;
   } else {
-    const parsed = parseAccountRef(ref);
+    const parsed = parseAccountRef(agentArg, accountArg);
     agent = agentId(parsed.agent);
     account = parsed.id;
   }
@@ -656,10 +681,14 @@ async function setDefault(
             (a.importedFrom ?? []).some((f) => f.machine === me && f.id === account),
         );
         if (!mapped && !list.accounts.some((a) => a.agent === agent && a.id === account)) {
-          throw new Error(`no ${agent}/${account} on the hub (see \`agentbox credentials\`)`);
+          throw new Error(
+            `no ${accountRefText(agent, account)} on the hub (see \`agentbox credentials\`)`,
+          );
         }
         if (mapped && mapped.id !== account) {
-          log.info(`the hub holds this PC's ${agent}/${account} as ${agent}/${mapped.id}`);
+          log.info(
+            `the hub holds this PC's ${accountRefText(agent, account)} as ${accountRefText(agent, mapped.id)}`,
+          );
         }
         hubAccount = mapped?.id ?? account;
       }
@@ -669,7 +698,7 @@ async function setDefault(
     log.success(
       account === null
         ? `cleared the ${scope} ${agent} account on this PC`
-        : `new ${agent} boxes from this PC in ${where} use ${agent}/${account}`,
+        : `new ${agent} boxes from this PC in ${where} use ${accountRefText(agent, account)}`,
     );
     // On a hub with users `--global` is also the person's own default there
     // (PUT /accounts/default is per person), which the web UI, the tray and
@@ -687,7 +716,7 @@ async function setDefault(
         log.success(
           hubAccount === null || isDefaultAccount(hubAccount)
             ? `your ${agent} default on the hub is your own login again`
-            : `your ${agent} default on the hub is ${agent}/${hubAccount} (boxes from the web UI, the tray and your other computers)`,
+            : `your ${agent} default on the hub is ${accountRefText(agent, hubAccount)} (boxes from the web UI, the tray and your other computers)`,
         );
       });
     }
@@ -704,11 +733,11 @@ async function setDefault(
     const where = scope === 'global' ? 'every project' : 'this project';
     log.success(
       account === null
-        ? `cleared the ${scope} ${agent} account; new boxes here use ${agent}/${d?.account ?? 'default'}`
-        : `new ${agent} boxes in ${where} use ${agent}/${account}`,
+        ? `cleared the ${scope} ${agent} account; new boxes here use ${accountRefText(agent, d?.account ?? 'default')}`
+        : `new ${agent} boxes in ${where} use ${accountRefText(agent, account)}`,
     );
     if (scope === 'global' && d?.source === 'project') {
-      log.info(`this project keeps its own setting (${agent}/${d.account})`);
+      log.info(`this project keeps its own setting (${accountRefText(agent, d.account)})`);
     }
   });
 }
@@ -774,13 +803,13 @@ async function tuiAdd(list: HubApiAccountList): Promise<void> {
       const n = normalizeAccountName(v ?? '');
       if (n.problem !== undefined) return n.problem;
       if (isDefaultAccount(n.name)) return "default is the agent's own login";
-      if (taken.includes(n.name)) return `${agent}/${n.name} already exists`;
+      if (taken.includes(n.name)) return `${accountRefText(agent, n.name)} already exists`;
       return undefined;
     },
   });
   if (isCancel(typed)) return;
   const id = normalizeAccountName(typed).name!;
-  log.step(`Name: ${agent}/${id}`);
+  log.step(`Name: ${accountRefText(agent, id)}`);
   if (kind === 'login') await addLogin(agent, id, {});
   else await addPasted(agent, id, kind);
 }
@@ -795,15 +824,15 @@ async function tuiMoveBox(client: HubApiClient, a: HubApiAccount): Promise<void>
     return;
   }
   const box = await select({
-    message: `Move which box to ${a.agent}/${a.id}?`,
+    message: `Move which box to ${accountRefText(a.agent, a.id)}?`,
     options: boxes.map((b) => ({
       value: b.name ?? b.id,
       label: b.name ?? b.id,
-      hint: `now on ${a.agent}/${b.accounts?.[a.agent] ?? 'default'}`,
+      hint: `now on ${accountRefText(a.agent, b.accounts?.[a.agent] ?? 'default')}`,
     })),
   });
   if (isCancel(box)) return;
-  await switchCommand(box, `${a.agent}/${a.id}`);
+  await switchCommand(box, a.agent, a.id);
 }
 
 /** `canDefault`: the agent has an `<agent>.account` setting (opencode has none). */
@@ -812,7 +841,7 @@ async function tuiAccount(
   a: HubApiAccount,
   canDefault: boolean,
 ): Promise<void> {
-  note(detailNote(a), `${a.agent}/${a.id}`);
+  note(detailNote(a), accountRefText(a.agent, a.id));
   const named = !isDefaultAccount(a.id);
   const options: Array<{ value: string; label: string; hint?: string }> = [];
   options.push(
@@ -834,13 +863,13 @@ async function tuiAccount(
     });
   }
   options.push({ value: 'back', label: 'Back' });
-  const action = await select({ message: `${a.agent}/${a.id}`, options });
+  const ref = accountRefText(a.agent, a.id);
+  const action = await select({ message: ref, options });
   if (isCancel(action) || action === 'back') return;
-  const ref = `${a.agent}/${a.id}`;
   try {
     switch (action) {
       case 'renew':
-        await renewCommand(ref, {});
+        await renewCommand(a.agent, a.id, {});
         return;
       case 'project':
         await setDefault(a.agent, a.id, 'project', process.cwd());
@@ -856,7 +885,7 @@ async function tuiAccount(
           log.warn(`${ref} is used by ${a.boxes.join(', ')}; move or destroy those boxes first`);
           return;
         }
-        await removeCommand(ref, {});
+        await removeCommand(a.agent, a.id, {});
         return;
     }
   } catch (err) {
