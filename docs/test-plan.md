@@ -30,7 +30,7 @@ Prerequisites: Docker running; `gh` logged in with access to `madarco/agentbox-t
 | S7 | Workspace over two projects, a task's box, its merged PR on the timeline, a hub-run manager answering a message | docker@mac |
 | S8 | Dashboard (PTY), `shell`, hub web UI (screenshot), menu-bar app (AX driver), judged by the AI judge | docker@mac |
 | S9 | Multi-repo boxes: a folder of two clones (services from both, `git push` of both, per-repo `git status`, `pr create --repo`), `--repo <folder>`, `repos:` naming a never-cloned repo, checkpoint restore, `repos[]` in `/api/v1/boxes` | every target (`--repo` on docker; the never-cloned clone on the clouds, its refusal on docker) |
-| S10 | Two people, one hub: invite + register + device enrollment, a box created for another member (owner, creator, subscription, git identity), attach refused + `assign` (login, identity, attach rule move), `tasks add --for`, removing a member, a localhost hub without users | docker@mac, docker@linux |
+| S10 | Two people, one hub: invite + register + device enrollment, a box created for another member (owner, creator, subscription, git identity), attach refused + `assign` (login, identity, attach rule move), `tasks add --for`, a member's second computer (listed as theirs, opens their box, asks before a copy only the creating computer auto-approves, revoked at once), removing a member, a localhost hub without users | docker@mac, docker@linux |
 
 ## Where each checklist ID lives
 
@@ -51,7 +51,7 @@ Prerequisites: Docker running; `gh` logged in with access to `madarco/agentbox-t
 | CLAW-001, CLAW-002, CLAW-005, CLAW-006 | S6 |
 | DASH-001..003, SHELL-001 | S8 |
 | MREPO-001 (folder of clones: layout, services, push, status, PR), MREPO-002 (`--repo <folder>`), MREPO-003 (`repos:` with no checkout), MREPO-004 (checkpoint), MREPO-005 (hub `repos[]`) | S9 |
-| TEAM-001 (invite, register, device of a member), TEAM-002 (box for another member), TEAM-003 (attach rule + reassign moves login and identity), TEAM-004 (task on another person's list), TEAM-005 (removing a member), TEAM-006 (localhost hub without users) | S10 |
+| TEAM-001 (invite, register, device of a member), TEAM-002 (box for another member), TEAM-003 (attach rule + reassign moves login and identity), TEAM-004 (task on another person's list), TEAM-005 (removing a member), TEAM-006 (localhost hub without users), TEAM-007 (a member's second computer: listed as theirs, sees and opens their box), TEAM-008 (auto-approve belongs to the creating computer, #632), TEAM-009 (revoking a computer: its token refused at once, the other computer and the box untouched) | S10 |
 | XPROV-001 (several providers against one hub) | the full `--targets all` run |
 
 **In unit tests** (pure logic; no box needed): CFG-001..007 (`packages/config/test`), CTL-003..005, CTL-011, CTL-014..016 (`packages/ctl/test`), CREATE-016 (carry resolver), RELAY-007, REL-EXT-001..005 (`packages/relay/test`), BOOT-003/004 (`pnpm build`, `pnpm lint`, `pnpm test`).
