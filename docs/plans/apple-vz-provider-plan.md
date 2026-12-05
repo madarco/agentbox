@@ -1,8 +1,8 @@
 # Apple Virtualization provider (`vz`): Linux, macOS and Omarchy boxes on the Mac: plan
 
 Status: **accepted** (2026-12-05; the owner's decisions are in §12). Design only; no product code ships with this
-doc. Phase 0 is done (§3) on macOS 27.2.1: no item came back red. Two checks are left, save/restore across a
-screen lock and across a host reboot, and neither blocks Phase 1. The results changed §5.2, §5.4, §6, §7 and
+doc. Phase 0 is done (§3) on macOS 27.2.1: no item came back red. One check is left, save/restore across a host
+reboot, and it does not block Phase 1. The results changed §5.2, §5.4, §6, §7 and
 the phase list.
 
 Related: [`cloud-providers.md`](../cloud-providers.md) (the hetzner and remote-docker shapes this reuses),
@@ -51,7 +51,7 @@ more than everything else in this plan together.
 | A launchd agent or a process in the user's login session can run VMs. A LaunchDaemon cannot use save/restore: save files are encrypted with a per-user key in the keychain. | [D] forums/thread/786363; Paddock `docs/limits.md` |
 | At most **two** macOS guests run at once; the third `start` fails with `VZErrorVirtualMachineLimitExceeded` (VZErrorDomain code 6). Linux guests have no fixed limit and do not use a slot. On macOS 26.5 a slot can stay held after a guest-initiated shutdown until the host reboots. | [D] forums/thread/845455, /830119; [T] on 27 |
 | macOS SLA §2B(iii): up to two virtual copies, for software development, testing during development, macOS Server, or personal non-commercial use. No service bureau or time-sharing. | [D] apple.com/legal/sla, macOS Tahoe |
-| `saveMachineStateTo` / `restoreMachineStateFrom` exist since macOS 14 for Linux and macOS guests. Save needs a paused VM; restore needs the same configuration (machine identifier, devices). A save file can be restored only by the same Mac and user. Restore fails while the screen is locked. | [D] Apple docs, WWDC23 10007, Paddock |
+| `saveMachineStateTo` / `restoreMachineStateFrom` exist since macOS 14 for Linux and macOS guests. Save needs a paused VM; restore needs the same configuration (machine identifier, devices). A save file can be restored only by the same Mac and user. Restore is documented to fail while the screen is locked; from a process in the logged-in session it did not (§3.3). VZ will not overwrite an existing save file (`VZErrorDomain` code 11, "File exists"). | [D] Apple docs, WWDC23 10007, Paddock; [T] |
 | macOS 27 adds `VZMacGuestProvisioningOptions` (user, password, auto-login, Remote Login) passed at first start through `VZMacOSVirtualMachineStartOptions.setGuestProvisioning(_:)`. It needs macOS 27 on the host **and** the guest. Known problems: it fails if the guest user name equals the host's, and the licence/welcome screens can reappear on the next boot. With 27.2.1 on both sides, the welcome screens did not come back after a guest reboot. | [D] WWDC26 224, forums/thread/834397, Paddock; [T] |
 | Hosts on macOS 15 and 26 cannot use that API. There, Lima 2.1+ (Apache-2.0) and Lume `--unattended` (MIT) make unattended guests by patching the guest's Data volume offline (user record, Setup Assistant done markers, auto-login, a LaunchDaemon), with no GUI. This plan builds on the 27 API and keeps the offline patch as a note for users still on 26 (§6.2). | [D] lima `pkg/guestpatch/macos`, trycua/cua `MacOSOfflineSetupPatcher.swift` |
 | NAT (`VZNATNetworkDeviceAttachment`) puts every VZ guest of every app on 192.168.64.0/24, leases in `/var/db/dhcpd_leases` for 24 h, about 250 addresses. The host reaches guests directly; guests reach the host at 192.168.64.1. macOS 26 adds `VZVmnetNetworkDeviceAttachment` for custom, isolated networks. | [D] tart FAQ, Apple docs; [T] |
@@ -128,7 +128,8 @@ default stays virtio-blk with automatic caching and `.fsync` synchronization.
 | Save from that helper, restore by a second node-spawned helper | 0.9 s save, 0.6 s restore, SSH and a marker file back in 1 s |
 | node TCP connect to 192.168.64.x | 7 ms, no Local Network prompt (the responsible app was the Claude desktop app; a hub started from Terminal is attributed to Terminal, which was not tested) |
 | Window opened on request by a helper started headless | SIGHUP opens an on-screen window; the window server lists it |
-| Save/restore across a screen lock, across a host reboot | **Not run**: locking needs the owner's OK. Apple documents that restore fails while the screen is locked; §5.4 already falls back to a cold boot |
+| One screen lock (approved by the owner), node-spawned helper | While locked: the running VM kept answering SSH, save worked (0.8 s, 180 MB), a restore by a new helper worked (0.6 s, SSH and marker back). After the unlock: save 0.8 s, restore 0.6 s, SSH in 1 s. Apple's "restore fails while locked" did not happen for a process in the logged-in session; §5.4 keeps the cold-boot fallback anyway |
+| Save/restore across a host reboot | **Not run** (Phase 3) |
 
 ### 3.4 macOS guests (27.2.1 host and guest)
 
@@ -305,7 +306,7 @@ well below the limit, and `prune` reports how many leases are left.
 | `resume` | `vm.resume()` |
 | `stop` | guest `sync`, pause, `saveMachineStateTo`, helper exits: RAM freed, processes kept. 0.9 s [T]. Falls back to a guest shutdown when `validateSaveRestoreSupport` fails |
 | guest shutdown | a shutdown command over SSH (`systemctl poweroff`, `shutdown -h now` on macOS), then the helper exits on `guestDidStop`. VZ's `requestStop` is only a last try before a force stop: macOS and Omarchy guests ignored it [T] |
-| `start` | restore the save file when present (1.2 s to SSH [T]), else cold boot (about 8 s). A restore that fails (macOS update, another user, screen locked) deletes the file and cold boots, saying so |
+| `start` | restore the save file when present (1.2 s to SSH [T]), else cold boot (about 8 s). A successful restore deletes the file: VZ refuses to save over an existing one [T], and an old file must never be restored twice. A restore that fails (macOS update, another user, screen locked) deletes the file and cold boots, saying so |
 | `destroy` | stop the helper, delete the box dir and the SSH dir |
 | `state` | helper socket; no socket and no pid means `stopped` when a save file or disk exists, else `missing` |
 | `list` (prune) | the box dirs under `~/.agentbox/vz/boxes/` |
@@ -504,14 +505,15 @@ Results in §3. No item came back red:
 3. **Disk under load**: no difference between controllers and caching modes, as fast as Docker Desktop, clean
    fsck after a forced stop (§3.2). Green: virtio-blk stays the default.
 4. **Process context**: detached spawn, restore by another process, no Local Network prompt, window on request
-   (§3.3). Green. **Not run:** save/restore across a screen lock (needs the owner's OK to lock this Mac) and
-   across a host reboot. Phase 3 runs both before it ships `stop` as save; a failure only means that restore
+   (§3.3), and save/restore while the screen is locked and after the unlock. Green. **Not run:** save/restore
+   across a host reboot. Phase 3 runs it before it ships `stop` as save; a failure only means that restore
    falls back to a cold boot, which §5.4 already does.
 
 What changed in the plan: the clone identity rule (§5.2), guest shutdown over SSH instead of `requestStop`
 (§5.4), real macOS bake numbers and steps (§6.2), the `synthetic.conf` paths that take `/home/vscode` off Phase
 6's path (§6.3), the file-based Claude login (§6.3), Omarchy through its own autoinstall with a LUKS keyfile
-(§7), and screenshots through the window rather than `cacheDisplay` (§8).
+(§7), screenshots through the window rather than `cacheDisplay` (§8), and a restore that consumes its save file
+(§5.4).
 
 ### Phase 1: the helper
 
@@ -534,8 +536,7 @@ branch through the relay.
 
 `stop` as save, `start` as restore with the cold-boot fallback, `reconnect` / `recover` after a hub restart and a
 host reboot, checkpoints (§5.5) with `set-default`, `prune` and orphan listing, sizing and the memory admission
-check, disk usage in `doctor`. First, the two Phase 0 checks that were not run: restore with the screen locked
-and after a host reboot (with the owner's OK to lock the Mac).
+check, disk usage in `doctor`. First, the one Phase 0 check that was not run: restore after a host reboot.
 
 ### Phase 4: screen
 
