@@ -6,6 +6,7 @@ import type {
 } from '../control-plane/hub-api-client.js';
 import type { UsageStats } from '@agentbox/usage-view';
 import { clip, compactCount, shortId } from './sessions-format.js';
+import { subscriptionText } from './credentials-view.js';
 
 export const USAGE_DIMENSIONS: readonly HubApiUsageDimension[] = [
   'day',
@@ -47,6 +48,7 @@ export function usageKeyCell(d: HubApiUsageDimension, g: HubApiUsageGroup): stri
   if (d === 'box') return label ?? key;
   if (d === 'project') return shortRepo(key);
   if (d === 'host') return shortId(key);
+  if (d === 'account') return subscriptionText(key);
   if (d === 'session') {
     const id = shortId(key.slice(key.indexOf(':') + 1));
     return label ? `${id} ${clip(label, 40)}` : id;

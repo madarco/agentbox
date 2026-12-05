@@ -31,7 +31,7 @@ export async function writeBoxLogin(
   const content = await readCredentialBackup(spec.id, { backupPath });
   if (content === null || !isRealAgentCredential(spec.id, content)) {
     throw new Error(
-      `no stored ${agent} login for '${account}'; sign it in with \`agentbox credentials renew ${agent}/${account}\``,
+      `no stored ${agent} login for '${account}'; sign it in with \`agentbox credentials renew ${agent} ${account}\``,
     );
   }
   if ((box.provider ?? 'docker') === 'docker') {

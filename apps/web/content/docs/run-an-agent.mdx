@@ -134,10 +134,10 @@ account…**, **What do new boxes here use?**). Move with the arrow keys (or
 box onto it or remove it; Esc or `q` quits. Each action is also a subcommand:
 
 ```bash
-agentbox credentials add claude/work --login                  # a second subscription login
-agentbox credentials add codex/work --login
-agentbox credentials add claude/ci --setup-token              # paste a `claude setup-token` token
-agentbox credentials add claude/overflow --api-key            # paste an API key
+agentbox credentials add claude work --login                  # a second subscription login
+agentbox credentials add codex work --login
+agentbox credentials add claude ci --setup-token              # paste a `claude setup-token` token
+agentbox credentials add claude overflow --api-key            # paste an API key
 ```
 
 A named login signs in against its own config volume, separate from the default
@@ -149,14 +149,14 @@ history. A pipe that sends the token and never closes is fine: the read ends
 once a full line has arrived and the pipe goes quiet.
 
 `default` is always the agent's own login, so a setup token or API key needs a
-name (`credentials add claude/ci --setup-token`). To have new boxes use it, make
-it the default with `agentbox credentials use claude/ci --global`.
+name (`credentials add claude ci --setup-token`). To have new boxes use it, make
+it the default with `agentbox credentials use claude ci --global`.
 
-An account has one **name**, which is also how you refer to it (`claude/work`).
+An account has one **name**, which is also how you refer to it (`claude work`).
 A new name is lowercased and runs of spaces or `-` become `_`: `credentials add
-"claude/Work Max"` (or typing "Work Max" in the menu) stores `claude/work_max`,
+claude "Work Max"` (or typing "Work Max" in the menu) stores `claude work_max`,
 and says so before it saves. Anything else outside letters, digits and `_` is
-refused (`claude/bad.name`). Older names with a `-` keep working.
+refused (`claude bad.name`). Older names with a `-` keep working.
 
 Prefer a **setup token** for an account that several boxes use at the same time.
 A subscription login renews itself, and each renewal signs out every other copy
@@ -165,7 +165,7 @@ of that login until AgentBox hands them the new one. A setup token never renews.
 ```bash
 agentbox credentials                  # the menu (on a terminal), else the list
 agentbox credentials list --json      # name, kind, email/plan, status, limits, default, boxes
-agentbox credentials rm claude/work   # its stored login and config volume (not while a box uses it)
+agentbox credentials rm claude work   # its stored login and config volume (not while a box uses it)
 ```
 
 The STATUS column reads `revoked` when a box's agent had the account's login
@@ -178,12 +178,12 @@ plan window is full, and `expiring` for a setup token in the last 30 days of its
 year. A revoked login comes back with one command:
 
 ```bash
-agentbox credentials renew claude/default   # sign in again, then push the login to every box on it
-agentbox credentials renew claude/work --skip-sign-in   # the stored login is fine; only a box lost it
+agentbox credentials renew claude default   # sign in again, then push the login to every box on it
+agentbox credentials renew claude work --skip-sign-in   # the stored login is fine; only a box lost it
 ```
 
 Without a terminal, `renew` (like `add --login`) prints the sign-in URL; finish
-with `agentbox credentials renew claude/work --code <CODE>`, which then pushes
+with `agentbox credentials renew claude work --code <CODE>`, which then pushes
 the login out.
 
 You can also sign in from the hub itself, with no terminal on the PC. On
@@ -224,8 +224,8 @@ credentials --local` shows this computer's own store, which its docker boxes use
 ```bash
 agentbox claude --account work                 # this box only
 agentbox create --account claude=work          # repeatable: --account codex=work
-agentbox credentials use claude/work           # default for this project
-agentbox credentials use claude/work --global  # default everywhere
+agentbox credentials use claude work           # default for this project
+agentbox credentials use claude work --global  # default everywhere
 agentbox credentials use                       # per agent: what a new box here gets, and why
 agentbox credentials use claude --clear        # drop this project's setting
 ```
@@ -236,7 +236,7 @@ With a remote hub it still writes this computer's config (that is what a create
 from here sends), and checks the name against the hub's list.
 The global default can also be picked with **Make default** on the hub's
 Subscriptions page. `agentbox list` shows each box's account in the SUBSCRIPTION
-column (`default`, or `claude/work`).
+column (`default`, or `claude work`).
 
 `--account` wins over the project setting, which wins over the global one; with
 none, the box uses the default account. A repo's `agentbox.yaml` cannot choose
@@ -252,7 +252,7 @@ A box on a named account gets exactly that account's auth:
   plugins but never your host's login, profile or `settings.json` API key.
   On docker, Claude's conversations are kept apart from the login: every
   account's boxes share one `agentbox-claude-projects` volume, so
-  `claude --resume` in a box on `claude/work` finds a session started on
+  `claude --resume` in a box on `claude work` finds a session started on
   `default`. Each new box copies in the sessions that boxes created before the
   upgrade still write to their own volume; `--isolate-claude-config` boxes keep
   their own.
@@ -279,8 +279,8 @@ setup token: it never renews.
 ### Switching a box to another account
 
 ```bash
-agentbox credentials switch my-box claude/ci      # a setup token or API key
-agentbox credentials switch my-box claude/work    # a login
+agentbox credentials switch my-box claude ci      # a setup token or API key
+agentbox credentials switch my-box claude work    # a login
 ```
 
 The box page in the hub has the same choice: an account selector on the agent's

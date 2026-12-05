@@ -1305,7 +1305,7 @@ brings back your own login, never a teammate's.
 - **Nobody writes another person's login.** Not even an owner or an admin: the hub refuses it.
   The shared API key and admin token (which every member holds for now) act for the hub's first
   owner, and may address any person's slot directly.
-- **Every subscription has an owner.** A login added with `agentbox credentials add claude/work`,
+- **Every subscription has an owner.** A login added with `agentbox credentials add claude work`,
   a setup token or an API key is the person's who added it (an admin may add one for another
   member). Its owner, or an admin, signs it in, renews it and removes it; anyone else is refused.
   `agentbox credentials` lists your own, with the owner beside each id; an admin sees everyone's.
@@ -1333,7 +1333,7 @@ A box's refreshed login only ever lands in an account its owner owns. A login wi
 that say whose it is (claude's `accountUuid`/`organizationUuid`, codex's `account_id`) is refused,
 and a box that holds another login than its account's gets its account's login put back and is
 marked on its page until it reports a matching one. To push a stored login into some boxes only:
-`agentbox credentials renew claude/work --skip-sign-in --box api-fix`.
+`agentbox credentials renew claude work --skip-sign-in --box api-fix`.
 
 This keeps everyone's logins in their own place; it is not a wall between members. Everyone in the
 organization still holds the shared keys, which read any slot.
@@ -1341,18 +1341,18 @@ organization still holds the shared keys, which read any slot.
 ### Subscriptions on a remote hub
 
 On a remote hub a subscription belongs to the **hub** (and, on a hub with accounts, to the person
-whose computer pushed it), not to the computer that signed it in. Every push hands the hub this computer's default login, each named login (`agentbox credentials add claude/work --login`) and each setup token or API key, and the hub keeps them in its own account store. Every enrolled computer, the web **Subscriptions** page and the menu-bar app then see the same list, and any of them can create a box on any entry:
+whose computer pushed it), not to the computer that signed it in. Every push hands the hub this computer's default login, each named login (`agentbox credentials add claude work --login`) and each setup token or API key, and the hub keeps them in its own account store. Every enrolled computer, the web **Subscriptions** page and the menu-bar app then see the same list, and any of them can create a box on any entry:
 
 ```bash
 agentbox credentials                        # the hub's list (--local: this computer's own)
 agentbox claude --account work              # resolved on the hub
-agentbox credentials rm claude/work         # removes it from the hub and from custody
+agentbox credentials rm claude work         # removes it from the hub and from custody
 ```
 
 - **One subscription, one account.** Two computers signed in to the same subscription (the same Claude or ChatGPT account, read off the login itself, or the same email) become one hub account, whatever each called it. A named login that is the subscription the hub's own default login already runs on goes into that default.
 - **Same name, different subscription.** It is never overwritten: the second one is added with a suffix (`work_2`), and the push says so. `--account work` from that computer still means its own `work`; from anywhere else, `work` is the first one.
-- **The hub's copy is the live one.** A hub box that renews a login copies it to that account's other boxes, and the hub never takes back an older copy from a computer (whose copy that renewal signed out). Logins are ordered by when their access token expires (Codex's included), so a computer's stale copy never replaces a fresher one. Run `agentbox hub credentials pull` to bring the hub's current logins back to this computer, and `agentbox credentials renew claude/work` to sign in again here and push the new login to every box on it.
-- **A shared setup token or API key has one owner.** When two computers push the same token it becomes one hub account, and after that only the computer whose push last set it can change it by pushing a new one, so an old copy on the other computer never puts the old token back. A token replaced on the hub itself (`agentbox credentials add claude/ci --replace` with the hub configured, or the Subscriptions page) is changed by no push.
+- **The hub's copy is the live one.** A hub box that renews a login copies it to that account's other boxes, and the hub never takes back an older copy from a computer (whose copy that renewal signed out). Logins are ordered by when their access token expires (Codex's included), so a computer's stale copy never replaces a fresher one. Run `agentbox hub credentials pull` to bring the hub's current logins back to this computer, and `agentbox credentials renew claude work` to sign in again here and push the new login to every box on it.
+- **A shared setup token or API key has one owner.** When two computers push the same token it becomes one hub account, and after that only the computer whose push last set it can change it by pushing a new one, so an old copy on the other computer never puts the old token back. A token replaced on the hub itself (`agentbox credentials add claude ci --replace` with the hub configured, or the Subscriptions page) is changed by no push.
 - **Each computer pushes only its own accounts.** A computer signed in with its own device token (`agentbox hub login`) cannot import accounts as another computer; the hub answers `403`.
 - **Removed on the hub stays removed.** After `credentials rm` against the hub, the next automatic push from a computer that still holds the account does not bring it back; `agentbox hub credentials push --force` does.
 - **A create never starts signed out.** A box whose account the hub cannot seed (it does not have it, or has no login for it) fails before anything is cloned or built, with the reason. So does a box the hub starts the agent in itself (a background `-i` run, a web-UI create) on the default account when the hub holds no login for that agent; a box you attach to from your computer can still be signed in from inside. With no account chosen, a create uses the hub's own default (**Make default** on the Subscriptions page), then the default login.

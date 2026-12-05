@@ -31,8 +31,8 @@ describe('defaultPastedMessage', () => {
   it('points a pasted default at a name, then `credentials use`', () => {
     const msg = defaultPastedMessage('claude', '--setup-token');
     expect(msg).toContain('setup token needs a name');
-    expect(msg).toContain('agentbox credentials add claude/<name> --setup-token');
-    expect(msg).toContain('agentbox credentials use claude/<name> --global');
+    expect(msg).toContain('agentbox credentials add claude <name> --setup-token');
+    expect(msg).toContain('agentbox credentials use claude <name> --global');
   });
 });
 

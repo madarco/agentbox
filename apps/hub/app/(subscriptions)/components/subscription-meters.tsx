@@ -7,7 +7,7 @@
 import { agentIcon, Icons, type Icon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { agoText, resetText, type Account } from '@/app/(subscriptions)/lib/accounts-client';
-import { vendorOf } from '@/lib/subscriptions';
+import { accountRefText, vendorOf } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 
 export const toneOf = (pct: number): string =>
@@ -161,7 +161,7 @@ export function subLine(a: Account): string {
   const vendor = vendorOf(a.agent);
   if (a.kind === 'api-key') return `${vendor} · API key · pay as you go`;
   const who = a.identity?.email ?? a.identity?.org;
-  return `${vendor} · ${who ?? `${a.agent}/${a.id}`}`;
+  return `${vendor} · ${who ?? accountRefText(a.agent, a.id)}`;
 }
 
 /** `meId`: the viewer, whose own personal default reads "Your default". */

@@ -52,7 +52,7 @@ function refuseNamedAccount(a: AgentCliSpec, cmd: Command): void {
   const name = namedAccountFlag(cmd);
   if (name === undefined) return;
   throw new Error(
-    `\`${a.id} login\` signs in the default account; add a named one with \`agentbox credentials add ${a.id}/${name} --login\``,
+    `\`${a.id} login\` signs in the default account; add a named one with \`agentbox credentials add ${a.id} ${name} --login\``,
   );
 }
 
@@ -103,7 +103,7 @@ async function signIn(
     const existing = findAccount(await readAccounts(), a.id, account.id);
     if (existing && existing.kind !== 'login') {
       throw new Error(
-        `account '${account.id}' is a ${existing.kind} account; remove it first (\`agentbox credentials rm ${a.id}/${account.id}\`)`,
+        `account '${account.id}' is a ${existing.kind} account; remove it first (\`agentbox credentials rm ${a.id} ${account.id}\`)`,
       );
     }
   }
@@ -230,7 +230,7 @@ export function wireLoginAction(a: AgentCliSpec, cmd: Command): Command {
       });
       if (signedIn) {
         // The sign-in itself succeeded; a box that missed the push is fixed by
-        // `agentbox credentials renew <agent>/default --skip-sign-in`.
+        // `agentbox credentials renew <agent> default --skip-sign-in`.
         await fanOutDefaultLogin(a.id).catch((err: unknown) => {
           log.warn(
             `signed in, but the push to boxes failed: ${err instanceof Error ? err.message : String(err)}`,

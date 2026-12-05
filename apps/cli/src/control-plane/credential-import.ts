@@ -123,16 +123,16 @@ export function importChanged(r: HubApiAccountImportResult): boolean {
 
 /** One line per result worth telling the user about (`kept` is silent). Pure. */
 export function describeImportResult(r: HubApiAccountImportResult): string | null {
-  const name = `${r.agent}/${r.id}`;
+  const name = `${r.agent} ${r.id}`;
   switch (r.action) {
     case 'created':
       return `${name}: added to the hub`;
     case 'renamed':
-      return `${name}: added to the hub as ${r.agent}/${r.hubId ?? '?'} (${r.reason}); a create here naming '${r.id}' uses it`;
+      return `${name}: added to the hub as ${r.agent} ${r.hubId ?? '?'} (${r.reason}); a create here naming '${r.id}' uses it`;
     case 'merged':
-      return `${name}: same subscription as the hub's ${r.agent}/${r.hubId ?? '?'} (${r.reason})`;
+      return `${name}: same subscription as the hub's ${r.agent} ${r.hubId ?? '?'} (${r.reason})`;
     case 'updated':
-      return `${name}: the hub's ${r.agent}/${r.hubId ?? r.id} now has this PC's newer login`;
+      return `${name}: the hub's ${r.agent} ${r.hubId ?? r.id} now has this PC's newer login`;
     case 'removed':
       return `${name}: not pushed (${r.reason})`;
     case 'refused':
@@ -187,7 +187,7 @@ export async function pullNamedLoginsFromHub(o: {
         });
       if (!data) continue;
       const w = await writeAccountSecret(a.agent, from.id, data.toString('utf8'));
-      (w.written ? pulled : kept).push(`${a.agent}/${from.id}`);
+      (w.written ? pulled : kept).push(`${a.agent} ${from.id}`);
     }
   }
   return { pulled, kept };

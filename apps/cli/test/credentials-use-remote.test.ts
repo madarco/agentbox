@@ -50,19 +50,19 @@ describe('credentials use --global on a remote hub', () => {
         boxes: [],
       },
     ];
-    await useCommand('claude/work', { global: true });
+    await useCommand('claude', 'work', { global: true });
     expect(configWrites[0]?.slice(0, 4)).toEqual(['set', 'global', 'claude.account', 'work']);
     expect(calls).toEqual([{ agent: 'claude', account: 'work_2', scope: 'global' }]);
   });
 
   it('clears it there too', async () => {
-    await useCommand('claude', { global: true, clear: true });
+    await useCommand('claude', undefined, { global: true, clear: true });
     expect(calls).toEqual([{ agent: 'claude', account: null, scope: 'global' }]);
   });
 
   it('leaves a hub without users alone (its default is the hub config, not a person)', async () => {
     accounts = [{ agent: 'claude', id: 'work', kind: 'login', boxes: [] }];
-    await useCommand('claude/work', { global: true });
+    await useCommand('claude', 'work', { global: true });
     expect(calls).toEqual([]);
   });
 
@@ -70,7 +70,7 @@ describe('credentials use --global on a remote hub', () => {
     accounts = [
       { agent: 'claude', id: 'work', kind: 'login', owner: { id: 'u-b', name: 'Bo' }, boxes: [] },
     ];
-    await useCommand('claude/work', {});
+    await useCommand('claude', 'work', {});
     expect(calls).toEqual([]);
     expect(configWrites[0]?.[1]).toBe('project');
   });

@@ -326,7 +326,7 @@ describe('a switch to the account the box already runs on', () => {
     const r = await switchBoxAccount(d, 'web', { account: 'work' });
     expect(r).toMatchObject({
       kind: 'invalid',
-      error: expect.stringMatching(/credentials renew claude\/work --skip-sign-in --box web/),
+      error: expect.stringMatching(/credentials renew claude work --skip-sign-in --box web/),
     });
   });
 });

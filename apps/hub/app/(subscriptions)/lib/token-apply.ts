@@ -39,7 +39,7 @@ export async function applyTokenToBoxes(
   deps: TokenApplyDeps,
   req: TokenApplyRequest,
 ): Promise<AccountRenewView | { error: string }> {
-  const ref = `${req.agent}/${req.account}`;
+  const ref = `${req.agent} ${req.account}`;
   const all = await deps.boxesOn(req.agent, req.account);
   let boxes = all;
   if (req.boxIds?.length) {

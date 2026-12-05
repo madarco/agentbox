@@ -16,7 +16,7 @@ import { volumeSettingsTarget } from '@agentbox/sandbox-docker';
 import { withHubClient } from '../control-plane/with-hub.js';
 
 /**
- * Push `agent`/`id`'s stored login to every box on the account, through the
+ * Push the `agent` `id` account's stored login to every box on the account, through the
  * local hub (or, with `preferLocal: false`, the configured remote hub, which
  * owns its subscriptions).
  */
@@ -27,7 +27,7 @@ export async function fanOutLogin(
 ): Promise<void> {
   const s = spinner();
   s.start(
-    `pushing ${agent}/${id} to ${opts.boxIds?.length ? opts.boxIds.join(', ') : 'its boxes'}`,
+    `pushing ${agent} ${id} to ${opts.boxIds?.length ? opts.boxIds.join(', ') : 'its boxes'}`,
   );
   const r = await withHubClient(opts, (client) =>
     client.renewAccount(agent, id, opts.boxIds),

@@ -80,14 +80,14 @@ Each person's agent logins are their own. `agentbox hub credentials push` from y
 laptop stores their Claude, Codex, OpenCode or Pi login in their own slot on the hub. A setup token
 or an API key added with `agentbox credentials add` belongs to whoever added it.
 
-Names are per person. When your colleague adds `claude/work` and you already have a `claude/work`,
-theirs is stored as `claude/work_2`: `credentials add` prints the stored name, `credentials list`
+Names are per person. When your colleague adds `claude work` and you already have a `claude work`,
+theirs is stored as `claude work_2`: `credentials add` prints the stored name, `credentials list`
 and the removal preview show it, and `--account work` still finds theirs for them.
 
-A new token for a setup token or API key (`agentbox credentials renew claude/work`, or
+A new token for a setup token or API key (`agentbox credentials renew claude work`, or
 `credentials add --replace`) is written into every running box on it at once; each agent uses it
-from its next start. `credentials renew claude/work --skip-sign-in --box <box>` restarts that box's
-agent on it now, and so does `agentbox credentials switch <box> claude/work` on a box already on
+from its next start. `credentials renew claude work --skip-sign-in --box <box>` restarts that box's
+agent on it now, and so does `agentbox credentials switch <box> claude work` on a box already on
 it. A paused box keeps its agent, and the old token with it, until it is resumed and restarted.
 
 **A box runs on its owner's subscription**, whoever started it: the owner's chosen account for

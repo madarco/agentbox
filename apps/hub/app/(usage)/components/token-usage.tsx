@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
 import { EmptyBox } from '@/components/empty-box';
 import { SectionLabel } from '@/components/section-label';
-import { usageKeyLabel, type SubscriptionAccount } from '@/lib/subscriptions';
+import { subscriptionText, usageKeyLabel, type SubscriptionAccount } from '@/lib/subscriptions';
 import { useSubscriptionFilter } from './subscription-filter';
 import { UsageHeader } from './usage-header';
 import { hubRpc } from '@/lib/orpc-client';
@@ -222,7 +222,8 @@ export function TokenUsage() {
           <EmptyBox>
             <div>Unknown subscription.</div>
             <div className="mt-1.5 font-mono text-xs text-muted-foreground">
-              {subscription} is not an account on this hub and has no recorded usage.
+              {subscription ? subscriptionText(subscription) : ''} is not an account on this hub and
+              has no recorded usage.
             </div>
           </EmptyBox>
         </div>
