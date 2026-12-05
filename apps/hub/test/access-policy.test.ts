@@ -193,6 +193,8 @@ describe('the rules', () => {
     expect(requiredLevel('POST', '/api/v1/boxes/b1/clone')).toBe('member');
     expect(requiredLevel('POST', '/api/v1/projects/p1/restore')).toBe('member');
     expect(requiredLevel('POST', '/api/v1/boxes/b1/account')).toBe('member');
+    // A member's computer reports its own checkouts, or host-reach never routes to it.
+    expect(requiredLevel('PUT', '/api/v1/checkouts')).toBe('member');
     expect(requiredLevel('PUT', '/api/v1/accounts/policy')).toBe('admin');
     expect(requiredLevel('POST', '/api/v1/jobs/j1/login-code')).toBe('admin');
   });

@@ -299,6 +299,11 @@ export const projectsRouter = hub.projects.router({
         if (device && device !== input.machineId) {
           throw apiError('forbidden', 'a device can only report its own checkouts');
         }
+        // A member reports from their computer's device token, never from a
+        // session that names any machine id it likes.
+        if (!device && !isRoleHigherOrEqual(context.role, 'admin')) {
+          throw apiError('forbidden', "checkouts are reported by the computer's device token");
+        }
         const res = await context.backend.reportCheckouts({
           machineId: input.machineId,
           label: input.label,
