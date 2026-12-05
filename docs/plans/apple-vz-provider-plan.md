@@ -1,8 +1,9 @@
 # Apple Virtualization provider (`vz`): Linux, macOS and Omarchy boxes on the Mac: plan
 
 Status: **accepted** (2026-12-05; the owner's decisions are in §12). Design only; no product code ships with this
-doc. Phase 0 gates the rest. Its Linux half is done (§3); the macOS, Omarchy, disk-load and process-context
-items are still open, and the macOS guest waits for this Mac's move to macOS 27.
+doc. Phase 0 is done (§3) on macOS 27.2.1: no item came back red. Two checks are left, save/restore across a
+screen lock and across a host reboot, and neither blocks Phase 1. The results changed §5.2, §5.4, §6, §7 and
+the phase list.
 
 Related: [`cloud-providers.md`](../cloud-providers.md) (the hetzner and remote-docker shapes this reuses),
 [`architecture.md`](../architecture.md), [`create-and-checkpoints.md`](../create-and-checkpoints.md),
@@ -10,7 +11,8 @@ Related: [`cloud-providers.md`](../cloud-providers.md) (the hetzner and remote-d
 [`agents.md`](../agents.md). The ControlClaw draft this replaces for AgentBox:
 `ControlClaw/controlclaw/docs/plans/agentbox-mac-runtime.md` (and its `mac-desktop-app.md`), reviewed in §9.
 
-Legend: **[T]** tested on the owner's Mac while writing this plan (M3 Max, 96 GB, macOS 26.7.3); **[D]** read in
+Legend: **[T]** tested on the owner's Mac (M3 Max, 96 GB; macOS 26.7.3 for the first Linux run, macOS 27.2.1
+build 26B131 for everything else); **[D]** read in
 Apple's documentation, a WWDC session, an Apple forums answer from DTS, or a project's own source or licence,
 on 2026-12-05; **[I]** inferred, not confirmed; unmarked = design.
 
@@ -34,7 +36,9 @@ credential sync, carry, multi-repo and checkpoint manifests unchanged. The new c
 helper owns each VM, APFS clones replace cloud snapshots, and VZ save/restore replaces a cloud's pause.
 
 On this Mac [T] an APFS clone of the base disk takes 4 ms, a fresh box answers SSH 7.9 s after the clone, pause
-and resume take under a millisecond, and a saved box restores and answers SSH in 1.3 s. Linux boxes are cheap to
+and resume take under a millisecond, and a saved box restores and answers SSH in 1.2 s. A monorepo build in a
+guest is as fast as in Docker Desktop. A macOS guest installs in 200 s, provisions itself with no Setup
+Assistant, and restores in 4 s. Omarchy installs unattended in 106 s from its own ISO. Linux boxes are cheap to
 build. macOS boxes are not: AgentBox assumes a Linux box in hundreds of places, and that work will likely cost
 more than everything else in this plan together.
 
@@ -45,42 +49,126 @@ more than everything else in this plan together.
 | A VM lives in an XPC service owned by the process that created it. No API lets another process adopt or stop it; when the owner dies the system tears it down "with no guarantees about the timeline". So one process must own each VM for its whole life. | [D] DTS, developer.apple.com/forums/thread/850709 |
 | The `com.apple.security.virtualization` entitlement is unrestricted. An ad-hoc signed binary with it boots VMs. No Developer ID, no Apple approval. Bridged networking (`com.apple.vm.networking`) is restricted, so we use NAT only. | [D] Apple docs; [T] `swiftc` + `codesign -s -` |
 | A launchd agent or a process in the user's login session can run VMs. A LaunchDaemon cannot use save/restore: save files are encrypted with a per-user key in the keychain. | [D] forums/thread/786363; Paddock `docs/limits.md` |
-| At most **two** macOS guests run at once; the third `start` fails with `VZErrorVirtualMachineLimitExceeded`. Linux guests have no fixed limit. On macOS 26.5 a slot can stay held after a guest-initiated shutdown until the host reboots. | [D] forums/thread/845455, /830119 |
+| At most **two** macOS guests run at once; the third `start` fails with `VZErrorVirtualMachineLimitExceeded` (VZErrorDomain code 6). Linux guests have no fixed limit and do not use a slot. On macOS 26.5 a slot can stay held after a guest-initiated shutdown until the host reboots. | [D] forums/thread/845455, /830119; [T] on 27 |
 | macOS SLA §2B(iii): up to two virtual copies, for software development, testing during development, macOS Server, or personal non-commercial use. No service bureau or time-sharing. | [D] apple.com/legal/sla, macOS Tahoe |
 | `saveMachineStateTo` / `restoreMachineStateFrom` exist since macOS 14 for Linux and macOS guests. Save needs a paused VM; restore needs the same configuration (machine identifier, devices). A save file can be restored only by the same Mac and user. Restore fails while the screen is locked. | [D] Apple docs, WWDC23 10007, Paddock |
-| macOS 27 adds `VZMacGuestProvisioningOptions` (user, password, auto-login, Remote Login) passed at first start. It needs macOS 27 on the host **and** the guest. Known problems: it fails if the guest user name equals the host's, and the licence/welcome screens can reappear on the next boot. | [D] WWDC26 224, forums/thread/834397, Paddock |
+| macOS 27 adds `VZMacGuestProvisioningOptions` (user, password, auto-login, Remote Login) passed at first start through `VZMacOSVirtualMachineStartOptions.setGuestProvisioning(_:)`. It needs macOS 27 on the host **and** the guest. Known problems: it fails if the guest user name equals the host's, and the licence/welcome screens can reappear on the next boot. With 27.2.1 on both sides, the welcome screens did not come back after a guest reboot. | [D] WWDC26 224, forums/thread/834397, Paddock; [T] |
 | Hosts on macOS 15 and 26 cannot use that API. There, Lima 2.1+ (Apache-2.0) and Lume `--unattended` (MIT) make unattended guests by patching the guest's Data volume offline (user record, Setup Assistant done markers, auto-login, a LaunchDaemon), with no GUI. This plan builds on the 27 API and keeps the offline patch as a note for users still on 26 (§6.2). | [D] lima `pkg/guestpatch/macos`, trycua/cua `MacOSOfflineSetupPatcher.swift` |
 | NAT (`VZNATNetworkDeviceAttachment`) puts every VZ guest of every app on 192.168.64.0/24, leases in `/var/db/dhcpd_leases` for 24 h, about 250 addresses. The host reaches guests directly; guests reach the host at 192.168.64.1. macOS 26 adds `VZVmnetNetworkDeviceAttachment` for custom, isolated networks. | [D] tart FAQ, Apple docs; [T] |
 | virtiofs (`VZVirtioFileSystemDeviceConfiguration`) works for Linux and macOS guests; uid/gid are not mapped. vsock (`VZVirtioSocketDevice`) works for both. | [D]; [T] for Linux |
-| Disk images: raw or ASIF (macOS 26). Clones are `clonefile` on the same APFS volume. Linux guests on virtio-blk have reported ext4/btrfs corruption under some caching modes (UTM #5919); NVMe is the usual workaround. | [D] |
-| Linux guests get only 2D virtio-gpu: Hyprland draws with llvmpipe. Omarchy 4.0.1 ran this way in a Lume VZ VM, with no sound (`CONFIG_SND_VIRTIO` off). | [D] cua.ai run-omarchy-arm64 |
-| Omarchy 4.5 (Nov 2026) ships its first official aarch64 ISO, marked experimental, alongside native Apple Silicon installs built on Asahi. Try Omarchy runs on QEMU + HVF, not VZ. | [D] Omarchy v4.5.0-rc1 release notes, omacom/try-omarchy |
-| No public headless display API: a VM's screen is `VZVirtualMachineView`, an NSView. tart's `--vnc-experimental` uses the private `_VZVNCServer`. | [D] |
+| Disk images: raw or ASIF (macOS 26). Clones are `clonefile` on the same APFS volume. Linux guests on virtio-blk have reported ext4/btrfs corruption under some caching modes (UTM #5919); NVMe is the usual workaround. Our load test and forced-stop test found no corruption on virtio-blk in any caching mode (§3.2). | [D]; [T] |
+| Linux guests get only 2D virtio-gpu: Hyprland draws with llvmpipe. Omarchy 4.0.1 ran this way in a Lume VZ VM, with no sound (`CONFIG_SND_VIRTIO` off). The 4.6.0 kernel ships `virtio_snd` as a module. | [D] cua.ai run-omarchy-arm64; [T] |
+| Omarchy 4.5 (Nov 2026) ships its first official aarch64 ISO, marked experimental, alongside native Apple Silicon installs built on Asahi. 4.6.0 (2026-12-05) is the current one. Try Omarchy runs on QEMU + HVF, not VZ. | [D] Omarchy v4.5.0-rc1 release notes, omacom/try-omarchy |
+| No public headless display API: a VM's screen is `VZVirtualMachineView`, an NSView. tart's `--vnc-experimental` uses the private `_VZVNCServer`. Drawing that view off screen with `cacheDisplay` gives a black image; capturing its window with `screencapture -l <windowid>` works. | [D]; [T] |
+| A guest-initiated stop request (`requestStop`) did not shut down a macOS or an Omarchy guest within 30 s; Ubuntu honours it. | [T] |
 
 Licences of the tools we read but do not ship [D]. tart, now `openai/tart`, is FSL-1.1-ALv2 and forbids a
 "Competing Use", so AgentBox neither bundles nor drives it. Lima and Paddock are Apache-2.0, Lume is MIT, UTM is
 Apache-2.0 with a GPL QEMU inside, and Apple's `container` is Apache-2.0. We may read and copy from these
 permissive ones if we keep their notices.
 
-## 3. Phase 0 results so far (Linux) [T]
+## 3. Phase 0 results [T]
 
-A 200-line Swift launcher (one VM per process, signals for stop/pause/save) and a stock Ubuntu 24.04 arm64 cloud
-image with a NoCloud seed. Scripts and the full table: `/Users/marco/Projects/AgentBox/tmp/vz-poc/` (`RESULTS.md`).
+A Swift helper (`vzh`, about 300 lines: one VM per process, macOS and Linux guests, optional window, signals for
+stop, pause, save, window and screenshot, a FIFO on the serial port for typing into a guest console), a stock
+Ubuntu 24.04 arm64 cloud image with a NoCloud seed, Apple's 27.2.1 IPSW and Omarchy's 4.6.0 aarch64 ISO.
+Scripts, logs and the raw notes: `/Users/marco/Projects/AgentBox/tmp/vz-poc/` (`RESULTS.md` for the first run,
+`NEXT.md` for the rest).
+
+### 3.1 Linux guests
+
+| Measure | macOS 26.7.3 | macOS 27.2.1 |
+| --- | --- | --- |
+| Compile + ad-hoc sign the helper | 2.6 s with the Command Line Tools' `swiftc` | same |
+| APFS clone of the base | 4 ms (3.5 GB base) | 3.5 ms |
+| Clone to SSH ready, first boot, cloud-init done | 7.9 s (DHCP lease at 3.8 s) | 7.9 s (lease at 4.1 s) |
+| Pause / resume | under 1 ms each | not rerun |
+| Save / restore to SSH | 1.1 s, 220 MB / 1.3 s | 0.9 s, 236 MB / 1.2 s |
+| virtiofs + git | commit and `git worktree` on the share work; guest writes land as the host user | not rerun |
+| `agentbox-ctl` on Node 24 linux-arm64 | `validate`, `daemon`, `status` work; a service answered through `ssh -L` | not rerun |
+| Guest to host | 192.168.64.1 reaches a host listener bound to 0.0.0.0 | not rerun |
+
+Processes, `/tmp` and a virtiofs mount survive a save and restore. Ubuntu stops cleanly on a guest stop request
+in about 3 s.
+
+Findings that change the design:
+
+- **Leases.** Ubuntu's DHCP client identifies itself by DUID, so a MAC lookup in `/var/db/dhcpd_leases` never
+  matches (§5.3). Every VZ app on the Mac shares the NAT subnet; another app's VM already held 192.168.64.2.
+- **Clone identity.** Two clones that kept the base's MAC and ran at once got the same DUID and the same address,
+  and SSH reached one of them at random. A clone given a fresh MAC but the base's cloud-init `instance-id` came up
+  with no network, because the base's netplan matches the old MAC. Every box therefore gets a fresh MAC, a fresh
+  machine identifier and a fresh `instance-id` together, and two clones never share a MAC (§5.2).
+
+### 3.2 Disk under load
+
+This monorepo at origin/nightly, guest at 8 vCPU / 16 GB, pnpm store prefetched, turbo cache cold (28 packages),
+one VM at a time:
+
+| Disk | `pnpm install --offline` | `pnpm build` |
+| --- | --- | --- |
+| virtio-blk, caching automatic | 1 s | 45 s |
+| NVMe | 1 s | 45 s |
+| virtio-blk, cached | 2 s | 43 s |
+| virtio-blk, uncached | 2 s | 43 s |
+| Docker Desktop, `node:24-bookworm`, `--cpus 8 -m 16g` | 2 s | 45 s |
+
+No ext4 or I/O errors in `dmesg` for any of them. The controller and the caching mode make no difference to this
+load, and a guest is as fast as Docker Desktop. **Forced stop:** `kill -9` of the helper while pnpm installs ran
+in a loop and a 4 GB `dd` wrote to an ext4 data disk. After the reboot, mounting the disk replayed the journal,
+the files were there, `e2fsck -fn` was clean and `git fsck` on the root disk was clean. (An `e2fsck -n` before
+mounting reports bitmap and count mismatches; that is the journal not yet replayed, not corruption.) The
+default stays virtio-blk with automatic caching and `.fsync` synchronization.
+
+### 3.3 Process context
+
+| Check | Result |
+| --- | --- |
+| Helper spawned by a detached node process that then exits | The helper is reparented to launchd (ppid 1), the VM keeps running, SSH works |
+| Save from that helper, restore by a second node-spawned helper | 0.9 s save, 0.6 s restore, SSH and a marker file back in 1 s |
+| node TCP connect to 192.168.64.x | 7 ms, no Local Network prompt (the responsible app was the Claude desktop app; a hub started from Terminal is attributed to Terminal, which was not tested) |
+| Window opened on request by a helper started headless | SIGHUP opens an on-screen window; the window server lists it |
+| Save/restore across a screen lock, across a host reboot | **Not run**: locking needs the owner's OK. Apple documents that restore fails while the screen is locked; §5.4 already falls back to a cold boot |
+
+### 3.4 macOS guests (27.2.1 host and guest)
 
 | Measure | Result |
 | --- | --- |
-| Compile + ad-hoc sign the helper | 2.6 s with the Command Line Tools' `swiftc` |
-| APFS clone of the 3.5 GB base | 4 ms |
-| Clone to SSH ready, first boot, cloud-init done | 7.9 s (DHCP lease at 3.8 s) |
-| Pause / resume | under 1 ms each |
-| Save (4 GB idle VM) / restore to SSH | 1.1 s, 220 MB / 1.3 s; processes, /tmp and a virtiofs mount survive |
-| virtiofs + git | commit and `git worktree` on the share work; guest writes land as the host user |
-| `agentbox-ctl` on Node 24 linux-arm64 | `validate`, `daemon`, `status` work; a service answered through `ssh -L` |
-| Guest to host | 192.168.64.1 reaches a host listener bound to 0.0.0.0 |
+| IPSW (`fetchLatestSupported`, 26B131) | 25.6 GB, not 18; 794 s on this connection |
+| `VZMacOSInstaller` | 200 s; 25 GB used on a 64 GB sparse disk |
+| APFS clone of the installed disk | 22 ms |
+| First boot with `VZMacGuestProvisioningOptions` (`vscode`, auto-login, Remote Login) | SSH at 12 s; straight to the desktop, no Setup Assistant; `vscode` is an admin, FileVault off |
+| Second boot (guest reboot) | auto-login holds (`autoLoginUser` + `/etc/kcpassword`), no welcome screens, SSH at 17 s |
+| Command Line Tools, headless | `softwareupdate -i` with the install-on-demand marker file: 227 s, then git 2.54 and python 3.9. A fresh guest has neither |
+| Node 24 (tarball), Claude Code (native installer) | 3 s, 19 s |
+| `/workspace`, `/home/vscode`, `/run` | `/etc/synthetic.conf` symlinks to `System/Volumes/Data/workspace`, `Users` and `private/var/run`, after commenting the `/home` `auto_home` line in `/etc/auto_master`. `apfs.util -t` applies new entries without a reboot |
+| `ctl.cjs` (the shared runtime build) on darwin | Tasks, services, `status` and `reload` work once `/run/agentbox` and `/var/log/agentbox` exist (both are hardcoded). The PORTS view is empty (it reads Linux `/proc`) |
+| Screen Sharing | `kickstart -activate` plus `-setvnclegacy` with a password: port 5900 offers classic VNC auth (type 2), the password works, 1920x1200. noVNC itself was not run |
+| Claude Code login | Over SSH the login Keychain is locked ("User interaction is not allowed") and claude reads `~/.claude/.credentials.json`; with a fake token it reports logged in and the API rejects the token. The file seeding used on Linux works |
+| Save / restore (4 vCPU, 8 GB) | 3.9 s, 2.6 GB / 3.9 s, SSH at 4.1 s; ctl, its service and the console session survive; clock exact |
+| Stop | `requestStop` was ignored for 30 s (force stop); `sudo shutdown -h now` over SSH stops it in 8 s |
+| Slots | Two macOS guests run; the third fails at start with code 6; a running Linux guest does not count |
+| Clone with a new machine identifier and MAC | boots, with a new serial number, hardware UUID and provisioning UDID; `LocalHostName` is copied, so each box sets its own |
 
-Two findings change the design. Ubuntu's DHCP client identifies itself by DUID, so a MAC lookup in
-`/var/db/dhcpd_leases` never matches (§5.3). And every VZ app on the Mac shares the NAT subnet; another app's VM
-already held 192.168.64.2.
+The guest's time zone defaults to US/Pacific; the bake sets it.
+
+### 3.5 Omarchy 4.6.0 (aarch64 ISO)
+
+| Measure | Result |
+| --- | --- |
+| ISO | 6.06 GB, sha256 matches the published `.sha256`; `hdiutil` cannot mount it |
+| Boot under VZ | EFI, USB mass-storage ISO, virtio-gpu: the installer splash draws, and a serial getty on `hvc0` gives a root shell with no password (live ISO only) |
+| Unattended install | Omarchy's own **cidata autoinstall**: a drive labelled `cidata` with the configurator's `user_configuration.json` and `user_credentials.json` skips the wizard. Live boot to installed and rebooted in 106 s, from the ISO's offline package image; 4.6 GB used |
+| Gotchas | `input_xkb_layout` must be empty; **LUKS is mandatory** ("every install is encrypted"); the cidata `authorized_keys` did not reach `/home/vscode/.ssh` |
+| Boot with nobody at the keyboard | Out of the installer it stops at a graphical LUKS prompt. A keyfile in the initramfs (`FILES+=` and `luksAddKey`) plus `cryptkey=rootfs:/etc/cryptsetup-keys.d/root.key` on the kernel command line (Omarchy uses the busybox `encrypt` hook with `cryptdevice=`), then `limine-update`: boots to SSH in 9 s |
+| Desktop | greetd auto-login, Hyprland 0.57.2 on virtio-gpu at 1920x1080, renderer llvmpipe (LLVM 23.1.5) |
+| wayvnc | `pacman -S wayvnc` in 1 s; serves RFB with security None. ufw is on by default and blocks 5900 until a rule allows 192.168.64.0/24 |
+| Sound | `virtio_snd` is a module; the helper configured no sound device |
+| Save / restore | 2.0 s, 1.2 GB / 1.7 s, SSH at 3 s, Hyprland still running |
+| Stop | `requestStop` ignored for 30 s; stop over SSH |
+
+To get back into an installed disk from the live ISO, the ISO has to be the first virtio disk: with the
+installed disk attached anywhere, the firmware boots its ESP first.
 
 ## 4. Where it fits
 
@@ -106,7 +194,7 @@ Descriptor (Linux): `kind: 'local'`, `hubRoutable: false` (only the hub on this 
 
 ### 4.2 The helper: our own Swift binary, one process per VM
 
-`agentbox-vz` is a small Swift program. The PoC is 200 lines; with macOS guests, the window and the control
+`agentbox-vz` is a small Swift program. The PoC helper is about 300 lines; with macOS guests, the window and the control
 socket I expect about 1,500 [I]. We do not drive an existing CLI.
 
 - tart's licence forbids it (§2).
@@ -174,15 +262,18 @@ fingerprint, with this bake as the fallback on a miss.
 ### 5.2 Create, workspace and comms
 
 - **Provision.** `clonefile` the base into `~/.agentbox/vz/boxes/<sandboxId>/disk.raw`, `truncate` to the box's
-  disk size (cloud-init grows the partition [T]), fresh EFI vars and machine identifier, a stable MAC, a NoCloud
-  seed with the per-box ed25519 public key (minted into `~/.agentbox/boxes/<sandboxId>/ssh/`, as hetzner), the
-  hostname and a fresh `instance-id`. Spawn the helper, wait for the address, open the ControlMaster.
+  disk size (cloud-init grows the partition [T]), fresh EFI vars and machine identifier, a MAC of its own that
+  stays with the box for its life, a NoCloud seed with the per-box ed25519 public key (minted into
+  `~/.agentbox/boxes/<sandboxId>/ssh/`, as hetzner), the hostname and a fresh `instance-id`. The MAC, the machine
+  identifier and the `instance-id` are always renewed together: a shared MAC gives two boxes one address, and a new
+  MAC without a new `instance-id` leaves the box with no network (§3.1). Spawn the helper, wait for the address,
+  open the ControlMaster.
 - **Workspace synced, like the clouds.** `seedCloudWorkspace` (bundle + stash + untracked tar) runs as it is.
   `createCloudProvider` already calls it, it works the same for macOS guests, and the box gets no write access
   to the host's `.git`. A writable `.git/hooks` would let a box plant code the host runs on its next commit.
   virtiofs works [T] and is the obvious follow-up: a docker-shaped mode that mounts the host `.git` at the same
-  absolute path and keeps an in-VM worktree, so commits show up on the host at once. It is in §11, gated on
-  Phase 0's I/O numbers.
+  absolute path and keeps an in-VM worktree, so commits show up on the host at once. It is in §11. The guest's
+  own disk already builds as fast as Docker Desktop (§3.2), so speed is not a reason for it.
 - **Comms.** `SshTunnelManager` from `@agentbox/sandbox-core`, the one hetzner, digitalocean and remote-docker
   use. `exec`, `uploadFile`, `downloadFile`, `listFiles` over it. No public endpoint, no firewall to manage.
 - **Relay.** The cloud path, unchanged. `previewUrl(port)` is an `ssh -O forward` to `127.0.0.1`, the in-box
@@ -212,8 +303,9 @@ well below the limit, and `prune` reports how many leases are left.
 | --- | --- |
 | `pause` | `vm.pause()`: processes frozen, RAM held. Under 1 ms [T] |
 | `resume` | `vm.resume()` |
-| `stop` | guest `sync`, pause, `saveMachineStateTo`, helper exits: RAM freed, processes kept. 1.1 s [T]. Falls back to a guest shutdown when `validateSaveRestoreSupport` fails |
-| `start` | restore the save file when present (1.3 s to SSH [T]), else cold boot (about 8 s). A restore that fails (macOS update, another user, screen locked) deletes the file and cold boots, saying so |
+| `stop` | guest `sync`, pause, `saveMachineStateTo`, helper exits: RAM freed, processes kept. 0.9 s [T]. Falls back to a guest shutdown when `validateSaveRestoreSupport` fails |
+| guest shutdown | a shutdown command over SSH (`systemctl poweroff`, `shutdown -h now` on macOS), then the helper exits on `guestDidStop`. VZ's `requestStop` is only a last try before a force stop: macOS and Omarchy guests ignored it [T] |
+| `start` | restore the save file when present (1.2 s to SSH [T]), else cold boot (about 8 s). A restore that fails (macOS update, another user, screen locked) deletes the file and cold boots, saying so |
 | `destroy` | stop the helper, delete the box dir and the SSH dir |
 | `state` | helper socket; no socket and no pid means `stopped` when a save file or disk exists, else `missing` |
 | `list` (prune) | the box dirs under `~/.agentbox/vz/boxes/` |
@@ -241,35 +333,41 @@ Mac swap. The memory balloon device lets a later phase hand memory back.
 
 - **Two at once.** The hub counts running `vz-macos` boxes before a start and refuses a third, naming the two
   that hold the slots. VMs of other apps (UTM, tart, Parallels) also hold slots, so the helper maps
-  `VZErrorVirtualMachineLimitExceeded` to the same message, and adds the 26.5 slot-leak hint (only a host reboot
-  frees it). Stopped boxes (saved state) hold no slot, so four boxes with two running is allowed; the UI shows
-  slots used.
+  `VZErrorVirtualMachineLimitExceeded` (VZErrorDomain code 6, raised at `start`, not at `validate` [T]) to the
+  same message, and adds the 26.5 slot-leak hint (only a host reboot frees it). Stopped boxes (saved state) hold
+  no slot, so four boxes with two running is allowed; Linux guests hold none [T]. The UI shows slots used.
 - **The licence.** It binds the user, not AgentBox. The first macOS create says once that macOS guests are for
   development and testing on your own Mac.
 - **No in-box docker.** macOS guests get no nested virtualization.
-- **Bigger.** About 30 GB base, 8 GB default memory.
+- **Bigger.** About 30 GB base (25 GB right after the install [T], before the CLT and the agents), 8 GB default
+  memory, a 2.6 GB save file at 8 GB [T].
 
 ### 6.2 Base and bake
 
 `agentbox prepare --provider vz-macos`:
 
 1. `VZMacOSRestoreImage.fetchLatestSupported` (or an IPSW the user names), download to
-   `~/.agentbox/vz/ipsw/`, about 18 GB.
-2. `VZMacOSInstaller` onto a fresh disk with its hardware model and auxiliary storage, about 15 minutes [I].
+   `~/.agentbox/vz/ipsw/`: 25.6 GB for 27.2.1 [T]. The download is the slow step; it resumes and is shared by
+   every later bake of the same build.
+2. `VZMacOSInstaller` onto a fresh 64 GB sparse disk with its hardware model and auxiliary storage: 200 s [T].
 3. Make it unattended with the macOS 27 API (D4). On the first start, pass `VZMacGuestProvisioningOptions`
-   (user `vscode`, auto-login, Remote Login), then get past the welcome screens that come back on the second
-   boot. This needs macOS 27 on the host and in the guest, and the guest user must not share the host user's
-   name.
+   (user `vscode`, auto-login, Remote Login). On 27.2.1 the guest went straight to the desktop and stayed there
+   after a reboot [T]; the bake still checks for the welcome screens after its own reboot, since Apple's forums
+   report them on other builds. This needs macOS 27 on the host and in the guest, and the guest user must not
+   share the host user's name. The bake then installs the builder key and passwordless `sudo` over the password
+   SSH session, and sets the time zone (the guest defaults to US/Pacific).
 
    Users still on macOS 26 get no `vz-macos` at first; the descriptor says so. The way to add them later is to
    patch the guest's Data volume offline, ported from Lima's Apache-2.0 code: the user record, the Setup
    Assistant markers, auto-login, and a first-boot LaunchDaemon that turns on Remote Login and installs the
    builder key. It is in §11.
-4. Over SSH: the Command Line Tools (headless through `softwareupdate` [I]), Node, the agents, tmux,
-   `agentbox-ctl`, Screen Sharing with a per-box VNC password, noVNC + websockify, a launchd job in place of
-   ctl's systemd unit.
-5. Shut down and keep the disk, aux storage and hardware model as the base. Clones get a new machine identifier
-   and MAC.
+4. Over SSH: the Command Line Tools (headless through `softwareupdate` with the install-on-demand marker file,
+   227 s [T]; a fresh guest has no git or python), Node (tarball, 3 s [T]), the agents, tmux, `agentbox-ctl`,
+   the `synthetic.conf` paths (§6.3), Screen Sharing through `kickstart` with a per-box VNC password [T],
+   noVNC + websockify, a launchd job in place of ctl's systemd unit.
+5. Shut down over SSH (`requestStop` does not stop a macOS guest [T]) and keep the disk, aux storage and
+   hardware model as the base. Clones get a new machine identifier, MAC and `LocalHostName` (a clone boots with
+   new serial and UUIDs but the base's host name [T]).
 
 A macOS update in the guest is a new base, not an in-place upgrade (a user who wants that runs it in a box and
 checkpoints it).
@@ -280,48 +378,72 @@ AgentBox assumes a Linux box in many places. The counts today: `/home/vscode` 20
 `'/workspace'` 496 times; ctl's `bootstrap`, `oom-guard`, `resource-sampler` and `config` read `/proc`,
 `oom_score_adj`, Xvnc and dockerd. A macOS box needs:
 
-- **Paths.** `/workspace` on the sealed root through `/etc/synthetic.conf` (a root symlink to
-  `/Users/vscode/workspace`) [I]. For `/home/vscode` there are two ways. An `auto_home` entry maps it to
-  `/Users/vscode`, or the provider declares the box user's home and code stops hardcoding it. Phase 0 tries the
-  first. The second is the lasting fix, and it touches every one of those 69 files.
-- **ctl on darwin.** Supervisor, tmux sessions and services work on Node anywhere; `bootstrap`, the OOM guard,
-  the resource sampler and VNC launch get darwin branches (launchd, `vm_stat`, Screen Sharing).
+- **Paths.** Three root symlinks through `/etc/synthetic.conf` work [T]: `workspace` to
+  `System/Volumes/Data/workspace`, `home` to `Users` (after commenting the `/home auto_home` line in
+  `/etc/auto_master`), and `run` to `private/var/run`. `apfs.util -t` applies new entries with no reboot. So
+  `/workspace`, `/home/vscode` and `/run/agentbox` resolve as on Linux, and Phase 6 does not have to touch the 69
+  files first. Declaring the box user's home is still the lasting fix, but it is no longer on Phase 6's path.
+- **ctl on darwin.** The shared `ctl.cjs` already runs tasks, services, `status` and `reload` on a macOS guest
+  once `/run/agentbox` and `/var/log/agentbox` exist [T]. Still Linux-only: the PORTS view (it reads `/proc`),
+  `bootstrap`, the OOM guard, the resource sampler and VNC launch, which get darwin branches (`lsof`, launchd,
+  `vm_stat`, Screen Sharing).
 - **Agent install recipes per platform.** claude's native installer and codex, opencode and pi from npm all run
   on darwin, but every recipe has only ever run on the Linux base.
-- **Credentials.** Claude Code on macOS keeps its OAuth login in the Keychain, not
-  `~/.claude/.credentials.json` [I]. Credential sync writes the file. Phase 0 checks whether claude in a macOS
-  guest reads the file, or whether the seed has to go through `security add-generic-password`.
+- **Credentials.** Claude Code on a Mac keeps its OAuth login in the Keychain, but in a box it runs from an SSH
+  session where the login Keychain is locked, and there it reads `~/.claude/.credentials.json` [T]. Credential
+  sync writes the file, as on Linux. A login typed in the guest's GUI session could land in the Keychain instead;
+  the box seeds the file and never logs in through the GUI.
 - **Attach.** Plain SSH into tmux, as on hetzner.
 
 ## 7. Omarchy boxes (`vz-omarchy`)
 
-- **Base from the pinned aarch64 ISO.** Omarchy's `edge` channel changes daily and keeps no old packages, but
-  the 4.5 ISO carries an offline package set [I]. `prepare` downloads one ISO version (checksummed, recorded in
-  `vz-omarchy-prepared.json`) and installs from it, so a bake is repeatable until the user moves the pin. The
-  ISO's installer is interactive, so `prepare` runs its install steps (partitioning, `pacstrap` from the ISO's
-  repository, Limine, `omarchy-apply-system`) unattended in a builder VM booted from the ISO; Try Omarchy's MIT
-  `build-image.sh` is the reference. As with every other base, this local bake comes first (D3). Phase 9 then
-  has CI build the same image and `prepare` download it, with the local bake as the fallback.
-- **First boot with nobody at the keyboard.** The build creates `vscode`, sets auto-login to Hyprland and marks
-  Omarchy's own first-run as done, with the per-box identity from the same NoCloud-style seed disk read by a
-  small unit. Phase 0 checks how 4.5's first run is gated.
+- **Base from the pinned aarch64 ISO, through Omarchy's own autoinstall.** Omarchy's `edge` channel changes
+  daily and keeps no old packages; the ISO installs from an offline image it carries [T]. `prepare` downloads
+  one ISO version (checksummed, recorded in `vz-omarchy-prepared.json`; the pin starts at **4.6.0**) and installs
+  from it, so a bake is repeatable until the user moves the pin. No hand-written `pacstrap` steps: the ISO has a
+  supported unattended mode [T]. A second drive labelled `cidata` carrying the configurator's two output files,
+  `user_configuration.json` (disk `/dev/vda`, hostname, `linux-omarchy`, `limine_aa64.efi`, the ARM mirror,
+  `input_xkb_layout: ""`) and `user_credentials.json` (`vscode` with a SHA-512 hash, the LUKS passphrase), skips
+  the wizard. Installed and rebooted in 106 s. As with every other base, this local bake comes first (D3). Phase
+  9 then has CI build the same image and `prepare` download it, with the local bake as the fallback.
+- **LUKS, unlocked by a keyfile.** Omarchy refuses an unencrypted install [T]. The bake gives the disk a random
+  passphrase, adds a keyfile in the initramfs (`FILES+=(/etc/cryptsetup-keys.d/root.key)`, `luksAddKey`) and
+  `cryptkey=rootfs:/etc/cryptsetup-keys.d/root.key` on the command line (`/etc/default/limine`, then
+  `limine-update`). Omarchy uses the busybox `encrypt` hook with `cryptdevice=`, so systemd's automatic keyfile
+  lookup does not apply. The encryption then protects nothing; the host's disk is the boundary, as for every
+  other box. The installer reboots into the installed disk on its own, so the bake does this from the live ISO
+  attached as the **first** virtio disk (the firmware boots any installed ESP before USB media [T]); the live
+  ISO's serial console on `hvc0` takes typed commands with no password.
+- **First boot with nobody at the keyboard.** greetd auto-logs `vscode` into Hyprland, and the installed system
+  answers SSH 9 s after boot [T]. The bake writes `/home/vscode/.ssh/authorized_keys` itself, since the cidata
+  `authorized_keys` did not get there [T]. The per-box identity comes from a NoCloud-style seed disk read by a
+  small unit.
 - **Box tooling.** An Arch variant of the install script (pacman for what install-box.sh gets from apt); ctl,
   agents and dockerd as on Ubuntu.
-- **Screen.** Hyprland on llvmpipe; `wayvnc` in place of Xvnc behind the same noVNC page. Fine for watching an
-  agent and for a terminal and a browser, slow for video.
+- **Screen.** Hyprland 0.57.2 on llvmpipe at 1920x1080 [T]; `wayvnc` in place of Xvnc behind the same noVNC
+  page (RFB with no auth, reached only through the SSH forward). ufw is on by default and blocks 5900; the bake
+  adds a rule for 192.168.64.0/24 [T]. Fine for watching an agent and for a terminal and a browser, slow for
+  video.
+- **Lifecycle.** Save 2.0 s (1.2 GB at 8 GB) and restore 1.7 s with Hyprland running [T]. Stops go over SSH;
+  `requestStop` is ignored [T].
 - **Updates.** `omarchy update` in a box works (Snapper snapshot first); a new base comes from a new pinned ISO.
 - **Missing on ARM.** Some default packages have no aarch64 build; the bake records them and `doctor` lists them.
 
 ## 8. Screen, tray and web
 
 - **Web and tray (all kinds).** The existing `GET /api/v1/boxes/:id/vnc` path. Linux: Xvnc + noVNC as on
-  hetzner. Omarchy: wayvnc. macOS: Screen Sharing on 5900 behind noVNC, with a VNC password (noVNC's support
-  for Apple's own auth type is unverified, so the password mode is the plan).
+  hetzner. Omarchy: wayvnc. macOS: Screen Sharing on 5900 behind noVNC, with a VNC password. `kickstart` turns
+  it on headlessly, and the server then offers classic VNC auth, which noVNC speaks [T]. noVNC itself has not
+  been run against it.
 - **Native window (local only).** `POST /api/v1/boxes/:id/display` tells the box's helper to open an `NSWindow`
   with a `VZVirtualMachineView` (keyboard capture on, Command as Super for Omarchy). macOS guests draw there
   with the paravirtualized GPU, and it is the only screen during a macOS install. The helper runs as an accessory app so it
-  has no Dock icon until the window opens. The tray gets one item, "Show screen", on `vz*` boxes; `agentbox
-  screen --native` is the CLI spelling.
+  has no Dock icon until the window opens. A helper started headless opens it on request [T]. The tray gets one
+  item, "Show screen", on `vz*` boxes; `agentbox screen --native` is the CLI spelling.
+- **Screenshots.** `cacheDisplay` on an off-screen `VZVirtualMachineView` returns black, and `screencapture` in a
+  macOS guest fails over SSH (no Screen Recording permission) [T]. A thumbnail or a "what is on screen" call
+  captures the helper's own window instead (ScreenCaptureKit, or `screencapture -l <windowid>`, which works
+  [T]), or goes through VNC.
 - **Tray and box payload.** The box payload gains `vz.kind` and, for macOS, the slot count, so the tray can say
   "2 of 2 macOS slots in use". The tray's `CLAUDE.md` lists the new route.
 
@@ -341,18 +463,19 @@ the seam. The EULA's purpose clause.
 - **One daemon for every VM.** VZ ties each VM to its owner, so one crash would stop every box, and a daemon
   updated under running VMs adds version skew. One process per VM (§4.2).
 - **"macOS boxes need macOS 27 on the host."** The plan keeps this, but the draft missed two things. The 27
-  API has known problems (§2), and macOS 15 and 26 hosts are not a dead end: Lima and Lume make unattended
-  guests there by patching the disk offline, which is the route back for users on 26 (§11).
+  API has reported problems (§2), though none showed on 27.2.1 (§3.4), and macOS 15 and 26 hosts are not a dead
+  end: Lima and Lume make unattended guests there by patching the disk offline, which is the route back for
+  users on 26 (§11).
 - **The workspace.** The draft offered virtiofs "for workspace boxes" without choosing between it and the
   cloud sync. The plan picks the sync first and keeps virtiofs, which works [T], as a measured follow-up.
-- **Missing.** Save/restore as the `stop` semantics (1.1 s / 1.3 s [T]), the DUID lease lookup, the shared NAT
-  subnet, the slot leak, virtio-blk corruption reports, the x86-only install script, every Linux path
-  assumption a macOS guest breaks (§6.3), Claude Code possibly keeping its macOS login in the Keychain, and
-  the rule that work runs behind the hub API.
+- **Missing.** Save/restore as the `stop` semantics (0.9 s / 1.2 s [T]), the DUID lease lookup, the shared NAT
+  subnet, the clone identity rule (§3.1), the slot leak, virtio-blk corruption reports, the x86-only install
+  script, every Linux path assumption a macOS guest breaks (§6.3), and the rule that work runs behind the hub
+  API.
 - **Omarchy images only from CI.** The draft never baked locally. Omarchy shipped its own aarch64 ISO (4.5)
-  after the draft was written, so the plan bakes from it on the Mac first, as every other base starts, and adds
-  CI-built downloads last (Phase 9), the way the docker box image is pulled from GHCR with a local build as the
-  fallback.
+  after the draft was written, with an unattended mode, so the plan bakes from it on the Mac first, as every
+  other base starts, and adds CI-built downloads last (Phase 9), the way the docker box image is pulled from
+  GHCR with a local build as the fallback. The draft also did not know Omarchy forces LUKS (§7).
 
 **Dropped from this plan.** These belong to ControlClaw's plan and can sit on top of this provider later: the
 ControlClaw firewall as AgentBox's egress layer, per-org switches and file-handle NICs, "behind the firewall",
@@ -366,35 +489,38 @@ One session each. Every phase that changes a command, flag, config key or route 
 `apps/web/content/docs/` in the same change (a new `providers/vz.mdx`, the CLI reference), and the tray when the
 box payload or a route changes.
 
-### Phase 0: PoC on this Mac (gates everything)
+### Phase 0: PoC on this Mac (done, 2026-12-05)
 
-Done: the Linux half on macOS 26 (§3). Still to prove, in `/Users/marco/Projects/AgentBox/tmp/vz-poc/`, never
-against the running hub or `~/.agentbox`:
+Everything in `/Users/marco/Projects/AgentBox/tmp/vz-poc/`, never against the running hub or `~/.agentbox`.
+Results in §3. No item came back red:
 
-0. **The Linux numbers on macOS 27.** After this Mac's upgrade, rerun clone, boot, SSH and save/restore once.
-1. **macOS guest on a macOS 27 host.** IPSW download and install time; first boot with
-   `VZMacGuestProvisioningOptions` and whether the welcome screens come back on the second boot; SSH as
-   `vscode`; Node + `ctl.cjs` on darwin; Screen Sharing through noVNC; `/workspace` and `/home/vscode`
-   through `synthetic.conf` / `auto_home`; claude's login from a file vs the Keychain; save/restore of a macOS
-   guest; two running and the third refused; APFS clone + new machine identifier boots.
-2. **Omarchy.** The 4.5 aarch64 ISO boots under VZ (EFI, virtio-gpu); an unattended install from its offline
-   repository; first boot to Hyprland with no one at the keyboard; wayvnc; `modinfo virtio_snd`.
-3. **Disk under load.** Build this monorepo in a `vz` guest (`pnpm install && pnpm build`), with virtio-blk
-   cached, uncached and NVMe; check fsck after a forced stop; compare against docker on the same Mac.
-4. **Process context.** The helper spawned by a detached node process (as the hub would), surviving that
-   process's exit; save/restore after a screen lock and after a reboot; whether connecting to 192.168.64.x
-   from the hub's node process raises macOS's Local Network prompt; a window opened on request by a helper
-   that started without one.
+0. **Linux on macOS 27**: same numbers as on 26 (§3.1). Green.
+1. **macOS guest on 27**: install, provisioning with no welcome screens on the second boot, SSH, Node and
+   `ctl.cjs`, Screen Sharing VNC auth, the `synthetic.conf` paths, claude reading the credentials file,
+   save/restore, the two-slot limit, a clone with a new identity (§3.4). Green; noVNC itself not run.
+2. **Omarchy 4.6.0**: boots, installs unattended through its own cidata autoinstall, boots to Hyprland and SSH
+   with nobody at the keyboard once the LUKS keyfile is in the initramfs, wayvnc, `virtio_snd` present (§3.5).
+   Green, with the LUKS step added to §7.
+3. **Disk under load**: no difference between controllers and caching modes, as fast as Docker Desktop, clean
+   fsck after a forced stop (§3.2). Green: virtio-blk stays the default.
+4. **Process context**: detached spawn, restore by another process, no Local Network prompt, window on request
+   (§3.3). Green. **Not run:** save/restore across a screen lock (needs the owner's OK to lock this Mac) and
+   across a host reboot. Phase 3 runs both before it ships `stop` as save; a failure only means that restore
+   falls back to a cold boot, which §5.4 already does.
 
-Write the numbers into this doc; a red item changes the phase list before Phase 1 starts.
+What changed in the plan: the clone identity rule (§5.2), guest shutdown over SSH instead of `requestStop`
+(§5.4), real macOS bake numbers and steps (§6.2), the `synthetic.conf` paths that take `/home/vscode` off Phase
+6's path (§6.3), the file-based Claude login (§6.3), Omarchy through its own autoinstall with a LUKS keyfile
+(§7), and screenshots through the window rather than `cacheDisplay` (§8).
 
 ### Phase 1: the helper
 
-`native/vz-helper`: `run <boxDir>` for Linux guests (EFI, virtio-blk or NVMe per Phase 0, NAT, vsock, entropy,
-balloon, serial log, optional virtiofs), the JSON control socket, address resolution (§5.3), pause, save,
-restore, stop, `slots`. Build-at-prepare and the hash-keyed binary cache (or the prebuild, per D2). A TypeScript
-client in `packages/sandbox-vz/src/helper-client.ts` with unit tests against a fake socket. `CLAUDE.md` names the
-native exception.
+`native/vz-helper`: `run <boxDir>` for Linux guests (EFI, virtio-blk with automatic caching and `.fsync` per
+§3.2, NAT, vsock, entropy, balloon, a serial log plus an input pipe for bake-time console commands, optional
+virtiofs), the JSON control socket, address resolution (§5.3), pause, save, restore, stop (guest shutdown over
+the backend's SSH first, then `requestStop`, then force), `slots`. Build-at-prepare and the hash-keyed binary
+cache (or the prebuild, per D2). A TypeScript client in `packages/sandbox-vz/src/helper-client.ts` with unit
+tests against a fake socket. `CLAUDE.md` names the native exception.
 
 ### Phase 2: `vz` Linux boxes end to end
 
@@ -408,7 +534,8 @@ branch through the relay.
 
 `stop` as save, `start` as restore with the cold-boot fallback, `reconnect` / `recover` after a hub restart and a
 host reboot, checkpoints (§5.5) with `set-default`, `prune` and orphan listing, sizing and the memory admission
-check, disk usage in `doctor`.
+check, disk usage in `doctor`. First, the two Phase 0 checks that were not run: restore with the screen locked
+and after a host reboot (with the owner's OK to lock the Mac).
 
 ### Phase 4: screen
 
@@ -416,20 +543,24 @@ The native window route, `agentbox screen --native`, the tray's "Show screen", V
 
 ### Phase 5: macOS base
 
-`prepare --provider vz-macos`: IPSW fetch and install, first boot through the macOS 27 provisioning API, the
-darwin install script, the slot allocator and its messages. `doctor` and the descriptor refuse `vz-macos` on a
-host older than 27 and say why; the 26 offline patch is not in this phase (§11).
+`prepare --provider vz-macos`: IPSW fetch (25.6 GB, resumable) and install, first boot through the macOS 27
+provisioning API, the darwin install script (headless CLT, Node, `synthetic.conf` for `/workspace`, `/home` and
+`/run`, time zone, Screen Sharing), the slot allocator and its messages. `doctor` and the descriptor refuse
+`vz-macos` on a host older than 27 and say why; the 26 offline patch is not in this phase (§11).
 
 ### Phase 6: macOS box runtime
 
-The box user's home as a declared value instead of a literal (or the path trick Phase 0 picked), ctl on darwin,
-platform-aware agent recipes, credential seeding that works with claude on macOS, Screen Sharing VNC. Done when
-`agentbox claude --provider vz-macos` runs a turn and pushes, and `xcodebuild` works in the box.
+ctl on darwin (`bootstrap`, PORTS through `lsof`, the resource sampler, a launchd job), platform-aware agent
+recipes, Screen Sharing VNC through noVNC. Paths come from `synthetic.conf` (Phase 5), and claude's login from
+the credentials file as on Linux, so neither is in this phase any more. Declaring the box user's home instead
+of the literal is later cleanup. Done when `agentbox claude --provider vz-macos` runs a turn and pushes, and
+`xcodebuild` works in the box.
 
 ### Phase 7: Omarchy
 
-`prepare --provider vz-omarchy` from the pinned ISO, the Arch install script, the first-boot seed unit, wayvnc,
-Command as Super in the native window. Ships labelled "preview" while Omarchy calls aarch64 experimental.
+`prepare --provider vz-omarchy` from the pinned ISO (4.6.0) through Omarchy's cidata autoinstall, the LUKS
+keyfile step from the live ISO (§7), the Arch install script, the first-boot seed unit, wayvnc with its ufw
+rule, Command as Super in the native window. Ships labelled "preview" while Omarchy calls aarch64 experimental.
 
 ### Phase 8: release gate
 
@@ -447,7 +578,8 @@ and `box.imageRegistry=""` forces the local bake as it does for docker. The disk
 split into resumable parts.
 
 CI cannot run VZ guests, so it builds the disks differently from the local bake: on an arm64 Linux runner, in
-a privileged container or a nested VM, with the same install script for Ubuntu and `pacstrap` for Omarchy [I].
+a privileged container or a nested VM, with the same install script for Ubuntu and Omarchy's own installer
+(the ISO's orchestrator, or `pacstrap`) for Omarchy [I].
 Phase 9 starts by proving that a CI-built disk boots under VZ on the Mac and passes the same checks as a local
 bake.
 
@@ -461,7 +593,8 @@ AgentBox distribute a macOS disk image. `vz-macos` is always baked on the user's
 - **`vz` as the default provider** on Macs without Docker. Not now (D5); revisit once `vz` has shipped a
   release.
 - **A virtiofs workspace mode for `vz`.** Host `.git` at the same path, in-VM worktree, docker's create flow.
-  Only if Phase 0's I/O numbers and a hooks policy make it worth it.
+  Not for speed (the guest disk already matches Docker Desktop, §3.2); only if commits landing on the host at once
+  are worth it and a hooks policy makes it safe.
 - **`vz:<host>`.** A Mac mini driven over SSH, as `docker:<host>`. The helper would run in that Mac's login
   session, so it needs a small LaunchAgent there.
 - **Egress control.** A `vmnet` network per box or a file-handle NIC to a filtering process; where a ControlClaw
@@ -481,11 +614,14 @@ AgentBox distribute a macOS disk image. `vz-macos` is always baked on the user's
 
 ## 13. Risks
 
-- **Linux path assumptions** make macOS boxes the largest phase by far (§6.3). If Phase 6 grows past a session,
-  split it (paths first, then ctl, then agents).
-- **The macOS 27 provisioning API is new** and has known bugs (§2); a host on 26 gets no `vz-macos` until §11's
-  offline patch lands.
-- **virtio-blk corruption reports.** Phase 0's load test decides the controller and caching mode.
+- **Linux path assumptions** make macOS boxes the largest phase by far (§6.3). `synthetic.conf` removes the path
+  part for now; if Phase 6 still grows past a session, split it (ctl, then agents).
+- **The macOS 27 provisioning API is new** and has reported bugs (§2), none seen on 27.2.1; a host on 26 gets no
+  `vz-macos` until §11's offline patch lands.
+- **virtio-blk corruption reports.** Not reproduced under a monorepo build or a forced stop (§3.2); the helper
+  keeps NVMe as a config value in case a user hits one.
+- **Omarchy's installer is moving.** The cidata format, the mandatory LUKS and the `encrypt` hook are what 4.6.0
+  does; a new pin can change any of them, so a pin bump reruns the Phase 7 checks.
 - **Save/restore is fragile by design** (per user, per Mac, screen lock, OS updates): every restore failure falls
   back to a cold boot, never to a lost box.
 - **The two-slot limit and its leak** are outside our control; the UI must say when another app holds a slot.
