@@ -5,7 +5,8 @@ export type TargetId =
   | 'daytona'
   | 'hetzner'
   | 'vercel'
-  | 'e2b';
+  | 'e2b'
+  | 'team@hetzner';
 
 export interface Target {
   id: TargetId;
@@ -20,6 +21,13 @@ export interface Target {
   host: 'mac' | 'linux';
   /** Concurrent boxes this target may hold (the Mac's Docker VM OOMs at ~3 build-heavy boxes). */
   maxBoxes: number;
+  /**
+   * Run only when named: `--targets all` leaves it out. For a target that deploys
+   * its own infrastructure (a control box) and so costs a VPS per run.
+   */
+  optIn?: boolean;
+  /** The only scenarios this target runs; absent means every scenario that applies. */
+  scenarios?: string[];
 }
 
 /** SSH alias the e2e home's ~/.ssh/config gives the Linux test VM. */
@@ -89,6 +97,19 @@ export const TARGETS: Record<TargetId, Target> = {
     host: 'mac',
     maxBoxes: 3,
   },
+  // Two people on two machines against a control box the run deploys (S11): this
+  // Mac and the Linux test VM, the boxes on hetzner. A VPS per run, so opt-in.
+  'team@hetzner': {
+    id: 'team@hetzner',
+    slug: 'th',
+    provider: 'hetzner',
+    providerArg: 'hetzner',
+    kind: 'cloud',
+    host: 'mac',
+    maxBoxes: 1,
+    optIn: true,
+    scenarios: ['s11'],
+  },
 };
 
 export const ALL_TARGETS = Object.keys(TARGETS) as TargetId[];
@@ -96,7 +117,7 @@ export const ALL_TARGETS = Object.keys(TARGETS) as TargetId[];
 export function parseTargets(list: string): Target[] {
   const ids =
     list === 'all'
-      ? ALL_TARGETS
+      ? ALL_TARGETS.filter((id) => !TARGETS[id].optIn)
       : list
           .split(',')
           .map((s) => s.trim())

@@ -26,6 +26,7 @@ Nothing here runs in GitHub CI. It runs locally, with real bakes, real boxes, re
 | `hetzner` | this Mac | Mind the account's server quota. |
 | `vercel` | this Mac | Max 4 exposed ports, `iad1` only. |
 | `e2b` | this Mac | Hobby tier: 1 h session cap and a concurrency limit. |
+| `team@hetzner` | this Mac + the Linux test VM | **Opt-in, never in `all`.** Runs S11 only: it deploys its own control box (a VPS per run). |
 
 The tray only runs on `*@mac` targets, since it is a macOS app. It follows the e2e hub, whichever provider the boxes are on.
 
@@ -173,11 +174,33 @@ The boxes are read with `docker exec` (B's CLI has no container to exec into: a 
 
 Covers: TEAM-001..006.
 
+### S11. Two people, two machines, a deployed control box
+
+The S10 story on real infrastructure ([`deployed-hub.mdx`](../apps/web/content/docs/deployed-hub.mdx), [`teams.mdx`](../apps/web/content/docs/teams.mdx)). It runs only on the opt-in `team@hetzner` target (`pnpm e2e --targets team@hetzner`), which `--targets all` leaves out. Person A is this Mac: a scratch `HOME` under `~/.agentbox-e2e/s11/<run>/` with its own relay port (the e2e port + 20). It holds only the Hetzner key and a pre-seeded `control-plane.env` whose `GH_TOKEN` is the test VM's GitHub account. Person B is the Linux test VM ([`scripts/hub-test-vm.sh`](../scripts/hub-test-vm.sh)), reset first, with the run's tarball installed and neither provider keys nor agent logins. The repo is the non-LFS `agentbox-hubtest` that `hub-test-vm.sh testrepo` keeps under the VM's GitHub account. No agent runs: the box is a plain `create`, so no login is needed. Generated passwords live in `0600` files under the run dir, deleted at teardown. Sessions come from sign-in links, never from a password sign-in.
+
+Before anything is made, the step lists every server, firewall, snapshot and SSH key on the Hetzner account.
+
+1. **Deploy, invite, enroll.**
+   - The run's tarball is served from this Mac through a Cloudflare quick tunnel. `hub deploy hetzner --package <tunnel URL> --sign-in-links` deploys it, and the control box's `/healthz` must report that version.
+   - A signs in with a sign-in link, sets a commit identity and gives the hub a GitHub account for the test account's repos (`hub git-account add --owner <that account> --token-stdin`).
+   - A invites B, and B registers from the invitation.
+   - On the VM, `hub login <hub> --no-browser` prints a code. B approves it with B's own sign-in-link session; A approves nothing.
+   - The device is listed as B's, and the deploy enrolled A's Mac as A's.
+2. **Bake.** `agentbox prepare --provider hetzner` from A runs on the control box. It must produce a new base snapshot, which the teardown deletes.
+3. **A box for A, made by B.** The VM holds no Hetzner token. B runs `agentbox create --provider hetzner --owner ada@example.com` in the test repo, and the control box builds the box. The hub lists it with owner A and creator B. A opens a shell from the Mac (`agentbox shell <box> -- git remote get-url origin`, which adopts the box and reaches it over SSH). B's `agentbox attach` from the VM is refused, naming A and `agentbox assign`.
+4. **Assign.** `agentbox assign <box>` from the VM makes B the owner, and the VM's device token may attach. The box now commits as B's identity, read over SSH with the key A's adoption pulled. A separate group step opens `agentbox shell` from the VM. It is marked expected-fail: the box's firewall does not admit a computer that has no Hetzner key (see the backlog).
+5. **Removal.** A removes B (`DELETE /members/{id}`). The VM's device token gets 401 at once, the VM's `ls` fails, and the box stops with no owner.
+6. **Teardown, checked.** The box is destroyed through the hub, the baked snapshot is deleted, `hub destroy --force` runs, the VM is reset (`hub-test-vm.sh reset`), and the tunnel and tarball server stop. Then the Hetzner listing is compared with the one taken at the start. Nothing the run made may be left: the control box server and firewall, the box and its firewall, and the snapshot. Resources someone else created on the shared account during the run are named in the report, not deleted. The scenario's teardown repeats all of this, so a failed run cleans up too.
+
+Cost and time: 15 to 17 minutes for the scenario, plus the CLI build. The deploy and the VM setup take 7 to 9 minutes, the bake about 5, the box create a little over 1, and the checked teardown under 1. That pays for the control box (the deploy's default Hetzner type) for about a quarter of an hour, one box and the bake's throwaway server for a few minutes each, and the snapshot until the teardown: a few cents a run.
+
+Covers: TEAM-010..014.
+
 ### Dropped from the release run
 
 - **Config plumbing (`CFG-*`) and schema checks (`CTL-003..005`, `CTL-016`)** are pure logic. They move to vitest unit tests, if they aren't already there.
 - **`code` / VS Code (`CODE-*`)** needs a GUI editor. Leave it manual.
-- **Remote hub / control box** stays in [`hub-testing.md`](./hub-testing.md). It may become a scenario on the Linux target later.
+- **Remote hub / control box**: S11 covers a deployed control box with two people. Everything else hub-shaped (`hub update`, `hub expose`, the `docker:hub` flip) stays in [`hub-testing.md`](./hub-testing.md).
 
 ## Isolation
 
@@ -233,7 +256,7 @@ Each run writes `e2e/runs/<sha>-<runid>/`:
 All seven phases are built (2026-09-21):
 
 - **Harness** (`e2e/src/lib/`): isolated home + guard, tarball pack/install, runner with step groups and edges, hub/GitHub/provider-sweep helpers, the PTY driver wrapper, the AI judge (`claude -p`, one yes/no verdict per piece of evidence), `summary.json` + `report.html`.
-- **Scenarios** (`e2e/src/scenarios/s1…s10`; S9 added 2026-12-02 with the multi-repo work, S10 on 2026-12-04 with multi-user). S10 passed on docker@linux (run inside an AgentBox Hetzner box as a `--worker`, 2026-12-04); not yet run on docker@mac. Differences from the design above, found while building: S3 creates its own box instead of chaining off S2, so every scenario runs in parallel; S6 runs on docker, hetzner and remote-docker (the providers the service-agent surface supports); S7 and S8 exercise host-side layers and run once, on docker@mac.
+- **Scenarios** (`e2e/src/scenarios/s1…s10`; S9 added 2026-12-02 with the multi-repo work, S10 on 2026-12-04 with multi-user). S10 passed on docker@linux (run inside an AgentBox Hetzner box as a `--worker`, 2026-12-04); not yet run on docker@mac. S11 passed on `team@hetzner` on 2026-12-05 (about 16.5 minutes), with its VM-terminal step expected-fail, and its teardown left the Hetzner account as it found it. Differences from the design above, found while building: S3 creates its own box instead of chaining off S2, so every scenario runs in parallel; S6 runs on docker, hetzner and remote-docker (the providers the service-agent surface supports); S7 and S8 exercise host-side layers and run once, on docker@mac.
 - **Linux + remote-docker**: `docker@linux` ships the harness and the tarball to the Hetzner test VM and runs it there as a `--worker`; `remote-docker` drives the same VM's engine from the Mac as `docker:e2e-linux`.
 - **Tray**: the tray's `feat/e2e-testability` branch builds a second bundle (`make e2e-app` → `AgentBoxE2E.app`, own bundle id and process name), adds accessibility identifiers (`agentbox.box.<name>`, …), honours `$HOME` for the setup marker, and decodes golden hub payloads in `HubFixtureTests`. The driver is `e2e/tray-driver` (AX + CGEvent, scoped by PID). The menu's AX tree is readable while closed, so lookups never touch the screen; it is opened for a screenshot only when the user has been idle for a minute.
 - **Gate**: `/release-notes` step 0 refuses a stable tag without a green run of the released commit.

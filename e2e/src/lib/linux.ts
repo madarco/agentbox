@@ -6,9 +6,9 @@ import { progress, type ScenarioResult } from './runner.js';
 import { LINUX_VM_ALIAS } from './targets.js';
 
 const VM_STATE = join(REAL_HOME, '.agentbox', 'hub-test-vm', 'state.json');
-const VM_KEY = join(REAL_HOME, '.agentbox', 'hub-test-vm', 'id_ed25519');
+export const VM_KEY = join(REAL_HOME, '.agentbox', 'hub-test-vm', 'id_ed25519');
 
-function vmIp(): string {
+export function vmIp(): string {
   if (!existsSync(VM_STATE))
     throw new Error('no Linux test VM; run `scripts/hub-test-vm.sh up` first');
   const { ip } = JSON.parse(readFileSync(VM_STATE, 'utf8')) as { ip?: string };

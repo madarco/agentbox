@@ -33,8 +33,9 @@ import { SCENARIOS } from './scenarios/index.js';
 const HELP = `pnpm e2e [options]   — pre-release e2e run (docs/release-e2e-plan.md)
 
   --targets <list>     docker@mac,docker@linux,remote-docker,daytona,hetzner,vercel,e2b | all
-                       (default docker@mac)
-  --scenarios <list>   s1..s10 (default all)
+                       (default docker@mac). Opt-in, never in "all": team@hetzner (S11:
+                       deploys a control box, uses the Linux test VM as a second person)
+  --scenarios <list>   s1..s11 (default all)
   --reuse-bake         keep the previous run's bakes; S1 checks them instead of re-baking
   --no-build           reuse the last packed tarball instead of rebuilding
   --tarball <path>     install this tarball (implies --no-build)
@@ -83,7 +84,9 @@ async function runTarget(
   opts: RunOptions,
 ): Promise<ScenarioResult[]> {
   const budget = new Budget(t.maxBoxes);
-  const defs = SCENARIOS.filter((s) => scenarioIds.includes(s.id));
+  const defs = SCENARIOS.filter(
+    (s) => scenarioIds.includes(s.id) && (!t.scenarios || t.scenarios.includes(s.id)),
+  );
   const results: ScenarioResult[] = [];
   const s1 = defs.find((d) => d.id === 's1');
   if (s1) {
