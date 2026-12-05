@@ -1,16 +1,33 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { E2E_HUB_PORT, E2E_ROOT, REAL_HOME, killStaleHub } from '../lib/env.js';
-import { ab, poll, run, type RunOptions as ExecOptions, type RunResult } from '../lib/exec.js';
+import {
+  ab,
+  poll,
+  run,
+  sleep,
+  type RunOptions as ExecOptions,
+  type RunResult,
+} from '../lib/exec.js';
 import { hubFetch } from '../lib/hub.js';
 import type { Ctx, ScenarioDef } from '../lib/runner.js';
 
 /**
  * S10: two people on one hub. One machine plays both: person A's HOME runs the
  * hub (`hub expose`, the password profile), person B's HOME is a
- * second computer enrolled with `hub login`. Each HOME has its own relay port,
+ * second computer enrolled with `hub login`, and a third HOME is B's second
+ * computer, enrolled the same way. Each HOME has its own relay port,
  * never the e2e hub's or 8787. Ground truth is read from `/api/v1` and from
  * inside the box.
  */
@@ -18,6 +35,8 @@ import type { Ctx, ScenarioDef } from '../lib/runner.js';
 // Two ports the e2e hub (E2E_HUB_PORT) and a user's real hub (8787) never use.
 const PORT_A = E2E_HUB_PORT + 14;
 const PORT_B = E2E_HUB_PORT + 15;
+// B's second computer.
+const PORT_B2 = E2E_HUB_PORT + 16;
 const HUB = `http://127.0.0.1:${String(PORT_A)}`;
 
 const A_EMAIL = 'ada@example.com';
@@ -28,6 +47,9 @@ const B_IDENTITY = { name: 'Bob E2E', email: 'bob-commits@example.com' };
 const A_MARKER = 'E2EADAMARKER';
 const B_MARKER = 'E2EBOBMARKER';
 const B_ACCOUNT = 'bob_key';
+// The repo both of B's computers have a clone of. Never fetched: only its key matters.
+const APP_ORIGIN = 'https://github.com/example/s10-app.git';
+const APP_REPO_KEY = 'github.com/example/s10-app';
 
 interface Person {
   home: string;
@@ -45,7 +67,14 @@ interface S10Vars {
   adminToken: string;
   a: Person;
   b: Person;
+  /** B's second computer: its own HOME, relay port and device token. */
+  b2: Person;
   bDeviceToken: string;
+  bDeviceId: string;
+  b2DeviceToken: string;
+  b2DeviceId: string;
+  /** The cloud-shaped registration the host-reach step makes, forgotten after it. */
+  reachBoxId: string;
   boxName: string;
   boxId: string;
   workspaceId: string;
@@ -165,6 +194,133 @@ async function signIn(
   return { cookie, userId: me.user.id };
 }
 
+/**
+ * Enroll `p`'s HOME as a computer of `owner`: `hub login --no-browser` waits for
+ * its code, which `reader` (an owner) sees waiting and `owner` approves.
+ */
+async function enroll(
+  ctx: Ctx,
+  p: Person,
+  owner: Person,
+  reader: Person,
+): Promise<{ id: string; token: string }> {
+  const login = as(p, ['hub', 'login', HUB, '--no-browser'], {
+    log: ctx.log,
+    timeoutMs: 180_000,
+  });
+  // Awaited below; a step that fails first must not leave it rejecting unhandled.
+  login.catch(() => undefined);
+  // `run` writes the CLI's output only once it exits, so read the waiting code from
+  // the hub (an owner sees it) rather than from the screen it would be read on.
+  const code = await poll(
+    'the enrollment code',
+    async () => {
+      const pending = await apiOk<{ pending?: { userCode: string }[] }>(
+        ctx,
+        '/api/v1/devices/pending',
+        reader,
+      );
+      return pending.pending?.find((x) => x.userCode)?.userCode;
+    },
+    { timeoutMs: 60_000, intervalMs: 1000 },
+  );
+  const approved = await apiOk<{ device: { id: string; userId: string | null } }>(
+    ctx,
+    '/api/v1/devices/approve',
+    owner,
+    { body: { userCode: code } },
+  );
+  expect(approved.device.userId === owner.userId, 'the device does not belong to its approver');
+  await login;
+  const device = JSON.parse(
+    readFileSync(join(p.home, '.agentbox', 'control-plane', 'device.json'), 'utf8'),
+  ) as { token?: string; deviceId?: string };
+  expect(device.token, `${p.home}: device.json has no token`);
+  expect(device.deviceId === approved.device.id, 'device.json names another device');
+  return { id: approved.device.id, token: device.token ?? '' };
+}
+
+/** A computer's hub log (`~/.agentbox/hub.log`), from byte `from` on. */
+function hubLog(p: { home: string }, from = 0): string {
+  const f = join(p.home, '.agentbox', 'hub.log');
+  return existsSync(f) ? readFileSync(f).subarray(from).toString('utf8') : '';
+}
+
+function hubLogSize(p: { home: string }): number {
+  const f = join(p.home, '.agentbox', 'hub.log');
+  return existsSync(f) ? statSync(f).size : 0;
+}
+
+/** That computer's hub is up and its relay holds the control box's host-action stream. */
+async function draining(ctx: Ctx, p: Person, what: string): Promise<void> {
+  const up = await fetch(`http://127.0.0.1:${String(p.port)}/healthz`).then(
+    (r) => r.ok,
+    () => false,
+  );
+  const from = up ? 0 : hubLogSize(p);
+  if (!up)
+    await as(p, ['hub', 'start', '--local', '--no-open'], { log: ctx.log, timeoutMs: 120_000 });
+  await poll(
+    `${what} draining host actions from the hub`,
+    async () =>
+      /host-reach: (streaming host actions|long polling for host actions)/.test(hubLog(p, from)),
+    { timeoutMs: 90_000, intervalMs: 1000 },
+  );
+}
+
+/** A clone of APP_ORIGIN holding a data file, as a person's computer would have it. */
+async function appClone(ctx: Ctx, dir: string): Promise<void> {
+  mkdirSync(dir, { recursive: true });
+  const git = (args: string[]) => run('git', args, { cwd: dir, log: ctx.log });
+  await git(['init', '-q', '-b', 'main']);
+  await git(['remote', 'add', 'origin', APP_ORIGIN]);
+  writeFileSync(join(dir, 'data.csv'), 'id,value\n1,s10\n');
+  await git(['add', 'data.csv']);
+  await git([
+    '-c',
+    'user.name=S10',
+    '-c',
+    'user.email=s10@example.com',
+    'commit',
+    '-q',
+    '-m',
+    'data',
+  ]);
+}
+
+interface ApiApproval {
+  id: string;
+  boxId: string;
+  command?: string;
+}
+
+interface RpcAnswer {
+  exitCode?: number;
+  stderr?: string;
+}
+
+/** What a box's `agentbox-ctl cp fromHost data.csv /workspace/` sends its hub. */
+async function boxCpFromHost(ctx: Ctx, boxToken: string, timeoutMs: number): Promise<RpcAnswer> {
+  const res = await fetch(`${HUB}/rpc`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${boxToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      method: 'cp.fromHost',
+      params: { sources: ['data.csv'], dest: '/workspace/' },
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  writeFileSync(ctx.log, `\n> POST /rpc cp.fromHost -> ${String(res.status)}\n${text}\n`, {
+    flag: 'a',
+  });
+  try {
+    return JSON.parse(text) as RpcAnswer;
+  } catch {
+    return { stderr: text };
+  }
+}
+
 const operator = (ctx: Ctx): Auth => ({ apiKey: v(ctx).apiKey, adminToken: v(ctx).adminToken });
 
 interface ApiBox {
@@ -220,7 +376,17 @@ function expect(cond: unknown, what: string): void {
 export const s10: ScenarioDef = {
   id: 's10',
   title: 'Two people, one hub',
-  covers: ['TEAM-001', 'TEAM-002', 'TEAM-003', 'TEAM-004', 'TEAM-005', 'TEAM-006'],
+  covers: [
+    'TEAM-001',
+    'TEAM-002',
+    'TEAM-003',
+    'TEAM-004',
+    'TEAM-005',
+    'TEAM-006',
+    'TEAM-007',
+    'TEAM-008',
+    'TEAM-009',
+  ],
   boxes: 1,
   skipOn: (t) =>
     t.kind === 'docker'
@@ -235,14 +401,16 @@ export const s10: ScenarioDef = {
         rmSync(root, { recursive: true, force: true });
         const a = { home: join(root, 'A'), port: PORT_A, cookie: '', userId: '' };
         const b = { home: join(root, 'B'), port: PORT_B, cookie: '', userId: '' };
-        writeHome(a.home, a.port);
-        writeHome(b.home, b.port);
-        killStaleHub(PORT_A, a.home);
-        killStaleHub(PORT_B, b.home);
+        const b2 = { home: join(root, 'B2'), port: PORT_B2, cookie: '', userId: '' };
+        for (const p of [a, b, b2]) {
+          writeHome(p.home, p.port);
+          killStaleHub(p.port, p.home);
+        }
         const vars: Partial<S10Vars> = {
           root,
           a,
           b,
+          b2,
           repo: join(root, 'repo'),
           boxName: ctx.box(),
           password: {
@@ -338,46 +506,16 @@ export const s10: ScenarioDef = {
         });
 
         // B's computer: `hub login` waits for the code to be approved; B approves it.
-        const login = as(b, ['hub', 'login', HUB, '--no-browser'], {
-          log: ctx.log,
-          timeoutMs: 180_000,
-        });
-        // Awaited below; a step that fails first must not leave it rejecting unhandled.
-        login.catch(() => undefined);
-        // `run` writes the CLI's output only once it exits, so read the waiting code from
-        // the hub (an owner sees it) rather than from the screen B would read it on.
-        const code = await poll(
-          "B's enrollment code",
-          async () => {
-            const pending = await apiOk<{ pending?: { userCode: string }[] }>(
-              ctx,
-              '/api/v1/devices/pending',
-              a,
-            );
-            return pending.pending?.find((x) => x.userCode)?.userCode;
-          },
-          { timeoutMs: 60_000, intervalMs: 1000 },
-        );
-        const approved = await apiOk<{ device: { id: string; userId: string | null } }>(
-          ctx,
-          '/api/v1/devices/approve',
-          b,
-          { body: { userCode: code } },
-        );
-        expect(approved.device.userId === b.userId, 'the device does not belong to B');
-        await login;
-        const device = JSON.parse(
-          readFileSync(join(b.home, '.agentbox', 'control-plane', 'device.json'), 'utf8'),
-        ) as { token?: string };
-        expect(device.token, "B's device.json has no token");
-        v(ctx).bDeviceToken = device.token ?? '';
+        const device = await enroll(ctx, b, b, a);
+        v(ctx).bDeviceToken = device.token;
+        v(ctx).bDeviceId = device.id;
         const devices = await apiOk<{ devices: { id: string; userId: string | null }[] }>(
           ctx,
           '/api/v1/devices',
           b,
         );
         expect(
-          devices.devices.some((d) => d.id === approved.device.id && d.userId === b.userId),
+          devices.devices.some((d) => d.id === device.id && d.userId === b.userId),
           "B's device is not listed as B's",
         );
       },
@@ -506,6 +644,251 @@ export const s10: ScenarioDef = {
         expect(bMay === 200, `attach as B -> ${String(bMay)}, want 200`);
         const aMay = await attachStatus(ctx, a);
         expect(aMay === 403, `attach as A -> ${String(aMay)}, want 403 not_box_owner`);
+      },
+    },
+    {
+      name: 'B enrolls a second computer: both are listed as B’s, and it sees and opens B’s box',
+      covers: ['TEAM-007'],
+      group: 'second-computer',
+      fn: async (ctx) => {
+        const { a, b, b2, boxName } = v(ctx);
+        // The same person on another computer: B's session, B's id.
+        b2.cookie = b.cookie;
+        b2.userId = b.userId;
+        const device = await enroll(ctx, b2, b, a);
+        v(ctx).b2DeviceToken = device.token;
+        v(ctx).b2DeviceId = device.id;
+        expect(device.id !== v(ctx).bDeviceId, 'the second computer enrolled as the first one');
+
+        interface DeviceRow {
+          id: string;
+          userId: string | null;
+          revokedAt?: string | null;
+          user?: { id: string; name: string };
+        }
+        const live = (rows: DeviceRow[]) => rows.filter((d) => !d.revokedAt);
+        // B's own view, from the CLI on the second computer.
+        const listed = await as(b2, ['hub', 'devices', 'list', '--json'], { log: ctx.log });
+        const cli = JSON.parse(listed.stdout.slice(listed.stdout.indexOf('{'))) as {
+          devices: DeviceRow[];
+          current?: string;
+        };
+        const mine = live(cli.devices).filter((d) => d.userId === b.userId);
+        expect(
+          mine.length === 2 &&
+            mine.some((d) => d.id === v(ctx).bDeviceId) &&
+            mine.some((d) => d.id === device.id),
+          `hub devices list shows B's computers as ${JSON.stringify(mine.map((d) => d.id))}, want both`,
+        );
+        expect(cli.current === device.id, `the list marks ${String(cli.current)} as this computer`);
+        // A's view: every computer, each with its owner.
+        const forA = await apiOk<{ devices: DeviceRow[] }>(ctx, '/api/v1/devices', a);
+        for (const id of [v(ctx).bDeviceId, device.id]) {
+          const row = forA.devices.find((d) => d.id === id);
+          expect(
+            row?.userId === b.userId && row.user?.name === 'Bob',
+            `A sees device ${id} as ${JSON.stringify(row?.user ?? row?.userId)}, want Bob`,
+          );
+        }
+
+        // The box was assigned to B from the first computer; the second sees it as B's.
+        const ls = await as(b2, ['ls', '-g', '-j'], { log: ctx.log });
+        const boxes = JSON.parse(ls.stdout.slice(ls.stdout.indexOf('['))) as ApiBox[];
+        const box = boxes.find((x) => x.name === boxName);
+        expect(box, `agentbox ls on B's second computer does not list ${boxName}`);
+        expect(
+          box?.owner?.id === b.userId,
+          `ls on the second computer gives owner ${JSON.stringify(box?.owner)}, want B`,
+        );
+        const may = await attachStatus(ctx, { bearer: device.token });
+        expect(may === 200, `attach from B's second computer -> ${String(may)}, want 200`);
+      },
+    },
+    {
+      name: 'only the computer a box came from auto-approves its copies; B’s other one asks',
+      covers: ['TEAM-008'],
+      group: 'second-computer',
+      fn: async (ctx) => {
+        const { b, b2, root } = v(ctx);
+        // Both computers have a clone of the repo. The second reports its own, so the
+        // hub may hand it the box's copies; the first is the box's origin.
+        const b1Clone = join(root, 'b1-work', 'app');
+        const b2Work = join(root, 'b2-work');
+        await appClone(ctx, b1Clone);
+        const b2Clone = join(b2Work, 'app');
+        await appClone(ctx, b2Clone);
+        // What the CLI reports on every create and agent command (a member may not
+        // `workspace add`), sent with the second computer's own token. The computer
+        // checks the key against its clone's origin before it serves anything.
+        const repoKey = APP_REPO_KEY;
+        await apiOk(
+          ctx,
+          '/api/v1/checkouts',
+          { bearer: v(ctx).b2DeviceToken },
+          {
+            method: 'PUT',
+            body: {
+              machineId: v(ctx).b2DeviceId,
+              label: 'bob-desktop',
+              entries: [{ repoKey, folder: realpathSync(b2Clone), head: 'main' }],
+            },
+          },
+        );
+
+        // What a cloud create from B's first computer registers with the hub (its
+        // machine as the origin, the folder it was made from); no sandbox behind it.
+        // The box's own side is a script calling /rpc with the box token.
+        const boxToken = randomBytes(24).toString('hex');
+        const reachBoxId = `${ctx.box('-cp')}-${randomBytes(3).toString('hex')}`;
+        const reg = await fetch(`${HUB}/admin/register-box`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${v(ctx).bDeviceToken}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            boxId: reachBoxId,
+            token: boxToken,
+            name: ctx.box('-cp'),
+            kind: 'cloud',
+            backend: 'hetzner',
+            originUrl: APP_ORIGIN,
+            repoKey,
+            originMachineId: v(ctx).bDeviceId,
+            originMachineLabel: 'bob-laptop',
+            originFolder: realpathSync(b1Clone),
+          }),
+        });
+        expect(reg.status === 204, `register-box as B's first computer -> ${String(reg.status)}`);
+        v(ctx).reachBoxId = reachBoxId;
+        const listed = await apiOk<{ boxes: ApiBox[] }>(ctx, '/api/v1/boxes', operator(ctx));
+        const regBox = listed.boxes.find((x) => x.id === reachBoxId);
+        expect(
+          regBox?.owner?.id === b.userId,
+          `the registered box's owner is ${JSON.stringify(regBox?.owner)}, want B`,
+        );
+
+        const approvalsOf = async (): Promise<ApiApproval[]> =>
+          (
+            await apiOk<{ approvals: ApiApproval[] }>(ctx, '/api/v1/approvals', operator(ctx))
+          ).approvals.filter((x) => x.boxId === reachBoxId);
+
+        // 1. The creating computer is on: it takes the copy and approves it itself.
+        await draining(ctx, b, "B's first computer");
+        await draining(ctx, b2, "B's second computer");
+        const b1From = hubLogSize(b);
+        const b2From = hubLogSize(b2);
+        // Watch the hub's approvals for as long as the copy is in flight.
+        let inFlight = true;
+        let askedOnHub = false;
+        const watch = (async () => {
+          while (inFlight) {
+            if ((await approvalsOf().catch(() => [])).length > 0) askedOnHub = true;
+            await sleep(500);
+          }
+        })();
+        const first = await boxCpFromHost(ctx, boxToken, 240_000).finally(() => {
+          inFlight = false;
+        });
+        await watch;
+        ctx.note(
+          `first copy: exit ${String(first.exitCode)} (${(first.stderr ?? '').trim().split('\n')[0] ?? ''})`,
+        );
+        const b1Saw = hubLog(b, b1From);
+        expect(
+          b1Saw.includes(`host-reach: executing cp.fromHost for box ${reachBoxId}`),
+          "B's first computer (the origin) did not take the copy",
+        );
+        expect(
+          b1Saw.includes(`auto-approved host action for ${reachBoxId}`),
+          "B's first computer asked instead of auto-approving a contained copy of its own box",
+        );
+        expect(!askedOnHub, 'the copy from the creating computer raised an approval on the hub');
+        expect(
+          !hubLog(b2, b2From).includes(`for box ${reachBoxId}`),
+          "B's second computer was handed the copy while the creating computer was on",
+        );
+        expect(
+          !/denied/i.test(first.stderr ?? ''),
+          `the auto-approved copy came back denied: ${first.stderr ?? ''}`,
+        );
+
+        // 2. The creating computer is off: the same box's copy goes to B's other
+        // computer, which asks, even though it is B's own and has the repo.
+        await as(b, ['hub', 'stop'], { log: ctx.log, allowFail: true, timeoutMs: 60_000 });
+        killStaleHub(b.port, b.home);
+        // The hub counts a machine present for relay.hostReachTimeoutMs (60s) after it
+        // was last heard from; until then the copy would wait for the first computer.
+        await sleep(70_000);
+        const b2From2 = hubLogSize(b2);
+        const second = boxCpFromHost(ctx, boxToken, 300_000);
+        second.catch(() => undefined);
+        const approval = await poll(
+          "the second computer's approval on the hub",
+          async () => (await approvalsOf())[0],
+          { timeoutMs: 120_000, intervalMs: 1000 },
+        );
+        const b2Saw = hubLog(b2, b2From2);
+        expect(
+          b2Saw.includes(`host-reach: executing cp.fromHost for box ${reachBoxId}`),
+          "the approval is not the second computer's: it never took the copy",
+        );
+        expect(
+          !b2Saw.includes(`auto-approved host action for ${reachBoxId}`),
+          "B's second computer auto-approved a copy of a box it did not create",
+        );
+        await apiOk(ctx, `/api/v1/approvals/${encodeURIComponent(approval.id)}/answer`, b, {
+          body: { answer: 'n' },
+        });
+        const denied = await second;
+        expect(
+          denied.exitCode === 10 || /denied/i.test(denied.stderr ?? ''),
+          `the denied copy answered exit ${String(denied.exitCode)}: ${denied.stderr ?? ''}`,
+        );
+        // The first computer comes back for the steps after this one, and the
+        // registration goes before B's removal would try to stop it.
+        await draining(ctx, b, "B's first computer");
+        await apiOk(ctx, '/admin/forget-box', operator(ctx), { body: { boxId: reachBoxId } });
+        v(ctx).reachBoxId = '';
+      },
+    },
+    {
+      name: 'B revokes the second computer: its token is refused at once, the first and the box stay',
+      covers: ['TEAM-009'],
+      group: 'second-computer',
+      fn: async (ctx) => {
+        const { b, b2 } = v(ctx);
+        const before = await theBox(ctx);
+        // A computer's device token revokes only itself: from the first computer the
+        // CLI is refused and points to the Devices page, signed in.
+        const fromCli = await as(b, ['hub', 'devices', 'revoke', v(ctx).b2DeviceId], {
+          log: ctx.log,
+          allowFail: true,
+        });
+        const said = `${fromCli.stdout}\n${fromCli.stderr}`;
+        expect(
+          fromCli.exitCode !== 0 && /Devices page/.test(said),
+          `revoke with the first computer's device token: exit ${String(fromCli.exitCode)}: ${said.trim().slice(-300)}`,
+        );
+        // B, signed in (the Devices page's Revoke).
+        await apiOk(ctx, `/api/v1/devices/${encodeURIComponent(v(ctx).b2DeviceId)}/revoke`, b, {
+          body: {},
+        });
+        const cut = await api(ctx, '/api/v1/boxes', { bearer: v(ctx).b2DeviceToken });
+        expect(cut.status === 401, `the revoked token answered ${String(cut.status)}, want 401`);
+        const ls = await as(b2, ['ls', '-g', '-j'], { log: ctx.log, allowFail: true });
+        expect(ls.exitCode !== 0, 'agentbox ls on the revoked computer still succeeds');
+        const kept = await api(ctx, '/api/v1/boxes', { bearer: v(ctx).bDeviceToken });
+        expect(kept.status === 200, `the first computer's token answered ${String(kept.status)}`);
+        const may = await attachStatus(ctx, { bearer: v(ctx).bDeviceToken });
+        expect(may === 200, `attach from the first computer -> ${String(may)}, want 200`);
+        const after = await theBox(ctx);
+        expect(
+          after.owner?.id === b.userId &&
+            (after.state ?? after.status) === (before.state ?? before.status),
+          `the box changed: owner ${JSON.stringify(after.owner)}, state ${String(after.state ?? after.status)}`,
+        );
+        await as(b2, ['hub', 'stop'], { log: ctx.log, allowFail: true, timeoutMs: 60_000 });
       },
     },
     {
@@ -657,7 +1040,12 @@ export const s10: ScenarioDef = {
         { timeoutMs: 5 * 60_000, intervalMs: 3000 },
       ).catch(() => undefined);
     }
-    for (const p of [vars.b, vars.a]) {
+    if (vars.reachBoxId) {
+      await api(ctx, '/admin/forget-box', operator(ctx), {
+        body: { boxId: vars.reachBoxId },
+      }).catch(() => undefined);
+    }
+    for (const p of [vars.b2, vars.b, vars.a]) {
       if (!p) continue;
       await as(p, ['hub', 'stop'], { log: ctx.log, allowFail: true, timeoutMs: 60_000 });
       killStaleHub(p.port, p.home);

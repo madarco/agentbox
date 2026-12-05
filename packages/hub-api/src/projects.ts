@@ -859,7 +859,7 @@ export const checkoutsContract = {
       tags: ['Checkouts'],
       summary: "Report a machine's checkouts",
       description:
-        "A machine reports the folders it has, keyed by the repo key it computed itself (ssh aliases expanded on that machine; the hub accepts the key as sent and never re-derives one). Idempotent: the last report per (repoKey, machineId, folder) wins. `removed` drops checkouts the machine no longer finds on disk; a report only ever touches the reporter's own rows. A report without a `machineId` is refused (400).",
+        "A machine reports the folders it has, keyed by the repo key it computed itself (ssh aliases expanded on that machine; the hub accepts the key as sent and never re-derives one). Idempotent: the last report per (repoKey, machineId, folder) wins. `removed` drops checkouts the machine no longer finds on disk; a report only ever touches the reporter's own rows. A report without a `machineId` is refused (400). A member reports from their computer's device token only.",
       successDescription: 'The rows this report wrote',
     })
     .errors(

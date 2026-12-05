@@ -531,8 +531,10 @@ async function scenario(): Promise<Recorded[]> {
       },
     ],
   };
-  await report('reported', goodReport);
-  await report('entries absent', { machineId: MACHINE, label: 'laptop' });
+  await report('member session', goodReport);
+  const admin = { 'x-agentbox-organization': 'org_default', 'x-agentbox-role': 'admin' };
+  await report('reported', goodReport, admin);
+  await report('entries absent', { machineId: MACHINE, label: 'laptop' }, admin);
 
   // ── GET|DELETE /checkpoints, PUT /checkpoints/default ──
   await live('no scope', { method: 'GET', path: '/checkpoints' });

@@ -916,6 +916,12 @@
     ]
   },
   {
+    "call": "member session: PUT /checkouts",
+    "status": 403,
+    "body": "{\"error\":{\"code\":\"forbidden\",\"message\":\"checkouts are reported by the computer's device token\"}}",
+    "backend": []
+  },
+  {
     "call": "reported: PUT /checkouts",
     "status": 200,
     "body": "{\"checkouts\":[{\"repoKey\":\"github.com/acme/web\",\"machineId\":\"0f1e2d3c-4b5a-4968-8776-655443322110\",\"folder\":\"/srv/web\",\"label\":\"laptop\",\"seenAt\":\"2026-11-30T10:00:00.000Z\",\"head\":\"main\"}]}",
