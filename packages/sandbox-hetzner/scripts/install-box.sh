@@ -7,6 +7,12 @@
 # `create_image` the VPS — that snapshot is what every per-box create boots
 # from.
 #
+# Runs on amd64 and arm64 (Hetzner `cax*`, Apple VZ guests). The only
+# arch-specific step is the browser, which follows Dockerfile.box: full
+# Google Chrome on amd64, the chromium resolver's lazy Playwright Chromium on
+# arm64 (Google ships no linux/arm64 Chrome). Everything else comes from
+# Ubuntu's own archive, NodeSource or npm, which serve both arches.
+#
 # Required inputs (already in place when this script runs):
 #   /tmp/agentbox-ctl                  -- prebuilt @agentbox/ctl bundle (cjs)
 #   /tmp/agentbox-vnc-start            -- VNC startup helper
@@ -54,6 +60,15 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "install-box.sh: must run as root (got uid $(id -u))" >&2
   exit 64
 fi
+
+ARCH="$(dpkg --print-architecture)"
+case "$ARCH" in
+  amd64|arm64) ;;
+  *)
+    echo "install-box.sh: unsupported architecture '$ARCH' (amd64 and arm64 only)" >&2
+    exit 65
+    ;;
+esac
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -380,7 +395,7 @@ done_ "agent-browser + playwright + portless (global npm)"
 # are still honoured -- they select the RECIPE, not whether to install -- and
 # reach it via the derived bake, as AGENTBOX_AGENT_SETTING_* env.
 
-step "Google Chrome (full, x86_64) + chromium resolver"
+step "Google Chrome (full, amd64 only) + chromium resolver"
 # Full Chrome, not Playwright's linux-x64 "chromium": that one is a Chrome for
 # Testing build that paints a permanent "for testing only" notice on the VNC
 # desktop the user actually looks at. agent-browser drives Chrome over CDP with
@@ -389,16 +404,22 @@ step "Google Chrome (full, x86_64) + chromium resolver"
 # the snapshot stays what was baked. /usr/local/bin/chromium is the same
 # resolver script docker ships: it execs this Chrome, and only falls back to a
 # (lazy, project-pinned) Playwright Chromium where Chrome is absent.
-printf 'repo_add_once="false"\nrepo_reenable_on_distupgrade="false"\n' > /etc/default/google-chrome
-curl -fsSL -o /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-apt-get install -y --no-install-recommends /tmp/google-chrome.deb
-rm -f /tmp/google-chrome.deb /etc/cron.daily/google-chrome
-if [ ! -x /opt/google/chrome/chrome ]; then
-  echo "install-box.sh: Google Chrome install failed (/opt/google/chrome/chrome missing)" >&2
-  exit 70
+#
+# Google ships no linux/arm64 Chrome, so an arm64 base bakes no browser at all,
+# exactly like the arm64 docker image: the resolver downloads Playwright's
+# Chromium on the first launch (the Chrome runtime libs above cover it).
+if [ "$ARCH" = amd64 ]; then
+  printf 'repo_add_once="false"\nrepo_reenable_on_distupgrade="false"\n' > /etc/default/google-chrome
+  curl -fsSL -o /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  apt-get install -y --no-install-recommends /tmp/google-chrome.deb
+  rm -f /tmp/google-chrome.deb /etc/cron.daily/google-chrome
+  if [ ! -x /opt/google/chrome/chrome ]; then
+    echo "install-box.sh: Google Chrome install failed (/opt/google/chrome/chrome missing)" >&2
+    exit 70
+  fi
 fi
 install -m 0755 /tmp/agentbox-chromium-resolver /usr/local/bin/chromium
-done_ "Google Chrome (full, x86_64) + chromium resolver"
+done_ "Google Chrome (full, amd64 only) + chromium resolver"
 
 step "apt cleanup"
 apt-get clean
