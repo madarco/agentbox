@@ -1,0 +1,639 @@
+{
+  "cli/credentials-list.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/credentials-list.f57a2391.png",
+    "sha256": "f57a23911913874bf0c3c1c075139f4ff0ef1acb27d325fee291db9e0701bc3d",
+    "bytes": 158773,
+    "width": 3490,
+    "height": 580
+  },
+  "cli/credentials.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/credentials.af13bbf1.png",
+    "sha256": "af13bbf1becdfff2ebc4f64fd71527a825ed3f8e6dc64f500147713657288aff",
+    "bytes": 189328,
+    "width": 3034,
+    "height": 1050
+  },
+  "cli/credentials.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/credentials.simple.de76b912.png",
+    "sha256": "de76b912809a59a2b04498a0b277882a254eeadaf693d86fad6672b15e5cd46a",
+    "bytes": 138760,
+    "width": 2678,
+    "height": 934
+  },
+  "cli/help.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/help.83fc080e.png",
+    "sha256": "83fc080eb1863cd093336509169a7d966b2d422691efe9ba04e45b742b03b416",
+    "bytes": 349013,
+    "width": 1864,
+    "height": 2068
+  },
+  "cli/hub-devices.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/hub-devices.985714ce.png",
+    "sha256": "985714ced217c639f368a11776ff8d37689484f1dd7714042c010a670c67adce",
+    "bytes": 170464,
+    "width": 2352,
+    "height": 580
+  },
+  "cli/hub-login.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/hub-login.1e5746da.png",
+    "sha256": "1e5746da6762ee496caeb0d6dd93a8beee5086da6a08613247cc894c3eb201f5",
+    "bytes": 109338,
+    "width": 1864,
+    "height": 894
+  },
+  "cli/install-hetzner.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/install-hetzner.2971bde1.png",
+    "sha256": "2971bde102a4b9c015897bdb03c212d0228220a8291dd797785d65f31afc92ac",
+    "bytes": 242344,
+    "width": 2028,
+    "height": 1832
+  },
+  "cli/install-provider.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/install-provider.59e5e14a.png",
+    "sha256": "59e5e14a94c7d92ba4b1553ef091097c0368851924a2094fb99c8c61e4c1704d",
+    "bytes": 219695,
+    "width": 2222,
+    "height": 1520
+  },
+  "cli/ls.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/ls.a5bcb6c1.png",
+    "sha256": "a5bcb6c1b9ce066054d31f37e0c5005dcb5035b31242876beec900074069da69",
+    "bytes": 243524,
+    "width": 2678,
+    "height": 894
+  },
+  "cli/ls.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/ls.simple.fee03dfa.png",
+    "sha256": "fee03dfa256839005f1b714dce49079a4482497a3a74fe1b11549746fad04d95",
+    "bytes": 121646,
+    "width": 2678,
+    "height": 580
+  },
+  "cli/skills.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/skills.1c7f60c5.png",
+    "sha256": "1c7f60c545b70dbbbe633213b9cf3d7d2d392cd832d2c4222169c0a284475024",
+    "bytes": 241860,
+    "width": 2514,
+    "height": 1206
+  },
+  "cli/skills.simple-skill-behind.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/skills.simple-skill-behind.963841f2.png",
+    "sha256": "963841f2d94980d3320b364b56e34be02c963126d556974ed1f2306bb9db48e6",
+    "bytes": 187190,
+    "width": 2514,
+    "height": 1090
+  },
+  "cli/skills.simple-skill-new.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/skills.simple-skill-new.308ec1c9.png",
+    "sha256": "308ec1c9b7ce689af30a30ce7731ef0344d7c2ad69fa9a72728f268fd4fe78cd",
+    "bytes": 193842,
+    "width": 2514,
+    "height": 1128
+  },
+  "cli/skills.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/cli/skills.simple.73c95316.png",
+    "sha256": "73c9531667ed2dd6dd9694b983f13fdd681d11f2e8f29d6d51d1d8a44da73423",
+    "bytes": 183121,
+    "width": 2514,
+    "height": 1090
+  },
+  "hub/account-switch.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/account-switch.a219631d.png",
+    "sha256": "a219631debbbd85b51fc6a86338549b00a00bb52438ded576fe641f3520144e3",
+    "bytes": 490761,
+    "width": 2880,
+    "height": 3166
+  },
+  "hub/approvals.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/approvals.ba78084c.png",
+    "sha256": "ba78084cf490644b60a9a85bea5baaac4915c1b36d6fee9592bd0bd940d70346",
+    "bytes": 228170,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/approvals.simple-approval.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/approvals.simple-approval.52c67663.png",
+    "sha256": "52c67663d37356cc25d59ffaf43e969a45c17d661c581f7bbf3cde1f7ce11480",
+    "bytes": 175375,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/box-account-switch.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/box-account-switch.ffdbdcae.png",
+    "sha256": "ffdbdcae0e475eeabb4b9b679b5cd2c7fd4b25bc5b66c37f0bc550ff5d35492e",
+    "bytes": 442701,
+    "width": 2880,
+    "height": 2000
+  },
+  "hub/box-detail.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/box-detail.5c860d71.png",
+    "sha256": "5c860d7184aac9f8c886e878ede7aaa0c335fdd21617b2966fa945894558a2ea",
+    "bytes": 547622,
+    "width": 2880,
+    "height": 3876
+  },
+  "hub/box-detail.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/box-detail.simple.54868190.png",
+    "sha256": "548681905e81febfe72c7c2aafcce118d501ab00bf444bcc535dc96413584268",
+    "bytes": 453698,
+    "width": 2880,
+    "height": 3354
+  },
+  "hub/box-owner.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/box-owner.86509226.png",
+    "sha256": "86509226eaa38225cb46826f15a0219c4afe98a6897636012ed511208eaaeb67",
+    "bytes": 602516,
+    "width": 2880,
+    "height": 3476
+  },
+  "hub/box-owner.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/box-owner.simple.74592da9.png",
+    "sha256": "74592da9d7e8953052d0c9731b770c23e36d9aa409573d6a6b45610a7dc33f21",
+    "bytes": 571365,
+    "width": 2880,
+    "height": 3460
+  },
+  "hub/boxes-team.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/boxes-team.c7e93722.png",
+    "sha256": "c7e937221b3bcfc93c5f79a50b9f5086540e6983dfab5dfbed2d62e0b7b4472e",
+    "bytes": 564185,
+    "width": 3600,
+    "height": 2200
+  },
+  "hub/boxes-team.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/boxes-team.simple.720472e8.png",
+    "sha256": "720472e875a9196b17749c73110600c11cb4d2e178da333bd18d061cee50eab9",
+    "bytes": 403826,
+    "width": 3600,
+    "height": 2200
+  },
+  "hub/boxes.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/boxes.f690050a.png",
+    "sha256": "f690050a88ae53bbbc061ca2f2fa6199ecaaaebcf1074e594bba67248a0e768d",
+    "bytes": 439439,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/create-box.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/create-box.a982ecfc.png",
+    "sha256": "a982ecfcf101212eb17b8253f20ccb5012dbf1b2e46c2c0f2bb98ed0473e9a86",
+    "bytes": 495222,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/dashboard-dark.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/dashboard-dark.b027e260.png",
+    "sha256": "b027e26000c053535ae80509f51611207ba02e10f85cfcc137394899e6256ac0",
+    "bytes": 972632,
+    "width": 2880,
+    "height": 4968
+  },
+  "hub/dashboard-dark.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/dashboard-dark.simple.a3581c31.png",
+    "sha256": "a3581c3165694e1cca5ce8d02014f5a72093a05c5a3629a1fda7ed87cdd8ea70",
+    "bytes": 555499,
+    "width": 2880,
+    "height": 3334
+  },
+  "hub/dashboard-team.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/dashboard-team.b3d4df61.png",
+    "sha256": "b3d4df614abf6ab454b58589fd0299ac35856989c3c4ff3bb32da8bbc3e1ca50",
+    "bytes": 474277,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/dashboard.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/dashboard.6aab32c4.png",
+    "sha256": "6aab32c46fb7d424f1c137ef58d3ae675cd48b20db45bd366eb5044212eafa98",
+    "bytes": 965629,
+    "width": 2880,
+    "height": 4968
+  },
+  "hub/dashboard.simple-approval.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/dashboard.simple-approval.46141c5c.png",
+    "sha256": "46141c5cd1a0bc7ef6275082190e3d62cf7417150293f11bb477a79a0b1284e2",
+    "bytes": 594184,
+    "width": 2880,
+    "height": 3566
+  },
+  "hub/dashboard.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/dashboard.simple.aa2b8cfa.png",
+    "sha256": "aa2b8cfa84bf9df80360eba5a414773026b9aa0d5077a9a6edf9641af71eda36",
+    "bytes": 552069,
+    "width": 2880,
+    "height": 3334
+  },
+  "hub/devices-team.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/devices-team.fe5404c7.png",
+    "sha256": "fe5404c74a34bf478cb19a2518b31049360aaea506266bc5ffbb3cc349ac2b02",
+    "bytes": 405554,
+    "width": 2880,
+    "height": 2436
+  },
+  "hub/devices.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/devices.321fd703.png",
+    "sha256": "321fd70328943dfd79a616ddf34507519e1cf9b38dab98910ce90cb7f546b6ef",
+    "bytes": 379816,
+    "width": 2880,
+    "height": 2436
+  },
+  "hub/files.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/files.67c1193f.png",
+    "sha256": "67c1193f508c0755016b0a1cb51644fb539cedb1a1e2609b59977402afbf4486",
+    "bytes": 735441,
+    "width": 2880,
+    "height": 6060
+  },
+  "hub/invitations.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/invitations.e4fce28b.png",
+    "sha256": "e4fce28b5f2aaf511ae0857cf3dcb34db3f9b06f1ed54441e05667e45e5caf7d",
+    "bytes": 206857,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/invite-accept.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/invite-accept.dfcf715c.png",
+    "sha256": "dfcf715c48331da5af0ccb57ccd2b8466fee682043daabf537c8c0dbf2e89884",
+    "bytes": 84714,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/invite-dialog.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/invite-dialog.789cb3c1.png",
+    "sha256": "789cb3c1268552c951f7f7944a6d9ab19b3ab7628450c72b3765da16cdece9e6",
+    "bytes": 400126,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/member-page.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/member-page.1272089b.png",
+    "sha256": "1272089b21c9bd744c6f114301fee285806c0c8587b21bae3ba4adf074d95d65",
+    "bytes": 381870,
+    "width": 2880,
+    "height": 1972
+  },
+  "hub/members.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/members.205775f9.png",
+    "sha256": "205775f96c661be3e33f8c4f0aaab2316220e7a46c4bbc4a57256f47504c54d2",
+    "bytes": 287010,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/organization.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/organization.f12274ac.png",
+    "sha256": "f12274acfd2fc5f7d678c8976eea15a99d17e792b78dd4e26ec3e93f739406c1",
+    "bytes": 239712,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/project-detail.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/project-detail.38c37771.png",
+    "sha256": "38c3777109d5b3ba2a1f19bd202efea0e62aa41ac4495867134ebffc40cc9ec6",
+    "bytes": 366511,
+    "width": 2880,
+    "height": 2306
+  },
+  "hub/quota-meter.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/quota-meter.d2feba8d.png",
+    "sha256": "d2feba8da668883b426e05101cffaa27813c663973ad95edd3fcd2ada0377180",
+    "bytes": 486757,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/quota-meter.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/quota-meter.simple.65240d22.png",
+    "sha256": "65240d2201dcd1df67f78d6fffd422cfd77f51fe1b904f8dac36f2e0bbba5549",
+    "bytes": 374079,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/settings.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/settings.a11ad048.png",
+    "sha256": "a11ad048181f165e4ea2e839af61711d59320821fa86083ebeb490308b9f29b6",
+    "bytes": 524115,
+    "width": 2880,
+    "height": 3512
+  },
+  "hub/share-dialog.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/share-dialog.6ef7a9c1.png",
+    "sha256": "6ef7a9c1ed389e258507120ec380bfdd08f627b25961251831a6e7bc0c16d44f",
+    "bytes": 757297,
+    "width": 2880,
+    "height": 2200
+  },
+  "hub/share-dialog.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/share-dialog.simple.b9f485fa.png",
+    "sha256": "b9f485fa27cb16d1c13cac1077d8521b82bbda8cd0af901075eefa9ffbfa93f0",
+    "bytes": 731855,
+    "width": 2880,
+    "height": 2200
+  },
+  "hub/share-json.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/share-json.37bd04b0.png",
+    "sha256": "37bd04b0f8ae31b90355e0cd727251b37726c1077632f239ec90eb9da7652a80",
+    "bytes": 451824,
+    "width": 2880,
+    "height": 2200
+  },
+  "hub/sidebar-collapsed.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/sidebar-collapsed.70d2e4ed.png",
+    "sha256": "70d2e4ed030557b6215e40b29699ef00962a39edbf927e67fb1c5341b8b4d7dd",
+    "bytes": 384092,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/sidebar-collapsed.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/sidebar-collapsed.simple.407f10aa.png",
+    "sha256": "407f10aae5129a216fa08319a35da32b539f4cd4f1659175d0ddf7f141077662",
+    "bytes": 310841,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/signin.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/signin.0a87174b.png",
+    "sha256": "0a87174bafeb695655f22ced12d2410bd42dac1ef6152979ea6d1152148f5bf4",
+    "bytes": 42747,
+    "width": 2880,
+    "height": 1800
+  },
+  "hub/skills-update.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/skills-update.60db34cc.png",
+    "sha256": "60db34cc94960204b808d5a46b32470980d50ba11de9da0b3d0065ffeb1ab2da",
+    "bytes": 788463,
+    "width": 2880,
+    "height": 3000
+  },
+  "hub/skills.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/skills.d83664fb.png",
+    "sha256": "d83664fb3fee65b9d528e07f08275f96072a09404a6fc2e4716034ef31531936",
+    "bytes": 602654,
+    "width": 2880,
+    "height": 3002
+  },
+  "hub/skills.simple-skill-behind.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/skills.simple-skill-behind.08936ade.png",
+    "sha256": "08936ade30e2e4969919bd4baa9f4a40ff09b7639f30d7ff8ec73c67b67027ab",
+    "bytes": 416653,
+    "width": 2880,
+    "height": 2146
+  },
+  "hub/skills.simple-skill-new.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/skills.simple-skill-new.6ed3420f.png",
+    "sha256": "6ed3420f67b8ca671e660903d6ce995456ddc4db253726e406d37dc476ad66e9",
+    "bytes": 456544,
+    "width": 2880,
+    "height": 2414
+  },
+  "hub/skills.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/skills.simple.ec25bfe9.png",
+    "sha256": "ec25bfe980f8c34c7b18d9774c61ea59cc2c102e9c5f0b10134fdf622b09c26b",
+    "bytes": 389098,
+    "width": 2880,
+    "height": 2022
+  },
+  "hub/subscriptions-team.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/subscriptions-team.b9207c33.png",
+    "sha256": "b9207c331f488a0be4fe7f4d714882e9897135585b65dc245773a192b8e2e962",
+    "bytes": 510580,
+    "width": 2880,
+    "height": 3468
+  },
+  "hub/subscriptions-team.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/subscriptions-team.simple.bf15a976.png",
+    "sha256": "bf15a9760ea1b69a958b8a41a68947284c95ad97316e331dbfd90eb1acf79e54",
+    "bytes": 329491,
+    "width": 2880,
+    "height": 2096
+  },
+  "hub/subscriptions.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/subscriptions.997af00a.png",
+    "sha256": "997af00aa22e0a39a35927628c18f183892019c90db4d18df9c4cac9ff6aa26e",
+    "bytes": 456896,
+    "width": 2880,
+    "height": 2992
+  },
+  "hub/subscriptions.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/subscriptions.simple.a20bb7f7.png",
+    "sha256": "a20bb7f7f0f59079c87828cd1f046357c823cb6539fae568516c7ed545ba0f30",
+    "bytes": 281069,
+    "width": 2880,
+    "height": 1838
+  },
+  "hub/system.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/system.8a0ed214.png",
+    "sha256": "8a0ed214d37206923461683f79b6d564c16f5ff719d449478a0a3f4f6a9b8274",
+    "bytes": 487871,
+    "width": 2880,
+    "height": 3594
+  },
+  "hub/teams.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/teams.22d78693.png",
+    "sha256": "22d7869351639db8f00acc7960d9870b53df7388978792a274a70219564d3ba8",
+    "bytes": 288537,
+    "width": 2880,
+    "height": 2092
+  },
+  "hub/usage-activity.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/usage-activity.2766a174.png",
+    "sha256": "2766a174565398206ef2b89de1f02c1b4f9dbc46ec684ac8310d1ed802765890",
+    "bytes": 107601,
+    "width": 2268,
+    "height": 718
+  },
+  "hub/usage-ai.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/usage-ai.fd0e4b19.png",
+    "sha256": "fd0e4b19f80fec155ac22527e845bb31d01db0b049ba72b92f8f5f0907431682",
+    "bytes": 1318045,
+    "width": 2880,
+    "height": 8042
+  },
+  "hub/usage-ai.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/usage-ai.simple.098d7d3c.png",
+    "sha256": "098d7d3c85ceaed02cbc6d7835caf610ca18ad01cc5da0d385856f56e23bb87f",
+    "bytes": 996804,
+    "width": 2880,
+    "height": 6534
+  },
+  "hub/usage-merged.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/usage-merged.df8b8658.png",
+    "sha256": "df8b8658d3af236b139f8b806e9cd920ecb2a2d1cff883a18b217425c24949f6",
+    "bytes": 135142,
+    "width": 1096,
+    "height": 888
+  },
+  "hub/usage.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/usage.65f21dab.png",
+    "sha256": "65f21dabe6fd0dc8df87192b7c9e8570377183e606ddd11af5f59d6a889555ee",
+    "bytes": 1759064,
+    "width": 2880,
+    "height": 9316
+  },
+  "hub/usage.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/hub/usage.simple.d071a0c8.png",
+    "sha256": "d071a0c883af1897962748f653580f0f02c192e181af2a97bbf75e0b17f214d6",
+    "bytes": 1617536,
+    "width": 2880,
+    "height": 8712
+  },
+  "tray/box-skills-behind.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/box-skills-behind.a13aebe0.png",
+    "sha256": "a13aebe02d0e93a47ea1f8c9b20231870ce52e213860710fb16e1398f1e8b954",
+    "bytes": 446310,
+    "width": 1430,
+    "height": 1884
+  },
+  "tray/manager.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/manager.977fa3b7.png",
+    "sha256": "977fa3b7e393060c5fdf6e56f70e70015e2551b7865624e9e1f32cd9ceba784f",
+    "bytes": 743497,
+    "width": 2360,
+    "height": 1800
+  },
+  "tray/manager.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/manager.simple.4fdc4cf9.png",
+    "sha256": "4fdc4cf92a29bfa2ab17a80fd68fd4080fdeb04d919f47ac0666258a1f8380d8",
+    "bytes": 717616,
+    "width": 2360,
+    "height": 1800
+  },
+  "tray/menu.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/menu.e43b882a.png",
+    "sha256": "e43b882ad3b89d509faeac1c48e1a44385e7bf9a5e3f561270f0161cbbfee408",
+    "bytes": 340462,
+    "width": 752,
+    "height": 1884
+  },
+  "tray/menu.simple-approval.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/menu.simple-approval.963cf808.png",
+    "sha256": "963cf8081ec4a223c3fc8e43b18438fb66a15595c096044350203bc6cb192c72",
+    "bytes": 182320,
+    "width": 752,
+    "height": 1082
+  },
+  "tray/menu.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/menu.simple.73fce299.png",
+    "sha256": "73fce299e1de69fe627c019791008b462c086c4db7811b2330a58b061914a753",
+    "bytes": 120964,
+    "width": 752,
+    "height": 812
+  },
+  "tray/new-box.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/new-box.f9c709ea.png",
+    "sha256": "f9c709ea2543314961bd4337950efcf07a9be8de0fc559abdc2a9793d3c7ff52",
+    "bytes": 227940,
+    "width": 860,
+    "height": 898
+  },
+  "tray/new-box.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/new-box.simple.e4ed8cea.png",
+    "sha256": "e4ed8cea9041c45a5a20ac6af29e36e47a8f2058151ce12d8037bb248c4af9d9",
+    "bytes": 179891,
+    "width": 860,
+    "height": 780
+  },
+  "tray/settings-skills.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/settings-skills.af1bda5e.png",
+    "sha256": "af1bda5e84f635fc79d95913ff25462d4a49afa5d17f8f33aea795276808a34e",
+    "bytes": 385734,
+    "width": 1818,
+    "height": 1280
+  },
+  "tray/settings-skills.simple-skill-behind.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/settings-skills.simple-skill-behind.b51b0c7e.png",
+    "sha256": "b51b0c7e5b8fea2e481febdbdb56744100269a4b2da802ae768c7a84f1cbc073",
+    "bytes": 295550,
+    "width": 1818,
+    "height": 1280
+  },
+  "tray/settings-skills.simple-skill-new.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/settings-skills.simple-skill-new.4b3d0407.png",
+    "sha256": "4b3d0407c278e474047b7e5635ee8127e6ba0e6d91b86e3eec8f5b08682e1f81",
+    "bytes": 314407,
+    "width": 1818,
+    "height": 1280
+  },
+  "tray/setup-menu-tip.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/setup-menu-tip.966f6d2b.png",
+    "sha256": "966f6d2bd78b549ebeb5d7b7bdfbcfbf62c5f243e27419149dad4328acd0339f",
+    "bytes": 429293,
+    "width": 1344,
+    "height": 1886
+  },
+  "tray/setup-menu-tip.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/setup-menu-tip.simple.7cd7079e.png",
+    "sha256": "7cd7079e95305018a9c5a6e3410ea171bf7898c001e16fb5499519ebdb5f925d",
+    "bytes": 192117,
+    "width": 1344,
+    "height": 814
+  },
+  "tray/setup-project-folder.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/setup-project-folder.46968f6a.png",
+    "sha256": "46968f6a66d6237c2a136647e59d5d4069d9befd0bdd6fe03dbace2c8b939166",
+    "bytes": 471844,
+    "width": 1520,
+    "height": 1472
+  },
+  "tray/setup-project.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/setup-project.e133bcd7.png",
+    "sha256": "e133bcd724a6d8cc6064755d3fed846db91d2601c853fbeed6bc72255b0b3607",
+    "bytes": 469503,
+    "width": 1520,
+    "height": 1472
+  },
+  "tray/setup-provider.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/setup-provider.1804ec2c.png",
+    "sha256": "1804ec2c129bb650723aef9d3f30fb208fa2876231c70fa7a2aa5bdce706d7eb",
+    "bytes": 420214,
+    "width": 1520,
+    "height": 1472
+  },
+  "tray/setup-welcome.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/setup-welcome.734bc27d.png",
+    "sha256": "734bc27d275e2c77a8492bb475c35eccaa4d01d638f5fd090ba009ad02eecb78",
+    "bytes": 370922,
+    "width": 1520,
+    "height": 1472
+  },
+  "tray/skill-approve-confirm.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/skill-approve-confirm.67d6e4ef.png",
+    "sha256": "67d6e4ef9d85c4bcd2aa74d9f7f4407f883a62f825824207397395b08d603470",
+    "bytes": 50954,
+    "width": 520,
+    "height": 640
+  },
+  "tray/skill-updates.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/skill-updates.a0cbafcf.png",
+    "sha256": "a0cbafcfca92c620a4327740f9c5e43ebbd3d11ce4b5fbcc83a42bfb37076362",
+    "bytes": 332749,
+    "width": 1232,
+    "height": 1884
+  },
+  "tray/skill-updates.simple-skill-behind.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/skill-updates.simple-skill-behind.ec6005e2.png",
+    "sha256": "ec6005e2b0d8cced36e89bcb753c7cd8379fd613b30d9a1bf67c7d84d95a56b4",
+    "bytes": 122700,
+    "width": 752,
+    "height": 812
+  },
+  "tray/subscriptions.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/subscriptions.bb46891e.png",
+    "sha256": "bb46891e3d5a97e46f983c92b5795ad26771efb6c2a2634c6589225af1708216",
+    "bytes": 325271,
+    "width": 1818,
+    "height": 1280
+  },
+  "tray/subscriptions.simple.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/tray/subscriptions.simple.c725cb53.png",
+    "sha256": "c725cb530628051ba56bae83d883bab3d9c57867fe8c70345b94bdf475a6695a",
+    "bytes": 248091,
+    "width": 1818,
+    "height": 1280
+  },
+  "web/share-page.png": {
+    "url": "https://yvj3nn6uy8gwfbyc.public.blob.vercel-storage.com/catalog/web/share-page.50073b40.png",
+    "sha256": "50073b4029d51e374910f96ea9d0c4979c6c1f902e3493348ea2d44d90bf0c45",
+    "bytes": 1271325,
+    "width": 2880,
+    "height": 7546
+  }
+}
