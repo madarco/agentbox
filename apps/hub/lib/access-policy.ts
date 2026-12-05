@@ -168,6 +168,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     }),
   ),
   {
+    methods: ['PUT'],
+    path: '/api/v1/checkouts',
+    level: 'member',
+    why: "a member's computer reporting its own checkouts (the procedure refuses another machine's, and a member's session)",
+  },
+  {
     methods: ['POST'],
     path: '/api/v1/boxes/:id/account',
     level: 'member',
