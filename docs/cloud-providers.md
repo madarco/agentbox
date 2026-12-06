@@ -1565,6 +1565,14 @@ a cloud API:
   The base is agentless and holds no host agent config
   (`seedsAgentStaticAtCreate`). A bake killed mid-way leaves a `vm` resource
   (the bake dir) that `cleanupVzBakeResources` stops and deletes.
+- **Pull before bake** (`pullPublishedVzBase`, plan Phase 9): `prepareVz`, and a
+  create that finds no base (`ubuntuFlavor.fetchBase`), first pull the OCI
+  artifact `<box.imageRegistry>:vz-<fp16>` that `vz-base.yml` builds on an arm64
+  runner without a VM (loop mount + chroot). Parts are fetched resumably into
+  `~/.agentbox/vz/pulls/`, checked, written sparse into `<base>.pull/` and
+  renamed into place; the record carries `pulledFrom`. A miss bakes. `--build`
+  or `box.imageRegistry=""` skips the pull. Only `vz`: Omarchy and macOS bases
+  are always baked on the Mac.
 
 ### vz-macos (preview)
 

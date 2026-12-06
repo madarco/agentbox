@@ -28,6 +28,8 @@ export interface PreparedVzBase {
   /** Apparent size of the base disk in bytes. */
   diskBytes?: number;
   bakedBy?: string;
+  /** The artifact this base was pulled from; absent for a base baked on this Mac. */
+  pulledFrom?: string;
   cliVersion?: string;
   cliCommit?: string;
 }

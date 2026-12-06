@@ -8,10 +8,10 @@ description: Run your agents in Linux, macOS or Omarchy VMs on your own Mac, thr
   earlier previews, with the limits listed in their sections.
 </Callout>
 
-Run each box in its own Linux virtual machine on your Mac, through Apple's Virtualization framework (the same one Docker Desktop and Apple's `container` use). Every box is a real VM with its own kernel, its own Docker engine, and full root, with no Docker Desktop, no account and no bill. A box boots in a few seconds from a base disk baked once.
+Run each box in its own Linux virtual machine on your Mac, through Apple's Virtualization framework (the same one Docker Desktop and Apple's `container` use). Every box is a real VM with its own kernel, its own Docker engine, and full root, with no Docker Desktop, no account and no bill. A box boots in a few seconds from a base disk prepared once.
 
 ```bash
-agentbox prepare --provider vz   # once: bake the base (about 3-5 minutes)
+agentbox prepare --provider vz   # once: download the base (or bake it, about 3-5 minutes)
 agentbox vz claude               # a box with Claude in it
 ```
 
@@ -43,7 +43,16 @@ There is no login. Bake the base once:
 agentbox prepare --provider vz
 ```
 
-The bake downloads Ubuntu 24.04's arm64 cloud image (checked against Ubuntu's published checksums, then cached under `~/.agentbox/vz/images/`), boots it in a builder VM, installs the AgentBox runtime with the same script the Hetzner provider uses (`agentbox-ctl`, tmux, Docker, Node, the browser stack), and powers it off. The disk becomes the base under `~/.agentbox/vz/bases/`. Running `prepare` again is instant when nothing changed; after an AgentBox upgrade that changes the runtime it re-bakes and removes the old base.
+`prepare` first looks for a prebuilt base. AgentBox publishes one for each runtime version, built on GitHub's arm64 runners from the same install script, and the first `prepare` downloads it (about 1 GB compressed, resumable, every part checked against its SHA-256) and writes it out as a sparse disk under `~/.agentbox/vz/bases/`, which takes about as long as the download. A create that finds no base downloads it the same way.
+
+When no prebuilt base matches your AgentBox version (a version built from source, or a download that fails), `prepare` bakes it on this Mac instead: it downloads Ubuntu 24.04's arm64 cloud image (checked against Ubuntu's published checksums, then cached under `~/.agentbox/vz/images/`), boots it in a builder VM, installs the AgentBox runtime with the same script the Hetzner provider uses (`agentbox-ctl`, tmux, Docker, Node, the browser stack), and powers it off. To always bake locally, pass `--build` or turn the download off:
+
+```bash
+agentbox prepare --provider vz --build              # bake this once
+agentbox config set --global box.imageRegistry ""   # never download a prebuilt base
+```
+
+Running `prepare` again is instant when nothing changed; after an AgentBox upgrade that changes the runtime it fetches or bakes the new base and removes the old one. Omarchy and macOS bases are never downloaded: both are always baked on your Mac.
 
 The base carries no agent. Each box installs its agent when it is created (Claude takes about 10 seconds), and your agent settings, skills and login are copied in the same way as for the other providers.
 

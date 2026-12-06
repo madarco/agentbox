@@ -349,7 +349,14 @@ export {
   stagedRuntimeRootCandidates,
 } from './runtime-root.js';
 
-export { BOX_IMAGE_REGISTRY, registryRefForSha } from './box-registry.js';
+export {
+  BOX_IMAGE_REGISTRY,
+  PUBLISHED_VZ_BASES,
+  isPublishedVzBase,
+  registryRefForSha,
+  vzBaseRefFor,
+  type PublishedVzBase,
+} from './box-registry.js';
 export { checkoutEntriesFor } from './checkout-entries.js';
 export {
   boxNameBasisFromOriginUrl,

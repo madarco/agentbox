@@ -1102,6 +1102,8 @@ export function createCloudProvider(
           timeoutMs,
           exposePorts: exposeServicePorts,
           networkPolicy,
+          ...(req.allowPull === false ? { allowPull: false } : {}),
+          ...(req.imageRegistry !== undefined ? { imageRegistry: req.imageRegistry } : {}),
           env: provisionEnv,
           volumes: agentVolumes.mounts,
           onLog: log,

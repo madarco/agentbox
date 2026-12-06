@@ -221,13 +221,14 @@ export interface CreateBoxRequest {
   /** Override the base image / snapshot. */
   image?: string;
   /**
-   * Try the public registry before building the docker base image. Defaults
-   * to true. `--build` / `box.imageRegistry=""` set this false. Docker only.
+   * Try the public registry before building the docker base image (or, for vz
+   * with no base on the Mac, before refusing). Defaults to true. `--build` /
+   * `box.imageRegistry=""` set this false. Docker and vz.
    */
   allowPull?: boolean;
   /**
-   * Registry repo for the docker base-image pull. Defaults to
-   * `BOX_IMAGE_REGISTRY`; empty disables pulling. Docker only.
+   * Registry repo for the base pull (the docker image, the vz base disk).
+   * Defaults to `BOX_IMAGE_REGISTRY`; empty disables pulling. Docker and vz.
    */
   imageRegistry?: string;
   /** Start from this checkpoint ref instead of a cold image. */
@@ -518,15 +519,16 @@ export interface PrepareOptions {
    */
   force?: boolean;
   /**
-   * Try the public registry before building. Docker only: when true (default)
-   * `prepare` pulls the fingerprint-tagged base image and retags it locally,
-   * falling back to a build on a miss. `--build` / `box.imageRegistry=""`
-   * set this false to force a local build. Ignored by cloud providers.
+   * Try the public registry before building. Docker and vz: when true (default)
+   * `prepare` pulls the fingerprint-tagged base (docker's image, vz's disk
+   * artifact), falling back to a local build on a miss. `--build` /
+   * `box.imageRegistry=""` set this false to force a local build. Ignored by
+   * the cloud providers.
    */
   allowPull?: boolean;
   /**
-   * Registry repo to pull the docker base image from. Defaults to
-   * `BOX_IMAGE_REGISTRY`; empty string disables pulling. Docker only.
+   * Registry repo to pull the base from (docker's image, vz's disk artifact).
+   * Defaults to `BOX_IMAGE_REGISTRY`; empty string disables pulling.
    */
   registry?: string;
   /**

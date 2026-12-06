@@ -1,0 +1,87 @@
+name: Publish vz base
+
+# Build the `vz` (Apple Virtualization, Ubuntu) base disk on an arm64 Linux runner and push it to
+# GHCR as an OCI artifact tagged by the base fingerprint (`vz-<first 16 hex>`, vzBaseRefFor() in
+# @agentbox/sandbox-core), so `agentbox prepare --provider vz` pulls it instead of baking on the
+# Mac. The tag is the content identity: a pull either finds exactly the base the CLI would bake,
+# or 404s and the CLI bakes locally. docs/plans/apple-vz-provider-plan.md, Phase 9.
+#
+# CI cannot run VZ guests, nor KVM on GitHub's arm64 runners, so the disk is built without a VM:
+# the Ubuntu cloud image is loop-mounted and the same install-box.sh the local bake runs is run in
+# a chroot (packages/sandbox-vz/scripts/ci/build-vz-base.sh).
+#
+# Only `vz`. `vz-omarchy` is baked on the Mac (its LUKS disk does not compress below the ISO the
+# bake caches; the plan's Phase 9 PoC), and `vz-macos` is never published: Apple's licence does not
+# allow distributing a macOS disk.
+#
+# Same shape as box-image.yml: no `paths:` filter (the fingerprint covers agentbox-ctl, which
+# inlines several packages), and the expensive build is skipped when the fingerprint is already
+# published. The artifact lives in the box image's GHCR package, so anonymous pulls work as long
+# as that package stays public.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: [main, nightly]
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/madarco/agentbox/box
+      VZ_REGISTRY_USER: ${{ github.actor }}
+      VZ_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      VZ_BASE: packages/sandbox-vz/scripts/ci/vz-base.mjs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      # 22.15+ for zstd in node:zlib (the pack step compresses with it).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Builds agentbox-ctl and the runtime assets the fingerprint covers.
+      - run: pnpm build
+
+      - name: Resolve the artifact ref
+        id: ref
+        run: |
+          REF="$(node "$VZ_BASE" ref vz "$REGISTRY")"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "vz base: $REF"
+
+      - name: Is this fingerprint already published?
+        id: probe
+        run: |
+          if node "$VZ_BASE" exists "${{ steps.ref.outputs.ref }}"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the disk (loop mount + chroot, no VM)
+        if: steps.probe.outputs.exists == 'false'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-utils fdisk e2fsprogs
+          node "$VZ_BASE" stage vz "$RUNNER_TEMP/assets"
+          sudo bash packages/sandbox-vz/scripts/ci/build-vz-base.sh "$RUNNER_TEMP/assets" "$RUNNER_TEMP/disk.raw"
+          sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP"/disk.raw*
+
+      - name: Pack
+        if: steps.probe.outputs.exists == 'false'
+        run: |
+          node "$VZ_BASE" pack vz "$RUNNER_TEMP/disk.raw" "$RUNNER_TEMP/oci" \
+            --image-sha "$(cat "$RUNNER_TEMP/disk.raw.ubuntu-sha256")"
+
+      - name: Push
+        if: steps.probe.outputs.exists == 'false'
+        run: node "$VZ_BASE" push "$RUNNER_TEMP/oci" "${{ steps.ref.outputs.ref }}"

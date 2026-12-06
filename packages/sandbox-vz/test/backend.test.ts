@@ -258,7 +258,7 @@ describe('vz provision', () => {
 
   it('refuses with an actionable error when no base is baked', async () => {
     const { backend } = await setup({ withBase: false });
-    await expect(backend.provision({ name: 'b', image: '' })).rejects.toThrow(
+    await expect(backend.provision({ name: 'b', image: '', imageRegistry: '' })).rejects.toThrow(
       /agentbox prepare --provider vz/,
     );
   });
