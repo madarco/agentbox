@@ -41,10 +41,16 @@ export interface VmProvision {
   passwordFile: string;
 }
 
-/** macOS only. Default 1920x1200 at 80 ppi. */
+/**
+ * The guest display. macOS: always present, default 1920x1200 at 80 ppi. Linux: absent means
+ * headless; set it to give the guest a virtio-gpu display (plus a USB keyboard and pointer) that
+ * `HelperClient.show` can open a window on. It is part of the device set a save file records, so
+ * change it only on a cold boot.
+ */
 export interface VmDisplay {
   widthPixels: number;
   heightPixels: number;
+  /** macOS only. */
   pixelsPerInch?: number;
 }
 

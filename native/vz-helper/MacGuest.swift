@@ -12,6 +12,10 @@ let macOSGuestMinimumHostMajor = 27
 /// Apple's licence and VZ both cap running macOS guests per Mac at two.
 let macOSSlotLimit = 2
 
+/// A macOS guest's display when vm.json sets none.
+let macDefaultDisplayWidth = 1920
+let macDefaultDisplayHeight = 1200
+
 extension BoxDir {
     var hardwareModel: URL { file("hardware-model") }
     var auxStorage: URL { file("aux.img") }
@@ -103,8 +107,8 @@ func writeNewMacMachineIdentifier(_ box: BoxDir) throws -> VZMacMachineIdentifie
 func addMacGraphicsAndInput(_ c: VZVirtualMachineConfiguration, display: DisplaySpec?) {
     let g = VZMacGraphicsDeviceConfiguration()
     g.displays = [VZMacGraphicsDisplayConfiguration(
-        widthInPixels: display?.widthPixels ?? 1920,
-        heightInPixels: display?.heightPixels ?? 1200,
+        widthInPixels: display?.widthPixels ?? macDefaultDisplayWidth,
+        heightInPixels: display?.heightPixels ?? macDefaultDisplayHeight,
         pixelsPerInch: display?.pixelsPerInch ?? 80)]
     c.graphicsDevices = [g]
     c.keyboards = [VZMacKeyboardConfiguration()]
@@ -172,8 +176,5 @@ func checkMacOSConfig(_ cfg: VMConfig) throws {
         if p.username.lowercased() == NSUserName().lowercased() {
             throw HelperError("provision_invalid", "the guest user \"\(p.username)\" has the host user's name; macOS guest provisioning fails when they match")
         }
-    }
-    if let d = cfg.display, d.widthPixels <= 0 || d.heightPixels <= 0 || (d.pixelsPerInch ?? 80) <= 0 {
-        throw HelperError("config_invalid", "display sizes must be positive")
     }
 }

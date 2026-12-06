@@ -13,6 +13,7 @@ import {
   probeHelper,
   spawnHelper,
   writeVmConfig,
+  type ShowResult,
 } from '../src/index.js';
 import { fakeSocket, tempBoxDir, writeFakeBinary } from './fake-helper.js';
 
@@ -220,6 +221,83 @@ describe('spawnHelper and the process contract (fake binary, no VM)', () => {
     const c = new HelperClient(box, 999_999);
     const out = await c.stop();
     expect(out.how).toBe('already_stopped');
+  });
+});
+
+describe('show, hide and screenshot (fake binary, no VM)', () => {
+  it('opens a window once, focuses it on a second show, and the state reports it', async () => {
+    const bin = await writeFakeBinary(box, 'ok');
+    const c = await spawnHelper({ binary: bin, boxDir: box, readyTimeoutMs: 5_000 });
+    spawned.push(c.pid);
+    expect(await c.state()).toMatchObject({ hasDisplay: true, windowOpen: false });
+
+    const first = await c.show({ title: 'agentbox: smoke' });
+    expect(first.opened).toBe(true);
+    expect((first as ShowResult & { title?: string }).title).toBe('agentbox: smoke');
+    const again = await c.show();
+    expect(again.opened).toBe(false);
+    expect(again.windowId).toBe(first.windowId);
+    expect((again as ShowResult & { title?: string }).title).toBeNull();
+    expect((await c.state()).windowOpen).toBe(true);
+  });
+
+  it('screenshots the open window to the given path', async () => {
+    const bin = await writeFakeBinary(box, 'ok');
+    const c = await spawnHelper({ binary: bin, boxDir: box, readyTimeoutMs: 5_000 });
+    spawned.push(c.pid);
+    const shown = await c.show();
+    const out = join(box, 'screen.png');
+    const r = await c.screenshot(out);
+    expect(r).toMatchObject({ path: out, windowId: shown.windowId, width: 960, height: 600 });
+    expect(existsSync(out)).toBe(true);
+  });
+
+  it('screenshot fails with no_window when no window is open, and after hide', async () => {
+    const bin = await writeFakeBinary(box, 'ok');
+    const c = await spawnHelper({ binary: bin, boxDir: box, readyTimeoutMs: 5_000 });
+    spawned.push(c.pid);
+    const before = await c.screenshot(join(box, 'a.png')).catch((e: unknown) => e);
+    expect(before).toBeInstanceOf(HelperError);
+    expect((before as HelperError).code).toBe('no_window');
+    expect((before as HelperError).op).toBe('screenshot');
+
+    await c.show();
+    expect(await c.hide()).toEqual({ closed: true });
+    expect(await c.hide()).toEqual({ closed: false });
+    const after = await c.screenshot(join(box, 'b.png')).catch((e: unknown) => e);
+    expect((after as HelperError).code).toBe('no_window');
+    expect((await c.state()).windowOpen).toBe(false);
+    // Closing the window does not stop the VM.
+    expect(isProcessAlive(c.pid)).toBe(true);
+    expect((await c.state()).phase).toBe('running');
+  });
+
+  it('show fails with no_display on a headless VM', async () => {
+    const bin = await writeFakeBinary(box, 'headless');
+    const c = await spawnHelper({ binary: bin, boxDir: box, readyTimeoutMs: 5_000 });
+    spawned.push(c.pid);
+    expect((await c.state()).hasDisplay).toBe(false);
+    const err = await c.show().catch((e: unknown) => e);
+    expect((err as HelperError).code).toBe('no_display');
+  });
+
+  it('sends the screenshot path over the socket', async () => {
+    let seen: Record<string, unknown> | undefined;
+    server = await fakeSocket(helperPaths(box).socket, {
+      screenshot: (req) => {
+        seen = req;
+        return new Promise((res) =>
+          setTimeout(
+            () => res({ ok: true, result: { path: req.path, bytes: 10, windowId: 7 } }),
+            50,
+          ),
+        );
+      },
+    });
+    const c = new HelperClient(box, process.pid);
+    const r = await c.screenshot('/tmp/x.png');
+    expect(seen).toMatchObject({ op: 'screenshot', path: '/tmp/x.png' });
+    expect(r.windowId).toBe(7);
   });
 });
 

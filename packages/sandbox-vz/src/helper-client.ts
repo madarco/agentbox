@@ -45,7 +45,10 @@ export interface HelperState {
   startedAt: string;
   runningSince?: string;
   bootedFrom?: 'cold' | 'restore';
-  /** Set when a save file was present but could not be restored (the box cold booted). */
+  /**
+   * Set when a save file was present but not restored: the restore failed and the box cold booted
+   * (the file goes once the guest runs), or a cold boot was asked for.
+   */
   restoreError?: string;
   cpus: number;
   memoryMiB: number;
@@ -57,6 +60,39 @@ export interface HelperState {
   ipSource?: IpSource;
   /** macOS only: whether the provisioned first start has happened (`<boxDir>/provisioned`). */
   provisioned?: boolean;
+  /** The VM has a graphics device, so `show` can open a window (macOS always; Linux with `display`). */
+  hasDisplay: boolean;
+  /** The helper's window is open on this Mac. */
+  windowOpen: boolean;
+}
+
+export interface ShowOptions {
+  /**
+   * Window title; a new window defaults to the vm.json hostname, else the box dir's name. On an
+   * open window it renames it, and leaving it out keeps the current title.
+   */
+  title?: string;
+}
+
+export interface ShowResult {
+  /** The window server's window number (what `screencapture -l` takes). */
+  windowId: number;
+  /** False when a window was already open and was brought to the front instead. */
+  opened: boolean;
+}
+
+export interface HideResult {
+  /** False when no window was open. */
+  closed: boolean;
+}
+
+export interface ScreenshotResult {
+  path: string;
+  bytes: number;
+  windowId: number;
+  /** PNG size in pixels. */
+  width?: number;
+  height?: number;
 }
 
 export interface IpResult {
@@ -100,6 +136,10 @@ export interface HelperExitRecord {
   at: string;
   helperVersion: string;
   bootedFrom?: 'cold' | 'restore';
+  /**
+   * The restore that failed before this exit. With `reason: 'error'` the cold boot after it failed
+   * too, and the save file is still in the box dir for the next start.
+   */
   restoreError?: string;
 }
 
@@ -309,7 +349,7 @@ export class HelperClient {
 
   /**
    * Pause, write `<boxDir>/state.vzvmsave`, and exit. The next `spawnHelper` restores from it
-   * and deletes it. Fails with `save_unsupported` when the configuration cannot save; the caller
+   * and deletes it once the guest runs; a start that fails keeps it. Fails with `save_unsupported` when the configuration cannot save; the caller
    * then shuts the guest down instead.
    */
   async save(timeoutMs = 120_000): Promise<SaveResult> {
@@ -327,9 +367,27 @@ export class HelperClient {
     return this.request<{ bytes: number }>('console', { data });
   }
 
-  /** Open the VM's window on this Mac. The Phase 1 helper answers `unsupported`. */
-  show(): Promise<unknown> {
-    return this.request('show');
+  /**
+   * Open the VM's window on this Mac (a `VZVirtualMachineView`, keyboard captured), or bring the
+   * open one to the front. Closing it, by `hide` or by the user, leaves the VM running. Fails with
+   * `no_display` for a VM with no graphics device (a Linux box without `display` in vm.json).
+   */
+  show(opts: ShowOptions = {}): Promise<ShowResult> {
+    return this.request<ShowResult>('show', opts.title ? { title: opts.title } : {});
+  }
+
+  /** Close the VM's window if one is open. The VM keeps running. */
+  hide(): Promise<HideResult> {
+    return this.request<HideResult>('hide');
+  }
+
+  /**
+   * Capture the helper's window to a PNG at `path` (absolute; replaced if present). Fails with
+   * `no_window` when no window is open, and `screenshot_failed` when the window server would not
+   * capture it.
+   */
+  screenshot(path: string, timeoutMs = 30_000): Promise<ScreenshotResult> {
+    return this.request<ScreenshotResult>('screenshot', { path }, { timeoutMs });
   }
 
   /**

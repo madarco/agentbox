@@ -36,7 +36,9 @@ struct VMConfig: Codable {
     var console: Bool?
     /// macOS only: the user VZMacGuestProvisioningOptions creates at the first start.
     var provision: ProvisionSpec?
-    /// macOS only: the guest display. Default 1920x1200 at 80 ppi.
+    /// The guest display. macOS: always present, default 1920x1200 at 80 ppi. Linux: absent means
+    /// headless; set it to add a virtio-gpu display (plus USB keyboard and pointer) for `show`.
+    /// pixelsPerInch is macOS only.
     var display: DisplaySpec?
 
     static let currentVersion = 1
@@ -73,6 +75,9 @@ struct VMConfig: Codable {
         let maxMem = VZVirtualMachineConfiguration.maximumAllowedMemorySize
         guard mem >= minMem && mem <= maxMem else {
             throw HelperError("config_invalid", "memoryMiB \(memoryMiB) outside \(minMem >> 20)...\(maxMem >> 20)")
+        }
+        if let d = display, d.widthPixels <= 0 || d.heightPixels <= 0 || (d.pixelsPerInch ?? 80) <= 0 {
+            throw HelperError("config_invalid", "display sizes must be positive")
         }
         guard !disks.isEmpty else { throw HelperError("config_invalid", "vm.json has no disks") }
         for d in disks {
