@@ -95,9 +95,9 @@ describe('resolveProviderChoice (config stores the pair, commands read both)', (
 
   it('reads the engine from box.remoteDockerHost when the config is the default', () => {
     // The regression this exists to prevent: box.provider no longer carries the
-    // host, and dockerProviderRefusal refuses a remote-docker create whose host
-    // it cannot see — so a dropped host turns every `docker:hub` create into
-    // "docker is off under a control box".
+    // host, and create routing sends a remote-docker box to the control box only
+    // when it can see the host — so a dropped host turns every `docker:hub`
+    // create into a local build.
     expect(resolveProviderChoice(cfg('remote-docker', 'hub'))).toEqual({
       providerName: 'remote-docker',
       remoteHost: 'hub',

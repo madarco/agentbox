@@ -603,9 +603,6 @@
         "gitAuth": {
           "enum": ["gh", "app"]
         },
-        "mode": {
-          "enum": ["auto", "thin", "local"]
-        },
         "signInLinks": {
           "type": "boolean"
         }

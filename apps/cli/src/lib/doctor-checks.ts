@@ -28,8 +28,6 @@ import { detectEngine, detectPortless, portlessServiceStatus } from '@agentbox/s
 import type { ControlBoxInventory } from '../control-plane/control-box-inventory.js';
 import { getRuntimeProviderNames, loadProviderModule } from '../provider/loaders.js';
 import { AGENTBOX_VERSION } from '../version.js';
-import { isDockerProvider } from '@agentbox/core';
-import { dockerProvidersHidden } from '../control-plane/remote-hub.js';
 import { evaluateBaseFreshness } from '../checkpoint-lookup.js';
 
 // The per-provider health probes live in each `@agentbox/sandbox-<name>`
@@ -442,14 +440,7 @@ export async function runProviderChecks(name: ProviderName): Promise<CheckGroup>
 }
 
 export async function runAllChecks(): Promise<CheckGroup[]> {
-  // Docker off under a remote hub (Step 12): drop docker/remote-docker rows when a
-  // control box owns the fleet (hub.mode=local keeps them). A scoped `doctor -p
-  // docker` still runs — this only trims the unscoped enumeration.
-  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
-  const hideDocker = cfg ? dockerProvidersHidden(cfg.effective) : false;
-  const providerNames = getRuntimeProviderNames().filter(
-    (n) => !hideDocker || !isDockerProvider(n),
-  );
+  const providerNames = getRuntimeProviderNames();
   // The three phases are independent, so run them together: wall time is the
   // slowest phase, not their sum. (`doctor --provider X` already did this —
   // see runDoctor's Promise.all — so unscoped doctor was the slow path.)

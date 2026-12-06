@@ -20,16 +20,31 @@ const SRC = readFileSync(
   'utf8',
 );
 
+/** Every create entry point: `create`, the TUI agent launchers, service agents. */
+const CREATE_PATHS: [string, string][] = [
+  ['create.ts', readFileSync(join(__dirname, '..', 'src', 'commands', 'create.ts'), 'utf8')],
+  [
+    'create-action.ts',
+    readFileSync(join(__dirname, '..', 'src', 'agents', 'command', 'create-action.ts'), 'utf8'),
+  ],
+  ['service-action.ts', SRC],
+];
+
 describe('service-agent create routing', () => {
-  it('honours the docker gate before it builds anything', () => {
-    const refusalAt = SRC.indexOf('dockerProviderRefusal(');
-    const warnAt = SRC.indexOf('localDockerUnsupportedWarning(');
+  it('builds docker here with no gate, saying so beside a control box', () => {
+    // docs/plans/local-hub-exception-plan.md, Phase 3: no create path refuses or
+    // warns about docker any more; a local build prints the decision-8 line.
+    for (const [name, src] of CREATE_PATHS) {
+      expect(src, `${name} must not gate docker`).not.toMatch(
+        /docker\w*Refusal|localDocker\w*Warning/,
+      );
+      expect(src, `${name} must route the create`).toMatch(/resolveCreate(Routing|Target)\(\{/);
+      expect(src, `${name} must say when it builds here`).toContain('localBuildNotice(');
+    }
+    const noticeAt = SRC.indexOf('localBuildNotice(');
     const createAt = SRC.indexOf('providerForCreate(');
-    expect(refusalAt, 'the create path must consult dockerProviderRefusal').toBeGreaterThan(-1);
-    expect(warnAt, 'and warn on the unsupported hub.mode=local pair').toBeGreaterThan(-1);
-    expect(createAt).toBeGreaterThan(-1);
-    expect(refusalAt).toBeLessThan(createAt);
-    expect(warnAt).toBeLessThan(createAt);
+    expect(noticeAt).toBeGreaterThan(-1);
+    expect(noticeAt).toBeLessThan(createAt);
   });
 
   it('refuses a capped provider before it routes, not as a hub job failure', () => {

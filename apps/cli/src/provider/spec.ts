@@ -42,9 +42,9 @@ export function resolveCreateProviderSpec(
  * `box.provider` is stored as a bare provider NAME (the parser splits a
  * `docker:<host>` spec into `box.provider` + `box.remoteDockerHost`), so a
  * command can no longer get the host out of the config value itself. It has to
- * read the second key — and it must, because `dockerProviderRefusal` decides
- * whether a remote-docker create is allowed by whether the control box can
- * reach that host: a dropped host reads as "no engine" and refuses the create.
+ * read the second key — and it must, because create routing decides whether a
+ * remote-docker box is built on the control box by whether the control box can
+ * reach that host: a dropped host reads as "no engine" and builds it here.
  *
  * Precedence, unchanged from when the spec carried the host: an explicit
  * `--remote-host` beats the host inside `--provider docker:<host>`, which beats

@@ -1,11 +1,10 @@
 /**
  * `docker:hub` — the control box's own docker engine, as a target on this machine.
  *
- * Deploying a control box otherwise costs the user the docker-shaped box
- * entirely: `dockerProvidersHidden` turns docker off here (a box built on the
- * laptop dies with the laptop), and every remaining provider needs a cloud
- * credential. But the control box itself runs docker — that is what the hub runs
- * on — so it is exactly the always-on engine the gate wants.
+ * A docker box built on the laptop dies with the laptop, and every other
+ * provider needs a cloud credential. But the control box itself runs docker —
+ * that is what the hub runs on — so it is the always-on docker engine a person
+ * with a control box can build on.
  *
  * Two halves, deliberately independent:
  *   - the local host alias `hub` -> the `agentbox-hub` ssh alias the deploy
@@ -58,8 +57,8 @@ function isHubDockerDefault(box: UserConfig['box']): boolean {
  * name, and silently repointing it would move every box created against it.
  */
 export async function ensureHubDockerTarget(log: (line: string) => void): Promise<void> {
-  // A control box that IS this machine already has a perfectly good local docker;
-  // `dockerProviderRefusal` stops gating it, and there is no engine to alias.
+  // A control box that IS this machine already has a perfectly good local docker,
+  // and there is no engine to alias.
   if (await controlBoxIsThisMachine()) return;
 
   const record = await readDeployRecord().catch(() => null);
