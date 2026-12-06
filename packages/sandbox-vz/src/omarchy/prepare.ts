@@ -250,8 +250,26 @@ trap - EXIT
 echo AGENTBOX_KEYFILE_OK
 `;
 
+/**
+ * Omarchy's first run happened during the bake, and its toasts ("Set up your agent", themes,
+ * keybindings, Wi-Fi) live in the shell's notification files, which every box would restore.
+ * The shell is stopped first so it cannot write them back: its launcher's TERM trap ends the
+ * respawn loop, and the bracket keeps `pkill -f` off this ssh command line, which carries the
+ * pattern. The done markers keep first run and its once-only invitations from coming back at a
+ * box's first login: the agent is agentbox's, and a VM has no Wi-Fi or fingerprint reader.
+ */
+const OMARCHY_NOTIFICATIONS_RESET = [
+  'pkill -TERM -u "$(id -u)" -f "omarchy-launch-shel[l]"',
+  'for _ in $(seq 1 40); do pgrep -u "$(id -u)" -x quickshell >/dev/null || break; sleep 0.25; done',
+  'pkill -KILL -u "$(id -u)" -x quickshell',
+  'rm -f ~/.local/state/omarchy/notifications/live.json ~/.local/state/omarchy/notifications/history.json ~/.local/state/omarchy/notifications/quiet.json',
+  'mkdir -p ~/.local/state/omarchy/done',
+  'touch ~/.local/state/omarchy/done/first-run-user ~/.local/state/omarchy/done/agent-setup-invitation ~/.local/state/omarchy/done/fingerprint-setup-invitation',
+].join('; ');
+
 /** The bake key and machine identity leave the disk; the next boot is a new box's first. */
 const GENERALISE = [
+  OMARCHY_NOTIFICATIONS_RESET,
   'sudo rm -f /etc/ssh/ssh_host_*',
   'sudo truncate -s 0 /etc/machine-id',
   'sudo rm -f /var/lib/agentbox/seed-instance-id /var/lib/systemd/random-seed',
