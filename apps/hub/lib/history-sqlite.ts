@@ -428,6 +428,8 @@ export interface HistoryRepoOptions {
    * older ones are not written, so a re-parse of old sessions adds nothing.
    */
   perfRetentionDays?: number;
+  /** Clock for the perf retention cutoff; tests pin it. */
+  now?: () => number;
 }
 
 function migrateUsage(db: Db, o: HistoryRepoOptions): void {
@@ -1046,7 +1048,7 @@ export async function openSqliteHistoryRepo(
   ): ((r: Extract<HistoryRecord, { kind: 'throughput' | 'api-error' }>) => void) => {
     // false: the session has no row (nothing to place the records under).
     let place: Row | false | null = null;
-    const cutoff = Date.now() - perfRetentionMs;
+    const cutoff = (options.now ?? nowMs)() - perfRetentionMs;
     return (r) => {
       place ??= (sessionPlacement.get(sessionKey) as Row | undefined) ?? false;
       if (!place) return;
