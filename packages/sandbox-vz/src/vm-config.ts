@@ -26,19 +26,47 @@ export interface VmShare {
   readOnly?: boolean;
 }
 
+/** `macos` needs a box dir made by `installMacOS` (hardware model, aux storage) and a macOS 27 host. */
+export type VmKind = 'linux' | 'macos';
+
+/**
+ * macOS only: the admin user VZMacGuestProvisioningOptions creates at the first start, with
+ * auto-login and Remote Login on. The helper applies it once, then writes `<boxDir>/provisioned`.
+ */
+export interface VmProvision {
+  /** Must differ from the host user's name: provisioning fails when they match. */
+  username: string;
+  fullName?: string;
+  /** A 0600 file holding the password, absolute or relative to the box dir. */
+  passwordFile: string;
+}
+
+/** macOS only. Default 1920x1200 at 80 ppi. */
+export interface VmDisplay {
+  widthPixels: number;
+  heightPixels: number;
+  pixelsPerInch?: number;
+}
+
 export interface VmConfig {
   version: typeof VM_CONFIG_VERSION;
-  kind: 'linux';
+  kind: VmKind;
   cpus: number;
   memoryMiB: number;
   /** Boot disk first; a NoCloud seed ISO is usually the second, read-only. */
   disks: VmDisk[];
   shares?: VmShare[];
-  /** The guest's DHCP host name. Must be unique per box: the lease lookup matches on it. */
+  /**
+   * The guest's DHCP host name. Must be unique per box: the lease lookup matches on it. A macOS
+   * clone keeps its base's LocalHostName until the box sets its own, so leave this unset for a
+   * macOS box until then and let the MAC lease match.
+   */
   hostname?: string;
   ipReportPort?: number;
-  /** Serial console to console.log plus the console.in input pipe. Default true. */
+  /** Serial console to console.log plus the console.in input pipe. Default true for linux, false for macos. */
   console?: boolean;
+  provision?: VmProvision;
+  display?: VmDisplay;
 }
 
 /**

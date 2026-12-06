@@ -22,7 +22,7 @@ struct ShareSpec: Codable {
 
 struct VMConfig: Codable {
     var version: Int
-    /// Only "linux" in this version; macOS guests come with their own platform files later.
+    /// "linux" or "macos". A macOS box dir also holds the platform files `install-macos` wrote.
     var kind: String
     var cpus: Int
     var memoryMiB: Int
@@ -32,8 +32,12 @@ struct VMConfig: Codable {
     var hostname: String?
     /// vsock port the guest reports its IPv4 on.
     var ipReportPort: UInt32?
-    /// Serial console to console.log plus the console.in input pipe. Default on.
+    /// Serial console to console.log plus the console.in input pipe. Default on for Linux, off for macOS.
     var console: Bool?
+    /// macOS only: the user VZMacGuestProvisioningOptions creates at the first start.
+    var provision: ProvisionSpec?
+    /// macOS only: the guest display. Default 1920x1200 at 80 ppi.
+    var display: DisplaySpec?
 
     static let currentVersion = 1
     static let defaultIpReportPort: UInt32 = 7700
@@ -55,9 +59,10 @@ struct VMConfig: Codable {
         guard version == VMConfig.currentVersion else {
             throw HelperError("config_invalid", "vm.json version \(version), this helper reads \(VMConfig.currentVersion)")
         }
-        guard kind == "linux" else {
+        guard kind == "linux" || kind == "macos" else {
             throw HelperError("unsupported_kind", "guest kind \"\(kind)\" is not supported by this helper")
         }
+        if kind == "macos" { try checkMacOSConfig(self) }
         let minCPU = VZVirtualMachineConfiguration.minimumAllowedCPUCount
         let maxCPU = VZVirtualMachineConfiguration.maximumAllowedCPUCount
         guard cpus >= minCPU && cpus <= maxCPU else {
