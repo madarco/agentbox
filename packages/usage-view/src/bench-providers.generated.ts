@@ -325,7 +325,7 @@ export const GENERATED_PROVIDERS = {
     "sizeAppliesAt": "create"
   },
   "vz": {
-    "label": "Linux VM (Apple VZ, preview)",
+    "label": "Ubuntu (Apple VZ VM, preview)",
     "kind": "cloud",
     "capabilities": {
       "checkpoints": true,
@@ -355,7 +355,7 @@ export const GENERATED_PROVIDERS = {
     "sizeAppliesAt": "create"
   },
   "vz-macos": {
-    "label": "macOS VM (Apple VZ, preview)",
+    "label": "macOS (Apple VZ VM, preview)",
     "kind": "cloud",
     "capabilities": {
       "checkpoints": false,
@@ -385,7 +385,7 @@ export const GENERATED_PROVIDERS = {
     "sizeAppliesAt": "create"
   },
   "vz-omarchy": {
-    "label": "Omarchy VM (Apple VZ, preview)",
+    "label": "Omarchy (Apple VZ VM, preview)",
     "kind": "cloud",
     "capabilities": {
       "checkpoints": false,
